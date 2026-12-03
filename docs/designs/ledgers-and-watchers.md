@@ -159,16 +159,42 @@ the chat's words, the tools it called, and the last 600 characters each tool
 printed, where a benchmark's numbers usually are.
 
 - Entries go to the chat's first topic, as that chat's. An unexplained
-  attempt makes the watcher ask the chat why, and tells its orchestrator.
-- Warnings cite an entry (#N). A chat mid-turn is interrupted: the warning
-  is queued first and the turn is cancelled, as an orchestrator's
-  message to a busy worker is. The orchestrator is told too.
+  attempt makes the watcher ask that chat why, and only that chat; its
+  orchestrator sees the entry in the ledger and the answer in the report.
+- Warnings cite an entry (#N).
 - Drift quotes the words of the request it conflicts with.
 - A concern quotes the chat's words or a tool's output it is about, such as
-  a number. It waits for the chat's turn to end, unless it is marked
-  `urgent`: work under way will be wasted unless the chat stops. An urgent
-  concern interrupts the chat as a warning does.
+  a number. It is marked `urgent` when work under way will be wasted unless
+  the chat stops.
 - A run with nothing to say posts nothing.
+
+A watcher that returns warnings, drift or concerns is a guard. Where its
+notes go (docs/designs/watchers-and-topics.md §5):
+
+- **Now.** An urgent concern, or a warning or drift while the chat is in a
+  turn, goes into the chat at once and interrupts the turn, as an
+  orchestrator's message to a busy worker does. A worker's orchestrator is
+  told too.
+- **A worker's notes go to its orchestrator, not the worker.** The
+  orchestrator decides what the worker should hear. When a worker stops, its
+  report waits at a report gate for the guards checking that stop, at most
+  the longest `reportWaitSeconds` among them (180 when left out), and
+  carries their notes. A report that went before a guard answered says
+  which checks are still running, and their notes follow as a message of
+  their own. A failed check is named in the report. A worker that stopped
+  with an error, or was stopped, is reported at once.
+- **Any other chat's notes wait in its tray.** The tray starts no turn. Its
+  notes go with the chat's next message, whoever sends it, and the
+  orchestrator's own notes go with its next worker report. A note already
+  waiting is kept once, however often a guard raises it. A slash command
+  carries none: the notes wait for the next ordinary message. They go as a
+  block after what was typed, so the message shows only what was typed.
+  The watchers route's `notes` action lists what waits.
+- **Quiet stops.** A worker whose turn ends waiting on its own run, with no
+  ledger entry since its last report, sends no report. A turn that answered
+  a watcher's line is not reported either.
+- A guard's questions wait as its notes do. The scribe's questions go to
+  the chat at its turn's end.
 
 A watcher's runs take turns in its side chat, one at a time. Runs on
 several chats of a tree often start together, at the end of their turns, and
@@ -207,7 +233,10 @@ more (180 when left out), and `returns` at least one kind. Watchers and
 presets saved before `returns` and `cooldownSeconds` existed were given them
 once, when the app started: a copy of a built-in got the built-in's, any
 other every kind and 180 seconds. A watcher keeps the
-copy it was added with, so a change reaches only watchers added afterwards.
+copy it was added with, so a change reaches only watchers added afterwards,
+with one exception: a watcher made from a built-in and still on one of its
+earlier defaults, which the user never chose, is moved to the current
+default when the app starts. One whose triggers the user changed keeps them.
 Each watcher runs in a side chat of its own. It starts on the watched
 chat's account, model and effort; the user can pick others on the card,
 and the next run then starts a new chat on them. A run is one turn of that

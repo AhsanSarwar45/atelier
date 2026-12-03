@@ -2016,7 +2016,7 @@ fn question_answer_content(
     content
 }
 
-fn slash_name(text: &str) -> Option<&str> {
+pub(crate) fn slash_name(text: &str) -> Option<&str> {
     let trimmed = text.trim();
     let command = trimmed.strip_prefix('/')?;
     let name = command.split_whitespace().next()?;
@@ -3650,6 +3650,9 @@ impl AcpDriver {
                     if let Some(block) = team_notes_block(command) {
                         content.push(ContentBlock::Text(TextContent::new(block)));
                     }
+                    if let Some(block) = watcher_notes_block(command) {
+                        content.push(ContentBlock::Text(TextContent::new(block)));
+                    }
                 }
                 // Native slash commands must remain the leading (and only
                 // textual) command block for adapters to recognize them.
@@ -3951,6 +3954,22 @@ fn team_notes_block(command: &Command) -> Option<String> {
     Some(added_by_atelier(
         crate::workbench::metadata::TEAM_NOTES,
         &format!("While you were between turns, Atelier noted about the other chats of this project:\n\n- {}", notes.join("\n- ")),
+    ))
+}
+
+/// The watcher notes that waited in this chat's tray
+/// (`registry::with_watcher_notes`), as one block.
+pub(crate) fn watcher_notes_block(command: &Command) -> Option<String> {
+    let notes: Vec<&str> = command.fields.get("watcherNotes")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    if notes.is_empty() {
+        return None;
+    }
+    Some(added_by_atelier(
+        crate::workbench::metadata::WATCHER_NOTES,
+        &format!(
+            "Watcher notes since your last message. Weigh each one; if one is wrong, say why in the ledger (`atelier tool ledger contest` with evidence, or a `decided` entry).\n\n- {}",
+            notes.join("\n- ")
+        ),
     ))
 }
 

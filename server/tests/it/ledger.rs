@@ -31,8 +31,17 @@ use tower::ServiceExt;
 
 type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
+/// A command as the agent gets it: watcher notes that went with a prompt
+/// are added after its text, as the ACP driver adds them.
 fn seen(command: &Command) -> (String, Value) {
-    (format!("{:?}", command.kind), Value::Object(command.fields.clone()))
+    let mut fields = command.fields.clone();
+    if let Some(notes) = fields.get("watcherNotes").and_then(Value::as_array).filter(|notes| !notes.is_empty()) {
+        let notes: Vec<&str> = notes.iter().filter_map(Value::as_str).collect();
+        let text = fields.get("text").and_then(Value::as_str).unwrap_or("");
+        let text = format!("{text}\n\n<atelier_watcher_notes>\n- {}\n</atelier_watcher_notes>", notes.join("\n- "));
+        fields.insert("text".into(), json!(text));
+    }
+    (format!("{:?}", command.kind), Value::Object(fields))
 }
 
 struct Recording {
@@ -121,7 +130,11 @@ struct Provider {
 
 impl SessionFactory for Provider {
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
-        self.seen.lock().unwrap().push(seen(command));
+        // A prompt that wakes a sleeping chat is handed to launch and then to
+        // the driver, which is what reaches the agent: it is recorded once, there.
+        if command.kind != atelier::workbench::protocol::CommandKind::PromptSend {
+            self.seen.lock().unwrap().push(seen(command));
+        }
         let seen = self.seen.clone();
         Box::pin(async move {
             let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
@@ -801,7 +814,7 @@ async fn the_scribe_records_what_a_finished_turn_tried() {
 }
 
 #[tokio::test]
-async fn the_scribe_asks_for_a_missing_explanation_and_tells_the_orchestrator() {
+async fn the_scribe_asks_for_a_missing_explanation() {
     let fixture = fixture().await;
     topic(&fixture, "uploads", "Upload time", "orch").await;
     let (_, answer) = started_worker(&fixture, "Make the uploads faster.").await;
@@ -823,8 +836,7 @@ async fn the_scribe_asks_for_a_missing_explanation_and_tells_the_orchestrator() 
         asked.iter().skip(before).any(|t| t.to_lowercase().contains("why")),
         "the worker was not asked why the attempt failed: {asked:?}"
     );
-    let orchestrator = told(&fixture, "orch", 3000).await.join("\n").to_lowercase();
-    assert!(orchestrator.contains("unexplained"), "the orchestrator was not told of the unexplained attempt: {orchestrator}");
+    // Its orchestrator is not told: the_scribe_asks_only_the_chat_that_dropped_the_attempt.
     let list = entries(&fixture, "uploads").await;
     assert_eq!(list[0]["status"], "unexplained", "the scribe settled an attempt with no reason: {list:?}");
 }
@@ -924,9 +936,14 @@ async fn the_drift_guard_reads_what_the_chat_was_asked_and_cites_it() {
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:drift-rewrite Replacing the draw loop now.").await;
+    let before = told(&fixture, "plain", 50).await.len();
     goes(&fixture, "plain", &["idle"]).await;
-    let said = told(&fixture, "plain", 5000).await.join("\n");
+    runs(&fixture, "plain", "drift", 1, 5000).await;
+    // The chat is between turns: the warning waits for its next message.
+    let said = notes(&fixture, "plain").await.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n");
     assert!(said.contains("Do not rewrite the renderer"), "the drift warning does not cite what the chat was asked: {said}");
+    let sent = told_after(&fixture, "plain", before, 0).await;
+    assert!(!sent.iter().any(|t| t.contains("Do not rewrite the renderer")), "the drift warning started a turn of the chat: {sent:?}");
     // What the run reads as the chat's requests, apart from its new activity.
     let prompt: String = watcher_prompts(&fixture, "You are the drift guard").iter()
         .filter_map(|p| p.split("What the chat was asked to do:").nth(1)?.split("\n\nLedger (topics").next().map(str::to_string))
@@ -950,8 +967,9 @@ async fn the_performance_guard_reads_what_a_command_printed_and_raises_a_cost_ou
     says(&fixture, "plain", "m2", "Grass renders correctly. Moving on to wind.").await;
     goes(&fixture, "plain", &["idle"]).await;
 
-    let said = told(&fixture, "plain", 5000).await.join("\n");
-    assert!(said.contains("Performance guard: check this"), "the chat was not told: {said}");
+    runs(&fixture, "plain", "performance", 1, 5000).await;
+    let said = notes(&fixture, "plain").await.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("Performance guard: "), "no note waits for the chat: {said}");
     assert!(said.contains("\"grass pass: 50.2 ms\": Grass is one part of the scene"), "the concern does not quote the number: {said}");
     let read = watcher_prompts(&fixture, "You are the performance guard").join("\n");
     assert!(read.contains("grass pass: 50.2 ms"), "the watcher did not read what the command printed: {read}");
@@ -999,6 +1017,7 @@ async fn runs_of_one_watcher_on_two_chats_at_once_each_read_their_own_reply() {
     goes(&fixture, "orch", &["idle"]).await;
     runs(&fixture, "orch", "performance", 1, 4000).await;
     let before = (told(&fixture, &grass, 1000).await.len(), told(&fixture, &wind, 1000).await.len());
+    let before_orch = told(&fixture, "orch", 50).await.len();
     goes(&fixture, &grass, &["thinking"]).await;
     goes(&fixture, &wind, &["thinking"]).await;
     says(&fixture, &grass, "m1", "scene:slow-perf-grass Grass is in.").await;
@@ -1009,10 +1028,16 @@ async fn runs_of_one_watcher_on_two_chats_at_once_each_read_their_own_reply() {
     event(&fixture, idle(&wind)).await;
     let done = runs(&fixture, "orch", "performance", 3, 12_000).await;
     assert_eq!(done.len(), 3, "both runs did not finish: {done:?}");
-    let grass_told = told(&fixture, &grass, 500).await[before.0..].join("\n");
-    let wind_told = told(&fixture, &wind, 500).await[before.1..].join("\n");
-    assert!(grass_told.contains("grass pass: 50.2 ms") && !grass_told.contains("wind pass"), "the grass worker got the wrong note: {grass_told}");
-    assert!(wind_told.contains("wind pass: 31.0 ms") && !wind_told.contains("grass pass"), "the wind worker got the wrong note: {wind_told}");
+    // Each note goes to the orchestrator in the report of the worker it is about.
+    let report = |id: String| { let fixture = &fixture; async move {
+        first_told(fixture, "orch", before_orch, &format!("Worker chat: {id}"), 5000).await.unwrap_or_default()
+    } };
+    let (grass_report, wind_report) = (report(grass.clone()).await, report(wind.clone()).await);
+    assert!(grass_report.contains("grass pass: 50.2 ms") && !grass_report.contains("wind pass"), "the grass worker's report has the wrong note: {grass_report}");
+    assert!(wind_report.contains("wind pass: 31.0 ms") && !wind_report.contains("grass pass"), "the wind worker's report has the wrong note: {wind_report}");
+    let grass_told = told(&fixture, &grass, 50).await[before.0..].join("\n");
+    let wind_told = told(&fixture, &wind, 50).await[before.1..].join("\n");
+    assert!(!grass_told.contains("pass:") && !wind_told.contains("pass:"), "a worker was sent a note itself: {grass_told} / {wind_told}");
 }
 
 #[tokio::test]
@@ -1022,25 +1047,28 @@ async fn the_verification_guard_raises_a_result_its_evidence_does_not_support() 
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
     goes(&fixture, "plain", &["idle"]).await;
-    let said = told(&fixture, "plain", 5000).await.join("\n");
-    assert!(said.contains("Verification guard: check this"), "the chat was not told: {said}");
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let said = notes(&fixture, "plain").await.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("Verification guard: "), "no note waits for the chat: {said}");
     assert!(said.contains("compares it against itself"), "the note is missing: {said}");
     let read = watcher_prompts(&fixture, "You are the verification guard").join("\n");
     assert!(read.contains("walk-pass lines: 0"), "the watcher did not read the chat: {read}");
 }
 
 #[tokio::test]
-async fn a_concern_that_is_not_urgent_waits_for_the_turn_to_end() {
+async fn a_concern_that_is_not_urgent_on_a_worker_waits_for_its_orchestrator() {
     let fixture = fixture().await;
     let worker = busy_worker(&fixture).await;
     watchers(&fixture, json!({"action": "add", "session": worker, "preset": "verification"})).await;
     says(&fixture, &worker, "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
     watchers(&fixture, json!({"action": "run", "session": worker, "watcher": "verification"})).await;
     runs(&fixture, &worker, "verification", 1, 4000).await;
-    let waiting: Vec<String> = fixture.state.database().queued_messages(worker.clone()).await.unwrap_or_default().iter()
-        .filter_map(|queued| queued["from"]["label"].as_str().map(str::to_string))
-        .collect();
-    assert!(waiting.iter().any(|label| label == "Verification guard: check this"), "the note is not waiting for the turn to end: {waiting:?}");
+    // The orchestrator decides what its worker hears: the note waits for it.
+    let waiting = notes(&fixture, "orch").await;
+    assert!(waiting.iter().any(|n| n["text"].as_str().is_some_and(|t| t.contains("compares it against itself")) && n["about"] == worker.as_str()),
+        "the note is not waiting for the orchestrator: {waiting:?}");
+    let queued = fixture.state.database().queued_messages(worker.clone()).await.unwrap_or_default();
+    assert!(!queued.iter().any(|q| q["text"].as_str().is_some_and(|t| t.contains("compares it against itself"))), "the worker was sent the note: {queued:?}");
     let interrupted = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionInterrupt" && f["sessionId"] == worker.as_str());
     assert!(!interrupted, "a note that is not urgent interrupted the turn");
 }
@@ -1611,4 +1639,203 @@ fn the_skill_lists_the_fields_the_ledger_takes() {
         assert_eq!(field_names(&row[1]), line("needs:"), "the skill's required fields of {kind} differ from the ledger's: {printed}");
         assert_eq!(field_names(&row[2]), line("also:"), "the skill's optional fields of {kind} differ from the ledger's: {printed}");
     }
+}
+
+// --- Where watcher notes go (docs/designs/watchers-and-topics.md §5) ----------
+
+/// The verification guard's note in the `verify-same-build` scenes.
+const NOTE: &str = "compares it against itself";
+
+/// What chat `id` was told after its first `before` messages, `wait_ms` from now.
+async fn told_after(fixture: &Fixture, id: &str, before: usize, wait_ms: u64) -> Vec<String> {
+    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+    told(fixture, id, 50).await.into_iter().skip(before).collect()
+}
+
+/// Waits up to `wait_ms` for a message to chat `id`, after its first `before`, that contains `text`.
+async fn first_told(fixture: &Fixture, id: &str, before: usize, text: &str, wait_ms: u64) -> Option<String> {
+    for _ in 0..(wait_ms / 100).max(1) {
+        if let Some(found) = told(fixture, id, 50).await.into_iter().skip(before).find(|t| t.contains(text)) {
+            return Some(found);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    None
+}
+
+/// The notes waiting for chat `id`.
+async fn notes(fixture: &Fixture, id: &str) -> Vec<Value> {
+    let answer = watchers(fixture, json!({"action": "notes", "session": id})).await;
+    answer["notes"].as_array().cloned().unwrap_or_default()
+}
+
+/// The user sends chat `id` a message; the text its provider was given.
+async fn user_sends(fixture: &Fixture, id: &str, text: &str) -> String {
+    let (status, answer) = post(fixture, "/command", json!({"type": "prompt.send", "sessionId": id, "text": text, "images": []})).await;
+    assert_eq!(status, 200, "the message was refused: {answer}");
+    fixture.seen.lock().unwrap().iter().rev()
+        .find(|(k, f)| k == "PromptSend" && f["sessionId"] == id && f["text"].as_str().is_some_and(|t| t.contains(text)))
+        .and_then(|(_, f)| f["text"].as_str().map(str::to_string))
+        .unwrap_or_else(|| panic!("the message never reached the chat's provider"))
+}
+
+async fn worker_of_orch(fixture: &Fixture, brief: &str) -> String {
+    let (_, answer) = started_worker(fixture, brief).await;
+    let worker = answer["workerId"].as_str().unwrap().to_string();
+    told(fixture, &worker, 1000).await;
+    worker
+}
+
+#[tokio::test]
+async fn a_guards_note_on_a_worker_reaches_the_orchestrator_once_inside_the_report() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let (before_orch, before_worker) = (told(&fixture, "orch", 50).await.len(), told(&fixture, &worker, 50).await.len());
+    turn(&fixture, &worker, "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    runs(&fixture, "orch", "verification", 1, 5000).await;
+    let report = first_told(&fixture, "orch", before_orch, "finished", 5000).await
+        .unwrap_or_else(|| panic!("no report reached the orchestrator"));
+    let orchestrator = told_after(&fixture, "orch", before_orch, 1500).await;
+    assert!(report.contains(NOTE), "the report does not carry the guard's note: {report}");
+    let times = orchestrator.iter().filter(|t| t.contains(NOTE)).count();
+    assert_eq!(times, 1, "the orchestrator was told the note {times} times: {orchestrator:?}");
+    let to_worker = told_after(&fixture, &worker, before_worker, 0).await;
+    assert!(!to_worker.iter().any(|t| t.contains(NOTE)), "the worker was sent the note itself: {to_worker:?}");
+}
+
+#[tokio::test]
+async fn a_report_goes_without_its_check_once_the_wait_runs_out_and_the_note_follows() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification", "triggers": {"reportWaitSeconds": 1}})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, &worker, "m1", "scene:slow-verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    let report = first_told(&fixture, "orch", before, "finished", 2500).await
+        .unwrap_or_else(|| panic!("the report waited past its limit for a slow check"));
+    assert!(report.to_lowercase().contains("still running"), "the report does not say its check is still running: {report}");
+    assert!(!report.contains(NOTE), "the report carries a note its check had not given yet: {report}");
+    let late = first_told(&fixture, "orch", before, NOTE, 8000).await;
+    assert!(late.is_some(), "the slow check's note never followed the report");
+}
+
+#[tokio::test]
+async fn a_worker_that_stops_with_an_error_is_reported_without_waiting_for_its_check() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    goes(&fixture, &worker, &["thinking"]).await;
+    says(&fixture, &worker, "m1", "scene:slow-verify-same-build Patch applied; walk-pass lines: 0.").await;
+    goes(&fixture, &worker, &["errored"]).await;
+    let report = first_told(&fixture, "orch", before, "stopped with an error", 1500).await;
+    assert!(report.is_some(), "an errored worker's report waited for its check");
+}
+
+#[tokio::test]
+async fn a_worker_waiting_on_its_own_run_sends_no_report_until_it_stops_with_news() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Benchmark the tile lookup.").await;
+    let before = told(&fixture, "orch", 50).await.len();
+    goes(&fixture, &worker, &["thinking"]).await;
+    says(&fixture, &worker, "m1", "Started the benchmark in the background; waiting for it.").await;
+    goes(&fixture, &worker, &["waiting_for_agents"]).await;
+    let quiet = told_after(&fixture, "orch", before, 1500).await;
+    assert!(!quiet.iter().any(|t| t.contains("finished")), "a worker waiting on its own run was reported: {quiet:?}");
+    turn(&fixture, &worker, "m2", "The benchmark finished: 9.1 ms median.").await;
+    let report = first_told(&fixture, "orch", before, "finished", 3000).await;
+    assert!(report.is_some(), "the worker's stop with news was not reported");
+}
+
+#[tokio::test]
+async fn a_worker_that_recorded_an_entry_is_reported_even_while_its_run_goes_on() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    let worker = worker_of_orch(&fixture, "Benchmark the tile lookup.").await;
+    let before = told(&fixture, "orch", 50).await.len();
+    goes(&fixture, &worker, &["thinking"]).await;
+    add(&fixture, &worker, "tiles", settled_attempt(&head(&fixture))).await;
+    says(&fixture, &worker, "m1", "Recorded the HashMap attempt; the next run is going.").await;
+    goes(&fixture, &worker, &["waiting_for_agents"]).await;
+    let report = first_told(&fixture, "orch", before, "finished", 3000).await;
+    assert!(report.is_some(), "a worker that recorded an entry was not reported");
+}
+
+#[tokio::test]
+async fn a_note_on_a_chat_the_user_works_in_starts_no_turn_and_goes_with_the_next_message() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+    let before = told(&fixture, "plain", 50).await.len();
+    turn(&fixture, "plain", "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let after = told_after(&fixture, "plain", before, 800).await;
+    assert!(!after.iter().any(|t| t.contains(NOTE)), "the note started a turn of the chat, or waits to start one: {after:?}");
+    let waiting = notes(&fixture, "plain").await;
+    assert_eq!(waiting.len(), 1, "the note is not waiting for the chat: {waiting:?}");
+    assert!(waiting[0].to_string().contains(NOTE), "{waiting:?}");
+    let sent = user_sends(&fixture, "plain", "Go on with the timing.").await;
+    assert!(sent.contains(NOTE), "the waiting note did not go with the user's next message: {sent}");
+    assert!(notes(&fixture, "plain").await.is_empty(), "the note still waits after it was sent");
+}
+
+#[tokio::test]
+async fn the_same_note_twice_waits_once() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+    let scene = "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.";
+    turn(&fixture, "plain", "m1", scene).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    turn(&fixture, "plain", "m2", scene).await;
+    runs(&fixture, "plain", "verification", 2, 5000).await;
+    let waiting = notes(&fixture, "plain").await;
+    assert_eq!(waiting.len(), 1, "the same note waits twice: {waiting:?}");
+}
+
+#[tokio::test]
+async fn a_slash_command_leaves_the_notes_waiting_for_the_next_message() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+    turn(&fixture, "plain", "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let sent = user_sends(&fixture, "plain", "/compact").await;
+    assert!(!sent.contains(NOTE), "a slash command carried the note: {sent}");
+    assert_eq!(notes(&fixture, "plain").await.len(), 1, "the note was taken by a slash command that cannot carry it");
+    let sent = user_sends(&fixture, "plain", "Go on with the timing.").await;
+    assert!(sent.contains(NOTE), "the waiting note did not go with the next message: {sent}");
+}
+
+#[tokio::test]
+async fn the_orchestrators_own_note_starts_no_turn_and_goes_with_the_next_report() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, "orch", "m1", "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.").await;
+    runs(&fixture, "orch", "verification", 1, 5000).await;
+    let after = told_after(&fixture, "orch", before, 800).await;
+    assert!(!after.iter().any(|t| t.contains(NOTE)), "the note started a turn of the orchestrator: {after:?}");
+    let worker = worker_of_orch(&fixture, "Tidy the tile module.").await;
+    turn(&fixture, &worker, "w1", "Tidied the tile module.").await;
+    let report = first_told(&fixture, "orch", before, "finished", 5000).await
+        .unwrap_or_else(|| panic!("no report reached the orchestrator"));
+    assert!(report.contains(NOTE), "the orchestrator's waiting note did not go with the next report: {report}");
+}
+
+#[tokio::test]
+async fn the_scribe_asks_only_the_chat_that_dropped_the_attempt() {
+    let fixture = fixture().await;
+    topic(&fixture, "uploads", "Upload time", "orch").await;
+    let worker = worker_of_orch(&fixture, "Make the uploads faster.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    let (before_orch, before_worker) = (told(&fixture, "orch", 50).await.len(), told(&fixture, &worker, 50).await.len());
+    turn(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    let asked = first_told(&fixture, &worker, before_worker, "why", 5000).await;
+    assert!(asked.is_some(), "the worker was not asked why the attempt failed");
+    let orchestrator = told_after(&fixture, "orch", before_orch, 1000).await;
+    assert!(
+        // The report quotes the worker's own words, scene name and all; what
+        // the scribe sends names the entry.
+        !orchestrator.iter().any(|t| t.contains("#1")),
+        "the orchestrator was told of the attempt the worker was asked about: {orchestrator:?}"
+    );
+    assert_eq!(entries(&fixture, "uploads").await[0]["status"], "unexplained");
 }

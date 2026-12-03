@@ -240,15 +240,18 @@ async fn stop(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
 /// How much of a worker's chat its report carries.
 const REPORT_TAIL: usize = 4000;
 
-/// Tell each orchestrator when one of its workers' turns ends, and when one
-/// stops to wait for an answer: a short line the user sees, with the
-/// worker's last words in a block for the agent. It goes through `tell_chat`,
-/// so an orchestrator between turns is woken by it and one in a turn gets it
-/// when that turn ends.
+/// Tell each orchestrator when one of its workers stops to wait for an
+/// answer: a short line the user sees, with the question in a block for the
+/// agent. It goes through `tell_chat`, so an orchestrator between turns is
+/// woken by it and one in a turn gets it when that turn ends.
 ///
-/// A turn truncated for a message waiting to go next, as an interrupting
-/// `send` does, is not reported: the worker has not finished, and the turn
-/// that reads the message is reported when it ends.
+/// The end of a worker's turn is reported by the watchers engine
+/// (`watchers.rs`) through `report`: it holds the report at a report gate
+/// while the guards check the stop, and sends none for a worker waiting on
+/// its own run with nothing new in the ledger. A turn truncated for a
+/// message waiting to go next, as an interrupting `send` does, is not
+/// reported: the worker has not finished, and the turn that reads the
+/// message is reported when it ends.
 pub(super) fn watch(state: WorkbenchState) {
     use crate::workbench::protocol::EventKind;
     let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
@@ -305,17 +308,13 @@ pub(super) fn watch(state: WorkbenchState) {
                 tokio::spawn(async move { report_waiting(&reporting, &worker, question).await });
                 continue;
             }
+            // A turn's end is reported by the watchers' report gate
+            // (watchers.rs), which holds it while the guards check it.
             let ended = before.as_deref().is_some_and(is_mid_turn)
                 && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
-            if !ended {
-                continue;
+            if ended {
+                asked.remove(&worker);
             }
-            asked.remove(&worker);
-            if crate::workbench::status::continues(&update.event) {
-                continue;
-            }
-            let now = now.to_string();
-            tokio::spawn(async move { report(&reporting, &worker, &now).await });
         }
     });
 }
@@ -351,7 +350,18 @@ async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<S
     tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::TurnEnd).await;
 }
 
-async fn report(state: &WorkbenchState, worker: &str, ended_in: &str) {
+/// What the watchers found when a worker stopped: the notes of the guards
+/// that checked the stop in time, and the guards still checking or that failed.
+#[derive(Default)]
+pub(super) struct Checked {
+    pub notes: Vec<String>,
+    pub running: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+/// Tell `worker`'s orchestrator that its turn ended in `ended_in`, with what
+/// the guards found (`checked`).
+pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str, checked: Checked) {
     let Some((session, orchestrator)) = worker_and_orchestrator(state, worker).await else { return };
     let name = crate::workbench::chat_name::name_session(&session);
     let line = match ended_in {
@@ -359,8 +369,21 @@ async fn report(state: &WorkbenchState, worker: &str, ended_in: &str) {
         "stopped" => format!("Worker \"{name}\" was stopped"),
         _ => format!("Worker \"{name}\" finished"),
     };
+    let mut found = String::new();
+    if !checked.notes.is_empty() {
+        found.push_str(&format!(
+            "\n\nWatcher notes on this stop. The worker has not seen them; decide what it should hear:\n- {}",
+            checked.notes.join("\n- ")
+        ));
+    }
+    if !checked.running.is_empty() {
+        found.push_str(&format!("\n\nChecks still running: {}. A note they raise follows on its own.", checked.running.join(", ")));
+    }
+    if !checked.failed.is_empty() {
+        found.push_str(&format!("\n\nChecks failed: {}.", checked.failed.join(", ")));
+    }
     let details = format!(
-        "Worker chat: {worker}\nEnded in: {ended_in}\n\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all",
+        "Worker chat: {worker}\nEnded in: {ended_in}\n\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all{found}",
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);

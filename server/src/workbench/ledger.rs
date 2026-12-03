@@ -64,10 +64,77 @@ CREATE TABLE IF NOT EXISTS watcher_preset (
   preset TEXT NOT NULL,
   PRIMARY KEY (scope_key, id)
 );
+CREATE TABLE IF NOT EXISTS watcher_note (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat TEXT NOT NULL,
+  about TEXT NOT NULL,
+  key TEXT NOT NULL,
+  text TEXT NOT NULL,
+  at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS watcher_note_waiting ON watcher_note (chat, key) WHERE sent_at IS NULL;
 "#;
 
 pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(SCHEMA)
+}
+
+// --- The tray: watcher notes waiting for a chat's next message --------------
+
+/// Keep note `text` for chat `chat` until its next message. `about` is the
+/// chat the note is about (a worker, for a note held for its orchestrator).
+/// A note with the same `key` (watcher, kind and what it quotes) still
+/// waiting takes the newer text instead of waiting twice.
+pub fn hold_note(db: &Connection, chat: &str, about: &str, key: &str, text: &str) -> Result<(), String> {
+    db.execute(
+        "INSERT INTO watcher_note (chat, about, key, text, at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (chat, key) WHERE sent_at IS NULL DO UPDATE SET text = excluded.text, at = excluded.at",
+        params![chat, about, key, text, now()],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The notes waiting for chat `chat`, oldest first.
+pub fn waiting_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
+    let mut statement = db.prepare("SELECT seq, about, key, text, at FROM watcher_note WHERE chat = ?1 AND sent_at IS NULL ORDER BY seq")
+        .map_err(|e| e.to_string())?;
+    let rows = statement.query_map(params![chat], |row| {
+        Ok(json!({"id": row.get::<_, i64>(0)?, "about": row.get::<_, String>(1)?, "key": row.get::<_, String>(2)?,
+                  "text": row.get::<_, String>(3)?, "at": row.get::<_, String>(4)?}))
+    }).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Take the notes waiting for chat `chat` to go with its next message: they
+/// are marked sent, and their ids and texts returned, oldest first.
+pub fn take_notes(db: &Connection, chat: &str) -> Result<Vec<(i64, String)>, String> {
+    let taken: Vec<(i64, String)> = {
+        let mut statement = db.prepare("SELECT seq, text FROM watcher_note WHERE chat = ?1 AND sent_at IS NULL ORDER BY seq")
+            .map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    if !taken.is_empty() {
+        db.execute("UPDATE watcher_note SET sent_at = ?2 WHERE chat = ?1 AND sent_at IS NULL", params![chat, now()])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(taken)
+}
+
+/// Notes `ids`, taken for a message that never reached the chat, wait again.
+pub fn untake_notes(db: &Connection, ids: &[i64]) -> Result<(), String> {
+    for id in ids {
+        // One already waiting again under the same key keeps the newer.
+        db.execute("UPDATE OR IGNORE watcher_note SET sent_at = NULL WHERE seq = ?1", params![id]).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// How many entries chat `chat` recorded after `since`.
+pub fn entries_since(db: &Connection, chat: &str, since: &str) -> Result<i64, String> {
+    db.query_row("SELECT COUNT(*) FROM ledger_entry WHERE chat = ?1 AND created_at > ?2", params![chat, since], |row| row.get(0))
+        .map_err(|e| e.to_string())
 }
 
 pub fn now() -> String {

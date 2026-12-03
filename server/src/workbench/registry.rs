@@ -305,8 +305,73 @@ async fn send_queued(
     session_id: &str,
     queued: &Value,
 ) -> Result<Value, String> {
-    let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
-    let prompt = queued_as_prompt(session_id, queued)?;
+    send_lines(database, drivers, session_id, std::slice::from_ref(queued)).await
+}
+
+/// Whether a queued line is one Atelier or another chat left waiting (it
+/// carries `from`), with nothing attached: such lines may go together.
+fn sent_on_its_own(queued: &Value) -> bool {
+    queued["from"].is_object()
+        && queued["images"].as_array().is_none_or(|images| images.is_empty())
+        && !queued["parts"].is_array()
+}
+
+/**
+ * Several queued lines as the one message they go as: their texts one after
+ * another, under the first line's id, and a `from` that names them all, as
+ * `6 messages: Message from chat "a" (×5), Worker "b" finished`. One line is
+ * itself.
+ */
+fn combined(lines: &[Value]) -> Value {
+    let Some(first) = lines.first() else {
+        return Value::Null;
+    };
+    if lines.len() == 1 {
+        return first.clone();
+    }
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for line in lines {
+        let label = line["from"]["label"].as_str().unwrap_or("Message");
+        match counts.iter_mut().find(|(seen, _)| *seen == label) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((label, 1)),
+        }
+    }
+    let named: Vec<String> = counts
+        .iter()
+        .map(|(label, count)| if *count > 1 { format!("{label} (×{count})") } else { label.to_string() })
+        .collect();
+    let kind = &first["from"]["kind"];
+    let mut from = json!({
+        "kind": if lines.iter().all(|line| &line["from"]["kind"] == kind) { kind.clone() } else { json!("message") },
+        "label": format!("{} messages: {}", lines.len(), named.join(", ")),
+    });
+    if lines.iter().any(|line| line["from"]["asks"] == true) {
+        from["asks"] = json!(true);
+    }
+    let text: Vec<&str> = lines.iter().filter_map(|line| line["text"].as_str()).collect();
+    let mut message = first.clone();
+    message["text"] = json!(text.join("\n\n"));
+    message["from"] = from;
+    message
+}
+
+/**
+ * Send queued lines as one message, and put every one back in the queue if
+ * the send is refused.
+ *
+ * The user wrote these lines, or chose to queue them. When the provider does
+ * not accept them (a steering call the provider does not answer, or a driver
+ * that died between the claim and the send), they must stay where they were,
+ * still queued and still sendable, rather than being lost (bw-r54j.3).
+ */
+async fn send_lines(
+    database: &ChatDb,
+    drivers: &RwLock<HashMap<String, Driver>>,
+    session_id: &str,
+    lines: &[Value],
+) -> Result<Value, String> {
+    let prompt = queued_as_prompt(session_id, &combined(lines))?;
     let result = {
         let live = drivers.read().await;
         let driver = live
@@ -330,18 +395,23 @@ async fn send_queued(
     };
     match result {
         Ok(value) => {
-            database.forget_queued(queued_id.clone()).await?;
-            note_released(database, session_id, &queued_id, "sent").await?;
+            for queued in lines {
+                let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+                database.forget_queued(queued_id.clone()).await?;
+                note_released(database, session_id, &queued_id, "sent").await?;
+            }
             Ok(value)
         }
         Err(error) => {
-            database.release_queued(queued_id).await?;
-            // A pushed line was drawn as sent. It is waiting again, and the
-            // screen is told so.
-            if queued["pushed"] == json!(true) {
-                let mut waiting = queued.clone();
-                waiting["pushed"] = json!(false);
-                note_queued(database, session_id, &waiting, false).await?;
+            for queued in lines {
+                database.release_queued(queued["id"].as_str().unwrap_or_default().to_string()).await?;
+                // A pushed line was drawn as sent. It is waiting again, and the
+                // screen is told so.
+                if queued["pushed"] == json!(true) {
+                    let mut waiting = queued.clone();
+                    waiting["pushed"] = json!(false);
+                    note_queued(database, session_id, &waiting, false).await?;
+                }
             }
             Err(error)
         }
@@ -388,7 +458,22 @@ async fn drain_queue(
     let Ok(Some(queued)) = database.take_queued(session_id.to_string(), None).await else {
         return;
     };
-    if let Err(error) = send_queued(database, drivers, session_id, &queued).await {
+    // Lines Atelier and other chats left waiting next to each other go as one
+    // message: six messages from a busy worker cost the chat one turn, not
+    // six. The user's own lines are never merged.
+    let mut lines = vec![queued];
+    if sent_on_its_own(&lines[0]) {
+        let waiting = database.queued_messages(session_id.to_string()).await.unwrap_or_default();
+        let head = lines[0]["id"].clone();
+        let after = waiting.into_iter().skip_while(|row| row["id"] != head).skip(1);
+        for row in after.take_while(sent_on_its_own) {
+            match database.take_queued(session_id.to_string(), row["id"].as_str().map(str::to_string)).await {
+                Ok(Some(taken)) => lines.push(taken),
+                _ => break,
+            }
+        }
+    }
+    if let Err(error) = send_lines(database, drivers, session_id, &lines).await {
         if let Ok(event) = serde_json::from_value(json!({
             "type":"error", "sessionId":session_id, "seq":0,
             "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
@@ -442,9 +527,13 @@ async fn supervise_driver(
                 // Every prompt a chat's agent gets passes here, whichever
                 // way it was sent, so queued notes go with the next one.
                 let (command, notes) = with_queued_notes(&queued, &session_id, command);
+                let (command, tray) = with_watcher_notes(&database, &session_id, command).await;
                 let result = driver.command(&command).await;
                 if result.is_err() {
                     queue_again(&queued, &session_id, notes);
+                    if !tray.is_empty() {
+                        let _ = database.write_tasks(move |store| super::ledger::untake_notes(store.connection(), &tray)).await;
+                    }
                 }
                 let detached = result
                     .as_ref()
@@ -593,6 +682,36 @@ fn with_queued_notes(queued: &QueuedNotes, session_id: &str, command: Command) -
     let mut command = command;
     command.fields.insert("teamNotes".into(), json!(notes));
     (command, notes)
+}
+
+/// `command` with the watcher notes waiting in its chat's tray, when it is a
+/// prompt and there are any: they go with it as `watcherNotes`, for the
+/// driver to add as a block after what was typed, as `teamNotes` do. Also
+/// the notes' ids, so a prompt that fails can put them back. A note in the
+/// tray never starts a turn of its own; it goes with the next message,
+/// whoever sends it (docs/designs/watchers-and-topics.md, the tray).
+async fn with_watcher_notes(database: &ChatDb, session_id: &str, command: Command) -> (Command, Vec<i64>) {
+    // A slash command may be the adapter's own, which goes as its one text
+    // with nothing after it: the notes wait for the next ordinary message.
+    let text = command.fields.get("text").and_then(Value::as_str).unwrap_or("");
+    if command.kind != CommandKind::PromptSend || super::acp::client::slash_name(text).is_some() {
+        return (command, Vec::new());
+    }
+    let chat = session_id.to_string();
+    let taken = match database.write_tasks(move |store| super::ledger::take_notes(store.connection(), &chat)).await {
+        Ok(Ok(taken)) => taken,
+        Ok(Err(error)) | Err(error) => {
+            tracing::warn!(chat = session_id, %error, "the watcher notes waiting for a chat could not be read");
+            Vec::new()
+        }
+    };
+    if taken.is_empty() {
+        return (command, Vec::new());
+    }
+    let (ids, texts): (Vec<i64>, Vec<String>) = taken.into_iter().unzip();
+    let mut command = command;
+    command.fields.insert("watcherNotes".into(), json!(texts));
+    (command, ids)
 }
 
 /// Queue `notes` for chat `session_id` again, in front of any queued since.
@@ -4075,6 +4194,80 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!(seen.lock().unwrap()[1], "prompt.send stop and read this");
+    }
+
+    /// Queue three messages from another chat, a worker's report and the
+    /// user's own line, in that order, for chat session-1.
+    async fn queue_lines_from_chats(registry: &WorkbenchRegistry) {
+        let chat = json!({"kind":"chat","label":"Message from chat \"Corsetta\""});
+        let worker = json!({"kind":"worker","label":"Worker \"tiles\" finished"});
+        for (text, from) in [("chat says 1", &chat), ("chat says 2", &chat), ("chat says 3", &chat), ("tiles report", &worker)] {
+            registry
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":text,"from":from})))
+                .await
+                .unwrap();
+        }
+        registry
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"my own line"})))
+            .await
+            .unwrap();
+    }
+
+    /// Lines other chats and Atelier left waiting go as one message when the
+    /// turn ends: four of them cost the chat one turn, not four. The user's
+    /// own line after them is never merged and goes on its own.
+    #[tokio::test]
+    async fn lines_from_other_chats_waiting_together_go_as_one_message() {
+        let root = tempfile::tempdir().unwrap();
+        let (registry, database, seen) = kinds_registry(root.path(), "running_tool").await;
+        queue_lines_from_chats(&registry).await;
+        say_state(&database, "idle").await;
+        for _ in 0..100 {
+            if !seen.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let sent = seen.lock().unwrap().first().cloned().unwrap_or_default();
+        for line in ["chat says 1", "chat says 2", "chat says 3", "tiles report"] {
+            assert!(sent.contains(line), "the waiting lines did not go as one message: {line:?} is missing from {sent:?}");
+        }
+        assert!(!sent.contains("my own line"), "the user's own line was merged: {sent:?}");
+        // The sent lines leave the queue once the agent has taken them.
+        let mut waiting = Vec::new();
+        for _ in 0..100 {
+            waiting = database.queued_messages("session-1".into()).await.unwrap();
+            if waiting.len() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(waiting_texts(&waiting), vec!["my own line"]);
+    }
+
+    /// When the combined message is refused, every line in it waits again,
+    /// in its place.
+    #[tokio::test]
+    async fn lines_sent_together_and_refused_all_wait_again() {
+        let root = tempfile::tempdir().unwrap();
+        let (registry, database, seen) = refusing_kinds_registry(root.path(), "running_tool", Some("prompt.send"), 1).await;
+        queue_lines_from_chats(&registry).await;
+        say_state(&database, "idle").await;
+        for _ in 0..100 {
+            if !seen.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let sent = seen.lock().unwrap().first().cloned().unwrap_or_default();
+        assert!(sent.contains("tiles report"), "the waiting lines did not go as one message: {sent:?}");
+        let waiting = database.queued_messages("session-1".into()).await.unwrap();
+        assert_eq!(
+            waiting_texts(&waiting),
+            vec!["chat says 1", "chat says 2", "chat says 3", "tiles report", "my own line"],
+            "a refused combined message lost lines"
+        );
     }
 
     /// A line sent into a turn is announced once, already pushed and under the

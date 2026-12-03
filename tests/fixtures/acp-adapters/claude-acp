@@ -438,6 +438,12 @@ const ASK_PERMISSION = 'ask permission';
 const WORKER_REPORT = /Worker "[^"]+" (finished|is waiting for an answer|was stopped|stopped with an error)/;
 /** How every watcher's check asks for its answer (routes/workbench/watchers.rs). */
 const WATCHER_CHECK = 'Reply with JSON only, in this shape:';
+/**
+ * Activity a watcher raises a concern about: a check that sees it answers
+ * with one concern, so a case can follow where the note goes.
+ */
+const WATCH_ME = 'WATCH-ME';
+const CONCERN_TEXT = 'The claim was not checked against a test run.';
 
 async function askPermission(id, params) {
   const sessionId = params?.sessionId;
@@ -602,7 +608,10 @@ async function turn(id, params) {
       method: 'session/update',
       params: { sessionId: params?.sessionId, update: {
         sessionUpdate: 'agent_message_chunk', messageId: `watched-${id}-${process.pid}`,
-        content: { type: 'text', text: '{"entries": [], "warnings": [], "drift": [], "asks": []}' },
+        content: { type: 'text', text: JSON.stringify({
+          entries: [], warnings: [], drift: [], asks: [],
+          concerns: asked.includes(WATCH_ME) ? [{ quote: '', text: CONCERN_TEXT, urgent: false }] : [],
+        }) },
       } },
     });
     endTurn(id, params?.sessionId, 'end_turn');

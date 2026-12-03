@@ -113,6 +113,12 @@ reopens the user's decision.
   evidence does not support, such as a timing taken from a build that does
   not hold the change. A warning cites the entry, the words of
   the request or the number; answer it with evidence, or change course.
+- A note that cannot wait (an urgent concern, or a repeat or drift during a
+  turn) interrupts the chat. Other notes wait in the chat's tray and come
+  with its next message, under "Watcher notes". A worker's notes go to its
+  orchestrator instead, inside the worker's report: the orchestrator decides
+  what the worker should hear, and passes on only what matters. A worker
+  waiting on its own run, with nothing new in the ledger, sends no report.
 - Each watcher runs in a side chat of its own, on this chat's account and
   model unless the user picked others. That chat is not one of your
   workers.

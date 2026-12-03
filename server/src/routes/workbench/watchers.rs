@@ -18,6 +18,17 @@
 //! run is a turn of that chat: the check goes in as its prompt and its reply
 //! is read back. The chat can be opened and stopped like any other, is never
 //! a worker, and is never watched itself.
+//!
+//! Where a note goes (docs/designs/watchers-and-topics.md §5). A note that
+//! cannot wait (an urgent concern, or a repeat or drift while the chat is
+//! in a turn) goes into the chat at once, as before. Any other note waits:
+//! a worker's goes to its orchestrator, which decides what the worker should
+//! hear, and every other chat's waits in its own tray of notes, which starts
+//! no turn and goes with the chat's next message. When a worker stops, the
+//! engine holds its report at a report gate until the guards checking that
+//! stop answer, at most `reportWaitSeconds`, and the report carries their
+//! notes. A worker that ends waiting on its own run with nothing new in the
+//! ledger sends no report.
 
 use super::ledger::{block, presented, read, reply_json, sections, tell_ledger, write};
 use super::tell::{from, tell_chat, When};
@@ -104,9 +115,36 @@ fn sent_by(watcher: &Watcher, label: impl Into<String>) -> Value {
     from
 }
 
+/// Triggers a built-in shipped with before its current ones, by preset id,
+/// without the cooldown, which came later. A watcher still on one of these
+/// never chose them: it is moved to the current built-in.
+fn earlier_triggers(id: &str) -> Vec<Value> {
+    match id {
+        // The scribe ran every 30 tool calls (fb760eda until ab256d5d).
+        "scribe" => vec![json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30})],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `triggers` are one of `id`'s earlier built-in defaults: the same
+/// events, interval and tool calls, and no cooldown or the one a fill gave it.
+fn on_earlier_default(id: &str, triggers: &Value, current: &Value) -> bool {
+    let cooldown = triggers.get("cooldownSeconds");
+    if cooldown.is_some_and(|c| *c != current["cooldownSeconds"]) {
+        return false;
+    }
+    earlier_triggers(id).iter().any(|earlier| {
+        ["events", "intervalSeconds", "toolCalls"].iter().all(|key| triggers.get(*key) == earlier.get(*key))
+            && triggers.as_object().is_some_and(|t| t.keys().all(|k| earlier.get(k).is_some() || k == "cooldownSeconds"))
+    })
+}
+
 /// Watchers and presets saved before `returns` and `cooldownSeconds` existed
 /// get them once: a copy of a built-in gets the built-in's, any other every
-/// kind and the default cooldown. After this every one carries its own.
+/// kind and the default cooldown. After this every one carries its own. A
+/// watcher made from a built-in and still on an earlier default of it is
+/// moved to the current one (docs/designs/watchers-and-topics.md §8); one
+/// whose triggers the user changed keeps them.
 async fn fill_settings(state: &WorkbenchState) {
     match write(state, fill_rows).await {
         Ok(0) => {}
@@ -117,9 +155,15 @@ async fn fill_settings(state: &WorkbenchState) {
 
 /// `fill_settings` on the database: how many rows it filled.
 fn fill_rows(db: &rusqlite::Connection) -> Result<usize, String> {
-    let fill = |value: &mut Value, id: &str| -> bool {
+    let fill = |value: &mut Value, id: &str, watcher: bool| -> bool {
         let known = built_in().into_iter().find(|b| b["id"] == id);
         let mut changed = false;
+        if let Some(current) = known.as_ref().filter(|_| watcher && value["builtIn"] == true) {
+            if on_earlier_default(id, &value["triggers"], &current["triggers"]) {
+                value["triggers"] = current["triggers"].clone();
+                changed = true;
+            }
+        }
         if value.get("returns").is_none() {
             value["returns"] = known.as_ref().map_or_else(|| json!(KINDS), |b| b["returns"].clone());
             changed = true;
@@ -139,7 +183,7 @@ fn fill_rows(db: &rusqlite::Connection) -> Result<usize, String> {
         };
         for (owner, id, text) in rows {
             let Ok(mut value) = serde_json::from_str::<Value>(&text) else { continue };
-            if !value.is_object() || !fill(&mut value, &id) {
+            if !value.is_object() || !fill(&mut value, &id, table == "watcher") {
                 continue;
             }
             db.execute(&format!("UPDATE {table} SET {column} = ?1 WHERE {key} = ?2 AND id = ?3"), rusqlite::params![value.to_string(), owner, id])
@@ -177,12 +221,48 @@ pub(crate) struct Handle {
     /// watcher). Runs on several chats start together, and a reply read off
     /// a shared chat would otherwise go to every one of them.
     turns: Arc<Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>>,
+    /// Workers' reports held for their guards, and the guards that missed one.
+    gates: Arc<Mutex<Gates>>,
 }
+
+/// A worker's report held until the guards checking its stop answer.
+struct Gate {
+    /// When the gate opened: a run that started before it checked older work.
+    opened: Instant,
+    /// What the worker's turn ended in.
+    ended_in: String,
+    /// The guards it waits for, as (owner chat, watcher), with their names.
+    pending: HashMap<(String, String), String>,
+    notes: Vec<String>,
+    failed: Vec<String>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+#[derive(Default)]
+struct Gates {
+    /// By worker.
+    open: HashMap<String, Gate>,
+    /// Guards, as (owner chat, watcher, worker), still checking a stop whose
+    /// report went without them, with when that gate opened: their notes
+    /// follow as a message of their own.
+    late: HashMap<(String, String, String), Instant>,
+}
+
+/// How long a worker's report waits for its guards unless a guard sets
+/// `reportWaitSeconds`.
+pub(super) const REPORT_WAIT: u64 = 180;
 
 impl Handle {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = mpsc::unbounded_channel();
-        Handle { sender, receiver: Arc::new(Mutex::new(Some(receiver))), checking: Arc::default(), stopping: Arc::default(), turns: Arc::default() }
+        Handle {
+            sender,
+            receiver: Arc::new(Mutex::new(Some(receiver))),
+            checking: Arc::default(),
+            stopping: Arc::default(),
+            turns: Arc::default(),
+            gates: Arc::default(),
+        }
     }
 
     fn send(&self, message: Message) {
@@ -310,12 +390,17 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             state.watchers.send(Message::Run { session: session.id.clone(), watcher: id });
             Ok(Json(json!({"ok": true})))
         }
+        "notes" => {
+            let owner = session.id.clone();
+            let notes = read(&state, move |db| ledger::waiting_notes(db, &owner)).await?;
+            Ok(Json(json!({"notes": notes})))
+        }
         "runs" => {
             let (id, owner) = (watcher()?, session.id.clone());
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, preset.save or preset.delete").into()),
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, preset.save or preset.delete").into()),
     }
 }
 
@@ -450,6 +535,11 @@ struct Watcher {
     paused: bool,
     /// The kinds of reply it may send back; any other kind is ignored.
     returns: Vec<String>,
+    /// Whether it is a guard: it warns or raises concerns, and a worker's
+    /// report waits for it.
+    guard: bool,
+    /// How long a worker's report waits for it.
+    report_wait: Duration,
 }
 
 async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
@@ -463,10 +553,11 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
     rows.into_iter().map(|(session, id, config, paused)| {
         let config: Value = serde_json::from_str(&config).unwrap_or_default();
         let triggers = &config["triggers"];
-        let returns = match config["returns"].as_array() {
+        let returns: Vec<String> = match config["returns"].as_array() {
             Some(kinds) => kinds.iter().filter_map(Value::as_str).filter(|k| KINDS.contains(k)).map(str::to_string).collect(),
             None => KINDS.iter().map(|kind| kind.to_string()).collect(),
         };
+        let guard = returns.iter().any(|kind: &String| ["warnings", "drift", "concerns"].contains(&kind.as_str()));
         Watcher {
             session,
             name: config["name"].as_str().unwrap_or(&id).to_string(),
@@ -479,6 +570,8 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
             cooldown: Duration::from_secs(triggers["cooldownSeconds"].as_u64().unwrap_or(COOLDOWN)),
             paused,
             returns,
+            guard,
+            report_wait: Duration::from_secs(triggers["reportWaitSeconds"].as_u64().unwrap_or(REPORT_WAIT)),
         }
     }).collect()
 }
@@ -579,6 +672,9 @@ struct Engine {
     prompted_by: HashMap<String, (String, String)>,
     /// Lines watchers sent into a chat: not the chat's own activity.
     from_watchers: HashMap<String, HashSet<String>>,
+    /// When each worker's stop was last reported (or held at a gate), for
+    /// whether a stop while waiting on its own run has news.
+    reported: HashMap<String, String>,
     finished: mpsc::UnboundedSender<(String, String, String)>,
 }
 
@@ -601,6 +697,7 @@ pub(super) fn start(state: WorkbenchState) {
             cursors: HashMap::new(),
             prompted_by: HashMap::new(),
             from_watchers: HashMap::new(),
+            reported: HashMap::new(),
             finished,
         };
         let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -726,9 +823,15 @@ impl Engine {
                 let ended = before.as_deref().is_some_and(is_mid_turn)
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
-                    self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
+                    let answering = self.prompted_by.contains_key(chat);
+                    let fired = Instant::now();
+                    let guards = self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
                     self.prompted_by.remove(chat);
                     self.from_watchers.remove(chat);
+                    // A worker's turn that answered a watcher is not reported.
+                    if parent.is_some() && !answering {
+                        self.stopped(chat, &now, guards, fired).await;
+                    }
                 }
             }
             _ => {}
@@ -738,9 +841,12 @@ impl Engine {
     /// Run each watcher of `chat` listening for one of `events`, when the
     /// chat said something since it last ran. One running or cooling down
     /// runs once it is free; one whose own line started the turn does not.
-    fn fire(&mut self, chat: &str, parent: Option<&str>, events: &[&str], trigger: &str) {
+    /// Says which guards will check what the chat said: the ones launched
+    /// now and the ones that run once their current run ends.
+    fn fire(&mut self, chat: &str, parent: Option<&str>, events: &[&str], trigger: &str) -> Vec<Watcher> {
         let version = self.activity.get(chat).map_or(0, |a| a.version);
         let answering = self.prompted_by.get(chat).cloned();
+        let mut checking = Vec::new();
         for watcher in self.covering(chat, parent) {
             let listens = watcher.events.iter().any(|e| {
                 // A worker's report is its turn's end, heard by its orchestrator's watcher.
@@ -754,11 +860,98 @@ impl Engine {
                 continue;
             }
             if cursor.running || cooling(&watcher, cursor) {
+                if !cooling(&watcher, cursor) && watcher.guard {
+                    checking.push(watcher.clone());
+                }
                 cursor.waiting.get_or_insert_with(|| trigger.to_string());
             } else {
                 self.launch(&watcher, chat, trigger);
+                if watcher.guard {
+                    checking.push(watcher);
+                }
             }
         }
+        checking
+    }
+
+    /// Worker `worker`'s turn ended in `ended_in`, with `guards` checking it.
+    /// An error or a stop is reported at once, and the guards' notes follow.
+    /// A finish is held at a report gate for the guards. A worker waiting on
+    /// its own run is reported only when it recorded something since its
+    /// last report. A gate still open for an earlier stop is reported first.
+    /// `fired` is when the guards were started: a run that began before it
+    /// checked older work.
+    async fn stopped(&mut self, worker: &str, ended_in: &str, guards: Vec<Watcher>, fired: Instant) {
+        if ended_in == "waiting_for_agents" {
+            let (chat, since) = (worker.to_string(), self.reported.get(worker).cloned().unwrap_or_default());
+            let news = read(&self.state, move |db| ledger::entries_since(db, &chat, &since)).await.unwrap_or(0);
+            if news == 0 {
+                return;
+            }
+        }
+        self.reported.insert(worker.to_string(), now());
+        let earlier = self.state.watchers.gates.lock().unwrap().open.remove(worker);
+        if let Some(gate) = earlier {
+            let (state, worker, ended_in) = (self.state.clone(), worker.to_string(), gate.ended_in.clone());
+            let checked = close(&state, &worker, gate);
+            tokio::spawn(async move { super::workers::report(&state, &worker, &ended_in, checked).await });
+        }
+        let mut guards = guards;
+        guards.sort_by(|a, b| (&a.session, &a.id).cmp(&(&b.session, &b.id)));
+        guards.dedup_by(|a, b| a.session == b.session && a.id == b.id);
+        let (state, worker, ended_in) = (self.state.clone(), worker.to_string(), ended_in.to_string());
+        if guards.is_empty() || ended_in != "idle" && ended_in != "waiting_for_agents" {
+            // Reported now; a guard still checking sends its notes after.
+            let opened = fired;
+            {
+                let mut gates = state.watchers.gates.lock().unwrap();
+                for guard in &guards {
+                    gates.late.insert((guard.session.clone(), guard.id.clone(), worker.clone()), opened);
+                }
+            }
+            let checked = super::workers::Checked { running: guards.iter().map(|g| g.name.clone()).collect(), ..Default::default() };
+            tokio::spawn(async move { super::workers::report(&state, &worker, &ended_in, checked).await });
+            return;
+        }
+        let wait = guards.iter().map(|g| g.report_wait).max().unwrap_or_default();
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let opened = fired;
+        let gate = Gate {
+            opened,
+            ended_in: ended_in.clone(),
+            pending: guards.iter().map(|g| ((g.session.clone(), g.id.clone()), g.name.clone())).collect(),
+            notes: Vec::new(),
+            failed: Vec::new(),
+            notify: notify.clone(),
+        };
+        state.watchers.gates.lock().unwrap().open.insert(worker.clone(), gate);
+        tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                let waiting = {
+                    let gates = state.watchers.gates.lock().unwrap();
+                    match gates.open.get(&worker) {
+                        // Reported already, with a later stop.
+                        Some(gate) if gate.opened != opened => return,
+                        None => return,
+                        Some(gate) => !gate.pending.is_empty(),
+                    }
+                };
+                if !waiting || tokio::time::timeout_at(deadline, notify.notified()).await.is_err() {
+                    break;
+                }
+            }
+            let gate = {
+                let mut gates = state.watchers.gates.lock().unwrap();
+                match gates.open.get(&worker) {
+                    Some(gate) if gate.opened == opened => gates.open.remove(&worker),
+                    _ => None,
+                }
+            };
+            let Some(gate) = gate else { return };
+            let checked = close(&state, &worker, gate);
+            super::workers::report(&state, &worker, &ended_in, checked).await;
+        });
     }
 
     fn cursor(&mut self, watcher: &Watcher, chat: &str) -> &mut Cursor {
@@ -824,24 +1017,109 @@ impl Engine {
         cursor.running = true;
         cursor.waiting = None;
         let key = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
+        let started = cursor.last;
         let (state, watcher, chat, trigger, finished) =
             (self.state.clone(), watcher.clone(), chat.to_string(), trigger.to_string(), self.finished.clone());
         tokio::spawn(async move {
             let checking = (watcher.session.clone(), watcher.id.clone());
             state.watchers.checking.lock().unwrap()
                 .insert(checking.clone(), json!({"chat": chat, "trigger": trigger, "since": now()}));
-            run(&state, &watcher, &chat, &trigger, &said).await;
+            run(&state, &watcher, &chat, &trigger, &said, started).await;
             state.watchers.checking.lock().unwrap().remove(&checking);
             let _ = finished.send(key);
         });
     }
 }
 
+/// Close worker `worker`'s report gate: what its guards found, for the
+/// report. A guard still checking is marked late, so its notes follow.
+fn close(state: &WorkbenchState, worker: &str, gate: Gate) -> super::workers::Checked {
+    let mut gates = state.watchers.gates.lock().unwrap();
+    let mut running: Vec<String> = Vec::new();
+    for ((session, id), name) in gate.pending {
+        gates.late.insert((session, id, worker.to_string()), gate.opened);
+        running.push(name);
+    }
+    running.sort();
+    super::workers::Checked { notes: gate.notes, running, failed: gate.failed }
+}
+
+/// A run of `watcher` on `chat` that began at `started` ended, failed or
+/// not: a report gate stops waiting for it, and it is no longer late.
+fn finished_check(state: &WorkbenchState, watcher: &Watcher, chat: &str, started: Instant, failed: bool) {
+    let key = (watcher.session.clone(), watcher.id.clone());
+    let mut gates = state.watchers.gates.lock().unwrap();
+    if let Some(gate) = gates.open.get_mut(chat).filter(|gate| started >= gate.opened) {
+        if gate.pending.remove(&key).is_some() {
+            if failed {
+                gate.failed.push(watcher.name.clone());
+            }
+            gate.notify.notify_one();
+        }
+    }
+    let late = (key.0, key.1, chat.to_string());
+    if gates.late.get(&late).is_some_and(|opened| started >= *opened) {
+        gates.late.remove(&late);
+    }
+}
+
+/// Where notes that can wait go. A worker's go to its orchestrator: into
+/// the report held for them, as a message of their own when that report
+/// already went without them, or else into the orchestrator's tray. Any
+/// other chat's wait in its own tray. Each note is `(key, text)`; a note
+/// already waiting under the same key is replaced, not added again.
+async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name: &str, started: Instant, notes: Vec<(String, String)>) {
+    if notes.is_empty() {
+        return;
+    }
+    let chat = session.id.clone();
+    let key = (watcher.session.clone(), watcher.id.clone());
+    let notes: Vec<(String, String)> = notes.into_iter()
+        .map(|(k, text)| (format!("{}/{}:{k}", watcher.session, watcher.id), text))
+        .collect();
+    let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker());
+    let Some(orchestrator) = orchestrator else {
+        for (k, text) in notes {
+            let (owner, about) = (chat.clone(), chat.clone());
+            if let Err(error) = write(state, move |db| ledger::hold_note(db, &owner, &about, &k, &text)).await {
+                tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
+            }
+        }
+        return;
+    };
+    let notes: Vec<(String, String)> = notes.into_iter().map(|(k, text)| (k, format!("Worker \"{name}\": {text}"))).collect();
+    let late = {
+        let mut gates = state.watchers.gates.lock().unwrap();
+        if let Some(gate) = gates.open.get_mut(&chat).filter(|gate| started >= gate.opened && gate.pending.contains_key(&key)) {
+            gate.notes.extend(notes.iter().map(|(_, text)| text.clone()));
+            return;
+        }
+        gates.late.get(&(key.0.clone(), key.1.clone(), chat.clone())).is_some_and(|opened| started >= *opened)
+    };
+    if late {
+        let line = format!("Worker \"{name}\": {} notes", watcher.name);
+        let texts: Vec<&str> = notes.iter().map(|(_, text)| text.as_str()).collect();
+        let details = format!(
+            "{} checked the worker's last stop after its report went. The worker has not seen these; decide what it should hear:\n- {}",
+            watcher.name,
+            texts.join("\n- ")
+        );
+        tell_chat(state, &orchestrator, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::TurnEnd).await;
+        return;
+    }
+    for (k, text) in notes {
+        let (owner, about) = (orchestrator.clone(), chat.clone());
+        if let Err(error) = write(state, move |db| ledger::hold_note(db, &owner, &about, &k, &text)).await {
+            tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
+        }
+    }
+}
+
 // --- One run ---------------------------------------------------------------------------------
 
-async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str) {
+async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str, started: Instant) {
     let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": []});
-    let status = match check(state, watcher, chat, said, &mut result).await {
+    let status = match check(state, watcher, chat, said, started, &mut result).await {
         Ok(false) => "stopped",
         Ok(true) if ["warnings", "drift", "concerns"].iter().any(|kind| result[*kind].as_array().is_some_and(|list| !list.is_empty())) => "warned",
         Ok(true) => "quiet",
@@ -851,6 +1129,7 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
             "error"
         }
     };
+    finished_check(state, watcher, chat, started, status == "error");
     let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
     let stored = write(state, move |db| {
         db.execute(
@@ -996,7 +1275,7 @@ async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String
 }
 
 /// One run; `false` when the user stopped it.
-async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, result: &mut Value) -> Result<bool, String> {
+async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, started: Instant, result: &mut Value) -> Result<bool, String> {
     let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} has been removed"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
     let asks = state.database().asks(session.id.clone()).await?;
@@ -1055,14 +1334,13 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let ask = format!(
             "#{n} in {slug}, \"{title}\", was dropped without a reason. Why did the outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it: atelier tool ledger explain {slug} {n}"
         );
+        // Only the chat that dropped it is asked; its orchestrator sees the
+        // entry in the ledger and the answer in the worker's report.
         tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), sent_by(watcher, label.clone()), When::TurnEnd).await;
-        if let Some(orchestrator) = &orchestrator {
-            let line = format!("Worker \"{name}\": #{n} unexplained");
-            let details = format!("Worker \"{name}\" ({chat}) dropped #{n} in {slug}, \"{title}\", without explaining why it turned out as it did. It was asked to find out why.");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::TurnEnd).await;
-        }
     }
 
+    // Each note with the key that tells a repeat of it from a new one.
+    let mut keyed: Vec<(String, String)> = Vec::new();
     // Warnings cite an entry; a chat mid-turn is interrupted.
     let mut warned = Vec::new();
     for warning in reply["warnings"].as_array().into_iter().flatten() {
@@ -1074,6 +1352,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let Some(slug) = slug else { continue };
         let text = warning["text"].as_str().unwrap_or("").trim().to_string();
         warned.push(format!("#{entry} ({slug}): {text}"));
+        keyed.push((format!("repeat:{slug}#{entry}"), format!("{label}: repeats #{entry} ({slug}): {text}")));
         result["warnings"].as_array_mut().unwrap().push(json!({"entry": entry, "topic": slug, "text": text}));
     }
     let mut drifted = Vec::new();
@@ -1081,6 +1360,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let line = drift["asked"].as_str().unwrap_or("").trim().to_string();
         let text = drift["text"].as_str().unwrap_or("").trim().to_string();
         drifted.push(format!("You were asked: \"{line}\". {text}"));
+        keyed.push((format!("drift:{line}"), format!("{label}: drift from \"{line}\": {text}")));
         result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
     let mut concerned = Vec::new();
@@ -1092,10 +1372,24 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
             continue;
         }
         urgent |= concern["urgent"] == true;
-        concerned.push(if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") });
+        let said = if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") };
+        keyed.push((format!("concern:{}", if quote.is_empty() { &text } else { &quote }), format!("{label}: {said}")));
+        concerned.push(said);
         result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
     }
-    if !warned.is_empty() || !drifted.is_empty() || !concerned.is_empty() {
+    // What cannot wait goes in now: an urgent concern, or a repeat or drift
+    // while the chat is in a turn. Everything else waits (`hold`).
+    let mid_turn = state.registry.mid_turn(chat).await.unwrap_or(false);
+    let now_needed = urgent || (mid_turn && (!warned.is_empty() || !drifted.is_empty()));
+    let asks: Vec<String> = reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str)
+        .map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect();
+    if watcher.guard {
+        // A guard's questions wait like its other notes.
+        keyed.extend(asks.iter().map(|ask| (format!("ask:{ask}"), format!("{label} asks: {ask}"))));
+    }
+    if !now_needed {
+        hold(state, watcher, &session, &name, started, keyed).await;
+    } else if !warned.is_empty() || !drifted.is_empty() || !concerned.is_empty() {
         let mut body = Vec::new();
         if !warned.is_empty() {
             body.push(format!("This repeats work the ledger already holds:\n{}", warned.join("\n")));
@@ -1117,18 +1411,17 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         };
         let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        // A repeat or drift goes in now; a concern waits for the turn's end unless urgent.
-        let when = if warned.is_empty() && drifted.is_empty() && !urgent { When::TurnEnd } else { When::Now };
-        tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
-        if let Some(orchestrator) = &orchestrator {
+        tell_chat(state, chat, message, sent_by(watcher, line.clone()), When::Now).await;
+        if let Some(orchestrator) = orchestrator.as_ref().filter(|_| session.is_worker()) {
             let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
             let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
             let line = format!("Worker \"{name}\": {label}: {what}");
             tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), When::TurnEnd).await;
         }
     }
-    for ask in reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|a| !a.trim().is_empty()) {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(ask)), sent_by(watcher, format!("{label} asks")), When::TurnEnd).await;
+    let asks_now = if !watcher.guard || now_needed { asks } else { Vec::new() };
+    for ask in asks_now {
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), When::TurnEnd).await;
     }
     Ok(true)
 }
@@ -1163,5 +1456,33 @@ mod fill_tests {
         assert_eq!(config("watcher_preset", "preset", "scribe")["returns"], json!(["entries", "asks"]));
         assert_eq!(config("watcher", "config", "mine").to_string(), kept, "a watcher that had both was changed");
         assert_eq!(fill_rows(&db).unwrap(), 0, "a second fill changed rows again");
+    }
+
+    /// The scribe's triggers as first built in: every event, every ten
+    /// minutes and every 30 tool calls (fb760eda), given a cooldown later.
+    fn first_scribe() -> Value {
+        json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30, "cooldownSeconds": 300})
+    }
+
+    #[test]
+    fn a_built_in_watcher_left_on_an_old_default_is_reset_and_an_edited_one_is_kept() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        ledger::ensure_schema(&db).unwrap();
+        let scribe = built_in().into_iter().find(|b| b["id"] == "scribe").unwrap();
+        let mut old = scribe.clone();
+        old["triggers"] = first_scribe();
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'scribe', ?1, 'now')", [old.to_string()]).unwrap();
+        let mut edited = scribe.clone();
+        edited["triggers"] = first_scribe();
+        edited["triggers"]["toolCalls"] = json!(12);
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('b', 'scribe', ?1, 'now')", [edited.to_string()]).unwrap();
+
+        fill_rows(&db).unwrap();
+        let config = |session: &str| -> Value {
+            let text: String = db.query_row("SELECT config FROM watcher WHERE session = ?1 AND id = 'scribe'", [session], |row| row.get(0)).unwrap();
+            serde_json::from_str(&text).unwrap()
+        };
+        assert_eq!(config("a")["triggers"], scribe["triggers"], "a scribe left on its first default kept the old triggers");
+        assert_eq!(config("b")["triggers"]["toolCalls"], 12, "a scribe the user edited was reset");
     }
 }

@@ -309,7 +309,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
             }
         }
         "add" => println!("Added watcher {}.", id()?),
-        "run" => println!("Running {}. Warnings will be posted to this chat.", id()?),
+        "run" => println!("Running {}. Its notes come with this chat's next message, or at once when they cannot wait.", id()?),
         _ => println!("Done."),
     }
     Ok(0)
