@@ -2226,15 +2226,17 @@ impl WorkbenchRegistry {
             .collect()
     }
 
-    /// The project's checkouts with their branch, size, uncommitted changes
-    /// and chats.
+    /// The project's checkouts with their branch, size if it was measured,
+    /// uncommitted changes and chats.
     async fn list_worktrees(&self, project: &Path) -> Result<Value, String> {
         let trees = super::worktrees::list(project).await?;
         let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
         let sessions = self.database.list_sessions(None).await?;
         let mut listed = Vec::new();
         for (tree, root) in trees.iter().zip(&roots) {
-            let (bytes, dirty) = tokio::join!(super::worktrees::size(root), super::worktrees::dirty(root));
+            // A size only once somebody measured it (`worktree.measure`).
+            let bytes = super::worktrees::measured(root);
+            let dirty = super::worktrees::dirty(root).await;
             let chats: Vec<Value> = Self::chats_in(&sessions, root, &roots)
                 .into_iter()
                 .map(|session| json!({"sessionId":session.id,"title":session.title,"state":session.state}))
@@ -2250,6 +2252,20 @@ impl WorkbenchRegistry {
             }));
         }
         Ok(json!({"trees": listed}))
+    }
+
+    /// Measure one checkout of the project, leaving out the project's other
+    /// checkouts that sit inside it.
+    async fn measure_worktree(&self, project: &Path, path: &Path) -> Result<Value, String> {
+        let trees = super::worktrees::list(project).await?;
+        let roots: Vec<PathBuf> = trees.iter().map(|tree| super::worktrees::canonical(&tree.path)).collect();
+        let target = super::worktrees::canonical(path);
+        if !roots.contains(&target) {
+            return Err(format!("{} is not a worktree of this project", path.display()));
+        }
+        let inside: Vec<PathBuf> = roots.iter().filter(|root| **root != target && root.starts_with(&target)).cloned().collect();
+        let bytes = super::worktrees::measure(&target, inside).await;
+        Ok(json!({"bytes": bytes}))
     }
 
     /// Remove a checkout that is not the project's own folder. Its branch is
@@ -2816,6 +2832,11 @@ impl WorkbenchRegistry {
                     self.list_worktrees(Path::new(&session.project_path)).await
                 }
             },
+            CommandKind::WorktreeMeasure => {
+                let project = Path::new(Self::field(command, "projectPath")?);
+                let path = Path::new(Self::field(command, "path")?);
+                self.measure_worktree(project, path).await
+            }
             CommandKind::WorktreeDelete => {
                 let project = Path::new(Self::field(command, "projectPath")?);
                 let path = Path::new(Self::field(command, "path")?);

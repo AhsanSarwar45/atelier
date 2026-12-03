@@ -1759,7 +1759,8 @@ export interface Worktree {
   branch: string | null;
   isMain: boolean;
   dirty: boolean;
-  bytes: number;
+  /** The size, once somebody measured it with `worktree.measure`. */
+  bytes: number | null;
   chats: Array<{ sessionId: string; title: string | null; state: string }>;
 }
 
