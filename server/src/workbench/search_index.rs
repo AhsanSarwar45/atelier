@@ -1272,9 +1272,17 @@ fn index_session(
                            LEFT JOIN message ON message.session_id = item.session_id
                                 AND message.message_id = substr(item.item_key, 9)
                                 AND item.item_key >= 'message:' AND item.item_key < 'message;'
-                          WHERE item.session_id=?1 AND item.parent_id IS NULL
-                            AND (item.updated_seq>?2 OR item.item_key IN
-                                  (SELECT item_key FROM pending_delta WHERE session_id=?1))
+                          WHERE item.rowid IN (
+                                  -- The changed items, through `transcript_item_changed`,
+                                  -- and those a reply still arriving adds to.
+                                  SELECT rowid FROM transcript_item INDEXED BY transcript_item_changed
+                                   WHERE session_id=?1 AND updated_seq>?2
+                                  UNION
+                                  SELECT changed.rowid FROM pending_delta AS piece
+                                    JOIN transcript_item AS changed
+                                      ON changed.session_id=piece.session_id AND changed.item_key=piece.item_key
+                                   WHERE piece.session_id=?1)
+                            AND item.parent_id IS NULL
                             AND item.visible = 1
                             AND ((item.item_key >= 'message:' AND item.item_key < 'message;')
                               OR (item.item_key >= 'tool:' AND item.item_key < 'tool;'))

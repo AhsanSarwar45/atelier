@@ -181,6 +181,8 @@ fn carried(name: &str) -> Option<(EmbeddedFile, bool)> {
 
 fn main() {
     atelier::allocator::settle();
+    // Before any database is opened, so every connection is counted.
+    atelier::io_count::install();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -656,6 +658,9 @@ async fn serve(open_browser: bool) {
     // Build the router
     let app = Router::new()
         .route("/api/health", get(routes::health))
+        // What each job and thread has read and written through SQLite
+        // (io_count.rs).
+        .route("/api/workbench/io", get(routes::io))
         // Where an AI search's agent searches, whatever it is searching; the
         // run's own token says which (search/agent.rs, bw-21a2.6).
         .route(

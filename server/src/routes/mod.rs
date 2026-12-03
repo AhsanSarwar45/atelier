@@ -62,6 +62,12 @@ pub struct HealthResponse {
 ///
 /// Returns a JSON response indicating the server is running, and which copy of
 /// it is doing the running.
+/// GET /api/workbench/io: each job's and thread's reads and writes through
+/// SQLite since the app started, and which went over budget in the last minute.
+pub async fn io() -> impl IntoResponse {
+    Json(serde_json::json!({"jobs": crate::io_count::report(), "budgetPerMinute": crate::io_count::BUDGET}))
+}
+
 pub async fn health() -> impl IntoResponse {
     Json(HealthResponse {
         status: "ok",

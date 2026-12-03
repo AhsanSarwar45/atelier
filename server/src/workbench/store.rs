@@ -539,7 +539,9 @@ const BACKGROUND_OUTPUTS_SQL: &str = r#"SELECT tool_call_id, json_extract(output
 
 /// The calls the chat's items show still running, read off the item keys
 /// alone, so no other item's JSON is opened.
-const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_item
+/// The condition is `transcript_item_running`'s, word for word, so SQLite
+/// answers from that index.
+const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_item INDEXED BY transcript_item_running
    WHERE session_id = ?1 AND item_key >= 'tool:' AND item_key < 'tool;'
      AND json_extract(json,'$.status') = 'running'
      AND COALESCE(json_extract(json,'$.endedAt'),0) = 0"#;
@@ -598,6 +600,7 @@ impl Store {
             std::fs::create_dir_all(parent)
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         }
+        crate::io_count::install();
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(10))?;
         connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -628,6 +631,7 @@ impl Store {
     /// query-only: a read that tried to write would fail rather than take the
     /// write lock the sends and stops need (bw-0xeav.3).
     pub fn open_reader(path: &Path) -> rusqlite::Result<Self> {
+        crate::io_count::install();
         let connection = Connection::open_with_flags(
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -3849,6 +3853,17 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
            );
            CREATE INDEX IF NOT EXISTS transcript_item_page
              ON transcript_item(session_id, visible, position DESC);
+           -- The items changed since a seq, for the jobs that follow a chat
+           -- (search, the storage measure) without reading its history.
+           CREATE INDEX IF NOT EXISTS transcript_item_changed
+             ON transcript_item(session_id, updated_seq);
+           -- The calls still running, so finding them reads no finished
+           -- call's JSON (`UNFINISHED_TOOLS_SQL` repeats this condition).
+           CREATE INDEX IF NOT EXISTS transcript_item_running
+             ON transcript_item(session_id, item_key)
+             WHERE item_key >= 'tool:' AND item_key < 'tool;'
+               AND json_extract(json,'$.status') = 'running'
+               AND COALESCE(json_extract(json,'$.endedAt'),0) = 0;
            CREATE TABLE IF NOT EXISTS removed_item (
              session_id TEXT NOT NULL,
              item_key TEXT NOT NULL,

@@ -66,6 +66,8 @@ pub mod transcript_images;
 pub mod session_policy;
 pub mod signin;
 pub mod storage_index;
+#[cfg(test)]
+mod read_cost_tests;
 pub mod store;
 pub mod summary;
 pub mod grids;
