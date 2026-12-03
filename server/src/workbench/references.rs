@@ -716,6 +716,8 @@ mod tests {
                 DiffHunk { old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, lines: vec![line("removed", "one"), line("added", "uno"), line("context", "two")] },
                 DiffHunk { old_start: 40, old_lines: 1, new_start: 40, new_lines: 2, lines: vec![line("context", "forty"), line("added", "more")] },
             ],
+            omitted: None,
+            bytes: None,
         }
     }
 
