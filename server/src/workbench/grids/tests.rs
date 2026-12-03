@@ -926,3 +926,50 @@ fn a_grid_from_before_checks_keeps_working_with_the_agents_own_checks() {
     // The grid shows these cells as needing a check, but nothing it had is lost.
     assert_eq!(with_checks(&loaded, "glare", "gpu", json!({}))["needsCheck"], true);
 }
+
+/// What the task list reads for a task does not grow with the grid its cells
+/// are in: a task in a large grid whose cells hold long proofs and notes lists
+/// on about the pages of one in a small, bare grid. Twice as many is allowed:
+/// a larger grid has deeper indexes, and each task reads its own cells and
+/// their notes. Reading the grid whole costs a hundred times as many.
+#[test]
+fn listing_tasks_reads_the_same_pages_whatever_the_size_of_their_grid() {
+    let pages_for = |rows: usize, note: usize| {
+        let (directory, store) = store();
+        let found: Vec<search::Found> =
+            (0..rows).map(|row| found(&format!("row{row}"), &[&format!("camera/row{row}.rs")])).collect();
+        approved(&store, "s1", "camera", found);
+        store.connection().execute("UPDATE grid_cell SET reason = ?1", ["a long note on the cell. ".repeat(note)]).unwrap();
+        let mut numbers = Vec::new();
+        for row in 0..30 {
+            let cells = json!([{"grid": "camera", "row": format!("row{row}"), "col": "gpu"}]);
+            numbers.push(task_create(&store, &format!("s{row}"), cells).unwrap().task.number);
+        }
+        drop(store);
+        let reader = Store::open_reader(&directory.path().join("workbench.db")).unwrap();
+        let tasks: Vec<tasks::TaskRow> =
+            numbers.iter().map(|n| tasks::get(reader.connection(), "p", *n).unwrap().unwrap()).collect();
+        touched(reader.connection(), || tasks.iter().map(|task| tasks::to_json(&reader, task)).collect::<Vec<_>>())
+    };
+    let small = pages_for(40, 0);
+    let large = pages_for(400, 160);
+    println!("listing read {large} pages for thirty tasks of a large grid and {small} of a small one");
+    assert!(
+        large <= small * 2,
+        "listing read {large} pages for thirty tasks of a large grid and {small} of a small one: each task reads its whole grid"
+    );
+}
+
+/// Pages `run` read from the database, through SQLite's cache, its memory map
+/// or a read call alike (`io_count`): the work a read does, which a warm cache
+/// hides from a count of misses.
+pub(super) fn touched<R>(_connection: &rusqlite::Connection, run: impl FnOnce() -> R) -> i64 {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let name = format!("grid test {}", RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    {
+        let _doing = crate::io_count::doing(&name);
+        run();
+    }
+    let read = crate::io_count::report().into_iter().find(|work| work.name == name).map_or(0, |work| work.read);
+    (read / 4096) as i64
+}

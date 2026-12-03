@@ -6,6 +6,7 @@ pub mod db;
 pub mod doing;
 pub mod handover;
 pub mod identity;
+pub mod io_count;
 pub mod laid_down;
 pub mod launch;
 pub mod join;

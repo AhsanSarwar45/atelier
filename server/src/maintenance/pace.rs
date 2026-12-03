@@ -137,6 +137,7 @@ impl<R: Read> Read for Paced<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let read = self.inner.read(buffer)?;
         self.pace.spent(read as u64);
+        crate::io_count::file_read(read as u64);
         self.since += read as u64;
         if self.since >= STEP {
             self.since = 0;

@@ -100,7 +100,11 @@ fn take_turn(
     let job = &mut jobs[chosen];
     let began = Instant::now();
     let before = thread_bytes();
-    let turn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (job.turn)(pace)));
+    let turn = {
+        // What the turn reads and writes through SQLite is the job's (`io_count`).
+        let _doing = crate::io_count::doing(job.name);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (job.turn)(pace)))
+    };
     pace.settle();
     due[chosen] = match turn {
         Ok(Turn::More) => Instant::now(),

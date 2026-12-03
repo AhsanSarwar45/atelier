@@ -3519,11 +3519,48 @@ pub fn cell_shape(connection: &Connection, project: &str, number: i64) -> rusqli
     if named.iter().any(|(other, _, _)| other != slug) {
         return Ok(Value::Null);
     }
-    let Some(loaded) = load(connection, project, slug)? else { return Ok(Value::Null) };
     let mine: HashSet<(&str, &str)> = named.iter().map(|(_, row, col)| (row.as_str(), col.as_str())).collect();
+    if !could_be_whole(connection, project, slug, &mine)? {
+        return Ok(Value::Null);
+    }
+    let Some(loaded) = load(connection, project, slug)? else { return Ok(Value::Null) };
     Ok(shape_of(&loaded, &mine).map_or(Value::Null, |(kind, id, name)| {
         json!({"grid": slug, "kind": kind, "id": id, "name": name, "count": mine.len()})
     }))
+}
+
+/// Whether `mine` may make up a whole row, column or grid: false as soon as
+/// one cell of each place it could fill is neither `mine` nor settled. Most
+/// tasks are answered here from a few cells, so the task list does not load
+/// a large grid once for every task that claims cells of it. `shape_of`
+/// decides the rest.
+fn could_be_whole(connection: &Connection, project: &str, slug: &str, mine: &HashSet<(&str, &str)>) -> rusqlite::Result<bool> {
+    let rows: HashSet<&str> = mine.iter().map(|(row, _)| *row).collect();
+    let cols: HashSet<&str> = mine.iter().map(|(_, col)| *col).collect();
+    let claimed = Value::from(mine.iter().map(|(row, col)| format!("{row}\u{1f}{col}")).collect::<Vec<_>>()).to_string();
+    // A live cell outside `mine` that still needs work, within `place`.
+    let blocked = |place: &str, value: &str| -> rusqlite::Result<bool> {
+        connection
+            .prepare_cached(&format!(
+                "SELECT 1 FROM grid_cell AS cell
+                   JOIN grid_row AS row ON row.project_id = cell.project_id AND row.slug = cell.slug AND row.id = cell.row
+                   JOIN grid_column AS col ON col.project_id = cell.project_id AND col.slug = cell.slug AND col.id = cell.col
+                  WHERE cell.project_id = ?1 AND cell.slug = ?2 AND {place}
+                    AND cell.state NOT IN ('proved', 'na')
+                    AND row.kind <> 'reference' AND row.missing_since IS NULL AND row.removed_at IS NULL
+                    AND col.retired_at IS NULL
+                    AND cell.row || char(31) || cell.col NOT IN (SELECT value FROM json_each(?4))
+                  LIMIT 1"
+            ))?
+            .exists(params![project, slug, value, claimed])
+    };
+    if rows.len() == 1 && !blocked("cell.row = ?3", rows.iter().next().unwrap())? {
+        return Ok(true);
+    }
+    if cols.len() == 1 && !blocked("cell.col = ?3", cols.iter().next().unwrap())? {
+        return Ok(true);
+    }
+    Ok(rows.len() > 1 && cols.len() > 1 && !blocked("?3 = ?3", "")?)
 }
 
 /// What picked cells make up, in a title's words: "Glare
