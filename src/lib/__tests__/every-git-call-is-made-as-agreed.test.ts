@@ -243,6 +243,21 @@ describe('the reads', () => {
     expect(diff.files[2].hunks).toEqual([]);
   });
 
+  it('asks for one file of the diff by name', async () => {
+    mockFetch.mockResolvedValue(mockResponse({ files: [] }));
+
+    await (api.git as unknown as { diffFile: (path: string, file: string) => Promise<unknown> }).diffFile(
+      REPO,
+      'out/big file.log',
+    );
+
+    const call = theCall();
+    expect(call.method).toBe('GET');
+    expect(call.url).toBe(
+      `/api/git/diff?path=${encodeURIComponent(REPO)}&file=${encodeURIComponent('out/big file.log')}`,
+    );
+  });
+
   it('asks for the branches at the agreed path', async () => {
     mockFetch.mockResolvedValue(mockResponse({ current: 'main', branches: [] }));
 
