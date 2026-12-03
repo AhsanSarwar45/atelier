@@ -705,10 +705,19 @@ pub async fn report(database: &ChatDb) -> Result<MemoryReport, String> {
         .iter()
         .filter_map(|found| effective_chat(found.pid, &process_map, inherited_chat_id.as_ref()))
         .collect();
-    let sessions = if running_chats.is_empty() && measured.is_empty() {
+    // Only the chats this report names: those running, those named on a
+    // program that outlived its chat, and those named on a container. Each is
+    // found by its key; a report every few seconds must not read every chat.
+    let named: HashSet<String> = running_chats
+        .iter()
+        .cloned()
+        .chain(ours.iter().filter(|found| found.outlived).filter_map(|found| found.chat.clone()))
+        .chain(measured.iter().filter_map(|(container, _)| container.labels.get(super::docker::CHAT_LABEL).cloned()))
+        .collect();
+    let sessions = if named.is_empty() {
         Vec::new()
     } else {
-        database.list_sessions(None).await?
+        database.sessions_with_ids(named.into_iter().collect()).await?
     };
     let live: Vec<(&str, &str)> = sessions
         .iter()
@@ -991,6 +1000,79 @@ fn depth(mut pid: Pid, parents: &HashMap<Pid, Option<Pid>>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn a_stored_chat(id: &str) -> crate::workbench::store::Session {
+        crate::workbench::store::Session {
+            id: id.into(),
+            provider: "claude".into(),
+            external_id: None,
+            project_id: "project".into(),
+            project_path: "/project".into(),
+            cwd: "/project".into(),
+            model: None,
+            permission_mode: "default".into(),
+            effort: None,
+            collaboration_mode: None,
+            profile: None,
+            title: Some(format!("A chat with a long enough title to fill its row {}", "x".repeat(400))),
+            state: "dormant".into(),
+            origin: "app".into(),
+            created_at: "2026-09-19T00:00:00Z".into(),
+            last_active_at: "2026-09-19T00:00:00Z".into(),
+            last_spoke_at: None,
+            begun_by: Some("person".into()),
+            named_by_owner: false,
+            auto_approve: false,
+            parent_session_id: None,
+            workers: None,
+        }
+    }
+
+    /// Bytes the chat database read for one memory report, with `stored`
+    /// chats on file and one of them running.
+    async fn report_reads(stored: usize) -> u64 {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        for n in 0..stored {
+            database.create_session(a_stored_chat(&format!("stored-{n}"))).await.unwrap();
+        }
+        database.create_session(a_stored_chat("running-chat")).await.unwrap();
+        let mut running = std::process::Command::new("sleep")
+            .arg("30")
+            .env(CHAT_ENV, "running-chat")
+            .spawn()
+            .unwrap();
+        let read = || {
+            crate::io_count::report()
+                .into_iter()
+                .filter(|work| work.name.starts_with("chat db"))
+                .map(|work| work.read)
+                .sum::<u64>()
+        };
+        let before = read();
+        let report = report(&database).await.unwrap();
+        let after = read();
+        let _ = running.kill();
+        let _ = running.wait();
+        assert!(
+            report.chats.iter().any(|chat| chat.session_id == "running-chat"),
+            "the running chat was not in the report"
+        );
+        after - before
+    }
+
+    /// The report runs every few seconds while a memory limit is set. It looks
+    /// up the chats it found running, so what it reads does not grow with the
+    /// number of chats ever made.
+    #[tokio::test]
+    async fn a_memory_report_reads_the_same_however_many_chats_are_stored() {
+        let few = report_reads(10).await;
+        let many = report_reads(3000).await;
+        assert!(
+            many <= few * 2 + 64 * 1024,
+            "a memory report read {many} bytes with 3000 chats stored and {few} with 10"
+        );
+    }
     #[test]
     fn descendant_walk_stops_at_the_app_and_rejects_another_tree() {
         let root = Pid::from_u32(10);

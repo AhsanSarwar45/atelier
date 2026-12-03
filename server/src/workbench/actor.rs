@@ -128,8 +128,70 @@ enum Command {
     ForgetHeld(String, Reply<()>),
     /// A task change (workbench/tasks), run on the writer; it answers through
     /// its own channel because its refusals are not database errors.
-    Tasks(Box<dyn FnOnce(&Store) + Send>, Reply<()>),
+    Tasks(String, Box<dyn FnOnce(&Store) + Send>, Reply<()>),
     Shutdown,
+}
+
+impl Command {
+    /// The name its reads and writes are counted under in the I/O report
+    /// (`io_count`), so a busy writer says which command keeps it busy.
+    fn name(&self) -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Borrowed(match self {
+            Command::CreateSession(..) => "chat db: CreateSession",
+            Command::Maintenance(..) => "chat db: Maintenance",
+            Command::DeleteSession(..) => "chat db: DeleteSession",
+            Command::Notices(..) => "chat db: Notices",
+            Command::MarkRead(..) => "chat db: MarkRead",
+            Command::MarkAnnounced(..) => "chat db: MarkAnnounced",
+            Command::ForgetNoticesForProject(..) => "chat db: ForgetNoticesForProject",
+            Command::GetSession(..) => "chat db: GetSession",
+            Command::SessionByExternalId(..) => "chat db: SessionByExternalId",
+            Command::UpdateSession(..) => "chat db: UpdateSession",
+            Command::MarkSpoke(..) => "chat db: MarkSpoke",
+            Command::MarkBegunBy(..) => "chat db: MarkBegunBy",
+            Command::CorrectFolders(..) => "chat db: CorrectFolders",
+            Command::ListSessions(..) => "chat db: ListSessions",
+            Command::ActiveSessionIds(..) => "chat db: ActiveSessionIds",
+            Command::LastModelForProvider(..) => "chat db: LastModelForProvider",
+            Command::ListRestoreSessions(..) => "chat db: ListRestoreSessions",
+            Command::MarkAllDormant(..) => "chat db: MarkAllDormant",
+            Command::SaveAccountHandoff(..) => "chat db: SaveAccountHandoff",
+            Command::SavedAccountHandoff(..) => "chat db: SavedAccountHandoff",
+            Command::ClearAccountHandoff(..) => "chat db: ClearAccountHandoff",
+            Command::Append(..) => "chat db: Append",
+            Command::AppendIfStateAt(..) => "chat db: AppendIfStateAt",
+            Command::AppendMany(..) => "chat db: AppendMany",
+            Command::EventCount(..) => "chat db: EventCount",
+            Command::TimelineCount(..) => "chat db: TimelineCount",
+            Command::FollowedTo(..) => "chat db: FollowedTo",
+            Command::ImportedBy(..) => "chat db: ImportedBy",
+            Command::MarkImported(..) => "chat db: MarkImported",
+            Command::MoveSession(..) => "chat db: MoveSession",
+            Command::RememberFollowed(..) => "chat db: RememberFollowed",
+            Command::WasDrivenHere(..) => "chat db: WasDrivenHere",
+            Command::BeginDriving(..) => "chat db: BeginDriving",
+            Command::EndDriving(..) => "chat db: EndDriving",
+            Command::DrivenFrom(..) => "chat db: DrivenFrom",
+            Command::StillDriving(..) => "chat db: StillDriving",
+            Command::SessionStatus(..) => "chat db: SessionStatus",
+            Command::SessionActivity(..) => "chat db: SessionActivity",
+            Command::NoteSummaryRun(..) => "chat db: NoteSummaryRun",
+            Command::SummaryRuns(..) => "chat db: SummaryRuns",
+            Command::SteeringMenu(..) => "chat db: SteeringMenu",
+            Command::OfferedMenu(..) => "chat db: OfferedMenu",
+            Command::OfferCatalogue(..) => "chat db: OfferCatalogue",
+            Command::QueueMessage(..) => "chat db: QueueMessage",
+            Command::QueuedMessages(..) => "chat db: QueuedMessages",
+            Command::TakeHeld(..) => "chat db: TakeHeld",
+            Command::ReleaseHeld(..) => "chat db: ReleaseHeld",
+            Command::PutFirst(..) => "chat db: PutFirst",
+            Command::UnpushHeld(..) => "chat db: UnpushHeld",
+            Command::DropHeld(..) => "chat db: DropHeld",
+            Command::ForgetHeld(..) => "chat db: ForgetHeld",
+            Command::Tasks(name, ..) => return name.clone().into(),
+            Command::Shutdown => "chat db: Shutdown",
+        })
+    }
 }
 
 struct Owner {
@@ -232,6 +294,7 @@ impl ChatDb {
         let (reply, receive) = oneshot::channel();
         let job: ReadJob = Box::new(move |store, menus| {
             let before = crate::maintenance::thread_bytes();
+            let _doing = crate::io_count::doing(&work_name("chat db read", std::any::type_name::<W>()));
             let answer = work(store, menus).map_err(|error| error.to_string());
             name_a_heavy_read(std::any::type_name::<W>(), before);
             let _ = reply.send(answer);
@@ -284,13 +347,15 @@ impl ChatDb {
     }
 
     /// Change tasks on the writer, between appends (workbench/tasks).
-    pub async fn write_tasks<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Store) -> T + Send + 'static,
-    ) -> Result<T, String> {
+    pub async fn write_tasks<T: Send + 'static, W>(&self, work: W) -> Result<T, String>
+    where
+        W: FnOnce(&Store) -> T + Send + 'static,
+    {
         let (sender, receiver) = oneshot::channel();
+        let name = work_name("chat db write", std::any::type_name::<W>());
         self.request(|reply| {
             Command::Tasks(
+                name,
                 Box::new(move |store| {
                     let _ = sender.send(work(store));
                 }),
@@ -386,6 +451,19 @@ impl ChatDb {
         // first filed pays that one pass here, and sends must not wait on it.
         self.read(move |store, _| {
             store.background_outputs(&session_id, &tool_call_ids)
+        })
+        .await
+    }
+
+    /// The stored chats with these ids, each found by its key, for work that
+    /// names a few chats and must not read every chat to find them.
+    pub async fn sessions_with_ids(&self, ids: Vec<String>) -> Result<Vec<Session>, String> {
+        self.read(move |store, _| {
+            let mut found = Vec::new();
+            for id in &ids {
+                found.extend(store.get_session(id)?);
+            }
+            Ok(found)
         })
         .await
     }
@@ -792,6 +870,31 @@ impl ChatDb {
     #[cfg(test)]
     fn stopped_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
         self.owner.stopped.clone()
+    }
+}
+
+/// A read's or write's name in the I/O report: the function that asked for
+/// it. Work passed through a wrapper such as `read_tasks` carries its caller's closure
+/// among the type's generics, so the last function named there outside this
+/// module is the caller; without one, the `ChatDb` method itself.
+fn work_name(kind: &str, asked_by: &str) -> String {
+    let function = |path: &str| {
+        let path = path.trim_start_matches('&');
+        let mut parts: Vec<&str> = path.split("::").filter(|part| *part != "{{closure}}").collect();
+        let method = parts.pop().unwrap_or(path);
+        match parts.pop() {
+            Some(owner) => format!("{owner}::{method}"),
+            None => method.to_string(),
+        }
+    };
+    let caller = asked_by
+        .rsplit(['<', '>', ',', ' '])
+        .find(|part| {
+            part.ends_with("{{closure}}") && !part.starts_with("::") && !part.contains("workbench::actor::ChatDb::")
+        });
+    match caller {
+        Some(caller) => format!("{kind}: {}", function(caller)),
+        None => format!("{kind}: {}", function(asked_by.split('<').next().unwrap_or(asked_by))),
     }
 }
 
@@ -1392,9 +1495,11 @@ fn run(
             let _ = store.store_grown(None);
             break;
         };
+        let waited = crate::io_count::doing("chat db: streamed reply text");
         if let Err(error) = store.store_grown_that_waited() {
             tracing::warn!(%error, "could not store a streamed reply's text");
         }
+        drop(waited);
         // Locked for one command at a time; a reader copies the menus and
         // releases the lock.
         let mut live_menus = shared_menus.lock().unwrap();
@@ -1422,6 +1527,7 @@ fn run(
             }
             other => other,
         };
+        let _doing = crate::io_count::doing(&command.name());
         match command {
             Command::CreateSession(session, reply) => {
                 respond(reply, store.create_session(&session))
@@ -1433,7 +1539,7 @@ fn run(
                 }
                 respond(reply, result)
             }
-            Command::Tasks(work, reply) => {
+            Command::Tasks(_, work, reply) => {
                 work(&store);
                 let _ = reply.send(Ok(()));
             }
@@ -1792,6 +1898,32 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::sync::atomic::Ordering;
+
+    async fn list_open_tasks(database: &ChatDb) -> usize {
+        database.read_tasks(|store| crate::workbench::tasks::list(store.connection(), None, None).map(|t| t.len())).await.unwrap()
+    }
+
+    /// Reads and writes passed through a wrapper such as `read_tasks` are
+    /// counted in the I/O report under the function that asked for them, not
+    /// under the wrapper or the database thread.
+    #[tokio::test]
+    async fn the_io_report_names_the_function_that_asked_for_each_read_and_write() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+
+        list_open_tasks(&database).await;
+        database.write_tasks(|store| store.connection().execute_batch("SELECT 1")).await.unwrap().unwrap();
+        database.notices().await.unwrap();
+
+        let names: Vec<String> = crate::io_count::report().into_iter().map(|job| job.name).collect();
+        for expected in [
+            "chat db read: tests::list_open_tasks",
+            "chat db write: tests::the_io_report_names_the_function_that_asked_for_each_read_and_write",
+            "chat db: Notices",
+        ] {
+            assert!(names.iter().any(|name| name == expected), "{expected} is not in the I/O report: {names:?}");
+        }
+    }
 
     /// The record goes through the actor the way every other write does, so a
     /// route can reach it without touching the connection (bw-altj).
