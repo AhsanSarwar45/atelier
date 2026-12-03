@@ -35,6 +35,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
+import { automatedBody } from '@/workbench/automated-body';
 import { comparisonSpecs } from '@/workbench/chat-media';
 import type { Doing } from '@/workbench/chat-state';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
@@ -1253,8 +1254,9 @@ function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automa
  * line with a mark for who sent it, not as a message they typed. What the agent
  * was told in full is on hover, and under the line when it is unfolded.
  */
-const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full }: { id: string; automated: Automated; full: string }) {
+const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full, mentions }: { id: string; automated: Automated; full: string; mentions: Mentions }) {
   const [open, setOpen] = useState(false);
+  const body = useMemo(() => automatedBody(full, automated.lines[0] ?? ''), [full, automated.lines]);
   const marks = automated.lines.map((line) => markFor(automated.kind, line));
   return (
     <div data-testid="automated-message" data-message-id={id} data-from={automated.kind} data-mark={marks[0]}
@@ -1264,7 +1266,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
           {automated.lines.map((line, index) => {
             const Mark = MARKS[marks[index]];
             return (
-              <Tooltip key={index} label={full}>
+              <Tooltip key={index} label={body.text}>
                 <div tabIndex={0} data-testid="automated-message-line" className="flex min-w-0 items-center justify-end gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <Mark aria-hidden className="size-3.5 shrink-0" />
                   <span className={cn('min-w-0', open ? 'break-words' : 'truncate')}>{line}</span>
@@ -1279,7 +1281,22 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
           <ChevronDown aria-hidden className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
         </Button>
       </div>
-      {open && <p data-testid="automated-message-full" className="ml-auto mt-1 w-fit whitespace-pre-wrap break-words pr-5 text-left">{full}</p>}
+      {open && (
+        <div data-testid="automated-message-full"
+          className="ml-auto mt-1.5 w-fit min-w-0 max-w-full rounded-md border border-border/70 px-3 py-2 text-left text-foreground break-words [overflow-wrap:anywhere]">
+          {body.sender && (
+            <div className="mb-1 flex items-center gap-1 text-muted-foreground">
+              From {mentions.reference ? mentions.reference('chat', body.sender) : body.sender}
+            </div>
+          )}
+          <MarkdownBody className="text-sm" mentions={mentions}>{body.text}</MarkdownBody>
+          {body.messageId && (
+            <div data-testid="automated-message-meta" className="mt-1.5 text-muted-foreground">
+              {body.messageId}{body.replyTo && ` · reply to ${body.replyTo}`}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 });
@@ -1824,7 +1841,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     default: {
       // What Atelier sent into the chat on its own is a line, not their message.
       const automated = item.kind === 'message' ? automatedOf(item) : null;
-      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} />;
+      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} />;
       return <MessageRow item={item} mentions={mentions} onLook={onLook} />;
     }
   }

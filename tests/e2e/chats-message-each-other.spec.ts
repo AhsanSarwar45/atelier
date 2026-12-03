@@ -91,6 +91,26 @@ test('a plain chat finds another with who and messages it, and the message is dr
   await expect(message).toContainText('auth rename');
   await expect(page.getByTestId('user-message').filter({ hasText: 'sign_in()' })).toHaveCount(0);
   await message.getByTestId('automated-message-toggle').click();
-  await expect(message.getByTestId('automated-message-full')).toContainText('sign_in()');
+  const card = message.getByTestId('automated-message-full');
+  await expect(card).toContainText('sign_in()');
+  // The card shows what was sent, not the raw text the agent was given.
+  await expect(card).not.toContainText('<atelier_chat_message>');
+  await expect(card).not.toContainText('Reply with:');
+  await expect(card.getByTestId('automated-message-meta')).toContainText(/m-[0-9a-f]{8}/);
   await page.screenshot({ path: `${SHOTS}/message-from-another-chat.png`, fullPage: true });
+
+  // At phone width the card stays inside the screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/project?id=${project!.id}&tab=chat&chat=${beta}`);
+  await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
+  await message.getByTestId('automated-message-toggle').click();
+  await expect(card).toBeVisible();
+  await expect(card).toBeInViewport({ ratio: 1 });
+  // Panels slide shut on load at this width; let them settle before the screenshot.
+  await page.waitForFunction(() => document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState !== 'running'));
+  const box = await card.boundingBox();
+  expect(box, 'the card is drawn').not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: `${SHOTS}/message-from-another-chat-phone.png`, fullPage: true });
 });
