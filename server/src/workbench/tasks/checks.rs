@@ -1102,7 +1102,9 @@ fn exit_call(line: &str) -> bool {
         .is_match(line)
 }
 
-/// Flags from a unified diff (`git diff --no-renames -U0 START HEAD`).
+/// Flags from a unified diff (`git diff --find-renames -U0 START HEAD`).
+/// A renamed test file is not a deleted one: only the lines its rename
+/// changed count, and moving it out of the test folders is flagged.
 pub fn scan_diff(diff: &str) -> Vec<Value> {
     let mut flags = Vec::new();
     let mut path = String::new();
@@ -1118,6 +1120,15 @@ pub fn scan_diff(diff: &str) -> Vec<Value> {
         if let Some(rest) = line.strip_prefix("diff --git ") {
             path = rest.rsplit(" b/").next().unwrap_or("").to_string();
             deleted = false;
+            continue;
+        }
+        if let Some(from) = line.strip_prefix("rename from ") {
+            if is_test_path(from) && !is_test_path(&path) {
+                push(&mut flags, from, "test-deleted", format!("the test file {from} was renamed to {path}, outside the tests"));
+            }
+            continue;
+        }
+        if line.starts_with("rename to ") || line.starts_with("similarity index ") {
             continue;
         }
         if line.starts_with("deleted file mode") {
@@ -1160,7 +1171,7 @@ pub fn scan_diff(diff: &str) -> Vec<Value> {
 
 /// The diff scan over the task's changes since `start`.
 pub async fn diff_flags(folder: &Path, start: &str) -> Vec<Value> {
-    match git(folder, &["diff", "--no-renames", "-U0", start, "HEAD"]).await {
+    match git(folder, &["diff", "--find-renames", "-U0", start, "HEAD"]).await {
         Ok(diff) => scan_diff(&diff),
         Err(_) => Vec::new(),
     }
@@ -1386,6 +1397,35 @@ diff --git a/server/src/lib.rs b/server/src/lib.rs
         assert_eq!(kinds.iter().filter(|k| **k == "test-deleted").count(), 2, "{flags:?}");
         assert_eq!(kinds.iter().filter(|k| **k == "exit-in-test").count(), 1, "an exit outside a test file is not flagged: {flags:?}");
         assert!(scan_diff("diff --git a/x.rs b/x.rs\n+fn plain() {}\n").is_empty());
+    }
+
+    #[test]
+    fn a_renamed_test_file_is_not_a_deleted_one() {
+        let renamed = "\
+diff --git a/tests/old.rs b/tests/new.rs
+similarity index 100%
+rename from tests/old.rs
+rename to tests/new.rs
+diff --git a/src/a.test.ts b/src/b.test.ts
+similarity index 90%
+rename from src/a.test.ts
+rename to src/b.test.ts
+--- a/src/a.test.ts
++++ b/src/b.test.ts
+@@ -1 +1 @@
+-import { a } from './a'
++import { a } from './b'
+";
+        assert!(scan_diff(renamed).is_empty(), "{:?}", scan_diff(renamed));
+        let moved_out = "\
+diff --git a/tests/old.rs b/scratch/old.rs
+similarity index 100%
+rename from tests/old.rs
+rename to scratch/old.rs
+";
+        let flags = scan_diff(moved_out);
+        assert_eq!(flags.len(), 1, "{flags:?}");
+        assert_eq!(flags[0]["kind"], "test-deleted");
     }
 
 }
