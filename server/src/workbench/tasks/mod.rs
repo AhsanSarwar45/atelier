@@ -1068,7 +1068,7 @@ pub fn propose(
         ],
     )?;
     let summary = "Proposed a task; it replaces any proposal of this chat still waiting. The user answers on the card \
-        with Create task, Skip task, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
+        with Create task, Work without a task, Cancel or Request changes. Stop here and end your turn without starting the work. The user's answer arrives as your next message."
         .to_string();
     Ok((proposal, summary))
 }
@@ -1169,7 +1169,7 @@ pub fn answer_prompt(proposal: &ProposalRow) -> String {
             proposal.title
         ),
         ("just_do_it", _) => format!(
-            "Owner chose Skip task for proposal \"{}\": do the work without a task.",
+            "Owner chose Work without a task for proposal \"{}\": do the work without a task.",
             proposal.title
         ),
         _ => format!("Owner chose Cancel for proposal \"{}\": don't do this work.", proposal.title),
@@ -1352,7 +1352,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         if !request.approval_off && !owner_asked_for_a_task(connection, caller.unwrap())? {
             return refuse(
                 "the user has not asked for a task: their latest message has no @task. Do not create one yourself. \
-                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Skip task or \
+                 Run `atelier task propose` with this same payload and stop; the user answers Create task, Work without a task or \
                  Cancel, and the answer comes back to you as a message.",
             );
         }
@@ -2241,7 +2241,7 @@ mod tests {
         assert!(refused_proposal(answer_proposal(&store, "p", 1, "maybe", None, 2)).contains("choice must be one of"));
         let (one, task, _) = answer_proposal(&store, "p", 1, "just_do_it", None, 2).unwrap();
         assert!(task.is_none());
-        assert_eq!(answer_prompt(&one), "Owner chose Skip task for proposal \"T\": do the work without a task.");
+        assert_eq!(answer_prompt(&one), "Owner chose Work without a task for proposal \"T\": do the work without a task.");
         let (two, task, _) = answer_proposal(&store, "p", 2, "cancel", None, 2).unwrap();
         assert!(task.is_none());
         assert_eq!(answer_prompt(&two), "Owner chose Cancel for proposal \"T\": don't do this work.");

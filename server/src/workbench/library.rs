@@ -662,7 +662,7 @@ pub fn write_with_source(
 fn without_approval(rules: &str) -> String {
     const ASK: &str = "write only the
   check files, run `atelier task propose`, and stop. The user answers
-  **Create task** (start it), **Skip task** (work without a task),
+  **Create task** (start it), **Work without a task**,
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.";
     const CREATE: &str = "write the

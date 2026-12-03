@@ -50,3 +50,6 @@ Tool servers|\badd-ons?\b	MCP servers / plugin
 \bui-copy\b	standard-wording	
 \bheld\b|\bheld_|\bholders?\b|\bholding\b|\.holders\b	queued / assigned / using	\b(key|keys|button|mouse|lock|mutex|modifier)s? (is |are |was )?(held|holding)\b|held down|holding down|\bplaceholders?\b|\bshareholders?\b|\bcard ?holders?\b
 \buseHolds\b|\bunheld\b|holds-still|\bholds = use	external sessions / unowned	
+\bskip task\b	Work without a task	
+Requesting…	Waiting for the model…	
+\bnot created\b(?! yet)	Not created yet	

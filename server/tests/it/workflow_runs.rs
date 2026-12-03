@@ -700,7 +700,7 @@ async fn approve_plan_creates_the_task_even_when_the_agent_blocks_on_it() {
     let id = session(&run);
     let (code, body) = task(&fixture, &id, "propose", None, plan_task()).await;
     assert_eq!(code, 200, "propose failed: {body}");
-    asks_the_owner(&fixture, &id, "Answer the task proposal (Create task / Skip task)").await;
+    asks_the_owner(&fixture, &id, "Answer the task proposal (Create task / Work without a task)").await;
     let created = until(|| shown(&fixture, &id, 1), |task| task["status"] == "todo").await;
     assert_eq!(created["status"], "todo", "with Approve plan on, a blocked proposal did not become a task: {created}");
     let still = run_where(&fixture, &run["id"], |run| run["status"] == "running").await;

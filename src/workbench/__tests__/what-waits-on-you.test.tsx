@@ -113,12 +113,12 @@ describe('the bar above the composer', () => {
     expect(opened).toHaveBeenCalledWith(11);
   });
 
-  it('answers a proposal with Create task, Skip task and Cancel', async () => {
+  it('answers a proposal with Create task, Work without a task and Cancel', async () => {
     await aBar([PROPOSAL]);
     const proposal = line('proposal');
     expect(proposal).toHaveTextContent('Proposal: Search filters');
-    for (const name of ['Create task', 'Skip task', 'Cancel']) expect(within(proposal).getByRole('button', { name })).toBeInTheDocument();
-    fireEvent.click(within(proposal).getByRole('button', { name: 'Skip task' }));
+    for (const name of ['Create task', 'Work without a task', 'Cancel']) expect(within(proposal).getByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(within(proposal).getByRole('button', { name: 'Work without a task' }));
     await waitFor(() => expect(answerProposal).toHaveBeenCalledWith('p1', 4, 'just_do_it'));
   });
 

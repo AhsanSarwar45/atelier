@@ -16,7 +16,7 @@ branches for a task.
   other file change does: two or more files, or one file in several places
   for different reasons. If no task in this chat covers it, write only the
   check files, run `atelier task propose`, and stop. The user answers
-  **Create task** (start it), **Skip task** (work without a task),
+  **Create task** (start it), **Work without a task**,
   **Cancel** (remove the check files) or **Request changes** with a note
   (revise and propose again). A new proposal replaces a waiting one.
 - `@task TEXT`: pick the type, draft the plan with checks and run `atelier

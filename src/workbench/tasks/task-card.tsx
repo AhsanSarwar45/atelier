@@ -1672,7 +1672,7 @@ export function ProposalActions({ projectId, id, sessionId, line = false, onAnsw
           ) : (
             <Button type="button" size="sm" disabled={busy !== null} loading={busy === 'create'} onClick={() => void answer('create')}>Create task</Button>
           )}
-          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Skip task</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} loading={busy === 'just_do_it'} onClick={() => void answer('just_do_it')}>Work without a task</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => setAsking(true)}>Request changes</Button>
           <Button type="button" size="sm" variant="ghost" disabled={busy !== null} loading={busy === 'cancel'} onClick={() => void answer('cancel')}>Cancel</Button>
         </div>

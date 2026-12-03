@@ -1,5 +1,5 @@
 /**
- * What an automated message shows the person when unfolded: the text the
+ * What an automated message shows the user when unfolded: the text the
  * agent was given, without what only the agent needs. Atelier block tags
  * (`<atelier_chat_message>`), the label line the row already shows, and a
  * chat message's header and reply command are left out; the sender and

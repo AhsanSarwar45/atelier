@@ -187,7 +187,7 @@ have none.
 
 ```
 propose ──▶ pending ──Create task──────▶ created (a todo task in the proposing chat)
-               ├──────Skip task───────▶ just_do_it
+               ├──Work without a task──▶ just_do_it
                ├──────Cancel───────────▶ cancelled
                ├──────Request changes──▶ changes_requested (with the user's note)
                └──────the chat proposes again──▶ superseded
@@ -195,7 +195,7 @@ propose ──▶ pending ──Create task──────▶ created (a todo
 
 - `atelier task propose` checks the draft like `create`, stores it, and prints
   a `task` widget with `event: "propose"`. The agent then stops.
-- The card offers the user **Create task**, **Skip task**, **Request
+- The card offers the user **Create task**, **Work without a task**, **Request
   changes** and **Cancel**. Create task makes a `todo` task (actor `owner`,
   event payload `{proposal: id}`) assigned to the proposing chat. Request
   changes asks for a note and stores it; the agent is told `Owner asked for
@@ -812,7 +812,7 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
 - **`@task`** in the composer: a menu entry that inserts `@task `. `@task:N`
   references an existing task.
 - **Proposal card** (a `task` widget with `event: "propose"`): the draft and
-  its plan, each item's checks folded under it with any weak-check flags, with **Create task**, **Skip task**, **Request changes**
+  its plan, each item's checks folded under it with any weak-check flags, with **Create task**, **Work without a task**, **Request changes**
   (a note box and Send) and **Cancel** while it waits, and what became of
   it once answered: a note sent back shows as "Changes requested: <note>",
   and a proposal replaced by a newer one folds to one line. It rereads the proposal on

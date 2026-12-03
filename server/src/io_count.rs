@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use rusqlite::ffi;
 use serde::Serialize;
 
-/// What one piece of work may read and write together in a minute before it
+/// How much one operation may read and write together in a minute before it
 /// is flagged.
 pub const BUDGET: u64 = 4 * 1024 * 1024;
 const MINUTE: Duration = Duration::from_secs(60);
@@ -127,7 +127,7 @@ pub struct Work {
     pub over_budget: bool,
 }
 
-/// Each piece of work's reads and writes since the app started.
+/// Each operation's reads and writes since the app started.
 pub fn report() -> Vec<Work> {
     let counters: Vec<(String, Arc<Counter>)> = counters()
         .lock()

@@ -713,7 +713,7 @@ pub(super) async fn act(
         let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
-            _ => "You chose Skip task".to_string(),
+            _ => "You chose to work without a task".to_string(),
         });
         tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::TurnEnd).await });
         return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));

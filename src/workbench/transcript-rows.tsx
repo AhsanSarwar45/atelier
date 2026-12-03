@@ -1221,7 +1221,7 @@ function markFor(kind: string, line: string): MarkName {
 /** Who sent an answer recorded before messages said where they came from, read from its line. */
 function kindOfAnswer(line: string): string {
   if (line.startsWith('Workflow ')) return 'workflow';
-  if (/proposal|Skip task/.test(line)) return 'proposal';
+  if (/proposal|^You chose /.test(line)) return 'proposal';
   if (/grid|N\/A|template/.test(line)) return 'grid';
   return 'task';
 }

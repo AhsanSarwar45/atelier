@@ -375,7 +375,7 @@ export const WORDS: Record<string, KindWords> = {
           ? { type: 'system', subtype: 'status', compact_result: 'failed', compact_error: 'the summary would not fit' }
           : { type: 'system', subtype: 'status', status: state === 'idle' ? null : state },
     states: {
-      requesting: machine('Requesting…'),
+      requesting: machine('Waiting for the model…'),
       compacting: machine('Compacting this chat'),
       idle: machine('Idle'),
       compacted: their('Compacted this chat.'),

@@ -107,7 +107,7 @@ drawing but use library parts for any ordinary control inside them.
 
 `Row` gained `gap` (a row laid out as a line of pieces), `inset="xs"` and `look="quiet"` (a row heading a box of its own, which lifts its words instead of filling).
 
-- `agent-files-browser.tsx` file list and "Not created" → `Row gap="lg"`, the open file `selected`
+- `agent-files-browser.tsx` file list and "Not created yet" → `Row gap="lg"`, the open file `selected`
 - `folder-browser.tsx` folder options → `Row role="option"`, the chosen folder `selected`; the bar on its edge stays
 - `tag-picker.tsx` tag list and "Create new tag" → `Row gap="md"`
 - `subtask-list.tsx` sub-tasks → `Row gap="md"`, top-aligned
