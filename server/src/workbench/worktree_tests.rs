@@ -152,6 +152,24 @@ async fn an_idle_chat_moves_to_another_worktree_of_its_project() {
     assert!(said.contains("Moved to tree"), "the chat was not told where it moved: {said}");
 }
 
+/// Every open page learns the new folder from the chat's own record: the move
+/// records a session.started that names it, which the live list reads.
+#[tokio::test]
+async fn a_moved_chat_records_where_it_works_now() {
+    let project = a_project();
+    let (database, registry) = a_registry(&project).await;
+    database.create_session(a_chat("chat-1", &project, &project.repo, "idle")).await.unwrap();
+    registry
+        .execute(&command(json!({"type":"session.move","sessionId":"chat-1","cwd":project.tree.display().to_string()})))
+        .await
+        .expect("the move was refused");
+    let events = serde_json::to_value(database.events_since("chat-1".into(), 0).await.unwrap()).unwrap();
+    let started = events.as_array().unwrap().iter().rev()
+        .find(|event| event["type"] == "session.started")
+        .unwrap_or_else(|| panic!("MOVE_RECORDED no session.started after the move: {events}"));
+    assert_eq!(started["cwd"], project.tree.display().to_string(), "MOVE_RECORDED the record names the old folder");
+}
+
 #[tokio::test]
 async fn a_move_carries_the_claude_conversation_to_the_new_folder() {
     let project = a_project();

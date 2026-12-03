@@ -2032,6 +2032,11 @@ impl WorkbenchRegistry {
             }
         }
         self.database.move_session(session_id.to_string(), target.display().to_string()).await?;
+        // Says where the chat now works, as a profile switch does: the live
+        // list takes the new folder from it, so every open page names it.
+        let mut moved = session.clone();
+        moved.cwd = target.display().to_string();
+        super::provider::append_started(&self.database, &moved, false).await?;
         let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| target.display().to_string());
         super::provider::append_notice(&self.database, session_id, &format!("Moved to {name}")).await?;
         if !matches!(session.state.as_str(), "dormant") {

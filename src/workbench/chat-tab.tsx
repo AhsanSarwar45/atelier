@@ -1476,7 +1476,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const reading = starting ? null : sessionId;
   const view = useSession(reading, { shape: true });
   const [movedCount, setMovedCount] = useState(0);
-  const factsRead = useSessionFactsRead(reading, movedCount);
+  // Read again when the chat's folder changes under it: an agent, Create task
+  // or an @task message can move the chat, not only the folder chip's menu.
+  const liveCwd = useLiveSessionWhere((s) => s.id === reading)?.cwd ?? '';
+  const factsRead = useSessionFactsRead(reading, `${movedCount}|${liveCwd}`);
   const facts = factsRead?.facts ?? null;
   // A deleted worktree made again, or the chat moved off it, from either the
   // chat box or the Git tab: the folder is read again.

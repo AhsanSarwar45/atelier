@@ -158,7 +158,7 @@ export function useSessionFacts(sessionId: string | null): SessionFacts | null {
  * may have taken before them (running.ts, streamStillAnswers).
  */
 /** `again` reads the facts afresh when it changes, as after the chat moved. */
-export function useSessionFactsRead(sessionId: string | null, again = 0): SessionFactsRead | null {
+export function useSessionFactsRead(sessionId: string | null, again: number | string = 0): SessionFactsRead | null {
   const factsCache = sessionFactsCache;
   const [facts, setFacts] = useState<SessionFactsRead | null>(() => sessionId ? factsCache.get(sessionId) ?? null : null);
 
