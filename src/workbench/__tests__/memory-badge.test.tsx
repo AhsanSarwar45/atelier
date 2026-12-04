@@ -20,6 +20,17 @@ describe('memory badge', () => {
   });
   afterEach(() => { vi.clearAllMocks(); });
 
+  // The list behind the chip walks every process the app started; a closed
+  // chip shows one figure, so it asks for that alone and the list is asked
+  // for only once the popup is open.
+  it('asks for the brief report while closed and the full one while open', async () => {
+    render(<MemoryBadge />);
+    await screen.findByTestId('memory-badge');
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/workbench/memory?brief=1']);
+    fireEvent.click(screen.getByTestId('memory-badge'));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/workbench/memory', expect.anything()));
+  });
+
   it('uses compact binary units', () => {
     expect(memoryWords(512 * 1024 ** 2)).toBe('512 MB');
     expect(memoryWords(1536 * 1024 ** 2)).toBe('1.5 GB');

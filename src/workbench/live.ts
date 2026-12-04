@@ -487,6 +487,16 @@ function absorb(frame: WatchFrame): void {
     heard(frame.folders);
     return;
   }
+  if (frame.kind === 'row') {
+    // A batch of this chat's history was imported: its row as it now stands
+    // replaces the one drawn, and no other row is touched.
+    const row = fromSummary(frame.session);
+    sessions = sessions.some((s) => s.id === row.id)
+      ? sessions.map((s) => (s.id === row.id ? row : s))
+      : [...sessions, row];
+    announce();
+    return;
+  }
   if (frame.kind === 'opened') {
     // The server's row as it stands, read when the chat was started. A chat
     // already known has been started again, perhaps under another provider — a

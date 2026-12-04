@@ -1523,6 +1523,8 @@ export type WatchFrame =
   | { kind: 'snapshot'; sessions: (SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null })[] }
   /** A chat that has just come into existence, before it has said anything. */
   | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
+  /** One chat's row as it stands, after a batch of its history was imported. */
+  | { kind: 'row'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
   /**
    * Every conversation open in a live external process right now, by the tool's own
    * id for it, each with what that process says it is doing — sent once when

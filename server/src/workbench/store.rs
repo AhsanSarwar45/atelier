@@ -1327,9 +1327,14 @@ fn belongs_to_its_project(
     /// limit notices alone; each is then checked against the rule `current_notices` uses.
     pub fn standing_usage_limits(&self) -> rusqlite::Result<Vec<StandingLimit>> {
         let mut statement = self.connection.prepare(
+            // Only chats with a usage-limit notice after their last reply can
+            // have one standing. The test reads the kind index alone, so
+            // chats whose limit has passed cost no read of their notices.
             r#"SELECT DISTINCT notice.session_id, session.provider FROM chat_notice AS notice
+                JOIN transcript_projection AS chat ON chat.session_id=notice.session_id
                 JOIN session ON session.id=notice.session_id
-                WHERE notice.signal_kind='usage_limit' AND notice.type='provider.message'
+                WHERE notice.signal_kind='usage_limit'
+                  AND notice.seq > chat.replied_seq AND notice.seq > chat.reset_seq
                   AND session.origin='app'"#,
         )?;
         let candidates = statement

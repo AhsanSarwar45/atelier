@@ -203,6 +203,15 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
             if limit.is_none() && !crowded {
                 continue;
             }
+            // No chat can measure more than the whole service holds, so while
+            // that is under the limit nobody is over it, and the walk — every
+            // process's memory map, every three seconds — is not taken.
+            if let (Some(limit), false) = (limit, crowded) {
+                if memory::service_held().is_some_and(|held| held <= limit) {
+                    standing.judge(&[], limit, now);
+                    continue;
+                }
+            }
             let report = match memory::report(registry.database()).await {
                 Ok(report) => report,
                 Err(error) => {
