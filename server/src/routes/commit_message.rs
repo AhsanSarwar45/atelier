@@ -221,6 +221,27 @@ pub async fn generate(
 
 /// Run the chosen agent once on `prompt` and hand back what it wrote.
 pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) -> Result<String, Refused> {
+    let answer = ask_once(settings, prompt, TIME_LIMIT).await?;
+    let message = message_from(&answer.text);
+    if message.is_empty() {
+        return Err(Refused::new(
+            StatusCode::BAD_GATEWAY,
+            format!("{} returned an empty message.", answer.provider),
+        ));
+    }
+    Ok(message)
+}
+
+/// What one model call answered, and what it cost when the provider says.
+pub(crate) struct Answer {
+    pub provider: String,
+    pub text: String,
+    pub cost: f64,
+}
+
+/// One model call with no tools, no MCP server and no saved session, run in
+/// an empty folder: the reply as the model wrote it, and its cost.
+pub(crate) async fn ask_once(settings: &CommitMessageSettings, prompt: &str, limit: Duration) -> Result<Answer, Refused> {
     let unavailable = |said: String| Refused::new(StatusCode::UNPROCESSABLE_ENTITY, said);
     let provider = match settings.provider.as_deref() {
         Some(provider) if PROVIDERS.contains(&provider) => provider.to_string(),
@@ -309,7 +330,7 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
         command.arg("-");
     }
 
-    let ran = run_to_the_end(command, prompt).await;
+    let ran = run_to_the_end(command, prompt, limit).await;
     let written = std::fs::read_to_string(&answer_file).ok();
     let _ = std::fs::remove_dir_all(&scratch);
     let output = ran?;
@@ -327,9 +348,11 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
         )
     };
 
+    let mut cost = 0.0;
     let said = if provider == "claude" {
         let envelope: serde_json::Value =
             serde_json::from_slice(&output.stdout).map_err(|_| failed(&output))?;
+        cost = envelope["total_cost_usd"].as_f64().unwrap_or(0.0);
         if envelope["is_error"] == true || !output.status.success() {
             return Err(match envelope["result"].as_str() {
                 Some(why) if !why.trim().is_empty() => {
@@ -345,19 +368,11 @@ pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) ->
         }
         written.unwrap_or_default()
     };
-
-    let message = message_from(&said);
-    if message.is_empty() {
-        return Err(Refused::new(
-            StatusCode::BAD_GATEWAY,
-            format!("{provider} returned an empty message."),
-        ));
-    }
-    Ok(message)
+    Ok(Answer { provider, text: said, cost })
 }
 
 /// Start the command, hand it the prompt, and wait for it — but not for ever.
-async fn run_to_the_end(mut command: Command, prompt: &str) -> Result<std::process::Output, Refused> {
+async fn run_to_the_end(mut command: Command, prompt: &str, limit: Duration) -> Result<std::process::Output, Refused> {
     let broke = |why: std::io::Error| {
         Refused::new(StatusCode::INTERNAL_SERVER_ERROR, format!("The agent could not be run: {why}"))
     };
@@ -370,7 +385,7 @@ async fn run_to_the_end(mut command: Command, prompt: &str) -> Result<std::proce
     }
     // Dropping the wait on the deadline drops the child, and `kill_on_drop`
     // stops it.
-    match tokio::time::timeout(TIME_LIMIT, child.wait_with_output()).await {
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
         Ok(output) => output.map_err(broke),
         Err(_) => Err(Refused::new(
             StatusCode::GATEWAY_TIMEOUT,

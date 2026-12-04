@@ -194,7 +194,9 @@ pub(super) async fn ask_model(state: &WorkbenchState, prompt: &str) -> Result<St
         Some(projects) => crate::routes::commit_message::commit_message_settings(projects)?,
         None => Default::default(),
     };
-    crate::routes::commit_message::ask_agent(&settings, prompt).await.map_err(|why| why.said().to_string())
+    crate::routes::commit_message::ask_once(&settings, prompt, std::time::Duration::from_secs(120)).await
+        .map(|answer| answer.text)
+        .map_err(|why| why.said().to_string())
 }
 
 /// The JSON object in a model's reply, around whatever it wrote besides.

@@ -72,6 +72,10 @@ fn reply_shape(returns: &[String]) -> String {
         _ => r#""asks": ["a question for the chat"]"#,
     };
     let fields: Vec<&str> = KINDS.iter().filter(|kind| returns.iter().any(|r| r == *kind)).map(|kind| field(kind)).collect();
+    let mut fields = fields;
+    if returns.iter().any(|r| ["warnings", "drift", "concerns"].contains(&r.as_str())) {
+        fields.push(r#""checked": [{"claim": "what you checked", "fact": "the build, baseline, value or evidence you saw"}]"#);
+    }
     let mut shape = format!("Reply with JSON only, in this shape:\n{{{}}}\nLeave a list empty when you have nothing for it.", fields.join(", "));
     if returns.iter().any(|r| r == "entries") {
         shape.push_str(&format!(" {}", entry_types()));
@@ -217,10 +221,6 @@ pub(crate) struct Handle {
     checking: Arc<Mutex<HashMap<(String, String), Value>>>,
     /// Runs the user stopped, as (owner chat, watcher).
     stopping: Arc<Mutex<HashSet<(String, String)>>>,
-    /// One turn at a time in each watcher's own chat, as (owner chat,
-    /// watcher). Runs on several chats start together, and a reply read off
-    /// a shared chat would otherwise go to every one of them.
-    turns: Arc<Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>>,
     /// Workers' reports held for their guards, and the guards that missed one.
     gates: Arc<Mutex<Gates>>,
 }
@@ -260,7 +260,6 @@ impl Handle {
             receiver: Arc::new(Mutex::new(Some(receiver))),
             checking: Arc::default(),
             stopping: Arc::default(),
-            turns: Arc::default(),
             gates: Arc::default(),
         }
     }
@@ -290,7 +289,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
     let session = chat(&state, field(&ask, "session").ok_or_else(|| ApiError::from("session is required".to_string()))?).await?;
     let watcher = || field(&ask, "watcher").map(str::to_string).ok_or_else(|| ApiError::from("watcher is required".to_string()));
     match action.as_str() {
-        "list" => Ok(Json(json!({"watchers": list(&state, &session).await?}))),
+        "list" => Ok(Json(json!({"watchers": list(&state, &session).await?, "budget": budget(&state, &session.project_id).await?}))),
         "presets" | "preset.save" | "preset.delete" => {
             Ok(Json(super::watcher_presets::act(&state, Some(&session.project_id), &action, &ask).await?))
         }
@@ -330,7 +329,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
                 let sql = match what.as_str() {
                     "remove" => "DELETE FROM watcher WHERE session = ?1 AND id = ?2",
                     "pause" => "UPDATE watcher SET paused = 1 WHERE session = ?1 AND id = ?2",
-                    _ => "UPDATE watcher SET paused = 0 WHERE session = ?1 AND id = ?2",
+                    _ => "UPDATE watcher SET paused = 0, config = json_remove(config, '$.pausedReason') WHERE session = ?1 AND id = ?2",
                 };
                 db.execute(sql, rusqlite::params![owner, id]).map_err(|e| e.to_string())
             }).await?;
@@ -376,10 +375,6 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
                 return Ok(Json(json!({"ok": true, "running": false})));
             }
             state.watchers.stopping.lock().unwrap().insert(key);
-            if let Some(side) = side_of(&state, &session.id, &id).await {
-                let fields = serde_json::Map::from_iter([("sessionId".into(), json!(side))]);
-                state.registry.execute(&Command { kind: CommandKind::SessionStop, fields }).await?;
-            }
             Ok(Json(json!({"ok": true})))
         }
         "run" => {
@@ -392,15 +387,43 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "notes" => {
             let owner = session.id.clone();
-            let notes = read(&state, move |db| ledger::waiting_notes(db, &owner)).await?;
+            let all = ask["all"] == true;
+            let notes = read(&state, move |db| if all { ledger::all_notes(db, &owner) } else { ledger::waiting_notes(db, &owner) }).await?;
             Ok(Json(json!({"notes": notes})))
+        }
+        "dismiss" => {
+            let note = ask["note"].as_i64().or_else(|| field(&ask, "note").and_then(|n| n.trim_start_matches('#').parse().ok()))
+                .ok_or_else(|| ApiError::from("note is required: the note's id".to_string()))?;
+            let reason = field(&ask, "reason").ok_or_else(|| ApiError::from("reason is required: why the note is wrong or not needed".to_string()))?.to_string();
+            let owner = session.id.clone();
+            let changed = write(&state, move |db| ledger::dismiss_note(db, &owner, note, &reason)).await?;
+            if !changed {
+                return Err(format!("#{note} is not a watcher note of this chat").into());
+            }
+            Ok(Json(json!({"ok": true, "note": note})))
+        }
+        "budget" => {
+            let project = session.project_id.clone();
+            if let Some(dollars) = ask.get("dollars").and_then(Value::as_f64) {
+                if dollars.is_nan() || dollars < 0.0 {
+                    return Err("dollars must be 0 or more".to_string().into());
+                }
+                let project = project.clone();
+                write(&state, move |db| {
+                    db.execute(
+                        "INSERT INTO watcher_budget (project, dollars) VALUES (?1, ?2) ON CONFLICT(project) DO UPDATE SET dollars = excluded.dollars",
+                        rusqlite::params![project, dollars],
+                    ).map_err(|e| e.to_string())
+                }).await?;
+            }
+            Ok(Json(json!({"budget": budget(&state, &project).await?})))
         }
         "runs" => {
             let (id, owner) = (watcher()?, session.id.clone());
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, preset.save or preset.delete").into()),
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, dismiss, budget, preset.save or preset.delete").into()),
     }
 }
 
@@ -435,6 +458,34 @@ async fn discard(state: &WorkbenchState, id: &str) {
         }
     }
     state.publish_external_sessions().await;
+}
+
+/// A project's daily watcher budget unless the user sets one, in dollars.
+pub(super) const BUDGET: f64 = 20.0;
+
+/// When today began, local time, as the runs' times are written.
+fn today_began() -> String {
+    use chrono::{Local, TimeZone};
+    let midnight = Local::now().date_naive().and_hms_opt(0, 0, 0).unwrap();
+    let began = Local.from_local_datetime(&midnight).earliest().map_or_else(chrono::Utc::now, |t| t.with_timezone(&chrono::Utc));
+    began.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// Project `project`'s watcher budget for today: what it allows, what its
+/// runs cost since midnight, and whether that is spent.
+fn budget_of(db: &rusqlite::Connection, project: &str) -> Result<Value, String> {
+    let dollars: f64 = db.query_row("SELECT dollars FROM watcher_budget WHERE project = ?1", rusqlite::params![project], |row| row.get(0))
+        .unwrap_or(BUDGET);
+    let cost: f64 = db.query_row(
+        "SELECT COALESCE(SUM(cost), 0) FROM watcher_run WHERE project = ?1 AND at >= ?2",
+        rusqlite::params![project, today_began()], |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    Ok(json!({"dollars": dollars, "cost": cost, "spent": cost >= dollars}))
+}
+
+async fn budget(state: &WorkbenchState, project: &str) -> Result<Value, ApiError> {
+    let project = project.to_string();
+    read(state, move |db| budget_of(db, &project)).await
 }
 
 fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
@@ -540,6 +591,8 @@ struct Watcher {
     guard: bool,
     /// How long a worker's report waits for it.
     report_wait: Duration,
+    /// The account, model and effort it runs on; null for the watched chat's.
+    runs_on: Value,
 }
 
 async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
@@ -572,6 +625,7 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
             returns,
             guard,
             report_wait: Duration::from_secs(triggers["reportWaitSeconds"].as_u64().unwrap_or(REPORT_WAIT)),
+            runs_on: config["runsOn"].clone(),
         }
     }).collect()
 }
@@ -823,6 +877,8 @@ impl Engine {
                 let ended = before.as_deref().is_some_and(is_mid_turn)
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
+                    // The turn answered the notes that went in with its message.
+                    answered(&self.state, chat).await;
                     let answering = self.prompted_by.contains_key(chat);
                     let fired = Instant::now();
                     let guards = self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
@@ -1031,6 +1087,51 @@ impl Engine {
     }
 }
 
+/// Chat `chat` ended a turn: the notes sent to it with no answer yet take
+/// its reply as their answer, and the outcome judge reads whether it acted
+/// on them.
+async fn answered(state: &WorkbenchState, chat: &str) {
+    let Ok(Some(reply)) = state.database().last_reply(chat.to_string()).await else { return };
+    let reply: String = reply.trim().chars().take(REPLY_MOST).collect();
+    if reply.is_empty() {
+        return;
+    }
+    let (id, kept) = (chat.to_string(), reply.clone());
+    match write(state, move |db| ledger::answer_notes(db, &id, &kept)).await {
+        Ok(notes) if !notes.is_empty() => judge(state, chat, &reply, notes).await,
+        Ok(_) => {}
+        Err(error) => tracing::warn!(chat, error = error.message, "a chat's answer to its notes could not be kept"),
+    }
+}
+
+/// Read whether chat `chat`'s reply acted on each of `notes` (id, text),
+/// with one model call; those it acted on are marked so.
+async fn judge(state: &WorkbenchState, chat: &str, reply: &str, notes: Vec<(i64, String)>) {
+    let listed: Vec<String> = notes.iter().enumerate().map(|(n, (_, text))| format!("{}. {text}", n + 1)).collect();
+    // The reply first, then the notes it may have acted on.
+    let prompt = format!(
+        "A chat's reply:\n{reply}\n\n---\n\nNotes the chat was given before that reply:\n{}\n\nWhich notes did the reply act on: it changed course, asked for a check, fixed or re-ran something, or told someone to, because of the note? Agreeing in words only does not count, nor does explaining why the note is wrong. Reply with JSON only: {{\"acted\": [the numbers of the notes acted on]}}",
+        listed.join("\n")
+    );
+    let answer = match super::ledger::ask_model(state, &prompt).await {
+        Ok(answer) => answer,
+        Err(error) => {
+            tracing::warn!(chat, error, "whether a chat acted on its notes could not be read");
+            return;
+        }
+    };
+    let Some(answer) = reply_json(&answer) else { return };
+    let acted: Vec<i64> = answer["acted"].as_array().into_iter().flatten()
+        .filter_map(Value::as_u64)
+        .filter_map(|n| notes.get((n as usize).checked_sub(1)?).map(|(id, _)| *id))
+        .collect();
+    if !acted.is_empty() {
+        if let Err(error) = write(state, move |db| ledger::acted_notes(db, &acted)).await {
+            tracing::warn!(chat, error = error.message, "a note's outcome could not be kept");
+        }
+    }
+}
+
 /// Close worker `worker`'s report gate: what its guards found, for the
 /// report. A guard still checking is marked late, so its notes follow.
 fn close(state: &WorkbenchState, worker: &str, gate: Gate) -> super::workers::Checked {
@@ -1068,37 +1169,62 @@ fn finished_check(state: &WorkbenchState, watcher: &Watcher, chat: &str, started
 /// already went without them, or else into the orchestrator's tray. Any
 /// other chat's wait in its own tray. Each note is `(key, text)`; a note
 /// already waiting under the same key is replaced, not added again.
-async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name: &str, started: Instant, notes: Vec<(String, String)>) {
-    if notes.is_empty() {
-        return;
-    }
+async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name: &str, started: Instant, notes: Vec<(String, String, Option<String>)>) {
     let chat = session.id.clone();
     let key = (watcher.session.clone(), watcher.id.clone());
-    let notes: Vec<(String, String)> = notes.into_iter()
-        .map(|(k, text)| (format!("{}/{}:{k}", watcher.session, watcher.id), text))
-        .collect();
+    let who = format!("{}/{}", watcher.session, watcher.id);
+    // A note the chat dismissed is not raised again on the same evidence.
+    let mut fresh = Vec::new();
+    for (k, text, quote) in notes {
+        let k = format!("{who}:{k}");
+        let (about, kk, q) = (chat.clone(), k.clone(), quote.clone());
+        let dismissed = read(state, move |db| ledger::dismissed_before(db, &about, &kk, q.as_deref())).await.unwrap_or(false);
+        if !dismissed {
+            fresh.push((k, text, quote));
+        }
+    }
+    if fresh.is_empty() {
+        return;
+    }
+    let keep = |owner: String, k: String, text: String, quote: Option<String>| ledger::Note {
+        chat: owner, about: chat.clone(), key: k, text, watcher: who.clone(), quote,
+    };
     let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker());
     let Some(orchestrator) = orchestrator else {
-        for (k, text) in notes {
-            let (owner, about) = (chat.clone(), chat.clone());
-            if let Err(error) = write(state, move |db| ledger::hold_note(db, &owner, &about, &k, &text)).await {
+        for (k, text, quote) in fresh {
+            let note = keep(chat.clone(), k, text, quote);
+            if let Err(error) = write(state, move |db| ledger::hold_note(db, &note)).await {
                 tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
             }
         }
         return;
     };
-    let notes: Vec<(String, String)> = notes.into_iter().map(|(k, text)| (k, format!("Worker \"{name}\": {text}"))).collect();
-    let late = {
+    let fresh: Vec<(String, String, Option<String>)> = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\": {text}"), quote)).collect();
+    // Some(true): it went into the held report; Some(false): the report
+    // already went, so it follows as a message of its own.
+    let went = {
         let mut gates = state.watchers.gates.lock().unwrap();
         if let Some(gate) = gates.open.get_mut(&chat).filter(|gate| started >= gate.opened && gate.pending.contains_key(&key)) {
-            gate.notes.extend(notes.iter().map(|(_, text)| text.clone()));
+            gate.notes.extend(fresh.iter().map(|(_, text, _)| text.clone()));
+            Some(true)
+        } else {
+            gates.late.get(&(key.0.clone(), key.1.clone(), chat.clone())).is_some_and(|opened| started >= *opened).then_some(false)
+        }
+    };
+    if let Some(gated) = went {
+        // Sent with the report, or as a message of its own: kept so its
+        // answer and outcome can be read.
+        for (k, text, quote) in fresh.iter().cloned() {
+            let note = keep(orchestrator.clone(), k, text, quote);
+            if let Err(error) = write(state, move |db| ledger::sent_note(db, &note)).await {
+                tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
+            }
+        }
+        if gated {
             return;
         }
-        gates.late.get(&(key.0.clone(), key.1.clone(), chat.clone())).is_some_and(|opened| started >= *opened)
-    };
-    if late {
         let line = format!("Worker \"{name}\": {} notes", watcher.name);
-        let texts: Vec<&str> = notes.iter().map(|(_, text)| text.as_str()).collect();
+        let texts: Vec<&str> = fresh.iter().map(|(_, text, _)| text.as_str()).collect();
         let details = format!(
             "{} checked the worker's last stop after its report went. The worker has not seen these; decide what it should hear:\n- {}",
             watcher.name,
@@ -1107,9 +1233,9 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
         tell_chat(state, &orchestrator, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::TurnEnd).await;
         return;
     }
-    for (k, text) in notes {
-        let (owner, about) = (orchestrator.clone(), chat.clone());
-        if let Err(error) = write(state, move |db| ledger::hold_note(db, &owner, &about, &k, &text)).await {
+    for (k, text, quote) in fresh {
+        let note = keep(orchestrator.clone(), k, text, quote);
+        if let Err(error) = write(state, move |db| ledger::hold_note(db, &note)).await {
             tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
         }
     }
@@ -1117,7 +1243,20 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
 
 // --- One run ---------------------------------------------------------------------------------
 
+/// How many failed runs in a row pause a watcher.
+const FAILS_MOST: i64 = 3;
+
 async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str, started: Instant) {
+    let project = match state.database().get_session(watcher.session.clone()).await {
+        Ok(Some(owner)) => owner.project_id,
+        _ => String::new(),
+    };
+    // Once the day's budget is spent, nothing runs until midnight.
+    let key = project.clone();
+    if read(state, move |db| budget_of(db, &key)).await.is_ok_and(|b| b["spent"] == true) {
+        finished_check(state, watcher, chat, started, false);
+        return;
+    }
     let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": []});
     let status = match check(state, watcher, chat, said, started, &mut result).await {
         Ok(false) => "stopped",
@@ -1130,15 +1269,36 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         }
     };
     finished_check(state, watcher, chat, started, status == "error");
+    let cost = result["cost"].as_f64().unwrap_or(0.0);
     let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
+    let error = result["error"].as_str().unwrap_or("").to_string();
     let stored = write(state, move |db| {
         db.execute(
-            "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            rusqlite::params![session, id, chat, now(), trigger, status, result.to_string()],
-        ).map_err(|e| e.to_string())
+            "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result, project, cost) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            rusqlite::params![session, id, chat, now(), trigger, status, result.to_string(), project, cost],
+        ).map_err(|e| e.to_string())?;
+        if status != "error" {
+            return Ok(false);
+        }
+        // Failing every time, it would only spend: it pauses and says why.
+        let failed: i64 = db.query_row(
+            "SELECT COUNT(*) FROM (SELECT status FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT ?3) WHERE status = 'error'",
+            rusqlite::params![session, id, FAILS_MOST], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if failed < FAILS_MOST {
+            return Ok(false);
+        }
+        let reason = format!("Paused after {FAILS_MOST} failed runs in a row: {error}");
+        db.execute(
+            "UPDATE watcher SET paused = 1, config = json_set(config, '$.pausedReason', ?3) WHERE session = ?1 AND id = ?2",
+            rusqlite::params![session, id, reason],
+        ).map_err(|e| e.to_string())?;
+        Ok(true)
     }).await;
-    if let Err(error) = stored {
-        tracing::warn!(error = error.message, "a watcher run could not be recorded");
+    match stored {
+        Ok(true) => state.watchers.send(Message::Reload),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(error = error.message, "a watcher run could not be recorded"),
     }
 }
 
@@ -1172,106 +1332,80 @@ fn asked_lines(tasks: &[String], asks: &[String]) -> String {
     if lines.is_empty() { "(nothing yet)".into() } else { lines.join("\n\n") }
 }
 
-/// How long one run's turn may take before it counts as failed.
-const TURN_MOST: Duration = Duration::from_secs(15 * 60);
+/// How long one run's model call may take before it counts as failed.
+const CALL_MOST: Duration = Duration::from_secs(10 * 60);
 
-/// The side chat watcher `watcher` runs in: the one it has, or a new one on
-/// the account and model it runs on, named after it.
-async fn side_chat(state: &WorkbenchState, watcher: &Watcher) -> Result<String, String> {
-    if let Some(id) = side_of(state, &watcher.session, &watcher.id).await {
-        if state.database().get_session(id.clone()).await?.is_some() {
-            return Ok(id);
-        }
-    }
-    let owner = state.database().get_session(watcher.session.clone()).await?
-        .ok_or_else(|| format!("{} has been removed", watcher.session))?;
-    let (key_owner, key_id) = (watcher.session.clone(), watcher.id.clone());
-    let config: Value = read(state, move |db| {
-        Ok(db.query_row("SELECT config FROM watcher WHERE session = ?1 AND id = ?2", rusqlite::params![key_owner, key_id], |row| row.get::<_, String>(0))
-            .ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null))
-    }).await.map_err(|e| e.message)?;
-    let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(&owner) };
-    let id = uuid::Uuid::new_v4().to_string();
-    let mut fields = serde_json::Map::from_iter([
-        ("sessionId".into(), json!(id)),
-        ("projectId".into(), json!(owner.project_id)),
-        ("projectPath".into(), json!(owner.project_path)),
-        ("provider".into(), json!(runs_on["provider"].as_str().unwrap_or(&owner.provider))),
-        ("title".into(), json!(watcher.name)),
-        ("parentSessionId".into(), json!(owner.id)),
-        ("origin".into(), json!("watcher")),
-    ]);
-    if owner.cwd != owner.project_path {
-        fields.insert("cwd".into(), json!(owner.cwd));
-    }
-    for key in ["profileId", "model", "effort"] {
-        if let Some(value) = runs_on[key].as_str().filter(|v| !v.is_empty()) {
-            fields.insert(key.into(), json!(value));
-        }
-    }
-    state.registry.execute(&Command { kind: CommandKind::SessionStart, fields }).await
-        .map_err(|error| format!("the watcher's chat could not be started: {error}"))?;
-    let named = serde_json::Map::from_iter([("sessionId".into(), json!(id)), ("title".into(), json!(watcher.name))]);
-    if let Err(error) = state.registry.execute(&Command { kind: CommandKind::SessionRename, fields: named }).await {
-        tracing::warn!(chat = id, %error, "a watcher's chat could not be named");
-    }
-    let (key_owner, key_id, chat) = (watcher.session.clone(), watcher.id.clone(), id.clone());
-    write(state, move |db| {
-        db.execute(
-            "UPDATE watcher SET config = json_set(config, '$.chat', ?3) WHERE session = ?1 AND id = ?2",
-            rusqlite::params![key_owner, key_id, chat],
-        ).map_err(|e| e.to_string())
-    }).await.map_err(|e| e.message)?;
-    state.publish_external_sessions().await;
-    Ok(id)
-}
-
-/// Ask `prompt` as a turn of the watcher's chat and read its reply; `None`
-/// when the user stopped the turn.
-async fn ask_side_chat(state: &WorkbenchState, watcher: &Watcher, prompt: String) -> Result<Option<String>, String> {
-    use crate::workbench::actor::SessionUpdate;
-    use tokio::sync::broadcast::error::RecvError;
+/// Ask the watcher's model `prompt` in one call, on the account and model it
+/// runs on: its reply and cost, or `None` when the user stopped the run.
+async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt: &str) -> Result<Option<(String, f64)>, String> {
+    let runs_on = if watcher.runs_on.is_object() { watcher.runs_on.clone() } else { runs_on_of(owner) };
+    let text = |key: &str| runs_on[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+    let settings = crate::routes::commit_message::CommitMessageSettings {
+        provider: text("provider").or_else(|| Some(owner.provider.clone())),
+        profile: text("profileId"),
+        model: text("model"),
+        effort: text("effort"),
+    };
     let key = (watcher.session.clone(), watcher.id.clone());
-    // Locked until the reply is read: one run at a time creates, prompts and reads the chat.
-    let turn = state.watchers.turns.lock().unwrap().entry(key.clone()).or_default().clone();
-    let _turn = turn.lock().await;
-    let side = side_chat(state, watcher).await?;
-    state.watchers.stopping.lock().unwrap().remove(&key);
-    let mut updates = state.database().subscribe_session(&side);
-    tell_chat(state, &side, prompt, from("watcher", format!("{} check", watcher.name)), When::TurnEnd).await;
-    let deadline = Instant::now() + TURN_MOST;
-    let mut begun = false;
+    let call = crate::routes::commit_message::ask_once(&settings, prompt, CALL_MOST);
+    tokio::pin!(call);
     loop {
-        if Instant::now() >= deadline {
-            return Err("the watcher's chat did not respond in time".into());
-        }
-        let ended = match tokio::time::timeout(Duration::from_secs(5), updates.recv()).await {
-            Ok(Ok(SessionUpdate::Event(event))) if event.kind == EventKind::SessionState && !continues(&event) => {
-                let now = event.fields.get("state").and_then(Value::as_str).unwrap_or("");
-                begun |= is_mid_turn(now);
-                matches!(now, "stopped" | "errored") || (begun && now == "idle")
+        tokio::select! {
+            answer = &mut call => {
+                return answer.map(|a| Some((a.text, a.cost))).map_err(|why| why.said().to_string());
             }
-            Ok(Ok(_)) | Err(_) | Ok(Err(RecvError::Lagged(_))) => {
-                // Missed or quiet: look at the chat itself.
-                match state.database().get_session(side.clone()).await? {
-                    None => return Err("the watcher's chat was deleted".into()),
-                    Some(chat) => begun && !is_mid_turn(&chat.state),
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                // Dropping the call stops the model's process.
+                if state.watchers.stopping.lock().unwrap().remove(&key) {
+                    return Ok(None);
                 }
             }
-            Ok(Err(RecvError::Closed)) => return Err("the watcher's chat closed".into()),
-        };
-        if ended {
-            break;
         }
     }
-    if state.watchers.stopping.lock().unwrap().remove(&key) {
-        return Ok(None);
+}
+
+/// How many facts and notes of its own memory a run is told.
+const FACTS_MOST: usize = 60;
+const THREADS_MOST: usize = 12;
+/// How much of a chat's answer to a note is kept with it.
+pub(super) const REPLY_MOST: usize = 1500;
+
+/// What watcher `watcher` remembers of chat `chat`: the facts its earlier
+/// runs checked, and each note it raised with what became of it.
+async fn memory(state: &WorkbenchState, watcher: &Watcher, chat: &str) -> Result<String, String> {
+    let (session, id, about) = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
+    let (facts, threads) = read(state, move |db| {
+        let facts = ledger::facts(db, &session, &id, &about, FACTS_MOST)?;
+        let threads = ledger::note_threads(db, &format!("{session}/{id}"), &about, THREADS_MOST)?;
+        Ok((facts, threads))
+    }).await.map_err(|e| e.message)?;
+    let mut text = String::from("What your earlier runs on this chat checked:\n");
+    if facts.is_empty() {
+        text.push_str("(nothing yet)\n");
     }
-    let chat = state.database().get_session(side.clone()).await?;
-    if chat.as_ref().is_some_and(|c| c.state == "errored") {
-        return Err("the watcher's chat failed".into());
+    for (claim, fact) in &facts {
+        text.push_str(&format!("- {claim}: {fact}\n"));
     }
-    state.database().last_reply(side).await?.map(Some).ok_or_else(|| "the watcher's chat did not reply".into())
+    text.push_str("\nNotes you raised before on this chat:\n");
+    if threads.is_empty() {
+        text.push_str("(none)\n");
+    }
+    for note in &threads {
+        let outcome = match note["outcome"].as_str() {
+            Some(outcome) => outcome.to_string(),
+            None if note["sent"] == true => "sent".to_string(),
+            None => "waiting".to_string(),
+        };
+        text.push_str(&format!("- #{} ({outcome}) {}\n", note["id"], note["text"].as_str().unwrap_or("")));
+        if let Some(reason) = note["reason"].as_str() {
+            text.push_str(&format!("  Dismissed because: {reason}\n"));
+        }
+        if let Some(reply) = note["reply"].as_str() {
+            text.push_str(&format!("  The chat answered: \"{reply}\"\n"));
+        }
+    }
+    text.push_str("\nDo not raise again a note the chat dismissed or answered unless the activity shows new evidence. A result that contradicts a fact above is worth a concern.");
+    Ok(text)
 }
 
 /// One run; `false` when the user stopped it.
@@ -1285,17 +1419,31 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
         .collect();
     let name = crate::workbench::chat_name::name_session(&session);
+    let remembered = if watcher.guard { format!("\n\n{}", memory(state, watcher, chat).await?) } else { String::new() };
+    // The activity comes first: the guards checking one stop then share a
+    // prefix, and the provider's prompt cache reads it once.
     let prompt = format!(
-        "{}\n\n{}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}\n\nThe chat \"{name}\"'s new activity:\n{}\n",
+        "The chat \"{name}\"'s new activity:\n{}\n\n---\n\n{}\n\n{}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}{remembered}\n",
+        if said.trim().is_empty() { "(nothing new)" } else { said },
         watcher.prompt,
         reply_shape(&watcher.returns),
         asked_lines(&tasks, &asks),
         found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
         if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
-        if said.trim().is_empty() { "(nothing new)" } else { said },
     );
-    let Some(reply) = ask_side_chat(state, watcher, prompt).await? else { return Ok(false) };
+    result["prompt"] = json!(prompt);
+    let Some((reply, cost)) = ask(state, watcher, &session, &prompt).await? else { return Ok(false) };
+    result["cost"] = json!(cost);
     let mut reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    // What it checked joins its coverage log of this chat.
+    let checked: Vec<(String, String)> = reply["checked"].as_array().into_iter().flatten()
+        .filter_map(|c| Some((c["claim"].as_str()?.trim().to_string(), c["fact"].as_str()?.trim().to_string())))
+        .filter(|(claim, fact)| !claim.is_empty() && !fact.is_empty())
+        .collect();
+    if watcher.guard && !checked.is_empty() {
+        let (owner, id, about) = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
+        write(state, move |db| ledger::keep_facts(db, &owner, &id, &about, &checked)).await.map_err(|e| e.message)?;
+    }
     // A kind the watcher does not return is dropped, whatever it wrote.
     for kind in KINDS {
         if !watcher.returns.iter().any(|r| r == kind) {
@@ -1340,7 +1488,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     }
 
     // Each note with the key that tells a repeat of it from a new one.
-    let mut keyed: Vec<(String, String)> = Vec::new();
+    let mut keyed: Vec<(String, String, Option<String>)> = Vec::new();
     // Warnings cite an entry; a chat mid-turn is interrupted.
     let mut warned = Vec::new();
     for warning in reply["warnings"].as_array().into_iter().flatten() {
@@ -1352,7 +1500,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let Some(slug) = slug else { continue };
         let text = warning["text"].as_str().unwrap_or("").trim().to_string();
         warned.push(format!("#{entry} ({slug}): {text}"));
-        keyed.push((format!("repeat:{slug}#{entry}"), format!("{label}: repeats #{entry} ({slug}): {text}")));
+        keyed.push((format!("repeat:{slug}#{entry}"), format!("{label}: repeats #{entry} ({slug}): {text}"), None));
         result["warnings"].as_array_mut().unwrap().push(json!({"entry": entry, "topic": slug, "text": text}));
     }
     let mut drifted = Vec::new();
@@ -1360,7 +1508,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         let line = drift["asked"].as_str().unwrap_or("").trim().to_string();
         let text = drift["text"].as_str().unwrap_or("").trim().to_string();
         drifted.push(format!("You were asked: \"{line}\". {text}"));
-        keyed.push((format!("drift:{line}"), format!("{label}: drift from \"{line}\": {text}")));
+        keyed.push((format!("drift:{line}"), format!("{label}: drift from \"{line}\": {text}"), Some(line.clone())));
         result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
     }
     let mut concerned = Vec::new();
@@ -1373,7 +1521,11 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         }
         urgent |= concern["urgent"] == true;
         let said = if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") };
-        keyed.push((format!("concern:{}", if quote.is_empty() { &text } else { &quote }), format!("{label}: {said}")));
+        keyed.push((
+            format!("concern:{}", if quote.is_empty() { &text } else { &quote }),
+            format!("{label}: {said}"),
+            Some(quote.clone()).filter(|q| !q.is_empty()),
+        ));
         concerned.push(said);
         result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
     }
@@ -1385,7 +1537,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         .map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect();
     if watcher.guard {
         // A guard's questions wait like its other notes.
-        keyed.extend(asks.iter().map(|ask| (format!("ask:{ask}"), format!("{label} asks: {ask}"))));
+        keyed.extend(asks.iter().map(|ask| (format!("ask:{ask}"), format!("{label} asks: {ask}"), None)));
     }
     if !now_needed {
         hold(state, watcher, &session, &name, started, keyed).await;

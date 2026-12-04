@@ -74,10 +74,47 @@ CREATE TABLE IF NOT EXISTS watcher_note (
   sent_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS watcher_note_waiting ON watcher_note (chat, key) WHERE sent_at IS NULL;
+CREATE TABLE IF NOT EXISTS watcher_fact (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  session TEXT NOT NULL,
+  watcher TEXT NOT NULL,
+  chat TEXT NOT NULL,
+  at TEXT NOT NULL,
+  claim TEXT NOT NULL,
+  fact TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS watcher_fact_by_chat ON watcher_fact (session, watcher, chat, seq);
+CREATE TABLE IF NOT EXISTS watcher_budget (
+  project TEXT PRIMARY KEY,
+  dollars REAL NOT NULL
+);
 "#;
 
+/// Columns added after a table was first made: `(table, column, type)`.
+const ADDED: &[(&str, &str, &str)] = &[
+    ("watcher_note", "watcher", "TEXT NOT NULL DEFAULT ''"),
+    ("watcher_note", "quote", "TEXT"),
+    ("watcher_note", "outcome", "TEXT"),
+    ("watcher_note", "reason", "TEXT"),
+    ("watcher_note", "reply", "TEXT"),
+    ("watcher_note", "outcome_at", "TEXT"),
+    ("watcher_run", "project", "TEXT NOT NULL DEFAULT ''"),
+    ("watcher_run", "cost", "REAL NOT NULL DEFAULT 0"),
+    ("ledger_entry", "folder", "TEXT NOT NULL DEFAULT ''"),
+    ("ledger_entry", "needs_review", "TEXT"),
+];
+
 pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(SCHEMA)
+    connection.execute_batch(SCHEMA)?;
+    for (table, column, kind) in ADDED {
+        let has: bool = connection
+            .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
+            .exists(params![column])?;
+        if !has {
+            connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        }
+    }
+    Ok(())
 }
 
 // --- The tray: watcher notes waiting for a chat's next message --------------
@@ -86,12 +123,173 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
 /// chat the note is about (a worker, for a note held for its orchestrator).
 /// A note with the same `key` (watcher, kind and what it quotes) still
 /// waiting takes the newer text instead of waiting twice.
-pub fn hold_note(db: &Connection, chat: &str, about: &str, key: &str, text: &str) -> Result<(), String> {
+pub fn hold_note(db: &Connection, note: &Note) -> Result<(), String> {
     db.execute(
-        "INSERT INTO watcher_note (chat, about, key, text, at) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (chat, key) WHERE sent_at IS NULL DO UPDATE SET text = excluded.text, at = excluded.at",
-        params![chat, about, key, text, now()],
+        "INSERT INTO watcher_note (chat, about, key, text, at, watcher, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (chat, key) WHERE sent_at IS NULL DO UPDATE SET text = excluded.text, at = excluded.at, quote = excluded.quote",
+        params![note.chat, note.about, note.key, note.text, now(), note.watcher, note.quote],
     ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A watcher's note for chat `chat`, about chat `about` (a worker, for a
+/// note held for its orchestrator). `watcher` is `session/id`; `quote` is
+/// the words of the chat it is about, so a repeat of a dismissed note can be
+/// told from one with new evidence.
+pub struct Note {
+    pub chat: String,
+    pub about: String,
+    pub key: String,
+    pub text: String,
+    pub watcher: String,
+    pub quote: Option<String>,
+}
+
+/// Keep note `note` as already sent: it went with a worker's report or as
+/// a message of its own, and its answer and outcome are read like a tray's.
+pub fn sent_note(db: &Connection, note: &Note) -> Result<(), String> {
+    let at = now();
+    db.execute(
+        "INSERT INTO watcher_note (chat, about, key, text, at, sent_at, watcher, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
+        params![note.chat, note.about, note.key, note.text, at, note.watcher, note.quote],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Notes `ids` were acted on.
+pub fn acted_notes(db: &Connection, ids: &[i64]) -> Result<(), String> {
+    for id in ids {
+        db.execute("UPDATE watcher_note SET outcome = 'acted', outcome_at = ?2 WHERE seq = ?1 AND outcome IS NULL", params![id, now()])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// How long a sent note may go unanswered before it counts as expired.
+pub const EXPIRES_AFTER: chrono::Duration = chrono::Duration::hours(24);
+
+/// A note's outcome as of now: acted or dismissed when it was, expired once
+/// it went unanswered for a day after it was sent, else none yet.
+fn outcome_now(outcome: Option<String>, sent_at: Option<&str>, reply: Option<&str>) -> Option<String> {
+    if outcome.is_some() {
+        return outcome;
+    }
+    let sent = chrono::DateTime::parse_from_rfc3339(sent_at?).ok()?;
+    (reply.is_none() && chrono::Utc::now().signed_duration_since(sent) > EXPIRES_AFTER).then(|| "expired".to_string())
+}
+
+/// Every note for chat `chat` or about it, waiting or not, newest last,
+/// with its outcome.
+pub fn all_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
+    let mut statement = db.prepare(
+        "SELECT seq, chat, about, key, text, at, sent_at, watcher, quote, outcome, reason, reply FROM watcher_note
+         WHERE chat = ?1 OR about = ?1 ORDER BY seq",
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map(params![chat], |row| {
+        let sent: Option<String> = row.get(6)?;
+        let reply: Option<String> = row.get(11)?;
+        let outcome = outcome_now(row.get(9)?, sent.as_deref(), reply.as_deref());
+        Ok(json!({"id": row.get::<_, i64>(0)?, "chat": row.get::<_, String>(1)?, "about": row.get::<_, String>(2)?,
+                  "key": row.get::<_, String>(3)?, "text": row.get::<_, String>(4)?, "at": row.get::<_, String>(5)?,
+                  "sentAt": sent, "watcher": row.get::<_, String>(7)?, "quote": row.get::<_, Option<String>>(8)?,
+                  "outcome": outcome, "reason": row.get::<_, Option<String>>(10)?, "reply": reply}))
+    }).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Watcher `watcher`'s notes raised since `since`: how many, and how many
+/// were acted on.
+pub fn note_stats(db: &Connection, watcher: &str, since: &str) -> Result<(i64, i64), String> {
+    db.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(outcome = 'acted'), 0) FROM watcher_note WHERE watcher = ?1 AND at >= ?2",
+        params![watcher, since],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|e| e.to_string())
+}
+
+/// Whether a note under `key` about `about` was dismissed with the same
+/// quote: raising it again would repeat what the chat already answered.
+pub fn dismissed_before(db: &Connection, about: &str, key: &str, quote: Option<&str>) -> Result<bool, String> {
+    db.query_row(
+        "SELECT 1 FROM watcher_note WHERE about = ?1 AND key = ?2 AND outcome = 'dismissed' AND IFNULL(quote, '') = IFNULL(?3, '') LIMIT 1",
+        params![about, key, quote],
+        |_| Ok(()),
+    ).optional().map(|found| found.is_some()).map_err(|e| e.to_string())
+}
+
+/// The notes watcher `watcher` raised about chat `about`, newest last, with
+/// what became of each: the thread a run is told.
+pub fn note_threads(db: &Connection, watcher: &str, about: &str, most: usize) -> Result<Vec<Value>, String> {
+    let mut statement = db.prepare(
+        "SELECT seq, text, quote, sent_at, outcome, reason, reply FROM watcher_note
+         WHERE watcher = ?1 AND about = ?2 ORDER BY seq DESC LIMIT ?3",
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map(params![watcher, about, most as i64], |row| {
+        let sent: Option<String> = row.get(3)?;
+        let reply: Option<String> = row.get(6)?;
+        Ok(json!({"id": row.get::<_, i64>(0)?, "text": row.get::<_, String>(1)?, "quote": row.get::<_, Option<String>>(2)?,
+                  "sent": sent.is_some(), "outcome": outcome_now(row.get(4)?, sent.as_deref(), reply.as_deref()),
+                  "reason": row.get::<_, Option<String>>(5)?, "reply": reply}))
+    }).map_err(|e| e.to_string())?;
+    let mut found: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    found.reverse();
+    Ok(found)
+}
+
+/// Note `id`, waiting for chat `chat` or already sent to it, is dismissed
+/// for `reason`: it leaves the tray and is not raised again on the same
+/// evidence.
+pub fn dismiss_note(db: &Connection, chat: &str, id: i64, reason: &str) -> Result<bool, String> {
+    let changed = db.execute(
+        "UPDATE watcher_note SET outcome = 'dismissed', reason = ?3, outcome_at = ?4, sent_at = IFNULL(sent_at, ?4)
+         WHERE seq = ?2 AND (chat = ?1 OR about = ?1)",
+        params![chat, id, reason, now()],
+    ).map_err(|e| e.to_string())?;
+    Ok(changed > 0)
+}
+
+/// Chat `chat` answered: the notes sent to it that have no answer yet take
+/// `reply` as their answer. Their ids and texts, for the outcome judge.
+pub fn answer_notes(db: &Connection, chat: &str, reply: &str) -> Result<Vec<(i64, String)>, String> {
+    let answered: Vec<(i64, String)> = {
+        let mut statement = db.prepare(
+            "SELECT seq, text FROM watcher_note WHERE chat = ?1 AND sent_at IS NOT NULL AND reply IS NULL AND outcome IS NULL ORDER BY seq",
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    for (id, _) in &answered {
+        db.execute("UPDATE watcher_note SET reply = ?2 WHERE seq = ?1", params![id, reply]).map_err(|e| e.to_string())?;
+    }
+    Ok(answered)
+}
+
+/// The facts watcher `watcher` of `session` checked on chat `chat`, oldest
+/// first, at most `most` of the latest: its coverage log.
+pub fn facts(db: &Connection, session: &str, watcher: &str, chat: &str, most: usize) -> Result<Vec<(String, String)>, String> {
+    let mut statement = db.prepare(
+        "SELECT claim, fact FROM watcher_fact WHERE session = ?1 AND watcher = ?2 AND chat = ?3 ORDER BY seq DESC LIMIT ?4",
+    ).map_err(|e| e.to_string())?;
+    let rows = statement.query_map(params![session, watcher, chat, most as i64], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    let mut found: Vec<(String, String)> = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    found.reverse();
+    Ok(found)
+}
+
+/// Keep what a run on chat `chat` checked. The same claim checked again
+/// keeps only its latest fact.
+pub fn keep_facts(db: &Connection, session: &str, watcher: &str, chat: &str, checked: &[(String, String)]) -> Result<(), String> {
+    for (claim, fact) in checked {
+        db.execute(
+            "DELETE FROM watcher_fact WHERE session = ?1 AND watcher = ?2 AND chat = ?3 AND claim = ?4",
+            params![session, watcher, chat, claim],
+        ).map_err(|e| e.to_string())?;
+        db.execute(
+            "INSERT INTO watcher_fact (session, watcher, chat, at, claim, fact) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![session, watcher, chat, now(), claim, fact],
+        ).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
