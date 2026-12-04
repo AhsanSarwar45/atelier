@@ -12,7 +12,15 @@ if [ -n "${WATCHER_PROMPTS:-}" ]; then printf '%s\n----\n' "$prompt" >> "$WATCHE
 # can see which model, effort and account a run used.
 case "$scene" in call-*) if [ -n "${WATCHER_CALLS:-}" ]; then printf '%s\t%s\n' "$*" "${CLAUDE_CONFIG_DIR:-}" >> "$WATCHER_CALLS/$scene.calls"; fi ;; esac
 # A `slow-` scene keeps the watcher checking long enough to be seen doing it.
-case "$scene" in slow-*) sleep 3 ;; esac
+# It logs when the call starts and when it ends, so a test can tell from the
+# order of those lines whether two calls overlapped or a call was ended early.
+case "$scene" in slow-*)
+  events="${WATCHER_CALLS:+$WATCHER_CALLS/$scene.events}"
+  [ -n "$events" ] && printf 'start %s\n' "$$" >> "$events"
+  sleep 3
+  [ -n "$events" ] && printf 'end %s\n' "$$" >> "$events"
+  ;;
+esac
 reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'
 if [ -n "$scene" ] && [ -f "$here/$scene.json" ]; then reply="$(cat "$here/$scene.json")"; fi
 # A run costs a cent; a `costly-` scene costs five dollars, to spend a budget.

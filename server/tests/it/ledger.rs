@@ -242,6 +242,21 @@ async fn model_calls(scene: &str, at_least: usize, wait_ms: u64) -> Vec<String> 
     found
 }
 
+/// The start and end lines the model logged for `slow-` scene `scene`, in
+/// the order they happened, once `ready` holds or `wait_ms` runs out.
+async fn model_events(scene: &str, wait_ms: u64, ready: impl Fn(&[String]) -> bool) -> Vec<String> {
+    let mut found = Vec::new();
+    for _ in 0..(wait_ms / 100).max(1) {
+        found = std::fs::read_to_string(calls_folder().join(format!("{scene}.events"))).unwrap_or_default()
+            .lines().map(str::to_string).collect();
+        if ready(&found) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    found
+}
+
 /// A git project with two files and one commit; an orchestrator (`orch`)
 /// that can start workers, and two plain chats (`plain`, `other`).
 async fn fixture() -> Fixture {
@@ -1443,23 +1458,17 @@ async fn stop_ends_a_watchers_run_and_leaves_it_on() {
     let fixture = fixture().await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
     goes(&fixture, "plain", &["thinking"]).await;
-    says(&fixture, "plain", "m1", "scene:slow-quiet Reading the profile again.").await;
+    says(&fixture, "plain", "m1", "scene:slow-stopped Reading the profile again.").await;
     goes(&fixture, "plain", &["idle"]).await;
-    let mut checking = false;
-    for _ in 0..30 {
-        if listed(&fixture, "plain", "drift").await["status"] == "checking" {
-            checking = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(checking, "the watcher was never seen checking");
-    let stopped_at = std::time::Instant::now();
+    let started = model_events("slow-stopped", 20000, |e| !e.is_empty()).await;
+    assert_eq!(started.len(), 1, "the watcher's model call never started: {started:?}");
     watchers(&fixture, json!({"action": "stop", "session": "plain", "watcher": "drift"})).await;
-    let done = runs(&fixture, "plain", "drift", 1, 4000).await;
+    let done = runs(&fixture, "plain", "drift", 1, 20000).await;
     assert_eq!(done.first().map(|r| r["status"].clone()), Some(json!("stopped")), "the run was not stopped: {done:?}");
-    // The model's call is ended, not waited out (the scene takes 3 s).
-    assert!(stopped_at.elapsed() < Duration::from_millis(2000), "the run waited for the model after stop: {:?}", stopped_at.elapsed());
+    // The model's call is ended, not waited out: it never logs its end,
+    // even after its 3 s scene would have finished.
+    let after = model_events("slow-stopped", 4000, |e| e.len() > 1).await;
+    assert_eq!(after, started, "the model's call ran to its end after stop: {after:?}");
     let row = listed(&fixture, "plain", "drift").await;
     assert_eq!(row["paused"], false, "stopping a run paused the watcher: {row}");
     assert_ne!(row["status"], "checking", "{row}");
@@ -1920,13 +1929,14 @@ async fn the_checks_of_two_chats_run_at_the_same_time() {
     let first = worker_titled(&fixture, "tiles", "Time the walk pass.").await;
     let second = worker_titled(&fixture, "uploads", "Time the upload pass.").await;
     watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification", "triggers": {"cooldownSeconds": 0}})).await;
-    let started = std::time::Instant::now();
-    let slow = "scene:slow-verify-same-build Patch applied; walk-pass lines: 0.";
+    let slow = "scene:slow-two-chats Patch applied; walk-pass lines: 0.";
     tokio::join!(turn(&fixture, &first, "a1", slow), turn(&fixture, &second, "b1", slow));
-    let found = runs(&fixture, "orch", "verification", 2, 9000).await;
+    let found = runs(&fixture, "orch", "verification", 2, 30000).await;
     assert_eq!(found.len(), 2, "the guard did not check both chats: {found:?}");
-    let took = started.elapsed();
-    assert!(took < Duration::from_millis(5500), "the checks of two chats ran one after another: {took:?}");
+    // Run one after another, the first call ends before the second starts.
+    let events = model_events("slow-two-chats", 1000, |e| e.len() >= 4).await;
+    let starts_before_an_end = events.iter().take_while(|e| e.starts_with("start")).count();
+    assert_eq!(starts_before_an_end, 2, "the checks of two chats ran one after another: {events:?}");
 }
 
 #[tokio::test]
