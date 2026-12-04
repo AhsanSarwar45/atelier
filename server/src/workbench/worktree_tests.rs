@@ -1,5 +1,6 @@
 //! Worktree management: moving a chat to another checkout of its project,
-//! listing a project's checkouts with their size and chats, and deleting one.
+//! listing a project's checkouts with their chats, measuring one on request,
+//! and deleting one.
 //!
 //! Every case builds a real repository with a real `git worktree` and drives
 //! the registry with the browser's own commands, read from JSON. A command the
@@ -240,7 +241,7 @@ async fn a_moved_chat_stays_moved_when_the_records_are_read_again() {
 }
 
 #[tokio::test]
-async fn the_worktree_list_gives_each_checkout_its_size_branch_and_chats() {
+async fn the_worktree_list_gives_each_checkout_its_branch_and_chats() {
     let project = a_project();
     let (database, registry) = a_registry(&project).await;
     database.create_session(a_chat("chat-1", &project, &project.tree, "idle")).await.unwrap();
@@ -254,9 +255,6 @@ async fn the_worktree_list_gives_each_checkout_its_size_branch_and_chats() {
     let feature = trees.iter().find(|tree| tree["branch"] == json!("feature")).unwrap_or_else(|| panic!("no feature checkout in {listed}"));
     assert_eq!(main["path"], json!(project.repo.display().to_string()));
     assert_eq!(feature["path"], json!(project.tree.display().to_string()));
-    for tree in [main, feature] {
-        assert!(tree["bytes"].as_u64().is_some_and(|bytes| bytes >= 1200), "no size for {tree}");
-    }
     let chats: Vec<&str> = feature["chats"].as_array().into_iter().flatten().filter_map(|chat| chat["sessionId"].as_str()).collect();
     assert_eq!(chats, vec!["chat-1"], "the chat in the worktree is not listed with it: {feature}");
     assert!(main["chats"].as_array().is_some_and(Vec::is_empty), "{main}");
@@ -541,4 +539,80 @@ async fn an_at_task_message_with_a_new_worktree_moves_the_chat_first() {
     assert!(cwd.ends_with("task-fix-the-export-order"), "TASK_PROMPT_MOVE the chat is in {}", cwd.display());
     assert_eq!(branch_at(&cwd), "task/fix-the-export-order");
     assert!(told("tasker").iter().any(|text| text == "@task fix the export order"), "TASK_PROMPT_MOVE the message was not sent: {:?}", told("tasker"));
+}
+
+/// The worktree list answers from git and the chat records alone; a checkout's
+/// size is measured only when somebody asks for it with `worktree.measure`.
+mod measured_on_request {
+    use super::*;
+
+    async fn listed(registry: &WorkbenchRegistry, project: &Project) -> Vec<Value> {
+        let listed = registry
+            .execute(&command(json!({"type":"worktrees.list","projectPath":project.repo.display().to_string()})))
+            .await
+            .expect("the list was refused");
+        listed["trees"].as_array().cloned().unwrap_or_else(|| panic!("no trees in {listed}"))
+    }
+
+    async fn measure(registry: &WorkbenchRegistry, project: &Project, tree: &Path) -> Value {
+        registry
+            .execute(&command(json!({"type":"worktree.measure","projectPath":project.repo.display().to_string(),"path":tree.display().to_string()})))
+            .await
+            .unwrap_or_else(|error| panic!("MEASURE_REFUSED the measure was refused: {error}"))
+    }
+
+    #[tokio::test]
+    async fn the_worktree_list_gives_no_size_nobody_asked_for() {
+        let project = a_project();
+        let (_database, registry) = a_registry(&project).await;
+        for tree in listed(&registry, &project).await {
+            assert!(tree["bytes"].is_null(), "LIST_MEASURED the list measured a checkout nobody asked about: {tree}");
+        }
+    }
+
+    #[tokio::test]
+    async fn measuring_a_worktree_gives_its_size() {
+        let project = a_project();
+        let (_database, registry) = a_registry(&project).await;
+        std::fs::write(project.tree.join("notes.txt"), vec![b'x'; 50_000]).unwrap();
+        let measured = measure(&registry, &project, &project.tree).await;
+        let bytes = measured["bytes"].as_u64().unwrap_or_else(|| panic!("no size in {measured}"));
+        assert!((51_200..60_000).contains(&bytes), "the size is {bytes}, not README and notes.txt");
+    }
+
+    #[tokio::test]
+    async fn a_measured_size_is_listed_with_its_worktree_and_no_other() {
+        let project = a_project();
+        let (_database, registry) = a_registry(&project).await;
+        measure(&registry, &project, &project.tree).await;
+        let trees = listed(&registry, &project).await;
+        let feature = trees.iter().find(|tree| tree["branch"] == json!("feature")).expect("no feature checkout");
+        let main = trees.iter().find(|tree| tree["isMain"] == json!(true)).expect("no main checkout");
+        assert!(feature["bytes"].as_u64().is_some_and(|bytes| bytes >= 1200), "MEASURED_NOT_KEPT the measured size is not listed: {feature}");
+        assert!(main["bytes"].is_null(), "the unmeasured checkout has a size: {main}");
+    }
+
+    #[tokio::test]
+    async fn the_project_folder_is_measured_without_the_worktrees_inside_it() {
+        let project = a_project();
+        let (_database, registry) = a_registry(&project).await;
+        git(&project.repo, &["worktree", "add", "-q", "-b", "inner", "worktrees/inner"]);
+        std::fs::write(project.repo.join("worktrees/inner/big.bin"), vec![0u8; 2_000_000]).unwrap();
+        let measured = measure(&registry, &project, &project.repo).await;
+        let bytes = measured["bytes"].as_u64().unwrap_or_else(|| panic!("no size in {measured}"));
+        assert!(bytes < 1_000_000, "NESTED_COUNTED the project folder counted the worktree inside it: {bytes} bytes");
+    }
+
+    #[tokio::test]
+    async fn a_folder_outside_the_project_is_not_measured() {
+        let project = a_project();
+        let (_database, registry) = a_registry(&project).await;
+        let outside = project.root.join("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        let refused = registry
+            .execute(&command(json!({"type":"worktree.measure","projectPath":project.repo.display().to_string(),"path":outside.display().to_string()})))
+            .await;
+        let error = refused.expect_err("a folder that is no worktree of the project was measured");
+        assert!(error.contains("is not a worktree of this project"), "OUTSIDE_ERROR {error}");
+    }
 }

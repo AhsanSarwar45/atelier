@@ -279,7 +279,7 @@ export function withLive(
   /**
    * What each of those conversations is doing, by the same id, or `null` while
    * the stream has not said. Kept beside the set rather than replacing it: the
-   * set is what the message input enables, and this is what the row draws
+   * set is what the message input depends on, and this is what the row draws
    * (bw-96is).
    */
   externalSessions: ReadonlyMap<string, ExternalSession> | null = null,
@@ -287,7 +287,7 @@ export function withLive(
    * The stream has spoken about all this before and has stopped, so each row's
    * own answer — fetched when the list was drawn and not since — is older than
    * the one just thrown away. Who is in a chat is kept and what they were doing
-   * is dropped, so a mark cannot go on enabling a dead connection's last word
+   * is dropped, so a mark cannot keep showing a dead connection's last word
    * (live.ts, `useExternalSessionsStale`, bw-96is.22).
    */
   externalSessionsStale = false,

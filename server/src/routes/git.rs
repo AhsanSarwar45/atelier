@@ -11,7 +11,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1042,7 +1042,7 @@ pub struct ResolveRequest {
     pub path: String,
     /// Conflicted paths relative to the repository root.
     pub files: Vec<String>,
-    /// `ours` or `their`.
+    /// `ours` or `theirs`.
     pub side: String,
 }
 
@@ -1077,22 +1077,62 @@ pub async fn resolve(GitJson(body): GitJson<ResolveRequest>) -> Answer {
     let turn = repo_lock(&repo);
     let _holding = turn.lock().await;
 
-    for file in &body.files {
-        let unmerged =
-            spoke_or_refused(run_git(&repo, &["ls-files", "-u", "-z", "--", file]).await?)?;
+    // One git for the whole list, then one per verb, however many files were
+    // named. Once per file was three launches each, and a merge that
+    // conflicts in a few hundred files spent the folder's launch budget.
+    let named: Vec<&str> = body.files.iter().map(String::as_str).collect();
+    let mut on_that_side: HashSet<String> = HashSet::new();
+    for batch in in_batches(&named) {
+        let mut args = vec!["ls-files", "-u", "-z", "--"];
+        args.extend_from_slice(batch);
+        let unmerged = spoke_or_refused(run_git(&repo, &args).await?)?;
         // `<mode> <object> <stage>\t<path>`, one record per stage present.
-        let has_side = String::from_utf8_lossy(&unmerged.stdout)
-            .split('\0')
-            .filter_map(|record| record.split('\t').next())
-            .any(|meta| meta.split(' ').nth(2) == Some(stage));
-        if has_side {
-            spoke_or_refused(run_git(&repo, &["checkout", switch, "--", file]).await?)?;
-            spoke_or_refused(run_git(&repo, &["add", "--", file]).await?)?;
-        } else {
-            spoke_or_refused(run_git(&repo, &["rm", "-f", "-q", "--", file]).await?)?;
+        for record in String::from_utf8_lossy(&unmerged.stdout).split('\0') {
+            if let Some((meta, path)) = record.split_once('\t') {
+                if meta.split(' ').nth(2) == Some(stage) {
+                    on_that_side.insert(path.to_string());
+                }
+            }
         }
     }
+    let (kept, gone): (Vec<&str>, Vec<&str>) =
+        named.iter().partition(|file| on_that_side.contains(**file));
+    for batch in in_batches(&kept) {
+        let mut args = vec!["checkout", switch, "--"];
+        args.extend_from_slice(batch);
+        spoke_or_refused(run_git(&repo, &args).await?)?;
+        let mut args = vec!["add", "--"];
+        args.extend_from_slice(batch);
+        spoke_or_refused(run_git(&repo, &args).await?)?;
+    }
+    for batch in in_batches(&gone) {
+        let mut args = vec!["rm", "-f", "-q", "--"];
+        args.extend_from_slice(batch);
+        spoke_or_refused(run_git(&repo, &args).await?)?;
+    }
     Ok(did_it())
+}
+
+/// How many bytes of paths one git command line carries at most. Linux
+/// refuses a command line past about 2 MB in all, so a list of paths longer
+/// than this is given to git over several runs rather than failing whole.
+const PATHS_PER_LAUNCH: usize = 256 * 1024;
+
+/// `paths` cut into runs that each fit on one command line.
+fn in_batches<'a>(paths: &'a [&'a str]) -> Vec<&'a [&'a str]> {
+    let mut batches = Vec::new();
+    let (mut start, mut size) = (0, 0);
+    for (at, path) in paths.iter().enumerate() {
+        if at > start && size + path.len() + 1 > PATHS_PER_LAUNCH {
+            batches.push(&paths[start..at]);
+            (start, size) = (at, 0);
+        }
+        size += path.len() + 1;
+    }
+    if start < paths.len() {
+        batches.push(&paths[start..]);
+    }
+    batches
 }
 
 /// Request body for ending whatever the repository is in the middle of.
@@ -1285,26 +1325,28 @@ pub async fn unstage(GitJson(body): GitJson<FilesRequest>) -> Answer {
 async fn change_the_index(body: FilesRequest, verb: &[&str], sweep: &[&str]) -> Answer {
     let repo = checked_repo(&body.path)?;
 
-    let args: Vec<&str> = if body.all {
-        sweep.to_vec()
-    } else {
-        // `git add --` with nothing after it succeeds and does nothing, which
-        // would read back as a stage that worked. Say what happened instead.
-        if body.files.is_empty() {
-            return Err(Refused::new(
-                StatusCode::BAD_REQUEST,
-                "No files were named".to_string(),
-            ));
-        }
-        let mut args: Vec<&str> = verb.to_vec();
-        args.extend(body.files.iter().map(String::as_str));
-        args
-    };
+    // `git add --` with nothing after it succeeds and does nothing, which
+    // would read back as a stage that worked. Say what happened instead.
+    if !body.all && body.files.is_empty() {
+        return Err(Refused::new(
+            StatusCode::BAD_REQUEST,
+            "No files were named".to_string(),
+        ));
+    }
 
     let turn = repo_lock(&repo);
     let _holding = turn.lock().await;
 
-    spoke_or_refused(run_git(&repo, &args).await?)?;
+    if body.all {
+        spoke_or_refused(run_git(&repo, sweep).await?)?;
+        return Ok(did_it());
+    }
+    let named: Vec<&str> = body.files.iter().map(String::as_str).collect();
+    for batch in in_batches(&named) {
+        let mut args: Vec<&str> = verb.to_vec();
+        args.extend_from_slice(batch);
+        spoke_or_refused(run_git(&repo, &args).await?)?;
+    }
     Ok(did_it())
 }
 
@@ -1319,15 +1361,21 @@ async fn change_the_index(body: FilesRequest, verb: &[&str], sweep: &[&str]) -> 
 /// by different commands — `restore` puts a tracked file back, and only
 /// `clean` deletes an untracked one — and asking git which is which beats
 /// trusting whichever group the panel happened to draw the row in.
-async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<Vec<String>, Refused> {
-    let mut args: Vec<&str> = vec!["ls-files", "-z", "--"];
-    args.extend(files.iter().map(String::as_str));
-    let listed = spoke_or_refused(run_git(repo, &args).await?)?;
-    Ok(String::from_utf8_lossy(&listed.stdout)
-        .split('\0')
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect())
+async fn the_tracked_ones(repo: &Path, files: &[String]) -> Result<HashSet<String>, Refused> {
+    let named: Vec<&str> = files.iter().map(String::as_str).collect();
+    let mut tracked = HashSet::new();
+    for batch in in_batches(&named) {
+        let mut args: Vec<&str> = vec!["ls-files", "-z", "--"];
+        args.extend_from_slice(batch);
+        let listed = spoke_or_refused(run_git(repo, &args).await?)?;
+        tracked.extend(
+            String::from_utf8_lossy(&listed.stdout)
+                .split('\0')
+                .filter(|line| !line.is_empty())
+                .map(str::to_string),
+        );
+    }
+    Ok(tracked)
 }
 
 /// Discard what has been changed and not saved.
@@ -1395,16 +1443,18 @@ pub async fn discard(GitJson(body): GitJson<FilesRequest>) -> Answer {
         .files
         .iter()
         .map(String::as_str)
-        .filter(|named| !tracked.iter().any(|known| known == named))
+        .filter(|named| !tracked.contains(*named))
         .collect();
+    let mut tracked: Vec<&str> = tracked.iter().map(String::as_str).collect();
+    tracked.sort_unstable();
 
-    if !tracked.is_empty() {
+    for batch in in_batches(&tracked) {
         let mut args: Vec<&str> = vec!["restore", "--worktree", "--"];
-        args.extend(tracked.iter().map(String::as_str));
+        args.extend_from_slice(batch);
         spoke_or_refused(run_git(&repo, &args).await?)?;
     }
-    if !untracked.is_empty() {
-        spoke_or_refused(clean_away(&repo, &untracked).await?)?;
+    for batch in in_batches(&untracked) {
+        spoke_or_refused(clean_away(&repo, batch).await?)?;
     }
 
     Ok(did_it())
@@ -1417,30 +1467,35 @@ pub async fn discard(GitJson(body): GitJson<FilesRequest>) -> Answer {
 /// disk, which is what discarding a new file means everywhere else here. A
 /// staged rename names both paths, and each goes the way its own state needs.
 async fn discard_staged(repo: &Path, files: &[String]) -> Answer {
-    let mut saved: Vec<&str> = Vec::new();
-    let mut added: Vec<&str> = Vec::new();
-    for file in files {
-        let in_head = has_commits(repo).await
-            && matches!(
-                run_git(repo, &["cat-file", "-e", &format!("HEAD:{file}")]).await,
-                Ok(o) if o.status.success()
+    let named: Vec<&str> = files.iter().map(String::as_str).collect();
+    // Which of them the last commit has, asked once for the whole list rather
+    // than once a file.
+    let mut in_head: HashSet<String> = HashSet::new();
+    if has_commits(repo).await {
+        for batch in in_batches(&named) {
+            let mut args = vec!["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--"];
+            args.extend_from_slice(batch);
+            let listed = spoke_or_refused(run_git(repo, &args).await?)?;
+            in_head.extend(
+                String::from_utf8_lossy(&listed.stdout)
+                    .split('\0')
+                    .filter(|path| !path.is_empty())
+                    .map(str::to_string),
             );
-        if in_head {
-            saved.push(file);
-        } else {
-            added.push(file);
         }
     }
+    let (saved, added): (Vec<&str>, Vec<&str>) =
+        named.iter().partition(|file| in_head.contains(**file));
 
-    if !saved.is_empty() {
+    for batch in in_batches(&saved) {
         let mut args: Vec<&str> =
             vec!["restore", "--staged", "--worktree", "--source=HEAD", "--"];
-        args.extend(saved.iter().copied());
+        args.extend_from_slice(batch);
         spoke_or_refused(run_git(repo, &args).await?)?;
     }
-    if !added.is_empty() {
+    for batch in in_batches(&added) {
         let mut args: Vec<&str> = vec!["rm", "-f", "-q", "--"];
-        args.extend(added.iter().copied());
+        args.extend_from_slice(batch);
         spoke_or_refused(run_git(repo, &args).await?)?;
     }
     Ok(did_it())
@@ -1472,7 +1527,9 @@ pub async fn remove(GitJson(body): GitJson<FilesRequest>) -> Answer {
     let _holding = turn.lock().await;
 
     let named: Vec<&str> = body.files.iter().map(String::as_str).collect();
-    spoke_or_refused(clean_away(&repo, &named).await?)?;
+    for batch in in_batches(&named) {
+        spoke_or_refused(clean_away(&repo, batch).await?)?;
+    }
     Ok(did_it())
 }
 
@@ -2231,9 +2288,18 @@ pub struct DiffFile {
     pub deletions: u32,
     /// A file git will not show as text. It carries no hunks.
     pub binary: bool,
-    /// The runs of changed lines, in file order. Empty for a binary file and
-    /// for a rename that changed nothing.
+    /// The runs of changed lines, in file order. Empty for a binary file, for
+    /// a rename that changed nothing, and for a file left out.
     pub hunks: Vec<DiffHunk>,
+    /// Why an untracked file's contents were left out of the diff, which then
+    /// lists it with no lines: `large`, a file over [`UNTRACKED_FILE_LIMIT`],
+    /// or `many`, a file past the [`UNTRACKED_BUDGET`] the diff reads in all.
+    /// Either can be asked for by name (`/api/git/diff?file=`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub omitted: Option<&'static str>,
+    /// The size of a file left out as `large`, in bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 /// Every working-tree change against HEAD, one entry per file.
@@ -2370,6 +2436,8 @@ pub fn read_unified_patch(patch: &str) -> Vec<DiffFile> {
                 deletions: 0,
                 binary: false,
                 hunks: Vec::new(),
+                omitted: None,
+                bytes: None,
             });
             in_hunk = false;
             continue;
@@ -2478,23 +2546,72 @@ pub fn read_unified_patch(patch: &str) -> Vec<DiffFile> {
 /// each run, and renames found rather than reported as a delete and an add.
 const PATCH_SWITCHES: &[&str] = &["--no-color", "--no-ext-diff", "--find-renames", "-U3"];
 
+/// Which repository's diff, and optionally which one file of it.
+#[derive(Deserialize)]
+pub struct DiffParams {
+    /// Absolute working directory of the repository.
+    pub path: String,
+    /// One file, relative to the repository root. Set, the answer is that file
+    /// alone and whole, which is how the panel loads a file the full diff
+    /// left out.
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
+/// The cache key for a repository's diff (`repository_reads.rs`).
+const DIFF: &str = "diff";
+
+/// An untracked file larger than this is listed with its size and not read.
+pub const UNTRACKED_FILE_LIMIT: u64 = 1024 * 1024;
+
+/// How much of the untracked files one diff reads in all. Past it, files are
+/// listed without their contents.
+pub const UNTRACKED_BUDGET: u64 = 4 * 1024 * 1024;
+
+/// How many untracked files one diff reads at most, however small they are.
+pub const UNTRACKED_FILES_READ: usize = 1_000;
+
+/// A file asked for by name is read whole up to this size. Past it there is
+/// no screen that could show it.
+const ONE_FILE_LIMIT: u64 = 64 * 1024 * 1024;
+
 /// Every working-tree change against HEAD.
 ///
 /// # Endpoint
 ///
-/// `GET /api/git/diff?path=...`
+/// `GET /api/git/diff?path=...[&file=...]`
 ///
 /// Staged and unstaged together, which is what `git diff HEAD` says and what
 /// a person reading "what has this chat changed" means. A file git has never
-/// been told about has nothing in HEAD to be compared with, so each one is
-/// diffed against `/dev/null` separately and comes back as `untracked`.
-pub async fn diff(GitQuery(params): GitQuery<PathParams>) -> Answer {
+/// been told about has nothing in HEAD to be compared with, so it comes back
+/// as `untracked`, its patch built here from the file itself.
+///
+/// The cost is a fixed number of git launches however many files there are,
+/// and a bounded read of the disk: an untracked file over
+/// [`UNTRACKED_FILE_LIMIT`], and every one past [`UNTRACKED_BUDGET`] or
+/// [`UNTRACKED_FILES_READ`], is listed with `omitted` set and no lines. A
+/// checkout whose `.gitignore` misses its build output has tens of thousands
+/// of untracked files, and running git once for each spent the folder's
+/// launch budget and failed the whole diff.
+///
+/// The answer is shared through `repository_reads`, so any number of windows
+/// showing one repository cost one read.
+pub async fn diff(GitQuery(params): GitQuery<DiffParams>) -> Answer {
     let repo = checked_repo(&params.path)?;
+    if let Some(file) = filled(&params.file) {
+        inside_the_repo(file)?;
+        let files: Vec<DiffFile> = file_patch(&repo, None, file).await.into_iter().collect();
+        return Ok(Json(DiffResponse { files }).into_response());
+    }
+    super::repository_reads::shared(&repo, DIFF, false, || read_diff(&repo)).await
+}
 
+/// The diff, read now. Every caller goes through the shared reader.
+async fn read_diff(repo: &Path) -> Answer {
     // A project with no commits yet has no HEAD to compare against. The empty
     // tree stands in for it, so everything staged reads as added rather than
     // the whole route dying on `fatal: bad revision 'HEAD'`.
-    let base = if has_commits(&repo).await {
+    let base = if has_commits(repo).await {
         "HEAD"
     } else {
         THE_EMPTY_TREE
@@ -2504,7 +2621,7 @@ pub async fn diff(GitQuery(params): GitQuery<PathParams>) -> Answer {
     args.extend_from_slice(PATCH_SWITCHES);
     // Outside a repository `git diff` answers with its whole usage text; the
     // mark lets the pane say so in a line instead.
-    let patch = read_or_not_a_repository(&repo, run_git(&repo, &args).await?).await?;
+    let patch = read_or_not_a_repository(repo, run_git(repo, &args).await?).await?;
     let mut files = read_unified_patch(&String::from_utf8_lossy(&patch.stdout));
 
     // Untracked and conflicted files both need `git status` to be found at
@@ -2512,17 +2629,21 @@ pub async fn diff(GitQuery(params): GitQuery<PathParams>) -> Answer {
     // ordinary modification with no sign of the conflict.
     let listed = spoke_or_refused(
         run_git(
-            &repo,
+            repo,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         )
         .await?,
     )?;
     let listed = read_porcelain_v2(&listed.stdout);
 
-    for new_file in &listed.untracked {
-        if let Some(file) = untracked_diff(&repo, &new_file.path).await? {
-            files.push(file);
-        }
+    if !listed.untracked.is_empty() {
+        let top = top_of(repo).await?;
+        let mut paths: Vec<String> = listed.untracked.iter().map(|file| file.path.clone()).collect();
+        paths.sort();
+        let untracked = tokio::task::spawn_blocking(move || untracked_patches(&top, &paths))
+            .await
+            .map_err(|e| Refused::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        files.extend(untracked);
     }
 
     for unresolved in &listed.conflicted {
@@ -2549,32 +2670,118 @@ pub async fn diff(GitQuery(params): GitQuery<PathParams>) -> Answer {
     Ok(Json(DiffResponse { files }).into_response())
 }
 
-/// One untracked file, diffed against nothing.
+/// The folder at the top of the working tree `repo` is in, which is what the
+/// paths `git status` prints are relative to.
+async fn top_of(repo: &Path) -> Result<PathBuf, Refused> {
+    let top = spoke_or_refused(run_git(repo, &["rev-parse", "--show-toplevel"]).await?)?;
+    Ok(PathBuf::from(String::from_utf8_lossy(&top.stdout).trim()))
+}
+
+/// The patches of the untracked files `paths`, in that order, within the
+/// diff's budget.
 ///
-/// `--no-index` compares two paths without asking the repository about either,
-/// which is the only way to see inside a file git has never been told about.
-/// It reports "the two differ" as exit code 1 the way plain `diff` does, so a
-/// nonzero exit is the ordinary answer here and only a failure with nothing on
-/// stdout is a real one. A directory, or a file that vanished between the
-/// status read and this call, comes back as `None` rather than as a refusal.
-async fn untracked_diff(repo: &Path, path: &str) -> Result<Option<DiffFile>, Refused> {
-    let mut args = vec!["diff", "--no-index"];
-    args.extend_from_slice(PATCH_SWITCHES);
-    args.extend_from_slice(&["--", "/dev/null", path]);
-    let patch = run_git(repo, &args).await?;
-    let text = String::from_utf8_lossy(&patch.stdout);
-    if text.is_empty() {
-        return Ok(None);
+/// The first files by path are read until [`UNTRACKED_BUDGET`] or
+/// [`UNTRACKED_FILES_READ`] is spent, so every read of an unchanged checkout
+/// shows the same files. Everything after is listed as `many` without being
+/// opened, not even for its size.
+fn untracked_patches(top: &Path, paths: &[String]) -> Vec<DiffFile> {
+    let mut read: u64 = 0;
+    let mut opened: usize = 0;
+    let mut spent = false;
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        if !spent {
+            match std::fs::symlink_metadata(top.join(path)) {
+                // Gone since the status, or a folder (a repository inside
+                // this one is listed as its folder): nothing to show.
+                Err(_) => continue,
+                Ok(meta) if meta.is_dir() => continue,
+                Ok(meta) if !meta.file_type().is_symlink() && meta.len() > UNTRACKED_FILE_LIMIT => {
+                    files.push(left_out(path, "large", Some(meta.len())));
+                    continue;
+                }
+                Ok(meta) => {
+                    if read + meta.len() <= UNTRACKED_BUDGET && opened < UNTRACKED_FILES_READ {
+                        read += meta.len();
+                        opened += 1;
+                        if let Some(file) = untracked_patch(top, path, UNTRACKED_FILE_LIMIT) {
+                            files.push(file);
+                        }
+                        continue;
+                    }
+                    spent = true;
+                }
+            }
+        }
+        files.push(left_out(path, "many", None));
     }
-    let Some(mut file) = read_unified_patch(&text).into_iter().next() else {
-        return Ok(None);
+    files
+}
+
+/// An untracked file listed without its contents, and why.
+fn left_out(path: &str, why: &'static str, bytes: Option<u64>) -> DiffFile {
+    DiffFile {
+        path: path.to_string(),
+        old_path: None,
+        status: "untracked".to_string(),
+        additions: 0,
+        deletions: 0,
+        binary: false,
+        hunks: Vec::new(),
+        omitted: Some(why),
+        bytes,
+    }
+}
+
+/// How many bytes from the start git looks in for a NUL to call a file
+/// binary (`buffer_is_binary` in git's `xdiff-interface.c`).
+const BINARY_SNIFF: usize = 8000;
+
+/// One untracked file, as the patch `git diff --no-index /dev/null <path>`
+/// writes for it: every line added in one hunk, binary when a NUL is in its
+/// first [`BINARY_SNIFF`] bytes, a symbolic link as the path it points to.
+/// Built here rather than by running git, which costs a launch per file.
+///
+/// A file over `limit` comes back as `large` with its size. A folder, or a
+/// file that vanished since it was listed, is `None`.
+fn untracked_patch(top: &Path, path: &str, limit: u64) -> Option<DiffFile> {
+    let at = top.join(path);
+    let meta = std::fs::symlink_metadata(&at).ok()?;
+    let content: Vec<u8> = if meta.file_type().is_symlink() {
+        std::fs::read_link(&at).ok()?.into_os_string().into_encoded_bytes()
+    } else if meta.is_dir() {
+        return None;
+    } else if meta.len() > limit {
+        return Some(left_out(path, "large", Some(meta.len())));
+    } else {
+        std::fs::read(&at).ok()?
     };
-    // The patch calls it a new file, which it is; the word the panel wants is
-    // the one that says git has never been told about it.
-    file.status = "untracked".to_string();
-    file.path = path.to_string();
-    file.old_path = None;
-    Ok(Some(file))
+
+    let mut file = left_out(path, "", None);
+    file.omitted = None;
+    if content[..content.len().min(BINARY_SNIFF)].contains(&0) {
+        file.binary = true;
+        return Some(file);
+    }
+    if content.is_empty() {
+        return Some(file);
+    }
+    let text = String::from_utf8_lossy(&content);
+    let body = text.strip_suffix('\n').unwrap_or(&text);
+    let lines: Vec<DiffLine> = body
+        .split('\n')
+        .map(|line| DiffLine { kind: "added".to_string(), text: line.to_string() })
+        .collect();
+    let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+    file.additions = count;
+    file.hunks.push(DiffHunk {
+        old_start: 0,
+        old_lines: 0,
+        new_start: 1,
+        new_lines: count,
+        lines,
+    });
+    Some(file)
 }
 
 /// Every file with an uncommitted change, and the word for what happened to
@@ -2650,9 +2857,9 @@ pub async fn file_patch(repo: &Path, commit: Option<&str>, path: &str) -> Option
     if others.stdout.is_empty() {
         return None;
     }
-    let top = run_git(repo, &["rev-parse", "--show-toplevel"]).await.ok()?;
-    let top = String::from_utf8_lossy(&top.stdout).trim().to_string();
-    untracked_diff(Path::new(&top), path).await.ok().flatten()
+    let top = top_of(repo).await.ok()?;
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || untracked_patch(&top, &path, ONE_FILE_LIMIT)).await.ok().flatten()
 }
 
 // ----------------------------------------------------------------------------
@@ -4202,3 +4409,7 @@ Binary files a/my notes/a b.txt and b/my notes/a b.txt differ
         assert_eq!(files[0].path, "my notes/a b.txt");
     }
 }
+
+/// The routes on a checkout with thousands of files in it.
+#[cfg(test)]
+mod at_scale_tests;

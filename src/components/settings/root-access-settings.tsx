@@ -33,8 +33,11 @@ const passkeys = (count: number) => `${count} passkey${count === 1 ? '' : 's'}`;
 type Keys = { count: number; rpIds: string[]; helper?: number }; // root helper version
 const rootHelperVersion = (keys: Keys): number => keys.helper ?? 1; // the root helper's version
 
-/** The root helper this app needs: 2 approves with the password window. */
-const ROOT_HELPER_VERSION = 2;
+/**
+ * The root helper this app needs: 2 approves with the password window; 3
+ * answers while it takes a snapshot, and runs the commands a listed grant names.
+ */
+const ROOT_HELPER_VERSION = 3;
 type Problem = { title: string; detail: string };
 
 export function RootAccessSettings() {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Slot } from '@radix-ui/react-slot';
-import { FolderGit2, X } from 'lucide-react';
+import { FolderGit2, RefreshCw, X } from 'lucide-react';
 
 import {
   AlertDialog,
@@ -37,8 +37,8 @@ async function send(command: Record<string, unknown>): Promise<unknown> {
 const chatTitle = (chat: Worktree['chats'][number]) => chat.title || 'Untitled chat';
 
 /**
- * The chat's folder chip, opening the project's worktrees with their size,
- * branch and chats: the open chat can move to any of them, and any but the
+ * The chat's folder chip, opening the project's worktrees with their branch
+ * and chats, and their size once somebody presses Measure: the open chat can move to any of them, and any but the
  * project's own folder can be deleted. `children` is the chip, a button that
  * opens the list.
  */
@@ -56,6 +56,10 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
   const [deleting, setDeleting] = useState<Worktree | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Sizes are measured only when somebody asks: a full walk of a checkout is heavy.
+  const [sizes, setSizes] = useState<Record<string, number>>({});
+  const [measuring, setMeasuring] = useState<Record<string, boolean>>({});
+  const [unmeasured, setUnmeasured] = useState<Record<string, boolean>>({});
   const read = useCallback(() => {
     if (!projectPath) return;
     void send({ type: 'worktrees.list', projectPath })
@@ -76,6 +80,18 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
       .then(() => { after?.(); read(); })
       .catch(cause => setError(cause instanceof Error ? cause.message : 'Something went wrong. Try again.'))
       .finally(() => setBusy(false));
+  };
+  const measure = (tree: Worktree) => {
+    setMeasuring(now => ({ ...now, [tree.path]: true }));
+    setUnmeasured(now => ({ ...now, [tree.path]: false }));
+    void send({ type: 'worktree.measure', projectPath, path: tree.path })
+      .then(value => {
+        const bytes = (value as { bytes?: unknown } | null)?.bytes;
+        if (typeof bytes !== 'number') throw new Error('No size came back.');
+        setSizes(now => ({ ...now, [tree.path]: bytes }));
+      })
+      .catch(() => setUnmeasured(now => ({ ...now, [tree.path]: true })))
+      .finally(() => setMeasuring(now => ({ ...now, [tree.path]: false })));
   };
   const move = (tree: Worktree) => act({ type: 'session.move', sessionId, cwd: tree.path }, onMoved);
   const remove = (tree: Worktree, force: boolean) => act(
@@ -98,6 +114,8 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
         <div className="min-h-0 flex-1 overflow-y-auto p-2 text-sm">
           {trees.map(tree => {
             const here = tree === own;
+            const bytes = sizes[tree.path] ?? tree.bytes;
+            const pending = measuring[tree.path] === true;
             return <div key={tree.path} data-testid="worktree-row" data-name={tree.name}
               className={`flex items-start gap-2 rounded px-1.5 py-1.5 ${here ? 'bg-muted/60' : 'hover:bg-muted/40'}`}>
               <FolderGit2 className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -105,7 +123,16 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
                 <div className="flex items-center gap-1.5">
                   <Tooltip label={tree.path}><span tabIndex={0} className="truncate font-medium">{tree.name}</span></Tooltip>
                   {here && <span className="shrink-0 text-xs text-muted-foreground">This chat</span>}
-                  <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{diskWords(tree.bytes)}</span>
+                  <span className="ml-auto flex shrink-0 items-center gap-1 text-muted-foreground">
+                    {unmeasured[tree.path] && !pending && <span className="text-xs text-destructive">Couldn&apos;t measure</span>}
+                    {bytes !== null && !pending && <span className="tabular-nums">{diskWords(bytes)}</span>}
+                    {pending
+                      ? <Button variant="ghost" size="xs" disabled aria-label={`Measuring ${tree.name}`}>Measuring…</Button>
+                      : bytes !== null
+                        ? <Tooltip label="Measure again"><Button variant="ghost" size="xs" mode="icon" aria-label={`Measure ${tree.name} again`}
+                          onClick={() => measure(tree)}><RefreshCw aria-hidden="true" /></Button></Tooltip>
+                        : <Button variant="outline" size="xs" aria-label={`Measure ${tree.name}`} onClick={() => measure(tree)}>Measure</Button>}
+                  </span>
                 </div>
                 <div className="truncate text-xs text-muted-foreground">
                   {[tree.branch ?? 'Detached', tree.dirty ? 'Uncommitted changes' : null].filter(Boolean).join(' · ')}

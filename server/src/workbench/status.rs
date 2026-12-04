@@ -629,7 +629,7 @@ mod tests {
         assert!(settle_background(&db, &outside, false, Some(&record), Utc::now()).await.unwrap());
         assert_eq!(states(db.projected_agents("chat".into()).await.unwrap())["subagent"], "running");
 
-        // The chat's process has been removed: what cannot be shown alive has stopped,
+        // The chat's process has exited: what cannot be shown alive has stopped,
         // and a command still writing its file is still running.
         assert!(settle_background(&db, &session, false, Some(&record), Utc::now()).await.unwrap());
         let now = states(db.projected_agents("chat".into()).await.unwrap());

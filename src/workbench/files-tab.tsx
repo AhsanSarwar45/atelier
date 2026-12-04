@@ -182,7 +182,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
     // A phone that arrived with a file to read starts shut — the sheet would
     // otherwise lie over the very file the address named. A phone that arrived
     // with none starts open, because the alternative is a tab that opens on
-    // "Select a file" with the way to extract one from sight.
+    // "Select a file" with the file list hidden.
     setRailOpen(!isPhoneScreen() || !openedOn.current);
   }, []);
 

@@ -120,6 +120,7 @@ wire_kinds!(CommandKind {
     SessionRestoreFolder => "session.restoreFolder",
     WorktreesList => "worktrees.list",
     WorktreeDelete => "worktree.delete",
+    WorktreeMeasure => "worktree.measure",
 });
 
 wire_kinds!(EventKind {

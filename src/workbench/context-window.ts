@@ -52,7 +52,7 @@ export function windowNamed(message: unknown): number | null {
  *
  * Everything counts: the words sent, the words already cached (they are still
  * in the prompt — the cache saves money, not room), and the answer, which is in
- * the prompt from the next enable. Nothing to count comes back as null so a
+ * the prompt from the next turn on. Nothing to count comes back as null so a
  * caller can tell "not known yet" from "empty".
  */
 export function fullness(usage: Usage | null | undefined): number | null {

@@ -109,14 +109,44 @@ pub async fn dirty(tree: &Path) -> bool {
     git(tree, &["status", "--porcelain"]).await.map(|status| !status.trim().is_empty()).unwrap_or(false)
 }
 
-/// The bytes the checkout's files take, without the repository's own `.git`
-/// (shared by every checkout) and without following links.
-pub async fn size(tree: &Path) -> u64 {
-    let tree = tree.to_path_buf();
-    tokio::task::spawn_blocking(move || folder_size(&tree, true)).await.unwrap_or(0)
+/// Sizes measured so far, by checkout, with when each was measured. A size is
+/// only ever measured because somebody asked (`measure`): walking a checkout
+/// reads every file's metadata, millions of them with `node_modules` and a
+/// build folder, and must never happen because a screen opened.
+static MEASURED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, std::time::Instant)>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// One gate per checkout, so asking again while it is measured waits for that
+/// walk instead of starting a second one.
+static MEASURING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The size `tree` was last measured at, if it ever was.
+pub fn measured(tree: &Path) -> Option<u64> {
+    MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(tree).map(|(bytes, _)| *bytes)
 }
 
-fn folder_size(folder: &Path, top: bool) -> u64 {
+/// Measure the bytes the checkout's files take, without the repository's own
+/// `.git` (shared by every checkout), without the checkouts in `inside` that
+/// sit within it, and without following links. The size is kept for
+/// `measured`.
+pub async fn measure(tree: &Path, inside: Vec<PathBuf>) -> u64 {
+    let asked = std::time::Instant::now();
+    let gate = MEASURING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(tree.to_path_buf()).or_default().clone();
+    let _turn = gate.lock().await;
+    // A walk that finished while this ask waited answers it too.
+    if let Some((bytes, at)) = MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(tree) {
+        if *at >= asked {
+            return *bytes;
+        }
+    }
+    let walked = tree.to_path_buf();
+    let bytes = tokio::task::spawn_blocking(move || folder_size(&walked, &inside, true)).await.unwrap_or(0);
+    MEASURED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(tree.to_path_buf(), (bytes, std::time::Instant::now()));
+    bytes
+}
+
+fn folder_size(folder: &Path, inside: &[PathBuf], top: bool) -> u64 {
     let Ok(entries) = std::fs::read_dir(folder) else { return 0 };
     let mut total = 0;
     for entry in entries.flatten() {
@@ -125,7 +155,11 @@ fn folder_size(folder: &Path, top: bool) -> u64 {
         }
         let Ok(meta) = entry.path().symlink_metadata() else { continue };
         if meta.is_dir() {
-            total += folder_size(&entry.path(), false);
+            let path = entry.path();
+            if inside.contains(&path) {
+                continue;
+            }
+            total += folder_size(&path, inside, false);
         } else {
             total += meta.len();
         }

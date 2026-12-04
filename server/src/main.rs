@@ -842,7 +842,7 @@ async fn serve(open_browser: bool) {
     // addresses, because the one a phone needs is not the one this computer
     // needs, and it has always answered on both without saying so (bw-hkai.1).
     // The name goes ahead of the number, because the number is a lease the
-    // router can undo and the name is not (bw-sxdg.1).
+    // router can reclaim and the name is not (bw-sxdg.1).
     println!("{} is running.", identity::DISPLAY);
     let network = reachable::on_this_network();
     let name = reachable::name_on_this_network(network);

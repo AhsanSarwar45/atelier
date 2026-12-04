@@ -2478,7 +2478,7 @@ async fn a_detached_checkout_carries_no_branch_and_a_plain_folder_carries_nothin
 // ----------------------------------------------------------------------------
 
 async fn diff_of(dir: &TempDir) -> (StatusCode, Value) {
-    answered(git::diff(GitQuery(git::PathParams { path: here(dir) })).await).await
+    answered(git::diff(GitQuery(git::DiffParams { path: here(dir), file: None })).await).await
 }
 
 /// The one file in the answer with this path, or a failure naming what was
@@ -2715,8 +2715,9 @@ async fn a_file_a_merge_left_unresolved_is_called_conflicted() {
 #[tokio::test]
 async fn a_directory_that_is_not_there_is_refused_the_way_every_other_read_is() {
     let (code, body) = answered(
-        git::diff(GitQuery(git::PathParams {
+        git::diff(GitQuery(git::DiffParams {
             path: "/definitely/not/a/place".to_string(),
+            file: None,
         }))
         .await,
     )

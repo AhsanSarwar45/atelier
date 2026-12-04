@@ -121,7 +121,7 @@ export const PermissionCard = memo(function PermissionCard({
     // nothing here and fell through the `?? 'allow_once'` below to be drawn as
     // ALLOWED. A card saying the user allowed a tool they never answered is the
     // one thing a permission card exists to prevent (bw-t26l.20).
-    // A card the app responded says so. "Allowed" is a sentence about the
+    // A card the app responded to says so. "Allowed" is a sentence about the
     // owner — it is what every other resolved card on this screen means — and
     // in the app's own permission mode they were never asked. A record of
     // approvals they cannot tell apart from their own is the thing that would make

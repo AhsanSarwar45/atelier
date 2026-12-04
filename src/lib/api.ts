@@ -729,8 +729,16 @@ export interface GitDiffFile {
   deletions: number;
   /** A file git will not show as text. It carries no hunks. */
   binary: boolean;
-  /** Empty for a binary file and for a rename that changed nothing. */
+  /** Empty for a binary file, a rename that changed nothing, and a file left out. */
   hunks: GitDiffHunk[];
+  /**
+   * Why an untracked file's contents were left out of the diff: `large`, a
+   * file over the server's size limit, or `many`, a file past the total the
+   * diff reads. Absent when the file is shown. `git.diffFile` loads it.
+   */
+  omitted?: 'large' | 'many';
+  /** The size of a file left out as `large`, in bytes. */
+  bytes?: number;
 }
 
 /** Every changed file, ordered by path. */
@@ -1001,6 +1009,15 @@ export const git = {
    */
   diff: (path: string, signal?: AbortSignal) => fetchApi<GitDiffResponse>(
     `/api/git/diff?path=${encodeURIComponent(path)}`,
+    signal ? { signal } : undefined,
+  ),
+
+  /**
+   * One file of the working-tree diff, whole, by its path from the repository
+   * root. How the diff loads a file it left out (`GitDiffFile.omitted`).
+   */
+  diffFile: (path: string, file: string, signal?: AbortSignal) => fetchApi<GitDiffResponse>(
+    `/api/git/diff?path=${encodeURIComponent(path)}&file=${encodeURIComponent(file)}`,
     signal ? { signal } : undefined,
   ),
 
@@ -1742,7 +1759,8 @@ export interface Worktree {
   branch: string | null;
   isMain: boolean;
   dirty: boolean;
-  bytes: number;
+  /** The size, once somebody measured it with `worktree.measure`. */
+  bytes: number | null;
   chats: Array<{ sessionId: string; title: string | null; state: string }>;
 }
 

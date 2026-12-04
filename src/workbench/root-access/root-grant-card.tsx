@@ -25,12 +25,22 @@ export interface RootGrant {
   packages?: Partial<RootGrantPackages> | null;
   services?: RootGrantService[] | null;
   files?: string[] | null;
-  added?: { packages?: Partial<RootGrantPackages> | null; services?: RootGrantService[] | null; files?: string[] | null; challenge: string } | null;
+  /** Each a program and its arguments, run exactly as listed. */
+  commands?: string[][] | null;
+  added?: { packages?: Partial<RootGrantPackages> | null; services?: RootGrantService[] | null; files?: string[] | null; commands?: string[][] | null; challenge: string } | null;
   endsAt?: string | null;
   changes?: Array<{ kind: string; action: string; target: string; undone?: boolean }>;
+  /**
+   * An approval under way: the system's password window is open, or the
+   * snapshot a grant for any command takes first is being made. The grant
+   * stays `waiting` until it is done.
+   */
+  approval?: { step: 'password' | 'snapshot'; startedAt?: string | null } | null;
+  /** Why the last approval did not go through. */
+  problem?: string | null;
 }
 
-type Listed = Pick<RootGrant, 'packages' | 'services' | 'files'>;
+type Listed = Pick<RootGrant, 'packages' | 'services' | 'files' | 'commands'>;
 
 /** One thing a grant lists, as a line the user can read and untick. */
 interface Item {
@@ -42,6 +52,8 @@ interface Item {
 const PACKAGE_VERBS = [['install', 'Install'], ['reinstall', 'Reinstall'], ['remove', 'Remove']] as const;
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
+const commandKey = (command: string[]) => `command:${JSON.stringify(command)}`;
+
 function itemsOf(listed: Listed): Item[] {
   const items: Item[] = [];
   for (const [verb, label] of PACKAGE_VERBS) {
@@ -52,6 +64,9 @@ function itemsOf(listed: Listed): Item[] {
   }
   for (const file of listed.files ?? []) {
     items.push({ key: `file:${file}`, verb: file.endsWith('/') ? 'Write files under' : 'Write', target: file });
+  }
+  for (const command of listed.commands ?? []) {
+    items.push({ key: commandKey(command), verb: 'Run', target: command.join(' ') });
   }
   return items;
 }
@@ -66,7 +81,8 @@ function keeping(listed: Listed, dropped: Set<string>) {
     .map((s) => ({ name: s.name, actions: s.actions.filter((a) => !dropped.has(`service:${a}:${s.name}`)) }))
     .filter((s) => s.actions.length > 0);
   const files = (listed.files ?? []).filter((file) => !dropped.has(`file:${file}`));
-  return { packages, services, files };
+  const commands = (listed.commands ?? []).filter((command) => !dropped.has(commandKey(command)));
+  return { packages, services, files, commands };
 }
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -116,7 +132,8 @@ function ItemList({ items, editing, dropped, onToggle }: {
 
 /**
  * A grant as the root helper has it now, read every 5 seconds while it can
- * still change (waiting or approved).
+ * still change (waiting or approved), and every second while an approval is
+ * under way, so the card moves on as soon as it is done.
  */
 export function useRootGrant(id: string) {
   const [grant, setGrant] = useState<RootGrant | null>(null);
@@ -129,12 +146,13 @@ export function useRootGrant(id: string) {
   }, [id]);
 
   const live = grant === null || isLive(grant);
+  const approving = !!grant?.approval;
   useEffect(() => {
     read();
     if (!live) return;
-    const timer = window.setInterval(read, 5000);
+    const timer = window.setInterval(read, approving ? 1000 : 5000);
     return () => window.clearInterval(timer);
-  }, [read, live]);
+  }, [read, live, approving]);
 
   return { grant, problem, read };
 }
@@ -147,7 +165,9 @@ export const isAsking = (grant: RootGrant) => grant.state === 'waiting' || (gran
 
 /** The state badge a grant wears. */
 export function GrantBadge({ grant }: { grant: RootGrant }) {
-  const chip = STATE_CHIP[grant.state] ?? STATE_CHIP.ended;
+  const chip = grant.state === 'waiting' && grant.approval
+    ? { label: 'Approving', variant: 'warning' as const }
+    : STATE_CHIP[grant.state] ?? STATE_CHIP.ended;
   return <Badge variant={chip.variant} appearance="light" size="sm" className="shrink-0">{chip.label}</Badge>;
 }
 
@@ -192,6 +212,10 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
   };
 
   const adding = grant.state === 'approved' && grant.added ? grant.added : null;
+  // Kept on the grant, not here, so the bar, the transcript line and a reload
+  // all show the same approval, and none can start a second one.
+  const approving = grant.state === 'waiting' ? grant.approval ?? null : null;
+  const shownProblem = problem ?? (approving ? null : grant.problem ?? null);
   const asking = isAsking(grant);
   const items = itemsOf(grant);
   const addedItems = adding ? itemsOf(adding) : [];
@@ -275,21 +299,31 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
         </div>
       )}
 
-      {problem && <p role="alert" className="text-sm text-danger">{problem}</p>}
+      {approving && (
+        <p role="status" className="flex items-center gap-2 text-sm text-t-secondary">
+          <Spinner />
+          {approving.step === 'password'
+            ? 'Waiting for your password in the system window'
+            : `Taking a ${grant.rollback} snapshot. This can take several minutes.`}
+        </p>
+      )}
+
+      {shownProblem && <p role="alert" className="text-sm text-danger">{shownProblem}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
         {asking && (
-          <Button variant="success" size="sm" disabled={busy} onClick={approve}>
-            {busy && <Spinner />} Approve
+          <Button variant="success" size="sm" disabled={busy || !!approving} onClick={approve}>
+            {(busy || approving) && <Spinner />} Approve
           </Button>
         )}
         {grant.state === 'waiting' && grant.scope === 'listed' && (
-          <Button variant="outline" size="sm" disabled={busy} aria-pressed={editing} onClick={() => setEditing((on) => !on)}>
+          <Button variant="outline" size="sm" disabled={busy || !!approving} aria-pressed={editing} onClick={() => setEditing((on) => !on)}>
             {editing ? 'Done' : 'Edit'}
           </Button>
         )}
         {grant.state === 'waiting' && (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => act(() => sendCommand({ type: 'sudo.deny', id }))}>
+          // While the password window is open, its own Cancel is the way out.
+          <Button variant="outline" size="sm" disabled={busy || approving?.step === 'password'} onClick={() => act(() => sendCommand({ type: 'sudo.deny', id }))}>
             Deny
           </Button>
         )}

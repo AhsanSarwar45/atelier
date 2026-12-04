@@ -27,6 +27,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronRight } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Row } from '@/components/ui/row';
 import { git, type GitCommitDetail, type GitDiffFile } from '@/lib/api';
@@ -38,6 +39,7 @@ import { gitSaid, notARepository, STATUS_LOOK, under } from '@/workbench/git-vie
 import { hunksToRows } from '@/workbench/line-diff';
 import { PathChip } from '@/workbench/path-chip';
 import { usePathActions } from '@/workbench/path-menu';
+import { bytesWords } from '@/workbench/storage-rules';
 import { useRepositoryReads } from '@/workbench/use-repository-reads';
 
 /**
@@ -89,12 +91,15 @@ function FileDiff({
   onFlip,
   commit,
   marked,
+  onLoad,
 }: {
   root: string;
   file: GitDiffFile;
   open: boolean;
   onFlip: () => void;
   commit: string | null;
+  /** Load a file the diff left out (`file.omitted`). */
+  onLoad: (file: string) => void;
   /** The lines a reference asked for, when it asked for some in this file. */
   marked: DiffFocus | null;
 }) {
@@ -142,13 +147,29 @@ function FileDiff({
             long, click to expand
           </span>
         )}
-        <span data-testid="git-diff-counts" className="ml-auto shrink-0 tabular-nums font-mono text-[11px]">
-          <span className="text-success">+{file.additions}</span>{' '}
-          <span className="text-danger">−{file.deletions}</span>
-        </span>
+        {file.omitted ? (
+          // Said on the heading line, so a shut section says it too, and in
+          // place of the counts, which are not known for a file not read.
+          <span data-testid="git-diff-omitted" className="ml-auto shrink-0 text-[11px] text-t-faint">
+            {file.omitted === 'large'
+              ? `Not shown: ${bytesWords(file.bytes ?? 0)}`
+              : 'Not shown: too many untracked files'}
+          </span>
+        ) : (
+          <span data-testid="git-diff-counts" className="ml-auto shrink-0 tabular-nums font-mono text-[11px]">
+            <span className="text-success">+{file.additions}</span>{' '}
+            <span className="text-danger">−{file.deletions}</span>
+          </span>
+        )}
       </Row>
       {open && (
-        file.binary ? (
+        file.omitted ? (
+          <div className="pl-5">
+            <Button size="xs" variant="outline" data-testid="git-diff-load" onClick={() => onLoad(file.path)}>
+              Load file
+            </Button>
+          </div>
+        ) : file.binary ? (
           <p data-testid="git-diff-binary" className="pl-5 text-[11px] text-muted-foreground">
             Binary file
           </p>
@@ -238,7 +259,8 @@ function firstShape(files: GitDiffFile[]): Record<string, boolean> {
   const shape: Record<string, boolean> = {};
   files.forEach((file, at) => {
     const rows = file.binary ? 0 : hunksToRows(file.hunks).length;
-    shape[file.path] = at < OPEN_AT_MOST && rows <= LONG_ENOUGH_TO_WAIT;
+    // A file left out has nothing to lay out, and open is where its Load is.
+    shape[file.path] = Boolean(file.omitted) || (at < OPEN_AT_MOST && rows <= LONG_ENOUGH_TO_WAIT);
   });
   return shape;
 }
@@ -307,6 +329,34 @@ export function GitDiffView({
   /** The section to bring into view once it has been drawn open. */
   const [bringing, setBringing] = useState<string | null>(null);
   const column = useRef<HTMLDivElement>(null);
+  /**
+   * Files the diff left out that the reader loaded, by path. Each re-read of
+   * the diff leaves them out again, so they are loaded again with it, and
+   * only they: the reader asked for these and no others.
+   */
+  const [loaded, setLoaded] = useState<Record<string, GitDiffFile>>({});
+  const wanted = useRef<Set<string>>(new Set());
+
+  const loadOne = useCallback(
+    async (file: string, signal?: AbortSignal) => {
+      if (!path) return;
+      wanted.current.add(file);
+      try {
+        const [one] = (await git.diffFile(path, file, signal)).files;
+        if (signal?.aborted) return;
+        setLoaded((before) => {
+          const next = { ...before };
+          if (one) next[file] = before[file] && unchanged(before[file], one) ? before[file] : one;
+          else delete next[file];
+          return next;
+        });
+      } catch (trouble) {
+        if (signal?.aborted) return;
+        setFault(gitSaid(trouble));
+      }
+    },
+    [path],
+  );
 
   const read = useCallback(
     async (signal?: AbortSignal) => {
@@ -319,6 +369,11 @@ export function GitDiffView({
         const answer = commit ? await git.show(path, commit, signal) : null;
         const changed = answer ? answer.files : (await git.diff(path, signal)).files;
         if (signal?.aborted) return;
+        if (!answer) {
+          for (const file of changed) {
+            if (file.omitted && wanted.current.has(file.path)) void loadOne(file.path, signal);
+          }
+        }
         shape.current = { ...firstShape(changed), ...shape.current };
         setFiles((before) => sameAgain(before, changed));
         setMade(answer ? answer.commit : null);
@@ -335,7 +390,7 @@ export function GitDiffView({
         setFault(gitSaid(trouble));
       }
     },
-    [path, commit],
+    [path, commit, loadOne],
   );
 
   // A new worktree is a new diff: nothing the user said about the old one's
@@ -344,6 +399,8 @@ export function GitDiffView({
   useEffect(() => {
     shape.current = {};
     setSaid({});
+    setLoaded({});
+    wanted.current = new Set();
     setFiles(null);
     setMade(null);
     setFault(null);
@@ -364,7 +421,10 @@ export function GitDiffView({
   // tree alone.
   useRepositoryReads(commit ? null : path, quietly);
 
-  const shown = useMemo(() => files ?? [], [files]);
+  const shown = useMemo(
+    () => (files ?? []).map((file) => (file.omitted && loaded[file.path]) || file),
+    [files, loaded],
+  );
   const many = shown.length > MANY_FILES;
   // Counted zero while the list is short: the hook cannot be called
   // conditionally, and a virtualiser over nothing measures nothing.
@@ -420,6 +480,7 @@ export function GitDiffView({
         onFlip={() => flip(file.path, open)}
         commit={commit}
         marked={marked}
+        onLoad={(one) => void loadOne(one)}
       />
     );
   };

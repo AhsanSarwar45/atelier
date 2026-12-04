@@ -152,7 +152,7 @@ describe('lines already in the record', () => {
 
   it('replaces a line that was never a sentence at all', () => {
     // The driver used to fall back to printing the kind itself.
-    expect(drawn(note('rate_limit_event', 'rate_limit_event'))?.lines[0].text).toBe('Your usage usage limit changed.');
+    expect(drawn(note('rate_limit_event', 'rate_limit_event'))?.lines[0].text).toBe('Your usage limit changed.');
     expect(drawn(note('system/task_updated', 'system/task_updated'))?.lines[0].text)
       .toBe('Something changed about a subagent.');
   });

@@ -218,7 +218,7 @@ export function familyOf(kind: string, rank: NoteRank): MachineFamily {
  * dispatched and completing do not: they are the chat's own bookkeeping,
  * and it keeps them whether they are watching or not.
  *
- * Where the answer enables WHAT happened rather than on which kind it is, it
+ * Where the answer depends on WHAT happened rather than on which kind it is, it
  * is written as a pair and the driver carries the split in the rank — a subagent
  * that failed, a usage limit that ran out, a compaction that was asked for
  * rather than a status ping. That is the same idiom the families use above, and
@@ -250,7 +250,7 @@ const FOR: Record<string, Audience | Record<NoteRank, Audience>> = {
   // Why the chat is sitting there.
   'system/api_retry': 'you',
   'kit/service_failed': 'you',
-  // Money: the usage limit has been removed and the work is being paid for by the token.
+  // Money: the usage limit has been reached and the work is being paid for by the token.
   // Nothing has stopped, so this is not a stop — but what it costs them has
   // changed, and stopping or switching models is theirs to do (bw-iiv6.12).
   'kit/paying_differently': 'you',
@@ -373,7 +373,7 @@ function heldOver(kind: string, text: string): Audience | null {
  * reworded since simply passes through untouched.
  */
 const SAID_INSTEAD: Record<string, string> = {
-  rate_limit_event: 'Your usage usage limit changed.',
+  rate_limit_event: 'Your usage limit changed.',
   'system/background_tasks_changed': 'The list of background jobs changed.',
   'system/task_updated': 'Something changed about a subagent.',
 };

@@ -5080,7 +5080,7 @@ mod tests {
         assert_eq!(menu(json!({"availableModes":[]})), json!([]));
     }
 
-    /// The card the app responded for them.
+    /// The card the app answered for them.
     ///
     /// The agent is told to go ahead without anything being put to the user,
     /// and the transcript still carries both halves of the exchange — what was
@@ -5111,7 +5111,7 @@ mod tests {
         // Nobody was left waiting on it.
         assert!(
             broker.pending.lock().await.is_empty(),
-            "a card the app responded was also parked for the user"
+            "a card the app responded to was also parked for the user"
         );
 
         let events = database.events_since(session.id.clone(), 0).await.unwrap();

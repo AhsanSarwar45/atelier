@@ -193,7 +193,7 @@ test.describe('the chat screen', () => {
 
     const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
     const apart = Math.abs(middle(name!) - middle(clock!));
-    // Half a point of rounding is the whole usage limit: on their screen the two
+    // Half a point of rounding is the whole tolerance: on their screen the two
     // middles stood several points apart, which is what reads as sitting low.
     expect(apart, `the time's middle is ${apart.toFixed(1)}px off the name's`).toBeLessThan(1);
 

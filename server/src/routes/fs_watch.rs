@@ -31,7 +31,7 @@
 //! On Linux a watch is one inotify watch *per directory*, whatever
 //! `RecursiveMode::Recursive` looks like from here — and the number of them one
 //! user may hold is finite (`max_user_watches`, commonly 8192). A recursive
-//! watch on a monorepo would therefore spend the whole usage limit on
+//! watch on a monorepo would therefore spend the whole watch budget on
 //! `node_modules` before it reached anything a reader is looking at. So the
 //! folders worth watching are walked first, by the rules above, and each is
 //! watched on its own; a folder created later is picked up as it appears, and a
@@ -76,7 +76,7 @@ const MOST_BUFFERED: usize = 2_000;
 /// The most directories one window's watch ever costs.
 ///
 /// Well under the usual `max_user_watches`, because several windows may be open
-/// on several projects at once and none of them may spend the whole usage limit.
+/// on several projects at once and none of them may spend the whole watch budget.
 const MOST_FOLDERS: usize = 4_096;
 
 /// The directory names never watched and never reported.

@@ -387,7 +387,7 @@ test.describe('a chat another program is in', () => {
       const said = page.getByTestId('open-elsewhere');
       await expect(said).toBeVisible();
       await expect(said).toContainText('terminal');
-      await expect(said).toContainText('comes back when they release');
+      await expect(said).toContainText('returns when the other session closes the chat');
     } finally {
       release();
     }

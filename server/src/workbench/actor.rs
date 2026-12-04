@@ -2429,7 +2429,7 @@ mod tests {
     ///
     /// The manager's report: when a big chat was being read the whole app
     /// hung, "i cant stop stuff, i can't send messages, i cant stop chats".
-    /// Every read and write took enables one thread, so a send waited for
+    /// Every read and write took turns on one thread, so a send waited for
     /// whatever page was being read. Reads now run beside the writer; here
     /// each reader is blocked for two seconds and the writes still come back at
     /// once (bw-0xeav.3).

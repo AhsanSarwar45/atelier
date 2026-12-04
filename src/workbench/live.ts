@@ -587,7 +587,7 @@ function absorb(frame: WatchFrame): void {
 }
 
 /**
- * The stream has been away, so what happened outside this app while it had been removed
+ * The stream has been away, so what happened outside this app while it was away
  * was said to nobody. Cleared by the snapshot that comes back.
  */
 let missedSomething = false;
@@ -835,7 +835,7 @@ export function useExternalSessionsStale(): boolean {
  * Counted for the project asked about and no other, so agents working in the
  * rest of the machine cost this screen nothing (bw-uivp.4). A stream that has
  * been away and come back counts once for every project, because nothing was
- * heard while it had been removed (bw-uivp.5).
+ * heard while it was away (bw-uivp.5).
  */
 export function useHeardFromOutside(
   project: string,

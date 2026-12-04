@@ -1190,7 +1190,7 @@ export type WbpCommand =
   // password, in the password window of the computer Atelier runs on.
   | { type: 'sudo.approve'; id: string; assertion: RootGrantAssertion }
   | { type: 'sudo.approve'; id: string; challenge: string }
-  | { type: 'sudo.narrow'; id: string; packages: RootGrantPackages; services: RootGrantService[]; files: string[] }
+  | { type: 'sudo.narrow'; id: string; packages: RootGrantPackages; services: RootGrantService[]; files: string[]; commands: string[][] }
   | { type: 'sudo.deny'; id: string }
   | { type: 'sudo.revoke'; id: string }
   | { type: 'sudo.undo'; id: string }

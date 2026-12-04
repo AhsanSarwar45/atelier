@@ -240,8 +240,8 @@ describe('how long until it comes back', () => {
     expect(untilReads('2026-08-23T08:00:00Z', now)).toBe('3d');
   });
 
-  it('never says 0m, which reads as a stuck clock', () => {
-    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('soon');
-    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('soon');
+  it('never says 0m or "in soon": under a minute reads as "in under a minute"', () => {
+    expect(untilReads('2026-08-20T08:00:30Z', now)).toBe('under a minute');
+    expect(untilReads('2026-08-20T07:00:00Z', now)).toBe('under a minute');
   });
 });

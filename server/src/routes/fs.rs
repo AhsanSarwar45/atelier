@@ -3112,7 +3112,7 @@ mod tests {
     }
 
     /// Whether the trash contains what used to be at `path` — and, having
-    /// found it, undo it out again.
+    /// found it, restore it.
     ///
     /// Two jobs in one on purpose. The assertion is the point of the delete
     /// route: it moves things to the trash rather than unlinking them, and

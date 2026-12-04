@@ -13,7 +13,7 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  *
  * They were two readings of the draft: the strip read the attached files, the
  * badges read those AND every path typed in the line. So a path the user
- * wrote had a badge and no tile, and there was no way to undo it out
+ * wrote had a badge and no tile, and there was no way to remove it
  * except by finding the characters and deleting them.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/the-strip-and-the-badges-are-one-thing.spec.ts

@@ -15,6 +15,7 @@ pub mod elevate;
 pub mod grant;
 pub mod root_helper;
 pub mod passkey;
+pub mod password;
 pub mod setup;
 pub mod system;
 
@@ -32,15 +33,43 @@ pub fn socket() -> PathBuf {
     std::env::var_os("ATELIER_SUDO_SOCKET").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(root_helper::SOCKET))
 }
 
+/// How long the root helper has to answer a request that changes nothing on
+/// the machine. It answers those at once; one that takes longer is stuck.
+const ANSWER_WAIT: Duration = Duration::from_secs(30);
+
+/// How long `op` may take: a request that runs something on the machine
+/// (a package transaction, a command) takes as long as that does, and the
+/// root helper stops each one after an hour.
+fn answer_wait(op: &str) -> Option<Duration> {
+    match op {
+        "package" | "service" | "write" | "run" | "undo" => None,
+        _ => Some(ANSWER_WAIT),
+    }
+}
+
 /// Ask the root helper one thing and read its answer.
 pub fn call(request: Value) -> Result<Value, String> {
+    let wait = answer_wait(request["op"].as_str().unwrap_or(""));
+    call_within(request, wait)
+}
+
+/// Ask the root helper one thing, and give up if it has not answered within `wait`.
+pub fn call_within(request: Value, wait: Option<Duration>) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
         format!("root access is not set up here ({}: {e}). The user enables it in Settings > Root access.", at.display())
     })?;
+    stream.set_read_timeout(wait).map_err(|e| e.to_string())?;
+    stream.set_write_timeout(Some(ANSWER_WAIT)).map_err(|e| e.to_string())?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line).map_err(|e| e.to_string())?;
+    BufReader::new(&stream).read_line(&mut line).map_err(|e| match e.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => format!(
+            "the root helper did not answer in {}s. Check it with `systemctl status atelier-sudo`.",
+            wait.map(|w| w.as_secs()).unwrap_or_default()
+        ),
+        _ => e.to_string(),
+    })?;
     let reply: Value = serde_json::from_str(&line).map_err(|_| "the root helper gave no answer".to_string())?;
     if reply["ok"] == true {
         Ok(reply)
@@ -127,7 +156,10 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 .and_then(|i| args.get(i + 1)).and_then(|s| s.parse::<u64>().ok()).unwrap_or(30 * 60);
             let started = Instant::now();
             loop {
-                let grant = call(json!({ "op": "status", "id": id }))?["grant"].clone();
+                // Each read gets only the time left, so a root helper that
+                // does not answer cannot hold the wait past its limit.
+                let left = Duration::from_secs(limit).saturating_sub(started.elapsed()).clamp(Duration::from_secs(1), ANSWER_WAIT);
+                let grant = call_within(json!({ "op": "status", "id": id }), Some(left))?["grant"].clone();
                 let state = grant["state"].as_str().unwrap_or("");
                 let waiting = state == "waiting" || (state == "approved" && !grant["added"].is_null());
                 if !waiting {
