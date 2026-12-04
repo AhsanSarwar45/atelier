@@ -16,14 +16,14 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Value};
 
 use super::{
-    grant::{challenge, nonce, Added, Change, Grant, Items, Undo},
+    grant::{challenge, nonce, Added, Approval, Change, Grant, Items, Undo},
     passkey::{self, Assertion, Trusted},
     system::{Machine, SYSTEM_PATH},
 };
@@ -36,8 +36,13 @@ pub const STATE: &str = "/var/lib/atelier-sudo";
 const CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
 
 /// What this root helper can do, so Settings can tell an installed root helper that is
-/// too old for the app. 2: approving with the password window.
-pub const ROOT_HELPER_VERSION: u32 = 2;
+/// too old for the app. 2: approving with the password window. 3: an approval
+/// returns before its snapshot is taken, and a listed grant can name commands.
+pub const ROOT_HELPER_VERSION: u32 = 3;
+
+/// How long a caller has to send its request line. A caller that connects
+/// and says nothing must not keep a thread waiting on it.
+const REQUEST_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -120,6 +125,12 @@ struct State {
 
 type Shared = Arc<Mutex<State>>;
 
+/// The state, even if a thread panicked while holding it: one failed request
+/// must not stop the root helper answering every later one.
+fn lock(shared: &Shared) -> MutexGuard<'_, State> {
+    shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl State {
     fn save(&self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&self.grants).map_err(|e| e.to_string())?;
@@ -171,10 +182,22 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub fn serve(config: Config) -> Result<(), String> {
     fs::create_dir_all(&config.state).map_err(|e| format!("could not make {}: {e}", config.state.display()))?;
     let _ = fs::set_permissions(&config.state, fs::Permissions::from_mode(0o700));
-    let grants = fs::read_to_string(config.state.join("grants.json"))
+    let mut grants: BTreeMap<String, Grant> = fs::read_to_string(config.state.join("grants.json"))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
+    // An approval cut short by a restart is not carried on: the snapshot it
+    // was taking may be half made. The grant waits for the user again.
+    let mut cut_short = false;
+    for grant in grants.values_mut() {
+        if let Some(approval) = grant.approval.take() {
+            grant.problem = Some(format!(
+                "The root helper restarted while it was taking the {}. Approve again to start over.",
+                if approval.step == "snapshot" { "snapshot" } else { "approval" }
+            ));
+            cut_short = true;
+        }
+    }
     let code = config.enroll_code.clone().map(|c| (c, now() + CODE_LIFETIME_MS));
     if fs::symlink_metadata(&config.socket).is_ok() {
         fs::remove_file(&config.socket).map_err(|e| format!("could not clear {}: {e}", config.socket.display()))?;
@@ -186,6 +209,9 @@ pub fn serve(config: Config) -> Result<(), String> {
     }
     let machine = Machine::new(&config.path);
     let shared: Shared = Arc::new(Mutex::new(State { config, machine, grants, code }));
+    if cut_short {
+        lock(&shared).save()?;
+    }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let shared = shared.clone();
@@ -198,6 +224,8 @@ pub fn serve(config: Config) -> Result<(), String> {
 
 fn answer(shared: &Shared, stream: UnixStream) -> std::io::Result<()> {
     let peer = peer_uid(&stream);
+    stream.set_read_timeout(Some(REQUEST_WAIT))?;
+    stream.set_write_timeout(Some(REQUEST_WAIT))?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
     let reply = match serde_json::from_str::<Value>(&line) {
@@ -246,13 +274,13 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
     match op {
         "request" => request_grant(shared, request),
         "status" => {
-            let state = shared.lock().unwrap();
+            let state = lock(shared);
             let id = field(request, "id")?;
             let grant = state.grants.get(id).ok_or_else(|| format!("there is no grant {id}"))?;
             Ok(json!({ "grant": grant.view(now()) }))
         }
         "list" => {
-            let state = shared.lock().unwrap();
+            let state = lock(shared);
             let at = now();
             Ok(json!({ "grants": state.grants.values().map(|g| g.view(at)).collect::<Vec<_>>() }))
         }
@@ -267,7 +295,7 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
         "run" => run(shared, request),
         "undo" => undo(shared, field(request, "id")?),
         "log" => {
-            let state = shared.lock().unwrap();
+            let state = lock(shared);
             let id = field(request, "id")?;
             let text = fs::read_to_string(state.config.state.join("audit.jsonl")).unwrap_or_default();
             let lines: Vec<Value> = text
@@ -278,11 +306,11 @@ fn handle(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value, 
             Ok(json!({ "log": lines }))
         }
         "keys" => {
-            let state = shared.lock().unwrap();
+            let state = lock(shared);
             Ok(json!({ "count": state.trusted().len(), "rpIds": state.config.rp_ids, "helper": ROOT_HELPER_VERSION })) // the root helper's version
         }
         "enroll-code" => {
-            let mut state = shared.lock().unwrap();
+            let mut state = lock(shared);
             // Only root may hand out a code: anyone else could add their own passkey.
             let me = unsafe { libc::geteuid() };
             if peer != Some(me) {
@@ -314,13 +342,14 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
         "packages": if request["packages"].is_object() { request["packages"].clone() } else { json!({}) },
         "services": if request["services"].is_array() { request["services"].clone() } else { json!([]) },
         "files": if request["files"].is_array() { request["files"].clone() } else { json!([]) },
+        "commands": if request["commands"].is_null() { json!([]) } else { request["commands"].clone() },
     }))
-    .map_err(|e| format!("the items are not readable: {e}"))?;
+    .map_err(|e| format!("the items are not readable: {e}. Commands are a list of lists: [[\"program\", \"argument\"]]"))?;
     items.check()?;
     if scope == "listed" && items.is_empty() {
-        return Err("a listed grant must include at least one package, service or file".into());
+        return Err("a listed grant must include at least one package, service, file or command".into());
     }
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let rollback = if scope == "listed" {
         "undo".to_string()
     } else {
@@ -330,7 +359,7 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
     let mut grant = Grant {
         id: id.clone(), title, why, minutes, scope, rollback, items,
         state: "waiting".into(), challenge: String::new(), nonce: String::new(), created_at: now(),
-        approved_at: None, ends_at: None, added: None, changes: Vec::new(),
+        approved_at: None, ends_at: None, added: None, changes: Vec::new(), approval: None, problem: None,
     };
     grant.rechallenge();
     let reply = json!({ "id": id, "challenge": grant.challenge, "rollback": grant.rollback });
@@ -370,7 +399,7 @@ fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value,
         }
         Proof::Root(field(request, "challenge")?.to_string())
     };
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let trusted = state.trusted();
     let rp_ids = state.config.rp_ids.clone();
     let minute_ms = state.config.minute_ms;
@@ -397,14 +426,11 @@ fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value,
         }
     };
     if what == "grant" && grant.scope == "anything" && grant.rollback != "none" {
-        // The snapshot is taken first, so a failed one leaves nothing approved.
-        if let Err(error) = state.machine.snapshot(&grant.title) {
-            state.audit(id, "approve", json!({ "snapshot": grant.rollback }), false, Some(&error));
-            return Err(error);
-        }
+        return start_snapshot(shared, state, id);
     }
     let grant = state.grant(id)?;
     if what == "grant" {
+        grant.problem = None;
         grant.state = "approved".into();
         grant.approved_at = Some(at);
         grant.ends_at = Some(at + grant.minutes as i64 * minute_ms);
@@ -417,8 +443,56 @@ fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value,
     Ok(json!({ "grant": view }))
 }
 
+/// A grant for any command is approved once its snapshot is taken, so a
+/// failed one leaves nothing approved. A snapshot can take many minutes, so
+/// it runs on its own thread: the approval returns at once, the grant says
+/// it is taking the snapshot, and the root helper answers everything else
+/// meanwhile. A second approval while it runs joins the first.
+fn start_snapshot(shared: &Shared, mut state: MutexGuard<'_, State>, id: &str) -> Result<Value, String> {
+    let at = now();
+    let grant = state.grant(id)?;
+    if grant.approval.is_none() {
+        grant.approval = Some(Approval { step: "snapshot".into(), started_at: at });
+        grant.problem = None;
+        let (title, challenge, tool) = (grant.title.clone(), grant.challenge.clone(), grant.rollback.clone());
+        state.audit(id, "approve", json!({ "what": "grant", "snapshot": tool }), true, None);
+        state.save()?;
+        let (shared, id, machine) = (shared.clone(), id.to_string(), state.machine.clone());
+        std::thread::spawn(move || {
+            let taken = machine.snapshot(&title);
+            let mut state = lock(&shared);
+            let minute_ms = state.config.minute_ms;
+            let Some(grant) = state.grants.get_mut(&id) else { return };
+            grant.approval = None;
+            // Denied, or changed, while the snapshot was being taken: the
+            // approval no longer applies.
+            if grant.state != "waiting" || grant.challenge != challenge {
+                return;
+            }
+            let done = now();
+            let error = match taken {
+                Ok(()) => {
+                    grant.state = "approved".into();
+                    grant.approved_at = Some(done);
+                    // The time runs from when the grant can be used.
+                    grant.ends_at = Some(done + grant.minutes as i64 * minute_ms);
+                    None
+                }
+                Err(error) => {
+                    grant.problem = Some(error.clone());
+                    Some(error)
+                }
+            };
+            state.audit(&id, "snapshot", json!({ "tool": tool }), error.is_none(), error.as_deref());
+            let _ = state.save();
+        });
+    }
+    let grant = state.grant(id)?;
+    Ok(json!({ "grant": grant.view(at) }))
+}
+
 fn finish(shared: &Shared, id: &str, op: &str, may: impl Fn(&Grant) -> bool, to: &str) -> Result<Value, String> {
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let at = now();
     let grant = state.grant(id)?;
     if !may(grant) || (op == "revoke" && !grant.running(at)) {
@@ -428,6 +502,7 @@ fn finish(shared: &Shared, id: &str, op: &str, may: impl Fn(&Grant) -> bool, to:
     }
     grant.state = to.into();
     grant.added = None;
+    grant.approval = None;
     let view = grant.view(at);
     state.audit(id, op, json!({}), true, None);
     state.save()?;
@@ -439,8 +514,9 @@ fn items_of(request: &Value) -> Result<Items, String> {
         "packages": request.get("packages").filter(|v| v.is_object()).cloned().unwrap_or(json!({})),
         "services": request.get("services").filter(|v| v.is_array()).cloned().unwrap_or(json!([])),
         "files": request.get("files").filter(|v| v.is_array()).cloned().unwrap_or(json!([])),
+        "commands": request.get("commands").filter(|v| !v.is_null()).cloned().unwrap_or(json!([])),
     }))
-    .map_err(|e| format!("the items are not readable: {e}"))?;
+    .map_err(|e| format!("the items are not readable: {e}. Commands are a list of lists: [[\"program\", \"argument\"]]"))?;
     items.check()?;
     Ok(items)
 }
@@ -450,10 +526,13 @@ fn items_of(request: &Value) -> Result<Items, String> {
 fn narrow(shared: &Shared, request: &Value) -> Result<Value, String> {
     let id = field(request, "id")?;
     let keep = items_of(request)?;
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let grant = state.grant(id)?;
     if grant.state != "waiting" {
         return Err(format!("grant {id} is no longer waiting"));
+    }
+    if grant.approval.is_some() {
+        return Err(format!("grant {id} is being approved: it cannot change now"));
     }
     grant.items = grant.items.within(&keep);
     if grant.scope == "listed" && grant.items.is_empty() {
@@ -470,12 +549,14 @@ fn extend(shared: &Shared, request: &Value) -> Result<Value, String> {
     let id = field(request, "id")?;
     let more = items_of(request)?;
     if more.is_empty() {
-        return Err("list at least one package, service or file to add".into());
+        return Err("list at least one package, service, file or command to add".into());
     }
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let at = now();
     let grant = state.grant(id)?;
-    let reply = if grant.state == "waiting" {
+    let reply = if grant.state == "waiting" && grant.approval.is_some() {
+        return Err(format!("grant {id} is being approved: wait for it, then ask for more with atelier sudo extend"));
+    } else if grant.state == "waiting" {
         grant.items.merge(&more);
         grant.rechallenge();
         json!({ "id": id, "challenge": grant.challenge })
@@ -509,7 +590,7 @@ fn allowed(state: &mut State, id: &str, op: &str, detail: &Value, check: impl Fn
 }
 
 fn record(shared: &Shared, id: &str, op: &str, detail: Value, changes: Vec<Change>, ran: Result<super::system::Ran, String>) -> Result<Value, String> {
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     match ran {
         Ok(ran) if ran.ok => {
             if let Some(grant) = state.grants.get_mut(id) {
@@ -541,7 +622,7 @@ fn package(shared: &Shared, request: &Value) -> Result<Value, String> {
     let names = strings(request, "names");
     let detail = json!({ "verb": verb, "names": names });
     let (machine, manager) = {
-        let mut state = shared.lock().unwrap();
+        let mut state = lock(shared);
         if names.is_empty() {
             return Err("name at least one package".into());
         }
@@ -571,7 +652,7 @@ fn service(shared: &Shared, request: &Value) -> Result<Value, String> {
     let name = field(request, "name")?.to_string();
     let detail = json!({ "action": action, "name": name });
     let machine = {
-        let mut state = shared.lock().unwrap();
+        let mut state = lock(shared);
         if !super::grant::SERVICE_ACTIONS.contains(&action.as_str()) || !super::system::plain_name(&name) {
             state.audit(id, "service", detail.clone(), false, Some("not a service action"));
             return Err(format!("{action} {name} is not a service action"));
@@ -598,7 +679,7 @@ fn write(shared: &Shared, request: &Value) -> Result<Value, String> {
     let path = field(request, "path")?.to_string();
     let content = request["content"].as_str().unwrap_or("").to_string();
     let detail = json!({ "path": path, "bytes": content.len() });
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let grant = allowed(&mut state, id, "write", &detail, |g| g.scope == "anything" || g.items.allows_file(&path))?;
     let target = match state.under_root(&path) {
         Ok(target) => target,
@@ -652,8 +733,8 @@ fn run(shared: &Shared, request: &Value) -> Result<Value, String> {
     let command = strings(request, "command");
     let detail = json!({ "command": command });
     let machine = {
-        let mut state = shared.lock().unwrap();
-        allowed(&mut state, id, "run", &detail, |g| g.scope == "anything")?;
+        let mut state = lock(shared);
+        allowed(&mut state, id, "run", &detail, |g| g.scope == "anything" || g.items.allows_command(&command))?;
         state.machine.clone()
     };
     let (program, args) = command.split_first().ok_or("name a command to run")?;
@@ -665,7 +746,7 @@ fn run(shared: &Shared, request: &Value) -> Result<Value, String> {
 /// Put back every change the grant made, newest first, and end it.
 fn undo(shared: &Shared, id: &str) -> Result<Value, String> {
     let (machine, changes, root) = {
-        let mut state = shared.lock().unwrap();
+        let mut state = lock(shared);
         let grant = state.grant(id)?;
         if grant.state == "waiting" || grant.state == "denied" {
             return Err(format!("grant {id} changed nothing"));
@@ -694,7 +775,7 @@ fn undo(shared: &Shared, id: &str) -> Result<Value, String> {
             failed.push(format!("{} {}: {}", change.action, change.target, error.trim()));
         }
     }
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let at = now();
     let grant = state.grant(id)?;
     grant.state = "undone".into();
@@ -716,7 +797,7 @@ fn enroll(shared: &Shared, request: &Value) -> Result<Value, String> {
     let code = field(request, "code")?;
     let credential_id = field(request, "credentialId")?.to_string();
     let public_key = passkey::normalise_key(field(request, "publicKey")?)?;
-    let mut state = shared.lock().unwrap();
+    let mut state = lock(shared);
     let valid = state.code.as_ref().is_some_and(|(c, until)| c == code && now() < *until);
     if !valid {
         state.audit("", "enroll", json!({}), false, Some("wrong or expired code"));
