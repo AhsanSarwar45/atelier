@@ -2975,7 +2975,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         // One distance between every two chips on this line, read from the one
         // place it is defined. The model/mode group inside it set its own pair
         // half a step closer, so the four chips rendered as two pairs instead of
-        // a row (bw-ja9l.10), and the limit chips at the far end set their
+        // a row (bw-ja9l.10), and the limit chips at the far end set theirs
         // closer still. There is now one distance and it goes both ways: a
         // wrapped row used to be told to sit closer than the row it came off,
         // and at four pixels there is nothing closer left to ask for
@@ -3799,7 +3799,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             is a door with a lock on it where there is no door: typing here
             would wake a SECOND agent on the same record (§6.3.3), so what
             stands in its place is the one line that says who is in there. It
-            comes back by itself when they release, because the stream this is
+            comes back by itself when they close the chat, because the stream this is
             read from does (bw-96is). The line's words are the reading's, so it
             cannot contradict the mark at the top of the pane (bw-96is.9). */}
         {/* What is waiting, above the box it was written in and below the

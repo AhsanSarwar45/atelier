@@ -66,7 +66,7 @@ export interface FixtureOptions {
 /**
  * Throw a fixture tree away, waiting out whoever is still writing in it.
  *
- * Deleting the project returns as soon as the app has release, but whatever it
+ * Deleting the project returns as soon as the app has released it, but whatever it
  * was running in the tree can take a moment longer to stop and may write while
  * it stops, so a plain recursive remove can fail with ENOTEMPTY. Retrying is
  * what node offers for exactly this, and the tree has been removed within a second.

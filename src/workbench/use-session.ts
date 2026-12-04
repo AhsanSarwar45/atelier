@@ -394,7 +394,7 @@ export function cacheSessionEvent(event: WbpEvent): void {
  *
  * The snapshot is the newest window the sidecar holds, and publishing it as-is
  * discarded every older page the user had scrolled back through: the
- * transcript jumped forwards under them and what they were reading had been removed
+ * transcript jumped forwards under them and what they were reading disappeared
  * (bw-ad3r.12). The snapshot's own first row says where the two meet — what
  * sits above it here is history this browser fetched and the snapshot simply
  * does not reach back to, so it is kept, along with the cursor saying how far

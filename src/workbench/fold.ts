@@ -292,7 +292,7 @@ export type TranscriptItem =
  * is a row whose numbers are still moving, and a row that moves cannot be a
  * line in a transcript that only ever grows at the bottom.
  *
- * `startedAt` is when the chat release it, so a row can count its own seconds
+ * `startedAt` is when the chat started it, so a row can count its own seconds
  * between the SDK's reports; `seconds` is the SDK's own count, which is the one
  * that is right when the two disagree.
  */

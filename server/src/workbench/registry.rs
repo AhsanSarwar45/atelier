@@ -1446,7 +1446,7 @@ impl WorkbenchRegistry {
             // Already out of the table, so nothing sends to it again. What it
             // left running is ended now, and the chat sleeps as any closed
             // chat does.
-            tracing::warn!(session_id, "the agent did not respond Close in time; it was ended");
+            tracing::warn!(session_id, "the agent did not respond to Close in time; it was ended");
             let _ = self.prepare_unattached(command, false).await;
             self.mark_dormant(session_id).await?;
             return Ok(json!({"ok":true,"unanswered":true}));
@@ -3612,7 +3612,7 @@ mod tests {
         }
     }
 
-    /// A driver whose status probe waits until release and whose Stop is
+    /// A driver whose status probe waits until it is released and whose Stop is
     /// never answered: a provider stuck behind a busy database.
     struct StuckDriver {
         probe: Arc<tokio::sync::Notify>,

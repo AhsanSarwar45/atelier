@@ -122,7 +122,7 @@ async function freshChat(request: APIRequestContext, page: Page): Promise<{ proj
  * Sends one turn and waits for it to be on the page.
  *
  * Escape first, because a line starting with `/` opens the command menu and
- * Enter would extract an entry from it rather than send anything (§7). What each
+ * Enter would select an entry in it rather than send anything (§7). What each
  * case then waits for is its OWN evidence: waiting to SEE the chat busy races a
  * local command, which answers before a screen can be sampled.
  */
@@ -405,7 +405,7 @@ test.describe('the chat draws everything the agent does', () => {
     await expect(page.getByTestId('tool-toggle').filter({ hasText: written }).first()).toBeVisible({
       timeout: TURN_MS,
     });
-    // And it still says the app responded it after the chat is closed and
+    // And it still says the app responded to it after the chat is closed and
     // opened again. A reopened chat is not replayed in the browser: the server
     // folds the record and sends the finished transcript, and that fold was
     // dropping the mark — the same card came back reading "Allowed", which is

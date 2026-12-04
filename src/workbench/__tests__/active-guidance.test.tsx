@@ -15,7 +15,7 @@ describe('active guidance', () => {
     expect(screen.queryByTestId('guidance-popover')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Loaded context' }));
     expect(screen.getByText('Loaded in this session · 1')).toBeVisible();
-    expect(screen.getByText('Available when needed · 2')).toBeVisible();
+    expect(screen.getByText('Loaded on demand · 2')).toBeVisible();
     expect(screen.getByText(/Command · Global/)).toBeVisible();
     expect(screen.getByTestId('guidance-diagnostics')).toHaveAttribute('data-state', 'closed');
     fireEvent.click(screen.getByText('Diagnostics'));

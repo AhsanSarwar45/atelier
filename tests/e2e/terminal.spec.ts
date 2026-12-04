@@ -239,7 +239,7 @@ test.describe('the terminal', () => {
     // The terminal on the screen is a live shell on the server, not a rendering
     // of one: it responds.
     await typeAt(page, pane, `printf 'HEL''LO[%s]\\n' 7717`);
-    const said = await drawsEventually(pane, /HELLO\[7717\]/, 'the shell did not respond the first thing typed at it');
+    const said = await drawsEventually(pane, /HELLO\[7717\]/, 'the shell did not respond to the first thing typed at it');
     expect(said, 'the answer was drawn without the line that asked for it').toMatch(/HEL''LO/);
 
     const live = (await listShells(request)).filter((shell) => !shell.exited);

@@ -5218,7 +5218,7 @@ mod tests {
         };
         // Begun a moment ago and not yet spoken in.
         state.database().create_session(chat("new", &project)).await.unwrap();
-        // Its profile switched: asleep, and the old conversation release.
+        // Its profile switched: asleep, and the old conversation released.
         let mut switched = chat("switched", &project);
         switched.external_id = Some("old-conversation".into());
         state.database().create_session(switched).await.unwrap();
@@ -5450,7 +5450,7 @@ mod tests {
         )
         .unwrap();
         // What a profile switch writes: asleep, on the new profile, and the
-        // old conversation release for the next account to replace.
+        // old conversation released for the next account to replace.
         state
             .database()
             .update_session(

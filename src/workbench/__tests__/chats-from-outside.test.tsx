@@ -411,7 +411,7 @@ describe('when the stream has been away', () => {
     render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
     await waitFor(() => expect(rows()).toHaveLength(1));
 
-    // The sidecar was rebuilt; a chat was begun in Zed while it had been removed.
+    // The sidecar was rebuilt; a chat was begun in Zed while it was down.
     act(() => opened[0].dies());
     list = [row(), row({ sessionId: 'zed', title: 'Begun while it was down' })];
 

@@ -448,7 +448,7 @@ mod tests {
             .is_empty());
     }
 
-    /// A chat whose processes have been removed between samples is not carrying a
+    /// A chat whose processes have exited between samples is not carrying a
     /// strike towards a life it no longer has.
     #[test]
     fn a_chat_that_disappears_loses_its_strike() {

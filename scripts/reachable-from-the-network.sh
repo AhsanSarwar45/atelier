@@ -7,7 +7,7 @@
 # phone is the phone. Whoever wanted the board in their hand had to go and find
 # this machine's address themselves (bw-hkai.1).
 #
-# The number it printed is a lease the router can undo, so the name this
+# The number it printed is a lease the router can reclaim, so the name this
 # computer answers to goes ahead of it — and asking a copy the computer started
 # by itself where it is has to be one word (bw-sxdg.1).
 #

@@ -34,7 +34,7 @@ use super::store::StandingLimit;
 const EVERY: Duration = Duration::from_secs(15);
 
 /// How long after the reset the chat is sent on, so a provider whose clock
-/// runs a little behind has release the limit by then.
+/// runs a little behind has reset the limit by then.
 const GRACE: chrono::Duration = chrono::Duration::minutes(1);
 
 /// What the chat is sent.

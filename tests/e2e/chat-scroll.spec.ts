@@ -541,7 +541,7 @@ test.describe('how a chat scrolls', () => {
       // as them scrolling away is how the chat quietly stopped following.
       await expect(
         page.getByTestId('back-to-now'),
-        'the window resizing made the chat release its own end',
+        'the window resizing made the chat stop following its own end',
       ).toHaveAttribute('data-shown', 'no');
       expect(
         await inView(page, longChatSaid(chat.count - 1)),

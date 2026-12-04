@@ -2,7 +2,7 @@
  * Which provider conversation an open chat names.
  *
  * The complaint behind it: a chat whose profile was switched went on naming
- * the conversation it had release. The live store said `null`, a read of the
+ * the conversation it had released. The live store said `null`, a read of the
  * chat's facts kept for the life of the page still named the old one, and the
  * message input took the old one — to decide who holds the chat and whether it
  * may send (bw-ljko.3).

@@ -127,7 +127,7 @@ async function chipMenu(): Promise<(string | null)[]> {
     </PathsOpenProvider>,
   );
   // The checkouts are read before the menu can know the file is in one of them,
-  // and which items are offered enables that.
+  // and which items are offered depends on that.
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();

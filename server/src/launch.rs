@@ -76,7 +76,7 @@ impl Purpose {
 /// one folder in a moment; this is many times that.
 pub const GIT_BURST: f64 = 600.0;
 
-/// How many git launches a second a folder's budget resets by.
+/// How many git launches a second a folder's budget refills by.
 ///
 /// The fault this exists for ran 160 a second in one folder without end.
 /// Twenty is several times what the busiest real use of one folder sustains.
@@ -260,7 +260,7 @@ pub fn acp_agent(config: AcpAgentConfig) -> AcpAgent {
 mod tests {
     use super::*;
 
-    /// A budget resets at its rate and never past its burst.
+    /// A budget refills at its rate and never past its burst.
     #[test]
     fn a_spent_budget_refills_at_its_rate_and_stops_at_the_burst() {
         assert_eq!(refilled(0.0, Duration::from_secs(1)), GIT_PER_SECOND);

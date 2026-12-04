@@ -352,7 +352,7 @@ export function TerminalShells({ children }: { children: ReactNode }) {
       // Nothing left to show. The window is not a thing to sit and look at
       // empty, and re-opening it starts a shell the way the first one did.
       if (!left.length && project === folder.current) setShowing(false);
-      // The tab goes first and the shell after it, so the pane has release
+      // The tab goes first and the shell after it, so the pane has released
       // its socket before the shell it was watching is taken away.
       try {
         await closeShell(id);

@@ -238,7 +238,7 @@ pub fn listed() -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// A live shell and everything it needs release in the right order.
+/// A live shell and everything it needs released in the right order.
 pub struct Shell {
     /// Kept open until the child has been waited for, never dropped before it.
     master: Box<dyn MasterPty + Send>,
