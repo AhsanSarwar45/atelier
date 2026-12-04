@@ -124,6 +124,9 @@ pub struct WorkbenchState {
             )>,
         >,
     >,
+    /// Held while a reading of who is working in what is being taken, so
+    /// readers that arrive together share one walk of the process table.
+    reading_external_sessions: Arc<tokio::sync::Mutex<()>>,
     /// Every chat's words, indexed apart from the chat database. `None` where
     /// no index was opened, as in most tests; search then reads the chat
     /// database's own message table as it always did.
@@ -194,6 +197,7 @@ impl WorkbenchState {
             codex_records: Arc::new(std::sync::Mutex::new(HashMap::new())),
             watch_polls,
             last_external_sessions: Arc::new(tokio::sync::RwLock::new(None)),
+            reading_external_sessions: Arc::new(tokio::sync::Mutex::new(())),
             watch_pollers: Arc::new(tokio::sync::Mutex::new(None)),
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
@@ -837,7 +841,27 @@ impl WorkbenchState {
         followed.retain(|id, _| worked_in.contains(id));
     }
 
+    /// Who is working in what, from a reading taken within the last beat.
+    ///
+    /// A reading walks every process and every provider's markers. The hold
+    /// beat takes one every two seconds while a window is open, and the
+    /// browser hears every change from it; the list, a chat's page and every
+    /// batch of history a chat imports used to take their own on top, which
+    /// was most of what a server with a chat open read. They share the beat's
+    /// reading now, and take a fresh one only when no beat has run lately.
     pub(crate) async fn external_sessions(&self,
+    ) -> Vec<crate::workbench::external::ExternalSession> {
+        let _reading = self.reading_external_sessions.lock().await;
+        if let Some((taken, holds)) = self.last_external_sessions.read().await.as_ref() {
+            if taken.elapsed() < HOLD_READING_KEPT {
+                return holds.clone();
+            }
+        }
+        self.read_external_sessions().await
+    }
+
+    /// Take a reading of who is working in what now.
+    async fn read_external_sessions(&self,
     ) -> Vec<crate::workbench::external::ExternalSession> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -948,7 +972,10 @@ impl WorkbenchState {
     /// is on the stream before the browser has a chat to draw.
     pub(crate) async fn publish_external_sessions(&self,
     ) -> Vec<crate::workbench::external::ExternalSession> {
-        let holds = self.external_sessions().await;
+        let holds = {
+            let _reading = self.reading_external_sessions.lock().await;
+            self.read_external_sessions().await
+        };
         let current = serde_json::to_value(&holds).unwrap_or_default();
         let mut published = self.published_external_sessions.lock().await;
         if current != *published {
@@ -1244,8 +1271,22 @@ async fn health() -> Json<Value> {
     Json(json!({"status":"ok","workbench":"native"}))
 }
 
-async fn memory(State(state): State<WorkbenchState>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(serde_json::to_value(crate::workbench::memory::report(state.database()).await?)
+#[derive(Deserialize)]
+struct MemoryQuery {
+    /// Only the badge's figure, as a closed badge shows it.
+    brief: Option<String>,
+}
+
+async fn memory(
+    State(state): State<WorkbenchState>,
+    Query(query): Query<MemoryQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let report = if query.brief.is_some() {
+        crate::workbench::memory::brief(state.database()).await?
+    } else {
+        crate::workbench::memory::report(state.database()).await?
+    };
+    Ok(Json(serde_json::to_value(report)
         .map_err(|error| error.to_string())?))
 }
 
@@ -1674,6 +1715,29 @@ pub(crate) async fn session_summaries(
                     call: Value::Null,
                     busy_since: None,
                 });
+        values.push(summary_of(session, activity)?);
+    }
+    Ok(values)
+}
+
+/// One chat's row as the list draws it, read alone: what a batch of its
+/// history changed, without reading every other chat's row again.
+pub(crate) async fn session_summary(
+    database: &ChatDb,
+    session_id: &str,
+) -> Result<Option<Value>, String> {
+    let Some(session) = database.get_session(session_id.to_string()).await? else {
+        return Ok(None);
+    };
+    let activity = database.session_activity(session_id.to_string()).await?;
+    summary_of(session, activity).map(Some)
+}
+
+fn summary_of(
+    session: crate::workbench::store::Session,
+    activity: crate::workbench::store::SessionActivity,
+) -> Result<Value, String> {
+    {
         let name = crate::workbench::chat_name::name_session(&session);
         let mut value = serde_json::to_value(session).map_err(|error| error.to_string())?;
         let object = value
@@ -1691,9 +1755,8 @@ pub(crate) async fn session_summaries(
         // draws rather than the wire's words for it (bw-gci9).
         object.insert("activityCall".into(), activity.call.clone());
         object.insert("busySince".into(), json!(activity.busy_since));
-        values.push(value);
+        Ok(value)
     }
-    Ok(values)
 }
 
 #[derive(Deserialize)]
@@ -1705,6 +1768,10 @@ struct ChatNamePreviewInput {
 
 /// How many of a project's chats the name preview shows.
 const PREVIEWED_CHATS: usize = 6;
+
+/// How long a reading of who is working in what is shared: just over the hold
+/// beat, so while a window is open every reader is given the beat's.
+const HOLD_READING_KEPT: Duration = Duration::from_millis(2500);
 
 /// What a template that has not been saved would call this project's most
 /// recent chats, beside what they are called now, and what is wrong with any

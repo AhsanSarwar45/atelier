@@ -11,7 +11,8 @@ vi.mock('@/workbench/live-wire', async (original) => ({
     return () => { watched.splice(watched.indexOf(entry), 1); };
   },
 }));
-const list = vi.fn(async () => []);
+let answer: unknown[] = [];
+const list = vi.fn(async () => answer);
 vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof import('@/lib/api')>()),
   tasks: { list: (...args: unknown[]) => list(...(args as [])) },
@@ -19,10 +20,11 @@ vi.mock('@/lib/api', async (original) => ({
 
 import { useTasks } from '@/workbench/tasks/use-tasks';
 
-afterEach(() => { vi.useRealTimers(); list.mockClear(); });
+afterEach(() => { vi.useRealTimers(); list.mockClear(); answer = []; });
 
 describe('Merged follows a merge', () => {
-  it('reads the tasks again when the repository changes', async () => {
+  it('reads the tasks again when the repository changes while a finished task is unmerged', async () => {
+    answer = [{ number: 1, status: 'done', merged: false }];
     vi.useFakeTimers();
     const { unmount } = renderHook(() => useTasks('p1', null, '/repo'));
     await act(async () => { await vi.runAllTimersAsync(); });
@@ -32,6 +34,15 @@ describe('Merged follows a merge', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     expect(list.mock.calls.length).toBe(before + 1);
     unmount();
+    expect(watched).toHaveLength(0);
+  });
+
+  it('does not watch the repository while no finished task waits on a merge', async () => {
+    answer = [{ number: 1, status: 'done', merged: true }, { number: 2, status: 'in_progress', merged: null }];
+    vi.useFakeTimers();
+    renderHook(() => useTasks('p1', null, '/repo'));
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(list).toHaveBeenCalledTimes(1);
     expect(watched).toHaveLength(0);
   });
 

@@ -1192,6 +1192,65 @@ fn native_codex_commands() -> Vec<(u32, String)> {
         .unwrap_or_default()
 }
 
+/// What each process was found to be the last time it was looked at: its
+/// program and when its command line last changed, and its arguments when it
+/// is a Codex terminal.
+type ProcessCommands = HashMap<(PathBuf, u32), (ProcessMark, Option<Vec<Vec<u8>>>)>;
+
+#[derive(Clone, PartialEq)]
+struct ProcessMark {
+    program: Option<PathBuf>,
+    changed: Option<SystemTime>,
+}
+
+/// Every process's command line, read once.
+///
+/// The hold beat looks for Codex terminals every two seconds, once for each
+/// Codex account, and read every process's command line on the machine to
+/// find them: two read calls a process, thousands of processes, three
+/// accounts, thirty beats a minute — most of what an idle server read. A
+/// process's command line changes only when it starts another program, which
+/// changes the program its `exe` link names, so a process is read once and
+/// again only after that.
+static PROCESS_COMMANDS: LazyLock<Mutex<ProcessCommands>> = LazyLock::new(Default::default);
+
+/// The arguments of process `pid` when it is a Codex terminal (not its app
+/// server), from what was read before when the process has not changed.
+fn codex_command(
+    known: &mut ProcessCommands,
+    proc_root: &Path,
+    pid: u32,
+    folder: &Path,
+) -> Option<Vec<Vec<u8>>> {
+    let mark = ProcessMark {
+        program: fs::read_link(folder.join("exe")).ok(),
+        changed: fs::symlink_metadata(folder.join("cmdline"))
+            .and_then(|meta| meta.modified())
+            .ok(),
+    };
+    let key = (proc_root.to_path_buf(), pid);
+    if let Some((seen, argv)) = known.get(&key) {
+        if *seen == mark {
+            return argv.clone();
+        }
+    }
+    let command = fs::read(folder.join("cmdline")).ok()?;
+    let argv: Vec<Vec<u8>> = command
+        .split(|byte| *byte == 0)
+        .filter(|arg| !arg.is_empty())
+        .map(<[u8]>::to_vec)
+        .collect();
+    let executable = argv
+        .first()
+        .and_then(|arg| Path::new(std::str::from_utf8(arg).ok()?).file_name())
+        .and_then(|name| name.to_str());
+    let codex = executable == Some("codex")
+        && !argv.get(1).is_some_and(|arg| arg.as_slice() == b"app-server");
+    let argv = codex.then_some(argv);
+    known.insert(key, (mark, argv.clone()));
+    argv
+}
+
 /// Live Codex CLI processes grouped by their current thread. App-server is
 /// excluded: it can list a thread without owning an interactive turn.
 pub fn codex_thread_processes(
@@ -1230,6 +1289,8 @@ pub fn codex_thread_processes(
         return (found, rollout_paths);
     };
     let mut terminal_pids = Vec::new();
+    let mut listed = HashSet::new();
+    let mut known = PROCESS_COMMANDS.lock().unwrap_or_else(|e| e.into_inner());
     for entry in entries.flatten() {
         let Some(pid) = entry
             .file_name()
@@ -1238,20 +1299,11 @@ pub fn codex_thread_processes(
         else {
             continue;
         };
-        let Ok(command) = fs::read(entry.path().join("cmdline")) else {
+        listed.insert(pid);
+        let Some(argv) = codex_command(&mut known, proc_root, pid, &entry.path()) else {
             continue;
         };
-        let argv: Vec<_> = command
-            .split(|byte| *byte == 0)
-            .filter(|arg| !arg.is_empty())
-            .collect();
-        let executable = argv
-            .first()
-            .and_then(|arg| Path::new(std::str::from_utf8(arg).ok()?).file_name())
-            .and_then(|name| name.to_str());
-        if executable != Some("codex") || argv.get(1).is_some_and(|arg| *arg == b"app-server") {
-            continue;
-        }
+        let argv: Vec<&[u8]> = argv.iter().map(Vec::as_slice).collect();
         terminal_pids.push(pid);
         let mut ids = BTreeSet::new();
         for arg in &argv {
@@ -1281,6 +1333,8 @@ pub fn codex_thread_processes(
             found.entry(id).or_default().insert(pid);
         }
     }
+    known.retain(|(root, pid), _| root != proc_root || listed.contains(pid));
+    drop(known);
     for (pid, id) in logged_codex_threads(codex_home, Some(proc_root), &terminal_pids) {
         if explicit.contains(&pid) {
             continue;

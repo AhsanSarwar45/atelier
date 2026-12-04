@@ -124,6 +124,8 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
         ("task", "decisions"), ("task", "type_def"), ("task_proposal", "decisions"), ("task_proposal", "type_def"),
         // The user's note when they ask for changes to a proposal.
         ("task_proposal", "note"),
+        // The check state's file hashes, kept apart (see `CHECK_HASHES`).
+        ("task", "check_hashes"),
     ] {
         let has = connection
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}'"))?
@@ -132,6 +134,12 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
             connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT;"))?;
         }
     }
+    // Hashes stored inside the check state before they had a column of their own.
+    connection.execute_batch(
+        "UPDATE task SET check_hashes = json_extract(check_state, '$.hashes'),
+                         check_state = json_remove(check_state, '$.hashes')
+          WHERE check_hashes IS NULL AND json_type(check_state, '$.hashes') IS NOT NULL;",
+    )?;
     // visual_bug was split into ui_bug and render_bug; every task made as a
     // visual_bug was a bug on a screen, the shape ui_bug keeps.
     connection.execute_batch(
@@ -254,6 +262,13 @@ const COLUMNS: &str = "project_id, number, type, title, why, status, session_id,
     unmet_criteria, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, check_state,
     decisions, type_def";
 
+/// The check state's `hashes`, a digest of every file a task's checks rely
+/// on, are kept in a column of their own. They are most of a task's stored
+/// size — megabytes over a project's tasks — and only running a check reads
+/// them, so the task list, which every open project asks for, leaves them
+/// out. One task read whole (`get`) has them back inside its check state.
+const CHECK_HASHES: &str = "check_hashes";
+
 fn json_column(row: &Row, index: usize) -> rusqlite::Result<Option<Value>> {
     Ok(row
         .get::<_, Option<String>>(index)?
@@ -290,14 +305,21 @@ fn task_row(row: &Row) -> rusqlite::Result<TaskRow> {
 pub fn get(connection: &Connection, project: &str, number: i64) -> rusqlite::Result<Option<TaskRow>> {
     connection
         .query_row(
-            &format!("SELECT {COLUMNS} FROM task WHERE project_id = ?1 AND number = ?2"),
+            &format!("SELECT {COLUMNS}, {CHECK_HASHES} FROM task WHERE project_id = ?1 AND number = ?2"),
             params![project, number],
-            task_row,
+            |row| {
+                let mut task = task_row(row)?;
+                if let (Some(state), Some(hashes)) = (task.check_state.as_mut(), json_column(row, 22)?) {
+                    state["hashes"] = hashes;
+                }
+                Ok(task)
+            },
         )
         .optional()
 }
 
-/// A project's tasks, or one session's, newest first.
+/// A project's tasks, or one session's, newest first; their check states
+/// without the file hashes (`CHECK_HASHES`).
 pub fn list(connection: &Connection, project: Option<&str>, session: Option<&str>) -> rusqlite::Result<Vec<TaskRow>> {
     let mut statement = connection.prepare(&format!(
         "SELECT {COLUMNS} FROM task
@@ -351,17 +373,23 @@ fn append_event(
 
 fn save(connection: &Connection, task: &TaskRow) -> rusqlite::Result<()> {
     let text = |value: &Option<Value>| value.as_ref().map(Value::to_string);
+    // The hashes go in their own column; a state that has none (a row read by
+    // `list`) leaves the stored ones as they were.
+    let mut state = task.check_state.clone();
+    let hashes = state.as_mut().and_then(Value::as_object_mut).and_then(|state| state.remove("hashes"));
     connection.execute(
         &format!(
-            "INSERT OR REPLACE INTO task ({COLUMNS})
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)"
+            "INSERT OR REPLACE INTO task ({COLUMNS}, {CHECK_HASHES})
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,
+                     COALESCE(?23, (SELECT {CHECK_HASHES} FROM task WHERE project_id = ?1 AND number = ?2)))"
         ),
         params![
             task.project_id, task.number, task.kind, task.title, task.why, task.status,
             task.session_id, task.created_by, task.plan.to_string(), text(&task.result),
             task.unmet_criteria as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
             task.created_at, task.updated_at, task.started_at, task.finished_at, text(&task.checks),
-            text(&task.check_state), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
+            text(&state), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
+            hashes.map(|hashes| hashes.to_string()),
         ],
     )?;
     Ok(())
@@ -2207,6 +2235,45 @@ mod tests {
         // A task made before checks is not checked.
         let old = create(&store, "s2", "feature");
         assert_eq!(to_json(&store, &get(store.connection(), "p", old).unwrap().unwrap())["checked"], false);
+    }
+
+    // The hashes are most of a task's stored size and only running a check
+    // reads them; the list every open project asks for leaves them out.
+    #[test]
+    fn the_task_list_leaves_out_the_check_hashes_and_a_task_read_whole_has_them() {
+        let (_d, store) = store();
+        let number = create(&store, "s1", "feature");
+        let mut task = get(store.connection(), "p", number).unwrap().unwrap();
+        let hashes = json!({"files": {"tests/export.rs": "ab".repeat(32)}, "harness": ["Cargo.toml"]});
+        task.check_state = Some(json!({"hashes": hashes, "runs": {}, "flags": [], "met": {"export": true}}));
+        save(store.connection(), &task).unwrap();
+
+        let stored: String = store.connection()
+            .query_row("SELECT check_state FROM task WHERE number = ?1", [number], |row| row.get(0)).unwrap();
+        assert!(!stored.contains("tests/export.rs"), "{stored}");
+        let listed = list(store.connection(), Some("p"), None).unwrap().remove(0);
+        assert!(listed.check_state.as_ref().unwrap().get("hashes").is_none());
+        assert_eq!(listed.check_state.as_ref().unwrap()["met"], json!({"export": true}));
+        assert_eq!(get(store.connection(), "p", number).unwrap().unwrap().check_state.unwrap()["hashes"], hashes);
+
+        // A row read by the list and saved again keeps the hashes it had.
+        save(store.connection(), &listed).unwrap();
+        assert_eq!(get(store.connection(), "p", number).unwrap().unwrap().check_state.unwrap()["hashes"], hashes);
+    }
+
+    #[test]
+    fn hashes_kept_inside_the_check_state_move_to_their_own_column_on_open() {
+        let (_d, store) = store();
+        let number = create(&store, "s1", "feature");
+        let hashes = json!({"files": {"a.rs": "cd".repeat(32)}, "harness": []});
+        store.connection().execute(
+            "UPDATE task SET check_hashes = NULL, check_state = ?1 WHERE number = ?2",
+            rusqlite::params![json!({"hashes": hashes, "runs": {}}).to_string(), number],
+        ).unwrap();
+        ensure_schema(store.connection()).unwrap();
+        let listed = list(store.connection(), Some("p"), None).unwrap().remove(0);
+        assert_eq!(listed.check_state.unwrap(), json!({"runs": {}}));
+        assert_eq!(get(store.connection(), "p", number).unwrap().unwrap().check_state.unwrap()["hashes"], hashes);
     }
 
     #[test]

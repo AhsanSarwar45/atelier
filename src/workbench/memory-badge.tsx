@@ -138,9 +138,12 @@ export function MemoryBadge() {
   // refresh and a closed popup, because the state lives here.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
-  const read = useCallback(() => { void request('/api/workbench/memory', { cache: 'no-store' })
+  // A closed badge shows one figure, which the server reads from the app's
+  // own control group; the list behind it walks every process, so it is asked
+  // for only while the popup is open.
+  const read = useCallback(() => { void request(shown ? '/api/workbench/memory' : '/api/workbench/memory?brief=1', { cache: 'no-store' })
     .then(async response => { if (!response.ok) throw new Error(await response.text()); return response.json() as Promise<unknown>; })
-    .then(value => { if (isMemoryReport(value)) setReport(value); }).catch(() => {}); }, []);
+    .then(value => { if (isMemoryReport(value)) setReport(value); }).catch(() => {}); }, [shown]);
   // Nobody reads a badge on a hidden tab, so a hidden tab does not ask; it
   // catches up the moment it is shown again.
   useEffect(() => {

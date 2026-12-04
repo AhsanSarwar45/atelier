@@ -172,6 +172,7 @@ wire_kinds!(EventKind {
 wire_kinds!(WatchFrameKind {
     Snapshot => "snapshot",
     Opened => "opened",
+    Row => "row",
     Running => "running",
     Outside => "outside",
     Usage => "usage",
