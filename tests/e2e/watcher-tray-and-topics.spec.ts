@@ -1,9 +1,7 @@
 /**
- * Watcher note dismissal and topic chips (docs/designs/watchers-and-topics.md §5, §9).
+ * Watcher note dismissal (docs/designs/watchers-and-topics.md §5).
  *
  * - An agent dismisses a note with `atelier tool watcher dismiss`.
- * - A new chat is attached to a topic before its first turn. The header shows
- *   the topic as a chip, and a click opens that topic's ledger.
  *
  * Watcher runs and the topic picker are one-shot model calls. CLAUDE_PATH
  * points them at the stand-in, which answers the first `scene:NAME` in its
@@ -23,7 +21,6 @@ type Project = { id: string; path: string };
 type Note = { id: number; text: string; outcome?: string; reason?: string };
 
 const ROOT = join(__dirname, '..', '.workbench-run-watcher-tray');
-const SHOTS = 'tests/results/watcher-tray-and-topics';
 const ATELIER = join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier');
 const NOTE = 'compares it against itself';
 
@@ -85,33 +82,6 @@ async function newChat(request: APIRequestContext): Promise<string> {
   })) as { id: string };
   return id;
 }
-
-test('a new chat gets a topic before its first turn and shows it as a chip', async ({ page, request }) => {
-  test.setTimeout(180_000);
-  mkdirSync(SHOTS, { recursive: true });
-  const seed = await newChat(request);
-  tool(seed, 'ledger', ['topic', 'create', 'tiles', '--name', 'Tile lookup speed', '--summary', 'How fast a tile is found']);
-  const chat = await newChat(request);
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/project?id=${project!.id}&tab=chat&chat=${chat}`);
-  await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-  await command(request, { type: 'prompt.send', sessionId: chat, text: 'Please say you read this. scene:pick-tiles Make the tile lookup faster.' });
-
-  const chip = page.getByRole('button', { name: 'Open the Tile lookup speed ledger' });
-  await expect(chip).toBeVisible({ timeout: 60_000 });
-  await page.screenshot({ path: `${SHOTS}/4-topic-chip.png` });
-  await chip.click();
-  await expect(page.getByRole('heading', { name: 'Tile lookup speed' })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('rail-tab-ledger')).toHaveAttribute('data-state', 'active');
-  // The tab strip's indicator slides; the frame waits for it to stop.
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SHOTS}/5-topic-ledger.png` });
-  await page.getByRole('button', { name: 'All topics' }).click();
-  await expect(page.getByRole('heading', { name: 'Tile lookup speed' })).toBeHidden();
-  await command(request, { type: 'session.stop', sessionId: chat }).catch(() => undefined);
-  await command(request, { type: 'session.stop', sessionId: seed }).catch(() => undefined);
-});
 
 test('an agent dismisses a note with atelier tool watcher dismiss', async ({ request }) => {
   test.setTimeout(180_000);

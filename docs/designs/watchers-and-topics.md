@@ -286,7 +286,7 @@ Rules:
   next turn.
 - **Unused topics.** A topic with no entries and no chats for 14 days is
   removed. A topic with entries is never removed automatically.
-- The chat header shows the topics as chips. A click opens that ledger.
+- The chat header does not show the topics; the rail's ledger view lists them.
 
 ### The Scribe picks the topic per entry
 
@@ -516,8 +516,8 @@ sees each note as a card at once.
   Nothing here changes that; only better prompts, better evidence in the
   activity, or tests do.
 - **Wrong picks.** The topic picker will sometimes pick the wrong topic, or
-  make one that should have been an existing one. The chips make it
-  visible, the chat can fix it, and the user can merge.
+  make one that should have been an existing one. The rail's ledger view
+  makes it visible, the chat can fix it, and the user can merge.
 - **"Acted on" is inferred.** Reading it from the orchestrator's reply is a
   model judgement. Explicit dismissals are the reliable signal.
 - **The numbers are a model.** The rates of flaws and how well guards spot
