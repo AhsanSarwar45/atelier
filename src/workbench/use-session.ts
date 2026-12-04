@@ -124,11 +124,20 @@ const PLAINLY: Record<number, string> = {
   504: 'Request timed out.',
 };
 
+/**
+ * Commands that answer only once the user has typed their password into the
+ * system's password window, which takes a person far longer than an ordinary
+ * request is given.
+ */
+const PASSWORD_WINDOW_DEADLINE_MS = 5 * 60_000;
+const WAITS_FOR_PASSWORD = new Set<WbpCommand['type']>(['sudo.setup', 'sudo.enroll']);
+
 export async function sendCommand<T = unknown>(cmd: WbpCommand): Promise<T> {
   const res = await request('/api/workbench/command', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(cmd),
+    ...(WAITS_FOR_PASSWORD.has(cmd.type) ? { deadlineMs: PASSWORD_WINDOW_DEADLINE_MS } : {}),
   });
   if (!res.ok) throw new Error(await refusal(res, cmd.type));
   return (await res.json()) as T;

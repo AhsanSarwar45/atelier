@@ -25,7 +25,7 @@ pub struct Service {
 
 /// What a grant lets the agent do. Each list is exact: a package by name, a
 /// service action by service, a file by its full path (or every file under a
-/// folder whose path ends in `/`).
+/// folder whose path ends in `/`), a command by its program and every argument.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Items {
     #[serde(default)]
@@ -34,6 +34,11 @@ pub struct Items {
     pub services: Vec<Service>,
     #[serde(default)]
     pub files: Vec<String>,
+    /// Each one a program and its arguments, run as they are with no shell.
+    /// Left out when empty, so the challenge of a grant without commands is
+    /// what it was before grants could name them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<Vec<String>>,
 }
 
 pub const SERVICE_ACTIONS: &[&str] = &["start", "stop", "restart", "reload", "enable", "disable"];
@@ -60,12 +65,21 @@ impl Items {
         for file in &self.files {
             super::root_helper::clean_path(file)?;
         }
+        for command in &self.commands {
+            let Some(program) = command.first() else {
+                return Err("a command names no program".into());
+            };
+            if !plain_name(program) {
+                return Err(format!("{program} is not a program name: name the program, then each argument on its own"));
+            }
+        }
         Ok(())
     }
 
     pub fn is_empty(&self) -> bool {
         let p = &self.packages;
         p.install.is_empty() && p.reinstall.is_empty() && p.remove.is_empty() && self.services.is_empty() && self.files.is_empty()
+            && self.commands.is_empty()
     }
 
     /// How many separate things it lists.
@@ -74,6 +88,7 @@ impl Items {
         p.install.len() + p.reinstall.len() + p.remove.len()
             + self.services.iter().map(|s| s.actions.len()).sum::<usize>()
             + self.files.len()
+            + self.commands.len()
     }
 
     pub fn merge(&mut self, more: &Items) {
@@ -88,6 +103,11 @@ impl Items {
         add(&mut self.packages.reinstall, &more.packages.reinstall);
         add(&mut self.packages.remove, &more.packages.remove);
         add(&mut self.files, &more.files);
+        for command in &more.commands {
+            if !self.commands.contains(command) {
+                self.commands.push(command.clone());
+            }
+        }
         for service in &more.services {
             match self.services.iter_mut().find(|s| s.name == service.name) {
                 Some(found) => add(&mut found.actions, &service.actions),
@@ -116,6 +136,7 @@ impl Items {
                 })
                 .collect(),
             files: only(&self.files, &keep.files),
+            commands: self.commands.iter().filter(|c| keep.commands.contains(c)).cloned().collect(),
         }
     }
 
@@ -131,6 +152,11 @@ impl Items {
 
     pub fn allows_service(&self, action: &str, name: &str) -> bool {
         self.services.iter().any(|s| s.name == name && s.actions.iter().any(|a| a == action))
+    }
+
+    /// Only the exact program and arguments the grant names.
+    pub fn allows_command(&self, command: &[String]) -> bool {
+        self.commands.iter().any(|c| c == command)
     }
 
     pub fn allows_file(&self, path: &str) -> bool {
@@ -169,6 +195,15 @@ pub struct Added {
     pub nonce: String,
 }
 
+/// An approval the user gave that is still being carried out: the snapshot
+/// a grant for any command takes before it starts.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Approval {
+    pub step: String,
+    pub started_at: i64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Grant {
@@ -196,6 +231,12 @@ pub struct Grant {
     pub added: Option<Added>,
     #[serde(default)]
     pub changes: Vec<Change>,
+    /// Set while an approval is being carried out; the grant stays `waiting`.
+    #[serde(default)]
+    pub approval: Option<Approval>,
+    /// Why the last approval did not go through, for the card to show.
+    #[serde(default)]
+    pub problem: Option<String>,
 }
 
 /// A fresh value nobody can guess, so two grants that list the same items
@@ -241,8 +282,12 @@ impl Grant {
             "revoked": self.state == "revoked",
             "challenge": self.challenge,
             "packages": self.items.packages, "services": self.items.services, "files": self.items.files,
+            "commands": self.items.commands,
+            "approval": self.approval.as_ref().map(|a| json!({ "step": a.step, "startedAt": iso(Some(a.started_at)) })),
+            "problem": self.problem,
             "added": self.added.as_ref().map(|a| json!({
                 "packages": a.items.packages, "services": a.items.services, "files": a.items.files,
+                "commands": a.items.commands,
                 "challenge": a.challenge, "count": a.items.count(),
             })),
             "endsAt": iso(self.ends_at),
@@ -285,15 +330,18 @@ mod tests {
             packages: Packages { install: vec!["a".into(), "b".into()], ..Packages::default() },
             services: vec![Service { name: "s".into(), actions: vec!["restart".into()] }],
             files: vec!["/etc/x".into()],
+            commands: vec![vec!["grub2-mkconfig".into()], vec!["reboot".into()]],
         };
         let keep = Items {
             packages: Packages { install: vec!["b".into(), "extra".into()], ..Packages::default() },
             services: vec![],
             files: vec!["/etc/x".into(), "/etc/sudoers".into()],
+            commands: vec![vec!["reboot".into()], vec!["sh".into()]],
         };
         let kept = asked.within(&keep);
         assert_eq!(kept.packages.install, vec!["b".to_string()]);
         assert!(kept.services.is_empty());
         assert_eq!(kept.files, vec!["/etc/x".to_string()]);
+        assert_eq!(kept.commands, vec![vec!["reboot".to_string()]]);
     }
 }

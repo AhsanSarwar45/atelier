@@ -79,7 +79,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(SUDO, "sudo package", "install|reinstall|remove ID PACKAGE...", "Install, reinstall or remove packages a grant lists", "atelier sudo package install g1a2b3c4d pipewire", "run"),
     agent(SUDO, "sudo service", "ID ACTION NAME", "Start, stop, restart, reload, enable or disable a service a grant lists", "atelier sudo service g1a2b3c4d restart wireplumber", "run"),
     agent(SUDO, "sudo write", "ID PATH", "Write a file a grant lists from stdin", "atelier sudo write g1a2b3c4d /etc/pipewire/pipewire.conf < pipewire.conf", "write"),
-    agent(SUDO, "sudo run", "ID -- COMMAND...", "Run any command as root under a full-access grant", "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg", "run"),
+    agent(SUDO, "sudo run", "ID -- COMMAND...", "Run a command the grant names, or any command under a full-access grant", "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg", "run"),
     agent(SUDO, "sudo log", "ID", "Print the audit log of a grant", "atelier sudo log g1a2b3c4d", "read"),
     agent(RULES, "tool present widget", "[--input FILE]", "Show a widget in the chat from JSON", "atelier tool present widget --input widget.json", "write"),
     agent(RULES, "tool present image", "--file PATH --alt TEXT", "Show an image in the chat", "atelier tool present image --file screen.png --alt screen", "write"),

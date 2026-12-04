@@ -155,6 +155,41 @@ test('an agent\'s grant is approved in the chat with the computer password, and 
   expect(callsLog()).not.toContain('openssh-server');
 });
 
+/**
+ * A person takes a while to type their password, longer than the ten seconds
+ * a request gets. The approval keeps going, the bar says what it is waiting
+ * for, and a second press opens no second password window.
+ */
+test('a slow password still approves, says what it is waiting for, and opens one password window', async ({ page }) => {
+  test.setTimeout(90_000);
+  const run = process.env.WORKBENCH_E2E_RUN!;
+  expect(run, 'WORKBENCH_E2E_RUN is set for this run').toBeTruthy();
+  rmSync(join(run, 'elevate.log'), { force: true });
+  writeFileSync(join(run, 'password-delay'), '15');
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const grant = JSON.parse(sudo(['request', '--json'], JSON.stringify({
+      title: 'Restart audio', why: 'wireplumber is stuck', minutes: 30, scope: 'listed',
+      services: [{ name: 'wireplumber', actions: ['restart'] }],
+    }))) as { id: string };
+    await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+    const bar = page.getByTestId('root-access-bar');
+    await bar.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(bar.getByText('Waiting for your password in the system window')).toBeVisible({ timeout: 5_000 });
+    await expect(bar.getByRole('button', { name: /Approve/ })).toBeDisabled();
+    await page.screenshot({ path: join(results, 'waiting-for-password.png') });
+    // Past the ten seconds an ordinary request gets.
+    await page.waitForTimeout(11_000);
+    await expect(bar.getByRole('alert')).toHaveCount(0);
+    await expect(bar.getByText('Approved')).toBeVisible({ timeout: 30_000 });
+    await expect(bar.getByRole('alert')).toHaveCount(0);
+    const opened = readFileSync(join(run, 'elevate.log'), 'utf8').trim().split('\n').filter(Boolean);
+    expect(opened, 'the password window was opened once').toHaveLength(1);
+  } finally {
+    rmSync(join(run, 'password-delay'), { force: true });
+  }
+});
+
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
   test(`the transcript line fits on a ${name}`, async ({ page }) => {
     await page.setViewportSize(size);

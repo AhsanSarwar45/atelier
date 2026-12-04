@@ -201,3 +201,59 @@ describe('root access card', () => {
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.undo', id: 'g1' })));
   });
 });
+
+/**
+ * An approval takes time the card does not control: the user typing their
+ * password into the system's password window, then a snapshot that can run
+ * for minutes. The root helper and the app keep that progress on the grant,
+ * so every place the grant is drawn (the bar, the transcript line, another
+ * tab, after a reload) shows the same thing, and Approve cannot be pressed
+ * a second time while one is under way.
+ */
+describe('an approval in progress', () => {
+  it('says it is waiting for the password, and Approve cannot be pressed again', async () => {
+    grant = { ...waiting(), approval: { step: 'password' } };
+    pinned();
+    expect(await screen.findByText('Waiting for your password in the system window')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
+  });
+
+  it('says it is taking the snapshot', async () => {
+    grant = { ...waiting(), scope: 'anything', rollback: 'timeshift', packages: null, services: [], files: [], approval: { step: 'snapshot' } };
+    pinned();
+    expect(await screen.findByText(/Taking a timeshift snapshot/i)).toBeVisible();
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+  });
+
+  it('shows the same progress on the transcript line when it is opened', async () => {
+    grant = { ...waiting(), approval: { step: 'password' } };
+    render(<ChatWidgetView widget={widget} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Root access/ }));
+    expect(await screen.findByText('Waiting for your password in the system window')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+  });
+
+  it('shows why the last approval did not go through, and Approve works again', async () => {
+    grant = { ...waiting(), problem: 'Authentication canceled' };
+    pinned();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Authentication canceled');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+  });
+});
+
+describe('a grant that names commands', () => {
+  it('lists each command as something it will run, and lets the user untick one', async () => {
+    grant = { ...waiting(), packages: null, services: [], files: ['/etc/default/grub'],
+      commands: [['grub2-mkconfig', '-o', '/boot/grub2/grub.cfg']] };
+    vi.mocked(onTheComputer).mockReturnValue(true);
+    pinned();
+    const bar = await screen.findByTestId('root-access-bar');
+    expect(await within(bar).findByText('grub2-mkconfig -o /boot/grub2/grub.cfg')).toBeVisible();
+    expect(within(bar).getByText('Run')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'grub2-mkconfig -o /boot/grub2/grub.cfg' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.narrow', id: 'g1', commands: [], files: ['/etc/default/grub'] })));
+  });
+});
