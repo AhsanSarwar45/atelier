@@ -1989,6 +1989,38 @@ async fn a_run_is_told_the_notes_it_raised_before_and_why_they_were_dismissed() 
     assert!(prompt.contains(reason), "the run was not told why its note was dismissed: {prompt}");
 }
 
+#[tokio::test]
+async fn a_run_is_told_the_facts_earlier_runs_on_the_chat_checked() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", "scene:verify-checked Timed the walk pass on the new build.").await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    turn(&fixture, "plain", "m2", "Moving on to the grass pass.").await;
+    let found = runs(&fixture, "plain", "verification", 2, 5000).await;
+    let prompt = found.iter().map(|r| r["prompt"].as_str().unwrap_or("")).find(|p| p.contains("grass pass")).unwrap_or("");
+    assert!(
+        prompt.contains("build 7f3a9c timed at 41.2 ms against baseline 44.0 ms"),
+        "the run was not told what the earlier run on this chat checked: {prompt}"
+    );
+}
+
+#[tokio::test]
+async fn a_run_is_told_how_the_chat_answered_its_note() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let sent = user_sends(&fixture, "plain", "Go on with the timing.").await;
+    assert!(sent.contains(NOTE), "the note did not go with the next message: {sent}");
+    let reply = "The zero is from the log of the build before the patch; the patched build changed 3 lines.";
+    turn(&fixture, "plain", "m2", reply).await;
+    runs(&fixture, "plain", "verification", 2, 5000).await;
+    turn(&fixture, "plain", "m3", "Timing the grass pass next.").await;
+    let found = runs(&fixture, "plain", "verification", 3, 5000).await;
+    let prompt = found.iter().map(|r| r["prompt"].as_str().unwrap_or("")).find(|p| p.contains("grass pass")).unwrap_or("");
+    assert!(prompt.contains(reply), "the run was not told how the chat answered its note: {prompt}");
+}
+
 // The Scribe (§4, §5)
 
 #[tokio::test]

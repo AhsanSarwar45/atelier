@@ -191,17 +191,27 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
 
 ## 6. How a run works
 
-- **Stateless.** Each run is one fresh model call, not a turn of a
-  persistent side chat. It gets:
-  - the preset's prompt and reply shape;
-  - what the chat was asked to do;
+- **One call per run, with an explicit memory.** Each run is one fresh
+  model call, not a turn of a persistent side chat. What the guard knew
+  before is kept in the database, not in a transcript, and goes into every
+  run's prompt:
+  - the chat's activity since that guard last checked it (a cursor, so it
+    never re-reads covered work);
+  - the preset's prompt and reply shape, and what the chat was asked to do;
   - the ledger entries the stop touches, plus the topic summary;
-  - the chat's activity since that guard last checked it;
-  - the notes it raised before on that chat that are still open or were
-    dismissed, with the reasons.
+  - **the coverage log**: the facts earlier runs on this chat checked,
+    such as a build, a baseline, a measured value or a claim judged sound.
+    Each run returns them as `checked: [{claim, fact}]`. The log keeps
+    every fact for a claim that is still live, so a later result that
+    contradicts an earlier one can be seen;
+  - **a thread per note** it raised on this chat: the note, its outcome
+    (open, acted, dismissed or expired), the dismissal reason, and the
+    chat's reply to it, quoted. A concern the agent answered is not raised
+    again unless the evidence is new.
 
   Runs on different chats go in parallel; there is no lock. The cost per
-  run stays flat instead of growing with the side chat.
+  run stays flat instead of growing with the side chat, and nothing is
+  lost to compaction. Section 10 compares this with persistent chats.
 - **One read, several guards.** The guards that check one stop share a
   prompt prefix: the chat's activity first, then each guard's own prompt.
   The provider's prompt cache then reads the activity once. Combining the
@@ -374,6 +384,54 @@ The ranking holds in every variant tried. The size of the gain does not.
   for the orchestrator. The orchestrator gets the report 20 s later
   (median), with its check attached.
 
+### How much a guard remembers
+
+`docs/designs/sim/memory_sim.py` feeds the same worker activity to four
+ways of running a guard, 1000 seeds each:
+
+- **shared**: today's persistent side chat, one per watcher, shared by the
+  tree, one run at a time;
+- **per-chat**: one persistent chat per guard per watched chat;
+- **bare**: one call with the new activity, open notes and dismissed
+  notes only (this design's first draft);
+- **memory**: one call plus the coverage log and the note threads.
+
+It is calibrated so that the shared design costs about what corsetta
+measured ($0.54 against $0.69 a run, 13 s against 11 s). What it adds is
+assumed: 30% of flaws are visible only against earlier activity; a long
+context lowers recall by up to 20%; compaction keeps half of what it
+summarises; a guard that does not know a concern was answered raises it
+again half the time it reads the same claim.
+
+| Per 8 hours unless noted | shared | per-chat | bare | memory |
+|---|---|---|---|---|
+| Cost per hour | $6.69 | $8.69 | $2.36 | $2.77 |
+| Report wait, p95 | 24 s | 25 s | 18 s | 19 s |
+| Compactions | 16 | 14 | 0 | 0 |
+| Flaws caught with the report | 5.3 | 5.8 | 5.3 | 6.0 |
+| Flaws never caught | 4.1 | 3.6 | 4.0 | 3.3 |
+| Minutes built on wrong results | 983 | 857 | 972 | 812 |
+| Repeated concerns | 1.4 | 0.6 | 1.1 | 0.2 |
+
+- **The first draft was worse.** With only open and dismissed notes, a
+  run cannot see that a result contradicts an earlier one, and it raises
+  again a concern the agent answered in prose. It catches no more flaws
+  than today, and when such flaws are half of all, it is the worst design
+  (1193 minutes).
+- **Persistent chats remember, but compact.** A chat per guard per chat
+  catches flaws about as well as the memory design, costs three times as
+  much, and compacts 14 times in 8 hours, losing some of its memory each
+  time.
+- **The memory design is best or tied in 11 of 13 variants**
+  (`--sweep`), and has the fewest repeated concerns in all of them.
+- **It depends on what the coverage log keeps.** It beats persistent
+  chats per guard when the log keeps at least 90% of the facts later
+  checks need, even if a long context does not hurt judging at all; at 70%
+  it wins once a long context costs 20% of recall. That is why the log
+  stores structured facts for every live claim rather than a prose
+  summary, and why "flaws found later that contradict a dropped fact" is
+  the signal to revisit this.
+
 ### Traces
 
 Seed 7, minutes 38 to 56. The two designs draw random numbers in a
@@ -474,7 +532,8 @@ sees each note as a card at once.
    receiving chat.
 3. Quiet stops: no report, and guards still look.
 4. The report gate with its timeout.
-5. Stateless runs with a shared prefix; the budget.
+5. One-call runs with the coverage log, note threads and a shared prefix;
+   the budget.
 6. Scribe batching and its single question rule; "needs review".
 7. Note outcomes and the watcher stats.
 8. Topics: the picker, the at-least-one rule, copies for workers and forks,
