@@ -3513,9 +3513,21 @@ mod command_asks_tests {
 
 async fn command(
     State(state): State<WorkbenchState>,
-    Json(command): Json<Command>,
+    Json(mut command): Json<Command>,
 ) -> Result<Json<Value>, ApiError> {
     use crate::workbench::protocol::CommandKind;
+    // A chat with no topic gets one before it works on the message, and
+    // reads what it was filed under in that same message.
+    if command.kind == CommandKind::PromptSend {
+        if let Some(id) = command.fields.get("sessionId").and_then(Value::as_str).map(str::to_string) {
+            if let Some(session) = state.database().get_session(id).await? {
+                let text = command.fields.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                if let Some(filed) = ledger::give_topic(&state, &session, &text, false).await {
+                    command.fields.insert("text".into(), json!(format!("{text}\n\n{filed}")));
+                }
+            }
+        }
+    }
     // A prompt to a saved chat attaches a driver on the way; one to a chat
     // already driven does not, and need not pay for a reading.
     let attaches = match command.kind {

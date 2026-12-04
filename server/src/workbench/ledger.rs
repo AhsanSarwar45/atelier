@@ -553,6 +553,23 @@ fn resolve_commit(folder: &Path, commit: &str) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Where an entry made in `folder` at `commit` is judged: in the project
+/// folder once the commit is on its branch, else in the folder it was made
+/// in; `None` when that folder is gone and the commit is not on the
+/// project's branch, so nothing can be judged.
+fn judged_in(project: &Path, folder: &str, commit: &str) -> Option<std::path::PathBuf> {
+    if folder.is_empty() || Path::new(folder) == project || commit.is_empty() || on_branch(project, commit) {
+        return Some(project.to_path_buf());
+    }
+    Path::new(folder).is_dir().then(|| std::path::PathBuf::from(folder))
+}
+
+/// Whether `commit` is reachable from the folder's head.
+fn on_branch(folder: &Path, commit: &str) -> bool {
+    std::process::Command::new("git").arg("-C").arg(folder).args(["merge-base", "--is-ancestor", commit, "HEAD"])
+        .output().is_ok_and(|out| out.status.success())
+}
+
 /// Whether any of `files` changed between `commit` and the folder's head.
 fn changed_since(folder: &Path, commit: &str, files: &[String]) -> bool {
     if files.is_empty() || commit.is_empty() {
@@ -587,6 +604,12 @@ pub fn create_topic(db: &Connection, project: &str, slug: &str, name: &str, summ
     if name.trim().is_empty() {
         return Err("topic name is required".into());
     }
+    if let Some(close) = close_topic(db, project, slug, name)? {
+        return Err(format!(
+            "{slug} is close to the topic {} ({}); topics are areas, not tasks, so attach {} instead",
+            close.slug, close.name, close.slug
+        ));
+    }
     let made = db.execute(
         "INSERT OR IGNORE INTO ledger_topic (project, slug, name, summary, path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![project, slug, name.trim(), summary.trim(), path, now()],
@@ -608,6 +631,63 @@ pub fn topics(db: &Connection, project: &str) -> Result<Vec<Topic>, String> {
         .map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![project], topic_from).map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// The stems of a topic's slug and name: lower-case words of three letters
+/// or more, without a plural `s`, and without words that say nothing.
+fn stems(slug: &str, name: &str) -> std::collections::BTreeSet<String> {
+    format!("{} {name}", slug.replace('-', " "))
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|word| word.chars().count() >= 3 && !COMMON.contains(&word.as_str()))
+        .map(|word| match word.strip_suffix('s') {
+            Some(stem) if stem.chars().count() >= 3 && !stem.ends_with('s') => stem.to_string(),
+            _ => word,
+        })
+        .collect()
+}
+
+/// How much two topics' stems overlap for them to be one area.
+const CLOSE_OVERLAP: f64 = 0.5;
+
+/// The project's topic that slug `slug` and name `name` are too close to: one
+/// with the same slug stem, or sharing at least half of all their stems.
+pub fn close_topic(db: &Connection, project: &str, slug: &str, name: &str) -> Result<Option<Topic>, String> {
+    let mine = stems(slug, name);
+    let slug_stem = stems(slug, "");
+    Ok(topics(db, project)?.into_iter().find(|topic| {
+        if topic.slug == slug {
+            return false;
+        }
+        let theirs = stems(&topic.slug, &topic.name);
+        let shared = mine.intersection(&theirs).count() as f64;
+        let all = mine.union(&theirs).count().max(1) as f64;
+        (!slug_stem.is_empty() && slug_stem == stems(&topic.slug, "")) || shared / all >= CLOSE_OVERLAP
+    }))
+}
+
+/// How long a topic with no entries and no chats is kept.
+const UNUSED_FOR: chrono::Duration = chrono::Duration::days(14);
+
+/// Remove the project's topics that are older than two weeks and have no
+/// entries and no chats; a topic with entries is never removed this way.
+pub fn remove_unused(db: &Connection, project: &str) -> Result<usize, String> {
+    let before = (chrono::Utc::now() - UNUSED_FOR).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    db.execute(
+        "DELETE FROM ledger_topic WHERE project = ?1 AND created_at < ?2
+           AND NOT EXISTS (SELECT 1 FROM ledger_entry e WHERE e.project = ledger_topic.project AND e.slug = ledger_topic.slug)
+           AND NOT EXISTS (SELECT 1 FROM ledger_attach a WHERE a.project = ledger_topic.project AND a.slug = ledger_topic.slug)",
+        params![project, before],
+    ).map_err(|e| e.to_string())
+}
+
+/// Give chat `to` a copy of chat `from`'s topics: a worker or a fork starts
+/// with its parent's, and later changes to either do not reach the other.
+pub fn copy_topics(db: &Connection, from: &str, to: &str) -> Result<usize, String> {
+    db.execute(
+        "INSERT OR IGNORE INTO ledger_attach (session, project, slug, at) SELECT ?2, project, slug, ?3 FROM ledger_attach WHERE session = ?1",
+        params![from, to, now()],
+    ).map_err(|e| e.to_string())
 }
 
 fn valid_slug(slug: &str) -> Result<(), String> {
@@ -723,17 +803,23 @@ pub fn attach(db: &Connection, session: &str, project: &str, slug: &str) -> Resu
 }
 
 pub fn detach(db: &Connection, session: &str, slug: &str) -> Result<(), String> {
+    let mine: Vec<String> = attached(db, session, None)?.into_iter().map(|t| t.slug).collect();
+    if mine == [slug] {
+        return Err(format!("{slug} is this chat's only topic, and a chat always has one; attach the right topic first, then detach {slug}"));
+    }
     db.execute("DELETE FROM ledger_attach WHERE session = ?1 AND slug = ?2", params![session, slug]).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// The topics chat `session` is attached to, and those of its orchestrator
-/// `parent`, each once.
+/// The topics chat `session` is attached to. A worker keeps a copy of its
+/// orchestrator's; one made before workers got copies, with none of its
+/// own, reads those of its orchestrator `parent`.
 pub fn attached(db: &Connection, session: &str, parent: Option<&str>) -> Result<Vec<Topic>, String> {
     let mut statement = db.prepare(
         "SELECT t.project, t.slug, t.name, t.summary, t.path FROM ledger_attach a
          JOIN ledger_topic t ON t.project = a.project AND t.slug = a.slug
-         WHERE a.session = ?1 OR a.session = ?2 ORDER BY a.at, t.slug",
+         WHERE a.session = CASE WHEN EXISTS (SELECT 1 FROM ledger_attach WHERE session = ?1) THEN ?1 ELSE ?2 END
+         ORDER BY a.at, t.slug",
     ).map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![session, parent.unwrap_or("")], topic_from).map_err(|e| e.to_string())?;
     let mut topics: Vec<Topic> = Vec::new();
@@ -793,22 +879,23 @@ pub fn resolve_commits(folder: &Path, entry: &mut Value) {
     }
 }
 
-/// Add an entry to a topic; the row as kept.
-pub fn add(db: &Connection, topic: &Topic, chat: Option<&str>, mut entry: Value) -> Result<Row, String> {
+/// Add an entry to a topic, made in `folder` (the chat's worktree); the row as kept.
+pub fn add(db: &Connection, topic: &Topic, chat: Option<&str>, folder: &str, mut entry: Value) -> Result<Row, String> {
     let kind = validate(&entry)?;
     if let Some(object) = entry.as_object_mut() {
         for kept in KEPT {
             object.remove(*kept);
         }
     }
-    let status = status_of(&kind, &entry, Path::new(&topic.path));
+    let judged = if folder.is_empty() { topic.path.as_str() } else { folder };
+    let status = status_of(&kind, &entry, Path::new(judged));
     let number: i64 = db.query_row(
         "SELECT COALESCE(MAX(number), 0) + 1 FROM ledger_entry WHERE project = ?1 AND slug = ?2",
         params![topic.project, topic.slug], |row| row.get(0),
     ).map_err(|e| e.to_string())?;
     db.execute(
-        "INSERT INTO ledger_entry (project, slug, number, kind, status, chat, data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![topic.project, topic.slug, number, kind, status, chat, entry.to_string(), now()],
+        "INSERT INTO ledger_entry (project, slug, number, kind, status, chat, data, created_at, folder) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![topic.project, topic.slug, number, kind, status, chat, entry.to_string(), now(), folder],
     ).map_err(|e| e.to_string())?;
     stored(db, topic, number)
 }
@@ -861,21 +948,33 @@ fn relies_on(data: &Value) -> Vec<i64> {
 /// the files an entry rests on changed since its commit, and decisions
 /// flagged for review when what they rely on went stale. Runs git.
 pub fn present(topic: &Topic, rows: Vec<Row>) -> Vec<Value> {
-    let folder = Path::new(&topic.path);
-    let mut checked = std::collections::HashMap::<(String, Vec<String>), bool>::new();
+    let project = Path::new(&topic.path);
+    let mut checked = std::collections::HashMap::<(String, String, Vec<String>), bool>::new();
     let mut stale = std::collections::HashSet::<i64>::new();
+    let mut unverifiable = std::collections::HashSet::<i64>::new();
     for row in &rows {
         if matches!(row.status.as_str(), "in-progress" | "abandoned") {
             continue;
         }
-        let key = (row.data["commit"].as_str().unwrap_or("").to_string(), files_of(&row.data));
-        let changed = *checked.entry(key.clone()).or_insert_with(|| changed_since(folder, &key.0, &key.1));
+        let commit = row.data["commit"].as_str().unwrap_or("").to_string();
+        let Some(folder) = judged_in(project, &row.folder, &commit) else {
+            unverifiable.insert(row.number);
+            continue;
+        };
+        let key = (folder.display().to_string(), commit, files_of(&row.data));
+        let changed = *checked.entry(key.clone()).or_insert_with(|| changed_since(&folder, &key.1, &key.2));
         if changed {
             stale.insert(row.number);
         }
     }
     rows.into_iter().map(|row| {
-        let status = if stale.contains(&row.number) { "stale".to_string() } else { row.status.clone() };
+        let status = if unverifiable.contains(&row.number) {
+            "unverifiable".to_string()
+        } else if stale.contains(&row.number) {
+            "stale".to_string()
+        } else {
+            row.status.clone()
+        };
         let review = relies_on(&row.data).iter().any(|link| stale.contains(link));
         shown(topic, row, status, review)
     }).collect()
@@ -971,7 +1070,7 @@ pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanatio
     if text(&row.data, "verdict") == "unexplained" {
         row.data["verdict"] = json!("discarded");
     }
-    row.status = status_of("tried", &row.data, Path::new(&topic.path)).into();
+    row.status = status_of("tried", &row.data, Path::new(if row.folder.is_empty() { &topic.path } else { &row.folder })).into();
     push_history(&mut row, json!({"kind": "explain", "at": now(), "by": by, "before": before}));
     write_row(db, topic, &row)?;
     Ok(row)
@@ -1006,7 +1105,7 @@ pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome
     }
     let was = row.data.clone();
     push_history(&mut row, json!({"kind": "finish", "at": now(), "by": by, "was": was}));
-    row.status = status_of(&kind, &outcome, Path::new(&topic.path)).into();
+    row.status = status_of(&kind, &outcome, Path::new(if row.folder.is_empty() { &topic.path } else { &row.folder })).into();
     row.kind = kind;
     row.data = outcome;
     write_row(db, topic, &row)?;

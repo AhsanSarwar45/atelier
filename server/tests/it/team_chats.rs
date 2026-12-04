@@ -122,6 +122,10 @@ fn chat(id: &str, project: &str, folder: &str, cwd: &str, extra: Value) -> Sessi
 /// folder, `gamma` in its worktree `b`, and `old`, last active a week ago.
 /// In project-2: `far`.
 async fn fixture() -> Fixture {
+    // A chat's first message runs the topic picker; it reaches the stand-in
+    // model, never a real one.
+    let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/watchers/claude");
+    atelier::routes::set_tool_override("claude", Some(fake));
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("project").display().to_string();
     let worktree = directory.path().join("project/worktrees/b").display().to_string();
@@ -234,7 +238,8 @@ async fn person_sends(fixture: &Fixture, id: &str, text: &str) -> Value {
     let (_, fields) = seen
         .iter()
         .rev()
-        .find(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id && fields["text"] == text)
+        // The text the person wrote, with the topic Atelier filed a first message under after it.
+        .find(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id && fields["text"].as_str().is_some_and(|sent| sent == text || sent.starts_with(&format!("{text}\n\n<"))))
         .unwrap_or_else(|| panic!("{id}'s agent did not get the message"));
     fields.clone()
 }

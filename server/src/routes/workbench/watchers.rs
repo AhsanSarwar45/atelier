@@ -1711,8 +1711,11 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
     let owner = state.database().get_session(watcher.session.clone()).await?.ok_or_else(|| format!("{} has been removed", watcher.session))?;
     // Each chat read: its id, name and topics with their entries.
     let mut chats = Vec::new();
+    // The folder each chat works in, where its entries are judged.
+    let mut folders = std::collections::HashMap::new();
     for (chat, said) in reads {
         let Some(session) = state.database().get_session(chat.clone()).await? else { continue };
+        folders.insert(chat.clone(), session.cwd.clone());
         let found = sections(state, &session).await.map_err(|e| e.message)?;
         chats.push((chat.clone(), crate::workbench::chat_name::name_session(&session), found, said.clone()));
     }
@@ -1766,10 +1769,11 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
                     .push(json!(format!("{slug} is not a topic of \"{name}\"; the entry was not recorded")));
                 continue;
             };
-            let folder = std::path::PathBuf::from(&topic.path);
+            let made_in = folders.get(chat).filter(|cwd| !cwd.is_empty()).cloned().unwrap_or_else(|| topic.path.clone());
+            let folder = std::path::PathBuf::from(&made_in);
             entry = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut entry); entry }).await.map_err(|e| e.to_string())?;
             let (kept, by) = (topic.clone(), chat.clone());
-            match write(state, move |db| ledger::add(db, &kept, Some(&by), entry)).await {
+            match write(state, move |db| ledger::add(db, &kept, Some(&by), &made_in, entry)).await {
                 Ok(row) => {
                     let number = row.number;
                     let shown = presented(topic.clone(), vec![row]).await.pop().unwrap_or_default();

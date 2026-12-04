@@ -94,10 +94,6 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     if let Some(note) = &checked.note {
         brief.push_str(&format!("\n\nFrom the ledger: {note}"));
     }
-    let context = super::ledger::context_for(state, orchestrator).await;
-    if !context.is_empty() {
-        brief.push_str(&format!("\n\n{}", super::ledger::block(&context)));
-    }
     let id = uuid::Uuid::new_v4().to_string();
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
@@ -129,6 +125,21 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
     let fields = serde_json::Map::from_iter([("sessionId".into(), json!(id)), ("title".into(), json!(title))]);
     if let Err(error) = state.registry.execute(&Command { kind: CommandKind::SessionRename, fields }).await {
         tracing::warn!(chat = id, %error, "a worker could not be named");
+    }
+    // The worker keeps a copy of its orchestrator's topics, plus any the
+    // picker adds for the brief, and gets what their ledger holds with it.
+    let (from, to) = (orchestrator.id.clone(), id.clone());
+    if let Err(error) = super::ledger::write(state, move |db| crate::workbench::ledger::copy_topics(db, &from, &to)).await {
+        tracing::warn!(chat = id, error = error.message, "a worker could not be given its orchestrator's topics");
+    }
+    if let Some(worker) = state.database().get_session(id.clone()).await? {
+        let added = super::ledger::give_topic(state, &worker, &brief, true).await;
+        let context = super::ledger::context_for(state, &worker).await;
+        match (added, context.is_empty()) {
+            (Some(added), _) => brief.push_str(&format!("\n\n{added}")),
+            (None, false) => brief.push_str(&format!("\n\n{}", super::ledger::block(&context))),
+            (None, true) => {}
+        }
     }
     tell_chat(state, &id, brief, super::tell::asking("worker", "Brief from the main chat"), When::TurnEnd).await;
     Ok(Json(match checked.note {

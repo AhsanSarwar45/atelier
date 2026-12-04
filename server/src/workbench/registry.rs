@@ -3059,6 +3059,15 @@ impl WorkbenchRegistry {
                 fork.last_active_at = at;
                 fork.last_spoke_at = None;
                 self.database.create_session(fork.clone()).await?;
+                // A fork starts with a copy of its parent's topics.
+                let (from, to) = (source.id.clone(), fork.id.clone());
+                if let Err(error) = self.database
+                    .write_tasks(move |store| super::ledger::copy_topics(store.connection(), &from, &to))
+                    .await
+                    .and_then(|copied| copied)
+                {
+                    tracing::warn!(chat = fork.id, %error, "a fork could not be given its parent's topics");
+                }
                 super::provider::append_started(&self.database, &fork, false).await?;
                 serde_json::to_value(fork).map_err(|error| error.to_string())
             }

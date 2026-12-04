@@ -225,6 +225,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "topic.list" => {
             let project = place.project.clone();
+            let swept = project.clone();
+            write(&state, move |db| ledger::remove_unused(db, &swept)).await?;
             let topics = read(&state, move |db| {
                 ledger::topics(db, &project)?.into_iter().map(|t| {
                     let (entries, chats) = ledger::topic_counts(db, &t.project, &t.slug)?;
@@ -280,10 +282,12 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let topic = topic_of(&state, &place, needed(&ask, "topic")?).await?;
             let mut entry = ask.get("entry").cloned().filter(Value::is_object)
                 .ok_or_else(|| ApiError::from("entry is required: a JSON object with the entry's type and fields".to_string()))?;
-            let folder = std::path::PathBuf::from(&topic.path);
+            // The entry keeps the folder it was made in: the chat's worktree.
+            let made_in = place.session.as_ref().map(|s| s.cwd.clone()).filter(|cwd| !cwd.is_empty()).unwrap_or_else(|| topic.path.clone());
+            let folder = std::path::PathBuf::from(&made_in);
             entry = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut entry); entry }).await.map_err(|e| failed(e.to_string()))?;
             let (kept, chat) = (topic.clone(), place.session.as_ref().map(|s| s.id.clone()));
-            let row = write(&state, move |db| ledger::add(db, &kept, chat.as_deref(), entry)).await?;
+            let row = write(&state, move |db| ledger::add(db, &kept, chat.as_deref(), &made_in, entry)).await?;
             let entry = presented(topic, vec![row]).await.pop().unwrap_or(Value::Null);
             Ok(Json(json!({"entry": entry})))
         }
@@ -330,7 +334,8 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         "context" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
             let found = sections(&state, &session).await?;
-            Ok(Json(json!({"text": ledger::context_full(&found)})))
+            let topics: Vec<Value> = found.iter().map(|(t, _)| json!({"slug": t.slug, "name": t.name, "summary": t.summary})).collect();
+            Ok(Json(json!({"text": ledger::context_full(&found), "topics": topics})))
         }
         "suggest" => {
             let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
@@ -442,4 +447,154 @@ pub(super) async fn guard(state: &WorkbenchState, orchestrator: &Session, brief:
         }
     }
     Ok(Checked { note: (!notes.is_empty()).then(|| notes.join("\n")) })
+}
+
+// --- The topic picker ---------------------------------------------------------------
+//
+// Every chat has a topic from its first message (docs/designs/watchers-and-topics.md,
+// section 9). A rule in a skill is advice; the picker runs on the server, for
+// every provider, before the chat's first turn.
+
+const PICKER_PROMPT: &str = "You file a chat under the areas of work its project keeps a ledger for. A topic is an area, such as \"Tile lookup speed\" or \"Upload reliability\", never a task such as \"fix bug 12\". Pick the existing topics the chat's message is about. Make a new topic only when none fits, named for the area, not the task. Reply with JSON only, in one of these shapes:\n{\"topics\": [\"slug\"]}\n{\"new\": {\"slug\": \"lower-case-words\", \"name\": \"Short area name\", \"summary\": \"One sentence on what the area covers\"}}";
+
+/// How long the picker may take before the chat starts without it.
+const PICKER_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The topic a chat is filed under when the picker fails and nothing in the
+/// project is close to its message.
+const FALLBACK: (&str, &str, &str) = ("general", "General", "Work not yet filed under an area; attach the chat to a better topic when one fits");
+
+/// Chats that get no topic: terminals and watcher runs have no prompt of their own.
+fn exempt(session: &Session) -> bool {
+    matches!(session.origin.as_str(), "terminal" | "watcher")
+}
+
+/// Give chat `session` a topic before it works on `message`. With `adding`
+/// (a worker starting on its brief) the picker runs even when the chat has
+/// topics, and may add to them; otherwise it runs only when the chat has
+/// none, as on its first message or after its last topic was deleted. The
+/// text to add to the message: the topics it was filed under and what their
+/// ledger holds; `None` when nothing changed.
+pub(super) async fn give_topic(state: &WorkbenchState, session: &Session, message: &str, adding: bool) -> Option<String> {
+    if exempt(session) {
+        return None;
+    }
+    let (id, parent, project) = (session.id.clone(), session.parent_session_id.clone(), session.project_id.clone());
+    let had: Vec<String> = read(state, move |db| ledger::attached(db, &id, parent.as_deref()))
+        .await.ok()?.into_iter().map(|t| t.slug).collect();
+    if !had.is_empty() && !adding {
+        return None;
+    }
+    let swept = project.clone();
+    if let Err(error) = write(state, move |db| ledger::remove_unused(db, &swept)).await {
+        tracing::warn!(project, error = error.message, "unused topics could not be removed");
+    }
+    let listed = project.clone();
+    let known = read(state, move |db| {
+        ledger::topics(db, &listed)?.into_iter().map(|t| {
+            let (entries, _) = ledger::topic_counts(db, &t.project, &t.slug)?;
+            Ok((t, entries))
+        }).collect::<Result<Vec<_>, String>>()
+    }).await.ok()?;
+    let lines: Vec<String> = known.iter()
+        .map(|(t, entries)| format!("- {}: {} ({entries} entries). {}", t.slug, t.name, t.summary))
+        .collect();
+    let opening: String = message.chars().take(4000).collect();
+    let prompt = format!(
+        "The chat's message:\n{opening}\n\nThe chat works in {}.\n\nThe project's topics:\n{}\n\n{PICKER_PROMPT}",
+        session.cwd,
+        if lines.is_empty() { "(none yet)".to_string() } else { lines.join("\n") },
+    );
+    let picked = pick(state, &prompt).await;
+    let (id, project, folder, text) = (session.id.clone(), session.project_id.clone(), session.project_path.clone(), message.to_string());
+    let attached = write(state, move |db| file_under(db, &id, &project, &folder, picked, &text, &had)).await;
+    match attached {
+        Ok(added) if !added.is_empty() => {}
+        Ok(_) => return None,
+        Err(error) => {
+            tracing::warn!(chat = session.id, error = error.message, "a chat could not be given a topic");
+            return None;
+        }
+    }
+    let found = sections(state, session).await.ok()?;
+    let names: Vec<String> = found.iter().map(|(t, _)| format!("{} ({})", t.slug, t.name)).collect();
+    let mut said = format!(
+        "This chat is filed under the ledger topics: {}. To file it under another as well: atelier tool ledger attach SLUG",
+        names.join(", ")
+    );
+    let context = ledger::context(&found);
+    if !context.is_empty() {
+        said.push_str(&format!("\n\n{context}"));
+    }
+    Some(block(&said))
+}
+
+/// The picker's reply: existing slugs, or a new topic.
+enum Picked {
+    Existing(Vec<String>),
+    New { slug: String, name: String, summary: String },
+    Failed,
+}
+
+async fn pick(state: &WorkbenchState, prompt: &str) -> Picked {
+    let settings = match state.projects() {
+        Some(projects) => match crate::routes::commit_message::commit_message_settings(projects) {
+            Ok(settings) => settings,
+            Err(_) => return Picked::Failed,
+        },
+        None => Default::default(),
+    };
+    let Ok(answer) = crate::routes::commit_message::ask_once(&settings, prompt, PICKER_LIMIT).await else { return Picked::Failed };
+    let Some(reply) = reply_json(&answer.text) else { return Picked::Failed };
+    let text = |value: &Value, key: &str| value[key].as_str().map(str::trim).unwrap_or("").to_string();
+    if let Some(slugs) = reply["topics"].as_array().filter(|slugs| !slugs.is_empty()) {
+        return Picked::Existing(slugs.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    }
+    let new = &reply["new"];
+    if new.is_object() && !text(new, "slug").is_empty() && !text(new, "name").is_empty() {
+        return Picked::New { slug: text(new, "slug"), name: text(new, "name"), summary: text(new, "summary") };
+    }
+    Picked::Failed
+}
+
+/// Attach chat `id` to what the picker chose; when it failed or chose
+/// nothing usable, to the project's topic closest to `message`, or to the
+/// general topic. The slugs newly attached.
+fn file_under(db: &Connection, id: &str, project: &str, folder: &str, picked: Picked, message: &str, had: &[String]) -> Result<Vec<String>, String> {
+    let mut wanted: Vec<String> = match picked {
+        Picked::Existing(slugs) => slugs.into_iter().filter(|slug| ledger::topic(db, project, slug).is_ok()).collect(),
+        Picked::New { slug, name, summary } => match ledger::close_topic(db, project, &slug, &name)? {
+            // A new topic close to one the project has is that one.
+            Some(close) => vec![close.slug],
+            None => match ledger::create_topic(db, project, &slug, &name, &summary, folder) {
+                Ok(()) => vec![slug],
+                Err(_) if ledger::topic(db, project, &slug).is_ok() => vec![slug],
+                Err(_) => Vec::new(),
+            },
+        },
+        Picked::Failed => Vec::new(),
+    };
+    if wanted.is_empty() && had.is_empty() {
+        wanted = ledger::related(db, project, message, &[])?.into_iter().take(1).map(|t| t.slug).collect();
+    }
+    if wanted.is_empty() && had.is_empty() {
+        let (slug, name, summary) = FALLBACK;
+        let close = ledger::close_topic(db, project, slug, name)?.map(|t| t.slug);
+        match close {
+            Some(close) => wanted.push(close),
+            None => {
+                if ledger::topic(db, project, slug).is_err() {
+                    ledger::create_topic(db, project, slug, name, summary, folder)?;
+                }
+                wanted.push(slug.to_string());
+            }
+        }
+    }
+    let mut added = Vec::new();
+    for slug in wanted {
+        if ledger::attach(db, id, project, &slug)? {
+            added.push(slug);
+        }
+    }
+    Ok(added)
 }
