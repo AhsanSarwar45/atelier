@@ -561,7 +561,7 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(chat) };
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
-            "warnings": warnings, "paused": paused, "triggers": config["triggers"], "scope": config["scope"],
+            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "triggers": config["triggers"], "scope": config["scope"],
             "runs": runs, "entries": entries, "chat": config["chat"], "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,
@@ -1153,7 +1153,7 @@ fn finished_check(state: &WorkbenchState, watcher: &Watcher, chat: &str, started
     if let Some(gate) = gates.open.get_mut(chat).filter(|gate| started >= gate.opened) {
         if gate.pending.remove(&key).is_some() {
             if failed {
-                gate.failed.push(watcher.name.clone());
+                gate.failed.push(watcher.id.clone());
             }
             gate.notify.notify_one();
         }
