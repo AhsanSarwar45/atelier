@@ -17,6 +17,7 @@ until it ends.
 | Install, reinstall or remove listed packages | `atelier sudo package install ID NAME...` |
 | Start, stop, restart, reload, enable or disable a listed service | `atelier sudo service ID restart NAME` |
 | Write a listed file | `atelier sudo write ID /etc/PATH < FILE` |
+| Run a listed command, exactly as listed | `atelier sudo run ID -- PROGRAM ARG...` |
 | Ask for more items on a grant | `atelier sudo extend ID` with the added items' JSON on stdin |
 | Run any command (full-access grant only) | `atelier sudo run ID -- COMMAND ...` |
 | See a grant, every grant, or every action tried under one | `atelier sudo status ID`, `atelier sudo list`, `atelier sudo log ID` |
@@ -38,14 +39,23 @@ and config files need none. Then ask for exactly what the fix needs:
 - `why` is the evidence, in one line. The user reads it on their phone.
 - A file entry ending in `/` allows every file under that folder. List single
   files when you can.
+- `"commands"` lists commands a fix must run, each as its program and
+  arguments: `[["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"]]`. `run`
+  takes only those, with exactly those arguments, and no shell. A command
+  cannot be undone, so list one only when no package, service or file
+  entry does the job. Write a file and run one command (changing the boot
+  menu, rebuilding the initramfs) is a listed grant, not full access.
 - The command prints the card, so the chat shows it. Then run `atelier sudo
   wait ID`. The user may untick items, so read what `status` says was
-  approved.
+  approved. While the user types their password or a snapshot is taken,
+  `status` shows `approval` and the grant is still `waiting`; keep waiting.
+  If an approval fails, `problem` says why.
 - If you find later that you need more, `extend` asks only for the new items.
   Everything already approved keeps working meanwhile.
 - `"scope": "anything"` lets `run` take any command. Ask for it only when no
-  list can describe the fix, such as repairing the boot loader. `request`
-  says whether the system can roll back.
+  list can describe the fix, such as reinstalling the boot loader from a
+  rescue shell. `request` says whether the system can roll back. Approving
+  it takes a full system snapshot first, which can take many minutes.
 
 ## What happens
 

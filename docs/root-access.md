@@ -60,11 +60,22 @@ it needs more, it asks for only the added items. The card then says
 
 ### Full access
 
-Some fixes cannot be listed, such as repairing the boot loader. For those an
-agent can ask for **any command as root**. The card says so plainly. Where the
-system has a snapshot tool (Timeshift, Snapper, or Time Machine on a Mac), a
-snapshot is taken when you approve. Where it has none, the card says
-"No rollback on this system". Prefer a listed grant when one will do.
+A listed grant can also name exact commands, such as
+`grub2-mkconfig -o /boot/grub2/grub.cfg`. The agent can run only those, with
+exactly those arguments. A command cannot be undone, so the card lists each
+one under **Run**, and you can untick it before approving.
+
+Some fixes cannot be listed at all. For those an agent can ask for **any
+command as root**. The card says so plainly. Where the system has a snapshot
+tool (Timeshift, Snapper, or Time Machine on a Mac), a snapshot is taken when
+you approve, and the grant starts once it is done. The card says "Taking a
+timeshift snapshot" meanwhile; a full snapshot can take several minutes.
+Where the system has none, the card says "No rollback on this system".
+Prefer a listed grant when one will do.
+
+While you type your password, the card says "Waiting for your password in the
+system window". If the approval fails (you cancel the window, or the snapshot
+cannot be taken), the card says why and you can approve again.
 
 ## Undo
 
