@@ -123,20 +123,7 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-// --- The tray: watcher notes waiting for a chat's next message --------------
-
-/// Keep note `text` for chat `chat` until its next message. `about` is the
-/// chat the note is about (a worker, for a note held for its orchestrator).
-/// A note with the same `key` (watcher, kind and what it quotes) still
-/// waiting takes the newer text instead of waiting twice.
-pub fn hold_note(db: &Connection, note: &Note) -> Result<(), String> {
-    db.execute(
-        "INSERT INTO watcher_note (chat, about, key, text, at, watcher, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (chat, key) WHERE sent_at IS NULL DO UPDATE SET text = excluded.text, at = excluded.at, quote = excluded.quote",
-        params![note.chat, note.about, note.key, note.text, now(), note.watcher, note.quote],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
-}
+// --- Watcher notes ------------------------------------------------------------
 
 /// A watcher's note for chat `chat`, about chat `about` (a worker, for a
 /// note held for its orchestrator). `watcher` is `session/id`; `quote` is
@@ -151,15 +138,21 @@ pub struct Note {
     pub quote: Option<String>,
 }
 
-/// Keep note `note` as already sent: it went with a worker's report or as
-/// a message of its own, and its answer and outcome are read like a tray's.
-pub fn sent_note(db: &Connection, note: &Note) -> Result<(), String> {
+/// Keep note `note` as sent, so its answer and outcome can be read. False,
+/// and nothing kept, when the same note (chat and key) was already sent.
+pub fn sent_note(db: &Connection, note: &Note) -> Result<bool, String> {
+    let sent: bool = db
+        .query_row("SELECT EXISTS (SELECT 1 FROM watcher_note WHERE chat = ?1 AND key = ?2)", params![note.chat, note.key], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if sent {
+        return Ok(false);
+    }
     let at = now();
     db.execute(
         "INSERT INTO watcher_note (chat, about, key, text, at, sent_at, watcher, quote) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
         params![note.chat, note.about, note.key, note.text, at, note.watcher, note.quote],
     ).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(true)
 }
 
 /// Notes `ids` were acted on.
@@ -184,7 +177,7 @@ fn outcome_now(outcome: Option<String>, sent_at: Option<&str>, reply: Option<&st
     (reply.is_none() && chrono::Utc::now().signed_duration_since(sent) > EXPIRES_AFTER).then(|| "expired".to_string())
 }
 
-/// Every note for chat `chat` or about it, waiting or not, newest last,
+/// Every note for chat `chat` or about it, newest last,
 /// with its outcome.
 pub fn all_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
     let mut statement = db.prepare(
@@ -295,82 +288,6 @@ pub fn keep_facts(db: &Connection, session: &str, watcher: &str, chat: &str, che
             "INSERT INTO watcher_fact (session, watcher, chat, at, claim, fact) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![session, watcher, chat, now(), claim, fact],
         ).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-/// The notes waiting for chat `chat`, oldest first.
-pub fn waiting_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
-    // The watcher's name, from the watcher it came from (any chat's copy of it).
-    let mut statement = db.prepare(
-        "SELECT n.seq, n.about, n.key, n.text, n.at, n.watcher, n.quote,
-                (SELECT json_extract(w.config, '$.name') FROM watcher w WHERE w.session || '/' || w.id = n.watcher LIMIT 1)
-         FROM watcher_note n WHERE n.chat = ?1 AND n.sent_at IS NULL ORDER BY n.seq",
-    ).map_err(|e| e.to_string())?;
-    let rows = statement.query_map(params![chat], |row| {
-        let watcher: String = row.get(5)?;
-        let name: Option<String> = row.get(7)?;
-        let text: String = row.get(3)?;
-        let quote: Option<String> = row.get(6)?;
-        let body = note_body(&text, name.as_deref(), quote.as_deref());
-        Ok(json!({"id": row.get::<_, i64>(0)?, "about": row.get::<_, String>(1)?, "key": row.get::<_, String>(2)?,
-                  "text": text, "body": body, "at": row.get::<_, String>(4)?, "watcherName": name.unwrap_or_else(|| watcher.clone()),
-                  "watcher": watcher, "quote": quote}))
-    }).map_err(|e| e.to_string())?;
-    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
-}
-
-/// A note's words without what the tray shows beside them: the text an
-/// agent gets starts with the watcher's name and the quoted words.
-fn note_body(text: &str, name: Option<&str>, quote: Option<&str>) -> String {
-    let mut rest = text;
-    if let Some(after) = name.and_then(|name| rest.strip_prefix(name)).and_then(|after| after.strip_prefix(": ")) {
-        rest = after;
-    }
-    if let Some(after) = quote.and_then(|quote| rest.strip_prefix(&format!("\"{quote}\": "))) {
-        rest = after;
-    }
-    rest.to_string()
-}
-
-/// How often the tray may go into one chat.
-pub const TRAY_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// Take the notes waiting for chat `chat` to go with its next message: they
-/// are marked sent, and their ids and texts returned, oldest first.
-pub fn take_notes(db: &Connection, chat: &str) -> Result<Vec<(i64, String)>, String> {
-    // The tray goes into a chat at most once every two minutes; what comes
-    // in between waits for the next delivery.
-    let last: Option<String> = db.query_row("SELECT at FROM watcher_tray WHERE chat = ?1", params![chat], |row| row.get(0)).ok();
-    let recent = last.and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok())
-        .is_some_and(|at| chrono::Utc::now().signed_duration_since(at) < chrono::Duration::from_std(TRAY_EVERY).unwrap());
-    if recent {
-        return Ok(Vec::new());
-    }
-    let taken: Vec<(i64, String)> = {
-        let mut statement = db.prepare("SELECT seq, text FROM watcher_note WHERE chat = ?1 AND sent_at IS NULL ORDER BY seq")
-            .map_err(|e| e.to_string())?;
-        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?))).map_err(|e| e.to_string())?;
-        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
-    };
-    if !taken.is_empty() {
-        let at = now();
-        db.execute("UPDATE watcher_note SET sent_at = ?2 WHERE chat = ?1 AND sent_at IS NULL", params![chat, at])
-            .map_err(|e| e.to_string())?;
-        db.execute("INSERT INTO watcher_tray (chat, at) VALUES (?1, ?2) ON CONFLICT(chat) DO UPDATE SET at = excluded.at", params![chat, at])
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(taken)
-}
-
-/// Notes `ids`, taken for a message that never reached the chat, wait again.
-pub fn untake_notes(db: &Connection, ids: &[i64]) -> Result<(), String> {
-    for id in ids {
-        // The delivery never happened, so the next message may carry the tray.
-        db.execute("DELETE FROM watcher_tray WHERE chat = (SELECT chat FROM watcher_note WHERE seq = ?1)", params![id])
-            .map_err(|e| e.to_string())?;
-        // One already waiting again under the same key keeps the newer.
-        db.execute("UPDATE OR IGNORE watcher_note SET sent_at = NULL WHERE seq = ?1", params![id]).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

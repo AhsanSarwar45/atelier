@@ -142,8 +142,8 @@ This table is the heart of the design.
 |---|---|---|
 | A worker's report stop | **The report gate.** The report is held while the guards covering that worker check the stop. It goes to the orchestrator as one message: the report, then any notes. It waits at most 180 s. | the orchestrator's, as reports do today |
 | The gate times out | The report goes with the line "Checks still running: verification". A note that lands later follows as its own message. | yes, but only for a real note |
-| A worker's quiet stop | No report is sent. The guards still check it. A note about a result the orchestrator already acted on goes to it now. Any other note waits in the orchestrator's tray. | only for a note about an acted-on result |
-| A note on the orchestrator itself, or on a chat the user works in directly | It goes to that chat's **tray**: a card in the chat at once, and it is sent with the next message into the chat, whether the user's or a worker's report. | no |
+| A worker's quiet stop | No report is sent. The guards still check it. Its notes go to the orchestrator as a message. | yes, but only for a real note |
+| A note on the orchestrator itself, or on a chat the user works in directly | It is sent to that chat as a message. A chat in a turn reads it after its current tool call. | yes, when the chat is idle |
 | An urgent note | It interrupts the chat now. For a worker, the orchestrator is told in the same step. | yes |
 | A missing explanation (Scribe) | A question to the chat that ran the attempt, and only that chat. One question per entry, batched with others for the same chat. Only for final attempts: the chat has started another attempt, or reported. If the chat is idle it starts a turn; that answer produces no report. | yes, the one non-urgent exception |
 | The Scribe doubts an entry's evidence | It marks the entry "needs review" and does not message anyone. The flag travels with that chat's next report. | no |
@@ -176,18 +176,17 @@ its verdict is `unexplained`. So the Scribe asks only for what slipped past:
 an attempt it recorded itself from the chat's words, or a kept one whose
 reason matters. This is about 3 to 4 questions a day per busy tree.
 
-### The tray
+### Notes are messages
 
-- One tray per chat. A note with the same watcher, the same quote and the
-  same entry merges with one already in the tray.
+- A note is sent to its chat as a message, through `tell_chat`. A chat in a
+  turn reads it after its current tool call; an idle chat starts a turn.
+- The same note (same watcher, kind and quote) is sent only once.
 - A note the chat dismissed is not raised again unless new evidence appears
-  (a new quote or a new number).
-- At most one tray delivery per chat per 120 s. The tray is the cooldown,
-  and it counts per receiving chat.
-- The card shows each note with Dismiss and a reason box. The chat can
-  dismiss with `atelier tool watcher dismiss NOTE --reason TEXT`.
-- A note that waits more than 30 minutes with no message into the chat
-  stays on the card, and is never pushed in on its own.
+  (a new quote or a new number). The chat can dismiss with
+  `atelier tool watcher dismiss NOTE --reason TEXT`.
+- Each sent note is kept, so its answer and outcome can be measured.
+- An earlier version held notes in a tray that went with the chat's next
+  message. Findings then often never reached the chat, so the tray is gone.
 
 ## 6. How a run works
 

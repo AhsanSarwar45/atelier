@@ -466,26 +466,69 @@ async fn mid_turn(fixture: &Fixture, id: &str) {
 }
 
 #[tokio::test]
-async fn send_now_interrupts_a_worker_mid_turn() {
+async fn send_urgent_interrupts_a_worker_mid_turn() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Stop, use the other form.", "now": true})).await;
-    assert_eq!(status, 200, "send --now answered {status}: {answer}");
-    assert_eq!(answer["delivery"], "interrupted", "send --now did not say it interrupted the worker: {answer}");
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Stop, use the other form.", "urgent": true})).await;
+    assert_eq!(status, 200, "send --urgent answered {status}: {answer}");
+    assert_eq!(answer["delivery"], "interrupted", "send --urgent did not say it interrupted the worker: {answer}");
     let interrupts = sent(&fixture, "SessionInterrupt", &worker).await;
-    assert!(!interrupts.is_empty(), "send --now did not interrupt the worker's turn");
+    assert!(!interrupts.is_empty(), "send --urgent did not interrupt the worker's turn");
 }
 
 #[tokio::test]
-async fn a_message_to_a_worker_mid_turn_interrupts_it() {
+async fn a_message_to_a_worker_mid_turn_goes_in_after_its_tool_call() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Stop, use the other form."})).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Use the other form."})).await;
     assert_eq!(status, 200, "send answered {status}: {answer}");
-    assert_eq!(answer["delivery"], "interrupted", "a plain send to a busy worker did not interrupt it: {answer}");
-    assert!(!sent(&fixture, "SessionInterrupt", &worker).await.is_empty(), "a plain send did not interrupt the worker's turn");
+    assert_eq!(answer["delivery"], "afterToolCall", "a plain send to a busy worker was not delivered after its tool call: {answer}");
+    assert!(
+        sent(&fixture, "PromptSend", &worker).await.iter().any(|f| f["text"].as_str().is_some_and(|t| t.contains("other form"))),
+        "the message did not go into the worker's running turn"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(fixture.seen.lock().unwrap().iter().all(|(k, f)| !(k == "SessionInterrupt" && f["sessionId"] == worker.as_str())), "a plain send interrupted the worker's turn");
+    let queued = fixture.state.database().queued_messages(worker.clone()).await.unwrap_or_default();
+    assert!(queued.is_empty(), "a plain send waited in the queue for the turn to end: {queued:?}");
+}
+
+#[tokio::test]
+async fn a_workers_report_to_a_busy_orchestrator_goes_in_after_its_tool_call() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    let (status, answer) = post_command(&fixture, json!({"type": "session.resume", "sessionId": "orch-a"})).await;
+    assert_eq!(status, 200, "the orchestrator could not be woken: {answer}");
+    let running = SessionPatch { state: Some("running_tool".into()), ..Default::default() };
+    fixture.state.database().update_session("orch-a".into(), running, None).await.unwrap();
+    goes(&fixture, &worker, &["thinking", "idle"]).await;
+    let mut steered = false;
+    for _ in 0..60 {
+        steered = fixture.seen.lock().unwrap().iter().any(|(k, f)| {
+            k == "PromptSend" && f["sessionId"] == "orch-a" && f["text"].as_str().is_some_and(|t| t.contains("Worker \"login form\" finished"))
+        });
+        if steered {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(steered, "the report did not go into the orchestrator's running turn");
+    let queued = fixture.state.database().queued_messages("orch-a".into()).await.unwrap_or_default();
+    assert!(!queued.iter().any(|q| q["text"].as_str().is_some_and(|t| t.contains("finished"))), "the report waited for the orchestrator's turn to end: {queued:?}");
+    assert!(fixture.seen.lock().unwrap().iter().all(|(k, f)| !(k == "SessionInterrupt" && f["sessionId"] == "orch-a")), "the report interrupted the orchestrator");
+}
+
+async fn post_command(fixture: &Fixture, body: Value) -> (u16, Value) {
+    let request = axum::http::Request::post("/command")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let answer = router(fixture.state.clone()).oneshot(request).await.unwrap();
+    let status = answer.status().as_u16();
+    let bytes = answer.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({"raw": String::from_utf8_lossy(&bytes)})))
 }
 
 #[tokio::test]
@@ -551,7 +594,7 @@ async fn a_worker_starts_on_the_model_and_effort_chosen_in_the_chat_bar() {
 async fn send_now_to_an_idle_worker_just_sends() {
     let fixture = fixture().await;
     let worker = started(&fixture, "orch-a", "login form").await;
-    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Next, the signup form.", "now": true})).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Next, the signup form.", "urgent": true})).await;
     assert_eq!(status, 200, "send --now answered {status}: {answer}");
     assert_eq!(answer["delivery"], "sent", "send --now to an idle worker did not say it was sent: {answer}");
     assert!(sent(&fixture, "SessionInterrupt", &worker).await.is_empty(), "an idle worker was interrupted");
@@ -581,7 +624,7 @@ async fn an_interrupted_worker_is_not_reported_as_finished() {
     let worker = started(&fixture, "orch-a", "login form").await;
     goes(&fixture, &worker, &["thinking"]).await;
     mid_turn(&fixture, &worker).await;
-    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Use the other form.", "now": true})).await;
+    let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": worker, "text": "Use the other form.", "urgent": true})).await;
     assert_eq!(answer["delivery"], "interrupted", "the send did not interrupt the worker: {status} {answer}");
     goes(&fixture, &worker, &["idle"]).await;
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;

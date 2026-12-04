@@ -1,9 +1,7 @@
 /**
- * The watcher tray and topic chips (docs/designs/watchers-and-topics.md §5, §9).
+ * Watcher note dismissal and topic chips (docs/designs/watchers-and-topics.md §5, §9).
  *
- * - A guard's note waits in the chat's tray card, above the composer. Dismiss
- *   opens a reason box; the note leaves the tray and is kept as dismissed,
- *   with its reason.
+ * - An agent dismisses a note with `atelier tool watcher dismiss`.
  * - A new chat is attached to a topic before its first turn. The header shows
  *   the topic as a chip, and a click opens that topic's ledger.
  *
@@ -87,36 +85,6 @@ async function newChat(request: APIRequestContext): Promise<string> {
   })) as { id: string };
   return id;
 }
-
-test('a waiting note shows in the tray and is dismissed with a reason', async ({ page, request }) => {
-  test.setTimeout(180_000);
-  mkdirSync(SHOTS, { recursive: true });
-  const chat = await newChat(request);
-  tool(chat, 'watcher', ['add', 'verification']);
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/project?id=${project!.id}&tab=chat&chat=${chat}`);
-  await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-  await command(request, { type: 'prompt.send', sessionId: chat, text: 'Please say you read this. scene:verify-same-build Patch applied; walk-pass lines: 0.' });
-
-  const tray = page.getByRole('region', { name: 'Watcher notes' });
-  await expect(tray).toBeVisible({ timeout: 60_000 });
-  const note = tray.getByRole('listitem', { name: 'Verification guard' });
-  await expect(note).toContainText(NOTE);
-  await page.screenshot({ path: `${SHOTS}/1-tray-with-a-note.png` });
-
-  await note.getByRole('button', { name: 'Dismiss' }).click();
-  await note.getByRole('textbox', { name: 'Reason' }).fill('The patch did apply; that line is from the build before.');
-  await page.screenshot({ path: `${SHOTS}/2-reason-box.png` });
-  await note.getByRole('button', { name: 'Dismiss note' }).click();
-  await expect(tray).toBeHidden({ timeout: 10_000 });
-
-  const kept = (await allNotes(request, chat)).find((n) => n.text.includes(NOTE));
-  expect(kept?.outcome).toBe('dismissed');
-  expect(kept?.reason).toContain('The patch did apply');
-  await page.screenshot({ path: `${SHOTS}/3-tray-empty.png` });
-  await command(request, { type: 'session.stop', sessionId: chat }).catch(() => undefined);
-});
 
 test('a new chat gets a topic before its first turn and shows it as a chip', async ({ page, request }) => {
   test.setTimeout(180_000);

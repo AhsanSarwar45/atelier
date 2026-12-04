@@ -13,7 +13,7 @@ another chat had just edited a file it was working on.
 | Command | What it does |
 |---|---|
 | `atelier tool chat who [--all]` | Lists this project's other active chats: ID, title, state, provider, folder, and the files each edited in the last 30 minutes. `--all` adds the chats that are stopped or idle for more than two hours. |
-| `atelier tool chat send ID [--urgent] [--reply-to MSG] [--text T \| --message FILE \| WORDS]` | Sends chat `ID` a message. Any chat, in any project. |
+| `atelier tool chat send ID [--urgent \| --queue] [--reply-to MSG] [--text T \| --message FILE \| WORDS]` | Sends chat `ID` a message. Any chat, in any project. |
 
 `who` covers the caller's project only. `send` reaches any chat.
 
@@ -22,10 +22,10 @@ another chat had just edited a file it was working on.
 - A message goes through `tell_chat` (`server/src/routes/workbench/tell.rs`),
   the path worker messages, worker reports and watcher warnings already take.
   It works the same on every provider.
-- A message to a chat in a turn waits for the turn to end. `--urgent`
-  interrupts the turn, as the user's Send now does.
-- An orchestrator's message to its own worker interrupts by default, as
-  `worker send` does.
+- A message to a chat in a turn goes in after its current tool call.
+  `--urgent` interrupts the turn, as the user's Send now does. `--queue`
+  waits for the turn to end. Every sender (chats, workers, watchers and
+  Atelier itself) gets the same default.
 - The receiver gets a short line (`Message from chat "TITLE"`) and an
   `<atelier_chat_message>` block with the sender's ID, a message ID, the text,
   and the command to reply with. `--reply-to` names the message answered.

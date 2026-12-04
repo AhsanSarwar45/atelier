@@ -32,7 +32,7 @@ const WATCHER_USAGE: &str = "usage:
   atelier tool watcher list
   atelier tool watcher pause ID | resume ID | run ID | stop ID | remove ID
   atelier tool watcher runs ID
-  atelier tool watcher notes [--all]
+  atelier tool watcher notes
   atelier tool watcher dismiss NOTE --reason TEXT
 ";
 
@@ -257,7 +257,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
             }
             json!({"action": "add", "session": session, "preset": id()?, "triggers": triggers})
         }
-        "notes" => json!({"action": "notes", "session": session, "all": rest.iter().any(|word| word == "--all")}),
+        "notes" => json!({"action": "notes", "session": session}),
         "dismiss" => {
             let note = id()?.trim_start_matches('#').parse::<i64>().map_err(|_| WATCHER_USAGE.to_string())?;
             let reason = flag(rest, "--reason").map(str::trim).filter(|r| !r.is_empty())
@@ -323,7 +323,7 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
         }
         "dismiss" => println!("Dismissed note #{}. A watcher raises it again only with new evidence.", value["note"]),
         "add" => println!("Added watcher {}.", id()?),
-        "run" => println!("Running {}. Its notes come with this chat's next message, or at once when they cannot wait.", id()?),
+        "run" => println!("Running {}. Its notes come to this chat as messages.", id()?),
         _ => println!("Done."),
     }
     Ok(0)

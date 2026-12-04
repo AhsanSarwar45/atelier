@@ -501,7 +501,7 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool worker send",
-    "args": "ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]",
+    "args": "ID [--urgent | --queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]",
     "summary": "Send a worker chat a message",
     "example": "atelier tool worker send chat-2 --text Continue",
     "effect": "write",
@@ -1257,7 +1257,7 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "chat send",
-    "args": "ID [--urgent] [--reply-to MSG] [--text TEXT | --message FILE]",
+    "args": "ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE]",
     "summary": "Send another chat a message",
     "example": "atelier chat send chat-2 --text I renamed login()",
     "effect": "write",

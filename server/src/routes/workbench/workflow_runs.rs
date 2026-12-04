@@ -480,7 +480,7 @@ async fn wake(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result<
     run.report = None;
     save(state, run).await?;
     let text = format!("The wait is over. Check again: {waited_for}\n\n{}", how_to_report(flow, &stage));
-    tell_chat(state, &session, text, super::tell::from("workflow", format!("Wait over: {}", stage.name)), When::TurnEnd).await;
+    tell_chat(state, &session, text, super::tell::from("workflow", format!("Wait over: {}", stage.name)), When::AfterToolCall).await;
     Ok(())
 }
 
@@ -564,7 +564,7 @@ fn enter<'a>(
                 save(state, run).await?;
                 if let Some(session) = run.session.clone() {
                     let from = super::tell::asking("workflow", format!("Workflow stage: {}", stage.name));
-                    tell_chat(state, &session, agent_prompt(flow, stage, &run.item), from, When::TurnEnd).await;
+                    tell_chat(state, &session, agent_prompt(flow, stage, &run.item), from, When::AfterToolCall).await;
                 }
                 Ok(())
             }
@@ -816,7 +816,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
         stage.name, run.reminders, how_to_report(&flow, &stage)
     );
     let from = super::tell::from("workflow", format!("Reminder to report: {}", stage.name));
-    tell_chat(state, session, text, from, When::TurnEnd).await;
+    tell_chat(state, session, text, from, When::AfterToolCall).await;
     Ok(())
 }
 

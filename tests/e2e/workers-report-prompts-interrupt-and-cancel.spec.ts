@@ -5,7 +5,7 @@
  * - A worker that stops to ask permission is reported to its orchestrator,
  *   with what it asks.
  * - A second worker starts while the first is still busy in the same folder.
- * - A message to a busy worker interrupts it, and the cut-short turn is not
+ * - An urgent message to a busy worker interrupts it, and the cut-short turn is not
  *   reported as finished: only the turn that answers the message is.
  * - A message queued with --queue can be taken back with `worker cancel`.
  *
@@ -139,13 +139,13 @@ test('workers report prompts, run side by side, are interrupted cleanly, and que
   await expect.poll(() => state(orchestrator, cleanup!), { timeout: 10_000 }).toBe('waiting_permission');
   await expect.poll(() => state(orchestrator, tests!), { timeout: 60_000 }).toBe('running_tool');
 
-  // 3. A plain send interrupts the busy worker; only the answering turn is reported.
-  const sent = worker(orchestrator, ['send', tests!], 'Stop the tests and say you read this.');
+  // 3. An urgent send interrupts the busy worker; only the answering turn is reported.
+  const sent = worker(orchestrator, ['send', '--urgent', tests!], 'Stop the tests and say you read this.');
   expect(sent).toContain('Interrupted.');
   const testsFinished = reports(page, 'Worker "tests" finished');
   await expect(testsFinished).toHaveCount(1, { timeout: 30_000 });
   // The same for a worker waiting on its permission prompt.
-  const redirected = worker(orchestrator, ['send', cleanup!], 'Skip the delete and say you read this.');
+  const redirected = worker(orchestrator, ['send', '--urgent', cleanup!], 'Skip the delete and say you read this.');
   expect(redirected).toContain('Interrupted.');
   const cleanupFinished = reports(page, 'Worker "cleanup" finished');
   await expect(cleanupFinished).toHaveCount(1, { timeout: 30_000 });

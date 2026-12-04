@@ -349,7 +349,7 @@ fn this_chat(command: &str) -> Result<String, String> {
         .map_err(|_| format!("atelier chat {command} runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)"))
 }
 
-const SEND_USAGE: &str = "usage: atelier chat send ID [--urgent] [--reply-to MSG] [--text TEXT | --message FILE | WORDS...]\n       (with none of them, the message is read from standard input)";
+const SEND_USAGE: &str = "usage: atelier chat send ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE | WORDS...]\n       (with none of them, the message is read from standard input)";
 
 /// `atelier chat send`: message another chat (docs/designs/team-chats.md).
 async fn chat_send(rest: &[String]) -> Result<i32, String> {
@@ -371,9 +371,9 @@ async fn chat_send(rest: &[String]) -> Result<i32, String> {
         text
     };
     let mut body = json!({"action": "send", "session": session, "to": to, "text": text});
-    if rest.iter().any(|word| word == "--urgent") {
-        body["urgent"] = json!(true);
-    }
+    let (urgent, queue) = crate::workbench::cli::delivery_flags(rest)?;
+    body["urgent"] = json!(urgent);
+    body["queue"] = json!(queue);
     if let Some(asked) = flag(rest, "--reply-to") {
         body["replyTo"] = json!(asked);
     }
@@ -381,6 +381,7 @@ async fn chat_send(rest: &[String]) -> Result<i32, String> {
     let done = match answer["delivery"].as_str() {
         Some("interrupted") => "Interrupted.",
         Some("queued") => "Queued.",
+        Some("afterToolCall") => "Sent; it reads it after its current tool call.",
         _ => "Sent.",
     };
     println!("{done} Message {} to chat {}.", answer["messageId"].as_str().unwrap_or_default(), to);

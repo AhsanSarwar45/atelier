@@ -172,7 +172,7 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: 
 {}
 
 Continue with what you were doing.", block(&context));
-    tell_chat(state, id, text, from("ledger", line), When::Now).await;
+    tell_chat(state, id, text, from("ledger", line), When::AfterToolCall).await;
 }
 
 /// The one line a ledger summary is shown as: each topic and how many

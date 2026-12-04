@@ -79,7 +79,7 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
 | Command | What it does |
 |---|---|
 | `worker start --title T [--brief FILE]` | Starts a worker chat in the orchestrator's folder; the brief is read from the file or standard input and sent as the first message. Prints the worker's chat ID. |
-| `worker send ID [--queue] [--message FILE]` | Sends the next instruction. A worker mid-turn is interrupted and the message goes next, the same as the user's Send now; the reply says Interrupted. With `--queue`, the message is queued until the turn ends instead, and the reply says Queued with the message's ID. |
+| `worker send ID [--urgent \| --queue] [--message FILE]` | Sends the next instruction. A worker mid-turn reads it after its current tool call. With `--urgent`, the turn is interrupted and the message goes next, the same as the user's Send now; the reply says Interrupted. With `--queue`, the message is queued until the turn ends, and the reply says Queued with the message's ID. |
 | `worker cancel ID [MESSAGE_ID]` | Takes back a message this orchestrator queued for the worker, or all of them. The user's own queued messages are left alone. |
 | `worker list` | This orchestrator's workers: title, state, turn count, last activity. |
 | `worker read ID [--all]` | The worker's last reply, or its whole transcript, as text (reuses the `@chat:` text export). |

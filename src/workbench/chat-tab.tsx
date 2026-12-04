@@ -124,7 +124,6 @@ import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
 import { useWaiting, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
-import { WatcherTrayPanel } from '@/workbench/watcher-tray';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
 import { workingLine } from '@/workbench/working-line';
@@ -3103,7 +3102,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
 
   const queuedList = useMemo(() => (
     <>
-        {sessionId && <WatcherTrayPanel sessionId={sessionId} />}
         <QueuedMessages
           messages={lines.waiting}
           working={midTurn}
@@ -3114,7 +3112,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           onDrop={dropQueuedSteady}
         />
     </>
-  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state, sessionId]);
+  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state]);
 
   const settingsRow = useMemo(() => (
     <>

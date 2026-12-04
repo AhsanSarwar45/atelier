@@ -25,8 +25,11 @@ pub(super) struct Ask {
     text: Option<String>,
     #[serde(default)]
     all: bool,
-    /// Let the message wait for the end of the worker's turn instead of
-    /// interrupting it. Without it a busy worker is interrupted.
+    /// Interrupt a busy worker's turn now.
+    #[serde(default)]
+    urgent: bool,
+    /// Let the message wait for the end of the worker's turn. Without either
+    /// flag a busy worker reads it after its current tool call.
     #[serde(default)]
     queue: bool,
     /// A queued message `cancel` takes back; all of this chat's when absent.
@@ -141,7 +144,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
             (None, true) => {}
         }
     }
-    tell_chat(state, &id, brief, super::tell::asking("worker", "Brief from the main chat"), When::TurnEnd).await;
+    tell_chat(state, &id, brief, super::tell::asking("worker", "Brief from the main chat"), When::AfterToolCall).await;
     Ok(Json(match checked.note {
         Some(note) => json!({"workerId": id, "note": note}),
         None => json!({"workerId": id}),
@@ -161,12 +164,15 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
         Some(note) => format!("{text}\n\nFrom the ledger: {note}"),
         None => text.to_string(),
     };
-    // Without `queue` a busy worker is interrupted and reads the message next.
-    let when = if ask.queue { When::TurnEnd } else { When::Now };
+    let when = When::chosen(ask.urgent, ask.queue)?;
     let delivery = tell_chat(state, &worker.id, text.to_string(), from_the_orchestrator(), when).await;
     state.publish_external_sessions().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "workerId": worker.id, "delivery": "sent"}),
+        Delivery::AfterToolCall => json!({
+            "ok": true, "workerId": worker.id, "delivery": "afterToolCall",
+            "note": "The worker reads your message after its current tool call.",
+        }),
         Delivery::Interrupted => json!({
             "ok": true, "workerId": worker.id, "delivery": "interrupted",
             "note": "The worker's turn was interrupted; it reads your message next.",
@@ -358,7 +364,7 @@ async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<S
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
-    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::TurnEnd).await;
+    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::AfterToolCall).await;
 }
 
 /// What the watchers found when a worker stopped: the notes of the guards
@@ -404,5 +410,5 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
-    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::TurnEnd).await;
+    tell_chat(state, &orchestrator, format!("{line}\n\n{block}"), super::tell::from("worker", line), When::AfterToolCall).await;
 }

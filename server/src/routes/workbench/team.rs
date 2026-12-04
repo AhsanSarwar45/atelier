@@ -52,6 +52,10 @@ pub(super) struct Ask {
     /// Interrupt a busy chat instead of waiting for its turn to end.
     #[serde(default)]
     urgent: bool,
+    /// Wait for the end of a busy chat's turn instead of going in after its
+    /// current tool call.
+    #[serde(default)]
+    queue: bool,
     /// The message this one answers.
     #[serde(rename = "replyTo")]
     reply_to: Option<String>,
@@ -194,21 +198,24 @@ async fn send(state: &WorkbenchState, sender: &Session, ask: &Ask) -> Result<Jso
             sender.id, sender.id
         ),
     );
-    // A peer waits for the end of the turn unless the sender says it is
-    // urgent; an orchestrator interrupts its own worker, as `worker send` does.
-    let own_worker = target.is_worker() && target.parent_session_id.as_deref() == Some(sender.id.as_str());
-    let when = if ask.urgent || own_worker { When::Now } else { When::TurnEnd };
+    // A busy chat reads the message after its current tool call, unless the
+    // sender says it is urgent (interrupt) or asks to queue it (turn end).
+    let when = When::chosen(ask.urgent, ask.queue)?;
     let delivery = tell_chat(state, &target.id, format!("{label}\n\n{block}"), asking("chat", label), when).await;
     state.publish_external_sessions().await;
     Ok(Json(match delivery {
         Delivery::Sent => json!({"ok": true, "to": target.id, "messageId": id, "delivery": "sent"}),
+        Delivery::AfterToolCall => json!({
+            "ok": true, "to": target.id, "messageId": id, "delivery": "afterToolCall",
+            "note": "It is in a turn; it reads your message after its current tool call.",
+        }),
         Delivery::Interrupted => json!({
             "ok": true, "to": target.id, "messageId": id, "delivery": "interrupted",
             "note": "Its turn was interrupted; it reads your message next.",
         }),
         Delivery::Queued(queued) => json!({
             "ok": true, "to": target.id, "messageId": id, "delivery": "queued", "queuedId": queued,
-            "note": "It is in a turn; it reads your message when the turn ends. Use --urgent only if it must stop now.",
+            "note": "It is in a turn; it reads your message when the turn ends.",
         }),
     }))
 }

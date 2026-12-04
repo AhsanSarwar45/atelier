@@ -24,7 +24,7 @@ something, and record the result when you have one.
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
 | Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET [--cooldown SECONDS]`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
-| Read this chat's watcher notes, or dismiss one | `atelier tool watcher notes [--all]`, `atelier tool watcher dismiss NOTE --reason TEXT` |
+| Read this chat's watcher notes, or dismiss one | `atelier tool watcher notes`, `atelier tool watcher dismiss NOTE --reason TEXT` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 
 ## Topics
@@ -125,11 +125,10 @@ reopens the user's decision.
   proportion to the work's share. `verification` raises a result its
   evidence does not support. A note cites the entry, the words of the
   request or the number; answer it with evidence, or change course.
-- An urgent concern, or a repeat or drift during a turn, interrupts the
-  chat. Other notes wait in the chat's tray and come with its next message,
-  under "Watcher notes", at most every two minutes. A worker's notes go to
-  its orchestrator inside the worker's report; the orchestrator passes on
-  only what matters.
+- An urgent concern interrupts the chat. Other notes come as a message: a
+  chat in a turn reads it after its current tool call. A worker's notes go
+  to its orchestrator, inside the worker's report when one is held; the
+  orchestrator passes on only what matters.
 - A note that is wrong or not needed: `atelier tool watcher dismiss NOTE
   --reason TEXT`. The watcher raises it again only with new evidence. A
   note nobody answers expires after a day.

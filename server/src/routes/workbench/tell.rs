@@ -22,17 +22,32 @@ pub(crate) fn asking(kind: &str, label: impl Into<String>) -> serde_json::Value 
     json!({"kind": kind, "label": label.into(), "asks": true})
 }
 
-/// When a line goes into a chat that is in a turn.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// When a line goes into a chat that is in a turn. Every sender has the same
+/// three choices; the default is `AfterToolCall`.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum When {
-    /// Into the running turn at once, as the user's Send now is: the turn
-    /// is interrupted and the line is read next. For what the chat must know
-    /// before it goes on (a warning, the ledger after a compaction, the
-    /// orchestrator's message to its worker).
-    Now,
+    /// Into the running turn at once, as the user's Send now is: the turn is
+    /// interrupted and the line is read next (`--urgent`, `urgent`).
+    Urgent,
+    /// Into the running turn after its current tool call: the call finishes
+    /// with its own output, and the chat reads the line before its next step.
+    #[default]
+    AfterToolCall,
     /// Queued until the end of the turn, in the same queue as the user's
-    /// queued messages. For what can wait (an answer to a task, a report, a stage).
+    /// queued messages (`--queue`, `queue`).
     TurnEnd,
+}
+
+impl When {
+    /// The choice a request's `urgent` and `queue` fields make.
+    pub(super) fn chosen(urgent: bool, queue: bool) -> Result<When, String> {
+        match (urgent, queue) {
+            (true, true) => Err("choose one of urgent and queue, not both".into()),
+            (true, false) => Ok(When::Urgent),
+            (false, true) => Ok(When::TurnEnd),
+            (false, false) => Ok(When::AfterToolCall),
+        }
+    }
 }
 
 /// Send a line into a chat as the user's next message. A chat between turns
@@ -52,7 +67,15 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
         ]),
     };
     let busy = state.registry.mid_turn(session).await.unwrap_or(false);
-    if busy && when == When::Now {
+    if busy && when == When::AfterToolCall {
+        // Steered into the turn: the provider reads it once the running tool
+        // call has finished. A driver that cannot steer has it queued.
+        if state.registry.steer(&command(CommandKind::PromptSend)).await {
+            state.publish_external_sessions().await;
+            return Delivery::AfterToolCall;
+        }
+    }
+    if busy && when == When::Urgent {
         // A send during a turn interrupts it, as the user's Send now does.
         match state.registry.execute(&command(CommandKind::PromptSend)).await {
             Ok(_) => {
@@ -107,6 +130,8 @@ pub(super) enum Delivery {
     Sent,
     /// Sent into the chat's running turn, which was interrupted for it.
     Interrupted,
+    /// Sent into the chat's running turn, to be read after its current tool call.
+    AfterToolCall,
     /// Queued until the chat's turn ends, with the queued message's ID when
     /// queuing succeeded.
     Queued(Option<String>),

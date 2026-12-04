@@ -527,13 +527,9 @@ async fn supervise_driver(
                 // Every prompt a chat's agent gets passes here, whichever
                 // way it was sent, so queued notes go with the next one.
                 let (command, notes) = with_queued_notes(&queued, &session_id, command);
-                let (command, tray) = with_watcher_notes(&database, &session_id, command).await;
                 let result = driver.command(&command).await;
                 if result.is_err() {
                     queue_again(&queued, &session_id, notes);
-                    if !tray.is_empty() {
-                        let _ = database.write_tasks(move |store| super::ledger::untake_notes(store.connection(), &tray)).await;
-                    }
                 }
                 let detached = result
                     .as_ref()
@@ -682,36 +678,6 @@ fn with_queued_notes(queued: &QueuedNotes, session_id: &str, command: Command) -
     let mut command = command;
     command.fields.insert("teamNotes".into(), json!(notes));
     (command, notes)
-}
-
-/// `command` with the watcher notes waiting in its chat's tray, when it is a
-/// prompt and there are any: they go with it as `watcherNotes`, for the
-/// driver to add as a block after what was typed, as `teamNotes` do. Also
-/// the notes' ids, so a prompt that fails can put them back. A note in the
-/// tray never starts a turn of its own; it goes with the next message,
-/// whoever sends it (docs/designs/watchers-and-topics.md, the tray).
-async fn with_watcher_notes(database: &ChatDb, session_id: &str, command: Command) -> (Command, Vec<i64>) {
-    // A slash command may be the adapter's own, which goes as its one text
-    // with nothing after it: the notes wait for the next ordinary message.
-    let text = command.fields.get("text").and_then(Value::as_str).unwrap_or("");
-    if command.kind != CommandKind::PromptSend || super::acp::client::slash_name(text).is_some() {
-        return (command, Vec::new());
-    }
-    let chat = session_id.to_string();
-    let taken = match database.write_tasks(move |store| super::ledger::take_notes(store.connection(), &chat)).await {
-        Ok(Ok(taken)) => taken,
-        Ok(Err(error)) | Err(error) => {
-            tracing::warn!(chat = session_id, %error, "the watcher notes waiting for a chat could not be read");
-            Vec::new()
-        }
-    };
-    if taken.is_empty() {
-        return (command, Vec::new());
-    }
-    let (ids, texts): (Vec<i64>, Vec<String>) = taken.into_iter().unzip();
-    let mut command = command;
-    command.fields.insert("watcherNotes".into(), json!(texts));
-    (command, ids)
 }
 
 /// Queue `notes` for chat `session_id` again, in front of any queued since.
@@ -3334,15 +3300,25 @@ impl WorkbenchRegistry {
                     ("from".into(), from),
                 ]),
             };
-            // The driver steers a prompt into a turn it is in; it does not
-            // end the turn as `send_now` does.
-            match self.driver_command(&command).await {
-                Ok(_) => return true,
-                Err(error) => tracing::debug!(chat = session_id, %error, "a note could not go into the turn; it is queued"),
+            if self.steer(&command).await {
+                return true;
             }
         }
         self.hold_note(session_id, text);
         false
+    }
+
+    /// Steer a `PromptSend` into the turn its chat is in: the provider reads
+    /// it after the running tool call, and the turn goes on. It does not end
+    /// the turn as `send_now` does. False when the driver refused it.
+    pub(crate) async fn steer(&self, command: &Command) -> bool {
+        match self.driver_command(command).await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::debug!(%error, "a message could not be steered into the turn");
+                false
+            }
+        }
     }
 
     /**

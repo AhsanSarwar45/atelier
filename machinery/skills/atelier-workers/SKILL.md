@@ -20,9 +20,9 @@ worker is a full chat the user can open. Give one worker one clear job.
 - With neither `--brief`/`--message` nor `--text`, the text comes from stdin.
 - A brief says the goal, the files or area, what done looks like and what the
   worker must not touch. The worker does not see this chat.
-- A message to a busy worker interrupts its turn, and the worker reads it
-  next. `--queue` makes it wait for the end of the turn instead, and the
-  reply gives the message's ID. `cancel` takes back your queued messages,
+- A message to a busy worker goes in after its current tool call.
+  `--urgent` interrupts its turn now. `--queue` makes it wait for the end of
+  the turn, and the reply gives the message's ID. `cancel` takes back your queued messages,
   never the user's.
 - When a worker stops to wait for an answer, Atelier tells you what it asks.
   Only the user can answer it. Send a message to change course, or stop it.

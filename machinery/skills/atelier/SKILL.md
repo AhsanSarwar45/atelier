@@ -34,8 +34,9 @@ now, and you can talk to any of them.
 - Before you change shared code, run `atelier tool chat who` to see who is
   active, where, and which files each edited recently.
 - Ask the chat that owns something, not the user:
-  `atelier tool chat send ID --text "…"`. It waits for that chat's turn to
-  end; add `--urgent` only when it must stop now.
+  `atelier tool chat send ID --text "…"`. A busy chat reads it
+  after its current tool call; add `--urgent` only when it must stop now, or `--queue`
+  to wait for the turn to end.
 - When you change something other chats use, such as a signature, a schema,
   a config key or a file they edited, tell them what changed and why.
 - Answer messages from other chats with `--reply-to MSG`. Keep messages short

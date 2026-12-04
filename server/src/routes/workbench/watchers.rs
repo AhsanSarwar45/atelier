@@ -19,12 +19,11 @@
 //! is read back. The chat can be opened and stopped like any other, is never
 //! a worker, and is never watched itself.
 //!
-//! Where a note goes (docs/designs/watchers-and-topics.md §5). A note that
-//! cannot wait (an urgent concern, or a repeat or drift while the chat is
-//! in a turn) goes into the chat at once, as before. Any other note waits:
-//! a worker's goes to its orchestrator, which decides what the worker should
-//! hear, and every other chat's waits in its own tray of notes, which starts
-//! no turn and goes with the chat's next message. When a worker stops, the
+//! Where a note goes (docs/designs/watchers-and-topics.md §5). An urgent
+//! concern interrupts the chat's turn. Every other note is sent as a
+//! message, which a chat in a turn reads after its current tool call: a
+//! worker's goes to its orchestrator, which decides what the worker should
+//! hear, and every other chat's goes to the chat itself. When a worker stops, the
 //! engine holds its report at a report gate until the guards checking that
 //! stop answer, at most `reportWaitSeconds`, and the report carries their
 //! notes. A worker that ends waiting on its own run with nothing new in the
@@ -52,7 +51,7 @@ const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity 
 
 const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
-const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest wait for the chat's turn to end. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.";
+const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.";
 
 /// What a watcher may send back. A preset's `returns` lists the kinds its
 /// job covers; one that does not say returns every kind.
@@ -413,8 +412,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "notes" => {
             let owner = session.id.clone();
-            let all = ask["all"] == true;
-            let notes = read(&state, move |db| if all { ledger::all_notes(db, &owner) } else { ledger::waiting_notes(db, &owner) }).await?;
+            let notes = read(&state, move |db| ledger::all_notes(db, &owner)).await?;
             Ok(Json(json!({"notes": notes})))
         }
         "dismiss" => {
@@ -1311,16 +1309,15 @@ fn finished_check(state: &WorkbenchState, watcher: &Watcher, chat: &str, started
     }
 }
 
-/// Where notes that can wait go. A worker's go to its orchestrator: into
-/// the report held for them, as a message of their own when that report
-/// already went without them, or else into the orchestrator's tray. Any
-/// other chat's wait in its own tray. Each note is `(key, text)`; a note
-/// already waiting under the same key is replaced, not added again.
+/// Notes that need no interrupt. Each is kept (`ledger::sent_note`) so its
+/// answer and outcome can be read, then sent as a message: a busy chat reads
+/// it after its current tool call. A worker's go to its orchestrator, into
+/// the report held for them when one is open. A note the chat dismissed is
+/// not raised again on the same evidence.
 async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name: &str, started: Instant, notes: Vec<(String, String, Option<String>)>) {
     let chat = session.id.clone();
     let key = (watcher.session.clone(), watcher.id.clone());
     let who = format!("{}/{}", watcher.session, watcher.id);
-    // A note the chat dismissed is not raised again on the same evidence.
     let mut fresh = Vec::new();
     for (k, text, quote) in notes {
         let k = format!("{who}:{k}");
@@ -1330,62 +1327,37 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
             fresh.push((k, text, quote));
         }
     }
-    if fresh.is_empty() {
+    let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker());
+    let to = orchestrator.clone().unwrap_or_else(|| chat.clone());
+    if orchestrator.is_some() {
+        fresh = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\": {text}"), quote)).collect();
+    }
+    // The same note is sent once: one already sent under the same key is skipped.
+    let mut new = Vec::new();
+    for (k, text, quote) in fresh {
+        let note = ledger::Note { chat: to.clone(), about: chat.clone(), key: k, text: text.clone(), watcher: who.clone(), quote };
+        match write(state, move |db| ledger::sent_note(db, &note)).await {
+            Ok(true) => new.push(text),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(chat, error = error.message, "a watcher's note could not be kept"),
+        }
+    }
+    if new.is_empty() {
         return;
     }
-    let keep = |owner: String, k: String, text: String, quote: Option<String>| ledger::Note {
-        chat: owner, about: chat.clone(), key: k, text, watcher: who.clone(), quote,
-    };
-    let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker());
-    let Some(orchestrator) = orchestrator else {
-        for (k, text, quote) in fresh {
-            let note = keep(chat.clone(), k, text, quote);
-            if let Err(error) = write(state, move |db| ledger::hold_note(db, &note)).await {
-                tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
-            }
-        }
-        return;
-    };
-    let fresh: Vec<(String, String, Option<String>)> = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\": {text}"), quote)).collect();
-    // Some(true): it went into the held report; Some(false): the report
-    // already went, so it follows as a message of its own.
-    let went = {
+    if orchestrator.is_some() {
         let mut gates = state.watchers.gates.lock().unwrap();
         if let Some(gate) = gates.open.get_mut(&chat).filter(|gate| started >= gate.opened && gate.pending.contains_key(&key)) {
-            gate.notes.extend(fresh.iter().map(|(_, text, _)| text.clone()));
-            Some(true)
-        } else {
-            gates.late.get(&(key.0.clone(), key.1.clone(), chat.clone())).is_some_and(|opened| started >= *opened).then_some(false)
-        }
-    };
-    if let Some(gated) = went {
-        // Sent with the report, or as a message of its own: kept so its
-        // answer and outcome can be read.
-        for (k, text, quote) in fresh.iter().cloned() {
-            let note = keep(orchestrator.clone(), k, text, quote);
-            if let Err(error) = write(state, move |db| ledger::sent_note(db, &note)).await {
-                tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
-            }
-        }
-        if gated {
+            gate.notes.extend(new);
             return;
         }
-        let line = format!("Worker \"{name}\": {} notes", watcher.name);
-        let texts: Vec<&str> = fresh.iter().map(|(_, text, _)| text.as_str()).collect();
-        let details = format!(
-            "{} checked the worker's last stop after its report went. The worker has not seen these; decide what it should hear:\n- {}",
-            watcher.name,
-            texts.join("\n- ")
-        );
-        tell_chat(state, &orchestrator, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::TurnEnd).await;
-        return;
     }
-    for (k, text, quote) in fresh {
-        let note = keep(orchestrator.clone(), k, text, quote);
-        if let Err(error) = write(state, move |db| ledger::hold_note(db, &note)).await {
-            tracing::warn!(chat, error = error.message, "a watcher's note could not be kept");
-        }
-    }
+    let line = match orchestrator {
+        Some(_) => format!("Worker \"{name}\": {} notes", watcher.name),
+        None => format!("{} notes", watcher.name),
+    };
+    let details = format!("- {}", new.join("\n- "));
+    tell_chat(state, &to, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::AfterToolCall).await;
 }
 
 // --- One run ---------------------------------------------------------------------------------
@@ -1648,8 +1620,9 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         concerned.push(said);
         result["concerns"].as_array_mut().unwrap().push(json!({"quote": quote, "text": text}));
     }
-    // What cannot wait goes in now: an urgent concern, or a repeat or drift
-    // while the chat is in a turn. Everything else waits (`hold`).
+    // An urgent concern interrupts the turn. A repeat or drift while the chat
+    // is in a turn goes in after its current tool call, with the concerns.
+    // Everything else is sent as notes (`hold`).
     let mid_turn = state.registry.mid_turn(chat).await.unwrap_or(false);
     let now_needed = urgent || (mid_turn && (!warned.is_empty() || !drifted.is_empty()));
     let asks: Vec<String> = reply["asks"].as_array().into_iter().flatten().filter_map(Value::as_str)
@@ -1682,17 +1655,18 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         };
         let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        tell_chat(state, chat, message, sent_by(watcher, line.clone()), When::Now).await;
+        let when = if urgent { When::Urgent } else { When::AfterToolCall };
+        tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
         if let Some(orchestrator) = orchestrator.as_ref().filter(|_| session.is_worker()) {
             let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
             let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
             let line = format!("Worker \"{name}\": {label}: {what}");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), When::TurnEnd).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), When::AfterToolCall).await;
         }
     }
     let asks_now = if !watcher.guard || now_needed { asks } else { Vec::new() };
     for ask in asks_now {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), When::TurnEnd).await;
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), When::AfterToolCall).await;
     }
     Ok(true)
 }
@@ -1834,7 +1808,7 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
             .collect();
         body.push("Why did each outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it.".into());
         result["asks"].as_array_mut().unwrap().push(json!({"chat": chat, "entries": numbers}));
-        tell_chat(state, chat, format!("{line}\n\n{}", block(&body.join("\n"))), sent_by(watcher, line.clone()), When::TurnEnd).await;
+        tell_chat(state, chat, format!("{line}\n\n{}", block(&body.join("\n"))), sent_by(watcher, line.clone()), When::AfterToolCall).await;
     }
     Ok(true)
 }

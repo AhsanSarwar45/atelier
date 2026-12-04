@@ -13,7 +13,7 @@ description: Read before listing, reading, renaming or moving this project's cha
 | Move this chat to a worktree | `atelier chat move NAME\|PATH` |
 | Move this chat to a new worktree | `atelier chat move --new BRANCH [--name NAME]` |
 | See the other active chats | `atelier tool chat who [--all]` |
-| Message another chat | `atelier tool chat send ID [--urgent] [--reply-to MSG] [--text TEXT \| --message FILE]` |
+| Message another chat | `atelier tool chat send ID [--urgent \| --queue] [--reply-to MSG] [--text TEXT \| --message FILE]` |
 
 - `list` shows each chat's ID, state, provider and title for the project of the
   folder the command runs in; `--all` lists every project's chats.
@@ -36,9 +36,9 @@ description: Read before listing, reading, renaming or moving this project's cha
   `--all` adds stopped chats and chats idle for more than two hours.
 - `send` reaches any chat, in any project. The text comes from `--text`,
   `--message FILE`, the words after the ID, or standard input.
-- A message to a chat in a turn waits until the turn ends. Use `--urgent`
-  only when it must stop now. An orchestrator's message to its own worker
-  interrupts it.
+- A message to a chat in a turn goes in after its current tool call. Use
+  `--urgent` only when it must stop now, and `--queue` to wait for the turn
+  to end.
 - A message arrives as `<atelier_chat_message>` with the sender's ID and a
   message ID. Answer with `--reply-to` that ID. Do not answer a message that
   needs no answer, so two chats do not ping-pong.

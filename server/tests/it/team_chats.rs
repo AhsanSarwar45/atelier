@@ -1,9 +1,9 @@
 //! Chats working as a team (docs/designs/team-chats.md).
 //!
 //! - Any chat can message any other chat, in this project or another, through
-//!   `atelier tool chat send`. A message to a chat in the middle of a turn waits
-//!   for the turn to end; `--urgent` interrupts it. An orchestrator's message to
-//!   its own worker interrupts, as `worker send` does.
+//!   `atelier tool chat send`. A message to a chat in the middle of a turn goes
+//!   in after its current tool call; `--urgent` interrupts the turn, as the
+//!   user's Send now does, and `--queue` waits for the turn to end.
 //! - `atelier tool chat who` lists the other chats in this project that are
 //!   active, with their folder and the files each edited recently.
 //! - When a chat edits a file another active chat edited recently, both are
@@ -279,14 +279,41 @@ async fn a_plain_chat_can_message_another_chat() {
     assert!(text.contains("atelier tool chat send"), "the message does not say how to reply: {text}");
 }
 
+/// The driver of chat `id` was handed a prompt containing `text`: it went
+/// into the running turn, not into the app's queue.
+fn steered(fixture: &Fixture, id: &str, text: &str) -> bool {
+    fixture.seen.lock().unwrap().iter().any(|(k, fields)| {
+        k == "PromptSend" && fields["sessionId"] == id && fields["text"].as_str().is_some_and(|t| t.contains(text))
+    })
+}
+
+async fn queued_texts(fixture: &Fixture, id: &str) -> Vec<String> {
+    fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default().iter()
+        .filter_map(|queued| queued["text"].as_str().map(str::to_string))
+        .collect()
+}
+
 #[tokio::test]
-async fn a_message_to_a_busy_chat_waits_for_its_turn_to_end() {
+async fn a_message_to_a_busy_chat_goes_in_after_its_current_tool_call() {
     let fixture = fixture().await;
-    busy(&fixture, "beta", "streaming").await;
+    busy(&fixture, "beta", "running_tool").await;
     let (status, answer) = send(&fixture, "alpha", "beta", "When you are done, rebase on my branch.").await;
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(answer["delivery"], "queued", "a message to a busy chat did not wait: {answer}");
-    assert_eq!(interrupts(&fixture, "beta"), 0, "a message to a busy chat interrupted it");
+    assert_eq!(answer["delivery"], "afterToolCall", "a message to a busy chat was not delivered after its tool call: {answer}");
+    assert!(steered(&fixture, "beta", "rebase on my branch"), "the message did not go into beta's running turn");
+    assert_eq!(interrupts(&fixture, "beta"), 0, "a plain message interrupted the busy chat");
+    assert!(queued_texts(&fixture, "beta").await.is_empty(), "a plain message waited in the queue for the turn to end");
+}
+
+#[tokio::test]
+async fn a_queued_message_waits_for_the_turn_to_end() {
+    let fixture = fixture().await;
+    busy(&fixture, "beta", "running_tool").await;
+    let (status, answer) = team(&fixture, json!({"action": "send", "session": "alpha", "to": "beta", "text": "Later: rebase on my branch.", "queue": true})).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["delivery"], "queued", "--queue did not queue: {answer}");
+    assert!(!steered(&fixture, "beta", "rebase on my branch"), "a queued message went into the running turn");
+    assert_eq!(interrupts(&fixture, "beta"), 0, "a queued message interrupted the busy chat");
 }
 
 #[tokio::test]
@@ -296,18 +323,29 @@ async fn an_urgent_message_interrupts_a_busy_chat() {
     let (status, answer) = team(&fixture, json!({"action": "send", "session": "alpha", "to": "beta", "text": "Stop: I am migrating the schema.", "urgent": true})).await;
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["delivery"], "interrupted", "--urgent did not interrupt: {answer}");
+    assert_eq!(interrupts(&fixture, "beta"), 1, "--urgent did not end the running turn");
 }
 
 #[tokio::test]
-async fn an_orchestrators_message_to_its_worker_interrupts_by_default() {
+async fn the_users_send_now_still_interrupts_the_turn() {
+    let fixture = fixture().await;
+    busy(&fixture, "beta", "running_tool").await;
+    let (status, answer) = post(&fixture, "/command", json!({"type": "prompt.send", "sessionId": "beta", "text": "Stop and look at this.", "images": []})).await;
+    assert_eq!(status, 200, "the user's message was refused: {answer}");
+    assert_eq!(interrupts(&fixture, "beta"), 1, "the user's Send now no longer ends the running turn");
+}
+
+#[tokio::test]
+async fn an_orchestrators_message_to_its_worker_goes_in_after_its_tool_call() {
     let fixture = fixture().await;
     let (status, answer) = post(&fixture, "/workers", json!({"action": "start", "session": "orch", "title": "login form", "text": "Fix the login form."})).await;
     assert_eq!(status, 200, "{answer}");
     let worker = answer["workerId"].as_str().unwrap().to_string();
-    set_state(&fixture, &worker, "streaming").await;
+    set_state(&fixture, &worker, "running_tool").await;
     let (status, answer) = send(&fixture, "orch", &worker, "Use the other form.").await;
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(answer["delivery"], "interrupted", "the orchestrator's message waited: {answer}");
+    assert_eq!(answer["delivery"], "afterToolCall", "the orchestrator's message was not delivered after the tool call: {answer}");
+    assert_eq!(interrupts(&fixture, &worker), 0, "the orchestrator's plain message interrupted its worker");
 }
 
 #[tokio::test]

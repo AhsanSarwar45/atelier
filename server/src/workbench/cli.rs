@@ -203,7 +203,7 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
 
 const WORKER_USAGE: &str = "usage:
   atelier tool worker start --title TITLE [--brief FILE | --text TEXT] [--despite N --reason TEXT]
-  atelier tool worker send ID [--queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]
+  atelier tool worker send ID [--urgent | --queue] [--message FILE | --text TEXT] [--despite N --reason TEXT]
                     the brief or message from stdin when no --brief, --message or --text is given
   atelier tool worker cancel ID [MESSAGE_ID]                             all your queued messages when no ID is given
   atelier tool worker list
@@ -211,8 +211,9 @@ const WORKER_USAGE: &str = "usage:
   atelier tool worker stop ID
 
 Workers run on the provider and account the user chose for this chat.
-A message to a worker mid-turn interrupts that turn and goes next; --queue makes
-it wait until the turn ends instead. cancel takes back messages you queued.
+A message to a worker mid-turn goes in after its current tool call. --urgent
+interrupts the turn now; --queue waits until the turn ends. cancel takes back
+messages you queued.
 stop ends the worker's turn without a message.
 A brief that repeats a settled ledger entry is refused; --despite N --reason
 sends it anyway and keeps the reason in entry #N's history.
@@ -246,6 +247,20 @@ fn worker_text(rest: &[String], file_flag: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// How `send` delivers to a chat mid-turn: `(urgent, queue)`. Neither means
+/// after its current tool call. Both together, and the old `--now`, are refused.
+pub(crate) fn delivery_flags(rest: &[String]) -> Result<(bool, bool), String> {
+    if rest.iter().any(|word| word == "--now") {
+        return Err("--now is gone: use --urgent to interrupt the turn now".into());
+    }
+    let urgent = rest.iter().any(|word| word == "--urgent");
+    let queue = rest.iter().any(|word| word == "--queue");
+    if urgent && queue {
+        return Err("choose one of --urgent and --queue, not both".into());
+    }
+    Ok((urgent, queue))
+}
+
 /// `atelier tool worker`: an orchestrator chat starting and steering its
 /// worker chats (docs/designs/orchestrator-workers.md).
 pub async fn worker(rest: &[String]) -> Result<i32, String> {
@@ -256,10 +271,8 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
     }
     let session = std::env::var("ATELIER_CHAT_SESSION_ID")
         .map_err(|_| "atelier tool worker runs inside an Atelier chat (ATELIER_CHAT_SESSION_ID is not set)".to_string())?;
-    // The chat ID follows the action; a switch such as --queue may come
-    // first. --now is what interrupting was asked with before it was the
-    // default, and is still taken.
-    let plain: Vec<&String> = rest.iter().skip(1).filter(|word| !matches!(word.as_str(), "--queue" | "--now" | "--all")).collect();
+    // The chat ID follows the action; a switch such as --queue may come first.
+    let plain: Vec<&String> = rest.iter().skip(1).filter(|word| !matches!(word.as_str(), "--queue" | "--urgent" | "--all")).collect();
     let id = || plain.first().filter(|word| !word.starts_with("--")).map(|word| word.to_string()).ok_or_else(|| WORKER_USAGE.to_string());
     let body = match action {
         "start" => serde_json::json!({
@@ -267,11 +280,14 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
             "title": flag(rest, "--title").ok_or_else(|| WORKER_USAGE.to_string())?,
             "text": worker_text(rest, "--brief")?, "despite": despite(rest),
         }),
-        "send" => serde_json::json!({
-            "action": "send", "session": session, "worker": id()?,
-            "text": worker_text(rest, "--message")?, "queue": rest.iter().any(|w| w == "--queue"),
-            "despite": despite(rest),
-        }),
+        "send" => {
+            let (urgent, queue) = delivery_flags(rest)?;
+            serde_json::json!({
+                "action": "send", "session": session, "worker": id()?,
+                "text": worker_text(rest, "--message")?, "urgent": urgent, "queue": queue,
+                "despite": despite(rest),
+            })
+        }
         "cancel" => serde_json::json!({
             "action": "cancel", "session": session, "worker": id()?,
             "message": plain.get(1).filter(|word| !word.starts_with("--")),
@@ -306,6 +322,7 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
             let said = match value["delivery"].as_str() {
                 Some("queued") => "Queued",
                 Some("interrupted") => "Interrupted",
+                Some("afterToolCall") => "Sent; the worker reads it after its current tool call",
                 _ => "Sent",
             };
             println!("{said}. End your turn; Atelier tells you when the worker's turn ends.");
@@ -365,6 +382,17 @@ pub async fn screen_check(rest: &[String]) -> Result<i32, String> {
 #[cfg(test)]
 mod tests {
     use super::reads_stdin;
+
+    #[test]
+    fn the_send_flags_choose_how_a_message_is_delivered() {
+        let flags = |line: &str| super::delivery_flags(&words(line));
+        assert_eq!(flags("send chat-2 --text hi"), Ok((false, false)), "no flag is not after the tool call");
+        assert_eq!(flags("send chat-2 --urgent --text hi"), Ok((true, false)), "--urgent does not interrupt");
+        assert_eq!(flags("send chat-2 --queue --text hi"), Ok((false, true)), "--queue does not queue");
+        assert!(flags("send chat-2 --urgent --queue").is_err(), "--urgent with --queue was not refused");
+        let now = flags("send chat-2 --now --text hi");
+        assert!(now.as_ref().is_err_and(|error| error.contains("--urgent")), "--now was not refused with --urgent named: {now:?}");
+    }
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_string).collect()
