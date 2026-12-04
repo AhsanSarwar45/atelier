@@ -106,6 +106,8 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("watcher_run", "cost", "REAL NOT NULL DEFAULT 0"),
     ("ledger_entry", "folder", "TEXT NOT NULL DEFAULT ''"),
     ("ledger_entry", "needs_review", "TEXT"),
+    ("ledger_entry", "review_sent", "INTEGER NOT NULL DEFAULT 0"),
+    ("ledger_entry", "to_ask", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
@@ -820,11 +822,15 @@ pub struct Row {
     pub data: Value,
     pub history: Value,
     pub created_at: String,
+    /// Why the Scribe doubts this entry's evidence, until someone reviews it.
+    pub needs_review: Option<String>,
+    /// The folder the entry was made in, where its commit is judged.
+    pub folder: String,
 }
 
 pub fn rows(db: &Connection, topic: &Topic) -> Result<Vec<Row>, String> {
     let mut statement = db.prepare(
-        "SELECT number, kind, status, chat, data, history, created_at FROM ledger_entry WHERE project = ?1 AND slug = ?2 ORDER BY number",
+        "SELECT number, kind, status, chat, data, history, created_at, needs_review, folder FROM ledger_entry WHERE project = ?1 AND slug = ?2 ORDER BY number",
     ).map_err(|e| e.to_string())?;
     let found = statement.query_map(params![topic.project, topic.slug], |row| {
         let data: String = row.get(4)?;
@@ -837,6 +843,8 @@ pub fn rows(db: &Connection, topic: &Topic) -> Result<Vec<Row>, String> {
             data: serde_json::from_str(&data).unwrap_or(Value::Null),
             history: serde_json::from_str(&history).unwrap_or(json!([])),
             created_at: row.get(6)?,
+            needs_review: row.get(7)?,
+            folder: row.get(8)?,
         })
     }).map_err(|e| e.to_string())?;
     found.collect::<Result<_, _>>().map_err(|e| e.to_string())
@@ -883,6 +891,12 @@ fn shown(topic: &Topic, row: Row, status: String, review: bool) -> Value {
     object.insert("review".into(), json!(review));
     object.insert("history".into(), row.history);
     object.insert("createdAt".into(), json!(row.created_at));
+    if let Some(doubt) = &row.needs_review {
+        object.insert("needsReview".into(), json!(doubt));
+    }
+    if !row.folder.is_empty() {
+        object.insert("folder".into(), json!(row.folder));
+    }
     let reason = because(&row.kind, &status, &row.data, &topic.slug, row.number);
     if !reason.is_empty() {
         object.insert("because".into(), json!(reason));
@@ -1144,6 +1158,65 @@ fn short_line(entry: &Value) -> String {
         line.push_str(" (needs review)");
     }
     line
+}
+
+
+/// The Scribe doubts entry `number` of `topic`: it is marked for review with
+/// `reason`, and the flag goes with its chat's next report.
+pub fn doubt(db: &Connection, topic: &Topic, number: i64, reason: &str) -> Result<bool, String> {
+    let changed = db.execute(
+        "UPDATE ledger_entry SET needs_review = ?4, review_sent = 0 WHERE project = ?1 AND slug = ?2 AND number = ?3",
+        params![topic.project, topic.slug, number, reason],
+    ).map_err(|e| e.to_string())?;
+    Ok(changed > 0)
+}
+
+/// The review flags on chat `chat`'s entries not yet reported, as lines;
+/// they are marked reported.
+pub fn take_reviews(db: &Connection, chat: &str) -> Result<Vec<String>, String> {
+    let found: Vec<(String, i64, String)> = {
+        let mut statement = db.prepare(
+            "SELECT slug, number, needs_review FROM ledger_entry WHERE chat = ?1 AND needs_review IS NOT NULL AND review_sent = 0 ORDER BY slug, number",
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    if !found.is_empty() {
+        db.execute("UPDATE ledger_entry SET review_sent = 1 WHERE chat = ?1 AND needs_review IS NOT NULL", params![chat])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(found.into_iter().map(|(slug, number, why)| format!("#{number} ({slug}) needs review: {why}")).collect())
+}
+
+/// The Scribe recorded entry `number` of `topic` without the explanation it
+/// needs: the chat that ran it is asked why, once its attempt is over.
+pub fn ask_later(db: &Connection, topic: &Topic, number: i64) -> Result<(), String> {
+    db.execute(
+        "UPDATE ledger_entry SET to_ask = 1 WHERE project = ?1 AND slug = ?2 AND number = ?3",
+        params![topic.project, topic.slug, number],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Chat `chat`'s attempts the Scribe recorded without an explanation and
+/// has not asked about yet, as (topic, number, title); they are marked
+/// asked, so no attempt is asked about twice.
+pub fn take_unexplained(db: &Connection, chat: &str) -> Result<Vec<(String, i64, String)>, String> {
+    let found: Vec<(String, i64, String, String)> = {
+        let mut statement = db.prepare(
+            "SELECT slug, number, kind, data FROM ledger_entry WHERE chat = ?1 AND to_ask = 1 AND status = 'unexplained' ORDER BY slug, number",
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    };
+    if !found.is_empty() {
+        db.execute("UPDATE ledger_entry SET to_ask = 2 WHERE chat = ?1 AND to_ask = 1", params![chat])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(found.into_iter().map(|(slug, number, kind, data)| {
+        let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
+        (slug, number, title_of(&kind, &data))
+    }).collect())
 }
 
 #[cfg(test)]

@@ -9,7 +9,10 @@ use super::watchers::{built_in, COOLDOWN, KINDS};
 use super::{ApiError, WorkbenchState};
 use serde_json::{json, Value};
 
-const EVENTS: [&str; 3] = ["turn-end", "compaction", "worker-report"];
+/// The kinds of watcher. The kind decides when it runs and where its replies
+/// go (docs/designs/watchers-and-topics.md §3, §4): a guard checks each stop,
+/// the Scribe keeps the ledger on a timer.
+pub(super) const WATCHER_KINDS: [&str; 2] = ["guard", "scribe"];
 
 /// Where a saved preset lives, as `(name, scope_key)`, from the least to the
 /// most specific. Without a project, only the presets for every project.
@@ -102,32 +105,13 @@ fn checked(preset: &Value) -> Result<Value, String> {
     }
     let triggers = preset.get("triggers").cloned().unwrap_or_else(|| json!({}));
     if !triggers.is_object() {
-        return Err("triggers is an object: events, intervalSeconds, toolCalls, cooldownSeconds".into());
+        return Err("triggers is an object: cooldownSeconds".into());
     }
-    let mut events = Vec::new();
-    for event in triggers.get("events").and_then(Value::as_array).into_iter().flatten() {
-        match event.as_str() {
-            Some(name) if EVENTS.contains(&name) => {
-                if !events.contains(&name) {
-                    events.push(name);
-                }
-            }
-            _ => return Err(format!("{event} is not an event; use {}", EVENTS.join(", "))),
-        }
-    }
-    let count_or = |key: &str, otherwise: u64| -> Result<u64, String> {
-        match triggers.get(key) {
-            None | Some(Value::Null) => Ok(otherwise),
-            Some(value) => value.as_u64().ok_or_else(|| format!("{key} must be an integer ≥ 0, not {value}")),
-        }
+    // Events, interval and tool calls belong to the kind; any sent are dropped.
+    let cooldown = match triggers.get("cooldownSeconds") {
+        None | Some(Value::Null) => COOLDOWN,
+        Some(value) => value.as_u64().ok_or_else(|| format!("cooldownSeconds must be an integer ≥ 0, not {value}"))?,
     };
-    let count = |key: &str| count_or(key, 0);
-    let interval = count("intervalSeconds")?;
-    if interval != 0 && interval < 60 {
-        return Err("intervalSeconds is 0 (off) or at least 60".into());
-    }
-    let tool_calls = count("toolCalls")?;
-    let cooldown = count_or("cooldownSeconds", COOLDOWN)?;
     let returns: Vec<&str> = match preset.get("returns") {
         None | Some(Value::Null) => KINDS.to_vec(),
         Some(Value::Array(kinds)) => {
@@ -149,9 +133,18 @@ fn checked(preset: &Value) -> Result<Value, String> {
     if returns.is_empty() {
         return Err("a watcher returns at least one kind of reply".into());
     }
+    let kind = match text("kind") {
+        Some(kind) if WATCHER_KINDS.contains(&kind) => kind,
+        Some(kind) => return Err(format!("{kind} is not a kind of watcher; use guard or scribe")),
+        // A saved copy of a built-in keeps the built-in's kind.
+        None => match super::watchers::built_in().iter().find(|b| b["id"] == id) {
+            Some(built) => super::watchers::kind_of(built),
+            None => super::watchers::kind_of(&json!({"returns": returns})),
+        },
+    };
     Ok(json!({
-        "id": id, "name": name, "prompt": prompt, "scope": scope, "output": output, "builtIn": false, "returns": returns,
-        "triggers": {"events": events, "intervalSeconds": interval, "toolCalls": tool_calls, "cooldownSeconds": cooldown},
+        "id": id, "name": name, "kind": kind, "prompt": prompt, "scope": scope, "output": output, "builtIn": false,
+        "edited": true, "returns": returns, "triggers": {"cooldownSeconds": cooldown},
     }))
 }
 
@@ -204,7 +197,9 @@ mod tests {
         assert_eq!(preset["scope"], "tree");
         assert_eq!(preset["output"], "notice");
         assert_eq!(preset["builtIn"], false);
-        assert_eq!(preset["triggers"]["intervalSeconds"], 600);
+        assert_eq!(preset["kind"], "guard", "a preset that returns notes is a guard");
+        assert_eq!(preset["edited"], true);
+        assert!(preset["triggers"].get("intervalSeconds").is_none(), "the interval belongs to the kind: {preset}");
         assert_eq!(preset["triggers"]["cooldownSeconds"], COOLDOWN);
         assert_eq!(preset["returns"], json!(KINDS));
     }
@@ -226,9 +221,12 @@ mod tests {
             preset.pointer_mut(path).map(|slot| *slot = value);
             checked(&preset)
         };
-        assert!(with("/triggers/events", json!(["lunch"])).unwrap_err().contains("not an event"));
-        assert!(with("/triggers/intervalSeconds", json!(5)).unwrap_err().contains("at least 60"));
-        assert!(with("/triggers/toolCalls", json!(-1)).unwrap_err().contains("must be an integer"));
+        let mut preset = base();
+        preset["kind"] = json!("lunch");
+        assert!(checked(&preset).unwrap_err().contains("not a kind of watcher"));
+        let mut preset = base();
+        preset["triggers"]["cooldownSeconds"] = json!(-1);
+        assert!(checked(&preset).unwrap_err().contains("must be an integer"));
         assert!(with("/id", json!("Has Spaces")).unwrap_err().contains("lower-case"));
         assert!(with("/prompt", json!("  ")).unwrap_err().contains("prompt"));
         let mut preset = base();

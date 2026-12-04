@@ -382,6 +382,12 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
     if !checked.failed.is_empty() {
         found.push_str(&format!("\n\nChecks failed: {}.", checked.failed.join(", ")));
     }
+    // Entries of this worker the Scribe doubts go with its next report.
+    let chat = worker.to_string();
+    let reviews = super::ledger::write(state, move |db| crate::workbench::ledger::take_reviews(db, &chat)).await.unwrap_or_default();
+    if !reviews.is_empty() {
+        found.push_str(&format!("\n\nLedger entries that need review:\n- {}", reviews.join("\n- ")));
+    }
     let details = format!(
         "Worker chat: {worker}\nEnded in: {ended_in}\n\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all{found}",
         latest_words(state, worker).await

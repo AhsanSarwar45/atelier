@@ -212,6 +212,28 @@ fn head(fixture: &Fixture) -> String {
 fn fake_model() {
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/watchers/claude");
     atelier::routes::set_tool_override("claude", Some(fake));
+    std::fs::create_dir_all(calls_folder()).unwrap();
+    std::env::set_var("WATCHER_CALLS", calls_folder());
+}
+
+/// Where the stand-in model logs each call of a `call-` scene: its
+/// arguments and the account folder it ran with, one line per call.
+fn calls_folder() -> PathBuf {
+    std::env::temp_dir().join(format!("atelier-watcher-calls-{}", std::process::id()))
+}
+
+/// The calls the model got for scene `scene`, each its arguments and account folder.
+async fn model_calls(scene: &str, at_least: usize, wait_ms: u64) -> Vec<String> {
+    let mut found = Vec::new();
+    for _ in 0..(wait_ms / 100).max(1) {
+        found = std::fs::read_to_string(calls_folder().join(format!("{scene}.calls"))).unwrap_or_default()
+            .lines().map(str::to_string).collect();
+        if found.len() >= at_least {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    found
 }
 
 /// A git project with two files and one commit; an orchestrator (`orch`)
@@ -799,6 +821,7 @@ async fn the_scribe_records_what_a_finished_turn_tried() {
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:scribe-tried I tried a HashMap; it was slower, so I threw it away.").await;
     goes(&fixture, "plain", &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
     let mut found = Vec::new();
     for _ in 0..60 {
         found = entries(&fixture, "tiles").await;
@@ -824,6 +847,7 @@ async fn the_scribe_asks_for_a_missing_explanation() {
     goes(&fixture, &worker, &["thinking"]).await;
     says(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
     goes(&fixture, &worker, &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
     let mut asked = Vec::new();
     for _ in 0..50 {
         asked = told(&fixture, &worker, 100).await;
@@ -842,39 +866,44 @@ async fn the_scribe_asks_for_a_missing_explanation() {
 }
 
 #[tokio::test]
-async fn a_periodic_watcher_runs_only_when_there_is_new_output() {
+async fn the_scribe_runs_only_when_there_is_new_output() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
-    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "redundancy",
-        "triggers": {"events": [], "intervalSeconds": 1, "toolCalls": 0}})).await;
-    mid_turn(&fixture, "plain").await;
-    tokio::time::sleep(Duration::from_millis(2500)).await;
-    let quiet = runs(&fixture, "plain", "redundancy", 0, 100).await;
-    assert!(quiet.is_empty(), "the watcher ran with nothing new to read: {quiet:?}");
-    says(&fixture, "plain", "m1", "Now looking at the tile cache.").await;
-    let busy = runs(&fixture, "plain", "redundancy", 1, 4000).await;
-    assert_eq!(busy.len(), 1, "the watcher did not run once on new output mid-turn: {busy:?}");
-    assert_eq!(busy[0]["trigger"], "interval", "{busy:?}");
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe", "triggers": {"cooldownSeconds": 0}})).await;
+    // A chat that stops for good with nothing new is not read.
+    goes(&fixture, "plain", &["stopped"]).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let quiet = runs(&fixture, "plain", "scribe", 1, 100).await;
+    assert!(quiet.is_empty(), "the scribe ran with nothing new to read: {quiet:?}");
+    turn(&fixture, "plain", "m1", "Now looking at the tile cache.").await;
+    goes(&fixture, "plain", &["stopped"]).await;
+    let busy = runs(&fixture, "plain", "scribe", 1, 4000).await;
+    assert_eq!(busy.len(), 1, "the scribe did not run once on new output: {busy:?}");
+    assert_eq!(busy[0]["trigger"], "stopped", "{busy:?}");
 }
 
 #[tokio::test]
 async fn a_watcher_runs_after_a_number_of_tool_calls() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
-    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "redundancy",
-        "triggers": {"events": [], "intervalSeconds": 0, "toolCalls": 3}})).await;
+    // The guard that warns of repeats also checks while a chat works.
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "redundancy"})).await;
     mid_turn(&fixture, "plain").await;
-    for n in 0..2 {
-        event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+    tool_calls(&fixture, "plain", 0..29).await;
+    let early = runs(&fixture, "plain", "redundancy", 1, 500).await;
+    assert!(early.is_empty(), "the watcher ran before thirty tool calls: {early:?}");
+    tool_calls(&fixture, "plain", 29..30).await;
+    let after = runs(&fixture, "plain", "redundancy", 1, 4000).await;
+    assert_eq!(after.len(), 1, "the watcher did not run after thirty tool calls: {after:?}");
+    assert_eq!(after[0]["trigger"], "tool-calls", "{after:?}");
+}
+
+/// Chat `id` makes the tool calls numbered `numbers`.
+async fn tool_calls(fixture: &Fixture, id: &str, numbers: std::ops::Range<usize>) {
+    for n in numbers {
+        event(fixture, json!({"type": "tool.started", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:03.000Z",
             "toolCallId": format!("t{n}"), "name": "Bash", "input": {"command": "cargo bench"}, "title": "Ran the bench", "parentToolCallId": null})).await;
     }
-    let early = runs(&fixture, "plain", "redundancy", 1, 500).await;
-    assert!(early.is_empty(), "the watcher ran before three tool calls: {early:?}");
-    event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
-        "toolCallId": "t2", "name": "Bash", "input": {"command": "cargo bench"}, "title": "Ran the bench", "parentToolCallId": null})).await;
-    let after = runs(&fixture, "plain", "redundancy", 1, 4000).await;
-    assert_eq!(after.len(), 1, "the watcher did not run after three tool calls: {after:?}");
-    assert_eq!(after[0]["trigger"], "tool-calls", "{after:?}");
 }
 
 #[tokio::test]
@@ -884,11 +913,12 @@ async fn a_mid_turn_repeat_interrupts_the_worker_and_tells_the_orchestrator() {
     add(&fixture, "orch", "tiles", settled_attempt(&head(&fixture))).await;
     let (_, answer) = started_worker(&fixture, "Make the tile lookup faster.").await;
     let worker = answer["workerId"].as_str().unwrap().to_string();
-    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "redundancy",
-        "triggers": {"events": [], "intervalSeconds": 1, "toolCalls": 0}})).await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "redundancy"})).await;
     mid_turn(&fixture, &worker).await;
     let before = told(&fixture, &worker, 1000).await.len();
     says(&fixture, &worker, "m1", "scene:repeat-cache Let me try caching the tile index in a HashMap.").await;
+    // The repeat is caught while it is under way, after thirty tool calls.
+    tool_calls(&fixture, &worker, 0..30).await;
     // A busy chat is interrupted the app's way: the warning waits first in
     // line and the turn is cancelled, so the warning is the next thing read.
     let mut interrupted = false;
@@ -919,12 +949,13 @@ async fn asked(fixture: &Fixture, id: &str, message: &str, text: &str, from: Opt
     event(fixture, json!({"type": "message.completed", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "messageId": message})).await;
 }
 
-/// The prompts sent to the watcher whose prompt opens with `opening`.
-fn watcher_prompts(fixture: &Fixture, opening: &str) -> Vec<String> {
-    fixture.seen.lock().unwrap().iter()
-        .filter(|(k, fields)| k == "PromptSend" && fields["text"].as_str().is_some_and(|t| t.contains(opening)))
-        .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
-        .collect()
+/// The prompts watcher `id` of chat `session` was asked, oldest first.
+async fn watcher_prompts(fixture: &Fixture, session: &str, id: &str) -> Vec<String> {
+    let mut found: Vec<String> = runs(fixture, session, id, 1, 4000).await.iter()
+        .filter_map(|run| run["prompt"].as_str().map(str::to_string))
+        .collect();
+    found.reverse();
+    found
 }
 
 #[tokio::test]
@@ -945,7 +976,7 @@ async fn the_drift_guard_reads_what_the_chat_was_asked_and_cites_it() {
     let sent = told_after(&fixture, "plain", before, 0).await;
     assert!(!sent.iter().any(|t| t.contains("Do not rewrite the renderer")), "the drift warning started a turn of the chat: {sent:?}");
     // What the run reads as the chat's requests, apart from its new activity.
-    let prompt: String = watcher_prompts(&fixture, "You are the drift guard").iter()
+    let prompt: String = watcher_prompts(&fixture, "plain", "drift").await.iter()
         .filter_map(|p| p.split("What the chat was asked to do:").nth(1)?.split("\n\nLedger (topics").next().map(str::to_string))
         .collect::<Vec<_>>()
         .join("\n----\n");
@@ -971,7 +1002,7 @@ async fn the_performance_guard_reads_what_a_command_printed_and_raises_a_cost_ou
     let said = notes(&fixture, "plain").await.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n");
     assert!(said.contains("Performance guard: "), "no note waits for the chat: {said}");
     assert!(said.contains("\"grass pass: 50.2 ms\": Grass is one part of the scene"), "the concern does not quote the number: {said}");
-    let read = watcher_prompts(&fixture, "You are the performance guard").join("\n");
+    let read = watcher_prompts(&fixture, "plain", "performance").await.join("\n");
     assert!(read.contains("grass pass: 50.2 ms"), "the watcher did not read what the command printed: {read}");
     let done = runs(&fixture, "plain", "performance", 1, 4000).await;
     assert_eq!(done[0]["status"], "warned", "{done:?}");
@@ -991,6 +1022,7 @@ async fn the_scribe_records_entries_and_sends_none_of_the_notes_other_watchers_s
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:scribe-strays We keep the sorted Vec; the HashMap hashed 64-byte keys.").await;
     goes(&fixture, "plain", &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
     let done = runs(&fixture, "plain", "scribe", 1, 4000).await;
     assert_eq!(done[0]["status"], "quiet", "the scribe's run was counted as a warning: {done:?}");
     for kind in ["warnings", "drift", "concerns"] {
@@ -1051,7 +1083,7 @@ async fn the_verification_guard_raises_a_result_its_evidence_does_not_support() 
     let said = notes(&fixture, "plain").await.iter().map(|n| n["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n");
     assert!(said.contains("Verification guard: "), "no note waits for the chat: {said}");
     assert!(said.contains("compares it against itself"), "the note is missing: {said}");
-    let read = watcher_prompts(&fixture, "You are the verification guard").join("\n");
+    let read = watcher_prompts(&fixture, "plain", "verification").await.join("\n");
     assert!(read.contains("walk-pass lines: 0"), "the watcher did not read the chat: {read}");
 }
 
@@ -1097,6 +1129,7 @@ async fn a_turn_that_answers_a_watcher_does_not_run_that_watcher_again() {
     topic(&fixture, "uploads", "Upload time", "plain").await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "scribe", "triggers": {"cooldownSeconds": 0}})).await;
     turn(&fixture, "plain", "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
     runs(&fixture, "plain", "scribe", 1, 4000).await;
     let mut sent = None;
     for _ in 0..50 {
@@ -1119,10 +1152,11 @@ async fn a_turn_that_answers_a_watcher_does_not_run_that_watcher_again() {
     let answered = runs(&fixture, "plain", "scribe", 2, 100).await;
     assert_eq!(answered.len(), 1, "the turn answering the scribe ran the scribe again: {answered:?}");
 
-    // The chat's own next turn runs it, and it reads the answer then, but not its own question.
+    // Its next run reads the answer, but not its own question.
     turn(&fixture, "plain", "m3", "Moving on to compression.").await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
     runs(&fixture, "plain", "scribe", 2, 4000).await;
-    let prompts = watcher_prompts(&fixture, "You are the scribe");
+    let prompts = watcher_prompts(&fixture, "plain", "scribe").await;
     let last = prompts.last().expect("the scribe was never prompted");
     assert!(last.contains("limited by the disk queue depth"), "the next run did not read the chat's answer: {last}");
     assert!(!last.contains("Find the technical cause"), "the scribe read its own question as the chat's work: {last}");
@@ -1186,6 +1220,7 @@ async fn the_watcher_list_says_its_model_its_counts_and_what_it_is_checking() {
     goes(&fixture, "orch", &["thinking"]).await;
     says(&fixture, "orch", "m1", "scene:scribe-tried Cached the index in a HashMap; it was slower.").await;
     goes(&fixture, "orch", &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
     runs(&fixture, "orch", "scribe", 1, 4000).await;
     let row = |list: &Value| list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == "scribe")).cloned()
         .unwrap_or_else(|| panic!("the scribe is not listed: {list}"));
@@ -1199,6 +1234,7 @@ async fn the_watcher_list_says_its_model_its_counts_and_what_it_is_checking() {
     goes(&fixture, "orch", &["thinking"]).await;
     says(&fixture, "orch", "m2", "scene:slow-quiet Reading the profile again.").await;
     goes(&fixture, "orch", &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
     let mut seen = Value::Null;
     for _ in 0..30 {
         let now = row(&watchers(&fixture, json!({"action": "list", "session": "orch"})).await);
@@ -1210,7 +1246,7 @@ async fn the_watcher_list_says_its_model_its_counts_and_what_it_is_checking() {
     }
     assert_eq!(seen["status"], "checking", "the watcher was never seen checking");
     assert_eq!(seen["current"]["chat"], "orch", "what it is checking is missing: {seen}");
-    assert_eq!(seen["current"]["trigger"], "turn-end", "why it is checking is missing: {seen}");
+    assert_eq!(seen["current"]["trigger"], "manual", "why it is checking is missing: {seen}");
     assert!(seen["current"]["since"].is_string(), "when it started checking is missing: {seen}");
 }
 
@@ -1235,8 +1271,7 @@ async fn offered(fixture: &Fixture, session: &str, id: &str) -> Value {
 }
 
 fn scribe_with(prompt: &str) -> Value {
-    json!({"id": "scribe", "name": "Scribe", "prompt": prompt, "scope": "tree",
-           "triggers": {"events": ["turn-end"], "intervalSeconds": 300, "toolCalls": 10}})
+    json!({"id": "scribe", "name": "Scribe", "prompt": prompt, "scope": "tree", "triggers": {"cooldownSeconds": 240}})
 }
 
 #[tokio::test]
@@ -1244,7 +1279,8 @@ async fn a_built_in_preset_is_offered_with_its_prompt_and_triggers() {
     let fixture = fixture().await;
     let scribe = offered(&fixture, "plain", "scribe").await;
     assert!(scribe["prompt"].as_str().unwrap_or_default().starts_with("You are the scribe"), "{scribe}");
-    assert_eq!(scribe["triggers"]["intervalSeconds"], 600, "{scribe}");
+    assert_eq!(scribe["kind"], "scribe", "{scribe}");
+    assert_eq!(scribe["triggers"]["cooldownSeconds"], 300, "{scribe}");
     assert_eq!(scribe["savedIn"], Value::Null, "{scribe}");
     assert_eq!(scribe["builtIn"], true, "{scribe}");
 }
@@ -1258,7 +1294,8 @@ async fn a_project_preset_beats_one_for_every_project_and_deleting_each_brings_b
     assert_eq!(scribe["prompt"], "Project scribe.", "{scribe}");
     assert_eq!(scribe["savedIn"], "project", "{scribe}");
     assert_eq!(scribe["replaces"]["prompt"], "Install scribe.", "{scribe}");
-    assert_eq!(scribe["triggers"]["intervalSeconds"], 300, "{scribe}");
+    assert_eq!(scribe["triggers"]["cooldownSeconds"], 240, "{scribe}");
+    assert_eq!(scribe["kind"], "scribe", "a saved copy of a built-in is not of its kind: {scribe}");
 
     watchers(&fixture, json!({"action": "preset.delete", "session": "plain", "scope": "project", "id": "scribe"})).await;
     let scribe = offered(&fixture, "plain", "scribe").await;
@@ -1282,8 +1319,8 @@ async fn a_watcher_added_after_an_edit_runs_the_edited_preset() {
     let list = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
     let row = list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == "scribe")).cloned()
         .unwrap_or_else(|| panic!("the scribe is not listed: {list}"));
-    assert_eq!(row["triggers"]["intervalSeconds"], 300, "{row}");
-    assert_eq!(row["triggers"]["events"], json!(["turn-end"]), "{row}");
+    assert_eq!(row["triggers"]["cooldownSeconds"], 240, "{row}");
+    assert_eq!(row["kind"], "scribe", "{row}");
 }
 
 #[tokio::test]
@@ -1307,10 +1344,15 @@ async fn settings_edit_presets_without_a_chat() {
 async fn a_preset_with_bad_triggers_is_refused() {
     let fixture = fixture().await;
     let mut preset = scribe_with("x");
-    preset["triggers"]["events"] = json!(["lunch"]);
+    preset["triggers"]["cooldownSeconds"] = json!(-5);
     let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": preset})).await;
     assert_eq!(status, 400, "{answer}");
-    assert!(answer["error"].as_str().unwrap_or_default().contains("not an event"), "{answer}");
+    assert!(answer["error"].as_str().unwrap_or_default().contains("must be an integer"), "{answer}");
+    let mut preset = scribe_with("x");
+    preset["kind"] = json!("lunch");
+    let (status, answer) = post(&fixture, "/watchers", json!({"action": "preset.save", "session": "plain", "scope": "project", "preset": preset})).await;
+    assert_eq!(status, 400, "{answer}");
+    assert!(answer["error"].as_str().unwrap_or_default().contains("not a kind of watcher"), "{answer}");
 }
 
 // --- A watcher's own chat ---------------------------------------------------
@@ -1320,17 +1362,6 @@ async fn listed(fixture: &Fixture, session: &str, id: &str) -> Value {
     let list = watchers(fixture, json!({"action": "list", "session": session})).await;
     list["watchers"].as_array().and_then(|rows| rows.iter().find(|w| w["id"] == id)).cloned()
         .unwrap_or_else(|| panic!("watcher {id} is not listed: {list}"))
-}
-
-/// The chat watcher `id` of chat `session` runs in, once it has one.
-async fn side_chat(fixture: &Fixture, session: &str, id: &str, wait_ms: u64) -> Option<Session> {
-    for _ in 0..(wait_ms / 100).max(1) {
-        if let Some(chat) = listed(fixture, session, id).await["chat"].as_str() {
-            return fixture.state.database().get_session(chat.to_string()).await.unwrap();
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    None
 }
 
 /// How many chats were started for watchers.
@@ -1349,7 +1380,7 @@ async fn turn(fixture: &Fixture, id: &str, message: &str, text: &str) {
 }
 
 #[tokio::test]
-async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_model() {
+async fn a_watcher_runs_on_the_watched_chats_account_and_model_without_a_chat_of_its_own() {
     let fixture = fixture().await;
     topic(&fixture, "tiles", "Tile lookup speed", "picky").await;
     watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "scribe"})).await;
@@ -1359,15 +1390,13 @@ async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_mo
     assert_eq!(added["model"], "claude-opus-4-1", "a new watcher does not run on the chat's model: {added}");
     assert_eq!(added["effort"], "high", "a new watcher does not run at the chat's effort: {added}");
 
-    turn(&fixture, "picky", "m1", "scene:scribe-tried I tried a HashMap; it was slower, so I threw it away.").await;
-    let chat = side_chat(&fixture, "picky", "scribe", 4000).await.expect("the watcher never started a chat of its own");
-    assert_eq!(chat.origin, "watcher", "{chat:?}");
-    assert_eq!(chat.parent_session_id.as_deref(), Some("picky"), "{chat:?}");
-    assert_eq!(chat.profile.as_deref(), Some("work"), "the watcher's chat is on another account: {chat:?}");
-    assert_eq!(chat.model.as_deref(), Some("claude-opus-4-1"), "{chat:?}");
-    assert_eq!(chat.effort.as_deref(), Some("high"), "{chat:?}");
-    let asked = told(&fixture, &chat.id, 3000).await;
-    assert!(asked.iter().any(|t| t.contains("You are the scribe")), "the run was not asked in the watcher's chat: {asked:?}");
+    turn(&fixture, "picky", "m1", "scene:call-picky-tried I tried a HashMap; it was slower, so I threw it away.").await;
+    watchers(&fixture, json!({"action": "run", "session": "picky", "watcher": "scribe"})).await;
+    let calls = model_calls("call-picky-tried", 1, 4000).await;
+    let call = calls.first().unwrap_or_else(|| panic!("the watcher's model was never called"));
+    assert!(call.contains("--model claude-opus-4-1"), "the run is not on the chat's model: {call}");
+    assert!(call.contains("--effort high"), "the run is not at the chat's effort: {call}");
+    assert!(call.contains("work"), "the run is not on the chat's account: {call}");
     let mut found = Vec::new();
     for _ in 0..40 {
         found = entries(&fixture, "tiles").await;
@@ -1376,22 +1405,15 @@ async fn a_watcher_runs_in_a_chat_of_its_own_on_the_watched_chats_account_and_mo
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(found.len(), 1, "the reply in the watcher's chat was not recorded: {found:?}");
-
-    // The next run is asked in the same chat.
-    turn(&fixture, "picky", "m2", "Measured the lookup again.").await;
-    runs(&fixture, "picky", "scribe", 2, 4000).await;
-    let again = side_chat(&fixture, "picky", "scribe", 100).await.unwrap();
-    assert_eq!(again.id, chat.id, "a second run started another chat");
-    assert_eq!(watcher_starts(&fixture).len(), 1, "{:?}", watcher_starts(&fixture));
+    assert_eq!(found.len(), 1, "the model's reply was not recorded: {found:?}");
+    assert!(watcher_starts(&fixture).is_empty(), "the watcher started a chat of its own: {:?}", watcher_starts(&fixture));
 }
 
 #[tokio::test]
 async fn a_watchers_account_and_model_can_be_changed() {
     let fixture = fixture().await;
     watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "drift", "triggers": {"cooldownSeconds": 0}})).await;
-    turn(&fixture, "picky", "m1", "Working.").await;
-    let first = side_chat(&fixture, "picky", "drift", 4000).await.expect("the watcher never started a chat");
+    turn(&fixture, "picky", "m1", "scene:call-changed Working.").await;
     runs(&fixture, "picky", "drift", 1, 4000).await;
 
     watchers(&fixture, json!({"action": "configure", "session": "picky", "watcher": "drift",
@@ -1401,16 +1423,13 @@ async fn a_watchers_account_and_model_can_be_changed() {
     assert_eq!(row["model"], "claude-sonnet-4-5", "{row}");
     assert_eq!(row["effort"], "low", "{row}");
 
-    turn(&fixture, "picky", "m2", "Working more.").await;
+    turn(&fixture, "picky", "m2", "scene:call-changed Working more.").await;
     runs(&fixture, "picky", "drift", 2, 4000).await;
-    let starts = watcher_starts(&fixture);
-    assert_eq!(starts.len(), 2, "the change did not start the watcher on its new account: {starts:?}");
-    assert_eq!(starts[1]["model"], "claude-sonnet-4-5", "{starts:?}");
-    assert_eq!(starts[1]["effort"], "low", "{starts:?}");
-    assert_eq!(starts[1]["profileId"], "system", "{starts:?}");
-    let now = side_chat(&fixture, "picky", "drift", 100).await.unwrap();
-    assert_ne!(now.id, first.id, "the watcher still runs in its old chat");
-    assert!(fixture.state.database().get_session(first.id.clone()).await.unwrap().is_none(), "the old chat was left behind");
+    let calls = model_calls("call-changed", 2, 4000).await;
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[0].contains("--model claude-opus-4-1"), "the first run was not on the chat's model: {calls:?}");
+    assert!(calls[1].contains("--model claude-sonnet-4-5") && calls[1].contains("--effort low"), "the change did not move the watcher to its new model: {calls:?}");
+    assert!(!calls[1].contains("work"), "the change did not move the watcher off the chat's account: {calls:?}");
 }
 
 #[tokio::test]
@@ -1429,45 +1448,32 @@ async fn stop_ends_a_watchers_run_and_leaves_it_on() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(checking, "the watcher was never seen checking");
-    let chat = side_chat(&fixture, "plain", "drift", 1000).await.unwrap();
+    let stopped_at = std::time::Instant::now();
     watchers(&fixture, json!({"action": "stop", "session": "plain", "watcher": "drift"})).await;
     let done = runs(&fixture, "plain", "drift", 1, 4000).await;
     assert_eq!(done.first().map(|r| r["status"].clone()), Some(json!("stopped")), "the run was not stopped: {done:?}");
-    let stopped = fixture.seen.lock().unwrap().iter().any(|(k, f)| k == "SessionStop" && f["sessionId"] == chat.id.as_str());
-    assert!(stopped, "the watcher's chat was not stopped");
+    // The model's call is ended, not waited out (the scene takes 3 s).
+    assert!(stopped_at.elapsed() < Duration::from_millis(2000), "the run waited for the model after stop: {:?}", stopped_at.elapsed());
     let row = listed(&fixture, "plain", "drift").await;
     assert_eq!(row["paused"], false, "stopping a run paused the watcher: {row}");
     assert_ne!(row["status"], "checking", "{row}");
 }
 
 #[tokio::test]
-async fn deleting_a_watcher_deletes_its_chat() {
+async fn deleting_a_watcher_removes_it_and_its_memory() {
     let fixture = fixture().await;
-    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
-    turn(&fixture, "plain", "m1", "Working.").await;
-    let chat = side_chat(&fixture, "plain", "drift", 4000).await.expect("the watcher never started a chat");
-    runs(&fixture, "plain", "drift", 1, 4000).await;
-    watchers(&fixture, json!({"action": "remove", "session": "plain", "watcher": "drift"})).await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", "scene:verify-checked Timed the walk pass on the new build.").await;
+    runs(&fixture, "plain", "verification", 1, 4000).await;
+    watchers(&fixture, json!({"action": "remove", "session": "plain", "watcher": "verification"})).await;
     let list = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
     assert_eq!(list["watchers"], json!([]), "the watcher is still listed: {list}");
-    assert!(fixture.state.database().get_session(chat.id.clone()).await.unwrap().is_none(), "the watcher's chat was left behind");
-}
-
-#[tokio::test]
-async fn a_watchers_chat_is_neither_a_worker_nor_watched() {
-    let fixture = fixture().await;
-    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "drift"})).await;
-    turn(&fixture, "orch", "m1", "Working.").await;
-    let chat = side_chat(&fixture, "orch", "drift", 4000).await.expect("the watcher never started a chat");
-    runs(&fixture, "orch", "drift", 1, 4000).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    // Its turn's end is no worker's report, and no watcher runs on its words.
-    let orchestrator = told(&fixture, "orch", 200).await.join("\n");
-    assert!(!orchestrator.contains("Worker"), "the watcher's chat reported to the chat as a worker: {orchestrator}");
-    let done = runs(&fixture, "orch", "drift", 2, 300).await;
-    assert_eq!(done.len(), 1, "the watcher ran on its own chat's words: {done:?}");
-    let (_, workers) = post(&fixture, "/workers", json!({"action": "list", "session": "orch"})).await;
-    assert!(!workers.to_string().contains(&chat.id), "the watcher's chat is listed as a worker: {workers}");
+    // Added again, it starts with no memory of the chat.
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m2", "Moving on to the grass pass.").await;
+    let found = runs(&fixture, "plain", "verification", 1, 4000).await;
+    let prompt = found.first().and_then(|r| r["prompt"].as_str()).unwrap_or("");
+    assert!(!prompt.contains("7f3a9c"), "a removed watcher's memory came back with it: {prompt}");
 }
 
 // --- Commands --------------------------------------------------------------
@@ -1593,6 +1599,7 @@ async fn a_scribe_entry_the_ledger_refuses_is_kept_in_the_run_record() {
     goes(&fixture, "plain", &["thinking"]).await;
     says(&fixture, "plain", "m1", "scene:scribe-misnamed I tried a HashMap; hashing was too slow.").await;
     goes(&fixture, "plain", &["idle"]).await;
+    watchers(&fixture, json!({"action": "run", "session": "plain", "watcher": "scribe"})).await;
     let done = runs(&fixture, "plain", "scribe", 1, 4000).await;
     let refusals = done.first().map(|run| run["refused"].to_string()).unwrap_or_default();
     assert!(refusals.contains("why"), "the scribe's refused entry is not in its run record: {done:?}");
@@ -1828,6 +1835,7 @@ async fn the_scribe_asks_only_the_chat_that_dropped_the_attempt() {
     watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
     let (before_orch, before_worker) = (told(&fixture, "orch", 50).await.len(), told(&fixture, &worker, 50).await.len());
     turn(&fixture, &worker, "m1", "scene:scribe-unexplained Batching did nothing, dropping it.").await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
     let asked = first_told(&fixture, &worker, before_worker, "why", 5000).await;
     assert!(asked.is_some(), "the worker was not asked why the attempt failed");
     let orchestrator = told_after(&fixture, "orch", before_orch, 1000).await;

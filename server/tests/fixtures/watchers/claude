@@ -8,6 +8,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 prompt="$(cat)"
 scene="$(printf '%s' "$prompt" | grep -o 'scene:[a-z0-9-]*' | head -n1 | cut -d: -f2)"
 if [ -n "${WATCHER_PROMPTS:-}" ]; then printf '%s\n----\n' "$prompt" >> "$WATCHER_PROMPTS"; fi
+# A `call-` scene logs the call's arguments and account folder, so a test
+# can see which model, effort and account a run used.
+case "$scene" in call-*) if [ -n "${WATCHER_CALLS:-}" ]; then printf '%s\t%s\n' "$*" "${CLAUDE_CONFIG_DIR:-}" >> "$WATCHER_CALLS/$scene.calls"; fi ;; esac
 # A `slow-` scene keeps the watcher checking long enough to be seen doing it.
 case "$scene" in slow-*) sleep 3 ;; esac
 reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'

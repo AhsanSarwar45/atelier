@@ -46,7 +46,7 @@ use tokio::sync::mpsc;
 
 // --- Presets -----------------------------------------------------------------------
 
-const SCRIBE: &str = "You are the scribe of this chat's topic ledger. Read the chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat discarded keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. Do not warn.";
+const SCRIBE: &str = "You are the scribe of the topic ledger of a chat and its workers. Read each chat's new activity and record each thing it tried, measured, decided, researched or ruled out that the ledger does not already hold, as entries with every field their type requires. Give each entry the chat it came from, by the name shown, and one of that chat's topics. Copy facts the chat stated; never invent a number, a source or an explanation. A tried entry the chat discarded keeps the technical explanation the chat gave for why the outcome differed from what it expected; when it gave none, leave explanation empty. Work the chat is still doing is an in-progress entry. When the activity shows that an entry already in the ledger rests on wrong evidence, such as numbers from the wrong build, list it under doubts with the reason. Do not warn.";
 const REDUNDANCY: &str = "You are the redundancy guard. Warn when the chat's new activity repeats an approach the ledger already holds as tried, ruled out or decided, or redoes a measurement or research the ledger already has. Cite the entry by its number and say in one or two sentences what it found. Retrying an unexplained attempt to find out why it failed is not a repeat. Do not record entries.";
 const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity works against what it was asked to do: work outside the request, against a limit it was given, or on something it was told to leave alone. Quote the words of the request it conflicts with exactly in `asked`. A later request replaces an earlier one it contradicts. Do not record entries, and say nothing when the work fits what was asked.";
 
@@ -93,23 +93,43 @@ fn entry_types() -> String {
     text
 }
 
-fn preset(id: &str, name: &str, prompt: &str, triggers: Value, returns: &[&str]) -> Value {
-    json!({"id": id, "name": name, "prompt": prompt, "scope": "tree", "triggers": triggers, "returns": returns, "output": "notice", "builtIn": true})
+fn preset(id: &str, name: &str, kind: &str, prompt: &str, cooldown: u64, returns: &[&str]) -> Value {
+    json!({"id": id, "name": name, "kind": kind, "prompt": prompt, "scope": "tree", "triggers": {"cooldownSeconds": cooldown},
+           "returns": returns, "output": "notice", "builtIn": true})
 }
 
-/// The presets every chat is offered.
+/// The presets every chat is offered. Their kind decides when they run.
 pub fn built_in() -> Vec<Value> {
-    let all = ["turn-end", "compaction", "worker-report"];
-    let ends = ["turn-end", "worker-report"];
     vec![
-        preset("scribe", "Scribe", SCRIBE, json!({"events": all, "intervalSeconds": 600, "toolCalls": 0, "cooldownSeconds": 300}), &["entries", "asks"]),
-        // Tool calls catch a repeat while it is under way, before it costs a whole turn.
-        preset("redundancy", "Redundancy guard", REDUNDANCY, json!({"events": all, "intervalSeconds": 600, "toolCalls": 30, "cooldownSeconds": 120}), &["warnings"]),
-        preset("drift", "Drift guard", DRIFT, json!({"events": ["turn-end"], "intervalSeconds": 900, "toolCalls": 0, "cooldownSeconds": 300}), &["drift"]),
-        preset("performance", "Performance guard", PERFORMANCE, json!({"events": ends, "intervalSeconds": 900, "toolCalls": 0, "cooldownSeconds": 300}), &["concerns", "asks"]),
-        preset("verification", "Verification guard", VERIFICATION, json!({"events": ends, "intervalSeconds": 0, "toolCalls": 0, "cooldownSeconds": 120}), &["concerns"]),
+        preset("scribe", "Scribe", "scribe", SCRIBE, 300, &["entries", "asks"]),
+        preset("redundancy", "Redundancy guard", "guard", REDUNDANCY, 120, &["warnings"]),
+        preset("drift", "Drift guard", "guard", DRIFT, 300, &["drift"]),
+        preset("performance", "Performance guard", "guard", PERFORMANCE, 300, &["concerns", "asks"]),
+        preset("verification", "Verification guard", "guard", VERIFICATION, 120, &["concerns"]),
     ]
 }
+
+/// A watcher's kind: the one it names, or for one saved before kinds, a
+/// guard when it sends notes and the Scribe when it only keeps the ledger.
+pub(super) fn kind_of(config: &Value) -> &'static str {
+    match config["kind"].as_str() {
+        Some("scribe") => "scribe",
+        Some("guard") => "guard",
+        _ => {
+            let notes = match config["returns"].as_array() {
+                Some(kinds) => kinds.iter().any(|k| k.as_str().is_some_and(|k| ["warnings", "drift", "concerns"].contains(&k))),
+                None => true,
+            };
+            if notes { "guard" } else { "scribe" }
+        }
+    }
+}
+
+/// How often the Scribe reads the tree, when something in it is new.
+const SCRIBE_EVERY: u64 = 600;
+/// A guard that warns about repeats also checks after this many tool calls,
+/// to catch a repeat while it is under way, before it costs a whole turn.
+const REPEAT_TOOL_CALLS: u64 = 30;
 
 /// `from` for a line a watcher sends into a chat, naming the watcher, so a
 /// turn that only answers it does not run the watcher again.
@@ -331,7 +351,13 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
                     "pause" => "UPDATE watcher SET paused = 1 WHERE session = ?1 AND id = ?2",
                     _ => "UPDATE watcher SET paused = 0, config = json_remove(config, '$.pausedReason') WHERE session = ?1 AND id = ?2",
                 };
-                db.execute(sql, rusqlite::params![owner, id]).map_err(|e| e.to_string())
+                let changed = db.execute(sql, rusqlite::params![owner, id]).map_err(|e| e.to_string())?;
+                // A removed watcher forgets what it checked; added again, it starts fresh.
+                if what == "remove" && changed > 0 {
+                    db.execute("DELETE FROM watcher_fact WHERE session = ?1 AND watcher = ?2", rusqlite::params![owner, id])
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(changed)
             }).await?;
             if changed == 0 {
                 return Err(format!("{} is not a watcher of this chat", watcher()?).into());
@@ -577,7 +603,7 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(chat) };
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
-            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "triggers": config["triggers"], "scope": config["scope"],
+            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "kind": kind_of(&config), "triggers": config["triggers"], "scope": config["scope"],
             "runs": runs, "entries": entries, "chat": config["chat"], "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,
@@ -609,6 +635,8 @@ struct Watcher {
     report_wait: Duration,
     /// The account, model and effort it runs on; null for the watched chat's.
     runs_on: Value,
+    /// Whether it is the Scribe: one run reads every chat of its tree.
+    scribe: bool,
 }
 
 async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
@@ -622,26 +650,37 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
     rows.into_iter().map(|(session, id, config, paused)| {
         let config: Value = serde_json::from_str(&config).unwrap_or_default();
         let triggers = &config["triggers"];
+        let scribe = kind_of(&config) == "scribe";
+        let guard = !scribe;
         let returns: Vec<String> = match config["returns"].as_array() {
             Some(kinds) => kinds.iter().filter_map(Value::as_str).filter(|k| KINDS.contains(k)).map(str::to_string).collect(),
             None => KINDS.iter().map(|kind| kind.to_string()).collect(),
         };
-        let guard = returns.iter().any(|kind: &String| ["warnings", "drift", "concerns"].contains(&kind.as_str()));
+        // A guard checks the work; entries are the Scribe's.
+        let returns: Vec<String> = returns.into_iter().filter(|kind| scribe || kind != "entries").collect();
+        // The kind decides when it runs (docs/designs/watchers-and-topics.md §4).
+        let (events, interval, tool_calls) = if scribe {
+            (vec!["compaction".to_string(), "stopped".to_string()], SCRIBE_EVERY, 0)
+        } else {
+            let repeats = returns.iter().any(|kind| kind == "warnings");
+            (vec!["turn-end".to_string(), "worker-report".to_string()], 0, if repeats { REPEAT_TOOL_CALLS } else { 0 })
+        };
         Watcher {
             session,
             name: config["name"].as_str().unwrap_or(&id).to_string(),
             id,
             prompt: config["prompt"].as_str().unwrap_or("").to_string(),
             tree: config["scope"] != "chat",
-            events: triggers["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
-            interval: triggers["intervalSeconds"].as_u64().unwrap_or(0),
-            tool_calls: triggers["toolCalls"].as_u64().unwrap_or(0),
+            events,
+            interval,
+            tool_calls,
             cooldown: Duration::from_secs(triggers["cooldownSeconds"].as_u64().unwrap_or(COOLDOWN)),
             paused,
             returns,
             guard,
             report_wait: Duration::from_secs(triggers["reportWaitSeconds"].as_u64().unwrap_or(REPORT_WAIT)),
             runs_on: config["runsOn"].clone(),
+            scribe,
         }
     }).collect()
 }
@@ -890,6 +929,10 @@ impl Engine {
                     let id = chat.to_string();
                     let _ = write(&self.state, move |db| ledger::abandon(db, &id)).await;
                 }
+                // A chat that stops for good loses what it remembers: the Scribe reads it now.
+                if now == "stopped" && before.as_deref() != Some("stopped") {
+                    self.fire(chat, parent.as_deref(), &["stopped"], "stopped");
+                }
                 let ended = before.as_deref().is_some_and(is_mid_turn)
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
@@ -925,6 +968,10 @@ impl Engine {
                 events.contains(&e.as_str()) && (e != "worker-report" || watcher.session != chat)
             });
             if !listens || answering.as_ref().is_some_and(|(session, id)| *session == watcher.session && *id == watcher.id) {
+                continue;
+            }
+            if watcher.scribe {
+                self.launch_scribe(&watcher, trigger);
                 continue;
             }
             let cursor = self.cursor(&watcher, chat);
@@ -1036,7 +1083,7 @@ impl Engine {
         for chat in chats {
             let parent = self.parents.get(&chat).cloned().flatten();
             let (version, tools) = self.activity.get(&chat).map_or((0, 0), |a| (a.version, a.tools));
-            for watcher in self.covering(&chat, parent.as_deref()) {
+            for watcher in self.covering(&chat, parent.as_deref()).into_iter().filter(|w| !w.scribe) {
                 let cursor = self.cursor(&watcher, &chat);
                 if cursor.running || cooling(&watcher, cursor) {
                     continue;
@@ -1054,10 +1101,85 @@ impl Engine {
                 }
             }
         }
+        // The Scribe reads its whole tree on its own timer.
+        let scribes: Vec<Watcher> = self.watchers.iter().filter(|w| w.scribe && !w.paused).cloned().collect();
+        for watcher in scribes {
+            let owner = watcher.session.clone();
+            let new = self.has_new(&watcher);
+            let cursor = self.cursor(&watcher, &owner);
+            if cursor.running || cooling(&watcher, cursor) {
+                continue;
+            }
+            if let Some(trigger) = cursor.waiting.take() {
+                self.launch_scribe(&watcher, &trigger);
+            } else if new && cursor.last.elapsed() >= Duration::from_secs(watcher.interval) {
+                self.launch_scribe(&watcher, "interval");
+            }
+        }
+    }
+
+    /// The chats watcher `watcher` reads: its own and, for a tree, its workers.
+    fn tree_of(&self, watcher: &Watcher) -> Vec<String> {
+        let mut chats = vec![watcher.session.clone()];
+        if watcher.tree {
+            chats.extend(self.parents.iter()
+                .filter(|(chat, parent)| parent.as_deref() == Some(watcher.session.as_str()) && !self.sides.contains(*chat))
+                .map(|(chat, _)| chat.clone()));
+        }
+        chats.sort();
+        chats.dedup();
+        chats
+    }
+
+    /// Whether a chat of `watcher`'s tree did something it has not read.
+    fn has_new(&self, watcher: &Watcher) -> bool {
+        self.tree_of(watcher).iter().any(|chat| {
+            let seen = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.clone())).map_or(0, |c| c.version);
+            self.activity.get(chat).is_some_and(|a| a.version > seen)
+        })
+    }
+
+    /// One Scribe run over every chat of its tree that did something new.
+    /// One already running, or cooling down, runs once it is free.
+    fn launch_scribe(&mut self, watcher: &Watcher, trigger: &str) {
+        let owner = watcher.session.clone();
+        {
+            let cursor = self.cursor(watcher, &owner);
+            if cursor.running || (trigger != "manual" && cooling(watcher, cursor)) {
+                cursor.waiting.get_or_insert_with(|| trigger.to_string());
+                return;
+            }
+        }
+        let tree = self.tree_of(watcher);
+        let mut reads = Vec::new();
+        for chat in &tree {
+            let seen = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.clone())).map_or(0, |c| c.version);
+            let Some((version, tools, said)) = self.activity.get(chat).map(|a| (a.version, a.tools, a.since(seen))) else { continue };
+            if version > seen && !said.trim().is_empty() {
+                reads.push((chat.clone(), said));
+            }
+            let cursor = self.cursor(watcher, chat);
+            cursor.version = version;
+            cursor.tools = tools;
+        }
+        if reads.is_empty() && trigger != "manual" {
+            return;
+        }
+        let cursor = self.cursor(watcher, &owner);
+        cursor.last = Instant::now();
+        cursor.ran = Some(cursor.last);
+        cursor.running = true;
+        cursor.waiting = None;
+        let started = cursor.last;
+        self.spawn_run(watcher, &owner, trigger, reads, tree, started);
     }
 
     fn run_now(&mut self, session: &str, id: &str) {
         let Some(watcher) = self.watchers.iter().find(|w| w.session == session && w.id == id).cloned() else { return };
+        if watcher.scribe {
+            self.launch_scribe(&watcher, "manual");
+            return;
+        }
         // The chat itself and, for a tree, the worker that spoke last.
         let mut chat = session.to_string();
         if watcher.tree {
@@ -1088,15 +1210,21 @@ impl Engine {
         cursor.ran = Some(cursor.last);
         cursor.running = true;
         cursor.waiting = None;
-        let key = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
         let started = cursor.last;
+        self.spawn_run(watcher, chat, trigger, vec![(chat.to_string(), said)], Vec::new(), started);
+    }
+
+    /// Run `watcher` on `chat`, reading `reads` (each chat with its new
+    /// activity); the Scribe also asks the chats of `tree` its questions.
+    fn spawn_run(&mut self, watcher: &Watcher, chat: &str, trigger: &str, reads: Vec<(String, String)>, tree: Vec<String>, started: Instant) {
+        let key = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
         let (state, watcher, chat, trigger, finished) =
             (self.state.clone(), watcher.clone(), chat.to_string(), trigger.to_string(), self.finished.clone());
         tokio::spawn(async move {
             let checking = (watcher.session.clone(), watcher.id.clone());
             state.watchers.checking.lock().unwrap()
                 .insert(checking.clone(), json!({"chat": chat, "trigger": trigger, "since": now()}));
-            run(&state, &watcher, &chat, &trigger, &said, started).await;
+            run(&state, &watcher, &chat, &trigger, &reads, &tree, started).await;
             state.watchers.checking.lock().unwrap().remove(&checking);
             let _ = finished.send(key);
         });
@@ -1262,7 +1390,7 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
 /// How many failed runs in a row pause a watcher.
 const FAILS_MOST: i64 = 3;
 
-async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, said: &str, started: Instant) {
+async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, reads: &[(String, String)], tree: &[String], started: Instant) {
     let project = match state.database().get_session(watcher.session.clone()).await {
         Ok(Some(owner)) => owner.project_id,
         _ => String::new(),
@@ -1273,8 +1401,14 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         finished_check(state, watcher, chat, started, false);
         return;
     }
-    let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": []});
-    let status = match check(state, watcher, chat, said, started, &mut result).await {
+    let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": [], "doubts": []});
+    let checked = if watcher.scribe {
+        scribe(state, watcher, reads, tree, &mut result).await
+    } else {
+        let said = reads.first().map_or("", |(_, said)| said.as_str());
+        check(state, watcher, chat, said, started, &mut result).await
+    };
+    let status = match checked {
         Ok(false) => "stopped",
         Ok(true) if ["warnings", "drift", "concerns"].iter().any(|kind| result[*kind].as_array().is_some_and(|list| !list.is_empty())) => "warned",
         Ok(true) => "quiet",
@@ -1469,40 +1603,6 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     let orchestrator = session.parent_session_id.clone();
     let label = watcher.name.clone();
 
-    // Entries go to the chat's first topic.
-    let mut unexplained = Vec::new();
-    let new_entries = reply["entries"].as_array().cloned().unwrap_or_default();
-    if let Some((topic, _)) = found.first().filter(|_| !new_entries.is_empty()) {
-        for mut entry in new_entries {
-            let folder = std::path::PathBuf::from(&topic.path);
-            entry = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut entry); entry }).await.map_err(|e| e.to_string())?;
-            let (kept, by) = (topic.clone(), chat.to_string());
-            match write(state, move |db| ledger::add(db, &kept, Some(&by), entry)).await {
-                Ok(row) => {
-                    let shown = presented(topic.clone(), vec![row]).await.pop().unwrap_or_default();
-                    result["entries"].as_array_mut().unwrap().push(json!({"topic": topic.slug, "id": shown["id"]}));
-                    if shown["status"] == "unexplained" {
-                        unexplained.push((topic.slug.clone(), shown));
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(chat, error = error.message, "a watcher's entry was refused");
-                    result["refused"].as_array_mut().unwrap().push(json!(error.message));
-                }
-            }
-        }
-    }
-    for (slug, entry) in unexplained {
-        let n = &entry["id"];
-        let title = entry["title"].as_str().unwrap_or("");
-        let ask = format!(
-            "#{n} in {slug}, \"{title}\", was dropped without a reason. Why did the outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it: atelier tool ledger explain {slug} {n}"
-        );
-        // Only the chat that dropped it is asked; its orchestrator sees the
-        // entry in the ledger and the answer in the worker's report.
-        tell_chat(state, chat, format!("Ledger: why did #{n} fail?\n\n{}", block(&ask)), sent_by(watcher, label.clone()), When::TurnEnd).await;
-    }
-
     // Each note with the key that tells a repeat of it from a new one.
     let mut keyed: Vec<(String, String, Option<String>)> = Vec::new();
     // Warnings cite an entry; a chat mid-turn is interrupted.
@@ -1590,6 +1690,144 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     let asks_now = if !watcher.guard || now_needed { asks } else { Vec::new() };
     for ask in asks_now {
         tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), When::TurnEnd).await;
+    }
+    Ok(true)
+}
+
+/// The Scribe's reply shape: entries, each with its chat and topic, and the
+/// entries whose evidence it doubts.
+fn scribe_shape() -> String {
+    format!(
+        "Reply with JSON only, in this shape:\n{{\"entries\": [ENTRY], \"doubts\": [{{\"topic\": \"slug\", \"entry\": N, \"reason\": \"why its evidence is wrong\"}}]}}\nLeave a list empty when you have nothing for it. Each ENTRY also has \"chat\": the name of the chat it came from, and \"topic\": one of that chat's topics. {}",
+        entry_types()
+    )
+}
+
+/// One Scribe run over `reads`, each chat of the tree with its new activity:
+/// it records entries under the chat and topic each names, marks the
+/// entries it doubts for review, and asks each chat of `tree` that is not
+/// mid-turn one question about its attempts recorded without a reason.
+async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, String)], tree: &[String], result: &mut Value) -> Result<bool, String> {
+    let owner = state.database().get_session(watcher.session.clone()).await?.ok_or_else(|| format!("{} has been removed", watcher.session))?;
+    // Each chat read: its id, name and topics with their entries.
+    let mut chats = Vec::new();
+    for (chat, said) in reads {
+        let Some(session) = state.database().get_session(chat.clone()).await? else { continue };
+        let found = sections(state, &session).await.map_err(|e| e.message)?;
+        chats.push((chat.clone(), crate::workbench::chat_name::name_session(&session), found, said.clone()));
+    }
+    let mut topics: Vec<(ledger::Topic, Vec<Value>)> = Vec::new();
+    for (_, _, found, _) in &chats {
+        for (topic, entries) in found {
+            if !topics.iter().any(|(t, _)| t.slug == topic.slug) {
+                topics.push((topic.clone(), entries.clone()));
+            }
+        }
+    }
+    if !chats.is_empty() {
+        let activity: Vec<String> = chats.iter()
+            .map(|(_, name, _, said)| format!("The chat \"{name}\"'s new activity:\n{said}"))
+            .collect();
+        let each: Vec<String> = chats.iter()
+            .map(|(_, name, found, _)| format!("- \"{name}\": {}", found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", ")))
+            .collect();
+        let lines: Vec<String> = topics.iter()
+            .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
+            .collect();
+        let prompt = format!(
+            "{}\n\n---\n\n{}\n\n{}\n\nEach chat's topics:\n{}\n\nLedger:\n{}\n",
+            activity.join("\n\n"),
+            watcher.prompt,
+            scribe_shape(),
+            each.join("\n"),
+            if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
+        );
+        result["prompt"] = json!(prompt);
+        let Some((reply, cost)) = ask(state, watcher, &owner, &prompt).await? else { return Ok(false) };
+        result["cost"] = json!(cost);
+        let reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+        for mut entry in reply["entries"].as_array().cloned().unwrap_or_default() {
+            let named = entry.as_object_mut().and_then(|fields| fields.remove("chat")).and_then(|c| c.as_str().map(str::to_string));
+            let wanted = entry.as_object_mut().and_then(|fields| fields.remove("topic")).and_then(|t| t.as_str().map(str::to_string));
+            // The chat it names, or the one chat read.
+            let from = chats.iter().find(|(id, name, _, _)| named.as_deref().is_some_and(|n| n == name || n == id))
+                .or_else(|| (chats.len() == 1).then(|| &chats[0]));
+            let Some((chat, name, found, _)) = from else {
+                result["refused"].as_array_mut().unwrap().push(json!(format!("an entry names no chat of this tree: {}", named.unwrap_or_default())));
+                continue;
+            };
+            let topic = match wanted.as_deref() {
+                Some(slug) => found.iter().find(|(t, _)| t.slug == slug).map(|(t, _)| t.clone()),
+                None => found.first().map(|(t, _)| t.clone()),
+            };
+            let Some(topic) = topic else {
+                let slug = wanted.unwrap_or_else(|| "(none)".into());
+                result["refused"].as_array_mut().unwrap()
+                    .push(json!(format!("{slug} is not a topic of \"{name}\"; the entry was not recorded")));
+                continue;
+            };
+            let folder = std::path::PathBuf::from(&topic.path);
+            entry = tokio::task::spawn_blocking(move || { ledger::resolve_commits(&folder, &mut entry); entry }).await.map_err(|e| e.to_string())?;
+            let (kept, by) = (topic.clone(), chat.clone());
+            match write(state, move |db| ledger::add(db, &kept, Some(&by), entry)).await {
+                Ok(row) => {
+                    let number = row.number;
+                    let shown = presented(topic.clone(), vec![row]).await.pop().unwrap_or_default();
+                    result["entries"].as_array_mut().unwrap().push(json!({"topic": topic.slug, "id": shown["id"], "chat": chat}));
+                    if shown["status"] == "unexplained" {
+                        let kept = topic.clone();
+                        write(state, move |db| ledger::ask_later(db, &kept, number)).await.map_err(|e| e.message)?;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(chat, error = error.message, "the scribe's entry was refused");
+                    result["refused"].as_array_mut().unwrap().push(json!(error.message));
+                }
+            }
+        }
+        // A doubt marks the entry; nobody is messaged (§5).
+        for doubt in reply["doubts"].as_array().into_iter().flatten() {
+            let (Some(slug), Some(number)) = (doubt["topic"].as_str(), doubt["entry"].as_i64()) else { continue };
+            let reason = doubt["reason"].as_str().unwrap_or("").trim().to_string();
+            let Some((topic, _)) = topics.iter().find(|(t, _)| t.slug == slug).cloned() else { continue };
+            if reason.is_empty() {
+                continue;
+            }
+            let why = reason.clone();
+            if write(state, move |db| ledger::doubt(db, &topic, number, &why)).await.map_err(|e| e.message)? {
+                result["doubts"].as_array_mut().unwrap().push(json!({"topic": slug, "entry": number, "reason": reason}));
+            }
+        }
+    }
+    // One question per chat, only once its attempt is over, never twice.
+    let mut asked: Vec<&String> = tree.iter().collect();
+    for (chat, _, _, _) in &chats {
+        if !asked.contains(&chat) {
+            asked.push(chat);
+        }
+    }
+    for chat in asked {
+        if state.registry.mid_turn(chat).await.unwrap_or(false) {
+            continue;
+        }
+        let id = chat.clone();
+        let attempts = write(state, move |db| ledger::take_unexplained(db, &id)).await.map_err(|e| e.message)?;
+        if attempts.is_empty() {
+            continue;
+        }
+        let numbers: Vec<String> = attempts.iter().map(|(_, n, _)| format!("#{n}")).collect();
+        let named = match numbers.as_slice() {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        let line = format!("Ledger: why did {named} fail?");
+        let mut body: Vec<String> = attempts.iter()
+            .map(|(slug, n, title)| format!("#{n} in {slug}, \"{title}\", was dropped without a reason. Record why with: atelier tool ledger explain {slug} {n}"))
+            .collect();
+        body.push("Why did each outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it.".into());
+        result["asks"].as_array_mut().unwrap().push(json!({"chat": chat, "entries": numbers}));
+        tell_chat(state, chat, format!("{line}\n\n{}", block(&body.join("\n"))), sent_by(watcher, line.clone()), When::TurnEnd).await;
     }
     Ok(true)
 }
