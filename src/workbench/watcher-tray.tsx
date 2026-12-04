@@ -34,22 +34,20 @@ function TrayItem({ note, onDismiss }: { note: TrayNote; onDismiss: (id: number,
   const given = reason.trim();
   return (
     <li aria-label={note.watcher} data-testid="watcher-tray-note" className="flex min-w-0 flex-col gap-1 px-3 py-2">
-      <div className="flex min-w-0 items-start gap-2">
-        <Eye className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[11px] font-medium text-muted-foreground">{note.watcher}</span>
-          <p className="min-w-0 break-words text-sm">{note.text}</p>
-          {note.quote && <q className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">{note.quote}</q>}
-        </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <Eye className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground">{note.watcher}</span>
         {!asking && (
           <Button variant="ghost" size="xs" onClick={() => setAsking(true)}>
             Dismiss
           </Button>
         )}
       </div>
+      <p className="min-w-0 break-words text-sm">{note.text}</p>
+      {note.quote && <q className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">{note.quote}</q>}
       {asking && (
         <form
-          className="flex min-w-0 flex-col gap-1.5 pl-5.5"
+          className="flex min-w-0 flex-col gap-1.5"
           onSubmit={(event) => {
             event.preventDefault();
             if (given) onDismiss(note.id, given);
