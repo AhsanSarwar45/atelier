@@ -22,6 +22,7 @@
 # Release publishes without running tests or waiting for CI. Checks belong to
 # development; this command waits only for the release packages to be built
 # and published.
+# Releases use the starting commit. Uncommitted files and the index are preserved.
 #
 # --as cannot name a number of its own. It may only be one of the three steps up
 # from the last release, and never a smaller one than the work asks for — so the
@@ -37,6 +38,9 @@ TRUNK=main                   # the line this computer works on
 PUBLISHED=main               # what that line is called online
 WAIT_LIMIT=2400              # seconds to give a build before saying so
 STARTED_SSH_AGENT=0
+RELEASE_ROOT=""
+SOURCE_REPO=$PWD
+BASE_SHA=$(git rev-parse HEAD) || exit 1
 
 DRY_RUN=0
 AS=""
@@ -71,11 +75,18 @@ stop() {
 }
 
 stop_ssh_agent() {
+  if [ -n "$RELEASE_ROOT" ]; then
+    cd "$SOURCE_REPO" || return
+    git worktree remove --force "$RELEASE_ROOT/checkout" >/dev/null 2>&1 || true
+    rm -rf -- "$RELEASE_ROOT"
+  fi
   if [ "$STARTED_SSH_AGENT" = 1 ]; then
     ssh-agent -k >/dev/null 2>&1 || true
   fi
 }
 trap stop_ssh_agent EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Git owns publishing, and this repository reaches GitHub over SSH. Load the
 # key once, here, so fetch and every later push share the agent instead of each
@@ -194,18 +205,21 @@ BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null) \
 [ "$BRANCH" = "$TRUNK" ] \
   || stop "a release is cut from $TRUNK, and this checkout is on $BRANCH"
 
-DIRTY=$(git status --porcelain --untracked-files=no)
-if [ -n "$DIRTY" ]; then
-  stop "there is work here that is not saved yet:
-$(printf '%s\n' "$DIRTY" | sed 's/^/      /')"
-fi
-
 if ! git fetch --quiet origin "$PUBLISHED" 2>/dev/null; then
   stop "could not reach $SOURCE to see what is already online"
-elif ! git merge-base --is-ancestor "origin/$PUBLISHED" HEAD; then
+elif ! git merge-base --is-ancestor "origin/$PUBLISHED" "$BASE_SHA"; then
   stop "what is online is ahead of this checkout — pull it down before releasing"
 fi
-[ "$BLOCKED" = 0 ] && ok "command-line login $WHO, on $TRUNK, nothing unsaved, and up to date with what is online"
+[ "$BLOCKED" = 0 ] && ok "command-line login $WHO, on $TRUNK, and up to date with what is online"
+
+# Use a separate index and committed files for all version edits and scripts.
+# A detached checkout also keeps the source branch unchanged during publication.
+RELEASE_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/atelier-release.XXXXXXXX") \
+  || die "could not create the temporary release directory"
+git worktree add --quiet --detach "$RELEASE_ROOT/checkout" "$BASE_SHA" \
+  || die "could not create the release checkout"
+cd "$RELEASE_ROOT/checkout" || die "could not enter the release checkout"
+say "releasing commit $BASE_SHA; uncommitted changes are ignored"
 
 # ── 2 of 6 ────────────────────────────────────────────────────────────────
 step "2/6  What is going out"
