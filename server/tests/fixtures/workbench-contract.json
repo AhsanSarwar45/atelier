@@ -89,6 +89,7 @@
   "watchFrames": [
     { "kind": "snapshot", "sessions": [] },
     { "kind": "opened", "session": { "id": "session-1", "provider": "claude", "externalId": "external-1", "projectId": "project-1", "projectPath": "/project", "cwd": "/project", "model": "sonnet", "permissionMode": "default", "effort": "high", "collaborationMode": "plan", "title": "Chat", "state": "idle", "createdAt": "2026-08-30T00:00:00.000Z", "lastActiveAt": "2026-08-30T00:00:01.000Z", "activity": "Ready" } },
+    { "kind": "row", "session": { "id": "session-1", "provider": "claude", "externalId": "external-1", "projectId": "project-1", "projectPath": "/project", "cwd": "/project", "model": "sonnet", "title": "Chat", "state": "idle", "createdAt": "2026-08-30T00:00:00.000Z", "lastActiveAt": "2026-08-30T00:00:01.000Z", "activity": "Ready" } },
     { "kind": "running", "sessions": [{ "id": "external-1", "client": "terminal", "doing": "thinking", "since": 1788048000000, "turnSince": 1788048000000, "detail": "Working", "told": true, "typicalMs": null }] },
     { "kind": "outside", "folders": ["/project"] },
     { "kind": "usage", "provider": "claude", "usage": { "available": false, "plan": null, "session": null, "week": null, "perModel": [], "credits": null, "driving": [], "at": "2026-08-30T00:00:00.000Z" } },

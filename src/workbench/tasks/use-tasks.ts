@@ -85,9 +85,12 @@ export function useTasks(projectId: string | null, sessionId?: string | null, re
   }, [projectId, refetch]);
 
   // Merged or not is read from git, and a merge changes no task, so no
-  // `tasks.changed` comes for it. The repository's own feed does.
+  // `tasks.changed` comes for it. The repository's own feed does. Each read
+  // asks git about every finished task, so it is read again only while a
+  // finished task is still unmerged: otherwise a commit has nothing to change.
+  const waitingOnMerge = tasks.some((task) => task.status === 'done' && task.merged === false);
   useEffect(() => {
-    if (!projectId || !repo) return;
+    if (!projectId || !repo || !waitingOnMerge) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const stop = onRepository(repo, () => {
       if (timer) clearTimeout(timer);
@@ -97,7 +100,7 @@ export function useTasks(projectId: string | null, sessionId?: string | null, re
       if (timer) clearTimeout(timer);
       stop();
     };
-  }, [projectId, repo, refetch]);
+  }, [projectId, repo, refetch, waitingOnMerge]);
 
   return useMemo(() => ({ tasks, loaded, error, refetch }), [tasks, loaded, error, refetch]);
 }

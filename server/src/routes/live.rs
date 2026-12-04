@@ -182,8 +182,18 @@ async fn relay_native_watch(state: workbench::WorkbenchState, tx: mpsc::Sender<T
         },
         received = updates.recv() => match received {
             Ok(update) => {
+                // A batch of a chat's history changes that chat's row and no
+                // other: send its row, not every chat's again (it was sent
+                // for every batch, each one reading every chat ever kept).
                 if update.batch_from.is_some() {
-                    if send_native_watch_snapshot(&state, &tx).await.is_none() { return; }
+                    match workbench::session_summary(state.database(), &update.session_id).await {
+                        Ok(Some(session)) => {
+                            let frame = serde_json::json!({"kind":"row","session":session});
+                            if tx.send(Tagged::new(Some("workbench"), frame.to_string())).await.is_err() { return; }
+                        }
+                        Ok(None) => {}
+                        Err(_) => if send_native_watch_snapshot(&state, &tx).await.is_none() { return; },
+                    }
                     continue;
                 }
                 if update.event.kind == crate::workbench::protocol::EventKind::SessionStarted {

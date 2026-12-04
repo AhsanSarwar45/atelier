@@ -11,7 +11,7 @@ use sysinfo::{ProcessRefreshKind, UpdateKind};
 
 pub const CHAT_ENV: &str = "ATELIER_CHAT_SESSION_ID";
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMemory {
     pub session_id: String,
@@ -27,7 +27,7 @@ pub struct ChatMemory {
 }
 
 /// One running container and the chat it is charged to (bw-meh1.2).
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerMemory {
     pub id: String,
@@ -49,7 +49,7 @@ pub struct ContainerMemory {
     pub working_dir: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessMemory {
     pub pid: u32,
@@ -68,7 +68,7 @@ pub struct ProcessMemory {
     pub outlived: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryReport {
     pub total_bytes: u64,
@@ -84,6 +84,9 @@ pub struct MemoryReport {
     /// are counted apart from `total_bytes` and by a different measure.
     pub container_bytes: u64,
     pub containers: Vec<ContainerMemory>,
+    /// Only the service's total, read from its group without walking a
+    /// process: `chats` and `process_details` are empty (see [`brief`]).
+    pub brief: bool,
 }
 
 /// The kernel's own account of the app's control group. The proportional
@@ -92,7 +95,7 @@ pub struct MemoryReport {
 /// badge's number and nothing on the badge said why. The kernel's
 /// out-of-memory killer acts on the group's pressure, not on either total,
 /// so that is shown as well (bw-ifjt.3).
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceMemory {
     /// Everything charged to the group, in RAM and in swap.
@@ -108,7 +111,7 @@ pub struct ServiceMemory {
 }
 
 /// A process in the app's group that is not among its descendants.
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OtherProcess {
     pub pid: u32,
@@ -346,6 +349,44 @@ pub fn service_stall() -> Option<u64> {
 #[cfg(not(target_os = "linux"))]
 pub fn service_stall() -> Option<u64> {
     None
+}
+
+/// The most any chat in the app's own service could be measured at, read from
+/// the service's group without walking a process: everything its processes
+/// can have resident or swapped, which is its anonymous memory, its shared
+/// memory, the files they have mapped and its swap. A chat's measure is its
+/// processes' proportional share of exactly those pages, so no chat measures
+/// over this. The page cache, which builds fill with gigabytes nobody holds,
+/// is left out. Only a systemd service's group counts, as for
+/// [`service_stall`].
+#[cfg(target_os = "linux")]
+pub fn service_held() -> Option<u64> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    if !group_is_ours(cgroup_path(&own)?, false) {
+        return None;
+    }
+    let group = own_group()?;
+    held_of(
+        &std::fs::read_to_string(group.join("memory.stat")).ok()?,
+        std::fs::read_to_string(group.join("memory.swap.current")).ok().as_deref(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn service_held() -> Option<u64> {
+    None
+}
+
+/// What [`service_held`] adds up, from a group's `memory.stat` and
+/// `memory.swap.current`.
+fn held_of(stat: &str, swap: Option<&str>) -> Option<u64> {
+    let swapped = swap.and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
+    Some(
+        stat_field(stat, "anon")?
+            .saturating_add(stat_field(stat, "shmem").unwrap_or(0))
+            .saturating_add(stat_field(stat, "file_mapped").unwrap_or(0))
+            .saturating_add(swapped),
+    )
 }
 
 /// The `full total` figure of a pressure file, in microseconds.
@@ -666,7 +707,83 @@ fn scan() -> Vec<Found> {
         .collect()
 }
 
+/// How long one reading is shared. Every open window's badge asks every
+/// three seconds, and the memory limit watch as often; each used to take its
+/// own reading of every process under the app.
+const REPORT_KEPT: std::time::Duration = std::time::Duration::from_millis(2500);
+
+/// What the app and its chats hold in memory, from a reading at most a moment
+/// old, shared by everyone who asks within it.
 pub async fn report(database: &ChatDb) -> Result<MemoryReport, String> {
+    static LAST: tokio::sync::Mutex<Option<(std::time::Instant, MemoryReport)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut last = LAST.lock().await;
+    if let Some((taken, report)) = last.as_ref() {
+        if taken.elapsed() < REPORT_KEPT {
+            return Ok(report.clone());
+        }
+    }
+    let report = measure(database).await?;
+    *last = Some((std::time::Instant::now(), report.clone()));
+    Ok(report)
+}
+
+/// The badge's number without the list behind it.
+///
+/// A closed badge shows one figure: the service's total, plus what containers
+/// a chat started hold. With no container running, that figure is the
+/// service group's own account — a few short files — so the walk of every
+/// process the full report takes, every three seconds in every window, is
+/// taken only while someone has the list open. Outside a systemd service, or
+/// with a container running, the full report is what the figure needs.
+pub async fn brief(database: &ChatDb) -> Result<MemoryReport, String> {
+    if super::docker::running().await.is_empty() {
+        if let Some(service) = tokio::task::spawn_blocking(service_brief).await.ok().flatten() {
+            return Ok(MemoryReport {
+                total_bytes: service.total_bytes,
+                swap_bytes: 0,
+                metric: MEMORY_METRIC,
+                process_count: 0,
+                chats: Vec::new(),
+                process_details: Vec::new(),
+                service: Some(service),
+                container_bytes: 0,
+                containers: Vec::new(),
+                brief: true,
+            });
+        }
+    }
+    report(database).await
+}
+
+/// The service group's account alone, when the app runs in a systemd
+/// service of its own.
+#[cfg(target_os = "linux")]
+fn service_brief() -> Option<ServiceMemory> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    if !group_is_ours(cgroup_path(&own)?, false) {
+        return None;
+    }
+    let group = own_group()?;
+    let (total, cache) = group_memory(&group)?;
+    Some(ServiceMemory {
+        total_bytes: total,
+        cache_bytes: cache,
+        pressure: std::fs::read_to_string(group.join("memory.pressure"))
+            .ok()
+            .as_deref()
+            .and_then(full_pressure)
+            .unwrap_or(0.0),
+        others: Vec::new(),
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn service_brief() -> Option<ServiceMemory> {
+    None
+}
+
+async fn measure(database: &ChatDb) -> Result<MemoryReport, String> {
     // Only what the report reads, and only from whom it reads it. Every process
     // on the machine is asked for its parent, which is one short file each;
     // only this app's own descendants are asked for their environment, which
@@ -852,6 +969,7 @@ pub async fn report(database: &ChatDb) -> Result<MemoryReport, String> {
         service,
         container_bytes: containers.iter().map(|container| container.bytes).sum(),
         containers,
+        brief: false,
     })
 }
 
@@ -1001,6 +1119,14 @@ fn depth(mut pid: Pid, parents: &HashMap<Pid, Option<Pid>>) -> usize {
 mod tests {
     use super::*;
 
+    #[test]
+    fn what_a_service_holds_leaves_out_its_page_cache() {
+        let stat = "anon 2000\nfile 900000\nkernel 50\nshmem 30\nfile_mapped 400\n";
+        assert_eq!(held_of(stat, Some("70\n")), Some(2500));
+        assert_eq!(held_of(stat, None), Some(2430));
+        assert_eq!(held_of("file 900000\n", Some("70")), None);
+    }
+
     fn a_stored_chat(id: &str) -> crate::workbench::store::Session {
         crate::workbench::store::Session {
             id: id.into(),
@@ -1050,7 +1176,7 @@ mod tests {
                 .sum::<u64>()
         };
         let before = read();
-        let report = report(&database).await.unwrap();
+        let report = measure(&database).await.unwrap();
         let after = read();
         let _ = running.kill();
         let _ = running.wait();
