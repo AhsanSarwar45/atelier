@@ -1226,11 +1226,12 @@ impl WorkbenchRegistry {
         let with_password = op == "approve" && request.get("assertion").is_none_or(Value::is_null);
         let reply = tokio::task::spawn_blocking(move || {
             // Approved on this computer: the user types their password into
-            // the password window instead of using a passkey.
+            // the password window instead of using a passkey. The window
+            // opens in the background; the grant's status says it is open.
             if with_password {
                 let id = request["id"].as_str().unwrap_or_default().to_string();
                 let challenge = request["challenge"].as_str().ok_or("challenge is required")?.to_string();
-                crate::root_grant::elevate::approve(&id, &challenge)?;
+                crate::root_grant::password::start(&id, &challenge);
                 return crate::root_grant::call(serde_json::json!({ "op": "status", "id": id }));
             }
             // A passkey added in Settings without a code: get one as root,
@@ -1244,7 +1245,11 @@ impl WorkbenchRegistry {
             .map_err(|error| error.to_string())??;
         Ok(match op.as_str() {
             "keys" | "enroll" | "narrow" => reply,
-            _ => reply["grant"].clone(),
+            _ => {
+                let mut grant = reply["grant"].clone();
+                crate::root_grant::password::annotate(&mut grant);
+                grant
+            }
         })
     }
 
