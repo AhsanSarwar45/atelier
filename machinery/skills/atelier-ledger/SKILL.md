@@ -23,7 +23,8 @@ something, and record the result when you have one.
 | Dispute an entry | `atelier tool ledger contest SLUG N --reason TEXT --evidence TEXT` |
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
-| Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+| Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET [--cooldown SECONDS]`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+| Read this chat's watcher notes, or dismiss one | `atelier tool watcher notes [--all]`, `atelier tool watcher dismiss NOTE --reason TEXT` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 
 ## Topics
@@ -40,6 +41,12 @@ area's topic.
    (`path-tracer`), its plain name, and a summary of what belongs in it,
    which later chats read to choose.
 3. Work that spans two areas attaches to both.
+
+A new chat's first message passes through the topic picker before the turn
+starts: one model call that attaches the chat to the topic its work is in,
+or makes one when none fits. Workers and forks copy their parent's topics.
+Check the pick with `atelier tool ledger context`, and attach or detach if
+it is wrong. A topic nobody used for 14 days is removed.
 
 The user renames, merges and deletes topics in the project's settings,
 under Topics.
@@ -87,6 +94,8 @@ The ledger gives each entry a status from what it gives.
 - `unsourced`: a finding with no source, or one only inferred.
 - `stale`: a file the entry rests on changed since its commit. A decision
   that relies on a stale entry is flagged for review.
+- `needs review`: the scribe doubts it and says why, such as numbers from a
+  build without the change. Check it, then contest or explain it; that clears the mark.
 - `contested`: disputed. `in-progress`, or `abandoned` when its chat stopped.
 
 An explanation is technical: what a profile, a measurement or a log showed,
@@ -101,24 +110,28 @@ reopens the user's decision.
   it is worth repeating, send it with `--despite N --reason TEXT`; the
   reason is kept in the entry's history. A retry of an unexplained attempt
   goes, with a note to find out why.
-- Watchers are side agents the app runs on this chat and its workers: at a
-  turn's end, when a compaction starts, every few minutes and after a number
-  of tool calls, only when there is something new to read, and no more often
-  than their cooldown. Answering a watcher's question does not run it again. `scribe` records
-  entries, `redundancy` warns of repeats, `drift` warns of work against what the
-  chat was asked to do: the user's messages, the brief and messages from
-  the main chat, a workflow stage's prompt and the chat's open tasks.
-  `performance` raises a cost out of proportion to the work's share, such as
-  one effect taking most of a frame. `verification` raises a result its
-  evidence does not support, such as a timing taken from a build that does
-  not hold the change. A warning cites the entry, the words of
-  the request or the number; answer it with evidence, or change course.
-- A note that cannot wait (an urgent concern, or a repeat or drift during a
-  turn) interrupts the chat. Other notes wait in the chat's tray and come
-  with its next message, under "Watcher notes". A worker's notes go to its
-  orchestrator instead, inside the worker's report: the orchestrator decides
-  what the worker should hear, and passes on only what matters. A worker
-  waiting on its own run, with nothing new in the ledger, sends no report.
-- Each watcher runs in a side chat of its own, on this chat's account and
-  model unless the user picked others. That chat is not one of your
-  workers.
+- A watcher run is one model call on this chat's account and model, unless
+  the user picked others. It is told what earlier runs checked, the notes it
+  raised before, and how the chat answered them, so it does not check the
+  same fact twice. A watcher runs only when the chat did something new, and
+  no more often than its cooldown.
+- There are two kinds. A guard looks at each stop, and `redundancy` also
+  every 30 tool calls. The scribe runs when a compaction starts, when a
+  chat stops for good and every 10 minutes, and reads the whole tree.
+- `scribe` records entries and asks about unexplained attempts. An entry it
+  doubts, such as numbers from a build without the change, is marked needs
+  review with the reason. `redundancy` warns of repeats, `drift` of work
+  against what the chat was asked to do. `performance` raises a cost out of
+  proportion to the work's share. `verification` raises a result its
+  evidence does not support. A note cites the entry, the words of the
+  request or the number; answer it with evidence, or change course.
+- An urgent concern, or a repeat or drift during a turn, interrupts the
+  chat. Other notes wait in the chat's tray and come with its next message,
+  under "Watcher notes", at most every two minutes. A worker's notes go to
+  its orchestrator inside the worker's report; the orchestrator passes on
+  only what matters.
+- A note that is wrong or not needed: `atelier tool watcher dismiss NOTE
+  --reason TEXT`. The watcher raises it again only with new evidence. A
+  note nobody answers expires after a day.
+- Watchers share a daily budget of $20. Once it is spent they wait until
+  midnight. Three failed runs in a row pause a watcher, with the reason.

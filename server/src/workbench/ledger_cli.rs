@@ -28,10 +28,12 @@ const WATCHER_USAGE: &str = "usage:
   atelier tool watcher preset show ID
   atelier tool watcher preset save --scope project|install [--file FILE]   (preset JSON, or stdin)
   atelier tool watcher preset delete ID --scope project|install
-  atelier tool watcher add PRESET [--interval SECONDS] [--tool-calls N] [--events turn-end,compaction,worker-report]
+  atelier tool watcher add PRESET [--cooldown SECONDS]
   atelier tool watcher list
   atelier tool watcher pause ID | resume ID | run ID | stop ID | remove ID
   atelier tool watcher runs ID
+  atelier tool watcher notes [--all]
+  atelier tool watcher dismiss NOTE --reason TEXT
 ";
 
 fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
@@ -250,16 +252,17 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
         "presets" | "list" => json!({"action": action, "session": session}),
         "add" => {
             let mut triggers = serde_json::Map::new();
-            if let Some(seconds) = flag(rest, "--interval") {
-                triggers.insert("intervalSeconds".into(), json!(seconds.parse::<u64>().map_err(|_| WATCHER_USAGE.to_string())?));
-            }
-            if let Some(count) = flag(rest, "--tool-calls") {
-                triggers.insert("toolCalls".into(), json!(count.parse::<u64>().map_err(|_| WATCHER_USAGE.to_string())?));
-            }
-            if let Some(events) = flag(rest, "--events") {
-                triggers.insert("events".into(), json!(events.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()));
+            if let Some(seconds) = flag(rest, "--cooldown") {
+                triggers.insert("cooldownSeconds".into(), json!(seconds.parse::<u64>().map_err(|_| WATCHER_USAGE.to_string())?));
             }
             json!({"action": "add", "session": session, "preset": id()?, "triggers": triggers})
+        }
+        "notes" => json!({"action": "notes", "session": session, "all": rest.iter().any(|word| word == "--all")}),
+        "dismiss" => {
+            let note = id()?.trim_start_matches('#').parse::<i64>().map_err(|_| WATCHER_USAGE.to_string())?;
+            let reason = flag(rest, "--reason").map(str::trim).filter(|r| !r.is_empty())
+                .ok_or_else(|| "say why the note is wrong or not needed: --reason TEXT".to_string())?;
+            json!({"action": "dismiss", "session": session, "note": note, "reason": reason})
         }
         "pause" | "resume" | "run" | "stop" | "remove" | "runs" => json!({"action": action, "session": session, "watcher": id()?}),
         _ => return Err(WATCHER_USAGE.to_string()),
@@ -308,6 +311,17 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
                 }
             }
         }
+        "notes" => {
+            let notes = value["notes"].as_array().cloned().unwrap_or_default();
+            if notes.is_empty() {
+                println!("No notes.");
+            }
+            for note in notes {
+                let outcome = note["outcome"].as_str().unwrap_or("waiting");
+                println!("#{}  {}  {}: {}", note["id"], outcome, note["watcher"].as_str().unwrap_or(""), note["text"].as_str().unwrap_or(""));
+            }
+        }
+        "dismiss" => println!("Dismissed note #{}. A watcher raises it again only with new evidence.", value["note"]),
         "add" => println!("Added watcher {}.", id()?),
         "run" => println!("Running {}. Its notes come with this chat's next message, or at once when they cannot wait.", id()?),
         _ => println!("Done."),

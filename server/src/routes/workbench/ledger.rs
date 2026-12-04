@@ -343,9 +343,17 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let topics = suggestions(&state, &session, text).await?;
             Ok(Json(json!({"topics": topics})))
         }
+        "topics" => {
+            // The chat's topics alone, for its header; no entries are read.
+            let session = place.session.clone().ok_or_else(|| ApiError::from("session is required".to_string()))?;
+            let (id, parent) = (session.id.clone(), session.parent_session_id.clone());
+            let found = read(&state, move |db| ledger::attached(db, &id, parent.as_deref())).await?;
+            let topics: Vec<Value> = found.iter().map(|t| json!({"slug": t.slug, "name": t.name, "summary": t.summary})).collect();
+            Ok(Json(json!({"topics": topics})))
+        }
         "view" => view(&state, &place).await,
         other => Err(format!(
-            "{other} is not a ledger action; use topic.create, topic.list, topic.update, topic.merge, topic.delete, attach, detach, add, list, search, contest, reopen, explain, finish, context, suggest or view"
+            "{other} is not a ledger action; use topic.create, topic.list, topic.update, topic.merge, topic.delete, attach, detach, add, list, search, contest, reopen, explain, finish, context, suggest, topics or view"
         ).into()),
     }
 }

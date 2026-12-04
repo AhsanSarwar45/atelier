@@ -134,7 +134,9 @@ test('a ledger summary interrupts a busy chat and never waits in its queue', asy
 
   // Read straight away: the long command runs for three minutes, so a row
   // and the agent's next answer inside twenty seconds mean the turn was cut.
-  const row = page.getByTestId('automated-message').filter({ hasText: 'Ledger summary: tiles, 1 entry' });
+  // The topic picker attached the chat to a topic before its first turn, so
+  // the line may name that one too.
+  const row = page.getByTestId('automated-message').filter({ hasText: /Ledger summary: (.*; )?tiles, 1 entry/ });
   await expect(row).toHaveCount(1, { timeout: 20_000 });
   expect(Date.now() - attachedAt).toBeLessThan(20_000);
   // The scripted agent answers any other prompt with its question form: it

@@ -1,12 +1,11 @@
 'use client';
 
 /**
- * The chat's watchers in its details (docs/designs/ledgers-and-watchers.md,
- * How it looks): side agents the app runs on this chat's events, on an
- * interval and after a number of tool calls. Each runs in a chat of its own
- * and is drawn as a worker is: the model, effort and account that chat runs
- * on, with Pause or Resume, Run now, Stop, Account and model, and Delete.
- * Opening a watcher opens its chat.
+ * The chat's watchers in its details (docs/designs/watchers-and-topics.md):
+ * guards that check the chat's stops, and the Scribe that keeps its ledger.
+ * Each run is one model call on the account, model and effort shown, and
+ * each card says what the watcher's week cost and how often its notes were
+ * acted on, with Pause or Resume, Run now, Stop, Account and model, and Delete.
  */
 
 import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
@@ -14,7 +13,7 @@ import { forwardRef, useCallback, useEffect, useState, type ComponentProps } fro
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, Clock, Cpu, Eye, Gauge, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, SlidersHorizontal, Square, Trash2, UserRound, Zap } from 'lucide-react';
+import { AlertTriangle, BarChart3, Clock, Cpu, Eye, Gauge, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, SlidersHorizontal, Square, Trash2, UserRound, Zap } from 'lucide-react';
 
 import {
   AlertDialog,
@@ -58,8 +57,6 @@ export type WatcherRow = {
   /** How many times it has run on this chat, and how many entries those runs recorded. */
   runs?: number;
   entries?: number;
-  /** The chat it runs in, once it has run. */
-  chat?: string | null;
   /** The account, model and effort its chat runs on: the watched chat's own unless changed. */
   provider?: string | null;
   profile?: string | null;
@@ -67,7 +64,23 @@ export type WatcherRow = {
   effort?: string | null;
   /** The run in flight, while it is checking. */
   current?: { chat: string; chatName?: string | null; trigger: string; since: string } | null;
+  /** Its last seven days: runs, dollars, notes raised, and notes acted on. */
+  stats?: { runs: number; cost: number; notes: number; acted: number } | null;
+  /** Under one note in five acted on this week. */
+  rarelyUseful?: boolean;
+  /** Why the app paused it, such as three failed runs in a row. */
+  pausedReason?: string | null;
 };
+
+/** "12 runs · $0.84 · 10 notes · 10% acted": a watcher's week. */
+export function weekLine(stats: NonNullable<WatcherRow['stats']>): string {
+  const parts = [`${stats.runs} ${stats.runs === 1 ? 'run' : 'runs'}`, `$${stats.cost.toFixed(2)}`];
+  if (stats.notes > 0) {
+    parts.push(`${stats.notes} ${stats.notes === 1 ? 'note' : 'notes'}`);
+    parts.push(`${Math.round((stats.acted / stats.notes) * 100)}% acted`);
+  }
+  return parts.join(' · ');
+}
 
 /** "just now", "5 min ago", "3 h ago", "2 d ago". */
 export function since(at: string, now = Date.now()): string {
@@ -107,8 +120,8 @@ function accountName(row: WatcherRow, accounts: Choices['accounts']): string | n
 }
 
 /**
- * The account, model and effort a watcher's chat runs on, from the same rows
- * the Workers picker uses. A change starts its next run in a new chat.
+ * The account, model and effort a watcher's runs use, from the same rows
+ * the Workers picker uses. A change applies from its next run.
  */
 function RunsOnMenu({
   row,
@@ -204,8 +217,6 @@ interface WatcherActions {
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onRun: (id: string) => void;
-  /** Opens the watcher's chat, by its id. */
-  onOpen: (chat: string) => void;
   onStop: (id: string) => void;
   onDelete: (id: string) => void;
   onConfigure: (id: string, runsOn: RunsOn) => void;
@@ -219,7 +230,6 @@ function WatcherCard({
   onPause,
   onResume,
   onRun,
-  onOpen,
   onStop,
   onDelete,
   onConfigure,
@@ -237,10 +247,24 @@ function WatcherCard({
         kindLabel="watcher"
         icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
         name={row.name}
-        openLabel={`Open ${row.name}`}
-        onOpen={row.chat ? () => onOpen(row.chat!) : undefined}
         quiet={row.paused}
         state={watcherState(row)}
+        badge={
+          row.rarelyUseful ? (
+            <Tooltip label="Under one note in five was acted on this week">
+              <span data-slot="watcher-rarely-useful" className="shrink-0 rounded-sm bg-warning/15 px-1 text-[10px] font-medium text-warning">
+                Rarely useful
+              </span>
+            </Tooltip>
+          ) : undefined
+        }
+        after={
+          row.paused && row.pausedReason ? (
+            <span data-slot="watcher-paused-reason" className="block min-w-0 truncate text-[11px] text-muted-foreground">
+              {row.pausedReason}
+            </span>
+          ) : undefined
+        }
         stats={
           <>
             {model && (
@@ -267,10 +291,16 @@ function WatcherCard({
                 {row.lastRun ? since(row.lastRun, now) : 'Not run yet'}
               </CardStat>
             )}
-            {(row.runs ?? 0) > 0 && (
-              <CardStat icon={RotateCw} slot="watcher-runs" tip="Runs">
-                {row.runs}
+            {row.stats ? (
+              <CardStat icon={BarChart3} slot="watcher-stats" tip="This week">
+                {weekLine(row.stats)}
               </CardStat>
+            ) : (
+              (row.runs ?? 0) > 0 && (
+                <CardStat icon={RotateCw} slot="watcher-runs" tip="Runs">
+                  {row.runs}
+                </CardStat>
+              )
             )}
             {(row.entries ?? 0) > 0 && (
               <CardStat icon={NotebookPen} slot="watcher-entries" tip="Entries recorded">
@@ -302,7 +332,7 @@ function WatcherCard({
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
-          <AlertDialogDescription>The watcher and its chat will be deleted.</AlertDialogDescription>
+          <AlertDialogDescription>The watcher and what it has checked will be deleted.</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => onDelete(row.id)}>Delete</AlertDialogAction>
@@ -313,8 +343,12 @@ function WatcherCard({
   );
 }
 
+/** The project's daily watcher budget: what it allows, today's cost, and whether that is spent. */
+export type WatcherBudget = { dollars: number; cost: number; spent: boolean };
+
 export function WatchersList({
   watchers,
+  budget = null,
   sessionId = '',
   accounts = {},
   providers = [],
@@ -325,6 +359,8 @@ export function WatchersList({
   ...actions
 }: WatcherActions & {
   watchers: WatcherRow[];
+  /** When it is spent, watchers pause until midnight and the list says so. */
+  budget?: WatcherBudget | null;
   /** True until the first read arrives, so an empty list is not shown as "No watchers". */
   loading?: boolean;
   /** True when the first read failed, so there is nothing to show. */
@@ -366,14 +402,21 @@ export function WatchersList({
   }
   const choices = { accounts, providers };
   return (
-    <GroupedCardList
+    <>
+      {budget?.spent && (
+        <p role="status" data-testid="watcher-budget-spent" className="text-xs text-warning">
+          {`Daily budget of $${budget.dollars.toFixed(2)} spent. Watchers resume at midnight.`}
+        </p>
+      )}
+      <GroupedCardList
       testId="watchers-list"
       live={watchers.filter((row) => !row.paused)}
       finished={watchers.filter((row) => row.paused)}
       finishedWord="paused"
       keyOf={(row) => row.id}
       draw={(row) => <WatcherCard key={row.id} row={row} now={now} sessionId={sessionId} choices={choices} {...actions} />}
-    />
+      />
+    </>
   );
 }
 
@@ -402,8 +445,9 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 }
 
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
-export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; onOpenChat?: (id: string) => void }) {
+export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
+  const [budget, setBudget] = useState<WatcherBudget | null>(null);
   // Whether the first read has arrived, so the list does not claim "No watchers" while it loads.
   const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
@@ -420,8 +464,11 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
   })();
 
   const load = useCallback(async () => {
-    const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
-    if (answer) setWatchers(answer.watchers ?? []);
+    const answer = await ask<{ watchers: WatcherRow[]; budget?: WatcherBudget }>({ action: 'list', session: sessionId });
+    if (answer) {
+      setWatchers(answer.watchers ?? []);
+      setBudget(answer.budget ?? null);
+    }
     // A failed refresh keeps what was read; only a failed first read is shown.
     setRead((was) => (answer ? 'ready' : was === 'ready' ? 'ready' : 'failed'));
   }, [sessionId]);
@@ -469,6 +516,7 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
     <div className="flex flex-col gap-1.5">
       <WatchersList
         watchers={watchers}
+        budget={budget}
         loading={read === 'loading'}
         failed={read === 'failed'}
         onRetry={() => {
@@ -478,7 +526,6 @@ export function WatchersSection({ sessionId, onOpenChat }: { sessionId: string; 
         onPause={(id) => void act('pause', id)}
         onResume={(id) => void act('resume', id)}
         onRun={(id) => void act('run', id)}
-        onOpen={(chat) => onOpenChat?.(chat)}
         onStop={(id) => void act('stop', id)}
         onDelete={(id) => void act('remove', id)}
         onConfigure={(id, runsOn) => void ask({ action: 'configure', session: sessionId, watcher: id, runsOn }).then(load)}

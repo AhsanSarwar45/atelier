@@ -1,18 +1,18 @@
 /**
- * A watcher is a side chat of its own, drawn as a worker is
- * (docs/designs/ledgers-and-watchers.md, How it looks): its card shows the
- * account, model and effort that chat runs on with the same stats a worker
- * card has, opens that chat, stops a run, is deleted with its chat, and
- * changes its account and model from the same menu the Workers picker uses.
- * There is no runs panel, and a card's stats wrap rather than run off it.
+ * A watcher's card, drawn as a worker's is (docs/designs/ledgers-and-watchers.md,
+ * How it looks): it shows the account, model and effort its runs use with the
+ * same stats a worker card has, stops a run, is deleted after a confirmation,
+ * and changes its account and model from the same menu the Workers picker
+ * uses. A run is one model call with no chat, so the card has nothing to
+ * open. There is no runs panel, and a card's stats wrap rather than run off it.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ProfileChoice, RestoreRow } from '@/workbench/protocol';
 import type { ProviderAvailability } from '@/workbench/providers';
 import { WatchersList, WatchersSection, type WatcherRow } from '@/workbench/watchers-section';
-import { WorkersList, workersOf } from '@/workbench/workers-section';
+import { WorkersList } from '@/workbench/workers-section';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/workbench/use-session', async (original) => ({
@@ -32,7 +32,6 @@ const WATCHER: WatcherRow = {
   lastRun: null,
   warnings: 0,
   paused: false,
-  chat: 'side-1',
   provider: 'claude',
   profile: 'work',
   model: 'claude-opus-4-1',
@@ -65,7 +64,6 @@ function list(over: Partial<Parameters<typeof WatchersList>[0]> = {}) {
     onPause: vi.fn(),
     onResume: vi.fn(),
     onRun: vi.fn(),
-    onOpen: vi.fn(),
     onStop: vi.fn(),
     onDelete: vi.fn(),
     onConfigure: vi.fn(),
@@ -97,10 +95,9 @@ it('a watcher with no model of its own shows none rather than its provider', () 
   expect(card.textContent).not.toMatch(/\bclaude\b/);
 });
 
-it('opening a watcher opens its chat', () => {
-  const props = list();
-  fireEvent.click(within(screen.getByTestId('agent-card')).getByRole('button', { name: 'Open Redundancy guard' }));
-  expect(props.onOpen).toHaveBeenCalledWith('side-1');
+it('a watcher card has no open button, since a run starts no chat', () => {
+  list();
+  expect(within(screen.getByTestId('agent-card')).queryByRole('button', { name: 'Open Redundancy guard' })).toBeNull();
 });
 
 it('a checking watcher is stopped from its card, and any watcher is deleted after a confirmation', async () => {
@@ -135,13 +132,10 @@ it("a watcher's account and model are changed from its card", async () => {
   expect(props.onConfigure).toHaveBeenCalledWith('redundancy', expect.objectContaining({ provider: 'claude', profileId: 'system' }));
 });
 
-it('the watchers section opens the chat instead of a runs panel', async () => {
+it('the watchers section shows no runs panel', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ watchers: [WATCHER], presets: [] }), { status: 200 })));
-  const onOpenChat = vi.fn();
-  render(<WatchersSection sessionId="o1" onOpenChat={onOpenChat} />);
-  const open = await screen.findByRole('button', { name: 'Open Redundancy guard' });
-  fireEvent.click(open);
-  await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith('side-1'));
+  render(<WatchersSection sessionId="o1" />);
+  await screen.findByRole('listitem', { name: 'Redundancy guard' });
   expect(screen.queryByTestId('watcher-runs')).toBeNull();
 });
 
@@ -151,12 +145,6 @@ it("a card's stats wrap onto another line instead of being cut off", () => {
   expect(stats).toBeTruthy();
   expect(stats.className).toMatch(/\bflex-wrap\b/);
   expect(stats.className).not.toMatch(/\boverflow-hidden\b/);
-});
-
-it("a watcher's chat is not among the chat's workers", () => {
-  const side = { ...WORKER, sessionId: 'side-1', name: 'Redundancy guard', origin: 'watcher' } as unknown as RestoreRow;
-  const self = { ...WORKER, sessionId: 'o1', parentSessionId: null } as unknown as RestoreRow;
-  expect(workersOf([self, WORKER, side], 'o1').map((row) => row.sessionId)).toEqual(['w1']);
 });
 
 it("a watcher card's new controls are named buttons that work from the keyboard", async () => {

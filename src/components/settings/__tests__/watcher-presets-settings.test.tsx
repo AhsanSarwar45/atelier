@@ -8,14 +8,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { sourceOf, triggerSummary, WatcherPresetsSettings, type WatcherPreset } from '@/components/settings/watcher-presets-settings';
+import { kindOf, runsSummary, sourceOf, WatcherPresetsSettings, type WatcherPreset } from '@/components/settings/watcher-presets-settings';
 
 const SCRIBE: WatcherPreset = {
   id: 'scribe',
   name: 'Scribe',
   prompt: 'You are the scribe.',
   scope: 'tree',
-  triggers: { events: ['turn-end', 'compaction'], intervalSeconds: 600, toolCalls: 30, cooldownSeconds: 300 },
+  kind: 'scribe',
+  triggers: { cooldownSeconds: 300 },
   returns: ['entries', 'asks'],
   builtIn: true,
   savedIn: null,
@@ -59,21 +60,21 @@ async function openScribe() {
   return prompt;
 }
 
-it('lists each preset with its triggers and where it comes from', async () => {
+it('lists each preset with its kind, when it runs, and where it comes from', async () => {
   await shown('p1');
   const row = screen.getByTestId('watcher-preset-row-scribe');
   expect(row.textContent).toContain('Built in');
-  expect(row.textContent).toContain('Turn end · compaction · every 10 min · after 30 tool calls');
+  expect(row.textContent).toContain('Scribe · compaction · chat stopped · every 10 min');
 });
 
-it('opens a built-in with its prompt and triggers in settings rows', async () => {
+it('opens a built-in with its prompt and kind in settings rows, and no events to pick', async () => {
   await shown('p1');
   const prompt = await openScribe();
   expect(prompt.value).toBe('You are the scribe.');
-  expect(screen.getByLabelText('When a turn ends').getAttribute('data-state')).toBe('checked');
-  expect(screen.getByLabelText('When a worker reports').getAttribute('data-state')).toBe('unchecked');
-  expect((screen.getByLabelText('Every') as HTMLInputElement).value).toBe('10');
-  expect((screen.getByLabelText('After') as HTMLInputElement).value).toBe('30');
+  expect(screen.getByRole('radio', { name: 'Scribe' }).getAttribute('data-state')).toBe('on');
+  expect(screen.queryByLabelText('When a turn ends')).toBeNull();
+  expect(screen.queryByLabelText('Every')).toBeNull();
+  expect(screen.queryByLabelText('After')).toBeNull();
   expect(screen.getByLabelText('Watch workers').getAttribute('data-state')).toBe('checked');
 });
 
@@ -81,12 +82,11 @@ it('saves a change for the project, and lists it as Edited', async () => {
   await shown('p1');
   const prompt = await openScribe();
   fireEvent.change(prompt, { target: { value: 'Only benchmarks.' } });
-  fireEvent.change(screen.getByLabelText('Every'), { target: { value: '5' } });
-  fireEvent.click(screen.getByLabelText('When the chat compacts'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByRole('status');
   expect(saved.scribe.savedIn).toBe('project');
-  expect(saved.scribe.triggers).toEqual({ events: ['turn-end'], intervalSeconds: 300, toolCalls: 30, cooldownSeconds: 300 });
+  expect(saved.scribe.kind).toBe('scribe');
+  expect(saved.scribe.triggers).toEqual({ cooldownSeconds: 300 });
   expect(asks.find((a) => a.action === 'preset.save')?.projectId).toBe('p1');
 
   fireEvent.click(screen.getByTestId('back-to-list'));
@@ -119,15 +119,30 @@ it('refuses a watcher that sends nothing back', async () => {
   expect(saved).toEqual({});
 });
 
-it('gives a new preset every kind of reply and the default cooldown', async () => {
+it('makes a new preset a guard that sends every kind of note, with the default cooldown', async () => {
   await shown('p1');
   fireEvent.click(screen.getByRole('button', { name: 'New preset' }));
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'API guard' } });
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Flag API changes.' } });
+  expect(screen.queryByLabelText('Ledger entries')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByRole('status');
-  expect(saved['api-guard'].returns).toEqual(['entries', 'warnings', 'drift', 'concerns', 'asks']);
+  expect(saved['api-guard'].kind).toBe('guard');
+  expect(saved['api-guard'].returns).toEqual(['warnings', 'drift', 'concerns', 'asks']);
   expect(saved['api-guard'].triggers.cooldownSeconds).toBe(180);
+});
+
+it('saves a preset turned into a scribe, with ledger entries to send back', async () => {
+  await shown('p1');
+  fireEvent.click(screen.getByRole('button', { name: 'New preset' }));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Notes keeper' } });
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Record benchmarks.' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Scribe' }));
+  expect(screen.getByLabelText('Ledger entries').getAttribute('data-state')).toBe('checked');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('status');
+  expect(saved['notes-keeper'].kind).toBe('scribe');
+  expect(saved['notes-keeper'].returns).toContain('entries');
 });
 
 it('saves for every project from the app settings', async () => {
@@ -149,8 +164,11 @@ it('refuses to save a new preset without a prompt', async () => {
   expect(saved).toEqual({});
 });
 
-it('summarises triggers and sources', () => {
-  expect(triggerSummary({ events: [], intervalSeconds: 0, toolCalls: 0 })).toBe('Only when run manually');
+it('summarises when each kind runs, and reads a kind a preset does not say', () => {
+  expect(runsSummary('guard', ['warnings'])).toBe('Guard · each stop · every 30 tool calls');
+  expect(runsSummary('guard', ['concerns'])).toBe('Guard · each stop');
+  expect(kindOf({ returns: ['entries', 'asks'] })).toBe('scribe');
+  expect(kindOf({ returns: ['concerns'] })).toBe('guard');
   expect(sourceOf({ ...SCRIBE, savedIn: 'install' }, 'project').label).toBe('All projects');
   expect(sourceOf({ ...SCRIBE, savedIn: 'install', replaces: SCRIBE }, 'install').label).toBe('Edited');
   expect(sourceOf({ ...SCRIBE, savedIn: 'project' }, 'project').label).toBe('Custom');

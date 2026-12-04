@@ -590,6 +590,15 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-ledger"
   },
   {
+    "path": "tool ledger fields",
+    "args": "[TYPE]",
+    "summary": "List the fields each ledger entry type takes",
+    "example": "atelier tool ledger fields tried",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
     "path": "tool ledger list",
     "args": "SLUG [--type TYPE]",
     "summary": "List a topic's ledger entries",
@@ -690,7 +699,7 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool watcher add",
-    "args": "PRESET [--interval SECONDS] [--tool-calls N] [--events LIST]",
+    "args": "PRESET [--cooldown SECONDS]",
     "summary": "Add a watcher to this chat",
     "example": "atelier tool watcher add redundancy",
     "effect": "write",
@@ -747,6 +756,24 @@ export const ATELIER_COMMANDS = [
     "args": "ID",
     "summary": "Remove a watcher from this chat",
     "example": "atelier tool watcher remove redundancy",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher notes",
+    "args": "[--all]",
+    "summary": "List the watcher notes waiting for this chat, or every note with --all",
+    "example": "atelier tool watcher notes",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher dismiss",
+    "args": "NOTE --reason TEXT",
+    "summary": "Dismiss a watcher note with the reason it is wrong or not needed",
+    "example": "atelier tool watcher dismiss 4 --reason \"the patch is in the timed build\"",
     "effect": "write",
     "audience": "agent",
     "guide": "atelier-ledger"

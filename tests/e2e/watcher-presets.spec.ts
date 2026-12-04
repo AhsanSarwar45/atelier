@@ -81,34 +81,34 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     const presets = page.getByTestId('watcher-presets-settings');
     const scribeRow = presets.getByTestId('watcher-preset-row-scribe');
     await expect(scribeRow).toContainText('Built in');
-    await expect(scribeRow).toContainText('Turn end · compaction · worker report · every 10 min');
-    await expect(scribeRow).not.toContainText('tool calls');
+    await expect(scribeRow).toContainText('Scribe · compaction · chat stopped · every 10 min');
     await page.screenshot({ path: `${SHOTS}/settings-list.png` });
 
-    // 2. A built-in shows its prompt and triggers as settings rows.
+    // 2. A built-in shows its prompt and kind as settings rows; the kind decides when it runs.
     await scribeRow.click();
     const prompt = presets.getByLabel('Prompt');
     await expect(prompt).toHaveValue(/^You are the scribe/);
-    await expect(presets.getByLabel('When a turn ends')).toHaveAttribute('data-state', 'checked');
-    await expect(presets.getByLabel('Every')).toHaveValue('10');
-    await expect(presets.getByLabel('After')).toHaveValue('');
+    await expect(presets.getByRole('radio', { name: 'Scribe' })).toHaveAttribute('data-state', 'on');
+    await expect(presets.getByLabel('When a turn ends')).toHaveCount(0);
+    await expect(presets.getByLabel('Every')).toHaveCount(0);
     await expect(presets.getByLabel('Cooldown')).toHaveValue('5');
     await expect(presets.getByLabel('Ledger entries')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Concerns')).toHaveAttribute('data-state', 'unchecked');
     await page.screenshot({ path: `${SHOTS}/settings-editor.png` });
+    await presets.getByRole('radio', { name: 'Scribe' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: `${SHOTS}/settings-runs.png` });
 
     // 3. Changed for this project; the command line sees the change.
     await prompt.fill('Record only benchmark results.');
-    await presets.getByLabel('When the chat compacts').click();
-    await presets.getByLabel('Every').fill('5');
     await presets.getByLabel('Cooldown').fill('10');
     await presets.getByLabel('Questions').click();
     await presets.getByRole('button', { name: 'Save' }).click();
     await expect(presets.getByRole('status')).toHaveText('Saved');
     const shown = watcher(chat, ['preset', 'show', 'scribe']);
     expect(JSON.parse(shown).prompt).toBe('Record only benchmark results.');
-    expect(JSON.parse(shown).triggers).toEqual({ events: ['turn-end', 'worker-report'], intervalSeconds: 300, toolCalls: 0, cooldownSeconds: 600 });
+    expect(JSON.parse(shown).kind).toBe('scribe');
+    expect(JSON.parse(shown).triggers).toEqual({ cooldownSeconds: 600 });
     expect(JSON.parse(shown).returns).toEqual(['entries']);
     await page.reload();
     await expect(presets.getByLabel('Cooldown')).toHaveValue('10');
@@ -157,13 +157,14 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     // 8. One saved from the command line shows in the project's settings.
     watcher(chat, ['preset', 'save', '--scope', 'project'], JSON.stringify({
       id: 'docs-guard', name: 'Docs guard', prompt: 'Warn when code changes without its docs.',
-      triggers: { events: ['turn-end'], intervalSeconds: 0, toolCalls: 0 },
+      kind: 'guard', returns: ['warnings'], triggers: { cooldownSeconds: 120 },
     }));
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${chat}&settings=watchers`);
     await expect(presets.getByTestId('watcher-preset-row-docs-guard')).toContainText('Custom', { timeout: 60_000 });
     await presets.getByTestId('watcher-preset-row-docs-guard').click();
     await expect(prompt).toHaveValue('Warn when code changes without its docs.');
-    await expect(presets.getByLabel('Every')).toHaveValue('');
+    await expect(presets.getByRole('radio', { name: 'Guard' })).toHaveAttribute('data-state', 'on');
+    await expect(presets.getByLabel('Cooldown')).toHaveValue('2');
   } finally {
     if (chat) await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId: chat } });
     // Global presets live outside the test project.

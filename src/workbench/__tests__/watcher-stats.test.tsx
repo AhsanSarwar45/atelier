@@ -10,7 +10,7 @@ import { WatchersList, type WatcherRow } from '@/workbench/watchers-section';
 
 afterEach(cleanup);
 
-const handlers = { onPause: vi.fn(), onResume: vi.fn(), onRun: vi.fn(), onOpen: vi.fn(), onStop: vi.fn(), onDelete: vi.fn(), onConfigure: vi.fn() };
+const handlers = { onPause: vi.fn(), onResume: vi.fn(), onRun: vi.fn(), onStop: vi.fn(), onDelete: vi.fn(), onConfigure: vi.fn() };
 
 const GUARD: WatcherRow = {
   id: 'verification', name: 'Verification guard', status: 'idle', lastRun: null, warnings: 0, paused: false,
@@ -37,4 +37,14 @@ it('says why a watcher was paused', () => {
   render(<WatchersList watchers={[{ ...GUARD, paused: true, pausedReason: 'Failed 3 times in a row' }]} {...handlers} />);
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 paused' }));
   expect(within(screen.getByRole('listitem', { name: 'Verification guard' })).getByText('Failed 3 times in a row')).toBeTruthy();
+});
+
+it('says when the daily budget is spent and the watchers wait for midnight', () => {
+  render(<WatchersList watchers={[GUARD]} budget={{ dollars: 20, cost: 20.4, spent: true }} {...handlers} />);
+  expect(screen.getByRole('status').textContent).toContain('$20.00 spent');
+});
+
+it('says nothing about a budget not yet spent', () => {
+  render(<WatchersList watchers={[GUARD]} budget={{ dollars: 20, cost: 3, spent: false }} {...handlers} />);
+  expect(screen.queryByTestId('watcher-budget-spent')).toBeNull();
 });

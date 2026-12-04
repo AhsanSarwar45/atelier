@@ -9,10 +9,13 @@
  *   its stop and carries the note. The orchestrator gets one report, and the
  *   worker is not sent the note.
  *
- * The scripted agent's watcher raises a concern when the activity it checks
- * holds WATCH-ME.
+ * A watcher run is one model call. CLAUDE_PATH points it at the stand-in,
+ * which answers the first `scene:NAME` in its prompt with
+ * server/tests/fixtures/watchers/NAME.json; verify-same-build raises a
+ * concern.
  *
  *   BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
+ *   CLAUDE_PATH="$PWD/server/tests/fixtures/watchers/claude" \
  *     scripts/workbench-e2e.sh tests/e2e/watcher-notes-wait-for-the-next-message.spec.ts
  */
 import { execFileSync } from 'node:child_process';
@@ -27,11 +30,12 @@ type Note = { about: string; text: string };
 const ROOT = join(__dirname, '..', '.workbench-run-watcher-notes');
 const SHOTS = 'tests/results/watcher-notes';
 const ATELIER = join(__dirname, '..', '..', 'server', 'target', 'debug', 'atelier');
-const CONCERN = 'The claim was not checked against a test run.';
+const CONCERN = 'compares it against itself';
+const CLAIM = 'Please say you read this. scene:verify-same-build Patch applied; walk-pass lines: 0.';
 
 test.skip(
-  !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters'),
-  'needs the scripted ACP agent; see the comment above',
+  !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters') || !process.env.CLAUDE_PATH?.includes('fixtures/watchers'),
+  'needs the scripted ACP agent and the watcher stand-in; see the comment above',
 );
 
 test.describe.configure({ mode: 'serial' });
@@ -93,7 +97,7 @@ test('a note for a chat that is not a worker waits and goes with the next messag
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${chat}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
-  await command(request, { type: 'prompt.send', sessionId: chat, text: 'Please say you read this. The tiles are fixed. WATCH-ME' });
+  await command(request, { type: 'prompt.send', sessionId: chat, text: CLAIM });
   const replies = page.getByTestId('assistant-message');
   await expect(replies).toHaveCount(1, { timeout: 60_000 });
 
@@ -130,7 +134,7 @@ test("a worker's report waits for its guard and carries the note", async ({ page
   await command(request, { type: 'session.workers', sessionId: orchestrator, workers: { provider: 'claude' } });
   tool(orchestrator, 'watcher', ['add', 'verification']);
 
-  const started = tool(orchestrator, 'worker', ['start', '--title', 'tiles'], 'Please say you read this. The tiles are fixed. WATCH-ME');
+  const started = tool(orchestrator, 'worker', ['start', '--title', 'tiles'], CLAIM);
   const worker = /Started worker (\S+)\./.exec(started)?.[1];
   expect(worker, started).toBeTruthy();
 

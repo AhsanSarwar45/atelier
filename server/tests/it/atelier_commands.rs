@@ -52,7 +52,7 @@ const EXPECTED: &[&str] = &[
     "tool ledger list", "tool ledger search", "tool ledger contest", "tool ledger explain", "tool ledger finish",
     "tool ledger context", "tool ledger suggest",
     "tool watcher presets", "tool watcher add", "tool watcher list", "tool watcher pause", "tool watcher resume",
-    "tool watcher run", "tool watcher runs", "tool watcher remove",
+    "tool watcher run", "tool watcher runs", "tool watcher remove", "tool watcher notes", "tool watcher dismiss",
     "tool watcher preset show", "tool watcher preset save", "tool watcher preset delete",
     "task types", "task types create", "task types edit", "task types disable", "task types enable", "task types undo",
     "task create", "task propose", "task start", "task check", "task block", "task unblock", "task amend",

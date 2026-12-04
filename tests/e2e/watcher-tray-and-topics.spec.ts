@@ -135,7 +135,12 @@ test('a new chat gets a topic before its first turn and shows it as a chip', asy
   await page.screenshot({ path: `${SHOTS}/4-topic-chip.png` });
   await chip.click();
   await expect(page.getByRole('heading', { name: 'Tile lookup speed' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('rail-tab-ledger')).toHaveAttribute('data-state', 'active');
+  // The tab strip's indicator slides; the frame waits for it to stop.
+  await page.waitForTimeout(500);
   await page.screenshot({ path: `${SHOTS}/5-topic-ledger.png` });
+  await page.getByRole('button', { name: 'All topics' }).click();
+  await expect(page.getByRole('heading', { name: 'Tile lookup speed' })).toBeHidden();
   await command(request, { type: 'session.stop', sessionId: chat }).catch(() => undefined);
   await command(request, { type: 'session.stop', sessionId: seed }).catch(() => undefined);
 });

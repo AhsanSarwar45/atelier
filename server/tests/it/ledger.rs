@@ -31,14 +31,20 @@ use tower::ServiceExt;
 
 type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
-/// A command as the agent gets it: watcher notes that went with a prompt
-/// are added after its text, as the ACP driver adds them.
+/// A command as the agent gets it: watcher notes and the topic filing that
+/// went with a prompt are added after its text, as the ACP driver adds them.
 fn seen(command: &Command) -> (String, Value) {
     let mut fields = command.fields.clone();
     if let Some(notes) = fields.get("watcherNotes").and_then(Value::as_array).filter(|notes| !notes.is_empty()) {
         let notes: Vec<&str> = notes.iter().filter_map(Value::as_str).collect();
         let text = fields.get("text").and_then(Value::as_str).unwrap_or("");
         let text = format!("{text}\n\n<atelier_watcher_notes>\n- {}\n</atelier_watcher_notes>", notes.join("\n- "));
+        fields.insert("text".into(), json!(text));
+    }
+    // The topic a first message was filed under goes after it, as a block.
+    if let Some(filed) = fields.get("ledgerFiling").and_then(Value::as_str).filter(|filed| !filed.is_empty()) {
+        let text = fields.get("text").and_then(Value::as_str).unwrap_or("");
+        let text = format!("{text}\n\n{filed}");
         fields.insert("text".into(), json!(text));
     }
     (format!("{:?}", command.kind), Value::Object(fields))
@@ -2131,6 +2137,23 @@ async fn an_entry_the_scribe_doubts_is_marked_for_review_and_goes_with_the_next_
     assert!(report.to_lowercase().contains("needs review"), "the next report does not carry the review flag: {report}");
 }
 
+#[tokio::test]
+async fn reviewing_a_doubted_entry_clears_its_needs_review_mark() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "orch").await;
+    let worker = worker_of_orch(&fixture, "Benchmark the tile lookup.").await;
+    let entry = add(&fixture, &worker, "tiles", settled_attempt(&head(&fixture))).await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "scribe"})).await;
+    turn(&fixture, &worker, "m1", "scene:scribe-doubt The HashMap was slower, as recorded.").await;
+    watchers(&fixture, json!({"action": "run", "session": "orch", "watcher": "scribe"})).await;
+    runs(&fixture, "orch", "scribe", 1, 5000).await;
+    assert!(entries(&fixture, "tiles").await[0]["needsReview"].is_string(), "the doubted entry was not marked for review");
+    ledger(&fixture, json!({"action": "explain", "session": "orch", "topic": "tiles", "entry": entry["id"],
+        "explanation": "Rerun on the build with the change: still slower", "evidence": "cargo bench tile_lookup at HEAD: median 9.0 ms"})).await;
+    let now = entries(&fixture, "tiles").await[0].clone();
+    assert!(now.get("needsReview").is_none(), "an explained entry still needs review: {now}");
+}
+
 // Notes: the tray, dismissals and outcomes (§5, §7)
 
 #[tokio::test]
@@ -2216,6 +2239,36 @@ async fn the_watcher_list_shows_a_weeks_stats_and_marks_a_rarely_useful_watcher(
     assert_eq!(stats["acted"], 0, "{watcher}");
     assert!(stats["cost"].as_f64().unwrap_or(0.0) > 0.0, "the week's cost is missing: {watcher}");
     assert_eq!(watcher["rarelyUseful"], true, "a watcher whose notes are never acted on is not marked: {watcher}");
+}
+
+#[tokio::test]
+async fn a_waiting_note_names_its_watcher_and_gives_its_words_apart() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    let waiting = notes(&fixture, "plain").await;
+    let note = waiting.iter().find(|n| n.to_string().contains(NOTE)).unwrap_or_else(|| panic!("no note waits: {waiting:?}"));
+    assert_eq!(note["watcherName"], "Verification guard", "the tray does not name the watcher: {note}");
+    let body = note["body"].as_str().unwrap_or_default();
+    assert!(body.contains(NOTE) && !body.starts_with("Verification guard"), "the note's words repeat the name the tray draws: {note}");
+    if let Some(quote) = note["quote"].as_str() {
+        assert!(!body.contains(&format!("\"{quote}\"")), "the note's words repeat the quote the tray draws: {note}");
+    }
+}
+
+#[tokio::test]
+async fn one_dismissed_note_does_not_mark_a_watcher_rarely_useful() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m0", "scene:verify-same-build a").await;
+    runs(&fixture, "plain", "verification", 1, 5000).await;
+    for note in notes(&fixture, "plain").await {
+        watchers(&fixture, json!({"action": "dismiss", "session": "plain", "note": note["id"], "reason": "Wrong."})).await;
+    }
+    let watcher = listed_watcher(&fixture, "plain", "verification").await;
+    assert_eq!(watcher["stats"]["notes"], 1, "{watcher}");
+    assert_eq!(watcher["rarelyUseful"], false, "one dismissed note marked the watcher rarely useful: {watcher}");
 }
 
 // Presets: a kind, not events (§3, §8)

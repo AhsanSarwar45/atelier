@@ -3653,6 +3653,11 @@ impl AcpDriver {
                     if let Some(block) = watcher_notes_block(command) {
                         content.push(ContentBlock::Text(TextContent::new(block)));
                     }
+                    // The topic the chat was filed under before its first
+                    // turn (`ledger::give_topic`), already one ledger block.
+                    if let Some(block) = command.fields.get("ledgerFiling").and_then(Value::as_str).filter(|b| !b.is_empty()) {
+                        content.push(ContentBlock::Text(TextContent::new(block.to_owned())));
+                    }
                 }
                 // Native slash commands must remain the leading (and only
                 // textual) command block for adapters to recognize them.

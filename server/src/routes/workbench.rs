@@ -3523,7 +3523,9 @@ async fn command(
             if let Some(session) = state.database().get_session(id).await? {
                 let text = command.fields.get("text").and_then(Value::as_str).unwrap_or("").to_string();
                 if let Some(filed) = ledger::give_topic(&state, &session, &text, false).await {
-                    command.fields.insert("text".into(), json!(format!("{text}\n\n{filed}")));
+                    // Sent after the message as a block of its own, so the
+                    // message the person typed stays as they typed it.
+                    command.fields.insert("ledgerFiling".into(), json!(filed));
                 }
             }
         }

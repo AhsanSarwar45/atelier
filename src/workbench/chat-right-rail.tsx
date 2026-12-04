@@ -223,6 +223,8 @@ export interface ChatRightRailProps {
   open: boolean;
   /** The view shown: Changed files, unless Git was selected. */
   view?: RailView;
+  /** The topic the ledger view is narrowed to, when a topic chip opened it. */
+  ledgerTopic?: string | null;
   /** The project's checkout. */
   projectPath?: string | null;
   /**
@@ -293,6 +295,7 @@ export function ChatRightRail({
   onOpenChat,
   open,
   view = 'chat',
+  ledgerTopic = null,
   projectPath = null,
   workingIn = null,
   desktopWidth,
@@ -428,7 +431,7 @@ export function ChatRightRail({
           )}
 
           {view === 'ledger' && sessionId && (
-            <LedgerPanel sessionId={sessionId} onOpenChat={(id) => onOpenChat?.(id)} />
+            <LedgerPanel sessionId={sessionId} topic={ledgerTopic} onOpenChat={(id) => onOpenChat?.(id)} />
           )}
 
           {view === 'chat' && (
@@ -468,7 +471,7 @@ export function ChatRightRail({
           )}
           {sessionId && (
             <Section title="Watchers" region>
-              <WatchersSection sessionId={sessionId} onOpenChat={onOpenChat} />
+              <WatchersSection sessionId={sessionId} />
             </Section>
           )}
 

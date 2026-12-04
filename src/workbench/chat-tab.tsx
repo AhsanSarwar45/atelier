@@ -118,11 +118,13 @@ import { byNumber, LiveTasksContext, useTasks } from '@/workbench/tasks/use-task
 import { ASKS_FOR_TASK, TaskWorkInChip, composerWorkInKey, forgetWorkIn, workInNow } from '@/workbench/tasks/work-in';
 import { ContextChip, TokenView } from '@/workbench/token-view';
 import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
+import { TopicChips, useChatTopics } from '@/workbench/topic-chips';
 import { WorkingLine, whatItWasAsked } from '@/workbench/transcript-rows';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
 import { useWaiting, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
+import { WatcherTrayPanel } from '@/workbench/watcher-tray';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
 import { workingLine } from '@/workbench/working-line';
@@ -1627,6 +1629,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   /** Which of the rail's two views it is on, remembered the same way (bw-8dp8.5). */
   const [gitOpen, flipGit] = useGitPanel();
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  /** The topic the ledger view is narrowed to, when a topic chip opened it. */
+  const [ledgerTopic, setLedgerTopic] = useState<string | null>(null);
   /** Whether that view's diff stands in for the transcript (bw-rx1y.4). */
   const { diffOpen, flipDiff: rememberDiff } = useGitDiff();
   /** Watched, because it decides which of the two rules below applies. */
@@ -1744,11 +1748,23 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const pickView = useCallback(
     (next: RailView) => {
       setLedgerOpen(next === 'ledger');
+      // A tab picked by hand shows the whole ledger.
+      setLedgerTopic(null);
       if (next === 'ledger') return;
       if ((next === 'git') !== gitOpen) flipGit();
     },
     [gitOpen, flipGit],
   );
+  /** A topic chip: the rail's ledger view, narrowed to that topic. */
+  const openTopic = useCallback(
+    (slug: string) => {
+      setLedgerOpen(true);
+      setLedgerTopic(slug);
+      if (phone ? rightOpen : !rightOpen) flipRight();
+    },
+    [phone, rightOpen, flipRight],
+  );
+  const chatTopics = useChatTopics(sessionId);
   /** The ways in that live in this tab, each a full-screen panel. */
   const [showing, setShowing] = useState<'search' | 'usage' | 'tokens' | 'new-chat' | 'switch-provider' | null>(null);
   /**
@@ -2947,6 +2963,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             onOpenChat={open}
             open={rightOpen}
             view={ledgerOpen ? 'ledger' : gitOpen ? 'git' : 'chat'}
+            ledgerTopic={ledgerTopic}
             projectPath={projectPath}
             // The Git view follows the chat, not the project: a chat started in
             // a worktree has to show that worktree's branch and its changes,
@@ -2967,7 +2984,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         </>
       )}
     </>
-  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
+  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, ledgerTopic, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
 
   const statusLine = useMemo(() => (
     <>
@@ -3056,6 +3073,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         {workflowStage && (
           <WorkflowStageChip stage={workflowStage} testId="chat-workflow-stage" className="max-w-60 shrink" />
         )}
+        {/* The ledger topics the chat is filed under; each opens its ledger. */}
+        <TopicChips topics={chatTopics} onOpen={openTopic} />
         {/* Keep the header to the two glanceable controls: the context gauge
             opens the complete token usage (including total task usage), and
             plan usage opens the account usage limit. The total does not need a
@@ -3080,10 +3099,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       <RootAccessBar ids={grantIds} />
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
-  ), [checklist, grantIds, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
+  ), [checklist, grantIds, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage, chatTopics, openTopic]);
 
   const queuedList = useMemo(() => (
     <>
+        {sessionId && <WatcherTrayPanel sessionId={sessionId} />}
         <QueuedMessages
           messages={lines.waiting}
           working={midTurn}
@@ -3094,7 +3114,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           onDrop={dropQueuedSteady}
         />
     </>
-  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state]);
+  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state, sessionId]);
 
   const settingsRow = useMemo(() => (
     <>

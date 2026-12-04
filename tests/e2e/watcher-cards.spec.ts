@@ -1,16 +1,18 @@
 /**
- * A watcher is a side chat of its own (docs/designs/ledgers-and-watchers.md),
- * end to end through the real app and the scripted ACP agent:
+ * A watcher's card (docs/designs/ledgers-and-watchers.md), end to end
+ * through the real app:
  *
  * - Added from the chat's details, it runs on the chat's account and model.
- * - Run now starts its chat; the card opens that chat, which holds the check
- *   the watcher was asked, and the chat stays out of the sidebar and out of
- *   the Workers list.
- * - Delete, after a confirmation, removes the watcher and its chat.
+ * - Run now is one model call: the run is recorded, and no chat is started
+ *   for it, so the card has nothing to open.
+ * - Delete, after a confirmation, removes the watcher.
  * - Nothing on a card runs past its edge, at desktop or phone width.
  *
+ * CLAUDE_PATH points the run at the stand-in for `claude -p`.
+ *
  *   BEADS_E2E_ACP_ADAPTERS="$PWD/tests/fixtures/acp-adapters" \
- *     scripts/workbench-e2e.sh tests/e2e/watcher-side-chats.spec.ts
+ *   CLAUDE_PATH="$PWD/server/tests/fixtures/watchers/claude" \
+ *     scripts/workbench-e2e.sh tests/e2e/watcher-cards.spec.ts
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,12 +21,12 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 type Project = { id: string; path: string };
 
-const ROOT = join(__dirname, '..', '.workbench-run-watcher-chats');
-const SHOTS = 'tests/results/watcher-side-chats';
+const ROOT = join(__dirname, '..', '.workbench-run-watcher-cards');
+const SHOTS = 'tests/results/watcher-cards';
 
 test.skip(
-  !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters'),
-  'needs the scripted ACP agent; see the comment above',
+  !process.env.BEADS_E2E_ACP_ADAPTERS?.includes('tests/fixtures/acp-adapters') || !process.env.CLAUDE_PATH?.includes('fixtures/watchers'),
+  'needs the scripted ACP agent and the watcher stand-in; see the comment above',
 );
 
 test.describe.configure({ mode: 'serial' });
@@ -35,7 +37,7 @@ test.beforeAll(async ({ request }) => {
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(ROOT, { recursive: true });
   writeFileSync(join(ROOT, 'README.md'), 'fixture\n');
-  const made = await request.post('/api/projects', { data: { name: 'watcher chats fixture', path: ROOT, isTest: true } });
+  const made = await request.post('/api/projects', { data: { name: 'watcher cards fixture', path: ROOT, isTest: true } });
   expect(made.status(), await made.text()).toBe(201);
   project = (await made.json()) as Project;
 });
@@ -80,7 +82,12 @@ async function cardsRunningOver(page: Page): Promise<string[]> {
   );
 }
 
-test("a watcher runs in a chat of its own, opens it, and is deleted with it", async ({ page, request }) => {
+async function chatIds(request: APIRequestContext): Promise<string[]> {
+  const listed = (await (await request.get(`/api/workbench/restore?project=${project!.id}&local=1`)).json()) as { sessionId: string }[];
+  return listed.map((one) => one.sessionId);
+}
+
+test('a watcher runs as one model call, starts no chat, and is deleted from its card', async ({ page, request }) => {
   test.setTimeout(240_000);
   mkdirSync(SHOTS, { recursive: true });
   const tiles = ((await command(request, {
@@ -107,34 +114,18 @@ test("a watcher runs in a chat of its own, opens it, and is deleted with it", as
   expect(row.effort ?? null).toBe(own.effort ?? null);
   await expect(guard.locator('[data-slot="agent-card-model"]')).not.toHaveText('');
 
-  // 2. Run now starts its chat; the card opens it.
+  // 2. Run now is one model call: a run is recorded and no chat starts.
+  const before = await chatIds(request);
   await guard.getByRole('button', { name: 'Run now' }).click();
-  let chat: string | null = null;
-  await expect.poll(async () => {
-    chat = (await watchers(request, { action: 'list', session: tiles })).watchers[0].chat ?? null;
-    return chat;
-  }, { timeout: 30_000 }).not.toBeNull();
+  await expect.poll(async () => (await watchers(request, { action: 'runs', session: tiles, watcher: row.id })).runs.length, { timeout: 30_000 }).toBeGreaterThan(0);
   await expect.poll(async () => (await watchers(request, { action: 'list', session: tiles })).watchers[0].status, { timeout: 30_000 }).not.toBe('checking');
+  const run = (await watchers(request, { action: 'runs', session: tiles, watcher: row.id })).runs[0];
+  expect(run.status).not.toBe('error');
+  expect(await chatIds(request)).toEqual(before);
+  expect((await watchers(request, { action: 'list', session: tiles })).watchers[0].chat ?? null).toBeNull();
+  await expect(guard.getByRole('button', { name: 'Open Redundancy guard' })).toHaveCount(0);
   expect(await cardsRunningOver(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/1-watcher-card.png`, fullPage: true });
-  // The card learns its chat on its next read of the list.
-  await expect(async () => {
-    await guard.getByRole('button', { name: 'Open Redundancy guard' }).click();
-    await expect(page).toHaveURL(new RegExp(`chat=${chat}`), { timeout: 1000 });
-  }).toPass({ timeout: 15_000 });
-  // The check is an automated message: its label, then the whole prompt on Show full message.
-  const tab = page.getByTestId('chat-tab');
-  await expect(tab).toContainText('Redundancy guard check', { timeout: 30_000 });
-  await tab.getByRole('button', { name: 'Show full message' }).first().click();
-  await expect(tab).toContainText('You are the redundancy guard', { timeout: 10_000 });
-  await page.screenshot({ path: `${SHOTS}/2-watcher-chat.png`, fullPage: true });
-
-  // Its chat is the watcher's: not in the sidebar, not a worker.
-  await page.goto(`/project?id=${project!.id}&tab=chat&chat=${tiles}`);
-  await page.getByTestId('chat-tab').waitFor({ timeout: 60_000 });
-  await openDetails(page);
-  await expect(page.getByTestId('chat-sidebar').getByText('Redundancy guard')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Workers' })).toHaveCount(0);
 
   // 3. At phone width nothing on the card runs over.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -143,16 +134,13 @@ test("a watcher runs in a chat of its own, opens it, and is deleted with it", as
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   expect(await cardsRunningOver(page)).toEqual([]);
-  await page.screenshot({ path: `${SHOTS}/3-phone.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}/2-phone.png`, fullPage: true });
 
-  // 4. Delete asks first, then removes the watcher and its chat.
+  // 4. Delete asks first, then removes the watcher.
   const card = page.getByRole('region', { name: 'Watchers' }).getByRole('listitem', { name: 'Redundancy guard' });
   await card.getByRole('button', { name: 'Delete watcher' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(card).toHaveCount(0);
   expect((await watchers(request, { action: 'list', session: tiles })).watchers).toEqual([]);
-  const ids = async () =>
-    ((await (await request.get(`/api/workbench/restore?project=${project!.id}&local=1`)).json()) as { sessionId: string }[]).map((one) => one.sessionId);
-  // Its chat closes first, then goes.
-  await expect.poll(ids, { timeout: 10_000 }).not.toContain(chat);
+  await command(request, { type: 'session.stop', sessionId: tiles }).catch(() => undefined);
 });

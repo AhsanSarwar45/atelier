@@ -238,8 +238,7 @@ async fn person_sends(fixture: &Fixture, id: &str, text: &str) -> Value {
     let (_, fields) = seen
         .iter()
         .rev()
-        // The text the person wrote, with the topic Atelier filed a first message under after it.
-        .find(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id && fields["text"].as_str().is_some_and(|sent| sent == text || sent.starts_with(&format!("{text}\n\n<"))))
+        .find(|(k, fields)| k == "PromptSend" && fields["sessionId"] == id && fields["text"] == text)
         .unwrap_or_else(|| panic!("{id}'s agent did not get the message"));
     fields.clone()
 }

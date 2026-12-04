@@ -43,7 +43,7 @@ export interface AgentCardProps {
   nameTip?: string;
   nameTestId?: string;
   /** What the whole card does when pressed, said to a screen reader and in a tooltip. */
-  openLabel: string;
+  openLabel?: string;
   onOpen?: () => void;
   openTestId?: string;
   /** The stats line: {@link CardStat}s. */
@@ -80,6 +80,38 @@ export function AgentCard({
   quiet = false,
   label,
 }: AgentCardProps) {
+  const body = (
+    <>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span data-slot="agent-card-icon" className="flex shrink-0 items-center text-muted-foreground">
+          {icon}
+        </span>
+        <span
+          data-testid={kindTestId}
+          data-slot="agent-card-kind"
+          className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+        >
+          {kindLabel}
+        </span>
+        {badge}
+      </div>
+      <Tooltip label={nameTip ?? name}>
+        <span data-testid={nameTestId} data-slot="agent-card-name" className="block min-w-0 truncate">
+          {name}
+        </span>
+      </Tooltip>
+      {stats && (
+        // Wraps on a narrow rail rather than cutting the last stats off.
+        <div data-slot="agent-card-stats" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground">
+          {stats}
+        </div>
+      )}
+      <span data-slot="agent-card-state" className="block min-w-0">
+        <ChatStateChip state={state} size="inline" testId={stateTestId} className="text-[11px]" />
+      </span>
+      {after}
+    </>
+  );
   return (
     <Panel
       role="listitem"
@@ -89,49 +121,27 @@ export function AgentCard({
       data-card-kind={kind}
       className={cn('min-w-0 text-xs', quiet && 'opacity-60')}
     >
-      {/* The whole card is the way in: a click anywhere on it opens it. */}
-      <Tooltip label={openLabel}>
-        <Row
-          inset="sm"
-          aria-label={openLabel}
-          data-testid={openTestId}
-          onClick={onOpen}
-          // `overflow-hidden` because this is a <button>, and some phone
-          // browsers lay a button's contents out at their full text width
-          // whatever the button's own width is. There the name and the status
-          // line ran past the card's border; clipped here, they stop at it.
-          className="flex min-w-0 flex-col gap-1 overflow-hidden"
-        >
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span data-slot="agent-card-icon" className="flex shrink-0 items-center text-muted-foreground">
-              {icon}
-            </span>
-            <span
-              data-testid={kindTestId}
-              data-slot="agent-card-kind"
-              className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
-            >
-              {kindLabel}
-            </span>
-            {badge}
-          </div>
-          <Tooltip label={nameTip ?? name}>
-            <span data-testid={nameTestId} data-slot="agent-card-name" className="block min-w-0 truncate">
-              {name}
-            </span>
-          </Tooltip>
-          {stats && (
-            // Wraps on a narrow rail rather than cutting the last stats off.
-            <div data-slot="agent-card-stats" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground">
-              {stats}
-            </div>
-          )}
-          <span data-slot="agent-card-state" className="block min-w-0">
-            <ChatStateChip state={state} size="inline" testId={stateTestId} className="text-[11px]" />
-          </span>
-          {after}
-        </Row>
-      </Tooltip>
+      {onOpen ? (
+        // The whole card is the way in: a click anywhere on it opens it.
+        <Tooltip label={openLabel}>
+          <Row
+            inset="sm"
+            aria-label={openLabel}
+            data-testid={openTestId}
+            onClick={onOpen}
+            // `overflow-hidden` because this is a <button>, and some phone
+            // browsers lay a button's contents out at their full text width
+            // whatever the button's own width is. There the name and the status
+            // line ran past the card's border; clipped here, they stop at it.
+            className="flex min-w-0 flex-col gap-1 overflow-hidden"
+          >
+            {body}
+          </Row>
+        </Tooltip>
+      ) : (
+        // Nothing to open, such as a watcher, which has no chat: no button.
+        <div className="flex min-w-0 flex-col gap-1 overflow-hidden px-2 py-1.5">{body}</div>
+      )}
       {actions}
     </Panel>
   );

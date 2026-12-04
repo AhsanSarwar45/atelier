@@ -301,13 +301,36 @@ pub fn keep_facts(db: &Connection, session: &str, watcher: &str, chat: &str, che
 
 /// The notes waiting for chat `chat`, oldest first.
 pub fn waiting_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
-    let mut statement = db.prepare("SELECT seq, about, key, text, at FROM watcher_note WHERE chat = ?1 AND sent_at IS NULL ORDER BY seq")
-        .map_err(|e| e.to_string())?;
+    // The watcher's name, from the watcher it came from (any chat's copy of it).
+    let mut statement = db.prepare(
+        "SELECT n.seq, n.about, n.key, n.text, n.at, n.watcher, n.quote,
+                (SELECT json_extract(w.config, '$.name') FROM watcher w WHERE w.session || '/' || w.id = n.watcher LIMIT 1)
+         FROM watcher_note n WHERE n.chat = ?1 AND n.sent_at IS NULL ORDER BY n.seq",
+    ).map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![chat], |row| {
+        let watcher: String = row.get(5)?;
+        let name: Option<String> = row.get(7)?;
+        let text: String = row.get(3)?;
+        let quote: Option<String> = row.get(6)?;
+        let body = note_body(&text, name.as_deref(), quote.as_deref());
         Ok(json!({"id": row.get::<_, i64>(0)?, "about": row.get::<_, String>(1)?, "key": row.get::<_, String>(2)?,
-                  "text": row.get::<_, String>(3)?, "at": row.get::<_, String>(4)?}))
+                  "text": text, "body": body, "at": row.get::<_, String>(4)?, "watcherName": name.unwrap_or_else(|| watcher.clone()),
+                  "watcher": watcher, "quote": quote}))
     }).map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// A note's words without what the tray shows beside them: the text an
+/// agent gets starts with the watcher's name and the quoted words.
+fn note_body(text: &str, name: Option<&str>, quote: Option<&str>) -> String {
+    let mut rest = text;
+    if let Some(after) = name.and_then(|name| rest.strip_prefix(name)).and_then(|after| after.strip_prefix(": ")) {
+        rest = after;
+    }
+    if let Some(after) = quote.and_then(|quote| rest.strip_prefix(&format!("\"{quote}\": "))) {
+        rest = after;
+    }
+    rest.to_string()
 }
 
 /// How often the tray may go into one chat.
@@ -1017,6 +1040,18 @@ fn write_row(db: &Connection, topic: &Topic, row: &Row) -> Result<(), String> {
     Ok(())
 }
 
+/// Save an entry someone has reviewed: a contest, an explanation or an
+/// outcome answers the Scribe's doubt, so its needs-review mark goes.
+fn write_reviewed(db: &Connection, topic: &Topic, row: &mut Row) -> Result<(), String> {
+    write_row(db, topic, row)?;
+    db.execute(
+        "UPDATE ledger_entry SET needs_review = NULL WHERE project = ?1 AND slug = ?2 AND number = ?3",
+        params![topic.project, topic.slug, row.number],
+    ).map_err(|e| e.to_string())?;
+    row.needs_review = None;
+    Ok(())
+}
+
 fn push_history(row: &mut Row, item: Value) {
     if !row.history.is_array() {
         row.history = json!([]);
@@ -1049,7 +1084,7 @@ pub fn contest(db: &Connection, topic: &Topic, number: i64, by: &str, owner: boo
     let before = argued(&row);
     row.status = if row.kind == "tried" && !owner { "unexplained".into() } else { "contested".into() };
     push_history(&mut row, json!({"kind": "contest", "at": now(), "by": by, "before": before, "reason": reason, "evidence": evidence}));
-    write_row(db, topic, &row)?;
+    write_reviewed(db, topic, &mut row)?;
     Ok(row)
 }
 
@@ -1072,7 +1107,7 @@ pub fn explain(db: &Connection, topic: &Topic, number: i64, by: &str, explanatio
     }
     row.status = status_of("tried", &row.data, Path::new(if row.folder.is_empty() { &topic.path } else { &row.folder })).into();
     push_history(&mut row, json!({"kind": "explain", "at": now(), "by": by, "before": before}));
-    write_row(db, topic, &row)?;
+    write_reviewed(db, topic, &mut row)?;
     Ok(row)
 }
 
@@ -1108,7 +1143,7 @@ pub fn finish(db: &Connection, topic: &Topic, number: i64, by: &str, mut outcome
     row.status = status_of(&kind, &outcome, Path::new(if row.folder.is_empty() { &topic.path } else { &row.folder })).into();
     row.kind = kind;
     row.data = outcome;
-    write_row(db, topic, &row)?;
+    write_reviewed(db, topic, &mut row)?;
     Ok(row)
 }
 

@@ -170,6 +170,8 @@ export function LedgerView({
   loading = false,
   failed = false,
   onRetry,
+  topicName,
+  onAllTopics,
 }: {
   entries: LedgerEntry[];
   onOpenChat: (chat: string) => void;
@@ -180,6 +182,10 @@ export function LedgerView({
   /** True when the first read failed, so there is nothing to show. */
   failed?: boolean;
   onRetry?: () => void;
+  /** The topic the entries are narrowed to, when a topic chip opened the view. */
+  topicName?: string | null;
+  /** Back to the entries of every topic of the chat. */
+  onAllTopics?: () => void;
 }) {
   if (failed) {
     return (
@@ -197,6 +203,18 @@ export function LedgerView({
   }
   return (
     <div data-testid="ledger-view" className="flex min-w-0 flex-col gap-3 px-3 py-2">
+      {topicName && (
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 data-testid="ledger-topic" className="min-w-0 flex-1 truncate text-sm font-medium">
+            {topicName}
+          </h2>
+          {onAllTopics && (
+            <Button variant="ghost" size="xs" onClick={onAllTopics}>
+              All topics
+            </Button>
+          )}
+        </div>
+      )}
       <LedgerEntries entries={entries} onOpenChat={onOpenChat} loading={loading} />
 
       {suggestions.length > 0 && (
@@ -219,7 +237,7 @@ export function LedgerView({
 }
 
 type LedgerAnswer = {
-  topics?: unknown[];
+  topics?: { slug: string; name?: string }[];
   entries?: LedgerEntry[];
   suggestions?: TopicSuggestion[];
 };
@@ -239,8 +257,20 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 }
 
 /** The ledger of chat `sessionId`, read every five seconds while shown. */
-export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOpenChat: (chat: string) => void }) {
+export function LedgerPanel({
+  sessionId,
+  onOpenChat,
+  topic = null,
+}: {
+  sessionId: string;
+  onOpenChat: (chat: string) => void;
+  /** Show only this topic's entries, under its name (a topic chip opened the view). */
+  topic?: string | null;
+}) {
   const [view, setView] = useState<LedgerAnswer | null>(null);
+  // Narrowed by the chip until "All topics" is pressed; a new chip press narrows again.
+  const [narrowed, setNarrowed] = useState<string | null>(topic);
+  useEffect(() => setNarrowed(topic), [topic]);
   // Only a failed first read is shown; a failed refresh keeps what was read.
   const [failed, setFailed] = useState(false);
 
@@ -267,9 +297,13 @@ export function LedgerPanel({ sessionId, onOpenChat }: { sessionId: string; onOp
     [sessionId, load],
   );
 
+  const entries = view?.entries ?? [];
+  const named = narrowed ? (view?.topics ?? []).find((t) => t.slug === narrowed) : undefined;
   return (
     <LedgerView
-      entries={view?.entries ?? []}
+      entries={narrowed ? entries.filter((entry) => entry.topic === narrowed) : entries}
+      topicName={narrowed ? named?.name || narrowed : null}
+      onAllTopics={() => setNarrowed(null)}
       suggestions={view?.suggestions ?? []}
       onOpenChat={onOpenChat}
       onAttach={(slug) => void attach(slug)}
