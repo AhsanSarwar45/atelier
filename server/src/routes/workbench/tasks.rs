@@ -64,8 +64,9 @@ pub(super) async fn list(
         .await
         .map_err(failed)?;
     let fallback = project_folder(&state, &project);
+    let named = fallback.as_deref().and_then(|root| tasks::switch::merge_branch_for(std::path::Path::new(root)));
     for (task, folder) in &mut tasks {
-        with_merged(task, folder.as_deref().or(fallback.as_deref())).await;
+        with_merged(task, folder.as_deref().or(fallback.as_deref()), named.as_deref()).await;
     }
     let tasks: Vec<Value> = tasks.into_iter().map(|(task, _)| task).collect();
     Ok(Json(json!({"projectId": project, "tasks": tasks})))
@@ -90,7 +91,8 @@ pub(super) async fn detail(
         .map_err(failed)?;
     let (mut task, folder, events) =
         found.ok_or_else(|| ApiError::not_found(format!("there is no task #{number} in this project")))?;
-    with_merged(&mut task, folder.as_deref().or(fallback.as_deref())).await;
+    let named = fallback.as_deref().and_then(|root| tasks::switch::merge_branch_for(std::path::Path::new(root)));
+    with_merged(&mut task, folder.as_deref().or(fallback.as_deref()), named.as_deref()).await;
     Ok(Json(json!({"task": task, "events": events})))
 }
 
@@ -122,8 +124,9 @@ pub(super) fn project_folder(state: &WorkbenchState, project: &str) -> Option<St
 }
 
 /// `merged`: for a done task with commits, whether every one is in the base
-/// branch (`tasks::git::merged`); null when there is nothing to say.
-async fn with_merged(task: &mut Value, folder: Option<&str>) {
+/// branch (`named`, the user's target branch, else the repository's
+/// default; `tasks::git::merged`); null when there is nothing to say.
+async fn with_merged(task: &mut Value, folder: Option<&str>, named: Option<&str>) {
     let commits: Vec<String> = task["result"]["commits"]
         .as_array()
         .into_iter()
@@ -133,7 +136,7 @@ async fn with_merged(task: &mut Value, folder: Option<&str>) {
         .collect();
     let merged = match folder {
         Some(folder) if task["status"] == "done" && !commits.is_empty() && std::path::Path::new(folder).is_dir() => {
-            tasks::git::merged(std::path::Path::new(folder), &commits).await
+            tasks::git::merged(std::path::Path::new(folder), named, &commits).await
         }
         _ => None,
     };
@@ -207,10 +210,14 @@ pub(super) struct SwitchQuery {
 pub(super) struct SwitchChange {
     /// `install` or `project`.
     scope: String,
-    /// `enabled` (Use tasks, the default) or `approval` (Require approval).
+    /// `enabled` (Use tasks, the default), `approval` (Require approval),
+    /// `merge` (Require merge) or `mergeBranch` (its target branch).
     setting: Option<String>,
     /// `null` forgets a project's own choice, so it follows the app's.
     enabled: Option<bool>,
+    /// For `mergeBranch`: the branch; `null` or blank forgets it.
+    #[serde(default)]
+    branch: Option<String>,
 }
 
 /// For Use tasks (at the top level) and Require approval (`approval`): the
@@ -224,6 +231,13 @@ fn switch_state(state: &WorkbenchState, project: Option<&str>) -> Result<Value, 
     };
     let mut answer = scoped(tasks::switch::ENABLED);
     answer["approval"] = scoped(tasks::switch::APPROVAL);
+    // Require merge is off unless a scope turns it on.
+    let install = tasks::switch::read_key(&data, tasks::switch::MERGE).unwrap_or(false);
+    let own = dir.as_deref().and_then(|dir| tasks::switch::read_key(dir, tasks::switch::MERGE));
+    answer["merge"] = json!({"install": install, "project": own, "enabled": own.unwrap_or(install)});
+    let install = tasks::switch::read_text(&data, tasks::switch::MERGE_BRANCH);
+    let own = dir.as_deref().and_then(|dir| tasks::switch::read_text(dir, tasks::switch::MERGE_BRANCH));
+    answer["mergeBranch"] = json!({"install": install, "project": own, "branch": own.clone().or(install)});
     Ok(answer)
 }
 
@@ -252,16 +266,47 @@ pub(super) async fn set_tasks_switch(
     let key = match change.setting.as_deref().unwrap_or(tasks::switch::ENABLED) {
         tasks::switch::ENABLED => tasks::switch::ENABLED,
         tasks::switch::APPROVAL => tasks::switch::APPROVAL,
-        other => return Err(format!("unknown setting {other}: use enabled or approval").into()),
+        tasks::switch::MERGE => tasks::switch::MERGE,
+        tasks::switch::MERGE_BRANCH => tasks::switch::MERGE_BRANCH,
+        other => return Err(format!("unknown setting {other}: use enabled, approval, merge or mergeBranch").into()),
     };
-    match change.scope.as_str() {
-        "install" => tasks::switch::write_key(&data, key, Some(change.enabled.unwrap_or(true)))?,
-        "project" => tasks::switch::write_key(dir.as_deref().ok_or_else(|| "name the project to change".to_string())?, key, change.enabled)?,
+    let folder = match change.scope.as_str() {
+        "install" => data.clone(),
+        "project" => dir.clone().ok_or_else(|| "name the project to change".to_string())?,
         other => return Err(format!("unknown scope {other}: use install or project").into()),
+    };
+    if key == tasks::switch::MERGE_BRANCH {
+        let branch = change.branch.as_deref().map(str::trim).filter(|name| !name.is_empty());
+        if let Some(name) = branch {
+            if !branch_name_ok(name).await {
+                return Err(format!("{name} is not a valid branch name").into());
+            }
+        }
+        tasks::switch::write_text(&folder, key, branch)?;
+    } else {
+        // The install always holds a choice; Require merge's default is off.
+        let default = key != tasks::switch::MERGE;
+        let value = if change.scope == "install" { Some(change.enabled.unwrap_or(default)) } else { change.enabled };
+        tasks::switch::write_key(&folder, key, value)?;
     }
     let answer = switch_state(&state, project)?;
     let _ = state.watch_polls.send(json!({"type": "tasksSwitch.changed", "kind": "tasksSwitch.changed", "projectId": project}));
     Ok(Json(answer))
+}
+
+/// Whether git takes `name` as a branch name (`git check-ref-format --branch`).
+async fn branch_name_ok(name: &str) -> bool {
+    if name.starts_with('-') {
+        return false;
+    }
+    tokio::process::Command::new("git")
+        .args(["check-ref-format", "--branch", name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|status| status.success())
 }
 
 #[derive(Deserialize)]
@@ -523,6 +568,54 @@ async fn session_folder(state: &WorkbenchState, session: &str) -> Option<String>
     state.database().get_session(session.to_string()).await.ok().flatten().map(|session| session.cwd)
 }
 
+/// The commit SHAs a done payload or a task's result names, as done stores them.
+fn payload_commits(value: &Value) -> Vec<String> {
+    value["commits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|sha| sha.trim().to_ascii_lowercase())
+        .filter(|sha| (7..=40).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .collect()
+}
+
+/// Where task #`number`'s commits stand against Require merge's target
+/// branch, asked in `folder`: None when Require merge is off for the project
+/// or there are no commits. `approved` words the steps for an approval.
+async fn merge_state(state: &WorkbenchState, project: &str, folder: &str, commits: &[String], number: i64, approved: bool) -> Option<tasks::MergeState> {
+    if commits.is_empty() {
+        return None;
+    }
+    let data = crate::workbench::library::data_dir().ok()?;
+    let root = project_folder(state, project);
+    let named = tasks::switch::merge_rule(&data, root.as_deref().map(std::path::Path::new))?;
+    let dir = std::path::Path::new(folder);
+    let Some(branch) = tasks::git::target_branch(dir, named.as_deref()).await else {
+        return Some(tasks::MergeState {
+            branch: "the target branch".into(),
+            error: Some("no target branch is set in Settings → Tasks and the repository has no origin/HEAD, main or master".into()),
+            ..Default::default()
+        });
+    };
+    let (unmerged, error) = match tasks::git::unmerged(dir, &branch, commits).await {
+        Ok(unmerged) => (unmerged, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let steps = if unmerged.is_empty() {
+        String::new()
+    } else {
+        let short: Vec<&str> = unmerged.iter().map(|sha| &sha[..sha.len().min(10)]).collect();
+        let head = if approved {
+            format!("Require merge is on: task #{number} is approved, and it is done only once its commits are in {branch}. Not there yet: {}.", short.join(", "))
+        } else {
+            format!("Require merge is on: task #{number} is done only once its commits are in {branch}. Not there yet: {}.", short.join(", "))
+        };
+        tasks::git::merge_steps(&head, &tasks::git::merge_facts(dir, Some(&branch)).await)
+    };
+    Some(tasks::MergeState { branch, unmerged, error, steps })
+}
+
 /// Which of these commits the repository at `cwd` does not have.
 async fn missing_commits(cwd: &str, commits: &[String]) -> HashSet<String> {
     let mut missing = HashSet::new();
@@ -755,6 +848,41 @@ pub(super) async fn act(
             }
         }
     }
+    // Require merge: where the commits stand against the target branch, for
+    // a done (the payload's commits, in the chat's folder) or the user's
+    // approval (the task's commits, in its chat's folder).
+    let merge = match (request.action.as_str(), request.actor.as_str()) {
+        ("done", "agent") => match (cwd.as_deref(), request.number) {
+            (Some(folder), Some(number)) => {
+                let commits = payload_commits(&payload);
+                merge_state(&state, &project, folder, &commits, number, false).await
+            }
+            _ => None,
+        },
+        ("approve", "owner") => match request.number {
+            Some(number) => {
+                let listed = project.clone();
+                let found = state
+                    .database()
+                    .read_tasks(move |store| Ok(tasks::get(store.connection(), &listed, number)?.map(|row| (folder_of(store, &row), row.result))))
+                    .await
+                    .map_err(failed)?;
+                match found {
+                    Some((folder, result)) => {
+                        let commits = result.as_ref().map(payload_commits).unwrap_or_default();
+                        let folder = folder.or_else(|| project_folder(&state, &project));
+                        match folder {
+                            Some(folder) => merge_state(&state, &project, &folder, &commits, number, true).await,
+                            None => None,
+                        }
+                    }
+                    None => None,
+                }
+            }
+            None => None,
+        },
+        _ => None,
+    };
     let action = request.action.clone();
     let actor = request.actor.clone();
     let by_workflow = request.by_workflow;
@@ -771,6 +899,7 @@ pub(super) async fn act(
             missing_commits: missing.clone(),
             cwd: cwd.clone(),
             visual_files: visual.clone(),
+            merge: merge.clone(),
             ..Default::default()
         };
         let outcome = state.database().write_tasks(move |store| tasks::precheck_done(store, &first)).await.map_err(failed)?;
@@ -796,6 +925,7 @@ pub(super) async fn act(
         check_results,
         types,
         approval_off,
+        merge: merge.clone(),
         now: chrono::Utc::now().timestamp_millis(),
     };
     let outcome = state
@@ -826,6 +956,16 @@ pub(super) async fn act(
         } else {
             tasks::owner_prompt(&action, &row, &note)
         };
+        // Require merge: an approval that waits on the merge tells the chat
+        // how to merge, and to run done again.
+        let said = said.map(|said| match merge.as_ref().filter(|merge| action == "approve" && row.status != "done" && merge.waits()) {
+            Some(merge) => match &merge.error {
+                Some(error) => format!("{said} Require merge is on, but {error}. Tell the user."),
+                None => format!("{said}\n\n{}\n\nWhen the merge is done, run `atelier task done {}`{}.", merge.steps, row.number,
+                    if row.status == "todo" { format!(" (start it first with `atelier task start {}`)", row.number) } else { String::new() }),
+            },
+            None => said,
+        });
         if let Some(said) = said {
             // Queued behind a turn still running, as a proposal's answer is.
             let telling = state.clone();

@@ -449,7 +449,63 @@ pub struct Request {
     /// The user turned Require approval off (`switch::approval`): an
     /// agent's create needs no `@task`.
     pub approval_off: bool,
+    /// Require merge is on (`switch::merge_rule`) and the action is a done
+    /// or an approval of a task with commits: where the commits stand
+    /// against the target branch, worked out before the write with git.
+    pub merge: Option<MergeState>,
     pub now: i64,
+}
+
+/// Where a task's commits stand against Require merge's target branch.
+#[derive(Clone, Debug, Default)]
+pub struct MergeState {
+    pub branch: String,
+    /// The commits not in `branch` yet.
+    pub unmerged: Vec<String>,
+    /// Why git could not tell (no such branch, no repository); the task then
+    /// waits as if unmerged.
+    pub error: Option<String>,
+    /// What git says about the chat's folder and the merge steps
+    /// (`git::merge_steps`), when something is unmerged.
+    pub steps: String,
+}
+
+impl MergeState {
+    /// Whether the task must still wait on the merge.
+    pub fn waits(&self) -> bool {
+        self.error.is_some() || !self.unmerged.is_empty()
+    }
+
+    /// The refusal of a done that cannot finish yet, if it cannot.
+    fn refusal(&self, number: i64) -> Option<String> {
+        if let Some(error) = &self.error {
+            return Some(format!("Require merge is on: #{number} is done only once its commits are in {}, but {error}. Tell the user.", self.branch));
+        }
+        (!self.unmerged.is_empty()).then(|| format!("{}\n\nWhen the merge is done, run `atelier task done {number}` again.", self.steps))
+    }
+}
+
+/// Whether the user's last answer to the task's review was an approval:
+/// the task then waits only on Require merge, and its next done finishes it
+/// without a second review.
+fn approved_last(connection: &Connection, task: &TaskRow) -> rusqlite::Result<bool> {
+    Ok(events(connection, &task.project_id, task.number)?
+        .into_iter()
+        .filter(|event| matches!(event["kind"].as_str(), Some("submitted" | "approved" | "reopened")))
+        .next_back()
+        .is_some_and(|event| event["kind"] == "approved"))
+}
+
+/// Whether done submits the task for review, after refusing a done that
+/// Require merge does not let finish yet.
+fn done_goes_to_review(connection: &Connection, task: &TaskRow, request: &Request) -> Result<bool, TaskError> {
+    let review = type_flag(task, "review")? && !approved_last(connection, task)?;
+    if !review {
+        if let Some(refusal) = request.merge.as_ref().and_then(|merge| merge.refusal(task.number)) {
+            return refuse(refusal);
+        }
+    }
+    Ok(review)
 }
 
 pub struct Outcome {
@@ -1308,6 +1364,7 @@ pub fn precheck_done(store: &Store, request: &Request) -> Result<(), TaskError> 
     assigned_to(&task, caller)?;
     status_is(&task, &["in_progress"], "done")?;
     check_done(&task, request)?;
+    done_goes_to_review(connection, &task, request)?;
     let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
     super::grids::check_done_cells(connection, &request.project, number, &cells)
 }
@@ -1581,13 +1638,13 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "done")?;
             let (mut result, unmet) = check_done(&task, request)?;
+            let review = done_goes_to_review(connection, &task, request)?;
             let edited = if check_state::has_checks(&task) { check_state::done(&mut task, request.check_results.as_ref())? } else { Vec::new() };
             let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
             super::grids::check_done_cells(connection, &request.project, number, &cells)?;
             if !cells.is_empty() {
                 result["cells"] = json!(cells.iter().map(super::grids::CellRef::to_json).collect::<Vec<_>>());
             }
-            let review = type_flag(&task, "review")?;
             let dropped = task.pending_amend.take();
             task.result = Some(result);
             task.checks = None;
@@ -1643,9 +1700,24 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         }
         (true, "approve") => {
             status_is(&task, &["review"], "approve")?;
-            task.status = "done".into();
-            task.finished_at = Some(now);
-            ("approved", json!({}), format!("#{number} is approved and done."))
+            match request.merge.as_ref().filter(|merge| merge.waits()) {
+                // Require merge: approved, and back with its chat to merge.
+                Some(merge) => {
+                    let free = match task.session_id.as_deref() {
+                        Some(session) => in_progress_elsewhere(connection, session, &task)?.is_none(),
+                        None => false,
+                    };
+                    task.status = if free { "in_progress" } else { "todo" }.into();
+                    task.finished_at = None;
+                    let branch = merge.branch.clone();
+                    ("approved", json!({"mergeInto": branch}), format!("#{number} is approved; it is done once its commits are merged into {branch}."))
+                }
+                None => {
+                    task.status = "done".into();
+                    task.finished_at = Some(now);
+                    ("approved", json!({}), format!("#{number} is approved and done."))
+                }
+            }
         }
         (true, "reopen") => {
             status_is(&task, &["review"], "reopen")?;
@@ -1765,7 +1837,7 @@ mod tests {
 
     fn ask(store: &Store, actor: &str, session: Option<&str>, action: &str, number: Option<i64>, payload: Value) -> Result<Outcome, TaskError> {
         let task = number.and_then(|number| get(store.connection(), "p", number).ok().flatten());
-        apply(store, &Request { types: Default::default(), approval_off: false,
+        apply(store, &Request { types: Default::default(), approval_off: false, merge: None,
             check_results: check_state::tests::simulated(task.as_ref(), action),
             action: action.into(),
             actor: actor.into(),
@@ -1919,7 +1991,7 @@ mod tests {
         assert!(refused(agent(&store, "s1", "done", Some(one), done.clone())).starts_with("commits is required for a feature task"));
         done["commits"] = json!(["xyz"]);
         assert!(refused(agent(&store, "s1", "done", Some(one), done.clone())).contains("is not a commit SHA"));
-        let mut request = Request { types: Default::default(), approval_off: false,
+        let mut request = Request { types: Default::default(), approval_off: false, merge: None,
             check_results: None,
             action: "done".into(), actor: "agent".into(), session: Some("s1".into()), project: "p".into(),
             number: Some(one), payload: done_payload("feature"), missing_commits: HashSet::from(["abcdef1".to_string()]),
@@ -1941,7 +2013,7 @@ mod tests {
             let session = format!("n{index}");
             let one = create(&store, &session, kind);
             agent(&store, &session, "start", Some(one), json!({})).unwrap();
-            let mut request = Request { types: Default::default(), approval_off: false,
+            let mut request = Request { types: Default::default(), approval_off: false, merge: None,
                 check_results: None,
                 action: "done".into(), actor: "agent".into(), session: Some(session.clone()), project: "p".into(),
                 number: Some(one), payload: done_payload(kind), missing_commits: HashSet::new(),

@@ -75,6 +75,43 @@ Where approval is off:
 
 Open chats are told the new rules when they next connect.
 
+## Require merge
+
+Settings → Tasks also has a **Require merge** switch, scoped like Require
+approval, and a **Target branch** field shown while it applies. Require
+merge is off until a scope turns it on. Both are saved in the same
+`tasks.json`, as `{"merge": true|false, "mergeBranch": "main"}`
+(`tasks::switch::merge_rule`). A project's own choice and branch win over
+the app's. An empty branch means the repository's default branch (see
+Merging). `GET /api/workbench/tasks-switch` answers under `merge: {install,
+project, enabled}` and `mergeBranch: {install, project, branch}`; `PUT`
+takes `{"scope": …, "setting": "merge", "enabled": …}` or `{"scope": …,
+"setting": "mergeBranch", "branch": …}`. A name that `git check-ref-format
+--branch` rejects is refused.
+
+Where Require merge is on, a task with commits is done only once every
+commit is in the target branch (an ancestor of its tip, as for the Merged
+badge). Atelier never merges by itself: the agent merges, so it can resolve
+conflicts and re-run the tests.
+
+- **Done.** `atelier task done` is refused, before the checks run, while
+  any commit is not in the target branch. The refusal lists the missing
+  commits and gives the same facts and steps as `@merge`, with the target as
+  the base branch. After merging, the agent runs `done` again. If git cannot
+  tell (no such branch, no repository), the refusal says so and the agent
+  tells the user.
+- **Review types.** `done` submits the task for review without merging, so
+  the user reviews the branch. If the commits are not in the target yet
+  when the user approves, the task goes back to its chat in progress (todo if
+  that chat has another task in progress), and the chat is told the merge
+  steps. Its next `done` after the merge finishes it at once: a task whose
+  last review answer was an approval is not submitted again.
+- **Rules.** The Tasks rules chats receive name Require merge and the target
+  branch, and no longer leave merging to the user.
+- Tasks without commits are not affected.
+
+Open chats are told the new rules when they next connect.
+
 ## Data
 
 Stored in `workbench.db`.
@@ -589,8 +626,9 @@ widget is `{type: "task", event: "propose", proposal}`, with no `task`.
 
 ## Merging
 
-The base branch is the branch `origin/HEAD` points at, else `main`, else
-`master`. There is no project setting for it.
+The base branch is the target branch set in Settings → Tasks (see Require
+merge), whether or not Require merge is on. Without one it is the branch
+`origin/HEAD` points at, else `main`, else `master`.
 
 - **Merged badge.** A done task with commits shows **Merged** or **Not
   merged**: whether every commit is an ancestor of the base branch

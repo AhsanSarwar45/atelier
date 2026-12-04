@@ -45,6 +45,7 @@ mod skill_locations;
 mod task_type_skills;
 mod task_types;
 mod tasks_switch;
+mod done_needs_merge;
 mod task_types_card;
 mod task_types_defaults;
 mod shared_memory_tool;

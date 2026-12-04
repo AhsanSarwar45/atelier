@@ -408,12 +408,21 @@ export interface TasksSetting {
   enabled: boolean;
 }
 
-/** Use tasks at the top level, Require approval under `approval`. */
-export interface TasksSwitchState extends TasksSetting {
-  approval: TasksSetting;
+/** Require merge's target branch: the app's, the project's own (`null` follows the app) and what applies (`null`: the repository's default branch). */
+export interface TasksBranchSetting {
+  install: string | null;
+  project: string | null;
+  branch: string | null;
 }
 
-export type TasksSettingName = 'enabled' | 'approval';
+/** Use tasks at the top level, Require approval under `approval`, Require merge under `merge` and its branch under `mergeBranch`. */
+export interface TasksSwitchState extends TasksSetting {
+  approval: TasksSetting;
+  merge?: TasksSetting;
+  mergeBranch?: TasksBranchSetting;
+}
+
+export type TasksSettingName = 'enabled' | 'approval' | 'merge';
 
 export interface MentionPlace {
   /** The folder the chat works in: its files and its skills. */
@@ -1692,6 +1701,15 @@ export const tasks = {
     return fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
       method: 'PUT',
       body: JSON.stringify(setting === 'enabled' ? { scope, enabled } : { scope, setting, enabled }),
+    });
+  },
+  /** Set Require merge's target branch for the app, or for a project (`null` or blank forgets it). */
+  setMergeBranch: async (projectId: string | null | undefined, branch: string | null) => {
+    const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';
+    const scope = projectId ? 'project' : 'install';
+    return fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
+      method: 'PUT',
+      body: JSON.stringify({ scope, setting: 'mergeBranch', branch }),
     });
   },
   typesListing: async (projectId?: string | null) => {

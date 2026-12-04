@@ -205,7 +205,10 @@ async fn cell_detail(state: &WorkbenchState, project: &str, slug: &str, row: &st
         .map(str::to_string)
         .collect();
     let merged = match folder_path(state, project) {
-        Some(folder) if !commits.is_empty() => crate::workbench::tasks::git::merged(&folder, &commits).await,
+        Some(folder) if !commits.is_empty() => {
+            let named = crate::workbench::tasks::switch::merge_branch_for(&folder);
+            crate::workbench::tasks::git::merged(&folder, named.as_deref(), &commits).await
+        }
         _ => None,
     };
     let mut full = grids::with_checks(grid, row, col, grids::cell_json(cell, grids::is_stale(slug, cell, &prints), true));

@@ -674,6 +674,36 @@ fn without_approval(rules: &str) -> String {
     rules.replace(ASK, CREATE).replace(REFUSED, "")
 }
 
+/// The Tasks rules for a project whose owner turned Require merge on: a
+/// task with commits is done only once they are in `branch` (None: the
+/// repository's default branch), so the agent merges before done, or after
+/// the user approves (docs/tasks.md, "Require merge").
+fn with_merge(rules: &str, branch: Option<&str>) -> String {
+    let target = match branch {
+        Some(branch) => format!("`{branch}`"),
+        None => "the repository's default branch (origin/HEAD, else main, else master)".to_string(),
+    };
+    const DONE: &str = "refuses while any fails, and shows the user added skips and deleted
+   tests.";
+    const APPROVED: &str = "- **Owner approved task #N**: it is finished. Leave its commits and branch;
+  merging is the user's call, with `@merge`.";
+    debug_assert!(rules.contains(DONE) && rules.contains(APPROVED), "the Tasks rules no longer say what with_merge replaces");
+    let done = format!(
+        "{DONE}
+6. **Require merge** is on: a task with commits is done only once every
+   commit is in {target}. Before `done` (or, for a type the user reviews,
+   after their approval), merge your branch into it the way the refusal
+   says: merge {target} into your branch, never rebase, re-run the tests,
+   fast-forward the target, never push. Then run `done` again."
+    );
+    let approved = format!(
+        "- **Owner approved task #N**: with its commits already in {target}, it
+  is finished. Otherwise it is back in progress: Require merge is on, so
+  follow the merge steps the message gives, then run `atelier task done N`."
+    );
+    rules.replace(DONE, &done).replace(APPROVED, &approved)
+}
+
 fn builtins() -> Vec<Item> {
     [
         (
@@ -806,6 +836,7 @@ pub fn resolve(data: &Path, root: Option<&Path>) -> Result<Snapshot, String> {
         .unwrap_or_default();
     let tasks_off = !super::tasks::switch::enabled(data, root);
     let ask_first = super::tasks::switch::approval(data, root);
+    let merge = super::tasks::switch::merge_rule(data, root);
     let mut items: BTreeMap<String, (Item, &str)> = builtins()
         .into_iter()
         // Grids are part of tasks: with tasks off, neither is taught.
@@ -813,6 +844,9 @@ pub fn resolve(data: &Path, root: Option<&Path>) -> Result<Snapshot, String> {
         .map(|mut i| {
             if !ask_first && i.id == "atelier-tasks" {
                 i.content = without_approval(&i.content);
+            }
+            if let (Some(branch), "atelier-tasks") = (&merge, i.id.as_str()) {
+                i.content = with_merge(&i.content, branch.as_deref());
             }
             (i.id.clone(), (i, "built-in"))
         })

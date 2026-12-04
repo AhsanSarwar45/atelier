@@ -2,8 +2,10 @@
 //! finished task's commits have reached it, and what `@merge` tells the agent
 //! (docs/tasks.md, "Merging").
 //!
-//! The base branch is the repository's default: what `origin/HEAD` points at,
-//! else `main`, else `master` — whichever exists as a local branch first. A
+//! The base branch is the target branch the user named in the tasks settings
+//! (`switch::merge_branch`), else the repository's default: what
+//! `origin/HEAD` points at, else `main`, else `master` — whichever exists as
+//! a local branch first. A
 //! task is merged when every commit it names is an ancestor of the base
 //! branch's tip, so a merge commit, a fast-forward and a squash-free merge all
 //! count, and a rebase that rewrote the commits does not.
@@ -43,6 +45,15 @@ pub async fn base_branch(dir: &Path) -> Option<String> {
     None
 }
 
+/// The branch tasks merge into: `named` (the user's target branch) when
+/// given, else the repository's default branch.
+pub async fn target_branch(dir: &Path, named: Option<&str>) -> Option<String> {
+    match named {
+        Some(name) => Some(name.to_string()),
+        None => base_branch(dir).await,
+    }
+}
+
 /// The files the commits change, each once, in the order git names them.
 /// A commit git does not know adds nothing.
 pub async fn changed_files(dir: &Path, commits: &[String]) -> Vec<String> {
@@ -74,20 +85,22 @@ fn known() -> &'static Mutex<HashMap<(String, String, String), bool>> {
 /// was four runs of git, so a list of sixty tasks started 260 processes each
 /// time it was drawn. The answer is kept for as long as the files git keeps
 /// branches in sit as they did ([`RefsStamp`]).
-async fn base_tip(dir: &Path) -> Option<(String, String)> {
-    static KEPT: OnceLock<Mutex<HashMap<PathBuf, (RefsStamp, Option<(String, String)>)>>> = OnceLock::new();
+async fn base_tip(dir: &Path, named: Option<&str>) -> Option<(String, String)> {
+    type Kept = HashMap<(PathBuf, Option<String>), (RefsStamp, Option<(String, String)>)>;
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
     let kept = KEPT.get_or_init(Default::default);
     let common = {
         let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || crate::project_manifest::git_identity(&dir)).await.ok()?
     };
-    let known = kept.lock().unwrap().get(dir).cloned();
+    let key = (dir.to_path_buf(), named.map(str::to_string));
+    let known = kept.lock().unwrap().get(&key).cloned();
     if let Some((stamp, answer)) = known {
         if RefsStamp::of(&common, &stamp.base).is_some_and(|now| now == stamp) {
             return answer;
         }
     }
-    let base = base_branch(dir).await;
+    let base = target_branch(dir, named).await;
     // Taken before the tip is read: a branch that moves meanwhile leaves a
     // stamp that no longer matches, and the next asker reads again.
     let stamp = RefsStamp::of(&common, &base);
@@ -96,7 +109,7 @@ async fn base_tip(dir: &Path) -> Option<(String, String)> {
         None => None,
     };
     if let Some(stamp) = stamp {
-        kept.lock().unwrap().insert(dir.to_path_buf(), (stamp, answer.clone()));
+        kept.lock().unwrap().insert(key, (stamp, answer.clone()));
     }
     answer
 }
@@ -133,19 +146,37 @@ impl RefsStamp {
     }
 }
 
-/// Whether every commit is in the base branch: None when there are no commits,
-/// no repository or no base branch, or git could not tell.
-pub async fn merged(dir: &Path, commits: &[String]) -> Option<bool> {
+/// Whether every commit is in the base branch (`named`, else the
+/// repository's default): None when there are no commits, no repository or
+/// no base branch, or git could not tell.
+pub async fn merged(dir: &Path, named: Option<&str>, commits: &[String]) -> Option<bool> {
     if commits.is_empty() {
         return None;
     }
-    let (tip, repo) = base_tip(dir).await?;
+    let (tip, repo) = base_tip(dir, named).await?;
     for sha in commits {
         if !in_base(dir, &repo, &tip, sha).await? {
             return Some(false);
         }
     }
     Some(true)
+}
+
+/// The commits that are not in `branch` yet, in the order given; an error
+/// saying why when git cannot tell (no repository, no such branch).
+pub async fn unmerged(dir: &Path, branch: &str, commits: &[String]) -> Result<Vec<String>, String> {
+    let Some((tip, repo)) = base_tip(dir, Some(branch)).await else {
+        return Err(format!("there is no branch {branch} in the repository at {}", dir.display()));
+    };
+    let mut missing = Vec::new();
+    for sha in commits {
+        match in_base(dir, &repo, &tip, sha).await {
+            Some(true) => {}
+            Some(false) => missing.push(sha.clone()),
+            None => return Err(format!("git could not tell whether {sha} is in {branch}")),
+        }
+    }
+    Ok(missing)
 }
 
 /// The base tip each commit was last found under, by (repository, commit).
@@ -246,7 +277,8 @@ fn checkout_of(porcelain: &str, branch: &str) -> Option<String> {
     })
 }
 
-pub async fn merge_facts(cwd: &Path) -> MergeFacts {
+/// `named` is the user's target branch, if any (`switch::merge_branch`).
+pub async fn merge_facts(cwd: &Path, named: Option<&str>) -> MergeFacts {
     let mut facts = MergeFacts {
         cwd: cwd.display().to_string(),
         repo: false,
@@ -260,7 +292,11 @@ pub async fn merge_facts(cwd: &Path) -> MergeFacts {
     }
     facts.repo = true;
     facts.branch = git(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await;
-    facts.base = base_branch(cwd).await;
+    facts.base = match named {
+        Some(name) if branch_exists(cwd, name).await => Some(name.to_string()),
+        Some(_) => None,
+        None => base_branch(cwd).await,
+    };
     if let Some(base) = facts.base.as_deref() {
         if let Some(listing) = git(cwd, &["worktree", "list", "--porcelain"]).await {
             facts.base_checkout = checkout_of(&listing, base);
@@ -274,13 +310,19 @@ pub async fn merge_facts(cwd: &Path) -> MergeFacts {
 
 /// What a bare `@merge` tells the agent.
 pub fn merge_instructions(facts: &MergeFacts) -> String {
-    let head = "@merge — The user asks you to merge this chat's branch into the base branch.";
+    merge_steps("@merge — The user asks you to merge this chat's branch into the base branch.", facts)
+}
+
+/// What git says about the chat's folder and the steps to merge its branch
+/// into the base branch, under `head`: `@merge`'s text, and what a done
+/// refused by Require merge says.
+pub fn merge_steps(head: &str, facts: &MergeFacts) -> String {
     if !facts.repo {
         return format!("{head} {} is not a git repository, so there is nothing to merge. Tell the user so.", facts.cwd);
     }
     let Some(base) = facts.base.as_deref() else {
         return format!(
-            "{head} Atelier found no base branch in {} (no origin/HEAD, main or master). Tell the user so and ask which branch to merge into; do nothing else.",
+            "{head} Atelier found no base branch in {} (no target branch in Settings → Tasks that exists here, and no origin/HEAD, main or master). Tell the user so and ask which branch to merge into; do nothing else.",
             facts.cwd
         );
     };
@@ -394,12 +436,12 @@ mod tests {
     async fn a_task_is_merged_once_its_commits_reach_the_base_branch() {
         let (_root, main, feature, sha) = repository();
         assert_eq!(base_branch(&feature).await.as_deref(), Some("main"));
-        assert_eq!(merged(&feature, &[]).await, None, "no commits, nothing to say");
-        assert_eq!(merged(&feature, &[sha.clone()]).await, Some(false));
+        assert_eq!(merged(&feature, None, &[]).await, None, "no commits, nothing to say");
+        assert_eq!(merged(&feature, None, &[sha.clone()]).await, Some(false));
         run(&main, &["merge", "-q", "--ff-only", "feature"]);
-        assert_eq!(merged(&feature, &[sha.clone()]).await, Some(true));
-        assert_eq!(merged(&feature, &[sha[..10].to_string()]).await, Some(true), "a short SHA is read too");
-        assert_eq!(merged(&feature, &["0123456789abcdef".into()]).await, None, "an unknown commit is unknown");
+        assert_eq!(merged(&feature, None, &[sha.clone()]).await, Some(true));
+        assert_eq!(merged(&feature, None, &[sha[..10].to_string()]).await, Some(true), "a short SHA is read too");
+        assert_eq!(merged(&feature, None, &["0123456789abcdef".into()]).await, None, "an unknown commit is unknown");
     }
 
     #[tokio::test]
@@ -407,25 +449,25 @@ mod tests {
         let (_root, main, feature, sha) = repository();
         run(&main, &["merge", "-q", "--ff-only", "feature"]);
         commit(&main, "next");
-        assert_eq!(merged(&feature, &[sha.clone()]).await, Some(true));
-        let repo = base_tip(&feature).await.unwrap().1;
+        assert_eq!(merged(&feature, None, &[sha.clone()]).await, Some(true));
+        let repo = base_tip(&feature, None).await.unwrap().1;
 
         commit(&main, "later");
-        let (tip, _) = base_tip(&feature).await.unwrap();
-        assert_eq!(merged(&feature, &[sha.clone()]).await, Some(true));
+        let (tip, _) = base_tip(&feature, None).await.unwrap();
+        assert_eq!(merged(&feature, None, &[sha.clone()]).await, Some(true));
         let earlier = known().lock().unwrap().keys().filter(|(r, t, _)| r == &repo && t == &tip).count();
         assert_eq!(earlier, 2, "one question for the earlier tip, and the commit's answer carried over");
         assert_eq!(reached().lock().unwrap().get(&(repo.clone(), sha.clone())), Some(&tip));
 
         // A base branch moved back loses the commit, and that is seen.
         run(&main, &["reset", "-q", "--hard", "HEAD~3"]);
-        assert_eq!(merged(&feature, &[sha.clone()]).await, Some(false));
+        assert_eq!(merged(&feature, None, &[sha.clone()]).await, Some(false));
     }
 
     #[tokio::test]
     async fn merge_facts_name_the_branch_the_base_and_where_the_base_is_checked_out() {
         let (_root, main, feature, _sha) = repository();
-        let facts = merge_facts(&feature).await;
+        let facts = merge_facts(&feature, None).await;
         let main_path = std::fs::canonicalize(&main).unwrap();
         assert!(facts.repo);
         assert_eq!(facts.branch.as_deref(), Some("feature"));
@@ -446,17 +488,17 @@ mod tests {
         }
 
         std::fs::write(main.join("a"), "changed").unwrap();
-        let dirty = merge_facts(&feature).await;
+        let dirty = merge_facts(&feature, None).await;
         assert_eq!(dirty.base_clean, Some(false));
         let text = merge_instructions(&dirty);
         assert!(text.contains("Do not merge") && text.contains("uncommitted changes"), "{text}");
         assert!(!text.contains("--ff-only"), "{text}");
 
-        let on_base = merge_instructions(&merge_facts(&main).await);
+        let on_base = merge_instructions(&merge_facts(&main, None).await);
         assert!(on_base.contains("already on the base branch main"), "{on_base}");
 
         let nowhere = tempfile::tempdir().unwrap();
-        let none = merge_instructions(&merge_facts(nowhere.path()).await);
+        let none = merge_instructions(&merge_facts(nowhere.path(), None).await);
         assert!(none.contains("is not a git repository"), "{none}");
     }
 
@@ -464,7 +506,7 @@ mod tests {
     async fn a_base_branch_checked_out_nowhere_is_fast_forwarded_with_fetch() {
         let (_root, main, feature, _sha) = repository();
         run(&main, &["checkout", "-q", "--detach"]);
-        let facts = merge_facts(&feature).await;
+        let facts = merge_facts(&feature, None).await;
         assert_eq!(facts.base_checkout, None);
         let text = merge_instructions(&facts);
         assert!(text.contains("git fetch . feature:main"), "{text}");

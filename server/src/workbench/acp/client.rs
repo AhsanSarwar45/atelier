@@ -3619,7 +3619,8 @@ impl AcpDriver {
             looked.audit_slugs = references::audit_slugs(text);
         }
         if found.iter().any(|reference| reference.kind == Kind::Merge && !reference.run) {
-            let facts = crate::workbench::tasks::git::merge_facts(Path::new(&self.session.cwd)).await;
+            let named = crate::workbench::tasks::switch::merge_branch_for(Path::new(&self.session.project_path));
+            let facts = crate::workbench::tasks::git::merge_facts(Path::new(&self.session.cwd), named.as_deref()).await;
             looked.merge = Some(crate::workbench::tasks::git::merge_instructions(&facts));
         }
         references::block(&found, &looked, &self.shared_library)

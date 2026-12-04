@@ -6,10 +6,13 @@
  * the whole app, and for a project either the app's choice or its own.
  * Where tasks are off, chats are told nothing of tasks or grids; where
  * approval is off, agents create the tasks they need without asking.
+ * Require merge (docs/tasks.md, "Require merge"), off by default, makes a
+ * task with commits done only once they are in the target branch.
  */
 import { useEffect, useState } from 'react';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { tasks as tasksApi, type TasksSetting, type TasksSettingName, type TasksSwitchState } from '@/lib/api';
@@ -28,10 +31,55 @@ const SETTINGS: Array<{ name: TasksSettingName; label: string; id: string; descr
     id: 'require-approval',
     description: 'Agents ask you before they create a task. When disabled, they create and start the tasks they need. Open chats apply this after they reconnect.',
   },
+  {
+    name: 'merge',
+    label: 'Require merge',
+    id: 'require-merge',
+    description: 'A task with commits is done only once they are merged into the target branch. Agents merge before done, or after you approve.',
+  },
 ];
 
-const pick = (state: TasksSwitchState | null, name: TasksSettingName): TasksSetting | null =>
-  state && (name === 'approval' ? state.approval : state);
+const MERGE_OFF: TasksSetting = { install: false, project: null, enabled: false };
+
+const pick = (state: TasksSwitchState | null, name: TasksSettingName): TasksSetting | null => {
+  if (!state) return null;
+  if (name === 'approval') return state.approval;
+  if (name === 'merge') return state.merge ?? MERGE_OFF;
+  return state;
+};
+
+/** Require merge's target branch: saved when the field loses focus or on Enter. */
+function MergeBranch({ state, projectId, save }: {
+  state: TasksSwitchState;
+  projectId?: string | null;
+  save: (branch: string | null) => Promise<void>;
+}) {
+  const saved = (projectId ? state.mergeBranch?.project : state.mergeBranch?.install) ?? '';
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const placeholder = (projectId ? state.mergeBranch?.install : null) ?? 'Default branch';
+  const commit = () => {
+    const next = draft.trim();
+    if (next !== saved) void save(next || null);
+  };
+  return (
+    <SettingRow label="Target branch" description="Empty uses the repository's default branch." htmlFor="merge-branch">
+      <Input
+        id="merge-branch"
+        aria-label="Target branch"
+        className="w-full sm:w-48"
+        value={draft}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
+      />
+    </SettingRow>
+  );
+}
 
 export function TasksSwitch({ projectId }: { projectId?: string | null }) {
   const [state, setState] = useState<TasksSwitchState | null>(null);
@@ -54,6 +102,18 @@ export function TasksSwitch({ projectId }: { projectId?: string | null }) {
     }
   };
 
+  const saveBranch = async (branch: string | null) => {
+    setRefused(null);
+    try {
+      setState(await tasksApi.setMergeBranch(projectId, branch));
+    } catch (e) {
+      setRefused(failure(e));
+    }
+  };
+
+  const merge = pick(state, 'merge');
+  const mergeApplies = projectId ? merge?.enabled : merge?.install;
+
   return (
     <SettingsGroup data-testid="tasks-switch">
       {SETTINGS.map(({ name, label, id, description }) => {
@@ -64,7 +124,7 @@ export function TasksSwitch({ projectId }: { projectId?: string | null }) {
               <Switch
                 id={id}
                 aria-label={label}
-                checked={setting?.install ?? true}
+                checked={setting?.install ?? name !== 'merge'}
                 disabled={!state}
                 onCheckedChange={(on) => void set(name, on)}
               />
@@ -91,6 +151,7 @@ export function TasksSwitch({ projectId }: { projectId?: string | null }) {
           </SettingRow>
         );
       })}
+      {state && mergeApplies && <MergeBranch state={state} projectId={projectId} save={saveBranch} />}
       {refused && <p className="px-3 pb-3 text-xs text-destructive" role="alert">{refused}</p>}
     </SettingsGroup>
   );
