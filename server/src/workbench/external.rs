@@ -1245,7 +1245,7 @@ fn codex_command(
         .and_then(|arg| Path::new(std::str::from_utf8(arg).ok()?).file_name())
         .and_then(|name| name.to_str());
     let codex = executable == Some("codex")
-        && !argv.get(1).is_some_and(|arg| arg.as_slice() == b"app-server");
+        && argv.get(1).is_none_or(|arg| arg.as_slice() != b"app-server");
     let argv = codex.then_some(argv);
     known.insert(key, (mark, argv.clone()));
     argv
