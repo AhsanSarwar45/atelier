@@ -268,7 +268,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "sudo run",
     "args": "ID -- COMMAND...",
-    "summary": "Run any command as root under a full-access grant",
+    "summary": "Run a command the grant names, or any command under a full-access grant",
     "example": "atelier sudo run g1a2b3c4d -- grub2-mkconfig -o /boot/grub2/grub.cfg",
     "effect": "run",
     "audience": "agent",
