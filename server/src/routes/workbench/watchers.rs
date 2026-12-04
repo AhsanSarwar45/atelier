@@ -504,6 +504,9 @@ fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize)
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// Below this share of its week's notes acted on, a watcher is marked rarely useful.
+const RARELY_USEFUL: f64 = 0.2;
+
 /// Chat `session`'s watchers as the Watchers section shows them.
 async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiError> {
     let session = chat.id.as_str();
@@ -531,7 +534,20 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
                  FROM watcher_run WHERE session = ?1 AND watcher = ?2",
                 rusqlite::params![owner, id], |row| row.get(0),
             ).unwrap_or(0);
-            listed.push((id, serde_json::from_str::<Value>(&config).unwrap_or_default(), paused, last, warnings, runs, entries));
+            // The week's runs, cost and notes, and how many of those notes
+            // were acted on: a watcher that is rarely useful shows it.
+            let week = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            let (week_runs, cost): (i64, f64) = db.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(cost), 0) FROM watcher_run WHERE session = ?1 AND watcher = ?2 AND at >= ?3",
+                rusqlite::params![owner, id, week], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap_or((0, 0.0));
+            let (notes, acted) = ledger::note_stats(db, &format!("{owner}/{id}"), &week).unwrap_or((0, 0));
+            let stats = json!({"runs": week_runs, "cost": cost, "notes": notes, "acted": acted});
+            let rarely = notes > 0 && (acted as f64) < RARELY_USEFUL * notes as f64;
+            let mut config = serde_json::from_str::<Value>(&config).unwrap_or_default();
+            config["$stats"] = stats;
+            config["$rarely"] = json!(rarely);
+            listed.push((id, config, paused, last, warnings, runs, entries));
         }
         Ok(listed)
     }).await?;
@@ -561,7 +577,7 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(chat) };
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
-            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "triggers": config["triggers"], "scope": config["scope"],
+            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "triggers": config["triggers"], "scope": config["scope"],
             "runs": runs, "entries": entries, "chat": config["chat"], "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,

@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS watcher_budget (
   project TEXT PRIMARY KEY,
   dollars REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watcher_tray (
+    chat TEXT PRIMARY KEY,
+    at TEXT NOT NULL
+);
 "#;
 
 /// Columns added after a table was first made: `(table, column, type)`.
@@ -304,9 +308,20 @@ pub fn waiting_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> 
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// How often the tray may go into one chat.
+pub const TRAY_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Take the notes waiting for chat `chat` to go with its next message: they
 /// are marked sent, and their ids and texts returned, oldest first.
 pub fn take_notes(db: &Connection, chat: &str) -> Result<Vec<(i64, String)>, String> {
+    // The tray goes into a chat at most once every two minutes; what comes
+    // in between waits for the next delivery.
+    let last: Option<String> = db.query_row("SELECT at FROM watcher_tray WHERE chat = ?1", params![chat], |row| row.get(0)).ok();
+    let recent = last.and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok())
+        .is_some_and(|at| chrono::Utc::now().signed_duration_since(at) < chrono::Duration::from_std(TRAY_EVERY).unwrap());
+    if recent {
+        return Ok(Vec::new());
+    }
     let taken: Vec<(i64, String)> = {
         let mut statement = db.prepare("SELECT seq, text FROM watcher_note WHERE chat = ?1 AND sent_at IS NULL ORDER BY seq")
             .map_err(|e| e.to_string())?;
@@ -314,7 +329,10 @@ pub fn take_notes(db: &Connection, chat: &str) -> Result<Vec<(i64, String)>, Str
         rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
     };
     if !taken.is_empty() {
-        db.execute("UPDATE watcher_note SET sent_at = ?2 WHERE chat = ?1 AND sent_at IS NULL", params![chat, now()])
+        let at = now();
+        db.execute("UPDATE watcher_note SET sent_at = ?2 WHERE chat = ?1 AND sent_at IS NULL", params![chat, at])
+            .map_err(|e| e.to_string())?;
+        db.execute("INSERT INTO watcher_tray (chat, at) VALUES (?1, ?2) ON CONFLICT(chat) DO UPDATE SET at = excluded.at", params![chat, at])
             .map_err(|e| e.to_string())?;
     }
     Ok(taken)
@@ -323,6 +341,9 @@ pub fn take_notes(db: &Connection, chat: &str) -> Result<Vec<(i64, String)>, Str
 /// Notes `ids`, taken for a message that never reached the chat, wait again.
 pub fn untake_notes(db: &Connection, ids: &[i64]) -> Result<(), String> {
     for id in ids {
+        // The delivery never happened, so the next message may carry the tray.
+        db.execute("DELETE FROM watcher_tray WHERE chat = (SELECT chat FROM watcher_note WHERE seq = ?1)", params![id])
+            .map_err(|e| e.to_string())?;
         // One already waiting again under the same key keeps the newer.
         db.execute("UPDATE OR IGNORE watcher_note SET sent_at = NULL WHERE seq = ?1", params![id]).map_err(|e| e.to_string())?;
     }
