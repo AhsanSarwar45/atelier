@@ -384,7 +384,15 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
     let line = match ended_in {
         "errored" => format!("Worker \"{name}\" stopped with an error"),
         "stopped" => format!("Worker \"{name}\" was stopped"),
+        // Its turn ended to wait for its own background job, which wakes
+        // it again: it has not finished.
+        "waiting_for_agents" => format!("Worker \"{name}\" is waiting on a background job"),
         _ => format!("Worker \"{name}\" finished"),
+    };
+    let waiting = if ended_in == "waiting_for_agents" {
+        "\nIt is still working and goes on by itself when the job ends. It is reported because it recorded ledger entries since its last report.\n"
+    } else {
+        ""
     };
     let mut found = String::new();
     if !checked.notes.is_empty() {
@@ -406,7 +414,7 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
         found.push_str(&format!("\n\nLedger entries that need review:\n- {}", reviews.join("\n- ")));
     }
     let details = format!(
-        "Worker chat: {worker}\nEnded in: {ended_in}\n\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all{found}",
+        "Worker chat: {worker}\nEnded in: {ended_in}\n{waiting}\nIts latest messages:\n{}\n\nRead the whole chat with: atelier tool worker read {worker} --all{found}",
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);
