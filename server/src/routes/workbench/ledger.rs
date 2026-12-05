@@ -190,12 +190,17 @@ fn ledger_line(found: &[(Topic, Vec<Value>)]) -> String {
 
 /// Run the user's background model once on `prompt`.
 pub(super) async fn ask_model(state: &WorkbenchState, prompt: &str) -> Result<String, String> {
+    ask_model_costed(state, prompt).await.map(|(text, _)| text)
+}
+
+/// `ask_model`, with what the call cost in dollars.
+pub(super) async fn ask_model_costed(state: &WorkbenchState, prompt: &str) -> Result<(String, f64), String> {
     let settings = match state.projects() {
         Some(projects) => crate::routes::commit_message::commit_message_settings(projects)?,
         None => Default::default(),
     };
     crate::routes::commit_message::ask_once(&settings, prompt, std::time::Duration::from_secs(120)).await
-        .map(|answer| answer.text)
+        .map(|answer| (answer.text, answer.cost))
         .map_err(|why| why.said().to_string())
 }
 

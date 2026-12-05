@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A stand-in for `claude -p` whose login has expired: every call fails the
+# way Claude's does, for the end-to-end test of a watcher that cannot run.
+cat > /dev/null
+python3 -c 'import json; print(json.dumps({"type":"result","subtype":"success","is_error":True,"result":"Failed to authenticate: OAuth session expired and could not be refreshed","total_cost_usd":0}))'
+exit 1

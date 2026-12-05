@@ -228,14 +228,16 @@ benchmark's numbers usually are.
   the message shows only what was typed.
 - **Quiet stops.** A worker whose turn ends waiting on its own run, with no
   ledger entry since its last report, sends no report. Its guards still
-  look.
+  look. With new entries it is reported as "is waiting on a background
+  job", never as "finished": it goes on by itself when the job ends.
 
 ### Note outcomes
 
 Each note ends **acted**, **dismissed** or **expired**:
 
-- acted: the chat's answer refers to it, as a model call reads from the
-  reply;
+- acted: the chat's next turn acts on it, as a model call reads from that
+  whole turn: its words, its tool calls and their output. The call's cost
+  counts in the watcher's cost;
 - dismissed: with a reason, by the user in the tray or by an agent with
   `atelier tool watcher dismiss NOTE --reason TEXT`. A watcher raises a
   dismissed note again only with new evidence: different quoted words;
@@ -249,6 +251,10 @@ or every note with its outcome.
 - A failed run is recorded with its error. The report gate treats it as a
   check that did not answer. Three failures in a row pause the watcher, and
   its card says why.
+- A run the account cannot make (signed out, usage or rate limit, service
+  down, no network) is recorded as unavailable. It never counts toward the
+  pause: the watcher runs again once the account can. Its card shows the
+  error. Watchers an older build paused for such a failure resume at start.
 - Watchers have no spending cap. Each run's cost is recorded and shown in
   the watcher's weekly stats.
 

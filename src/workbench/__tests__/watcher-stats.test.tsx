@@ -1,7 +1,7 @@
 /**
  * A watcher's week in the watcher list (docs/designs/watchers-and-topics.md §6, §7):
  * runs, cost, notes and the share acted on; a "Rarely useful" mark; and why
- * a paused watcher was paused.
+ * a paused watcher was paused, or why its account could not run it.
  */
 import { cleanup, render, screen, within, fireEvent } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -42,4 +42,10 @@ it('says why a watcher was paused', () => {
 it('shows no budget notice', () => {
   render(<WatchersList watchers={[GUARD]} {...handlers} />);
   expect(screen.queryByText(/budget/i)).toBeNull();
+});
+
+it('says why its account could not run a watcher', () => {
+  const why = 'Failed to authenticate: OAuth session expired and could not be refreshed';
+  render(<WatchersList watchers={[{ ...GUARD, status: 'error', unavailable: why }]} {...handlers} />);
+  expect(within(screen.getByRole('listitem', { name: 'Verification guard' })).getByText(why)).toBeTruthy();
 });

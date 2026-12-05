@@ -23,6 +23,12 @@ case "$scene" in slow-*)
 esac
 reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'
 if [ -n "$scene" ] && [ -f "$here/$scene.json" ]; then reply="$(cat "$here/$scene.json")"; fi
+# A `signed-out-` scene answers as Claude does when its login has expired.
+case "$scene" in signed-out-*)
+  python3 -c 'import json; print(json.dumps({"type":"result","subtype":"success","is_error":True,"result":"Failed to authenticate: OAuth session expired and could not be refreshed","total_cost_usd":0}))'
+  exit 1
+  ;;
+esac
 # A run costs a cent; a `costly-` scene costs $25.
 cost=0.01
 case "$scene" in costly-*) cost=25 ;; esac

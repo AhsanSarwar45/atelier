@@ -70,6 +70,8 @@ export type WatcherRow = {
   rarelyUseful?: boolean;
   /** Why the app paused it, such as three failed runs in a row. */
   pausedReason?: string | null;
+  /** Why its account could not run its last run, such as an expired sign-in. */
+  unavailable?: string | null;
 };
 
 /** "12 runs · $0.84 · 10 notes · 10% acted": a watcher's week. */
@@ -262,6 +264,10 @@ function WatcherCard({
           row.paused && row.pausedReason ? (
             <span data-slot="watcher-paused-reason" className="block min-w-0 truncate text-[11px] text-muted-foreground">
               {row.pausedReason}
+            </span>
+          ) : !row.paused && row.unavailable ? (
+            <span data-slot="watcher-unavailable-reason" className="block min-w-0 truncate text-[11px] text-muted-foreground" title={row.unavailable}>
+              {row.unavailable}
             </span>
           ) : undefined
         }

@@ -507,9 +507,9 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
                  FROM watcher_run WHERE session = ?1 AND watcher = ?2",
                 rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
             ).unwrap_or((0, 0));
-            let last: Option<(String, String)> = db.query_row(
-                "SELECT at, status FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT 1",
-                rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
+            let last: Option<(String, String, Option<String>)> = db.query_row(
+                "SELECT at, status, json_extract(result, '$.error') FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT 1",
+                rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             ).ok();
             let warnings: i64 = db.query_row(
                 "SELECT COALESCE(SUM(COALESCE(json_array_length(json_extract(result, '$.warnings')), 0) + COALESCE(json_array_length(json_extract(result, '$.drift')), 0)
@@ -524,8 +524,9 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
                 "SELECT COUNT(*), COALESCE(SUM(cost), 0) FROM watcher_run WHERE session = ?1 AND watcher = ?2 AND at >= ?3",
                 rusqlite::params![owner, id, week], |row| Ok((row.get(0)?, row.get(1)?)),
             ).unwrap_or((0, 0.0));
-            let (notes, acted) = ledger::note_stats(db, &format!("{owner}/{id}"), &week).unwrap_or((0, 0));
-            let stats = json!({"runs": week_runs, "cost": cost, "notes": notes, "acted": acted});
+            // The outcome judge's calls on its notes count in its cost.
+            let (notes, acted, judged) = ledger::note_stats(db, &format!("{owner}/{id}"), &week).unwrap_or((0, 0, 0.0));
+            let stats = json!({"runs": week_runs, "cost": cost + judged, "notes": notes, "acted": acted});
             let rarely = notes >= RARELY_USEFUL_SAMPLE && (acted as f64) < RARELY_USEFUL * notes as f64;
             let mut config = serde_json::from_str::<Value>(&config).unwrap_or_default();
             config["$stats"] = stats;
@@ -551,15 +552,17 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         let status = if current.is_some() {
             "checking"
         } else {
-            match last.as_ref().map(|(_, status)| status.as_str()) {
+            match last.as_ref().map(|(_, status, _)| status.as_str()) {
                 Some("warned") => "warned",
-                Some("error") => "error",
+                Some("error" | "unavailable") => "error",
                 _ => "idle",
             }
         };
+        // Why its account could not run the last run, until one runs.
+        let unavailable = last.as_ref().filter(|(_, status, _)| status == "unavailable").and_then(|(_, _, error)| error.clone());
         let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(chat) };
         json!({
-            "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _)| at),
+            "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _, _)| at), "unavailable": unavailable,
             "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "kind": kind_of(&config), "triggers": config["triggers"], "scope": config["scope"],
             "runs": runs, "entries": entries, "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
@@ -741,6 +744,9 @@ struct Engine {
     /// When each worker's stop was last reported (or held at a gate), for
     /// whether a stop while waiting on its own run has news.
     reported: HashMap<String, String>,
+    /// Where each chat's activity stood when its running turn began: what
+    /// the turn did, for the outcome judge.
+    turn_began: HashMap<String, u64>,
     finished: mpsc::UnboundedSender<(String, String, String)>,
 }
 
@@ -760,6 +766,7 @@ pub(super) fn start(state: WorkbenchState) {
             parents: HashMap::new(),
             sides: HashSet::new(),
             states: HashMap::new(),
+            turn_began: HashMap::new(),
             cursors: HashMap::new(),
             prompted_by: HashMap::new(),
             from_watchers: HashMap::new(),
@@ -872,6 +879,10 @@ impl Engine {
                 let now = text("state");
                 let before = self.states.insert(chat.to_string(), now.clone());
                 let parent = self.parent(chat).await;
+                if is_mid_turn(&now) && !before.as_deref().is_some_and(is_mid_turn) {
+                    let version = self.activity.get(chat).map_or(0, |a| a.version);
+                    self.turn_began.insert(chat.to_string(), version);
+                }
                 // Only a turn that goes on after its compaction is told; one
                 // the user stopped (or that ended) is not started again.
                 if before.as_deref() == Some("compacting") && is_mid_turn(&now) {
@@ -894,7 +905,10 @@ impl Engine {
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
                     // The turn answered the notes that went in with its message.
-                    answered(&self.state, chat).await;
+                    let did = self.turn_began.remove(chat)
+                        .and_then(|began| self.activity.get(chat).map(|a| a.since(began)))
+                        .unwrap_or_default();
+                    answered(&self.state, chat, &did).await;
                     let answering = self.prompted_by.contains_key(chat);
                     let fired = Instant::now();
                     let guards = self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
@@ -1188,10 +1202,11 @@ impl Engine {
     }
 }
 
-/// Chat `chat` ended a turn: the notes sent to it with no answer yet take
-/// its reply as their answer, and the outcome judge reads whether it acted
-/// on them.
-async fn answered(state: &WorkbenchState, chat: &str) {
+/// Chat `chat` ended a turn that did `did` (its words, tool calls and their
+/// output): the notes sent to it with no answer yet take its reply as their
+/// answer, and the outcome judge reads from what the turn did whether it
+/// acted on them.
+async fn answered(state: &WorkbenchState, chat: &str, did: &str) {
     let Ok(Some(reply)) = state.database().last_reply(chat.to_string()).await else { return };
     let reply: String = reply.trim().chars().take(REPLY_MOST).collect();
     if reply.is_empty() {
@@ -1199,23 +1214,29 @@ async fn answered(state: &WorkbenchState, chat: &str) {
     }
     let (id, kept) = (chat.to_string(), reply.clone());
     match write(state, move |db| ledger::answer_notes(db, &id, &kept)).await {
-        Ok(notes) if !notes.is_empty() => judge(state, chat, &reply, notes).await,
+        Ok(notes) if !notes.is_empty() => judge(state, chat, if did.trim().is_empty() { &reply } else { did }, notes).await,
         Ok(_) => {}
         Err(error) => tracing::warn!(chat, error = error.message, "a chat's answer to its notes could not be kept"),
     }
 }
 
-/// Read whether chat `chat`'s reply acted on each of `notes` (id, text),
-/// with one model call; those it acted on are marked so.
-async fn judge(state: &WorkbenchState, chat: &str, reply: &str, notes: Vec<(i64, String)>) {
+/// Read whether chat `chat`'s turn, which did `turn`, acted on each of
+/// `notes` (id, text), with one model call; those it acted on are marked so.
+async fn judge(state: &WorkbenchState, chat: &str, turn: &str, notes: Vec<(i64, String)>) {
     let listed: Vec<String> = notes.iter().enumerate().map(|(n, (_, text))| format!("{}. {text}", n + 1)).collect();
-    // The reply first, then the notes it may have acted on.
+    // The turn first, then the notes it may have acted on.
     let prompt = format!(
-        "A chat's reply:\n{reply}\n\n---\n\nNotes the chat was given before that reply:\n{}\n\nWhich notes did the reply act on: it changed course, asked for a check, fixed or re-ran something, or told someone to, because of the note? Agreeing in words only does not count, nor does explaining why the note is wrong. Reply with JSON only: {{\"acted\": [the numbers of the notes acted on]}}",
+        "What a chat did in one turn: its words, the tool calls it made and their output:\n{turn}\n\n---\n\nNotes the chat was given before that turn:\n{}\n\nWhich notes did the turn act on: it changed course, asked for a check, fixed or re-ran something, or told someone to, because of the note? Agreeing in words only does not count, nor does explaining why the note is wrong. Reply with JSON only: {{\"acted\": [the numbers of the notes acted on]}}",
         listed.join("\n")
     );
-    let answer = match super::ledger::ask_model(state, &prompt).await {
-        Ok(answer) => answer,
+    let answer = match super::ledger::ask_model_costed(state, &prompt).await {
+        Ok((answer, cost)) => {
+            let ids: Vec<i64> = notes.iter().map(|(id, _)| *id).collect();
+            if let Err(error) = write(state, move |db| ledger::judged_notes(db, &ids, cost)).await {
+                tracing::warn!(chat, error = error.message, "the outcome judge's cost could not be kept");
+            }
+            answer
+        }
         Err(error) => {
             tracing::warn!(chat, error, "whether a chat acted on its notes could not be read");
             return;
@@ -1340,10 +1361,12 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         Err(error) => {
             tracing::warn!(chat, watcher = watcher.id, error, "a watcher run failed");
             result["error"] = json!(error);
-            "error"
+            // An account that cannot run the call is not the watcher failing:
+            // it is not counted toward a pause, and the next run tries again.
+            if ledger::account_failure(&error) { "unavailable" } else { "error" }
         }
     };
-    finished_check(state, watcher, chat, started, status == "error");
+    finished_check(state, watcher, chat, started, status == "error" || status == "unavailable");
     let cost = result["cost"].as_f64().unwrap_or(0.0);
     let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
     let error = result["error"].as_str().unwrap_or("").to_string();

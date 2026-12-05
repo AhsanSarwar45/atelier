@@ -1759,7 +1759,7 @@ async fn a_worker_waiting_on_its_own_run_sends_no_report_until_it_stops_with_new
     says(&fixture, &worker, "m1", "Started the benchmark in the background; waiting for it.").await;
     goes(&fixture, &worker, &["waiting_for_agents"]).await;
     let quiet = told_after(&fixture, "orch", before, 1500).await;
-    assert!(!quiet.iter().any(|t| t.contains("finished")), "a worker waiting on its own run was reported: {quiet:?}");
+    assert!(!quiet.iter().any(|t| t.contains("Worker \"")), "a worker waiting on its own run was reported: {quiet:?}");
     turn(&fixture, &worker, "m2", "The benchmark finished: 9.1 ms median.").await;
     let report = first_told(&fixture, "orch", before, "finished", 3000).await;
     assert!(report.is_some(), "the worker's stop with news was not reported");
@@ -1775,8 +1775,10 @@ async fn a_worker_that_recorded_an_entry_is_reported_even_while_its_run_goes_on(
     add(&fixture, &worker, "tiles", settled_attempt(&head(&fixture))).await;
     says(&fixture, &worker, "m1", "Recorded the HashMap attempt; the next run is going.").await;
     goes(&fixture, &worker, &["waiting_for_agents"]).await;
-    let report = first_told(&fixture, "orch", before, "finished", 3000).await;
-    assert!(report.is_some(), "a worker that recorded an entry was not reported");
+    let report = first_told(&fixture, "orch", before, "Worker \"", 3000).await;
+    let report = report.unwrap_or_else(|| panic!("a worker that recorded an entry was not reported"));
+    assert!(report.contains("is waiting on a background job"), "the report does not say the worker is waiting on its job: {report}");
+    assert!(!report.contains("finished"), "a worker still waiting on its job was reported as finished: {report}");
 }
 
 #[tokio::test]
@@ -2494,4 +2496,89 @@ async fn a_guard_is_told_the_notes_the_other_guards_raised_on_the_chat() {
         prompt.contains("Grass is one part of the scene"),
         "the verification guard was not told the performance guard's note on this chat: {prompt}"
     );
+}
+
+#[tokio::test]
+async fn a_watcher_whose_account_cannot_run_it_is_not_paused_and_runs_again_once_it_can() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    for (n, message) in ["m1", "m2", "m3", "m4"].into_iter().enumerate() {
+        turn(&fixture, "plain", message, &format!("scene:signed-out-run attempt {n}")).await;
+        runs(&fixture, "plain", "verification", n + 1, 5000).await;
+    }
+    let watcher = listed_watcher(&fixture, "plain", "verification").await;
+    assert_eq!(watcher["paused"], false, "a signed-out account paused the watcher: {watcher}");
+    let why = watcher["unavailable"].as_str().unwrap_or("");
+    assert!(why.contains("OAuth session expired"), "the watcher does not say why it cannot run: {watcher}");
+    turn(&fixture, "plain", "m5", BUILD).await;
+    let found = runs(&fixture, "plain", "verification", 5, 5000).await;
+    assert_eq!(found.len(), 5, "the watcher did not run again once the account worked: {found:?}");
+    let watcher = listed_watcher(&fixture, "plain", "verification").await;
+    assert!(watcher["unavailable"].is_null(), "the watcher still says it cannot run: {watcher}");
+}
+
+#[tokio::test]
+async fn a_watcher_paused_by_a_sign_in_failure_runs_again_after_a_restart() {
+    let fixture = fixture().await;
+    verification_on(&fixture, "plain").await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "performance", "triggers": {"cooldownSeconds": 0}})).await;
+    sql(&fixture, "UPDATE watcher SET paused = 1, config = json_set(config, '$.pausedReason', 'Paused after 3 failed runs in a row: Failed to authenticate: OAuth session expired and could not be refreshed') WHERE id = 'verification';
+                   UPDATE watcher SET paused = 1, config = json_set(config, '$.pausedReason', 'Paused after 3 failed runs in a row: the watcher''s reply was not JSON') WHERE id = 'performance';").await;
+    drop(ChatDb::open(&fixture._directory.path().join("workbench.db")).unwrap());
+    let signed_out = listed_watcher(&fixture, "plain", "verification").await;
+    assert_eq!(signed_out["paused"], false, "a watcher paused by a sign-in failure stayed paused: {signed_out}");
+    assert!(signed_out["pausedReason"].is_null(), "the old pause reason is still shown: {signed_out}");
+    let broken = listed_watcher(&fixture, "plain", "performance").await;
+    assert_eq!(broken["paused"], true, "a watcher paused for its own failures was resumed: {broken}");
+}
+
+/// The note outcome of `NOTE` on the orchestrator, once it is `acted` or
+/// five seconds have passed.
+async fn outcome_of_note(fixture: &Fixture) -> Value {
+    let mut outcome = Value::Null;
+    for _ in 0..50 {
+        outcome = notes(fixture, "orch").await.into_iter().find(|n| n.to_string().contains(NOTE)).map(|n| n["outcome"].clone()).unwrap_or_default();
+        if outcome == "acted" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    outcome
+}
+
+#[tokio::test]
+async fn a_note_acted_on_with_a_tool_call_is_marked_acted() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, &worker, "m1", BUILD).await;
+    first_told(&fixture, "orch", before, NOTE, 5000).await.unwrap_or_else(|| panic!("the note never reached the orchestrator"));
+    goes(&fixture, "orch", &["thinking"]).await;
+    event(&fixture, json!({"type": "tool.started", "sessionId": "orch", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+        "toolCallId": "t1", "name": "Bash", "title": "Message the worker", "parentToolCallId": null,
+        "input": {"command": format!("atelier tool chat send {worker} --text 'scene:outcome-acted Re-run the timing on a build that has the patch.'")}})).await;
+    event(&fixture, json!({"type": "tool.completed", "sessionId": "orch", "seq": 0, "at": "2026-12-01T00:00:04.000Z",
+        "toolCallId": "t1", "ok": true, "output": "Sent."})).await;
+    says(&fixture, "orch", "o1", "Sent it back to the worker.").await;
+    goes(&fixture, "orch", &["idle"]).await;
+    assert_eq!(outcome_of_note(&fixture).await, "acted", "a note acted on with a tool call was not marked acted");
+}
+
+#[tokio::test]
+async fn the_outcome_judges_call_counts_in_the_watchers_cost() {
+    let fixture = fixture().await;
+    let worker = worker_of_orch(&fixture, "Time the walk pass.").await;
+    watchers(&fixture, json!({"action": "add", "session": "orch", "preset": "verification"})).await;
+    let before = told(&fixture, "orch", 50).await.len();
+    turn(&fixture, &worker, "m1", BUILD).await;
+    first_told(&fixture, "orch", before, NOTE, 5000).await.unwrap_or_else(|| panic!("the note never reached the orchestrator"));
+    turn(&fixture, "orch", "o1", "scene:outcome-acted The patch did not apply; re-run the timing on a build that has it.").await;
+    assert_eq!(outcome_of_note(&fixture).await, "acted", "the note was not marked acted");
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    let ran = watchers(&fixture, json!({"action": "runs", "session": "orch", "watcher": "verification"})).await;
+    let runs_cost: f64 = ran["runs"].as_array().into_iter().flatten().map(|r| r["cost"].as_f64().unwrap_or(0.0)).sum();
+    let listed = listed_watcher(&fixture, "orch", "verification").await;
+    let cost = listed["stats"]["cost"].as_f64().unwrap_or(0.0);
+    assert!((cost - (runs_cost + 0.01)).abs() < 0.001, "the judge's call is not in the watcher's cost: listed {cost}, runs {runs_cost}: {listed}");
 }

@@ -223,7 +223,9 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
   user can pick another on the watcher.
 - **Failure.** An error is recorded on the run. The report gate treats it
   as a timeout ("Checks failed: verification"). Three errors in a row pause
-  the watcher, and its card says why.
+  the watcher, and its card says why. An account failure (signed out, a
+  usage or rate limit, the service or network down) does not count: the
+  watcher stays on, shows the error, and runs again once the account can.
 - **Cost.** Watchers have no spending cap. Each run's reported cost is
   recorded and shown in the watcher's weekly stats.
 
@@ -232,8 +234,9 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
 Each note has an outcome:
 
 - **acted**: the next message from that chat to the worker, or the chat's
-  next action, refers to it. A model call reads this from the reply to the
-  report. The chat can also mark it.
+  next action, refers to it. A model call reads this from the chat's whole
+  next turn: its words, tool calls and their output. Its cost counts in the
+  watcher's cost. The chat can also mark it.
 - **dismissed**: with a reason.
 - **expired**: not answered.
 

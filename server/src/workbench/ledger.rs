@@ -99,6 +99,7 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("watcher_note", "reason", "TEXT"),
     ("watcher_note", "reply", "TEXT"),
     ("watcher_note", "outcome_at", "TEXT"),
+    ("watcher_note", "judge_cost", "REAL NOT NULL DEFAULT 0"),
     ("watcher_run", "project", "TEXT NOT NULL DEFAULT ''"),
     ("watcher_run", "cost", "REAL NOT NULL DEFAULT 0"),
     ("ledger_entry", "folder", "TEXT NOT NULL DEFAULT ''"),
@@ -115,6 +116,33 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
             .exists(params![column])?;
         if !has {
             connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        }
+    }
+    resume_account_pauses(connection)
+}
+
+/// Whether a failed model call failed because its account could not run it
+/// (signed out, at its usage or rate limit, the service or network down)
+/// rather than because of the watcher itself.
+pub fn account_failure(error: &str) -> bool {
+    super::sdk_error_text::condition("", error).is_some_and(|found| {
+        matches!(found["kind"].as_str(), Some("authentication" | "usage_limit" | "rate_limit" | "service_unavailable" | "network"))
+    })
+}
+
+/// Watchers paused before an account failure stopped counting as the
+/// watcher's own: they run again.
+fn resume_account_pauses(connection: &Connection) -> rusqlite::Result<()> {
+    let paused: Vec<(String, String, String)> = connection
+        .prepare("SELECT session, id, json_extract(config, '$.pausedReason') FROM watcher WHERE paused = 1 AND json_extract(config, '$.pausedReason') IS NOT NULL")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (session, id, reason) in paused {
+        if account_failure(&reason) {
+            connection.execute(
+                "UPDATE watcher SET paused = 0, config = json_remove(config, '$.pausedReason') WHERE session = ?1 AND id = ?2",
+                params![session, id],
+            )?;
         }
     }
     Ok(())
@@ -195,12 +223,26 @@ pub fn all_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
 
 /// Watcher `watcher`'s notes raised since `since`: how many, and how many
 /// were acted on.
-pub fn note_stats(db: &Connection, watcher: &str, since: &str) -> Result<(i64, i64), String> {
+pub fn note_stats(db: &Connection, watcher: &str, since: &str) -> Result<(i64, i64, f64), String> {
     db.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(outcome = 'acted'), 0) FROM watcher_note WHERE watcher = ?1 AND at >= ?2",
+        "SELECT COUNT(*), COALESCE(SUM(outcome = 'acted'), 0), COALESCE(SUM(judge_cost), 0) FROM watcher_note WHERE watcher = ?1 AND at >= ?2",
         params![watcher, since],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).map_err(|e| e.to_string())
+}
+
+/// The outcome judge's call cost `cost`: each of notes `ids` it read takes
+/// an equal share, so it counts in the cost of the watcher that raised it.
+pub fn judged_notes(db: &Connection, ids: &[i64], cost: f64) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let share = cost / ids.len() as f64;
+    for id in ids {
+        db.execute("UPDATE watcher_note SET judge_cost = judge_cost + ?2 WHERE seq = ?1", params![id, share])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Whether a note under `key` about `about` was dismissed with the same

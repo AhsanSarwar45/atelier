@@ -134,4 +134,4 @@ reopens the user's decision.
 - A note that is wrong or not needed: `atelier tool watcher dismiss NOTE
   --reason TEXT`. The watcher raises it again only with new evidence. A
   note nobody answers expires after a day.
-- Three failed runs in a row pause a watcher, with the reason.
+- Three failed runs in a row pause a watcher, with the reason. An account that cannot run it (signed out, a usage limit) does not pause it; its card shows the error.
