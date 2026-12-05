@@ -57,7 +57,7 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'git', label: 'Git', hint: 'Commit messages', icon: <GitBranch /> },
   { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
   { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
-  { id: 'limits', label: 'Usage limits', hint: 'Resume', icon: <Gauge /> },
+  { id: 'limits', label: 'Usage limits', hint: 'Resume, stop levels', icon: <Gauge /> },
   { id: 'memory', label: 'Memory', hint: 'Chat limit', icon: <MemoryStick /> },
   { id: 'storage', label: 'Storage', hint: 'Usage, cleanup', icon: <HardDrive /> },
   { id: 'terminal', label: 'Terminal', hint: 'Shell', icon: <SquareTerminal /> },

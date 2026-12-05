@@ -257,6 +257,12 @@ pub(crate) async fn ask_once(settings: &CommitMessageSettings, prompt: &str, lim
             .ok_or_else(|| unavailable("Neither Claude nor Codex is installed.".into()))?
             .to_string(),
     };
+    // An account stopped at its stop level spends nothing, side calls included
+    // (workbench/usage_stop.rs).
+    if let Some(refused) = crate::workbench::usage_stop::refusal(&provider, settings.profile.as_deref()) {
+        return Err(Refused::new(StatusCode::TOO_MANY_REQUESTS, refused));
+    }
+    let account = crate::workbench::usage_stop::account_key(&provider, settings.profile.as_deref());
     let Some(program) = crate::routes::find_tool(&provider, &[]) else {
         return Err(unavailable(format!("{provider} is not installed.")));
     };
@@ -330,7 +336,7 @@ pub(crate) async fn ask_once(settings: &CommitMessageSettings, prompt: &str, lim
         command.arg("-");
     }
 
-    let ran = run_to_the_end(command, prompt, limit).await;
+    let ran = run_to_the_end(command, prompt, limit, account).await;
     let written = std::fs::read_to_string(&answer_file).ok();
     let _ = std::fs::remove_dir_all(&scratch);
     let output = ran?;
@@ -372,7 +378,12 @@ pub(crate) async fn ask_once(settings: &CommitMessageSettings, prompt: &str, lim
 }
 
 /// Start the command, hand it the prompt, and wait for it — but not for ever.
-async fn run_to_the_end(mut command: Command, prompt: &str, limit: Duration) -> Result<std::process::Output, Refused> {
+async fn run_to_the_end(
+    mut command: Command,
+    prompt: &str,
+    limit: Duration,
+    account: String,
+) -> Result<std::process::Output, Refused> {
     let broke = |why: std::io::Error| {
         Refused::new(StatusCode::INTERNAL_SERVER_ERROR, format!("The agent could not be run: {why}"))
     };
@@ -383,13 +394,19 @@ async fn run_to_the_end(mut command: Command, prompt: &str, limit: Duration) -> 
         let _ = stdin.write_all(prompt.as_bytes()).await;
         let _ = stdin.shutdown().await;
     }
-    // Dropping the wait on the deadline drops the child, and `kill_on_drop`
-    // stops it.
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
-        Ok(output) => output.map_err(broke),
-        Err(_) => Err(Refused::new(
-            StatusCode::GATEWAY_TIMEOUT,
-            "Generating the message took too long.",
+    // Dropping the wait on the deadline, or when the account reaches its stop
+    // level partway, drops the child, and `kill_on_drop` stops it.
+    tokio::select! {
+        waited = tokio::time::timeout(limit, child.wait_with_output()) => match waited {
+            Ok(output) => output.map_err(broke),
+            Err(_) => Err(Refused::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Generating the message took too long.",
+            )),
+        },
+        refused = crate::workbench::usage_stop::until_stopped(account) => Err(Refused::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            refused,
         )),
     }
 }

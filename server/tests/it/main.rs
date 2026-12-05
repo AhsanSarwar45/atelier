@@ -53,6 +53,7 @@ mod the_git_panel_speaks_to_real_git;
 mod the_install_recipe_takes_over_nothing;
 mod the_presenter_and_the_reader_agree;
 mod team_chats;
+mod usage_stop;
 mod worker_chats;
 mod worker_roles;
 mod workflow_runs;

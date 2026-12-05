@@ -215,8 +215,7 @@ impl Database {
         Ok(db)
     }
 
-    /// Creates an in-memory database for testing
-    #[cfg(test)]
+    /// Creates an in-memory database, for tests here and in `tests/`.
     pub fn new_in_memory() -> Result<Self, DbError> {
         let conn = Connection::open_in_memory()?;
         let db = Self {

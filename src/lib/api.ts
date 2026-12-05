@@ -1523,9 +1523,16 @@ export interface MemorySettings {
   limitGb: number | null;
 }
 
-/** Whether a chat stopped by a usage limit resumes once it resets (server/src/routes/limit_settings.rs). */
+/** Whether a chat stopped by a usage limit resumes once it resets, and the
+ * usage level at which each account stops every chat on it
+ * (server/src/routes/limit_settings.rs). */
 export interface LimitSettings {
   autoResume: boolean;
+  /** Each account's stop level in percent (10–100), by `provider/profile`
+   * key such as `claude/work` or `codex/system`. An account without one never stops. */
+  stopAt: Record<string, number>;
+  /** The accounts stopped at their level right now. Answered, never saved. */
+  stopped: string[];
 }
 
 export async function limitSettings(): Promise<LimitSettings> {
@@ -1534,8 +1541,8 @@ export async function limitSettings(): Promise<LimitSettings> {
   return (await answer.json()) as LimitSettings;
 }
 
-/** Turn resuming on or off; answers what the server then holds. */
-export async function saveLimitSettings(settings: LimitSettings): Promise<LimitSettings> {
+/** Save the usage limit settings; answers what the server then holds. */
+export async function saveLimitSettings(settings: Omit<LimitSettings, 'stopped'>): Promise<LimitSettings> {
   const answer = await request('/api/settings/limits', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

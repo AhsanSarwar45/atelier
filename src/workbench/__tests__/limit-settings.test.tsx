@@ -29,7 +29,7 @@ describe('resuming after a usage limit', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
-    expect(saveLimitSettings).toHaveBeenCalledWith({ autoResume: true });
+    expect(saveLimitSettings).toHaveBeenCalledWith({ autoResume: true, stopAt: {} });
   });
 
   it('keeps showing what the server holds when saving fails', async () => {

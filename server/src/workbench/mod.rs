@@ -43,6 +43,7 @@ mod mesh_model;
 pub mod chat_processes;
 pub mod memory;
 pub mod limit_resume;
+pub mod usage_stop;
 pub mod memory_limit;
 pub mod metadata;
 pub mod notice;

@@ -2397,6 +2397,9 @@ impl WorkbenchRegistry {
 
     pub async fn execute(&self, command: &Command) -> Result<Value, String> {
         let id = command.fields.get("sessionId").and_then(Value::as_str);
+        if let Some(refused) = self.stopped_at_limit(command, id).await? {
+            return Err(refused);
+        }
         // A move judges the chat as the user saw it: a turn the probe would
         // settle is still not moved out from under its folder.
         if !matches!(command.kind, CommandKind::SessionStop | CommandKind::SessionMove) {
@@ -2426,6 +2429,31 @@ impl WorkbenchRegistry {
             }
         }
         result
+    }
+
+    /// Why a command that would spend an account's usage is refused, when
+    /// that account is stopped at its stop level (`usage_stop`). Messages, starts and
+    /// resumes are; stopping, closing, reading and queueing are not.
+    async fn stopped_at_limit(&self, command: &Command, id: Option<&str>) -> Result<Option<String>, String> {
+        if !matches!(
+            command.kind,
+            CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::SessionStart | CommandKind::SessionResume
+        ) || super::usage_stop::stopped().is_empty()
+        {
+            return Ok(None);
+        }
+        let kept = match id {
+            Some(id) => self.database.get_session(id.to_string()).await?,
+            None => None,
+        };
+        let (provider, profile) = match &kept {
+            Some(session) => (session.provider.clone(), session.profile.clone()),
+            None => (
+                Self::maybe(command, "provider").unwrap_or("claude").to_string(),
+                Self::maybe(command, "profileId").map(str::to_string),
+            ),
+        };
+        Ok(super::usage_stop::refusal(&provider, profile.as_deref()))
     }
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {

@@ -1,5 +1,6 @@
 //! Whether a chat stopped by a usage limit resumes on its own once the limit
-//! resets.
+//! resets, and the usage level at which each account stops every chat on it
+//! (`workbench::usage_stop`).
 //!
 //! Stored by the server, beside the memory limit, because the server is what
 //! watches for the reset and sends the chat on its way; a choice kept in one
@@ -15,6 +16,7 @@ use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Rou
 use serde::{Deserialize, Serialize};
 
 use crate::routes::projects::AppState;
+use crate::workbench::usage_stop::{self, Levels};
 
 /// A refusal in the words the user should see, rather than a code alone.
 type Refusal = (StatusCode, String);
@@ -25,12 +27,33 @@ pub const AUTO_RESUME: &str = "workbench.limits.auto-resume";
 #[serde(rename_all = "camelCase")]
 pub struct LimitSettings {
     pub auto_resume: bool,
+    /// Each account's stop level in percent, by `provider/profile` key
+    /// (`workbench::usage_stop`). An account without one never stops.
+    pub stop_at: Levels,
+    /// The accounts stopped at their level right now. Answered, never saved.
+    #[serde(default)]
+    pub stopped: Vec<String>,
+}
+
+/// What the screen saves. A screen that sends only `autoResume` keeps the
+/// stop levels as they are.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Asked {
+    auto_resume: bool,
+    stop_at: Option<Levels>,
 }
 
 /// The choice as stored, for the screen.
 pub fn limit_settings(db: &AppState) -> Result<LimitSettings, String> {
     Ok(LimitSettings {
         auto_resume: resuming_since(db)?.is_some(),
+        stop_at: usage_stop::stop_levels(db)?,
+        stopped: {
+            let mut stopped: Vec<String> = usage_stop::stopped().into_iter().collect();
+            stopped.sort();
+            stopped
+        },
     })
 }
 
@@ -57,8 +80,19 @@ async fn read(State(db): State<AppState>) -> Result<Json<LimitSettings>, Refusal
 /// the server holds rather than from what it hoped it did.
 async fn write(
     State(db): State<AppState>,
-    Json(asked): Json<LimitSettings>,
+    Json(asked): Json<Asked>,
 ) -> Result<Json<LimitSettings>, Refusal> {
+    if let Some(levels) = &asked.stop_at {
+        if let Some(wrong) = levels.keys().find(|key| !usage_stop::valid_key(key)) {
+            return Err((StatusCode::BAD_REQUEST, format!("{wrong:?} is not an account")));
+        }
+        if let Some((key, level)) = levels.iter().find(|(_, level)| !usage_stop::valid_level(**level)) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("The stop level for {key} must be {}% to 100%, not {level}%", usage_stop::LOWEST),
+            ));
+        }
+    }
     let already = resuming_since(&db)
         .map_err(|why| unreadable("The usage limit settings could not be loaded", why))?;
     // Enabling it again keeps the time it was first enabled.
@@ -69,6 +103,10 @@ async fn write(
     };
     db.set_setting(AUTO_RESUME, stored.as_deref())
         .map_err(|why| unreadable("The usage limit settings could not be saved", why))?;
+    if let Some(levels) = &asked.stop_at {
+        usage_stop::save_stop_levels(&db, levels)
+            .map_err(|why| unreadable("The usage limit settings could not be saved", why))?;
+    }
     read(State(db)).await
 }
 
@@ -115,10 +153,10 @@ mod tests {
     #[tokio::test]
     async fn resuming_is_off_until_someone_turns_it_on() {
         let db: AppState = Arc::new(Database::new_in_memory().unwrap());
-        assert_eq!(ask(&db, Method::GET, None).await.1, json!({"autoResume": false}));
+        assert_eq!(ask(&db, Method::GET, None).await.1, json!({"autoResume": false, "stopAt": {}, "stopped": []}));
         let (status, answer) = ask(&db, Method::PUT, Some(json!({"autoResume": true}))).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(answer, json!({"autoResume": true}));
+        assert_eq!(answer, json!({"autoResume": true, "stopAt": {}, "stopped": []}));
         let since = resuming_since(&db).unwrap().expect("on, since now");
         ask(&db, Method::PUT, Some(json!({"autoResume": true}))).await;
         assert_eq!(resuming_since(&db).unwrap(), Some(since), "saving it on again moved when it was enabled");

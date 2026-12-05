@@ -607,6 +607,11 @@ async fn serve(open_browser: bool) {
     // (workbench/limit_resume.rs).
     workbench::limit_resume::watch(database.clone(), workbench_state.registry().clone());
 
+    // What stops every chat on an account whose usage reached its stop
+    // level, for the accounts that have one. Reads nothing while none has
+    // (workbench/usage_stop.rs).
+    routes::workbench::watch_usage_stops(workbench_state.clone(), database.clone());
+
     // What clears old chats by the user's rules, about once a day. Does
     // nothing at all while no rule is on (workbench/cleanup.rs).
     let storage_state = {

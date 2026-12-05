@@ -1194,8 +1194,31 @@ async fn fresh_usage(
         .lock()
         .await
         .get(key)
-        .filter(|(at, _)| at.elapsed() < usage_max_age(key))
+        .filter(|(at, value)| at.elapsed() < usage_max_age(key).min(near_limit_max_age(key, value)))
         .map(|(_, value)| value.clone())
+}
+
+/// How long a reading stands for an account with a stop level that is within
+/// ten points of it: a minute, so less usage can be spent past the level
+/// (workbench/usage_stop.rs).
+fn near_limit_max_age(key: &str, value: &Value) -> Duration {
+    if crate::workbench::usage_stop::wants_fresh_reading(key, value) {
+        Duration::from_secs(60)
+    } else {
+        Duration::MAX
+    }
+}
+
+/// Start the watcher that stops every chat on an account whose usage reached
+/// its stop level, for the accounts that have one. It reads usage itself, with no
+/// page open (workbench/usage_stop.rs).
+pub fn watch_usage_stops(state: WorkbenchState, settings: Arc<crate::db::Database>) {
+    let registry = state.registry().clone();
+    let read: crate::workbench::usage_stop::Reader = Arc::new(move |provider: String, profile: String| {
+        let state = state.clone();
+        Box::pin(async move { state.account_usage(&provider, Some(&profile)).await })
+    });
+    crate::workbench::usage_stop::watch(settings, registry, read);
 }
 
 /// Start the coverage grids' watcher, which reruns row searches when a
