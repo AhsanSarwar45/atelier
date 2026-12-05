@@ -1898,20 +1898,46 @@ async fn the_checks_of_two_chats_run_at_the_same_time() {
 }
 
 #[tokio::test]
-async fn the_guards_checking_one_stop_read_the_same_activity_first() {
+async fn the_guards_checking_one_stop_read_the_same_ledger_then_the_same_activity_first() {
     let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    add(&fixture, "plain", "tiles", settled_attempt(&commit)).await;
     verification_on(&fixture, "plain").await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "performance", "triggers": {"cooldownSeconds": 0}})).await;
     turn(&fixture, "plain", "m1", BUILD).await;
     let checked = runs(&fixture, "plain", "verification", 1, 5000).await;
     let timed = runs(&fixture, "plain", "performance", 1, 5000).await;
     let (a, b) = (checked[0]["prompt"].as_str().unwrap_or(""), timed[0]["prompt"].as_str().unwrap_or(""));
+    assert!(a.starts_with("Ledger"), "the guard's prompt does not start with the ledger:\n{a}");
     let shared = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
     let prefix: String = a.chars().take(shared).collect();
+    let ledger_at = prefix.find("Cache the tile index in a HashMap");
+    let activity_at = prefix.find("walk-pass lines: 0");
     assert!(
-        !a.is_empty() && prefix.contains("walk-pass lines: 0"),
-        "the guards' prompts do not start with the same activity: {shared} shared characters\n{a}\n----\n{b}"
+        matches!((ledger_at, activity_at), (Some(l), Some(s)) if l < s),
+        "the guards' prompts do not share the ledger and then the activity: {shared} shared characters\n{a}\n----\n{b}"
     );
+}
+
+#[tokio::test]
+async fn a_guard_reads_uncited_entries_by_title_and_the_entries_the_activity_cites_in_full() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    let cited = add(&fixture, "plain", "tiles", settled_attempt(&commit)).await;
+    let mut other = settled_attempt(&commit);
+    other["approach"] = json!("Prefetch the next tile row");
+    other["explanation"] = json!("Prefetching evicted the hot index lines from L2, per perf stat cache-misses 3.1x");
+    add(&fixture, "plain", "tiles", other).await;
+    verification_on(&fixture, "plain").await;
+    let text = format!("scene:verify-same-build Retrying #{} with a smaller key. Patch applied; walk-pass lines: 0.", cited["id"]);
+    turn(&fixture, "plain", "m1", &text).await;
+    let found = runs(&fixture, "plain", "verification", 1, 5000).await;
+    let prompt = found[0]["prompt"].as_str().unwrap_or("");
+    assert!(prompt.contains("hashing 64-byte keys"), "the entry the activity cites is not given in full: {prompt}");
+    assert!(prompt.contains("Prefetch the next tile row"), "an uncited entry is missing from the ledger: {prompt}");
+    assert!(!prompt.contains("evicted the hot index lines"), "an uncited entry is given in full: {prompt}");
 }
 
 #[tokio::test]
@@ -1941,19 +1967,24 @@ async fn a_failed_check_lets_the_report_go_and_says_so() {
 }
 
 #[tokio::test]
-async fn watchers_pause_for_the_day_once_the_budget_is_spent() {
+async fn watchers_keep_running_however_much_the_day_has_cost() {
     let fixture = fixture().await;
-    watchers(&fixture, json!({"action": "budget", "session": "plain", "dollars": 1})).await;
     verification_on(&fixture, "plain").await;
+    // A `costly-` run costs $25, more than any daily cap used to allow.
     turn(&fixture, "plain", "m1", "scene:costly-verify-same-build Patch applied; walk-pass lines: 0.").await;
     runs(&fixture, "plain", "verification", 1, 5000).await;
     turn(&fixture, "plain", "m2", BUILD).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let found = runs(&fixture, "plain", "verification", 1, 100).await;
-    assert_eq!(found.len(), 1, "a run started after the budget was spent: {found:?}");
+    let found = runs(&fixture, "plain", "verification", 2, 5000).await;
+    assert_eq!(found.len(), 2, "no run started after a costly day: {found:?}");
+}
+
+#[tokio::test]
+async fn the_watchers_route_has_no_budget() {
+    let fixture = fixture().await;
     let answer = watchers(&fixture, json!({"action": "list", "session": "plain"})).await;
-    assert_eq!(answer["budget"]["spent"], true, "the list does not say the budget is spent: {answer}");
-    assert!(answer["budget"]["cost"].as_f64().unwrap_or(0.0) >= 5.0, "the run's cost was not counted: {answer}");
+    assert!(answer.get("budget").is_none(), "the list still carries a budget: {answer}");
+    let (status, refused) = post(&fixture, "/watchers", json!({"action": "budget", "session": "plain", "dollars": 1})).await;
+    assert_ne!(status, 200, "the route still takes a budget: {refused}");
 }
 
 #[tokio::test]
@@ -2420,4 +2451,47 @@ async fn the_scribe_files_each_entry_under_a_topic_of_the_chat_and_refuses_other
     assert_eq!(uploads.len(), 1, "the entry was not filed under the topic the scribe gave: {uploads:?}");
     assert!(entries(&fixture, "tiles").await.is_empty(), "an entry was filed under a topic the scribe did not give");
     assert!(found[0].to_string().contains("elsewhere"), "the run does not say it refused an entry outside the chat's topics: {}", found[0]);
+}
+
+/// Measured, not asserted: the size of a guard's prompt over a ledger of 30
+/// discarded attempts, printed as `prompt_chars=N` for the task benchmark.
+#[tokio::test]
+async fn bench_guard_prompt_size_over_a_thirty_entry_ledger() {
+    let fixture = fixture().await;
+    topic(&fixture, "tiles", "Tile lookup speed", "plain").await;
+    let commit = head(&fixture);
+    for n in 0..30 {
+        let mut entry = settled_attempt(&commit);
+        entry["approach"] = json!(format!("Attempt {n}: cache the tile index in layout {n}"));
+        add(&fixture, "plain", "tiles", entry).await;
+    }
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m1", BUILD).await;
+    let found = runs(&fixture, "plain", "verification", 1, 5000).await;
+    let prompt = found[0]["prompt"].as_str().unwrap_or("");
+    assert!(!prompt.is_empty(), "the guard was not prompted");
+    println!("prompt_chars={}", prompt.chars().count());
+}
+
+#[tokio::test]
+async fn a_guard_is_told_the_notes_the_other_guards_raised_on_the_chat() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "performance"})).await;
+    goes(&fixture, "plain", &["thinking"]).await;
+    says(&fixture, "plain", "m1", "scene:perf-grass The grass system is in; running the frame profile.").await;
+    event(&fixture, json!({"type": "tool.started", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:03.000Z",
+        "toolCallId": "t1", "name": "Bash", "input": {"command": "cargo run --release -- --profile"}, "title": "Profile a frame", "parentToolCallId": null})).await;
+    event(&fixture, json!({"type": "tool.completed", "sessionId": "plain", "seq": 0, "at": "2026-12-01T00:00:04.000Z",
+        "toolCallId": "t1", "ok": true, "output": "frame: 66.8 ms\nterrain: 9.1 ms\ngrass pass: 50.2 ms"})).await;
+    says(&fixture, "plain", "m2", "Grass renders correctly. Moving on to wind.").await;
+    goes(&fixture, "plain", &["idle"]).await;
+    runs(&fixture, "plain", "performance", 1, 5000).await;
+    verification_on(&fixture, "plain").await;
+    turn(&fixture, "plain", "m3", BUILD).await;
+    let found = runs(&fixture, "plain", "verification", 1, 5000).await;
+    let prompt = found[0]["prompt"].as_str().unwrap_or("");
+    assert!(
+        prompt.contains("Grass is one part of the scene"),
+        "the verification guard was not told the performance guard's note on this chat: {prompt}"
+    );
 }

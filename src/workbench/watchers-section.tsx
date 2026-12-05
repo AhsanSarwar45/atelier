@@ -343,12 +343,8 @@ function WatcherCard({
   );
 }
 
-/** The project's daily watcher budget: what it allows, today's cost, and whether that is spent. */
-export type WatcherBudget = { dollars: number; cost: number; spent: boolean };
-
 export function WatchersList({
   watchers,
-  budget = null,
   sessionId = '',
   accounts = {},
   providers = [],
@@ -359,8 +355,6 @@ export function WatchersList({
   ...actions
 }: WatcherActions & {
   watchers: WatcherRow[];
-  /** When it is spent, watchers pause until midnight and the list says so. */
-  budget?: WatcherBudget | null;
   /** True until the first read arrives, so an empty list is not shown as "No watchers". */
   loading?: boolean;
   /** True when the first read failed, so there is nothing to show. */
@@ -402,21 +396,14 @@ export function WatchersList({
   }
   const choices = { accounts, providers };
   return (
-    <>
-      {budget?.spent && (
-        <p role="status" data-testid="watcher-budget-spent" className="text-xs text-warning">
-          {`Daily budget of $${budget.dollars.toFixed(2)} spent. Watchers resume at midnight.`}
-        </p>
-      )}
-      <GroupedCardList
+    <GroupedCardList
       testId="watchers-list"
       live={watchers.filter((row) => !row.paused)}
       finished={watchers.filter((row) => row.paused)}
       finishedWord="paused"
       keyOf={(row) => row.id}
       draw={(row) => <WatcherCard key={row.id} row={row} now={now} sessionId={sessionId} choices={choices} {...actions} />}
-      />
-    </>
+    />
   );
 }
 
@@ -447,7 +434,6 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
 export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
-  const [budget, setBudget] = useState<WatcherBudget | null>(null);
   // Whether the first read has arrived, so the list does not claim "No watchers" while it loads.
   const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
@@ -464,10 +450,9 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
   })();
 
   const load = useCallback(async () => {
-    const answer = await ask<{ watchers: WatcherRow[]; budget?: WatcherBudget }>({ action: 'list', session: sessionId });
+    const answer = await ask<{ watchers: WatcherRow[] }>({ action: 'list', session: sessionId });
     if (answer) {
       setWatchers(answer.watchers ?? []);
-      setBudget(answer.budget ?? null);
     }
     // A failed refresh keeps what was read; only a failed first read is shown.
     setRead((was) => (answer ? 'ready' : was === 'ready' ? 'ready' : 'failed'));
@@ -516,7 +501,6 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
     <div className="flex flex-col gap-1.5">
       <WatchersList
         watchers={watchers}
-        budget={budget}
         loading={read === 'loading'}
         failed={read === 'failed'}
         onRetry={() => {

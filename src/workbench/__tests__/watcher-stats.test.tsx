@@ -39,12 +39,7 @@ it('says why a watcher was paused', () => {
   expect(within(screen.getByRole('listitem', { name: 'Verification guard' })).getByText('Failed 3 times in a row')).toBeTruthy();
 });
 
-it('says when the daily budget is spent and the watchers wait for midnight', () => {
-  render(<WatchersList watchers={[GUARD]} budget={{ dollars: 20, cost: 20.4, spent: true }} {...handlers} />);
-  expect(screen.getByRole('status').textContent).toContain('$20.00 spent');
-});
-
-it('says nothing about a budget not yet spent', () => {
-  render(<WatchersList watchers={[GUARD]} budget={{ dollars: 20, cost: 3, spent: false }} {...handlers} />);
-  expect(screen.queryByTestId('watcher-budget-spent')).toBeNull();
+it('shows no budget notice', () => {
+  render(<WatchersList watchers={[GUARD]} {...handlers} />);
+  expect(screen.queryByText(/budget/i)).toBeNull();
 });

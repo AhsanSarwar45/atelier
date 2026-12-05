@@ -212,8 +212,10 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
   run stays flat instead of growing with the side chat, and nothing is
   lost to compaction. Section 10 compares this with persistent chats.
 - **One read, several guards.** The guards that check one stop share a
-  prompt prefix: the chat's activity first, then each guard's own prompt.
-  The provider's prompt cache then reads the activity once. Combining the
+  prompt prefix: the ledger first, one short line per entry, then the
+  chat's activity and the entries it cites by number in full, then each
+  guard's own prompt. The provider's prompt cache then reads the ledger and
+  the activity once. Combining the
   guards into one call would be cheaper still. That is not the default,
   because one prompt with four jobs may judge worse; it is an option to
   measure.
@@ -222,9 +224,8 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
 - **Failure.** An error is recorded on the run. The report gate treats it
   as a timeout ("Checks failed: verification"). Three errors in a row pause
   the watcher, and its card says why.
-- **Budget.** A project has a daily watcher budget (default $20). When it is
-  spent, watchers pause until midnight and the chats' Watchers sections say
-  so. Spend is counted from each run's reported cost.
+- **Cost.** Watchers have no spending cap. Each run's reported cost is
+  recorded and shown in the watcher's weekly stats.
 
 ## 7. Measuring watchers
 
@@ -531,8 +532,7 @@ sees each note as a card at once.
    receiving chat.
 3. Quiet stops: no report, and guards still look.
 4. The report gate with its timeout.
-5. One-call runs with the coverage log, note threads and a shared prefix;
-   the budget.
+5. One-call runs with the coverage log, note threads and a shared prefix.
 6. Scribe batching and its single question rule; "needs review".
 7. Note outcomes and the watcher stats.
 8. Topics: the picker, the at-least-one rule, copies for workers and forks,

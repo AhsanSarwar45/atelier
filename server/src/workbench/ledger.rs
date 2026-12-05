@@ -84,10 +84,7 @@ CREATE TABLE IF NOT EXISTS watcher_fact (
   fact TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS watcher_fact_by_chat ON watcher_fact (session, watcher, chat, seq);
-CREATE TABLE IF NOT EXISTS watcher_budget (
-  project TEXT PRIMARY KEY,
-  dollars REAL NOT NULL
-);
+DROP TABLE IF EXISTS watcher_budget;
 CREATE TABLE IF NOT EXISTS watcher_tray (
     chat TEXT PRIMARY KEY,
     at TEXT NOT NULL
@@ -219,10 +216,20 @@ pub fn dismissed_before(db: &Connection, about: &str, key: &str, quote: Option<&
 /// The notes watcher `watcher` raised about chat `about`, newest last, with
 /// what became of each: the thread a run is told.
 pub fn note_threads(db: &Connection, watcher: &str, about: &str, most: usize) -> Result<Vec<Value>, String> {
-    let mut statement = db.prepare(
+    threads(db, "watcher = ?1", watcher, about, most)
+}
+
+/// The latest `most` notes the other watchers than `watcher` raised about
+/// chat `about`, oldest first, in the form `note_threads` gives.
+pub fn others_notes(db: &Connection, watcher: &str, about: &str, most: usize) -> Result<Vec<Value>, String> {
+    threads(db, "watcher != ?1", watcher, about, most)
+}
+
+fn threads(db: &Connection, whose: &str, watcher: &str, about: &str, most: usize) -> Result<Vec<Value>, String> {
+    let mut statement = db.prepare(&format!(
         "SELECT seq, text, quote, sent_at, outcome, reason, reply FROM watcher_note
-         WHERE watcher = ?1 AND about = ?2 ORDER BY seq DESC LIMIT ?3",
-    ).map_err(|e| e.to_string())?;
+         WHERE {whose} AND about = ?2 ORDER BY seq DESC LIMIT ?3",
+    )).map_err(|e| e.to_string())?;
     let rows = statement.query_map(params![watcher, about, most as i64], |row| {
         let sent: Option<String> = row.get(3)?;
         let reply: Option<String> = row.get(6)?;
@@ -1115,6 +1122,17 @@ pub fn summary_line(entry: &Value) -> String {
     }
     if entry["review"] == true {
         line.push_str(" (needs review: what it relies on is stale)");
+    }
+    line
+}
+
+/// One entry as a watcher reads it when its activity does not cite it:
+/// `short_line`, with an attempt's verdict.
+pub fn watcher_line(entry: &Value) -> String {
+    let mut line = short_line(entry);
+    let verdict = text(entry, "verdict");
+    if entry["type"] == "tried" && !verdict.is_empty() {
+        line.push_str(&format!("; verdict: {verdict}"));
     }
     line
 }

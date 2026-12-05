@@ -51,7 +51,7 @@ const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity 
 
 const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
-const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.";
+const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.";
 
 /// What a watcher may send back. A preset's `returns` lists the kinds its
 /// job covers; one that does not say returns every kind.
@@ -308,7 +308,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
     let session = chat(&state, field(&ask, "session").ok_or_else(|| ApiError::from("session is required".to_string()))?).await?;
     let watcher = || field(&ask, "watcher").map(str::to_string).ok_or_else(|| ApiError::from("watcher is required".to_string()));
     match action.as_str() {
-        "list" => Ok(Json(json!({"watchers": list(&state, &session).await?, "budget": budget(&state, &session.project_id).await?}))),
+        "list" => Ok(Json(json!({"watchers": list(&state, &session).await?}))),
         "presets" | "preset.save" | "preset.delete" => {
             Ok(Json(super::watcher_presets::act(&state, Some(&session.project_id), &action, &ask).await?))
         }
@@ -426,28 +426,12 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             }
             Ok(Json(json!({"ok": true, "note": note})))
         }
-        "budget" => {
-            let project = session.project_id.clone();
-            if let Some(dollars) = ask.get("dollars").and_then(Value::as_f64) {
-                if dollars.is_nan() || dollars < 0.0 {
-                    return Err("dollars must be 0 or more".to_string().into());
-                }
-                let project = project.clone();
-                write(&state, move |db| {
-                    db.execute(
-                        "INSERT INTO watcher_budget (project, dollars) VALUES (?1, ?2) ON CONFLICT(project) DO UPDATE SET dollars = excluded.dollars",
-                        rusqlite::params![project, dollars],
-                    ).map_err(|e| e.to_string())
-                }).await?;
-            }
-            Ok(Json(json!({"budget": budget(&state, &project).await?})))
-        }
         "runs" => {
             let (id, owner) = (watcher()?, session.id.clone());
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, dismiss, budget, preset.save or preset.delete").into()),
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, dismiss, preset.save or preset.delete").into()),
     }
 }
 
@@ -482,34 +466,6 @@ async fn discard(state: &WorkbenchState, id: &str) {
         }
     }
     state.publish_external_sessions().await;
-}
-
-/// A project's daily watcher budget unless the user sets one, in dollars.
-pub(super) const BUDGET: f64 = 20.0;
-
-/// When today began, local time, as the runs' times are written.
-fn today_began() -> String {
-    use chrono::{Local, TimeZone};
-    let midnight = Local::now().date_naive().and_hms_opt(0, 0, 0).unwrap();
-    let began = Local.from_local_datetime(&midnight).earliest().map_or_else(chrono::Utc::now, |t| t.with_timezone(&chrono::Utc));
-    began.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-}
-
-/// Project `project`'s watcher budget for today: what it allows, what its
-/// runs cost since midnight, and whether that is spent.
-fn budget_of(db: &rusqlite::Connection, project: &str) -> Result<Value, String> {
-    let dollars: f64 = db.query_row("SELECT dollars FROM watcher_budget WHERE project = ?1", rusqlite::params![project], |row| row.get(0))
-        .unwrap_or(BUDGET);
-    let cost: f64 = db.query_row(
-        "SELECT COALESCE(SUM(cost), 0) FROM watcher_run WHERE project = ?1 AND at >= ?2",
-        rusqlite::params![project, today_began()], |row| row.get(0),
-    ).map_err(|e| e.to_string())?;
-    Ok(json!({"dollars": dollars, "cost": cost, "spent": cost >= dollars}))
-}
-
-async fn budget(state: &WorkbenchState, project: &str) -> Result<Value, ApiError> {
-    let project = project.to_string();
-    read(state, move |db| budget_of(db, &project)).await
 }
 
 fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
@@ -1370,12 +1326,6 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         Ok(Some(owner)) => owner.project_id,
         _ => String::new(),
     };
-    // Once the day's budget is spent, nothing runs until midnight.
-    let key = project.clone();
-    if read(state, move |db| budget_of(db, &key)).await.is_ok_and(|b| b["spent"] == true) {
-        finished_check(state, watcher, chat, started, false);
-        return;
-    }
     let mut result = json!({"warnings": [], "drift": [], "concerns": [], "entries": [], "asks": [], "refused": [], "doubts": []});
     let checked = if watcher.scribe {
         scribe(state, watcher, reads, tree, &mut result).await
@@ -1499,10 +1449,11 @@ pub(super) const REPLY_MOST: usize = 1500;
 /// runs checked, and each note it raised with what became of it.
 async fn memory(state: &WorkbenchState, watcher: &Watcher, chat: &str) -> Result<String, String> {
     let (session, id, about) = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
-    let (facts, threads) = read(state, move |db| {
+    let (facts, threads, others) = read(state, move |db| {
         let facts = ledger::facts(db, &session, &id, &about, FACTS_MOST)?;
         let threads = ledger::note_threads(db, &format!("{session}/{id}"), &about, THREADS_MOST)?;
-        Ok((facts, threads))
+        let others = ledger::others_notes(db, &format!("{session}/{id}"), &about, THREADS_MOST)?;
+        Ok((facts, threads, others))
     }).await.map_err(|e| e.message)?;
     let mut text = String::from("What your earlier runs on this chat checked:\n");
     if facts.is_empty() {
@@ -1515,7 +1466,19 @@ async fn memory(state: &WorkbenchState, watcher: &Watcher, chat: &str) -> Result
     if threads.is_empty() {
         text.push_str("(none)\n");
     }
-    for note in &threads {
+    note_lines(&mut text, &threads);
+    text.push_str("\nNotes the other guards raised on this chat:\n");
+    if others.is_empty() {
+        text.push_str("(none)\n");
+    }
+    note_lines(&mut text, &others);
+    text.push_str("\nDo not raise again a note the chat dismissed or answered unless the activity shows new evidence, and do not raise a point a note above already makes. A result that contradicts a fact above is worth a concern.");
+    Ok(text)
+}
+
+/// `notes` as lines of `text`, each with its outcome and the chat's answer.
+fn note_lines(text: &mut String, notes: &[Value]) {
+    for note in notes {
         let outcome = match note["outcome"].as_str() {
             Some(outcome) => outcome.to_string(),
             None if note["sent"] == true => "sent".to_string(),
@@ -1529,8 +1492,32 @@ async fn memory(state: &WorkbenchState, watcher: &Watcher, chat: &str) -> Result
             text.push_str(&format!("  The chat answered: \"{reply}\"\n"));
         }
     }
-    text.push_str("\nDo not raise again a note the chat dismissed or answered unless the activity shows new evidence. A result that contradicts a fact above is worth a concern.");
-    Ok(text)
+}
+
+/// The ledger as a watcher reads it: each entry in one short line, so the
+/// prompt stays small and the same between runs.
+fn short_ledger(found: &[(ledger::Topic, Vec<Value>)]) -> String {
+    let lines: Vec<String> = found.iter()
+        .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::watcher_line(entry))))
+        .collect();
+    format!(
+        "Ledger (topics: {}):\n{}",
+        found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
+        if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
+    )
+}
+
+/// The entries `activity` cites by number (`#12`), with every field.
+fn cited_entries(found: &[(ledger::Topic, Vec<Value>)], activity: &str) -> String {
+    let cited: std::collections::HashSet<i64> = activity.split('#').skip(1)
+        .filter_map(|rest| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+        .collect();
+    let lines: Vec<String> = found.iter()
+        .flat_map(|(topic, entries)| entries.iter()
+            .filter(|entry| entry["id"].as_i64().is_some_and(|id| cited.contains(&id)))
+            .map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
+        .collect();
+    format!("Entries the activity cites, in full:\n{}", if lines.is_empty() { "(none)".to_string() } else { lines.join("\n") })
 }
 
 /// One run; `false` when the user stopped it.
@@ -1540,21 +1527,19 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     let asks = state.database().asks(session.id.clone()).await?;
     let id = session.id.clone();
     let tasks = state.database().read_tasks(move |store| crate::workbench::tasks::open_asks(store.connection(), &id)).await?;
-    let lines: Vec<String> = found.iter()
-        .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
-        .collect();
     let name = crate::workbench::chat_name::name_session(&session);
     let remembered = if watcher.guard { format!("\n\n{}", memory(state, watcher, chat).await?) } else { String::new() };
-    // The activity comes first: the guards checking one stop then share a
-    // prefix, and the provider's prompt cache reads it once.
+    let said = if said.trim().is_empty() { "(nothing new)" } else { said };
+    // The ledger comes first and then the activity: every watcher of the
+    // chat shares the ledger as a prefix, the guards checking one stop share
+    // the activity too, and the provider's prompt cache reads them once.
     let prompt = format!(
-        "The chat \"{name}\"'s new activity:\n{}\n\n---\n\n{}\n\n{}\n\nWhat the chat was asked to do:\n{}\n\nLedger (topics: {}):\n{}{remembered}\n",
-        if said.trim().is_empty() { "(nothing new)" } else { said },
+        "{}\n\n---\n\nThe chat \"{name}\"'s new activity:\n{said}\n\n{}\n\n---\n\n{}\n\n{}\n\nWhat the chat was asked to do:\n{}{remembered}\n",
+        short_ledger(&found),
+        cited_entries(&found, said),
         watcher.prompt,
         reply_shape(&watcher.returns),
         asked_lines(&tasks, &asks),
-        found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", "),
-        if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
     );
     result["prompt"] = json!(prompt);
     let Some((reply, cost)) = ask(state, watcher, &session, &prompt).await? else { return Ok(false) };
@@ -1711,16 +1696,15 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
         let each: Vec<String> = chats.iter()
             .map(|(_, name, found, _)| format!("- \"{name}\": {}", found.iter().map(|(t, _)| t.slug.as_str()).collect::<Vec<_>>().join(", ")))
             .collect();
-        let lines: Vec<String> = topics.iter()
-            .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
-            .collect();
+        let activity = activity.join("\n\n");
+        // The same order as a guard's prompt: the ledger, then the activity.
         let prompt = format!(
-            "{}\n\n---\n\n{}\n\n{}\n\nEach chat's topics:\n{}\n\nLedger:\n{}\n",
-            activity.join("\n\n"),
+            "{}\n\n---\n\n{activity}\n\n{}\n\n---\n\n{}\n\n{}\n\nEach chat's topics:\n{}\n",
+            short_ledger(&topics),
+            cited_entries(&topics, &activity),
             watcher.prompt,
             scribe_shape(),
             each.join("\n"),
-            if lines.is_empty() { "(empty)".to_string() } else { lines.join("\n") },
         );
         result["prompt"] = json!(prompt);
         let Some((reply, cost)) = ask(state, watcher, &owner, &prompt).await? else { return Ok(false) };

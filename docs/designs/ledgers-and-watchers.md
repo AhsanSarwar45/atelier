@@ -168,9 +168,11 @@ a chat of its own (docs/designs/watchers-and-topics.md §6).
 
 A run is one model call on the watched chat's provider, account and model,
 unless the user picked others on the watcher's card. Runs on different
-chats go at once. The guards checking one stop share the start of their
-prompt: the chat's new activity first, then each guard's own prompt, so the
-provider's prompt cache reads the activity once. Stop ends a run and
+chats go at once. A prompt starts with the ledger, one short line per
+entry, then the chat's new activity, then the entries the activity cites
+by number in full, then the watcher's own prompt. Every watcher of a chat
+shares the ledger as a prefix, the guards checking one stop share the
+activity too, and the provider's prompt cache reads them once. Stop ends a run and
 records it as stopped; the watcher stays on.
 
 A watcher remembers between runs in the database, not in a chat. Each run
@@ -242,15 +244,13 @@ Each note ends **acted**, **dismissed** or **expired**:
 `atelier tool watcher notes [--all]` lists the notes waiting for this chat,
 or every note with its outcome.
 
-### Failures and the budget
+### Failures
 
 - A failed run is recorded with its error. The report gate treats it as a
   check that did not answer. Three failures in a row pause the watcher, and
   its card says why.
-- A project has a daily watcher **budget**, $20 unless the user sets
-  another (the watchers route's `budget` action). Spend is each run's
-  reported cost since local midnight. When it is spent, watchers pause until
-  midnight and the chat's Watchers section says so.
+- Watchers have no spending cap. Each run's cost is recorded and shown in
+  the watcher's weekly stats.
 
 Each run is recorded (at, trigger, chat, status, cost, and what it
 returned). The watcher list shows status (idle, checking, warned, error),
@@ -294,7 +294,7 @@ Deleting a watcher deletes it and its coverage log.
   and stats as a worker. Its actions are Pause or Resume, Run now, Stop
   (while it checks), Account and model, and Delete (after a confirmation).
   Add watcher offers the presets, and Edit presets… opens the project
-  settings at Watchers. When the daily budget is spent, the section says so.
+  settings at Watchers.
 - The tray is a card above the message box, like the queued messages: each
   waiting note with the watcher's name and the words it quotes. Dismiss
   opens a reason box; the note leaves the tray once a reason is given.

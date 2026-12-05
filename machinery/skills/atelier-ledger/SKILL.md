@@ -112,8 +112,10 @@ reopens the user's decision.
   goes, with a note to find out why.
 - A watcher run is one model call on this chat's account and model, unless
   the user picked others. It is told what earlier runs checked, the notes it
-  raised before, and how the chat answered them, so it does not check the
-  same fact twice. A watcher runs only when the chat did something new, and
+  and the other guards raised before, and how the chat answered them, so it
+  does not check the same fact twice or repeat another guard. It reads the
+  ledger one line per entry, and in full the entries the activity cites by
+  number, so cite an entry as `#N` when your work rests on it. A watcher runs only when the chat did something new, and
   no more often than its cooldown.
 - There are two kinds. A guard looks at each stop, and `redundancy` also
   every 30 tool calls. The scribe runs when a compaction starts, when a
@@ -132,5 +134,4 @@ reopens the user's decision.
 - A note that is wrong or not needed: `atelier tool watcher dismiss NOTE
   --reason TEXT`. The watcher raises it again only with new evidence. A
   note nobody answers expires after a day.
-- Watchers share a daily budget of $20. Once it is spent they wait until
-  midnight. Three failed runs in a row pause a watcher, with the reason.
+- Three failed runs in a row pause a watcher, with the reason.

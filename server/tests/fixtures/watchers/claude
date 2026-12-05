@@ -23,7 +23,7 @@ case "$scene" in slow-*)
 esac
 reply='{"entries":[],"warnings":[],"drift":[],"asks":[]}'
 if [ -n "$scene" ] && [ -f "$here/$scene.json" ]; then reply="$(cat "$here/$scene.json")"; fi
-# A run costs a cent; a `costly-` scene costs five dollars, to spend a budget.
+# A run costs a cent; a `costly-` scene costs $25.
 cost=0.01
-case "$scene" in costly-*) cost=5 ;; esac
+case "$scene" in costly-*) cost=25 ;; esac
 python3 -c 'import json,sys; print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":sys.argv[1],"total_cost_usd":float(sys.argv[2])}))' "$reply" "$cost"
