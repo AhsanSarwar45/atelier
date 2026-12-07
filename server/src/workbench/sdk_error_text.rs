@@ -19,7 +19,10 @@
 //! kit's own words are read first and `data` is a floor under them, rather
 //! than the other way about.
 
+use std::sync::LazyLock;
+
 use chrono::{DateTime, Utc};
+use regex::Regex;
 use serde_json::{json, Value};
 
 fn has_any(text: &str, needles: &[&str]) -> bool {
@@ -82,15 +85,26 @@ fn resets_at(provider: &str, flat: &str) -> Option<String> {
     (!clause.is_empty()).then(|| clause.to_string())
 }
 
+/// "Hit your … limit" or "reached your … limit", for any window named in
+/// between: the SDK has written "session", "weekly", "5-hour" and "Opus"
+/// there, and a list of those names breaks the next time it adds one. A rate,
+/// context or token limit is a different condition.
+static WINDOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:hit|reached)\s+(?:your|the)\s+((?:[\w.-]+\s+){0,3})limits?\b").unwrap()
+});
+
+fn names_a_window(lower: &str) -> bool {
+    WINDOW.captures_iter(lower).any(|found| {
+        let window = found.get(1).map_or("", |words| words.as_str());
+        !has_any(window, &["rate", "context", "token"])
+    })
+}
+
 /// The condition a kit's own sentence names, where ACP named nothing.
 pub fn condition(provider: &str, text: &str) -> Option<Value> {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let lower = flat.to_lowercase();
-    let kind = if has_any(&lower, &["usage limit", "out of credits"])
-        || ((lower.contains("hit") || lower.contains("reached"))
-            && has_any(&lower, &["usage", "session", "weekly"])
-            && lower.contains("limit"))
-    {
+    let kind = if has_any(&lower, &["usage limit", "out of credits"]) || names_a_window(&lower) {
         "usage_limit"
     } else if has_any(
         &lower,
@@ -227,6 +241,27 @@ mod tests {
         assert!(limit_refusal("claude", "You\u{2019}ve hit your weekly limit · resets 1pm (Asia/Karachi)").is_some());
         assert!(limit_refusal("claude", "Done. Note that you've hit your session limit earlier today.").is_none());
         assert!(limit_refusal("claude", "You've hit your stride on this refactor.").is_none());
+    }
+
+    /// The SDK names the window in the sentence, and the names change: it
+    /// said "session limit", then "5-hour limit". Any window it names is a
+    /// usage limit; a rate or context limit is not.
+    #[test]
+    fn any_window_the_sdk_names_is_a_usage_limit() {
+        for said in [
+            "You've hit your 5-hour limit · resets 10pm (Asia/Karachi)",
+            "Internal error: You've hit your 5-hour limit · resets 10pm (Asia/Karachi)",
+            "You've hit your Opus limit · resets Dec 9, 1pm (Asia/Karachi)",
+            "You've reached your daily limit · resets 9am (Asia/Karachi)",
+        ] {
+            let signal = limit_refusal("claude", said.trim_start_matches("Internal error: "))
+                .or_else(|| condition("claude", said))
+                .unwrap_or_else(|| panic!("{said:?} was not read as a usage limit"));
+            assert_eq!(signal["kind"], "usage_limit", "{said:?}");
+            assert!(signal["resets"].as_str().is_some_and(|at| at.starts_with("resets ")), "{said:?}");
+        }
+        assert_eq!(condition("claude", "You've hit your rate limit").unwrap()["kind"], "rate_limit");
+        assert_eq!(condition("claude", "You've reached the context limit").unwrap()["kind"], "context_limit");
     }
 
     #[test]
