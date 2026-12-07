@@ -1213,6 +1213,7 @@ fn near_limit_max_age(key: &str, value: &Value) -> Duration {
 /// its stop level, for the accounts that have one. It reads usage itself, with no
 /// page open (workbench/usage_stop.rs).
 pub fn watch_usage_stops(state: WorkbenchState, settings: Arc<crate::db::Database>) {
+    crate::workbench::usage_stop::tell_pages(state.watch_polls.clone());
     let registry = state.registry().clone();
     let read: crate::workbench::usage_stop::Reader = Arc::new(move |provider: String, profile: String| {
         let state = state.clone();

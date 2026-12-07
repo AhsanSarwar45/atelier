@@ -44,6 +44,7 @@ vi.mock('@/workbench/live', () => ({
   useLiveSessions: () => [],
   useLiveSessionWhere: () => undefined,
   usePlanUsage: () => ({ available: false, plan: null, session: null, week: null, opus: null, at: null }),
+  useStoppedLevel: () => null,
   useRunningElsewhere: () => new Set<string>(),
   useRunningSaidAt: () => null,
 }));

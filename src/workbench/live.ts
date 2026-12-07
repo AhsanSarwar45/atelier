@@ -224,6 +224,9 @@ const usage = new Map<string, PlanUsage>([
   [usageKey('codex', null), NOTHING_KNOWN],
 ]);
 
+/** The accounts stopped at their stop level, by `usageKey`, with the level. */
+let stoppedAccounts: Record<string, number> = {};
+
 /**
  * One account's figure, under the provider it belongs to.
  *
@@ -431,6 +434,11 @@ function absorb(frame: WatchFrame): void {
   const named = frame as { kind?: unknown; type?: unknown };
   if (typeof named.kind === 'string' && named.kind.endsWith('.changed')) return;
   if (typeof named.type === 'string' && named.type.endsWith('.changed')) return;
+  if (frame.kind === 'usage-stop') {
+    stoppedAccounts = frame.stopped ?? {};
+    listeners.forEach((fn) => fn());
+    return;
+  }
   if (frame.kind === 'usage') {
     const key = usageKey(frame.provider ?? 'claude', frame.profile);
     usage.set(key, frame.usage);
@@ -742,6 +750,19 @@ export function usePlanUsage(provider: Provider = 'claude', profile?: string | n
     subscribe,
     () => usage.get(key) ?? NOTHING_KNOWN,
     () => NOTHING_KNOWN,
+  );
+}
+
+/**
+ * The stop level the account reached, while it is stopped there, or `null`
+ * while its chats may run (docs/designs/stop-at-usage-limit.md).
+ */
+export function useStoppedLevel(provider: Provider, profile?: string | null): number | null {
+  const key = usageKey(provider, profile);
+  return useSyncExternalStore(
+    subscribe,
+    () => stoppedAccounts[key] ?? null,
+    () => null,
   );
 }
 

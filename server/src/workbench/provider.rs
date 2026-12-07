@@ -864,6 +864,25 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
 }
 
 impl SessionFactory for NativeProviderFactory {
+    fn create_held<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+        Box::pin(async move {
+            let id = field(command, "sessionId")
+                .map(str::to_string)
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            let mut session = new_session(command, id, None, &self.accounts)?;
+            session.state = "idle".into();
+            database.create_session(session.clone()).await?;
+            append_started(&database, &session, false).await?;
+            append_state(&database, &session.id, "idle", "Usage limit").await?;
+            let stored = database.get_session(session.id.clone()).await?.unwrap_or(session);
+            Ok(LaunchedSession {
+                session_id: stored.id.clone(),
+                reply: reply(&stored)?,
+                driver: None,
+            })
+        })
+    }
+
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
         Box::pin(async move {
             let found = existing(&database, command).await?;

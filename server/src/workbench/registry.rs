@@ -75,6 +75,12 @@ pub struct LaunchedSession {
 /// readable error row, but never strand it between those states.
 pub trait SessionFactory: Send + Sync {
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a>;
+
+    /// Make a new chat's row without starting its provider, for an account
+    /// stopped at its stop level. Answers no driver.
+    fn create_held<'a>(&'a self, _: ChatDb, _: &'a Command) -> LaunchFuture<'a> {
+        Box::pin(async { Err("this build cannot make a chat without its agent".to_string()) })
+    }
 }
 
 /// Test seam for a build deliberately constructed without provider process
@@ -1267,6 +1273,50 @@ impl WorkbenchRegistry {
     /// model yet. Once it is dormant this process no longer owns it and the
     /// stale-state healing below is right again — which is what
     /// `reading_by_address_reconciles_a_stale_saved_session` holds.
+    /// A new chat on an account stopped at its stop level (`usage_stop`) is
+    /// made without its agent: the user can open it and write in it, and it
+    /// says why nothing can be sent. Its first message once the stop lifts
+    /// starts the agent, as a new provider session, since it never had one.
+    /// A brief it was started with waits in its queue. `None` when the chat
+    /// is not new or its account may run.
+    async fn start_held(&self, command: &Command) -> Result<Option<Value>, String> {
+        if command.kind != CommandKind::SessionStart {
+            return Ok(None);
+        }
+        if let Some(id) = Self::maybe(command, "sessionId") {
+            if self.database.get_session(id.to_string()).await?.is_some() {
+                return Ok(None);
+            }
+        }
+        let provider = Self::maybe(command, "provider").unwrap_or("claude");
+        let Some(level) = super::usage_stop::stopped_level(provider, Self::maybe(command, "profileId")) else {
+            return Ok(None);
+        };
+        let launched = self
+            .factory
+            .create_held(self.database.clone(), &self.with_new_chat_defaults(command))
+            .await?;
+        let session_id = launched.session_id.clone();
+        super::usage_stop::tell(self, &session_id, level).await?;
+        if let Some(text) = command
+            .fields
+            .get("brief")
+            .and_then(|brief| brief["text"].as_str())
+            .filter(|text| !text.trim().is_empty())
+        {
+            let brief = Command {
+                kind: CommandKind::PromptQueue,
+                fields: serde_json::Map::from_iter([
+                    ("sessionId".into(), json!(session_id)),
+                    ("text".into(), json!(text)),
+                ]),
+            };
+            let queued = self.queue_prompt(&brief).await?;
+            note_queued(&self.database, &session_id, &queued, false).await?;
+        }
+        Ok(Some(launched.reply))
+    }
+
     async fn already_live_open(&self, command: &Command) -> Result<Option<Value>, String> {
         let mut session = None;
         if let Some(id) = command.fields.get("sessionId").and_then(Value::as_str) {
@@ -1283,7 +1333,11 @@ impl WorkbenchRegistry {
         let awaiting_its_model = session.state != "dormant"
             && session.provider == super::local::PROVIDER
             && session.model.is_none();
-        if !self.has_driver(&session.id).await && !awaiting_its_model {
+        // Made without its agent on a stopped account (`start_held`): awake
+        // for as long as the stop holds, like a local chat with no model.
+        let held = session.state != "dormant"
+            && super::usage_stop::stopped_level(&session.provider, session.profile.as_deref()).is_some();
+        if !self.has_driver(&session.id).await && !awaiting_its_model && !held {
             return Ok(None);
         }
         serde_json::to_value(session)
@@ -2432,8 +2486,9 @@ impl WorkbenchRegistry {
     }
 
     /// Why a command that would spend an account's usage is refused, when
-    /// that account is stopped at its stop level (`usage_stop`). Messages, starts and
-    /// resumes are; stopping, closing, reading and queueing are not.
+    /// that account is stopped at its stop level (`usage_stop`). Messages,
+    /// resumes and starts of an existing chat are; stopping, closing, reading,
+    /// queueing and making a new chat are not.
     async fn stopped_at_limit(&self, command: &Command, id: Option<&str>) -> Result<Option<String>, String> {
         if !matches!(
             command.kind,
@@ -2446,6 +2501,10 @@ impl WorkbenchRegistry {
             Some(id) => self.database.get_session(id.to_string()).await?,
             None => None,
         };
+        // A new chat is still made, without its agent (`start_held`).
+        if command.kind == CommandKind::SessionStart && kept.is_none() {
+            return Ok(None);
+        }
         let (provider, profile) = match &kept {
             Some(session) => (session.provider.clone(), session.profile.clone()),
             None => (
@@ -3100,6 +3159,9 @@ impl WorkbenchRegistry {
             CommandKind::SessionStart | CommandKind::SessionResume => {
                 if let Some(session) = self.already_live_open(command).await? {
                     return Ok(session);
+                }
+                if let Some(held) = self.start_held(command).await? {
+                    return Ok(held);
                 }
                 self.prepare_unattached(command, false).await?;
                 self.launch(&self.with_new_chat_defaults(command)).await

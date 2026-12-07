@@ -1563,6 +1563,9 @@ export type WatchFrame =
    * shows the same number as the one being worked in (plan-usage.ts, bw-dmoe).
    */
   | { kind: 'usage'; provider?: Provider; profile?: string | null; usage: PlanUsage }
+  /** The accounts stopped at their stop level, by `provider/profile`, with
+   *  the level each stopped at. Sent on connect and on every change. */
+  | { kind: 'usage-stop'; stopped: Record<string, number> }
   | { kind: 'event'; event: WbpEvent };
 
 /** A chat that touched a card, as the card's own side of the join lists it. */

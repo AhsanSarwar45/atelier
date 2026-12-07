@@ -157,6 +157,7 @@ async fn send_native_watch_snapshot(
     for frame in [
         serde_json::json!({"kind":"snapshot","sessions":sessions}),
         serde_json::json!({"kind":"running","sessions":holds}),
+        crate::workbench::usage_stop::stopped_frame(),
     ] {
         tx.send(Tagged::new(Some("workbench"), frame.to_string()))
             .await

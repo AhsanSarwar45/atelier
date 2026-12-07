@@ -41,14 +41,31 @@ unreadable account never counts.
 ## What is refused while the account is stopped
 
 Each refusal names the account and its level. `WorkbenchRegistry::execute`
-refuses messages, starts and resumes, and `commit_message::ask_once` refuses
-the side calls. Queued messages are still kept, and are sent once the chat
-runs again.
+refuses messages, resumes and starts of an existing chat, and
+`commit_message::ask_once` refuses the side calls. Queued messages are still
+kept, and are sent once the chat runs again.
 
 - Messages to a chat on the account, which would otherwise start it again.
-- New chats, worker chats, workflow steps and auto-resume on the account.
+- Starting the agent of any chat on the account, workers and workflow steps
+  included, and auto-resume.
 - One-shot side calls on the account: watchers, the ledger scribe and commit
   messages.
+
+## New chats on a stopped account
+
+A new chat can still be made on a stopped account. The server creates its row
+without starting the provider (`SessionFactory::create_held`), and the chat
+gets the notice "Stopped: usage at N%". A brief it was started with waits in
+its queue. The chat stays open and listed while the stop holds. Its first
+message after the stop lifts starts the agent as a new provider session.
+
+## What the chat shows
+
+The live stream sends a `usage-stop` frame with every stopped account and its
+level: once on connect and again whenever an account stops or its stop lifts.
+A chat on a stopped account shows a banner above the message box with the
+level and a link to Settings > Usage limits. Send is disabled, and what is
+typed stays in the box.
 
 ## When it lifts
 

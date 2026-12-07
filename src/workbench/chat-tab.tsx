@@ -78,7 +78,7 @@ import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
-import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt } from '@/workbench/live';
+import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
 import { MemoryBadge } from '@/workbench/memory-badge';
 import { openableAsks, openableIn } from '@/workbench/mentions';
 import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
@@ -119,6 +119,7 @@ import { ASKS_FOR_TASK, TaskWorkInChip, composerWorkInKey, forgetWorkIn, workInN
 import { ContextChip, TokenView } from '@/workbench/token-view';
 import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { WorkingLine, whatItWasAsked } from '@/workbench/transcript-rows';
+import { UsageStoppedBanner } from '@/workbench/usage-stopped-banner';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
 import { useWaiting, waitingInChat } from '@/workbench/waiting';
@@ -2096,8 +2097,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // first frame it draws (live.ts, LiveSession.externalId).
   const live = useLiveSessionWhere((s) => s.id === sessionId);
   const sessionProvider = live?.provider ?? facts?.provider ?? 'claude';
-  /** A local chat with no model chosen cannot send anything, typed or not. */
-  const cannotSend = sessionProvider === 'local' && !view.model;
+  /** The stop level this chat's account reached, while it is stopped there. */
+  const stoppedAt = useStoppedLevel(sessionProvider, view.profile);
+  /** A local chat with no model chosen cannot send anything, typed or not, and
+   *  nor can a chat whose account is stopped at its usage stop level. */
+  const cannotSend = (sessionProvider === 'local' && !view.model) || stoppedAt !== null;
   // What a chat can be set to is the server's to say, for a stopped chat as
   // much as a woken one; nothing is made up here while it is on its way
   // (bw-2m8so.1).
@@ -2351,6 +2355,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     const files = given ? given.images : attached;
     const { text, images } = promptFromDraft(draft, files);
     if ((!text && files.length === 0) || !sessionId) return;
+    if (stoppedAt !== null) return;
     if (cannotSend) {
       setSendError('Choose a local model before sending.');
       return;
@@ -3827,6 +3832,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           </p>
         ) : (
         <ComposerFrame testId="composer-frame">
+          {stoppedAt !== null && <UsageStoppedBanner level={stoppedAt} />}
           <ComposerBody
             sessionId={chatId}
             where={where}

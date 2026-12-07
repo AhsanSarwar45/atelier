@@ -674,6 +674,12 @@ fn claude_login(directory: &std::path::Path) -> Result<ClaudeLogin, String> {
 
 const CLAUDE_API: &str = "https://api.anthropic.com";
 
+/// Where the Claude account API is: `ATELIER_CLAUDE_API_URL` points it at a
+/// stand-in, as the end-to-end tests do, otherwise Anthropic's.
+fn claude_api() -> String {
+    std::env::var("ATELIER_CLAUDE_API_URL").unwrap_or_else(|_| CLAUDE_API.to_string())
+}
+
 fn claude_request(login: &ClaudeLogin, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     builder
         .bearer_auth(&login.token)
@@ -710,7 +716,7 @@ pub async fn read_claude_resets(directory: &std::path::Path) -> Result<Option<Pl
     let login = claude_login(directory)?;
     let raw: Value = claude_request(
         &login,
-        reqwest::Client::new().get(format!("{CLAUDE_API}/api/oauth/usage?cedar_ember=1&skip_spend=1")),
+        reqwest::Client::new().get(format!("{}/api/oauth/usage?cedar_ember=1&skip_spend=1", claude_api())),
     )
     .timeout(Duration::from_secs(10))
     .send()
@@ -785,7 +791,7 @@ pub async fn read_claude_direct(
     };
     let response = claude_request(
         &login,
-        reqwest::Client::new().get(format!("{CLAUDE_API}/api/oauth/usage?cedar_ember=1")),
+        reqwest::Client::new().get(format!("{}/api/oauth/usage?cedar_ember=1", claude_api())),
     )
     .timeout(Duration::from_secs(10))
     .send()
@@ -871,7 +877,8 @@ pub async fn use_claude_reset(directory: &std::path::Path, id: &str, attempt: &s
     let sent = claude_request(
         &login,
         reqwest::Client::new().post(format!(
-            "{CLAUDE_API}/api/organizations/{organization}/reset_rate_limits"
+            "{}/api/organizations/{organization}/reset_rate_limits",
+            claude_api()
         )),
     )
     .json(&json!({"program": "cedar_ember", "grant_id": id, "request_id": attempt}))

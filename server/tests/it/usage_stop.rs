@@ -56,35 +56,49 @@ struct Provider {
     closed: Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>,
 }
 
+/// The chat's row, read or written from the start command as a real start does.
+async fn row(database: &ChatDb, command: &Command) -> Result<Session, String> {
+    let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
+    let id = field("sessionId").as_str().unwrap_or("unnamed").to_string();
+    if let Some(session) = database.get_session(id.clone()).await? {
+        return Ok(session);
+    }
+    let session: Session = serde_json::from_value(json!({
+        "id": id, "provider": field("provider"), "externalId": null,
+        "projectId": "project-1", "projectPath": "/project", "cwd": "/project",
+        "model": null, "permissionMode": "default", "effort": null,
+        "collaborationMode": null, "profile": field("profileId"), "title": id,
+        "state": "idle", "origin": "app",
+        "createdAt": "2026-12-05T00:00:00.000Z", "lastActiveAt": "2026-12-05T00:00:00.000Z",
+        "lastSpokeAt": null, "begunBy": "person",
+    }))
+    .map_err(|error| error.to_string())?;
+    database.create_session(session.clone()).await?;
+    Ok(session)
+}
+
 impl SessionFactory for Provider {
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
         let closed = self.closed.clone();
         Box::pin(async move {
-            let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
-            let id = field("sessionId").as_str().unwrap_or("unnamed").to_string();
-            let session = match database.get_session(id.clone()).await? {
-                Some(session) => session,
-                None => {
-                    let session: Session = serde_json::from_value(json!({
-                        "id": id, "provider": field("provider"), "externalId": null,
-                        "projectId": "project-1", "projectPath": "/project", "cwd": "/project",
-                        "model": null, "permissionMode": "default", "effort": null,
-                        "collaborationMode": null, "profile": field("profileId"), "title": id,
-                        "state": "idle", "origin": "app",
-                        "createdAt": "2026-12-05T00:00:00.000Z", "lastActiveAt": "2026-12-05T00:00:00.000Z",
-                        "lastSpokeAt": null, "begunBy": "person",
-                    }))
-                    .map_err(|error| error.to_string())?;
-                    database.create_session(session.clone()).await?;
-                    session
-                }
-            };
+            let session = row(&database, command).await?;
             let flag = Arc::new(AtomicBool::new(false));
             closed.lock().unwrap().insert(session.id.clone(), flag.clone());
             Ok(LaunchedSession {
                 session_id: session.id.clone(),
                 reply: serde_json::to_value(&session).unwrap(),
                 driver: Some(Box::new(Driver { closed: flag })),
+            })
+        })
+    }
+
+    fn create_held<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+        Box::pin(async move {
+            let session = row(&database, command).await?;
+            Ok(LaunchedSession {
+                session_id: session.id.clone(),
+                reply: serde_json::to_value(&session).unwrap(),
+                driver: None,
             })
         })
     }
@@ -246,9 +260,9 @@ async fn a_stopped_account_refuses_every_new_turn_until_it_is_released() {
 
     let start = command(
         CommandKind::SessionStart,
-        json!({"sessionId": "new-on-work", "provider": "claude", "profileId": work, "projectPath": "/project", "projectId": "project-1"}),
+        json!({"sessionId": "chat", "provider": "claude", "profileId": work, "projectPath": "/project", "projectId": "project-1"}),
     );
-    let refused = fixture.registry.execute(&start).await.expect_err("a new chat started on a stopped account");
+    let refused = fixture.registry.execute(&start).await.expect_err("a stopped account's chat started again");
     assert!(refused.contains("80%"), "the refusal does not say why: {refused}");
     assert_eq!(
         usage_stop::refusal("claude", Some(&work)).map(|said| said.contains("80%")),
@@ -262,6 +276,54 @@ async fn a_stopped_account_refuses_every_new_turn_until_it_is_released() {
     assert_eq!(usage_stop::refusal("claude", Some(&work)), None);
     send(&fixture, "chat", "continue").await.expect("the released account still refuses");
     assert!(fixture.registry.has_driver("chat").await);
+}
+
+#[tokio::test]
+async fn a_new_chat_on_a_stopped_account_is_made_without_its_agent() {
+    let fixture = fixture();
+    let work = unique("work");
+    usage_stop::stop_account(&fixture.registry, "claude", &work, 80).await;
+
+    let start = command(
+        CommandKind::SessionStart,
+        json!({"sessionId": "held", "provider": "claude", "profileId": work, "projectPath": "/project",
+               "projectId": "project-1", "brief": {"text": "Write the plan"}}),
+    );
+    let made = fixture.registry.execute(&start).await.expect("a new chat on a stopped account was not made");
+    assert_eq!(made["id"], "held");
+    assert!(!fixture.registry.has_driver("held").await, "the stopped account's agent was started");
+    let said = format!("{:?}", fixture.registry.database().transcript_items("held".into(), None, 50).await.unwrap());
+    assert!(said.contains("Stopped: usage at 80%"), "the new chat does not say why it cannot run: {said}");
+    let waiting = fixture.registry.database().queued_messages("held".into()).await.unwrap();
+    assert!(
+        waiting.iter().any(|queued| queued["text"] == "Write the plan"),
+        "the brief it was started with was lost: {waiting:?}"
+    );
+
+    // Starting a chat goes straight to it: reading it must not put it to sleep.
+    let open = command(CommandKind::SessionOpen, json!({"sessionId": "held"}));
+    let opened = fixture.registry.execute(&open).await.unwrap();
+    assert_ne!(opened["state"], "dormant", "the new chat went to sleep when it was opened: {opened}");
+
+    let refused = send(&fixture, "held", "go").await.expect_err("a message started a stopped account's agent");
+    assert!(refused.contains("80%"), "the refusal does not say why: {refused}");
+    assert!(!fixture.registry.has_driver("held").await);
+
+    usage_stop::release("claude", &work);
+    send(&fixture, "held", "go").await.expect("the chat did not start once the stop lifted");
+    assert!(fixture.registry.has_driver("held").await, "the first message after the stop did not start the agent");
+}
+
+#[tokio::test]
+async fn a_page_is_told_which_accounts_are_stopped() {
+    let fixture = fixture();
+    let work = unique("work");
+    usage_stop::stop_account(&fixture.registry, "claude", &work, 70).await;
+    let frame = usage_stop::stopped_frame();
+    assert_eq!(frame["kind"], "usage-stop");
+    assert_eq!(frame["stopped"][format!("claude/{work}")], 70, "{frame}");
+    usage_stop::release("claude", &work);
+    assert!(usage_stop::stopped_frame()["stopped"].get(format!("claude/{work}")).is_none());
 }
 
 /// Send `body` to the settings route; the status and the JSON answer.

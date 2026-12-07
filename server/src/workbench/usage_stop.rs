@@ -12,7 +12,7 @@
 //!
 //! While an account is stopped, [`refusal`] answers why for it, and every
 //! way of spending its usage asks first: `WorkbenchRegistry::execute` before a
-//! message, a chat start or a resume, and `commit_message::ask_once` before a
+//! message, a resume or the start of an existing chat, and `commit_message::ask_once` before a
 //! watcher run, the ledger scribe or a commit message. A one-shot call already
 //! running when the account stops is ended too ([`until_stopped`]).
 //!
@@ -20,13 +20,18 @@
 //! when the level is raised past the reading, or when the stop is turned off.
 //! Nothing restarts on its own.
 //!
+//! A new chat can still be made on a stopped account: it is created without
+//! its agent, says why, and starts its agent on the first message sent once
+//! the stop lifts. Open pages are told which accounts are stopped
+//! ([`stopped_frame`]), so the chat says so before anything is sent.
+//!
 //! Which accounts are stopped is held for the whole server, not in the
 //! registry: the one-shot calls run without one.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, OnceLock, RwLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -56,6 +61,10 @@ static STOPPED: LazyLock<RwLock<HashMap<String, u8>>> = LazyLock::new(Default::d
 
 /// Each account's stop level, as the watcher last read them.
 static WATCHED: LazyLock<RwLock<Levels>> = LazyLock::new(Default::default);
+
+/// Where a change to [`STOPPED`] is told to every open page, so a chat on a
+/// stopped account says so before anything is sent from it.
+static TOLD: OnceLock<tokio::sync::broadcast::Sender<Value>> = OnceLock::new();
 
 /// One account's key, the same one the usage cache uses. The computer's own
 /// account is `system`, however it is named.
@@ -144,6 +153,29 @@ pub fn stopped() -> HashSet<String> {
     STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).keys().cloned().collect()
 }
 
+/// The level an account stopped at, or `None` while it may run.
+pub fn stopped_level(provider: &str, profile: Option<&str>) -> Option<u8> {
+    let key = account_key(provider, profile);
+    STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).copied()
+}
+
+/// The frame that tells a page which accounts are stopped, and at what level.
+pub fn stopped_frame() -> Value {
+    let stopped = STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    json!({"kind":"usage-stop","stopped":stopped})
+}
+
+/// Tell every open page from now on when an account stops or its stop lifts.
+pub fn tell_pages(sender: tokio::sync::broadcast::Sender<Value>) {
+    let _ = TOLD.set(sender);
+}
+
+fn told() {
+    if let Some(sender) = TOLD.get() {
+        let _ = sender.send(stopped_frame());
+    }
+}
+
 /// Why nothing may run on this account now, or `None` when it may.
 pub fn refusal(provider: &str, profile: Option<&str>) -> Option<String> {
     let key = account_key(provider, profile);
@@ -179,6 +211,7 @@ pub fn release(provider: &str, profile: &str) {
 fn release_key(key: &str) {
     let lifted = STOPPED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key);
     if lifted.is_some() {
+        told();
         tracing::info!(account = key, "usage is under its stop level again; chats on the account may run");
     }
 }
@@ -188,6 +221,9 @@ fn release_key(key: &str) {
 pub async fn stop_account(registry: &WorkbenchRegistry, provider: &str, profile: &str, level: u8) -> Vec<String> {
     let key = account_key(provider, Some(profile));
     let before = STOPPED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.clone(), level);
+    if before != Some(level) {
+        told();
+    }
     if before.is_none() {
         tracing::warn!(account = key, level, "usage reached its stop level; stopping every chat on the account");
     }
@@ -221,7 +257,7 @@ pub async fn stop_account(registry: &WorkbenchRegistry, provider: &str, profile:
 }
 
 /// Say in the chat why it stopped. The user's to know, so drawn by default.
-async fn tell(registry: &WorkbenchRegistry, session_id: &str, level: u8) -> Result<(), String> {
+pub async fn tell(registry: &WorkbenchRegistry, session_id: &str, level: u8) -> Result<(), String> {
     let notice = serde_json::from_value(json!({
         "type":"notice", "sessionId":session_id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
         "text":notice(level), "family":"waiting", "audience":"you"
