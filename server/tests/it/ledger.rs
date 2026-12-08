@@ -759,6 +759,42 @@ async fn a_compaction_mid_turn_gives_the_ledger_after_the_current_tool_call() {
     assert!(waiting_ledgers(&fixture, &worker).await.is_empty(), "the ledger waits in the queue for the turn to end");
 }
 
+/// How many ledger summaries were sent or steered into chat `id`.
+fn ledger_sends(fixture: &Fixture, id: &str) -> usize {
+    fixture.seen.lock().unwrap().iter()
+        .filter(|(k, f)| k == "PromptSend" && f["sessionId"] == id && f["from"]["kind"] == "ledger")
+        .count()
+}
+
+/// A compaction that keeps failing, as on an account out of usage, flips the
+/// chat between compacting and running. Each flip used to steer another
+/// summary in, and each summary made the agent try again: eight copies in four
+/// seconds on a real chat. A summary the agent has not answered yet is never
+/// sent again; once it works, the next compaction tells the ledger again.
+#[tokio::test]
+async fn a_ledger_summary_the_agent_has_not_answered_is_not_sent_again() {
+    let fixture = fixture().await;
+    let worker = busy_worker(&fixture).await;
+    let before = ledger_sends(&fixture, &worker);
+    for _ in 0..4 {
+        goes(&fixture, &worker, &["compacting", "running_tool"]).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let flipped = ledger_sends(&fixture, &worker) - before;
+    assert_eq!(flipped, 1, "ledger summaries sent into a chat that had not answered the first: {flipped}");
+    tool_calls(&fixture, &worker, 0..1).await;
+    goes(&fixture, &worker, &["compacting", "running_tool"]).await;
+    let mut after = 0;
+    for _ in 0..40 {
+        after = ledger_sends(&fixture, &worker) - before;
+        if after == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(after, 2, "after the agent worked, a compaction did not tell the ledger again: {after}");
+}
+
 #[tokio::test]
 async fn a_chat_stopped_while_compacting_is_not_woken_by_the_ledger() {
     let fixture = fixture().await;

@@ -356,6 +356,34 @@ async fn goes(fixture: &Fixture, id: &str, states: &[&str]) {
     }
 }
 
+/// The same line Atelier already sent, which the chat has not answered yet,
+/// is not sent again or queued behind it. Every sender goes through
+/// `tell_chat`, so this holds for all of them, not only the ledger: here a
+/// worker that ends two turns with nothing new to say.
+#[tokio::test]
+async fn a_repeated_report_the_orchestrator_has_not_answered_is_not_told_again() {
+    let fixture = fixture().await;
+    let worker = started(&fixture, "orch-a", "login form").await;
+    let reports = |told: Vec<String>| told.into_iter().filter(|text| text.contains("Worker \"login form\" finished")).count();
+    goes(&fixture, &worker, &["thinking", "idle"]).await;
+    let mut first = 0;
+    for _ in 0..30 {
+        first = reports(told(&fixture, "orch-a", 50).await);
+        if first > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(first > 0, "the first report never reached the orchestrator");
+    // Waking a sleeping chat records its first message twice here (the
+    // launch and the driver), so what counts is that the second report adds
+    // nothing.
+    goes(&fixture, &worker, &["thinking", "idle"]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let after = reports(told(&fixture, "orch-a", 50).await);
+    assert_eq!(after, first, "the same report was told twice to an orchestrator that had not answered: {first} then {after}");
+}
+
 #[tokio::test]
 async fn a_workers_finished_turn_is_reported_to_its_orchestrator() {
     let fixture = fixture().await;

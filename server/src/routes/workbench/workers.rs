@@ -189,6 +189,10 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
             "ok": true, "workerId": worker.id, "delivery": "stopped", "messageId": message,
             "note": format!("The worker's account reached its usage stop level of {level}%; it reads your message once the stop lifts."),
         }),
+        Delivery::Unanswered => json!({
+            "ok": true, "workerId": worker.id, "delivery": "unanswered",
+            "note": "Not sent again: it has the same message and has not answered it yet.",
+        }),
     }))
 }
 

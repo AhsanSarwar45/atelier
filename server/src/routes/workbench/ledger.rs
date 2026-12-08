@@ -172,7 +172,11 @@ pub(super) async fn tell_ledger(state: &WorkbenchState, id: &str, running_only: 
 {}
 
 Continue with what you were doing.", block(&context));
-    tell_chat(state, id, text, from("ledger", line), When::AfterToolCall).await;
+    // One line whatever its entry count: a summary the chat has not answered
+    // is not sent again.
+    let mut sender = from("ledger", line);
+    sender["key"] = serde_json::json!("ledger");
+    tell_chat(state, id, text, sender, When::AfterToolCall).await;
 }
 
 /// The one line a ledger summary is shown as: each topic and how many

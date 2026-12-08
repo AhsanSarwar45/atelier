@@ -60,13 +60,67 @@ impl When {
 /// sender, is not queued again, so a sender that repeats itself, such as a
 /// workflow re-entering a stage, never stacks copies. A chat whose account is
 /// stopped at its usage level refuses the send, so the line waits there once.
+///
+/// A line the chat was already given and has not answered is not given again
+/// (`Unanswered`): a sender driven by the chat's own events, such as the
+/// ledger summary after a compaction, could otherwise feed itself, each copy
+/// making the agent act and the act sending the next copy.
 pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value, when: When) -> Delivery {
+    let key = unanswered_key(&text, &from);
+    if let Some(key) = &key {
+        if state.unanswered().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).holds(session, key) {
+            return Delivery::Unanswered;
+        }
+    }
     match deliver(state, session, text, from, when).await {
         Delivery::Queued(queued) => match account_stopped(state, session).await {
             Some(level) => Delivery::Stopped(queued, level),
             None => Delivery::Queued(queued),
         },
-        delivered => delivered,
+        delivered => {
+            if let Some(key) = key {
+                state.unanswered().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).given(session, key);
+            }
+            delivered
+        }
+    }
+}
+
+/// What makes two lines the same line: the sender's own `key` when it gives
+/// one (the ledger summary is one line whatever its entry count), else its
+/// kind, label and words. A request of the chat (`asking`), which a person
+/// may repeat on purpose, has none.
+fn unanswered_key(text: &str, from: &serde_json::Value) -> Option<String> {
+    if from["asks"] == true {
+        return None;
+    }
+    if let Some(key) = from["key"].as_str() {
+        return Some(key.to_string());
+    }
+    let kind = from["kind"].as_str()?;
+    Some(format!("{kind}\u{1f}{}\u{1f}{text}", from["label"].as_str().unwrap_or("")))
+}
+
+/// The lines Atelier gave each chat that the chat has not answered yet. A
+/// chat answers by doing something: starting a tool call, or ending a turn
+/// ready for the next. A turn the provider refused, as at a usage limit, is
+/// not an answer. Held in memory: a restart forgets it, which costs at most
+/// one repeated line.
+#[derive(Default)]
+pub(crate) struct Unanswered(std::collections::HashMap<String, std::collections::HashSet<String>>);
+
+impl Unanswered {
+    fn holds(&self, chat: &str, key: &str) -> bool {
+        self.0.get(chat).is_some_and(|keys| keys.contains(key))
+    }
+
+    fn given(&mut self, chat: &str, key: String) {
+        self.0.entry(chat.to_string()).or_default().insert(key);
+    }
+
+    /// Chat `chat` acted, so everything it was given has been read.
+    pub(crate) fn answered(&mut self, chat: &str) {
+        self.0.remove(chat);
     }
 }
 
@@ -192,4 +246,6 @@ pub(super) enum Delivery {
     /// Queued until the stop on the chat's account lifts: its usage reached
     /// its stop level, in percent (`usage_stop`).
     Stopped(Option<String>, u8),
+    /// Not sent: the chat was given the same line and has not answered it.
+    Unanswered,
 }

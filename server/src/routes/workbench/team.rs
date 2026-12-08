@@ -221,6 +221,10 @@ async fn send(state: &WorkbenchState, sender: &Session, ask: &Ask) -> Result<Jso
             "ok": true, "to": target.id, "messageId": id, "delivery": "stopped", "queuedId": queued,
             "note": format!("Its account reached its usage stop level of {level}%; it reads your message once the stop lifts."),
         }),
+        Delivery::Unanswered => json!({
+            "ok": true, "to": target.id, "delivery": "unanswered",
+            "note": "Not sent again: it has the same message and has not answered it yet.",
+        }),
     }))
 }
 

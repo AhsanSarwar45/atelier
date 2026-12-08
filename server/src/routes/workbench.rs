@@ -101,6 +101,8 @@ pub struct WorkbenchState {
     /// Which chat edited which file lately, and who messaged whom
     /// (team.rs, docs/designs/team-chats.md).
     team: Arc<std::sync::Mutex<team::Board>>,
+    /// Lines Atelier gave each chat that it has not answered (tell.rs).
+    unanswered: Arc<std::sync::Mutex<tell::Unanswered>>,
     /// The hold set as the browsers last heard it, so a reading taken outside
     /// the beat — see `publish_external_sessions` — is measured against the same last word
     /// the beat measures its own against.
@@ -202,6 +204,7 @@ impl WorkbenchState {
             watch_poll_subscribers: Arc::new(AtomicUsize::new(0)),
             watch_poll_wake: Arc::new(tokio::sync::Notify::new()),
             team: Arc::default(),
+            unanswered: Arc::default(),
             published_external_sessions: Arc::new(tokio::sync::Mutex::new(Value::Null)),
             watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
@@ -234,6 +237,9 @@ impl WorkbenchState {
     }
     fn team(&self) -> &std::sync::Mutex<team::Board> {
         &self.team
+    }
+    fn unanswered(&self) -> &std::sync::Mutex<tell::Unanswered> {
+        &self.unanswered
     }
     /// Put a deleted project's chats to sleep and forget what was said about
     /// them. See [`WorkbenchRegistry::retire_project`].

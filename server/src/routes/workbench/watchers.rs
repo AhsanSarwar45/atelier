@@ -828,6 +828,16 @@ impl Engine {
         if !matches!(event.kind, EventKind::MessageStarted | EventKind::TextDelta | EventKind::ToolStarted | EventKind::ToolCompleted | EventKind::SessionState) {
             return;
         }
+        // The chat acted, so it has read the lines Atelier gave it: a tool
+        // call, or a turn that ended ready for the next (not one the provider
+        // refused, as at a usage limit, which ends in another state).
+        let acted = event.kind == EventKind::ToolStarted
+            || (event.kind == EventKind::SessionState
+                && text("state") == "idle"
+                && self.states.get(chat).is_some_and(|before| is_mid_turn(before)));
+        if acted {
+            self.state.unanswered().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).answered(chat);
+        }
         // Known before the tick asks which watchers cover the chat.
         self.parent(chat).await;
         if self.sides.contains(chat) {
