@@ -39,6 +39,7 @@ export interface WorkflowRun {
 }
 
 const API = '/api/workbench/workflow-runs';
+const PAUSED = 'Paused: ';
 const STATUS: Record<WorkflowRun['status'], { label: string; tone: 'good' | 'quiet' | 'warn' }> = {
   queued: { label: 'Queued', tone: 'quiet' },
   running: { label: 'Running', tone: 'good' },
@@ -212,7 +213,10 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
       {error && <Panel tone="danger" role="alert" className="mb-2 text-sm text-danger">{error}</Panel>}
       <ul className="divide-y divide-border rounded-lg border border-border">
         {runs.map((r) => {
-          const status = STATUS[r.status] ?? STATUS.running;
+          // A run waiting on a stopped account is still running, but it reads as paused.
+          const paused = r.status === 'running' && r.note?.startsWith(PAUSED) ? r.note.slice(PAUSED.length) : null;
+          const status = paused !== null ? { label: 'Paused', tone: 'warn' as const } : STATUS[r.status] ?? STATUS.running;
+          const note = paused !== null ? paused.charAt(0).toUpperCase() + paused.slice(1) : r.note;
           const stage = workflow.stages.find((s) => s.id === r.stage)?.name ?? r.stage;
           return (
             <li key={r.id} data-testid="workflow-run" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
@@ -227,7 +231,7 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
                   <span aria-hidden="true">·</span>
                   <span className="truncate">{stage}</span>
                 </div>
-                {r.note && <p className="mt-0.5 break-words text-xs text-t-muted">{r.note}</p>}
+                {note && <p className="mt-0.5 break-words text-xs text-t-muted">{note}</p>}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {r.status === 'needs_owner' && (

@@ -45,6 +45,14 @@ refuses messages, resumes and starts of an existing chat, and
 `commit_message::ask_once` refuses the side calls. Queued messages are still
 kept, and are sent once the chat runs again.
 
+Everything Atelier sends into a chat on its own (workflow stages and
+reminders, messages between chats, worker messages, task and grid answers)
+goes through `tell_chat`. For a chat on a stopped account the send is refused,
+so the line waits in the chat's queue instead. The same line from the same
+sender is never queued twice; when the chat can take it again, the waiting
+copy is sent rather than a new one. A chat or worker that sends a message is
+told `stopped`, with the level, instead of `queued`.
+
 - Messages to a chat on the account, which would otherwise start it again.
 - Starting the agent of any chat on the account, workers and workflow steps
   included, and auto-resume.
@@ -59,6 +67,16 @@ gets the notice "Stopped: usage at N%". A brief it was started with waits in
 its queue. The chat stays open and listed while the stop holds. Its first
 message after the stop lifts starts the agent as a new provider session.
 
+## Workflow runs
+
+A workflow run treats a chat on a stopped account as out of usage. Entering an
+agent stage then puts the stage's prompt in the chat's queue, once, and the run
+shows "Paused: usage at N%". Waiting does not count as an attempt. A turn the
+stop cut off gets no reminder to report. Each tick enters the stage again,
+which changes nothing while the stop holds. Once the stop lifts, the next tick
+sends the waiting prompt and counts the attempt. A stage the stop cut off
+partway is entered again, as after a restart.
+
 ## What the chat shows
 
 The live stream sends a `usage-stop` frame with every stopped account and its
@@ -71,7 +89,13 @@ typed stays in the box.
 
 The stop lifts when a later reading shows every window under the level, when
 the user raises the level past the reading, or when the user turns the account
-off. Nothing restarts on its own: the user sends the next message.
+off.
+
+With **Resume automatically** on, the chats the stop held are sent on, as
+after a provider's own limit: the first line waiting in a chat's queue goes
+out, which starts it, or `continue` goes to a chat the stop cut off mid-turn.
+Chats that were between turns stay as they are. With it off, the chats wait
+for the user, and workflow runs go on at their next tick.
 
 ## Readings
 

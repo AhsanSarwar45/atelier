@@ -320,7 +320,7 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         }
         "send" => {
             let said = match value["delivery"].as_str() {
-                Some("queued") => "Queued",
+                Some("queued" | "stopped") => "Queued",
                 Some("interrupted") => "Interrupted",
                 Some("afterToolCall") => "Sent; the worker reads it after its current tool call",
                 _ => "Sent",

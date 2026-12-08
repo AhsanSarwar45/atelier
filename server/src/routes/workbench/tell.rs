@@ -55,8 +55,41 @@ impl When {
 /// A send the chat refuses is queued instead, so the message is never lost. Every
 /// line Atelier sends into a chat on its own goes through here. Says what
 /// became of it.
+///
+/// A line already waiting in the chat's queue, the same words from the same
+/// sender, is not queued again, so a sender that repeats itself, such as a
+/// workflow re-entering a stage, never stacks copies. A chat whose account is
+/// stopped at its usage level refuses the send, so the line waits there once.
 pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value, when: When) -> Delivery {
+    match deliver(state, session, text, from, when).await {
+        Delivery::Queued(queued) => match account_stopped(state, session).await {
+            Some(level) => Delivery::Stopped(queued, level),
+            None => Delivery::Queued(queued),
+        },
+        delivered => delivered,
+    }
+}
+
+async fn deliver(state: &WorkbenchState, session: &str, text: String, from: serde_json::Value, when: When) -> Delivery {
     use crate::workbench::protocol::{Command, CommandKind};
+    if let Some(waiting) = already_queued(state, session, &text, &from).await {
+        // The waiting copy goes now if the chat can take it; otherwise it
+        // keeps waiting.
+        if state.registry.mid_turn(session).await.unwrap_or(true) {
+            return Delivery::Queued(Some(waiting));
+        }
+        let push = Command {
+            kind: CommandKind::PromptPush,
+            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session)), ("queuedId".into(), json!(waiting))]),
+        };
+        return match state.registry.execute(&push).await {
+            Ok(_) => {
+                state.publish_external_sessions().await;
+                Delivery::Sent
+            }
+            Err(_) => Delivery::Queued(Some(waiting)),
+        };
+    }
     let command = |kind| Command {
         kind,
         fields: serde_json::Map::from_iter([
@@ -103,6 +136,27 @@ pub(super) async fn tell_chat(state: &WorkbenchState, session: &str, text: Strin
     Delivery::Queued(None)
 }
 
+/// The stop level of the account chat `session` runs on, while its usage is
+/// over that level; `None` while it may run.
+pub(super) async fn account_stopped(state: &WorkbenchState, session: &str) -> Option<u8> {
+    let chat = state.database().get_session(session.to_string()).await.ok()??;
+    crate::workbench::usage_stop::stopped_level(&chat.provider, chat.profile.as_deref())
+}
+
+/// The ID of a line waiting in chat `session`'s queue with these words from
+/// this sender, the same `kind` and `label`.
+async fn already_queued(state: &WorkbenchState, session: &str, text: &str, from: &serde_json::Value) -> Option<String> {
+    let waiting = state.database().queued_messages(session.to_string()).await.ok()?;
+    waiting
+        .iter()
+        .find(|message| {
+            message["text"].as_str() == Some(text)
+                && message["from"]["kind"] == from["kind"]
+                && message["from"]["label"] == from["label"]
+        })
+        .and_then(|message| message["id"].as_str().map(str::to_string))
+}
+
 /// Cancel the lines Atelier left waiting for chat `session` that `which`
 /// picks; the user's own waiting messages carry no `from` and are never
 /// offered to it. One already on its way is not taken. Says how many were.
@@ -135,4 +189,7 @@ pub(super) enum Delivery {
     /// Queued until the chat's turn ends, with the queued message's ID when
     /// queuing succeeded.
     Queued(Option<String>),
+    /// Queued until the stop on the chat's account lifts: its usage reached
+    /// its stop level, in percent (`usage_stop`).
+    Stopped(Option<String>, u8),
 }

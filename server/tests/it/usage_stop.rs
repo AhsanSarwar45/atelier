@@ -391,3 +391,34 @@ async fn the_settings_say_which_accounts_are_stopped() {
     let (_, answer) = settings(&db, "GET", None).await;
     assert!(!answer["stopped"].as_array().unwrap().contains(&json!(key)), "a released account is still reported");
 }
+
+#[tokio::test]
+async fn when_the_stop_lifts_the_chats_it_held_are_sent_on() {
+    let fixture = fixture();
+    let work = unique("work");
+    started(&fixture, "cut-off", "claude", Some(&work)).await;
+    started(&fixture, "between-turns", "claude", Some(&work)).await;
+    let thinking = atelier::workbench::store::SessionPatch { state: Some("thinking".into()), ..Default::default() };
+    fixture.registry.database().update_session("cut-off".into(), thinking, None).await.unwrap();
+    usage_stop::stop_account(&fixture.registry, "claude", &work, 80).await;
+    let start = command(
+        CommandKind::SessionStart,
+        json!({"sessionId": "held-new", "provider": "claude", "profileId": work, "projectPath": "/project",
+               "projectId": "project-1", "brief": {"text": "Write the plan"}}),
+    );
+    fixture.registry.execute(&start).await.expect("a new chat on a stopped account was not made");
+
+    let held = usage_stop::release("claude", &work);
+    let mut names: Vec<&str> = held.iter().map(String::as_str).collect();
+    names.sort();
+    assert_eq!(names, vec!["cut-off", "held-new"], "the stop held the wrong chats");
+    usage_stop::send_on(&fixture.registry, held).await;
+
+    assert!(fixture.registry.has_driver("held-new").await, "the new chat's first message did not start it");
+    assert!(
+        fixture.registry.database().queued_messages("held-new".into()).await.unwrap().is_empty(),
+        "the new chat's first message is still waiting"
+    );
+    assert!(fixture.registry.has_driver("cut-off").await, "the chat cut off mid-turn was not continued");
+    assert!(!fixture.registry.has_driver("between-turns").await, "a chat that was between turns was started");
+}

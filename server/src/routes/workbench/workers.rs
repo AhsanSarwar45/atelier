@@ -185,6 +185,10 @@ async fn send(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
                 message.as_deref().unwrap_or("")
             ).trim_end().to_string(),
         }),
+        Delivery::Stopped(message, level) => json!({
+            "ok": true, "workerId": worker.id, "delivery": "stopped", "messageId": message,
+            "note": format!("The worker's account reached its usage stop level of {level}%; it reads your message once the stop lifts."),
+        }),
     }))
 }
 

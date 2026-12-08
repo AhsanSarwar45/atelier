@@ -578,3 +578,20 @@ fn every_chat_is_told_it_works_in_a_team() {
         assert!(text.contains(needed), "the Atelier guidance misses {needed:?}");
     }
 }
+
+#[tokio::test]
+async fn a_message_to_a_chat_on_a_stopped_account_waits_and_says_why() {
+    use atelier::workbench::usage_stop;
+    let fixture = fixture().await;
+    let folder = fixture.folder.clone();
+    let on_stopped = chat("delta", "project-1", &folder, &folder, json!({"profile": "team-stopped-account"}));
+    fixture.state.database().create_session(on_stopped).await.unwrap();
+    usage_stop::stop_account(fixture.state.registry(), "claude", "team-stopped-account", 75).await;
+    let (status, answer) = send(&fixture, "alpha", "delta", "Rebase on my branch.").await;
+    let queued = queued_texts(&fixture, "delta").await;
+    usage_stop::release("claude", "team-stopped-account");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["delivery"], "stopped", "the sender was not told the chat's account is stopped: {answer}");
+    assert!(answer["note"].as_str().unwrap_or("").contains("75%"), "the note does not say why it waits: {answer}");
+    assert_eq!(queued.len(), 1, "the message did not wait in the queue once: {queued:?}");
+}

@@ -3097,14 +3097,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         <QueuedMessages
           messages={lines.waiting}
           working={midTurn}
-          stopped={view.state === 'stopped' || view.state === 'errored' || view.state === 'dormant'}
+          stopped={view.state === 'stopped' || view.state === 'errored' || view.state === 'dormant' || stoppedAt !== null}
           busyId={queuedBusyId}
           onPush={pushQueuedSteady}
           onEdit={editQueuedSteady}
           onDrop={dropQueuedSteady}
         />
     </>
-  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state]);
+  ), [dropQueuedSteady, editQueuedSteady, queuedBusyId, midTurn, pushQueuedSteady, lines.waiting, view.state, stoppedAt]);
 
   const settingsRow = useMemo(() => (
     <>

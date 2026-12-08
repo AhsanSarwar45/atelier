@@ -6,7 +6,7 @@
 //! workflow's routes. Wait stages rerun their check on each tick, and the
 //! stage's Automatic switches answer what the user would otherwise answer.
 
-use super::tell::{tell_chat, When};
+use super::tell::{account_stopped, tell_chat, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::protocol::{Command, CommandKind};
 use crate::workbench::workflows::{self, Agent, Stage, StageKind, TriggerKind, Workflow};
@@ -547,15 +547,25 @@ fn enter<'a>(
         let Some(stage) = flow.stages.iter().find(|stage| stage.id == id) else {
             return hold(state, run, format!("The workflow has no stage {id}")).await;
         };
-        let tries = run.attempts.get(id).and_then(Value::as_u64).unwrap_or(0) + 1;
-        run.attempts.insert(id.to_string(), json!(tries));
+        // On an account stopped at its usage level, an agent stage's prompt
+        // waits in the chat's queue, once, and waiting is not an attempt. The
+        // chat has no agent, so each tick enters the stage again (`resume`)
+        // until the stop lifts and the prompt goes out.
+        let stopped = match (&stage.kind, run.session.as_deref()) {
+            (StageKind::Agent, Some(session)) => account_stopped(state, session).await,
+            _ => None,
+        };
         run.stage = id.to_string();
-        run.note = None;
+        run.note = stopped.map(paused);
         run.report = None;
         run.reminders = 0;
-        if let Some(limit) = stage.max_attempts.filter(|limit| *limit > 0) {
-            if tries > u64::from(limit) {
-                return hold(state, run, format!("{} failed after {limit} attempts", stage.name)).await;
+        if stopped.is_none() {
+            let tries = run.attempts.get(id).and_then(Value::as_u64).unwrap_or(0) + 1;
+            run.attempts.insert(id.to_string(), json!(tries));
+            if let Some(limit) = stage.max_attempts.filter(|limit| *limit > 0) {
+                if tries > u64::from(limit) {
+                    return hold(state, run, format!("{} failed after {limit} attempts", stage.name)).await;
+                }
             }
         }
         match stage.kind {
@@ -611,6 +621,11 @@ async fn hold(state: &WorkbenchState, run: &mut Run, why: String) -> Result<(), 
     run.status = "needs_owner".into();
     run.note = Some(why);
     save(state, run).await
+}
+
+/// What a run says while its chat's account is stopped at `level` percent.
+fn paused(level: u8) -> String {
+    format!("Paused: usage at {level}%")
 }
 
 /// Take the route for `outcome` from the run's stage; a stage with no routes
@@ -799,6 +814,11 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
         run.reminders = 0;
         return follow(state, &flow, run, &outcome).await;
     }
+    // A turn whose agent was closed under it, by a usage stop or the app
+    // shutting down, is not reminded: the tick enters the stage again.
+    if !state.registry.has_driver(session).await {
+        return Ok(());
+    }
     if run.reminders >= REMINDERS {
         return hold(state, run, format!("The agent ended its turn {} times in a row without reporting the stage", REMINDERS + 1)).await;
     }
@@ -866,6 +886,11 @@ async fn resume(state: &WorkbenchState, run: &mut Run) -> Result<(), String> {
         StageKind::Agent => {
             let Some(session) = run.session.clone() else { return Ok(()) };
             if state.registry.has_driver(&session).await {
+                // Sent on when its account's stop lifted (`usage_stop`).
+                if run.note.as_deref().is_some_and(|note| note.starts_with("Paused: usage at ")) {
+                    run.note = None;
+                    save(state, run).await?;
+                }
                 // The agent is there; a turn it ended on an error or a stop
                 // waits for the user.
                 let ended = state.database().get_session(session).await?.map(|chat| chat.state).unwrap_or_default();

@@ -82,7 +82,7 @@ export function LimitSettings() {
       <SettingsGroup data-testid="limit-settings">
         <SettingRow
           label="Resume automatically"
-          description="A chat that hits a usage limit continues one minute after the limit resets."
+          description="Chats stopped by a usage limit or a stop level continue once usage allows."
           htmlFor="limit-auto-resume"
         >
           <Switch

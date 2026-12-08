@@ -380,7 +380,7 @@ async fn chat_send(rest: &[String]) -> Result<i32, String> {
     let answer = send(reqwest::Method::POST, "/api/workbench/team", &[], &body).await?;
     let done = match answer["delivery"].as_str() {
         Some("interrupted") => "Interrupted.",
-        Some("queued") => "Queued.",
+        Some("queued" | "stopped") => "Queued.",
         Some("afterToolCall") => "Sent; it reads it after its current tool call.",
         _ => "Sent.",
     };

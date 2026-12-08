@@ -98,7 +98,7 @@ async fn announce(registry: &WorkbenchRegistry, session_id: &str, at: DateTime<U
     }
 }
 
-async fn resume(registry: &WorkbenchRegistry, session_id: &str) {
+pub(crate) async fn resume(registry: &WorkbenchRegistry, session_id: &str) {
     tracing::info!(chat = session_id, "resuming a chat whose usage limit has reset");
     let tell = Command {
         kind: CommandKind::PromptSend,

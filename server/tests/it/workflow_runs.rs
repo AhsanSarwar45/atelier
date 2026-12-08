@@ -48,7 +48,11 @@ struct Provider {
 
 impl SessionFactory for Provider {
     fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
-        self.seen.lock().unwrap().push((format!("{:?}", command.kind), Value::Object(command.fields.clone())));
+        // A prompt that wakes a chat reaches its driver too, and is recorded
+        // there once.
+        if command.kind != atelier::workbench::protocol::CommandKind::PromptSend {
+            self.seen.lock().unwrap().push((format!("{:?}", command.kind), Value::Object(command.fields.clone())));
+        }
         let seen = self.seen.clone();
         Box::pin(async move {
             let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
@@ -1678,4 +1682,110 @@ async fn a_turn_that_ends_with_a_message_waiting_is_not_reminded() {
     assert_eq!(reminders.len(), before, "a turn interrupted for a queued message was reminded to report: {reminders:?}");
     let now = run_now(&fixture, &run["id"]).await;
     assert_eq!(now["status"], "running", "a turn interrupted for a queued message moved the run: {now}");
+}
+
+/// Implement, QA and ship on its own account, for a test that stops it.
+fn flow_on(profile: &str) -> Value {
+    let mut flow = ticket_flow();
+    flow["agent"] = json!({"provider": "claude", "profile_id": profile});
+    flow
+}
+
+/// The prompts chat `id`'s agent was sent, oldest first.
+fn sent(fixture: &Fixture, id: &str) -> Vec<String> {
+    fixture.seen.lock().unwrap().iter()
+        .filter(|(kind, fields)| kind == "PromptSend" && fields["sessionId"] == id)
+        .filter_map(|(_, fields)| fields["text"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// The lines waiting in chat `id`'s queue, oldest first.
+async fn waiting(fixture: &Fixture, id: &str) -> Vec<String> {
+    fixture.state.database().queued_messages(id.to_string()).await.unwrap_or_default().iter()
+        .filter_map(|queued| queued["text"].as_str().map(str::to_string))
+        .collect()
+}
+
+async fn ticks(fixture: &Fixture, times: usize) {
+    for _ in 0..times {
+        act(fixture, json!({"action": "tick"})).await;
+    }
+}
+
+#[tokio::test]
+async fn a_run_cut_off_by_a_stopped_account_waits_with_one_queued_prompt() {
+    use atelier::workbench::usage_stop;
+    let fixture = fixture().await;
+    save(&fixture, flow_on("workflow-stopped-mid-stage"));
+    let run = start(&fixture, "ticket", item(70)).await;
+    let id = session(&run);
+    told_more(&fixture, &id, 0).await;
+    let before = sent(&fixture, &id).len();
+    usage_stop::stop_account(fixture.state.registry(), "claude", "workflow-stopped-mid-stage", 90).await;
+    replies(&fixture, &id, "Cut off.").await;
+    ticks(&fixture, 3).await;
+    let (during, queued, paused) = (sent(&fixture, &id), waiting(&fixture, &id).await, run_now(&fixture, &run["id"]).await);
+    usage_stop::release("claude", "workflow-stopped-mid-stage");
+    assert_eq!(during.len(), before, "a chat on a stopped account was sent a message: {during:?}");
+    assert_eq!(queued.len(), 1, "the stage's prompt did not wait in the queue exactly once: {queued:?}");
+    assert!(queued[0].contains("Work on KEY-70"), "what waits is not the stage's prompt: {queued:?}");
+    assert_eq!(
+        (paused["status"].as_str(), paused["stage"].as_str(), paused["note"].as_str()),
+        (Some("running"), Some("implement"), Some("Paused: usage at 90%")),
+        "the run does not say it waits for the account: {paused}"
+    );
+    assert_eq!(paused["attempts"]["implement"], 1, "waiting for the account counted as attempts: {paused}");
+    ticks(&fixture, 2).await;
+    let after = sent(&fixture, &id);
+    assert_eq!(after.len(), before + 1, "after the stop lifted the stage was not sent exactly once: {after:?}");
+    assert!(waiting(&fixture, &id).await.is_empty(), "the waiting copy stayed in the queue beside the one sent");
+    let now = run_now(&fixture, &run["id"]).await;
+    assert_eq!(now["note"], Value::Null, "the run still says it is paused: {now}");
+    assert_eq!(now["attempts"]["implement"], 2, "the stage entered again is counted once, as after a restart: {now}");
+}
+
+#[tokio::test]
+async fn a_stage_entered_while_its_account_is_stopped_is_not_an_attempt() {
+    use atelier::workbench::usage_stop;
+    let fixture = fixture().await;
+    save(&fixture, flow_on("workflow-stopped-next-stage"));
+    let run = start(&fixture, "ticket", item(71)).await;
+    let id = session(&run);
+    told_more(&fixture, &id, 0).await;
+    let (code, body) = report(&fixture, &id, "done", json!({"outcome": "done"})).await;
+    assert_eq!(code, 200, "workflow done failed: {body}");
+    usage_stop::stop_account(fixture.state.registry(), "claude", "workflow-stopped-next-stage", 85).await;
+    ticks(&fixture, 3).await;
+    let parked = run_where(&fixture, &run["id"], |run| run["stage"] == "qa").await;
+    let during = sent(&fixture, &id);
+    usage_stop::release("claude", "workflow-stopped-next-stage");
+    assert_eq!(parked["note"], "Paused: usage at 85%", "QA does not wait for the account: {parked}");
+    assert_eq!(parked["attempts"]["qa"], Value::Null, "waiting for the account counted as an attempt: {parked}");
+    assert!(!during.iter().any(|prompt| prompt.contains("Test KEY-71")), "QA's prompt went to a chat on a stopped account: {during:?}");
+    ticks(&fixture, 2).await;
+    let after = sent(&fixture, &id);
+    assert_eq!(after.iter().filter(|prompt| prompt.contains("Test KEY-71")).count(), 1, "QA was not sent once after the stop lifted: {after:?}");
+    assert_eq!(run_now(&fixture, &run["id"]).await["attempts"]["qa"], 1, "QA was not counted once");
+}
+
+#[tokio::test]
+async fn auto_resume_sends_a_paused_run_on_when_the_stop_lifts() {
+    use atelier::workbench::usage_stop;
+    let fixture = fixture().await;
+    save(&fixture, flow_on("workflow-stopped-auto-resume"));
+    let run = start(&fixture, "ticket", item(72)).await;
+    let id = session(&run);
+    told_more(&fixture, &id, 0).await;
+    let (code, body) = report(&fixture, &id, "done", json!({"outcome": "done"})).await;
+    assert_eq!(code, 200, "workflow done failed: {body}");
+    usage_stop::stop_account(fixture.state.registry(), "claude", "workflow-stopped-auto-resume", 80).await;
+    ticks(&fixture, 2).await;
+    let held = usage_stop::release("claude", "workflow-stopped-auto-resume");
+    assert!(held.contains(&id), "the stop did not hold the chat it queued a line for: {held:?}");
+    usage_stop::send_on(fixture.state.registry(), held).await;
+    ticks(&fixture, 2).await;
+    let after = sent(&fixture, &id);
+    assert_eq!(after.iter().filter(|prompt| prompt.contains("Test KEY-72")).count(), 1, "QA was not sent once when the stop lifted: {after:?}");
+    let now = run_now(&fixture, &run["id"]).await;
+    assert_eq!((now["stage"].as_str(), now["note"].as_str()), (Some("qa"), None), "the run sent on still says it is paused: {now}");
 }

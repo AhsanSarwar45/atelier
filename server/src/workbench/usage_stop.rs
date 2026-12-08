@@ -18,11 +18,15 @@
 //!
 //! The stop lifts when a later reading shows every window under the level,
 //! when the level is raised past the reading, or when the stop is turned off.
-//! Nothing restarts on its own.
+//! With Auto-resume on, as for a provider's own limit (`limit_resume`), the
+//! chats the stop held are sent on then: the first line waiting in a chat's
+//! queue goes out, or `continue` to a chat cut off mid-turn. Otherwise they
+//! wait for the user.
 //!
 //! A new chat can still be made on a stopped account: it is created without
-//! its agent, says why, and starts its agent on the first message sent once
-//! the stop lifts. Open pages are told which accounts are stopped
+//! its agent, says why, and its first message waits in its queue. Anything
+//! else sent to a chat on a stopped account is refused, and Atelier's own
+//! lines (`tell_chat`) wait in the queue instead, each once. Open pages are told which accounts are stopped
 //! ([`stopped_frame`]), so the chat says so before anything is sent.
 //!
 //! Which accounts are stopped is held for the whole server, not in the
@@ -61,6 +65,10 @@ static STOPPED: LazyLock<RwLock<HashMap<String, u8>>> = LazyLock::new(Default::d
 
 /// Each account's stop level, as the watcher last read them.
 static WATCHED: LazyLock<RwLock<Levels>> = LazyLock::new(Default::default);
+
+/// The chats a stop held, by account: cut off mid-turn, or given a line to
+/// wait in their queue while it stood. Sent on when it lifts ([`send_on`]).
+static HELD: LazyLock<RwLock<HashMap<String, HashSet<String>>>> = LazyLock::new(Default::default);
 
 /// Where a change to [`STOPPED`] is told to every open page, so a chat on a
 /// stopped account says so before anything is sent from it.
@@ -203,16 +211,47 @@ pub async fn until_stopped(key: String) -> String {
     }
 }
 
-/// Lift the stop on an account.
-pub fn release(provider: &str, profile: &str) {
-    release_key(&account_key(provider, Some(profile)));
+/// Remember that chat `session_id` waits for its account's stop to lift,
+/// while the account is stopped.
+pub fn hold(provider: &str, profile: Option<&str>, session_id: &str) {
+    let key = account_key(provider, profile);
+    if STOPPED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).contains_key(&key) {
+        HELD.write().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(key).or_default().insert(session_id.to_string());
+    }
 }
 
-fn release_key(key: &str) {
+/// Lift the stop on an account. Answers the chats it held.
+pub fn release(provider: &str, profile: &str) -> HashSet<String> {
+    release_key(&account_key(provider, Some(profile)))
+}
+
+fn release_key(key: &str) -> HashSet<String> {
     let lifted = STOPPED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key);
+    let held = HELD.write().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key).unwrap_or_default();
     if lifted.is_some() {
         told();
         tracing::info!(account = key, "usage is under its stop level again; chats on the account may run");
+    }
+    held
+}
+
+/// Send on the chats a lifted stop held: the first line waiting in a chat's
+/// queue, or `continue` to one cut off mid-turn, as Auto-resume does after a
+/// provider's own limit.
+pub async fn send_on(registry: &WorkbenchRegistry, held: HashSet<String>) {
+    for session_id in held {
+        let waiting = registry.database().queued_messages(session_id.clone()).await.unwrap_or_default();
+        if waiting.is_empty() {
+            super::limit_resume::resume(registry, &session_id).await;
+            continue;
+        }
+        let push = Command {
+            kind: CommandKind::PromptPush,
+            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
+        };
+        if let Err(error) = registry.execute(&push).await {
+            tracing::warn!(chat = session_id, %error, "a chat could not be sent on after its account's stop lifted");
+        }
     }
 }
 
@@ -234,6 +273,9 @@ pub async fn stop_account(registry: &WorkbenchRegistry, provider: &str, profile:
         };
         if session.provider != provider || account_key(provider, session.profile.as_deref()) != key {
             continue;
+        }
+        if registry.mid_turn(&session_id).await.unwrap_or(false) {
+            hold(provider, session.profile.as_deref(), &session_id);
         }
         let close = Command {
             kind: CommandKind::SessionClose,
@@ -328,8 +370,12 @@ pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry
             }
             let stopped = stopped();
             let decision = decide(&levels, &readings, &stopped);
+            let resuming = matches!(crate::routes::limit_settings::resuming_since(&settings), Ok(Some(_)));
             for key in &decision.release {
-                release_key(key);
+                let held = release_key(key);
+                if resuming {
+                    send_on(&registry, held).await;
+                }
             }
             // Accounts still stopped are swept again, for a chat that slipped
             // in between.

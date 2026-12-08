@@ -3328,9 +3328,10 @@ impl WorkbenchRegistry {
         if text.trim().is_empty() && images.as_array().is_some_and(Vec::is_empty) {
             return Err("there is nothing in the message to hold".into());
         }
-        if self.database.get_session(session_id.to_string()).await?.is_none() {
+        let Some(session) = self.database.get_session(session_id.to_string()).await? else {
             return Err(format!("no session {session_id}"));
-        }
+        };
+        super::usage_stop::hold(&session.provider, session.profile.as_deref(), session_id);
         let parts = match command.at("parts") {
             Value::Array(parts) => Some(Value::Array(parts.clone())),
             _ => None,

@@ -122,10 +122,11 @@ test('a new chat on a stopped account opens and says why it cannot send', async 
     await expect(page.getByTestId('usage-stopped')).toBeVisible({ timeout: 30_000 });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await hideUpdateNotice();
+    // The rail is a drawer at this width and covers the update notice, so close it first.
     if ((await page.getByTestId('chat-right-rail').getAttribute('data-open')) === 'true') {
       await page.getByTestId('chat-right-rail-toggle').click();
     }
+    await hideUpdateNotice();
     await expect(page.getByTestId('usage-stopped')).toBeVisible();
     await page.screenshot({ path: join(SHOTS, 'phone.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 1280, height: 800 });
