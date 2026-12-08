@@ -44,6 +44,7 @@ pub fn changes_agents(kind: &EventKind) -> bool {
             | EventKind::AgentRelayed
             | EventKind::AgentIdentified
             | EventKind::AgentFinished
+            | EventKind::AgentResumed
             | EventKind::TranscriptReset
     )
 }
@@ -393,6 +394,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 row.insert("summary".into(), Value::Null);
                 row.insert("parentId".into(), value(event, "parentToolCallId"));
                 copy_if_present(&mut row, event, "execution");
+                copy_if_present(&mut row, event, "addressee");
                 row.insert("diff".into(), Value::Null);
                 row.insert("input".into(), arguments(event, "input"));
                 row.insert("output".into(), Value::Null);
@@ -573,6 +575,33 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     for field in ["agentType", "model", "effort"] {
                         if event.fields.get(field).and_then(Value::as_str).is_some_and(|sent| !sent.is_empty()) {
                             agents[at][field] = value(event, field);
+                        }
+                    }
+                }
+            }
+            // A finished subagent restarted (Claude's `SendMessage`): its row
+            // runs again, and its answer will be only what it says this time.
+            // Its call reads as running again until the second finish.
+            EventKind::AgentResumed => {
+                if let Some(&at) = agent_at.get(&string(event, "agentId")) {
+                    agents[at]["state"] = json!("running");
+                    agents[at]["result"] = Value::Null;
+                    agents[at]["doing"] = Value::Null;
+                    if let Some(tool_id) = agents[at]["toolCallId"].as_str() {
+                        if let Some(tool_at) = find(&items, "tool", tool_id) {
+                            let actor = agents[at]["agentType"]
+                                .as_str()
+                                .filter(|v| !v.is_empty())
+                                .or_else(|| agents[at]["execution"]["actorName"].as_str())
+                                .map(str::to_string)
+                                .unwrap_or_else(|| {
+                                    format!(
+                                        "subagent {}",
+                                        string(event, "agentId").chars().take(8).collect::<String>()
+                                    )
+                                });
+                            items[tool_at]["title"] = json!(format!("{actor} resumed"));
+                            items[tool_at]["status"] = json!("running");
                         }
                     }
                 }

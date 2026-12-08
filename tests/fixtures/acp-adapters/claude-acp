@@ -226,6 +226,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     started += 1;
     const sessionId = `acp-session-new-${process.pid}-${started}`;
     selectedModels.set(sessionId, undefined);
+    sessionCwd.set(sessionId, params?.cwd ?? process.cwd());
     say({ id, result: { sessionId, configOptions: configOptions() } });
     return;
   }
@@ -480,6 +481,7 @@ async function askPermission(id, params) {
   endTurn(id, sessionId, 'end_turn');
 }
 const selectedModels = new Map();
+const sessionCwd = new Map();
 const steered = new Map();
 
 async function dropOnceWithOwnedProvider(sessionId) {
@@ -585,6 +587,53 @@ async function limitAfterAnswer(id, params) {
   endTurn(id, sessionId, 'end_turn');
 }
 
+/**
+ * A finished background subagent that the main agent restarts with
+ * `SendMessage`, as the patched claude-acp reports it: announced again under
+ * its own id, marked `atelier.dev/resumed`, its messages still carrying the
+ * first Agent call's id. It keeps working until `finish-resumed` appears in
+ * the chat's folder, so the screen can be read while it runs.
+ */
+const RESUME_SUBAGENT = 'resume the subagent';
+const RESUMED_AGENT = 'ad9933d27173998ba';
+
+async function resumeSubagent(id, params) {
+  const sessionId = params?.sessionId;
+  const on = (thread, update) => say({ method: 'session/update', params: { sessionId: thread, update } });
+  const send = (update) => on(sessionId, update);
+  const child = (text, messageId) => on(RESUMED_AGENT, {
+    sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text },
+    _meta: { claudeCode: { parentToolUseId: 'toolu_agent_first' } },
+  });
+  const spawned = (resumed) => send({
+    sessionUpdate: 'subagent_spawned', subagentSessionId: RESUMED_AGENT, name: 'Explore', task: 'Audit login',
+    capabilities: {}, ...(resumed ? { _meta: { 'atelier.dev/resumed': true } } : {}),
+  });
+  const finished = () => send({ sessionUpdate: 'subagent_state_update', subagentSessionId: RESUMED_AGENT, state: 'completed' });
+
+  spawned(false);
+  child('Login is fine.', `first-${process.pid}`);
+  finished();
+  send({
+    sessionUpdate: 'tool_call', toolCallId: 'toolu_send', title: 'SendMessage', kind: 'other', status: 'in_progress',
+    rawInput: { to: RESUMED_AGENT, message: 'Check the logout path too.' },
+    _meta: { claudeCode: { toolName: 'SendMessage' } },
+  });
+  const receipt = { success: true, message: `Resuming agent ${RESUMED_AGENT.slice(0, 7)}`, resumedAgentId: RESUMED_AGENT };
+  send({
+    sessionUpdate: 'tool_call_update', toolCallId: 'toolu_send', status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: JSON.stringify(receipt) } }],
+    _meta: { claudeCode: { toolName: 'SendMessage', toolResponse: receipt } },
+  });
+  spawned(true);
+  child('Logout is fine too.', `second-${process.pid}`);
+  const flag = join(sessionCwd.get(sessionId) ?? process.cwd(), 'finish-resumed');
+  while (!existsSync(flag) && stillOpen(id, sessionId)) await new Promise((settle) => setTimeout(settle, 100));
+  finished();
+  send({ sessionUpdate: 'agent_message_chunk', messageId: `after-${process.pid}`, content: { type: 'text', text: 'The subagent checked logout.' } });
+  endTurn(id, sessionId, 'end_turn');
+}
+
 async function turn(id, params) {
   // A fold, asked for by name. Every other prompt takes the question turn
   // below, so no case written before this one changes.
@@ -615,6 +664,10 @@ async function turn(id, params) {
       } },
     });
     endTurn(id, params?.sessionId, 'end_turn');
+    return;
+  }
+  if (asked.includes(RESUME_SUBAGENT)) {
+    await resumeSubagent(id, params);
     return;
   }
   if (asked.includes(FOLD)) {

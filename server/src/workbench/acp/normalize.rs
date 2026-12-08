@@ -2582,6 +2582,26 @@ impl AcpNormalizer {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default().to_string();
                 self.agent_tools.insert(child.clone(), child.clone());
                 self.subagent_tools.insert(child.clone());
+                // A finished subagent the main agent restarted with
+                // `SendMessage`: the row it already has runs again. No second
+                // row and no second spawning call; its answer is only what it
+                // says this time. Its messages still carry the first Agent
+                // call's id, which a restarted server no longer knows, so it
+                // waits to claim that id like a newly spawned one.
+                if update.pointer("/_meta/atelier.dev~1resumed") == Some(&Value::Bool(true)) {
+                    self.agent_words.remove(&child);
+                    self.agent_reports.remove(&child);
+                    let claimed = self.task_agents.values().any(|agent| agent == &child);
+                    if !claimed && !self.unbound_agents.contains(&child) {
+                        self.unbound_agents.push(child.clone());
+                    }
+                    return vec![self.envelope(
+                        session_id,
+                        provider,
+                        raw,
+                        json!({"type":"agent.resumed","agentId":child,"acp":update}),
+                    )];
+                }
                 // The row drawn just below is a call like any other, and it is
                 // open until the subagent ends. Left off this list it was never
                 // closed: on a real turn the sending row was still spinning
@@ -4332,6 +4352,61 @@ mod tests {
         assert_eq!(finished["tokens"], 900);
         assert_eq!(finished["calls"], 4);
         assert_eq!(finished["model"], "gpt-5.6-sol");
+    }
+
+    /// Claude restarts a finished background subagent when the main agent
+    /// sends it a message. The adapter announces it again under its own id,
+    /// marked `atelier.dev/resumed`, and its messages still carry the first
+    /// Agent call's id. The row it already has runs again; no second row and
+    /// no second "Spawn child agent" call is drawn, and its new answer is
+    /// only what it said this time.
+    #[test]
+    fn a_subagent_restarted_by_send_message_runs_again_in_its_own_row() {
+        let spawn = |resumed: bool| {
+            let mut update = json!({"sessionUpdate":"subagent_spawned","subagentSessionId":"a1",
+                "name":"Explore","task":"Audit login","capabilities":{}});
+            if resumed {
+                update["_meta"] = json!({"atelier.dev/resumed": true});
+            }
+            json!({"sessionId":"root","update":update})
+        };
+        let said = |text: &str, id: &str| json!({"sessionId":"a1","update":{"sessionUpdate":"agent_message_chunk",
+            "messageId":id,"content":{"type":"text","text":text},
+            "_meta":{"claudeCode":{"parentToolUseId":"toolu_agent"}}}});
+        let finish = json!({"sessionId":"root","update":{"sessionUpdate":"subagent_state_update",
+            "subagentSessionId":"a1","state":"completed"}});
+
+        let mut normalizer = AcpNormalizer::default();
+        normalizer.update("local", "claude", &spawn(false));
+        normalizer.update("local", "claude", &said("Login is fine.", "m1"));
+        normalizer.update("local", "claude", &finish);
+
+        let resumed = normalizer.update("local", "claude", &spawn(true));
+        assert_eq!(kinds(&resumed), vec!["agent.resumed"]);
+        assert_eq!(serde_json::to_value(&resumed[0]).unwrap()["agentId"], "a1");
+        let started = |events: Vec<_>| {
+            events
+                .iter()
+                .map(|event| serde_json::to_value(event).unwrap())
+                .find(|event| event["type"] == "message.started")
+                .expect("the restarted subagent's message is drawn")
+        };
+        let message = started(normalizer.update("local", "claude", &said("Logout is fine too.", "m2")));
+        assert_eq!(message["parentToolCallId"], "a1");
+        let ended = normalizer.update("local", "claude", &finish);
+        let finished = ended
+            .iter()
+            .map(|event| serde_json::to_value(event).unwrap())
+            .find(|event| event["type"] == "agent.finished")
+            .expect("the second run finishes");
+        assert_eq!(finished["result"], "Logout is fine too.");
+
+        // A server that restarted in between knows nothing of the first run.
+        let mut fresh = AcpNormalizer::default();
+        let resumed = fresh.update("local", "claude", &spawn(true));
+        assert_eq!(kinds(&resumed), vec!["agent.resumed"]);
+        let message = started(fresh.update("local", "claude", &said("Logout is fine too.", "m3")));
+        assert_eq!(message["parentToolCallId"], "a1");
     }
 
     /// A `tool_call` notification routinely carries no `rawInput`: ACP

@@ -1065,6 +1065,63 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
     Ok(())
 }
 
+/**
+ * Name the subagent a call addresses by id (Claude's `SendMessage` `to`,
+ * Codex's `send_message`, `close_agent` … `target`) as `addressee`.
+ *
+ * Decided here, while the event is stored, because the id alone reads as
+ * nothing ("Messaged ad9933d27173998ba") and a reopened chat does not load
+ * its finished subagents until the panel is opened. Stamped on the event, the
+ * live view and a reopened chat say the same name.
+ */
+fn name_the_addressed_agent(store: &Store, session_id: &str, event: &mut Event) -> Result<(), String> {
+    let Some(id) = addressed_agent(event) else {
+        return Ok(());
+    };
+    if let Some(name) = store.agent_name(session_id, &id).map_err(|error| error.to_string())? {
+        event.fields.insert("addressee".into(), serde_json::json!(name));
+    }
+    Ok(())
+}
+
+/// The subagent id a call names in its `to` or `target` argument.
+fn addressed_agent(event: &Event) -> Option<String> {
+    let input = event.fields.get("input")?;
+    ["to", "target"]
+        .iter()
+        .find_map(|key| input.get(*key).and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+/// The same stamp for a subagent started earlier in the same batch, which is
+/// not stored yet when the batch's calls are read.
+fn name_agents_started_in_batch(prepared: &mut [Option<(String, Event)>]) {
+    let mut names = HashMap::<(String, String), String>::new();
+    for (session_id, event) in prepared.iter_mut().flatten() {
+        match event.kind {
+            EventKind::AgentStarted => {
+                let field = |key: &str| event.fields.get(key).and_then(serde_json::Value::as_str).map(str::trim);
+                let Some(name) = field("what").filter(|v| !v.is_empty()).or(field("agentType").filter(|v| !v.is_empty())) else {
+                    continue;
+                };
+                for key in ["agentId", "toolCallId"] {
+                    if let Some(id) = field(key).filter(|v| !v.is_empty()) {
+                        names.insert((session_id.clone(), id.to_string()), name.to_string());
+                    }
+                }
+            }
+            EventKind::ToolStarted if !event.fields.contains_key("addressee") => {
+                if let Some(name) = addressed_agent(event).and_then(|id| names.get(&(session_id.clone(), id))) {
+                    event.fields.insert("addressee".into(), serde_json::json!(name));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn canonical_event(
     store: &Store,
     agent_lifecycles: &mut HashMap<String, super::lifecycle::AgentLifecycle>,
@@ -1092,13 +1149,17 @@ fn canonical_event(
         );
         return Ok(Some((session_id, event)));
     }
+    if event.kind == EventKind::ToolStarted {
+        name_the_addressed_agent(store, &session_id, &mut event)?;
+        return Ok(Some((session_id, event)));
+    }
     if event.kind == EventKind::SessionState {
         mark_a_turn_that_continues(store, &session_id, &mut event)?;
         return Ok(Some((session_id, event)));
     }
     if !matches!(
         event.kind,
-        EventKind::AgentStarted | EventKind::AgentProgress | EventKind::AgentFinished
+        EventKind::AgentStarted | EventKind::AgentProgress | EventKind::AgentFinished | EventKind::AgentResumed
     ) {
         return Ok(Some((session_id, event)));
     }
@@ -1632,6 +1693,10 @@ fn run(
                             .into_iter()
                             .map(|event| canonical_event(&store, &mut agent_lifecycles, event))
                             .collect::<Result<Vec<_>, _>>()
+                    })
+                    .map(|mut prepared| {
+                        name_agents_started_in_batch(&mut prepared);
+                        prepared
                     });
                 let result = prepared.and_then(|prepared| {
                     store
@@ -2595,6 +2660,52 @@ mod tests {
             all.try_recv(),
             Err(broadcast::error::TryRecvError::Empty)
         ));
+    }
+
+    /// A call that addresses a subagent by id (`SendMessage` `to`) is stored
+    /// with that subagent's name, so the row says "Messaged Audit login" and
+    /// not the id, live and after the chat is reopened. An id the chat has no
+    /// subagent for is left as it is.
+    #[tokio::test]
+    async fn a_call_to_a_subagent_by_id_is_stored_with_its_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let at = "2026-12-04T00:00:00.000Z";
+        let decode = |value| serde_json::from_value::<Event>(value).unwrap();
+        database
+            .append_many(vec![
+                decode(json!({
+                    "type":"agent.started","sessionId":"chat-1","seq":0,"at":at,
+                    "agentId":"ad9933d27173998ba","toolCallId":"toolu_agent","kind":"subagent",
+                    "what":"Audit login","agentType":"Explore","model":null
+                })),
+                decode(json!({
+                    "type":"agent.finished","sessionId":"chat-1","seq":0,"at":at,
+                    "agentId":"ad9933d27173998ba","state":"done","seconds":1,"tokens":1,
+                    "calls":0,"model":null,"result":"Login is fine."
+                })),
+                decode(json!({
+                    "type":"tool.started","sessionId":"chat-1","seq":0,"at":at,
+                    "toolCallId":"toolu_send","name":"SendMessage","title":"SendMessage",
+                    "parentToolCallId":null,"input":{"to":"ad9933d27173998ba","message":"Check logout"}
+                })),
+                decode(json!({
+                    "type":"tool.started","sessionId":"chat-1","seq":0,"at":at,
+                    "toolCallId":"toolu_other","name":"SendMessage","title":"SendMessage",
+                    "parentToolCallId":null,"input":{"to":"nobody","message":"Hello"}
+                })),
+            ])
+            .await
+            .unwrap();
+        let events = database.events_since("chat-1".into(), 0).await.unwrap();
+        let addressee = |call: &str| {
+            events
+                .iter()
+                .find(|event| event.fields.get("toolCallId").and_then(|v| v.as_str()) == Some(call))
+                .and_then(|event| event.fields.get("addressee").cloned())
+        };
+        assert_eq!(addressee("toolu_send"), Some(json!("Audit login")));
+        assert_eq!(addressee("toolu_other"), None);
     }
 
     #[tokio::test]

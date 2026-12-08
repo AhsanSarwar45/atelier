@@ -1939,6 +1939,11 @@ command family, and a provider is still one driver file:
 
 - `agent.started` / `agent.progress` / `agent.finished` — the row and its
   numbers;
+- `agent.resumed` — a finished row runs again. Claude restarts a finished
+  subagent when the main agent sends it a message (`SendMessage`); the patched
+  claude-acp announces it again marked `atelier.dev/resumed`. Its answer is
+  only what it says this time, and a later `agent.finished` ends it again. A
+  repeated `agent.started` still never runs a finished row backwards;
 - `message.started` gains `parentToolCallId`, exactly as `tool.started` already
   carries it, so a subagent's messages are filed under its own row by the same
   attribution that already files its calls there;

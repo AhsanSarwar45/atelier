@@ -25,7 +25,10 @@ impl AgentLifecycle {
         let mut accepted = Vec::new();
         for mut event in events {
             let kind = event["type"].as_str().unwrap_or_default();
-            if !matches!(kind, "agent.started" | "agent.progress" | "agent.finished") {
+            if !matches!(
+                kind,
+                "agent.started" | "agent.progress" | "agent.finished" | "agent.resumed"
+            ) {
                 accepted.push(event);
                 continue;
             }
@@ -50,6 +53,13 @@ impl AgentLifecycle {
                     if !row.finished || changed {
                         accepted.push(event)
                     }
+                }
+                // Only an explicit resume runs a finished row again (Claude
+                // restarts a finished subagent the main agent messages). Its
+                // totals keep counting up from the first run.
+                "agent.resumed" if row.started && row.finished => {
+                    row.finished = false;
+                    accepted.push(event);
                 }
                 "agent.finished" if !row.finished => {
                     if row.started {
@@ -159,5 +169,33 @@ mod tests {
         assert_eq!(later[0]["seconds"], 20);
         assert_eq!(later[0]["tokens"], 800);
         assert_eq!(later[0]["calls"], 5);
+    }
+
+    /// A finished subagent the main agent restarts (Claude's `SendMessage`)
+    /// runs again: `agent.resumed` reopens its row, and its new progress and
+    /// its second finish are kept. Only an explicit resume does this; a
+    /// repeated `agent.started` still never runs a row backwards.
+    #[test]
+    fn a_resumed_agent_runs_again_and_finishes_again() {
+        let mut lifecycle = AgentLifecycle::default();
+        lifecycle.accept(vec![
+            json!({"type":"agent.started","agentId":"a"}),
+            json!({"type":"agent.finished","agentId":"a","state":"done","seconds":10,"tokens":100,"calls":2}),
+        ]);
+        assert!(lifecycle.accept(vec![json!({"type":"agent.started","agentId":"a"})]).is_empty());
+        let resumed = lifecycle.accept(vec![json!({"type":"agent.resumed","agentId":"a"})]);
+        assert_eq!(resumed.len(), 1);
+        assert_eq!(resumed[0]["type"], "agent.resumed");
+        let progress = lifecycle.accept(vec![
+            json!({"type":"agent.progress","agentId":"a","seconds":15,"tokens":300,"calls":4}),
+        ]);
+        assert_eq!(progress.len(), 1);
+        let finished = lifecycle.accept(vec![
+            json!({"type":"agent.finished","agentId":"a","state":"done","seconds":20,"tokens":400,"calls":6}),
+        ]);
+        assert_eq!(finished.len(), 1);
+        assert_eq!(finished[0]["tokens"], 400);
+        // A resume for a row that never started says nothing.
+        assert!(lifecycle.accept(vec![json!({"type":"agent.resumed","agentId":"never"})]).is_empty());
     }
 }

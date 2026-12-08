@@ -2759,7 +2759,7 @@ impl AcpDriver {
                             .iter()
                             .filter(|event| matches!(
                                 event.kind,
-                                EventKind::AgentStarted | EventKind::AgentProgress | EventKind::AgentFinished
+                                EventKind::AgentStarted | EventKind::AgentProgress | EventKind::AgentFinished | EventKind::AgentResumed
                             ))
                             .filter_map(|event| event.fields.get("agentId").and_then(Value::as_str))
                             .map(str::to_string)

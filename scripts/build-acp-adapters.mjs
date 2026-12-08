@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { patchClaudeLiveWindow } from './claude-live-window.mjs';
+import { patchClaudeResumedSubagents } from './claude-resumed-subagents.mjs';
 import { patchClaudeStopMain } from './claude-stop-main.mjs';
 import { patchClaudeTurnPhase } from './claude-turn-phase.mjs';
 import { patchClaudeUltracode } from './claude-ultracode.mjs';
@@ -774,6 +775,8 @@ try {
   writeFileSync(claudeAgentFile, patchClaudeStopMain(patchClaudeLiveWindow(patchClaudeTurnPhase(patchClaudeUltracode(readFileSync(claudeAgentFile, 'utf8'))))));
   patchClaudeWindowNow(claudeSource);
   patchClaudeAccounting(claudeSource);
+  const claudeSubagentsFile = join(claudeSource, 'src', 'native-subagents.ts');
+  writeFileSync(claudeSubagentsFile, patchClaudeResumedSubagents(readFileSync(claudeSubagentsFile, 'utf8')));
   patchNativeQuestionNotes(claudeSource, codexSource);
 
   // Bun deliberately transpiles without type-checking. These adapters are

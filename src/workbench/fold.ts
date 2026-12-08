@@ -169,6 +169,8 @@ export interface TranscriptTool {
    * the same category, colour and icon as a live row. */
   ranKind?: import('@/workbench/tool-call-summary').RanKind;
   ranGrave?: boolean;
+  /** The name of the subagent this call addresses by id, stamped by the server. */
+  addressee?: string;
 }
 
 /**
@@ -747,6 +749,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         output: null,
         ...(e.acpKind ? { acpKind: e.acpKind } : {}),
         ...(e.locations ? { locations: e.locations } : {}),
+        ...(e.addressee ? { addressee: e.addressee } : {}),
       };
       // One call is one row, wherever the word about it came from. A chat
       // somebody else is working in now draws a command while it runs and
@@ -899,6 +902,23 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           : a,
       );
       return next;
+
+    case 'agent.resumed': {
+      // A finished subagent restarted (Claude's `SendMessage`). Over is over
+      // for every other edge; only this one runs the row again.
+      const resumed = view.agents.find((a) => a.id === e.agentId);
+      if (!resumed) return next;
+      const actor = resumed.agentType || resumed.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
+      if (resumed.toolCallId) {
+        next.items = next.items.map((item) => item.kind === 'tool' && item.id === resumed.toolCallId
+          ? { ...item, title: `${actor} resumed`, status: 'running' }
+          : item);
+      }
+      next.agents = view.agents.map((a) =>
+        a.id === e.agentId ? { ...a, state: 'running' as AgentState, result: null, doing: null } : a,
+      );
+      return next;
+    }
 
     case 'agent.finished':
       {
@@ -1313,6 +1333,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           output: null,
           ...(e.acpKind ? { acpKind: e.acpKind } : {}),
           ...(e.locations ? { locations: e.locations } : {}),
+          ...(e.addressee ? { addressee: e.addressee } : {}),
         };
         // The same call twice is the same row: see the note on the other fold.
         const at = toolAt.get(e.toolCallId);
@@ -1431,6 +1452,26 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           if (e.agentType) row.agentType = e.agentType;
           if (e.model) row.model = e.model;
           if (e.effort) row.effort = e.effort;
+        }
+        break;
+      }
+
+      case 'agent.resumed': {
+        const at = agentAt.get(e.agentId);
+        if (at !== undefined) {
+          const row = agents[at]!;
+          row.state = 'running';
+          row.result = null;
+          row.doing = null;
+          if (row.toolCallId) {
+            const tool = toolAt.get(row.toolCallId);
+            if (tool !== undefined) {
+              const operation = items[tool] as TranscriptTool;
+              const actor = row.agentType || row.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
+              operation.title = `${actor} resumed`;
+              operation.status = 'running';
+            }
+          }
         }
         break;
       }
