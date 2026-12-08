@@ -1282,8 +1282,8 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
         </Button>
       </div>
       {open && (
-        <div data-testid="automated-message-full"
-          className="ml-auto mt-1.5 w-fit min-w-0 max-w-full rounded-md border border-border/70 px-3 py-2 text-left text-foreground break-words [overflow-wrap:anywhere]">
+        <Panel tone="frame" data-testid="automated-message-full"
+          className="ml-auto mt-1.5 w-fit min-w-0 max-w-full text-left text-foreground break-words [overflow-wrap:anywhere]">
           {body.sender && (
             <div className="mb-1 flex items-center gap-1 text-muted-foreground">
               From {mentions.reference ? mentions.reference('chat', body.sender) : body.sender}
@@ -1295,7 +1295,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
               {body.messageId}{body.replyTo && ` · reply to ${body.replyTo}`}
             </div>
           )}
-        </div>
+        </Panel>
       )}
     </div>
   );
