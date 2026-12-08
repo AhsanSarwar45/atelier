@@ -10,7 +10,7 @@ use crate::workbench::session_policy;
 use crate::workbench::metadata::{added_by_atelier, GUIDANCE, HANDOFF};
 use crate::workbench::store::{Session, SessionPatch};
 use agent_client_protocol::schema::v1::{
-    AudioContent, BlobResourceContents, CancelNotification, CloseSessionRequest, ContentBlock,
+    AudioContent, CancelNotification, CloseSessionRequest, ContentBlock,
     CreateElicitationRequest, CreateElicitationResponse, CreateTerminalRequest, ElicitationMode,
     EmbeddedResource, EmbeddedResourceResource, ImageContent, KillTerminalRequest,
     ListSessionsRequest, LoadSessionRequest, Meta, NewSessionRequest,
@@ -1866,11 +1866,11 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
                 )
             })
         } else {
-            attached_bytes(attachment).map(|blob| {
-                EmbeddedResourceResource::BlobResourceContents(
-                    BlobResourceContents::new(blob, uri.clone()).mime_type(mime.clone()),
-                )
-            })
+            // A binary file is linked, never embedded as a blob. ACP allows a
+            // blob, but the bundled Claude adapter keeps only text resources
+            // and drops a blob without a word, so the agent never got the
+            // file. A link is the one carrier every agent must take.
+            None
         };
         if let Some(resource) = resource {
             return Ok(ContentBlock::Resource(EmbeddedResource::new(resource)));
@@ -1927,7 +1927,7 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         for part in parts {
             match part["type"].as_str() {
                 Some("text") => {
-                    if let Some(words) = part["text"].as_str().filter(|words| !words.is_empty()) {
+                    if let Some(words) = part["text"].as_str().filter(|words| !words.trim().is_empty()) {
                         content.push(ContentBlock::Text(TextContent::new(words)));
                     }
                 }
@@ -1943,7 +1943,9 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
             }
         }
     } else {
-        content.push(ContentBlock::Text(TextContent::new(text)));
+        if !text.trim().is_empty() {
+            content.push(ContentBlock::Text(TextContent::new(text)));
+        }
         for image in command
             .fields
             .get("images")
@@ -1962,6 +1964,11 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
             "[Left off: {}.]",
             refused.join("; ")
         ))));
+    }
+    // An empty prompt reaches Claude as an empty user turn, which it refuses
+    // as "assistant message prefill"; say so here instead.
+    if content.is_empty() {
+        return Err("the message is empty".to_string());
     }
     Ok(content)
 }
@@ -4562,6 +4569,49 @@ mod tests {
         }
 
         std::env::remove_var("ATELIER_PRESENTATION_MEDIA_DIR");
+    }
+
+    /// A binary file goes as a link even to an agent that takes embedded
+    /// context. ACP lets an embedded resource be a blob, but the bundled Claude
+    /// adapter keeps only text resources and drops a blob without a word: a
+    /// 215 KB PDF never reached the agent, and a message holding only that PDF
+    /// reached Claude empty. A link is the one carrier every agent must take.
+    #[test]
+    fn a_binary_file_goes_as_a_link_even_to_an_agent_that_takes_embedded_context() {
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let root = tempfile::tempdir().unwrap();
+        std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
+        let asset = crate::workbench::media::import_attachment(b"%PDF-1.7 ...", "statement.pdf", root.path()).unwrap();
+        let statement = prompt_with_images(json!([{"alt":"statement.pdf", "asset":asset}]));
+        let content = prompt_content(&statement, Carries { embedded: true, ..Carries::default() }).unwrap();
+        std::env::remove_var("ATELIER_PRESENTATION_MEDIA_DIR");
+        assert!(
+            matches!(&content[1], ContentBlock::ResourceLink(link) if link.uri.ends_with(".pdf")),
+            "a binary file must go as a link: {content:?}"
+        );
+    }
+
+    /// A message with no words sends no empty text block, and a message that
+    /// carries nothing at all is refused instead of reaching the provider as an
+    /// empty user turn, which Claude answers with "This model does not support
+    /// assistant message prefill".
+    #[test]
+    fn a_message_never_reaches_the_agent_empty() {
+        let _turn = THE_STORE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let root = tempfile::tempdir().unwrap();
+        std::env::set_var("ATELIER_PRESENTATION_MEDIA_DIR", root.path());
+        let asset = crate::workbench::media::import_attachment(b"%PDF-1.7 ...", "statement.pdf", root.path()).unwrap();
+        let mut only_a_file = prompt_with_images(json!([{"alt":"statement.pdf", "asset":asset}]));
+        only_a_file.fields.insert("text".into(), json!(""));
+        let content = prompt_content(&only_a_file, Carries::default()).unwrap();
+        std::env::remove_var("ATELIER_PRESENTATION_MEDIA_DIR");
+        let empty_words = content.iter().any(|block| matches!(block, ContentBlock::Text(words) if words.text.trim().is_empty()));
+        assert!(!empty_words, "an empty text block was sent: {content:?}");
+
+        let mut nothing = prompt_with_images(json!([]));
+        nothing.fields.insert("text".into(), json!("  "));
+        let sent = prompt_content(&nothing, Carries::default());
+        assert!(sent.is_err(), "a message with nothing in it was sent: {sent:?}");
     }
 
     /// What an agent takes is read off its own initialize answer, and an agent
