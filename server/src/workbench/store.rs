@@ -3261,6 +3261,28 @@ fn belongs_to_its_project(
         found
     }
 
+    /// What the chat's subagent with this id, or started by this call, was
+    /// asked to do; its kind when it was asked nothing. None for an id the
+    /// chat has no subagent for.
+    pub fn agent_name(&self, session_id: &str, id: &str) -> rusqlite::Result<Option<String>> {
+        let found: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT json FROM transcript_agent WHERE session_id = ?1 AND (agent_id = ?2 OR tool_call_id = ?2) LIMIT 1",
+                rusqlite::params![session_id, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(json) = found else { return Ok(None) };
+        let agent: Value = serde_json::from_str(&json).map_err(json_error)?;
+        Ok(["what", "agentType"]
+            .iter()
+            .filter_map(|field| agent[*field].as_str())
+            .map(str::trim)
+            .find(|name| !name.is_empty())
+            .map(str::to_string))
+    }
+
     /// The connection, for modules that keep their own tables in this
     /// database (workbench/tasks) and run on the writer or a reader.
     pub(crate) fn connection(&self) -> &Connection {
@@ -3319,7 +3341,7 @@ fn projection_items_for_event(
         | EventKind::ToolCompleted
         | EventKind::ToolProgress
         | EventKind::Diff => vec![format!("tool:{}", field("toolCallId"))],
-        EventKind::AgentFinished => agents
+        EventKind::AgentFinished | EventKind::AgentResumed => agents
             .iter()
             .find(|agent| agent["id"].as_str() == Some(field("agentId")))
             .and_then(|agent| agent["toolCallId"].as_str())

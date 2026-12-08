@@ -558,6 +558,17 @@ export const fromSubagentCall = (parentId: string | null | undefined): boolean =
  */
 export const InSubagentPane = createContext(false);
 
+/**
+ * A call that addresses a subagent by id (`SendMessage`, `send_message`,
+ * `close_agent` …) says which subagent it was instead: the server stamps its
+ * name on the call as `addressee`. A call without one keeps the id.
+ */
+function namedAddressee(said: string, input: Record<string, unknown>, name: string | undefined): string {
+  if (!name) return said;
+  const id = [input.to, input.target].find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  return id ? said.split(id.trim()).join(name) : said;
+}
+
 /** The rail's classes where it means something, and nothing in the subagent's own pane. */
 function useRail(): string {
   return useContext(InSubagentPane) ? '' : SUBAGENT_RAIL;
@@ -656,6 +667,7 @@ export const ToolRow = memo(function ToolRow({
     // Re-deriving it from the original prompt turns "reviewer finished" back
     // into "Started a subagent" after reload.
     : ranKind === 'agent' && item.title !== item.name ? item.title : ran.said);
+  const shownSays = says && namedAddressee(says, shown.input, item.addressee);
 
   return (
     <div
@@ -702,7 +714,7 @@ export const ToolRow = memo(function ToolRow({
                   Changed <EditPath path={shown.diff.path} raw={(says ?? item.title).replace(/^Changed\s+/, '')} line={shown.diff.line} />
                 </>
               ) : (
-                <Chipped text={says ?? item.title} />
+                <Chipped text={shownSays ?? item.title} />
               )}
             </ChipsInAControl.Provider>
           </span>

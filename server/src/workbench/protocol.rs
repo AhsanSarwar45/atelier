@@ -143,6 +143,7 @@ wire_kinds!(EventKind {
     AgentStarted => "agent.started",
     AgentProgress => "agent.progress",
     AgentFinished => "agent.finished",
+    AgentResumed => "agent.resumed",
     AgentRelayed => "agent.relayed",
     AgentIdentified => "agent.identified",
     Diff => "diff",

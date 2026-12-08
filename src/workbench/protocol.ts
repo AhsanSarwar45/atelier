@@ -561,6 +561,8 @@ export type WbpEvent = EventBase &
         acpKind?: string | null;
         /** The files this call says it touched, and where in them. Null when it named none. */
         locations?: { path: string; line?: number | null }[] | null;
+        /** The name of the subagent this call addresses by id (`SendMessage` `to`), when the chat has it. */
+        addressee?: string;
       }
     | {
         type: 'tool.completed';
@@ -660,6 +662,12 @@ export type WbpEvent = EventBase &
         effort?: string | null;
         result: string | null;
       }
+    /**
+     * A finished subagent runs again: Claude restarts one when the main agent
+     * sends it a message (`SendMessage`). Its row reopens; its answer will be
+     * only what it says this time, and a later `agent.finished` ends it again.
+     */
+    | { type: 'agent.resumed'; agentId: string }
     /**
      * A word the user typed for a running agent, and where it actually went.
      *
