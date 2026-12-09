@@ -123,13 +123,21 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
   useEffect(() => {
     if (!open) return;
     let live = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     setUnread(null);
-    setCatalogue(null);
+    // A re-read keeps the list on screen while it waits.
+    if (attempt === 0) setCatalogue(null);
     sendCommand<Catalogue>({ type: 'plugin.catalogue', provider, ...wireScope(scope) })
-      .then((r) => live && setCatalogue(r))
+      .then((r) => {
+        if (!live) return;
+        setCatalogue(r);
+        // Asked again until Codex has its remote catalogue.
+        if (r.refreshing) again = setTimeout(() => setAttempt((n) => n + 1), 5_000);
+      })
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
+      clearTimeout(again);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, provider, scopeKey, attempt]);
@@ -227,6 +235,11 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
                 </Button>
               ))}
             </div>
+          )}
+          {catalogue?.refreshing && (
+            <p className="flex items-center gap-2 text-xs text-t-muted" role="status" data-testid="plugin-catalogue-refreshing">
+              <Spinner size="2xs" /> Updating the plugin catalogue
+            </p>
           )}
           {catalogue?.unreachable && catalogue.unreachable.length > 0 && (
             <Tooltip label={catalogue.unreachable.join('; ')}>

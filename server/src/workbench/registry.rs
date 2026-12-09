@@ -1468,8 +1468,14 @@ impl WorkbenchRegistry {
         match (provider.as_str(), &scope) {
             ("codex", provider_settings::Scope::Account { .. }) => {
                 let program = Self::codex_program()?;
-                Ok(json!({"kinds": codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?}))
+                let listed = codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?;
+                Ok(json!({"kinds": listed.kinds, "refreshing": listed.refreshing}))
             }
+            // Codex plugins belong to the account: a project shows the
+            // account's, fixed, and has no marketplaces of its own.
+            ("codex", provider_settings::Scope::Project { .. }) => Ok(json!({"kinds": [
+                {"kind": "plugins", "items": codex_plugins::on_disk(&dir)},
+            ]})),
             _ => self.extensions_list(&provider, &scope, &dir),
         }
     }
@@ -1513,7 +1519,9 @@ impl WorkbenchRegistry {
         )
         .await?;
         let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        answer["kinds"] = json!(codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?);
+        let listed = codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?;
+        answer["kinds"] = json!(listed.kinds);
+        answer["refreshing"] = json!(listed.refreshing);
         Ok(answer)
     }
 
@@ -2465,6 +2473,22 @@ impl WorkbenchRegistry {
             self.move_for_task(command).await?;
         }
         let result = self.execute_inner(command).await;
+        // These change which MCP servers Claude loads, so what `claude mcp
+        // list` said is read again.
+        if matches!(
+            command.kind,
+            CommandKind::PluginSetEnabled
+                | CommandKind::PluginInstall
+                | CommandKind::PluginUninstall
+                | CommandKind::PluginInstallFromCatalogue
+                | CommandKind::MarketplaceRemove
+                | CommandKind::McpAdd
+                | CommandKind::McpAddFromCatalogue
+                | CommandKind::McpRemove
+                | CommandKind::McpSetEnabled
+        ) {
+            mcp_servers::forget_loaded();
+        }
         // A message pushed into a turn the user then stopped was never read,
         // and the stopped chat will not send it on its own: it goes back to
         // waiting, where it can be sent, edited or dropped.
@@ -2676,8 +2700,10 @@ impl WorkbenchRegistry {
             CommandKind::PluginCatalogue => {
                 if let Some((dir, spawn_dir)) = self.codex_plugin_account(command)? {
                     let program = Self::codex_program()?;
-                    let listing = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
-                    return serde_json::to_value(listing).map_err(|e| e.to_string());
+                    let (listing, refreshing) = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
+                    let mut answer = serde_json::to_value(listing).map_err(|e| e.to_string())?;
+                    answer["refreshing"] = json!(refreshing);
+                    return Ok(answer);
                 }
                 let (provider, _, dir, _) = self.extension_account(command)?;
                 if provider != "claude" {
@@ -4703,14 +4729,15 @@ mod tests {
         assert_eq!(listed["kinds"][1]["kind"], json!("marketplaces"));
         assert_eq!(listed["kinds"][1]["items"][0]["id"], json!("official"));
         assert_eq!(listed["kinds"][1]["items"][0]["description"], json!("github anthropics/official"));
-        // Codex plugins belong to an account: a project has none to list, and
-        // none to move. (An account's are its CLI's answers, codex_plugins.)
+        // Codex plugins belong to an account: a project lists the account's,
+        // read off disk, and has none to move. (An account's are its CLI's
+        // answers, codex_plugins.)
         let project = root.path().join("project");
         let listed = registry
             .execute(&command(CommandKind::ExtensionsList, json!({"provider":"codex","scope":"project","projectPath":project})))
             .await
             .unwrap();
-        assert_eq!(listed["kinds"], json!([]));
+        assert_eq!(listed["kinds"], json!([{"kind": "plugins", "items": []}]));
         let refused = registry
             .execute(&command(CommandKind::PluginInstall, json!({"provider":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
             .await;

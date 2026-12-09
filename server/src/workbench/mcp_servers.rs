@@ -60,7 +60,7 @@ use super::provider_settings::{
 
 /// How long a login is watched for the address it prints before the browser
 /// is answered. The flow itself keeps running after that.
-const URL_WITHIN: Duration = Duration::from_secs(3);
+const URL_WITHIN: Duration = Duration::from_secs(20);
 
 /// How long `codex mcp list --json` is given to answer for the sign-ins the
 /// file could not tell.
@@ -171,6 +171,17 @@ pub struct Server {
     /// Where the catalogue says it is published, for its page's README.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    /// For a plugin's server Claude does not start because another entry
+    /// starts the same thing (same URL, or same command and arguments): that
+    /// entry's name. Claude keeps a server configured by hand, then the first
+    /// plugin's, and drops the rest under their own names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duplicate_of: Option<String>,
+    /// For a plugin's server: Claude does not load it under any name, because
+    /// a claude.ai connector at the same address takes its place. Known once
+    /// `claude mcp list` has been read for this account.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub not_loaded: bool,
 }
 
 impl Server {
@@ -288,6 +299,14 @@ pub fn list_with(
             {
                 server.auth = Some(claude_auth(&store, &server.id));
             }
+            mark_shared(&mut servers);
+            let project = match scope {
+                Scope::Project { path } => Some(path.as_path()),
+                Scope::Account { .. } => None,
+            };
+            if let Some(loaded) = claude_loaded(account, project) {
+                apply_loaded(&mut servers, &loaded);
+            }
         }
         _ => {
             let store = codex_credentials(account);
@@ -314,6 +333,233 @@ pub fn list_with(
         servers: servers.into_iter().map(Server::named).collect(),
         elsewhere: Vec::new(),
     })
+}
+
+/// What Claude tells servers apart by: the address of a remote one, the
+/// command and arguments of a local one.
+fn same_server_key(server: &Server) -> Option<String> {
+    if let Some(url) = server.url.as_deref().filter(|u| !u.is_empty()) {
+        return Some(format!("url:{}", url.trim_end_matches('/')));
+    }
+    let command = server.command.as_deref().filter(|c| !c.is_empty())?;
+    Some(format!("command:{command}\u{0}{}", server.args.clone().unwrap_or_default().join("\u{0}")))
+}
+
+/// Marks each plugin server Claude drops as a copy of another entry, and
+/// gives every copy the sign-in the group holds: Claude runs one of them, and
+/// which plugin's copy that is follows the order it loads plugins in.
+fn mark_shared(servers: &mut [Server]) {
+    let mut first: HashMap<String, String> = HashMap::new();
+    // Servers configured by hand come first, whatever their place in the list.
+    let order: Vec<usize> = (0..servers.len())
+        .filter(|&i| servers[i].source != Source::Plugin)
+        .chain((0..servers.len()).filter(|&i| servers[i].source == Source::Plugin))
+        .collect();
+    for i in order {
+        if servers[i].source == Source::Connector || (servers[i].source != Source::Plugin && !servers[i].enabled) {
+            continue;
+        }
+        let Some(key) = same_server_key(&servers[i]) else { continue };
+        match first.get(&key) {
+            Some(kept) if servers[i].source == Source::Plugin => servers[i].duplicate_of = Some(kept.clone()),
+            Some(_) => {}
+            None => {
+                first.insert(key, servers[i].id.clone());
+            }
+        }
+    }
+    let mut signed_in: HashMap<String, Auth> = HashMap::new();
+    for server in servers.iter() {
+        if let (Some(key), Some(Auth::SignedIn)) = (same_server_key(server), server.auth) {
+            signed_in.insert(key, Auth::SignedIn);
+        }
+    }
+    for server in servers.iter_mut().filter(|s| s.source == Source::Plugin && s.auth.is_some()) {
+        if let Some(auth) = same_server_key(server).and_then(|key| signed_in.get(&key).copied()) {
+            server.auth = Some(auth);
+        }
+    }
+}
+
+/// How long what `claude mcp list` answered is used before it is read again.
+/// Reading it starts every server to check its health, so it is not done on
+/// every look at the list.
+const CLAUDE_LOADED_KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// How long `claude mcp list` may run in the background.
+const CLAUDE_LIST_WITHIN: Duration = Duration::from_secs(90);
+
+type LoadedCache = HashMap<(PathBuf, Option<PathBuf>), (std::time::Instant, Option<std::collections::HashSet<String>>)>;
+
+fn loaded_cache() -> &'static std::sync::Mutex<LoadedCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<LoadedCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Reads `claude mcp list` again on the next look, after something that
+/// changes which servers Claude loads.
+pub fn forget_loaded() {
+    loaded_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// The server names Claude loads for this account and folder, as `claude mcp
+/// list` last answered; `None` until it has. A read older than
+/// `CLAUDE_LOADED_KEPT` is still answered while a new one runs.
+#[cfg(not(test))]
+fn claude_loaded(account: &Account, project: Option<&Path>) -> Option<std::collections::HashSet<String>> {
+    let key = (account.dir.clone(), project.map(Path::to_path_buf));
+    let mut cache = loaded_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let (fresh, known) = match cache.get(&key) {
+        Some((at, known)) => (at.elapsed() < CLAUDE_LOADED_KEPT, known.clone()),
+        None => (false, None),
+    };
+    if !fresh {
+        // Marked as read now, so one read runs at a time.
+        cache.insert(key.clone(), (std::time::Instant::now(), known.clone()));
+        let account = account.clone();
+        std::thread::spawn(move || {
+            let names = claude_list_names(&account, key.1.as_deref());
+            let mut cache = loaded_cache().lock().unwrap_or_else(|e| e.into_inner());
+            match names {
+                Some(names) => {
+                    cache.insert(key, (std::time::Instant::now(), Some(names)));
+                }
+                // A failed read is tried again on the next look.
+                None => {
+                    cache.remove(&key);
+                }
+            }
+        });
+    }
+    known
+}
+
+#[cfg(test)]
+fn claude_loaded(_: &Account, _: Option<&Path>) -> Option<std::collections::HashSet<String>> {
+    None
+}
+
+/// Runs `claude mcp list` the way a chat of this account in this folder
+/// would load its servers, and answers the names it printed.
+#[cfg(not(test))]
+fn claude_list_names(account: &Account, project: Option<&Path>) -> Option<std::collections::HashSet<String>> {
+    let program = crate::routes::find_tool("claude", &[])?;
+    let mut command = std::process::Command::new(program);
+    command.args(["mcp", "list"]);
+    match project {
+        Some(path) => {
+            command.current_dir(path);
+        }
+        None => {
+            command.current_dir(std::env::temp_dir());
+        }
+    }
+    if !account.system {
+        if let Some(variable) = super::profiles::variable("claude") {
+            command.env(variable, &account.dir);
+        }
+    }
+    command
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = command.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::BufReader::new(stdout), &mut out);
+        out
+    });
+    let deadline = std::time::Instant::now() + CLAUDE_LIST_WITHIN;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let out = reader.join().ok()?;
+    Some(listed_names(&String::from_utf8_lossy(&out)))
+}
+
+/// The names in `claude mcp list`'s lines, `NAME: TARGET - STATUS`. A name
+/// may hold colons (`plugin:design:slack`) but not a colon and a space.
+fn listed_names(text: &str) -> std::collections::HashSet<String> {
+    text.lines()
+        .filter(|line| line.contains(" - "))
+        .filter_map(|line| line.split_once(": ").map(|(name, _)| name.trim().to_string()))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Corrects the copies `mark_shared` guessed by what Claude loaded: of a
+/// group of plugin servers that start the same thing, the one Claude listed
+/// is kept and the rest are its duplicates; a group Claude listed none of is
+/// not loaded at all, a claude.ai connector standing in for it.
+fn apply_loaded(servers: &mut [Server], loaded: &std::collections::HashSet<String>) {
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, server) in servers.iter().enumerate() {
+        if server.source != Source::Plugin || !server.enabled {
+            continue;
+        }
+        if let Some(key) = same_server_key(server) {
+            groups.entry(key).or_default().push(i);
+        }
+    }
+    for members in groups.values() {
+        let kept = members.iter().find(|&&i| loaded.contains(&servers[i].id)).copied();
+        match kept {
+            Some(kept) => {
+                let name = servers[kept].id.clone();
+                for &i in members {
+                    servers[i].not_loaded = false;
+                    servers[i].duplicate_of = (i != kept).then(|| name.clone());
+                }
+            }
+            // A server configured by hand keeps it: `mark_shared` said so.
+            None if members.iter().all(|&i| {
+                servers[i].duplicate_of.as_deref().is_none_or(|of| of.starts_with("plugin:"))
+            }) =>
+            {
+                for &i in members {
+                    servers[i].duplicate_of = None;
+                    servers[i].not_loaded = true;
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+/// The names to sign in under for `id`, in order: its own, then every other
+/// entry that starts the same server, since Claude knows only the one it kept.
+fn sign_in_names(provider: &str, scope: &Scope, account: &Account, id: &str) -> Vec<String> {
+    let mut names = vec![id.to_string()];
+    if provider != "claude" {
+        return names;
+    }
+    let Ok(listing) = list(provider, scope, account) else { return names };
+    let Some(key) = listing.servers.iter().find(|s| s.id == id).and_then(same_server_key) else {
+        return names;
+    };
+    // The one Claude is thought to keep is tried first.
+    let mut group: Vec<&Server> = listing
+        .servers
+        .iter()
+        .filter(|s| s.id != id && s.source != Source::Connector && same_server_key(s).as_deref() == Some(key.as_str()))
+        .collect();
+    group.sort_by_key(|s| s.duplicate_of.is_some());
+    names.splice(0..0, group.iter().filter(|s| s.duplicate_of.is_none()).map(|s| s.id.clone()));
+    names.extend(group.iter().filter(|s| s.duplicate_of.is_some()).map(|s| s.id.clone()));
+    names
 }
 
 /// Put one server into the named file and answer the scope as it now reads.
@@ -544,10 +790,26 @@ pub fn set_enabled(
 
 /// Start `<provider> mcp login <id>` (or `logout`) for this account, in the
 /// project when one is named, and answer as soon as it has printed the page to
-/// open or three seconds have passed. The command keeps running on its own:
+/// open or twenty seconds have passed. The command keeps running on its own:
 /// an OAuth flow finishes in the browser and calls back to the command, not
 /// to this server.
 pub async fn login(
+    provider: &str,
+    scope: &Scope,
+    account: &Account,
+    id: &str,
+    out: bool,
+) -> Result<Started, String> {
+    let program = crate::routes::find_tool(provider, &[])
+        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
+    login_with(&program, provider, scope, account, id, out).await
+}
+
+/// `login`, run with `program`. A plugin's server that another entry also
+/// starts exists to Claude under one name only, so each name the server goes
+/// by is tried until Claude knows one.
+pub async fn login_with(
+    program: &Path,
     provider: &str,
     scope: &Scope,
     account: &Account,
@@ -558,8 +820,35 @@ pub async fn login(
     if check_id(id).is_err() {
         check_bundled_name(id)?;
     }
-    let program = crate::routes::find_tool(provider, &[])
-        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
+    let names = sign_in_names(provider, scope, account, id);
+    let mut refused = None;
+    for name in &names {
+        match login_once(program, provider, scope, account, name, out).await {
+            Err(why) if why.contains("No MCP server named") => {
+                refused.get_or_insert(why);
+            }
+            answer => return answer,
+        }
+    }
+    // Claude drops a plugin's server when a claude.ai connector has the same
+    // address, so every name for it is refused. Any other refusal is the CLI's own.
+    Err(match refused {
+        Some(_) if provider == "claude" && id.starts_with("plugin:") => format!(
+            "Claude does not load {id}: a claude.ai connector at the same address takes its place. Sign in to that connector on claude.ai."
+        ),
+        Some(why) => why,
+        None => format!("{provider} mcp could not sign in to {id}"),
+    })
+}
+
+async fn login_once(
+    program: &Path,
+    provider: &str,
+    scope: &Scope,
+    account: &Account,
+    id: &str,
+    out: bool,
+) -> Result<Started, String> {
     let verb = if out { "logout" } else { "login" };
     // On a terminal of its own: `claude mcp login` (2.1.x) refuses to sign in
     // when its input is not a valid one, so that it can ask for a pasted redirect
@@ -572,7 +861,7 @@ pub async fn login(
             pixel_height: 0,
         })
         .map_err(|error| format!("{provider} mcp {verb} could not open a terminal: {error}"))?;
-    let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, &program);
+    let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, program);
     command.args(["mcp", verb, id]);
     if let Scope::Project { path } = scope {
         command.cwd(path);
@@ -642,7 +931,11 @@ pub async fn login(
                 Some(Heard::Ended(status)) => {
                     if let Some(status) = status {
                         if !status.success() {
-                            let last = said.iter().rev().find(|line| !line.trim().is_empty());
+                            // An unknown name is said first, with the known ones after it.
+                            let last = said
+                                .iter()
+                                .find(|line| line.contains("No MCP server named"))
+                                .or_else(|| said.iter().rev().find(|line| !line.trim().is_empty()));
                             return Err(match last {
                                 Some(line) => format!("{provider} mcp {verb} failed: {}", line.trim()),
                                 None => format!("{provider} mcp {verb} failed with exit code {}", status.exit_code()),
@@ -1031,6 +1324,8 @@ fn claude_server(
         icon: None,
         plugin: None,
         repository: None,
+        duplicate_of: None,
+        not_loaded: false,
     }
 }
 
@@ -1073,6 +1368,8 @@ fn codex_file(path: &Path, source: Source) -> Result<Vec<Server>, String> {
                 icon: None,
                 plugin: None,
                 repository: None,
+                duplicate_of: None,
+                not_loaded: false,
             }
         })
         .collect())
@@ -2260,6 +2557,8 @@ mod tests {
                 icon: None,
                 plugin: None,
                 repository: None,
+                duplicate_of: None,
+                not_loaded: false,
             }],
             // Empty, and the shape below says so: an account with nothing to
             // report elsewhere sends no `elsewhere` key at all.
@@ -2491,5 +2790,114 @@ mod tests {
         assert!(written.contains("[plugins.\"notes@market\".mcp_servers.notes-db]"), "{written}");
         assert!(written.contains("enabled = false"));
         assert!(remove("codex", &account(), &files, Source::Plugin, "notes-db").is_err());
+    }
+
+    /// An account whose synced `design` and `engineering` plugins both bring
+    /// Slack at the same address, and `engineering` alone brings PagerDuty.
+    /// Claude runs one copy of a server that two plugins share.
+    fn account_with_shared_slack(home: &Path) -> Account {
+        let account = account_in(home);
+        let synced = account.dir.join("plugins/synced/bucket");
+        fs::create_dir_all(&synced).unwrap();
+        fs::write(
+            synced.join("manifest.json"),
+            json!({"plugins": [{"name": "design"}, {"name": "engineering"}]}).to_string(),
+        )
+        .unwrap();
+        for (plugin, servers) in [
+            ("design", json!({"slack": {"type": "http", "url": "https://mcp.slack.com/mcp"}})),
+            (
+                "engineering",
+                json!({
+                    "slack": {"type": "http", "url": "https://mcp.slack.com/mcp"},
+                    "pagerduty": {"type": "http", "url": "https://mcp.pagerduty.com/mcp"}
+                }),
+            ),
+        ] {
+            fs::create_dir_all(synced.join(plugin).join(".claude-plugin")).unwrap();
+            fs::write(
+                synced.join(plugin).join(".claude-plugin/plugin.json"),
+                json!({"name": plugin}).to_string(),
+            )
+            .unwrap();
+            fs::write(synced.join(plugin).join(".mcp.json"), json!({"mcpServers": servers}).to_string()).unwrap();
+        }
+        fs::write(&account.claude_json, "{}").unwrap();
+        account
+    }
+
+    #[test]
+    fn native_workbench_mcp_a_plugin_server_another_plugin_also_brings_is_marked_as_the_same_server() {
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        let listing = list("claude", &account(), &acct).unwrap();
+        let find = |id: &str| listing.servers.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} listed"));
+        assert_eq!(find("plugin:design:slack").duplicate_of, None);
+        assert_eq!(
+            find("plugin:engineering:slack").duplicate_of.as_deref(),
+            Some("plugin:design:slack")
+        );
+        assert_eq!(find("plugin:engineering:pagerduty").duplicate_of, None);
+    }
+
+    #[test]
+    fn native_workbench_mcp_a_shared_plugin_server_shows_the_sign_in_its_running_copy_holds() {
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        fs::write(
+            acct.dir.join(".credentials.json"),
+            json!({"mcpOAuth": {"slack|1": {"serverName": "plugin:design:slack", "accessToken": "t", "refreshToken": "r"}}})
+                .to_string(),
+        )
+        .unwrap();
+        let listing = list("claude", &account(), &acct).unwrap();
+        let auth = |id: &str| listing.servers.iter().find(|s| s.id == id).unwrap().auth;
+        assert_eq!(auth("plugin:engineering:slack"), Some(Auth::SignedIn));
+        assert_eq!(auth("plugin:engineering:pagerduty"), Some(Auth::NotSignedIn));
+    }
+
+    #[tokio::test]
+    async fn native_workbench_mcp_signing_in_to_a_shared_plugin_server_reaches_the_copy_claude_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        // Claude kept engineering's copy this time; design's name is unknown to it.
+        let program = home.path().join("claude-cli");
+        fs::write(
+            &program,
+            "#!/bin/sh\nif [ \"$3\" = \"plugin:engineering:slack\" ]; then echo 'Open https://slack.example/oauth to sign in'; sleep 5; else echo \"No MCP server named \\\"$3\\\". Configured servers: plugin:engineering:slack\"; exit 1; fi\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let started = login_with(&program, "claude", &account(), &acct, "plugin:design:slack", false)
+            .await
+            .unwrap();
+        assert_eq!(started.url.as_deref(), Some("https://slack.example/oauth"));
+    }
+
+    #[test]
+    fn native_workbench_mcp_claude_list_names_are_read_with_their_colons() {
+        let names = listed_names(
+            "Checking MCP server health…\n\nclaude.ai Gmail: https://x - ✔ Connected\nplugin:design:slack: https://mcp.slack.com/mcp (HTTP) - ! Needs authentication\nplugin:design:google calendar:  (HTTP) - - Not configured\n",
+        );
+        assert!(names.contains("claude.ai Gmail"));
+        assert!(names.contains("plugin:design:slack"));
+        assert!(names.contains("plugin:design:google calendar"));
+        assert_eq!(names.len(), 3);
+    }
+
+    #[test]
+    fn native_workbench_mcp_what_claude_loaded_decides_the_kept_copy_and_the_dropped_ones() {
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        let mut servers = list("claude", &account(), &acct).unwrap().servers;
+        // Claude kept engineering's Slack, and a connector replaced PagerDuty.
+        let loaded = ["plugin:engineering:slack".to_string()].into_iter().collect();
+        apply_loaded(&mut servers, &loaded);
+        let find = |id: &str| servers.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(find("plugin:engineering:slack").duplicate_of, None);
+        assert_eq!(find("plugin:design:slack").duplicate_of.as_deref(), Some("plugin:engineering:slack"));
+        assert!(find("plugin:engineering:pagerduty").not_loaded);
+        assert!(!find("plugin:design:slack").not_loaded);
     }
 }

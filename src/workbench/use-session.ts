@@ -132,12 +132,36 @@ const PLAINLY: Record<number, string> = {
 const PASSWORD_WINDOW_DEADLINE_MS = 5 * 60_000;
 const WAITS_FOR_PASSWORD = new Set<WbpCommand['type']>(['sudo.setup', 'sudo.enroll']);
 
+/**
+ * Commands that run a provider's own CLI to change plugins, marketplaces or
+ * an MCP sign-in. Installing may clone a repository first, and a sign-in waits
+ * for the CLI to print the page to open; the server bounds each run itself.
+ */
+const PROVIDER_CLI_DEADLINE_MS = 5 * 60_000;
+const RUNS_PROVIDER_CLI = new Set<WbpCommand['type']>([
+  'plugin.install',
+  'plugin.uninstall',
+  'plugin.set-enabled',
+  'plugin.install-from-catalogue',
+  'marketplace.add',
+  'marketplace.remove',
+  'mcp.login',
+  'mcp.logout',
+]);
+
+function deadlineFor(type: WbpCommand['type']): number | undefined {
+  if (WAITS_FOR_PASSWORD.has(type)) return PASSWORD_WINDOW_DEADLINE_MS;
+  if (RUNS_PROVIDER_CLI.has(type)) return PROVIDER_CLI_DEADLINE_MS;
+  return undefined;
+}
+
 export async function sendCommand<T = unknown>(cmd: WbpCommand): Promise<T> {
+  const deadlineMs = deadlineFor(cmd.type);
   const res = await request('/api/workbench/command', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(cmd),
-    ...(WAITS_FOR_PASSWORD.has(cmd.type) ? { deadlineMs: PASSWORD_WINDOW_DEADLINE_MS } : {}),
+    ...(deadlineMs ? { deadlineMs } : {}),
   });
   if (!res.ok) throw new Error(await refusal(res, cmd.type));
   return (await res.json()) as T;

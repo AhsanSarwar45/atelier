@@ -999,6 +999,10 @@ export interface McpServer {
   icon?: string;
   /** Where its source lives, when the catalogue knows. */
   repository?: string;
+  /** A plugin's server Claude does not start because another entry starts the same one: that entry's name. */
+  duplicateOf?: string;
+  /** A plugin's server Claude does not start at all: a claude.ai connector at the same address takes its place. */
+  notLoaded?: boolean;
 }
 
 /**
@@ -1091,6 +1095,8 @@ export interface PluginCatalogue {
   marketplaces: PluginShelf[];
   /** A marketplace that could not be loaded, and why. */
   unreachable?: string[];
+  /** Codex is still fetching its remote catalogue: only local marketplaces are offered for now. */
+  refreshing?: boolean;
 }
 
 /** One command, skill or agent a plugin adds, and the line it describes itself with. */

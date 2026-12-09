@@ -31,13 +31,13 @@ export interface ProviderTabDef {
 
 /**
  * The pages every provider has, in reading order. Codex plugins belong to an
- * account, so a project's Codex pages have none.
+ * account; a project's Plugins page shows the account's.
  */
-export function providerTabs(provider: Provider, where: 'account' | 'project' = 'account'): ProviderTabDef[] {
+export function providerTabs(provider: Provider, _where: 'account' | 'project' = 'account'): ProviderTabDef[] {
   return [
     ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label })),
     { id: 'mcp', label: 'MCP servers' },
-    ...(provider === 'claude' || where === 'account' ? [{ id: 'plugins', label: 'Plugins' }] : []),
+    { id: 'plugins', label: 'Plugins' },
   ];
 }
 

@@ -114,7 +114,7 @@ export function Subtitle({ server }: { server: McpServer }) {
 
 /** Whether a remote server is signed in, as a badge. Nothing for a server without a sign-in. */
 export function McpAuthBadge({ server }: { server: McpServer }) {
-  if (!server.auth) return null;
+  if (!server.auth || server.notLoaded) return null;
   return (
     <Badge variant={server.auth === 'signedIn' ? 'success' : 'warning'} size="sm" data-testid={`mcp-auth-${server.id}`}>
       {server.auth === 'signedIn' ? 'Signed in' : server.auth === 'expired' ? 'Sign-in expired' : 'Not signed in'}
@@ -338,6 +338,7 @@ export function McpServersPanel({
   /** Sign in or out, for a remote server; a connector signs in and out on claude.ai. */
   const signButton = (s: McpServer, key: string) =>
     s.transport !== 'stdio' &&
+    !s.notLoaded &&
     !(s.source === 'connector' && s.auth === 'signedIn') &&
     (s.auth === 'signedIn' ? (
       <Button
@@ -473,6 +474,20 @@ export function McpServersPanel({
                     <Badge variant="warning" size="sm">
                       Not yet approved
                     </Badge>
+                  )}
+                  {s.duplicateOf && (
+                    <Tooltip label={`Claude runs ${s.duplicateOf} in its place`}>
+                      <Badge variant="outline" size="sm" data-testid={`mcp-duplicate-${s.id}`}>
+                        Duplicate
+                      </Badge>
+                    </Tooltip>
+                  )}
+                  {s.notLoaded && (
+                    <Tooltip label="A claude.ai connector at the same address takes its place">
+                      <Badge variant="outline" size="sm" data-testid={`mcp-not-loaded-${s.id}`}>
+                        Not loaded
+                      </Badge>
+                    </Tooltip>
                   )}
                   <McpAuthBadge server={s} />
                   {busy === key && <Spinner size="2xs" className="text-t-muted" />}

@@ -7,6 +7,8 @@
 
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 
+import Link from 'next/link';
+
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
 
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
@@ -71,7 +73,12 @@ const KIND_NAME: Record<ExtensionKind, string> = {
   marketplaces: 'Marketplaces',
 };
 
-type Kinds = { kinds: ExtensionKindList[] };
+/** `refreshing`: Codex is still fetching its remote plugin catalogue, so the
+ * list is what it answered without it, and is asked for again shortly. */
+type Kinds = { kinds: ExtensionKindList[]; refreshing?: boolean };
+
+/** How often a list answered while the catalogue is fetched is asked for again. */
+const REFRESH_EVERY_MS = 5_000;
 
 function AddOne({
   title,
@@ -158,7 +165,10 @@ export function ExtensionsPanel({
   const [unread, setUnread] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const { toast } = useToast();
+  // Codex plugins belong to the account: a project shows the account's, fixed.
+  const fixed = provider === 'codex' && scope.kind === 'project';
   const scopeKey = JSON.stringify(scope);
   const wire = wireScope(scope);
 
@@ -166,7 +176,11 @@ export function ExtensionsPanel({
     let live = true;
     setUnread(null);
     sendCommand<Kinds>({ type: 'extensions.list', provider, ...wireScope(scope) })
-      .then((r) => live && setKinds(r.kinds))
+      .then((r) => {
+        if (!live) return;
+        setKinds(r.kinds);
+        setRefreshing(r.refreshing === true);
+      })
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
@@ -174,12 +188,20 @@ export function ExtensionsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, scopeKey, attempt]);
 
+  // Asked again until Codex has the catalogue; the list stays on screen meanwhile.
+  useEffect(() => {
+    if (!refreshing) return;
+    const again = setTimeout(() => setAttempt((n) => n + 1), REFRESH_EVERY_MS);
+    return () => clearTimeout(again);
+  }, [refreshing, kinds]);
+
   const act = useCallback(
     async (key: string, run: () => Promise<Kinds & { ok?: boolean; output?: string }>, done?: string) => {
       setBusy(key);
       try {
         const r = await run();
         setKinds(r.kinds);
+        setRefreshing(r.refreshing === true);
         if (r.ok === false) toast({ title: "Couldn't finish", description: r.output, variant: 'destructive' });
         else if (done) toast({ title: done });
       } catch (e) {
@@ -217,13 +239,14 @@ export function ExtensionsPanel({
       {page && (
         <PluginPage
           provider={provider}
-          scope={scope}
+          // A project's Codex plugin is the account's, and read there.
+          scope={fixed ? { kind: 'account' } : scope}
           summary={page}
           wide={false}
           // A switched-off plugin's servers are not listed, so there is nothing to open.
           onServer={page.enabled !== false ? onServer : undefined}
           actions={
-            <>
+            fixed ? undefined : <>
               <label className="flex items-center gap-2 text-sm text-t-secondary">
                 {busy === key && <Spinner size="2xs" />}
                 On
@@ -256,8 +279,19 @@ export function ExtensionsPanel({
   return (
     <div className="space-y-4" data-testid={`extensions-${provider}`}>
       {dialog}
+      {refreshing && (
+        <p className="flex items-center gap-2 text-xs text-t-tertiary" data-testid="plugin-catalogue-refreshing">
+          <Spinner size="2xs" /> Updating the plugin catalogue
+        </p>
+      )}
       {kinds.map(({ kind, items }) => {
-        const actions =
+        const actions = fixed ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings?section=codex&tab=plugins" data-testid="plugins-account-link">
+              Account plugins
+            </Link>
+          </Button>
+        ) :
           kind === 'plugins' ? (
             <div className="flex items-center gap-2">
               <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />
@@ -289,7 +323,7 @@ export function ExtensionsPanel({
                   className={`flex items-center gap-3 px-3 py-2 ${kind === 'plugins' ? 'transition-colors hover:bg-surface-overlay/40' : ''}`}
                   data-testid={`extension-${kind}-${item.id}`}
                 >
-                  {kind === 'plugins' && (
+                  {kind === 'plugins' && !fixed && (
                     <Checkbox
                       aria-label={`${item.name} on`}
                       checked={item.enabled !== false}
@@ -324,7 +358,11 @@ export function ExtensionsPanel({
                       <ChevronRight />
                     </Button>
                   )}
-                  {item.removable === false ? (
+                  {fixed ? (
+                    <Badge variant={item.enabled === false ? 'outline' : 'secondary'} size="sm" data-testid={`extension-state-${item.id}`}>
+                      {item.enabled === false ? 'Off' : 'On'}
+                    </Badge>
+                  ) : item.removable === false ? (
                     <Badge variant="secondary" size="sm" data-testid={`extension-fixed-${item.id}`}>
                       {item.marketplace === 'synced' ? 'Synced' : 'Built in'}
                     </Badge>
