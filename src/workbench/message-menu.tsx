@@ -67,12 +67,16 @@ export const MessageRepliesContext = createContext<MessageReplies | null>(null);
  * A sent message as the message input holds one: its words, with a marker
  * wherever an image sat, and the images under fresh ids. Sending that again
  * goes through the same steps as typing it, images in their places.
+ *
+ * Every image gets a badge. One with no place in the words (written before
+ * images had one) is drawn above them, so its badge goes at the start. An
+ * image with no badge would still be sent, yet the message input would not
+ * show it.
  */
 export function messageAsDraft(item: Pick<Message, 'text' | 'images'>): { draft: string; images: DraftImage[] } {
   const images = item.images.map((image) => ({ ...image, id: imageId() }));
   const placed = images
-    .filter((image) => image.at !== undefined)
-    .map((image) => ({ image, at: Math.max(0, Math.min(item.text.length, image.at!)) }))
+    .map((image) => ({ image, at: Math.max(0, Math.min(item.text.length, image.at ?? 0)) }))
     .sort((a, b) => a.at - b.at);
   let draft = '';
   let from = 0;
