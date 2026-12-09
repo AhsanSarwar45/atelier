@@ -82,7 +82,7 @@ import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, u
 import { MemoryBadge } from '@/workbench/memory-badge';
 import { openableAsks, openableIn } from '@/workbench/mentions';
 import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
-import { MessageRepliesContext, quoted, type MessageReplies } from '@/workbench/message-menu';
+import { MessageRepliesContext, messageAsDraft, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { CHIP_GAP, ModeMark, modelName, modelWords, modeWords } from '@/workbench/model-mode-chips';
 import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
@@ -2526,6 +2526,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * to be changed: whatever is in the box is what will be sent, and a message
    * being edited is no longer in the queue to go out from under the cursor.
    * Anything already written is kept in front of it rather than overwritten.
+   * Its attachments come back with it, each badge where it sat; the message
+   * has left the queue, so anything not put back here is lost.
    */
   async function editQueued(message: QueuedMessage) {
     if (!sessionId) return;
@@ -2533,7 +2535,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     setSendError(null);
     try {
       await sendCommand({ type: 'prompt.drop', sessionId, queuedId: message.id });
-      setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${message.text}` : message.text));
+      const { draft, images } = messageAsDraft(message);
+      setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${draft}` : draft));
+      setAttached((carried) => [...carried, ...images]);
       typing.current?.focus();
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));

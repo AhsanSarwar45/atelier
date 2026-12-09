@@ -225,6 +225,34 @@ describe('a message that is waiting', () => {
     expect(asked('prompt.drop')).toEqual([{ type: 'prompt.drop', sessionId: 's1', queuedId: 'queued-1' }]);
     expect(box.value).toBe('first thing');
   });
+
+  it('comes back to be edited with its attachments, each where it sat, and goes out with them again', async () => {
+    const shot = { mime: 'image/png', dataUrl: '', alt: 'shot.png', asset: 'abc.png', at: 6 };
+    queued.current = [{ ...aWaitingMessage('check  this'), images: [shot] }];
+    const box = await aWorkingChat();
+
+    fireEvent.click(screen.getAllByTestId('queued-message-edit')[0]!);
+    await act(async () => {});
+
+    expect(box.value).toMatch(/^check \[\[atelier-image:[\w-]+\]\] this$/);
+
+    fireEvent.click(screen.getByTestId('queue-button'));
+    await act(async () => {});
+    const [again] = asked('prompt.queue');
+    expect(again?.text).toBe('check  this');
+    expect(again?.images).toEqual([expect.objectContaining({ asset: 'abc.png', alt: 'shot.png', at: 6 })]);
+  });
+
+  it('keeps an attachment that has no place in the words, with a badge to show it', async () => {
+    const old = { mime: 'image/png', dataUrl: '', alt: 'old.png', asset: 'old.png' };
+    queued.current = [{ ...aWaitingMessage('look'), images: [old] }];
+    const box = await aWorkingChat();
+
+    fireEvent.click(screen.getAllByTestId('queued-message-edit')[0]!);
+    await act(async () => {});
+
+    expect(box.value).toMatch(/^\[\[atelier-image:[\w-]+\]\]look$/);
+  });
 });
 
 describe('the queue a chat is opened on', () => {
