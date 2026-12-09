@@ -63,7 +63,7 @@ export function DependenciesSettings() {
         <Button variant="primary" mode="link" underline="solid" size="sm" asChild><a href={docs[tool.tool]} target="_blank" rel="noreferrer">Install guide <ExternalLink className="size-3" /></a></Button>
       </div>
       <div className="mt-2 flex gap-2">
-        <Input className="flex-1 font-mono" aria-label={`${tool.tool} path`} value={paths[tool.tool] ?? ''} placeholder="Search PATH automatically" onChange={(e) => setPaths((old) => ({ ...old, [tool.tool]: e.target.value }))} />
+        <Input tail className="flex-1 font-mono text-xs placeholder:font-sans" aria-label={`${tool.tool} path`} value={paths[tool.tool] ?? ''} placeholder="Search PATH automatically" onChange={(e) => setPaths((old) => ({ ...old, [tool.tool]: e.target.value }))} />
         <Button size="sm" variant="outline" disabled={busy === tool.tool} onClick={() => void save(tool.tool)}>Save</Button>
       </div>
       {!tool.found && <p className="mt-1 text-xs text-danger">{tool.hint}</p>}

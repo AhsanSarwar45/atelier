@@ -155,7 +155,7 @@ function UsageSection({ ran, onChanged }: { ran: number; onChanged: () => void }
   }, [measuring, usage, load]);
 
   if (unread && !usage) {
-    return <ReadFailed data-testid="storage-usage-error" what="Couldn’t load storage usage." why={unread} onRetry={() => void load(true)} />;
+    return <ReadFailed className="mb-8" data-testid="storage-usage-error" what="Couldn’t load storage usage." why={unread} onRetry={() => void load(true)} />;
   }
 
   const refresh = (
@@ -358,7 +358,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   };
 
   if (unread) {
-    return <ReadFailed data-testid="storage-rules-error" what="Couldn’t load cleanup rules." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
+    return <ReadFailed className="mb-8" data-testid="storage-rules-error" what="Couldn’t load cleanup rules." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   }
   if (!serverRules) return null;
 
@@ -859,7 +859,7 @@ function LargestChats({ ran, projects, onChanged }: { ran: number; projects: Pro
   }, [ready, chats]);
 
   if (unread && !chats) {
-    return <ReadFailed data-testid="storage-largest-error" what="Couldn’t load the largest chats." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
+    return <ReadFailed className="mb-8" data-testid="storage-largest-error" what="Couldn’t load the largest chats." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   }
   if (!chats) return null;
 

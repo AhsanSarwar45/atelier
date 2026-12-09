@@ -103,7 +103,7 @@ export function MemorySettings() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') field.current?.blur();
             }}
-            className="w-28 text-right font-mono"
+            className="w-28 text-right font-mono placeholder:font-sans"
           />
           <span className="text-sm text-t-tertiary">GB</span>
         </div>

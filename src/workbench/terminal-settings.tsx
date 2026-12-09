@@ -129,7 +129,8 @@ export function TerminalSettings() {
           aria-invalid={refused ? true : undefined}
           autoComplete="off"
           spellCheck={false}
-          className="flex-1 font-mono"
+          tail
+          className="flex-1 font-mono text-xs placeholder:font-sans"
         />
         <Button size="sm" disabled={saving} onClick={() => void choose(wanted)} data-testid="terminal-shell-save">
           Save

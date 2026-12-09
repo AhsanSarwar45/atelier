@@ -280,7 +280,7 @@ export function ProjectSettingsScreen({
         </div>
       ) : (
         <div className="flex w-full gap-2">
-          <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono text-xs" />
+          <Input tail id={id} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono text-xs" />
           <Button
             type="button"
             variant="outline"

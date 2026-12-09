@@ -67,6 +67,11 @@ type InputProps = Omit<React.ComponentProps<"input">, "size"> &
     end?: React.ReactNode
     /** On the box that holds the field and its slots, when there are slots. */
     containerClassName?: string
+    /**
+     * Keep the end of a value too long for the field in view while it is not
+     * being edited. For a path, whose last part names the program or folder.
+     */
+    tail?: boolean
   }
 
 /**
@@ -75,8 +80,22 @@ type InputProps = Omit<React.ComponentProps<"input">, "size"> &
  * placed against, and `className` still lands on the `<input>` itself.
  */
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, size, start, end, containerClassName, ...props }, ref) => {
+  ({ className, type, size, start, end, containerClassName, tail, ...props }, ref) => {
     const room = ROOM[size ?? "md"]
+    const own = React.useRef<HTMLInputElement | null>(null)
+    const setRef = React.useCallback(
+      (node: HTMLInputElement | null) => {
+        own.current = node
+        if (typeof ref === "function") ref(node)
+        else if (ref) ref.current = node
+      },
+      [ref]
+    )
+    const { value, onBlur } = props
+    React.useLayoutEffect(() => {
+      const node = own.current
+      if (tail && node && node !== document.activeElement) node.scrollLeft = node.scrollWidth
+    }, [tail, value])
     const field = (
       <input
         type={type}
@@ -86,8 +105,16 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           end != null && room.end,
           className
         )}
-        ref={ref}
+        ref={setRef}
         {...props}
+        onBlur={
+          tail
+            ? (e) => {
+                onBlur?.(e)
+                e.currentTarget.scrollLeft = e.currentTarget.scrollWidth
+              }
+            : onBlur
+        }
       />
     )
     if (start == null && end == null) return field

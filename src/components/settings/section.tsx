@@ -2,9 +2,11 @@
  * The parts a settings section is written in: a headed group, and a row that
  * names one setting and holds its control.
  *
- * A row is a label and a sentence on the left and the control on the right,
- * which on a phone drops under them — so every setting on every settings
- * screen is laid out by one rule rather than each panel deciding for itself.
+ * A row is a label and a sentence on the left and the control on the right.
+ * On a phone the control drops under them only when it does not fit beside
+ * them: a switch, a checkbox or a button stays on the right, a select or a
+ * text box goes underneath. So every setting on every settings screen is laid
+ * out by one rule rather than each panel deciding for itself.
  */
 import type { ReactNode } from 'react';
 
@@ -30,12 +32,15 @@ export function SettingsGroup({
   return (
     <section className={cn('mb-8', className)} data-testid={rest['data-testid']}>
       {(title || actions) && (
-        <div className="mb-3 flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            {title && <h2 className="text-base font-semibold text-t-primary">{title}</h2>}
-            {description && <p className="mt-0.5 text-sm text-t-tertiary">{description}</p>}
+        // The heading shares its line with the actions and the description
+        // has the full width under both, so on a phone the actions do not
+        // squeeze the description into a column of short lines.
+        <div className="mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            {title && <h2 className="min-w-0 text-base font-semibold text-t-primary">{title}</h2>}
+            {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
           </div>
-          {actions}
+          {description && <p className="mt-0.5 text-sm text-t-tertiary">{description}</p>}
         </div>
       )}
       <Panel inset="none" className="divide-y divide-border/40">
@@ -70,18 +75,23 @@ export function SettingRow({
       data-testid={rest['data-testid']}
       className={cn(
         'flex gap-3 px-3 py-3',
-        stack ? 'flex-col' : 'flex-col sm:flex-row sm:items-center sm:justify-between',
+        // The words ask for 12rem; a control that fits beside them stays
+        // there, and one that does not wraps onto its own line.
+        stack ? 'flex-col' : 'flex-wrap items-center justify-between sm:flex-nowrap',
         className,
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className={cn('min-w-0', stack ? 'flex-1' : 'shrink grow-[999] basis-48 sm:basis-0')}>
         <Label htmlFor={htmlFor} className="block text-sm font-medium text-t-secondary">
           {label}
         </Label>
         {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
       </div>
       {children && (
-        <div className={cn('flex shrink-0 items-center gap-2', stack ? 'w-full' : 'sm:justify-end')}>
+        // Beside the words the box is as wide as its control, because the
+        // words take the spare room; wrapped onto its own line it is the whole
+        // line, so a control that asks for the full width gets it.
+        <div className={cn('flex shrink-0 items-center gap-2', stack ? 'w-full' : 'grow sm:justify-end')}>
           {children}
         </div>
       )}
