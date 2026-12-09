@@ -321,7 +321,7 @@ export function ExtensionsPanel({
               return (
                 <div
                   key={key}
-                  className={`flex items-center gap-3 px-3 py-2 ${kind === 'plugins' ? 'transition-colors hover:bg-surface-overlay/40' : ''}`}
+                  className={`flex items-center gap-2 px-3 py-2 sm:gap-3 ${kind === 'plugins' ? 'transition-colors hover:bg-surface-overlay/40' : ''}`}
                   data-testid={`extension-${kind}-${item.id}`}
                 >
                   {kind === 'plugins' && !fixed && (
@@ -333,7 +333,7 @@ export function ExtensionsPanel({
                       data-testid={`plugin-enabled-${item.id}`}
                     />
                   )}
-                  <KindIcon kind={kind === 'plugins' ? 'plugin' : 'marketplace'} />
+                  <KindIcon kind={kind === 'plugins' ? 'plugin' : 'marketplace'} className="hidden sm:flex" />
                   <div
                     className={`min-w-0 flex-1 ${kind === 'plugins' ? 'cursor-pointer' : ''}`}
                     {...(kind === 'plugins'
@@ -355,9 +355,12 @@ export function ExtensionsPanel({
                     <ExtensionSummary item={item} project={scope.kind === 'project'} busy={busy === key} />
                   </div>
                   {kind === 'plugins' && (
-                    <Button variant="ghost" size="sm" aria-label={`Open ${item.name}`} onClick={() => setOpen(item.id)} tabIndex={-1}>
-                      <ChevronRight />
-                    </Button>
+                    <>
+                      <Button variant="ghost" size="sm" className="hidden sm:inline-flex" aria-label={`Open ${item.name}`} onClick={() => setOpen(item.id)} tabIndex={-1}>
+                        <ChevronRight />
+                      </Button>
+                      <ChevronRight aria-hidden className="size-4 shrink-0 text-t-muted sm:hidden" />
+                    </>
                   )}
                   {fixed ? (
                     <Badge variant={item.enabled === false ? 'outline' : 'secondary'} size="sm" data-testid={`extension-state-${item.id}`}>
@@ -368,7 +371,8 @@ export function ExtensionsPanel({
                       {item.marketplace === 'synced' ? 'Synced' : 'Built in'}
                     </Badge>
                   ) : (
-                    <Button variant="ghost" size="sm" aria-label={`Remove ${item.name}`} disabled={busy !== null} onClick={() => void remove(kind, item)} data-testid={`extension-remove-${item.id}`}>
+                    // A plugin is removed from its own page on a phone; a marketplace has no page.
+                    <Button variant="ghost" size="sm" className={kind === 'plugins' ? 'hidden sm:inline-flex' : undefined} aria-label={`Remove ${item.name}`} disabled={busy !== null} onClick={() => void remove(kind, item)} data-testid={`extension-remove-${item.id}`}>
                       <Trash2 />
                     </Button>
                   )}

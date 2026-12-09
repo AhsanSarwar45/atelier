@@ -47,7 +47,8 @@ async function laidOut(row: Locator) {
       for (let j = i + 1; j < parts.length; j++) if (hit(parts[i], parts[j])) overlaps++;
       for (const b of buttons) if (hit(parts[i], b)) overlaps++;
     }
-    return { overlaps, name: parts[0]?.width ?? 0 };
+    const text = el.querySelector('[role="button"]')?.getBoundingClientRect().width ?? 0;
+    return { overlaps, name: parts[0]?.width ?? 0, share: text / el.getBoundingClientRect().width };
   });
 }
 
@@ -67,10 +68,14 @@ test('MCP server and plugin rows stay readable on a phone', async ({ page, reque
     const row = page.getByTestId('mcp-server-plugin:engineering:pagerduty');
     await expect(row).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: join(results, 'phone-mcp.png'), fullPage: true });
+    // Remove is on the server's own page; the row keeps only what a phone needs.
+    await expect(page.getByTestId('mcp-remove-skilltap-workspace')).toBeHidden();
     for (const testId of ['mcp-server-plugin:engineering:pagerduty', 'mcp-server-skilltap-workspace']) {
       const shape = await laidOut(page.getByTestId(testId));
       expect(shape.overlaps, `${testId} overlapping parts`).toBe(0);
       expect(shape.name, `${testId} name width`).toBeGreaterThan(60);
+      // The name and its badges have most of the row; the row's controls are few and small.
+      expect(shape.share, `${testId} share of the row`).toBeGreaterThan(0.65);
     }
 
     await page.goto(`/project?id=${id}&settings=codex&ptab=plugins`);

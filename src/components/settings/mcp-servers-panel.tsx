@@ -428,7 +428,9 @@ export function McpServersPanel({
         {servers.map((s) => {
           const key = `${s.source}:${s.id}`;
           return (
-            <div key={key} className="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-surface-overlay/40" data-testid={`mcp-server-${s.id}`}>
+            // On a phone the row is the name and its state: the icon, the empty
+            // place of a missing switch and Remove (on the server's own page) go.
+            <div key={key} className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-overlay/40 sm:gap-3" data-testid={`mcp-server-${s.id}`}>
               {canToggle ? (
                 <Checkbox
                   aria-label={`${s.id} on`}
@@ -438,9 +440,9 @@ export function McpServersPanel({
                   data-testid={`mcp-enabled-${s.id}`}
                 />
               ) : (
-                <span className="size-4" />
+                <span className="hidden size-4 sm:block" />
               )}
-              <KindIcon kind="server" src={s.icon} />
+              <KindIcon kind="server" src={s.icon} className="hidden sm:flex" />
               <div
                 className="min-w-0 flex-1 cursor-pointer"
                 role="button"
@@ -498,15 +500,17 @@ export function McpServersPanel({
                 <Subtitle server={s} />
               </div>
               {signButton(s, key)}
-              <Button variant="ghost" size="sm" aria-label={`Open ${shownName(s)}`} onClick={() => setOpen(s.id)} tabIndex={-1}>
+              <Button variant="ghost" size="sm" className="hidden sm:inline-flex" aria-label={`Open ${shownName(s)}`} onClick={() => setOpen(s.id)} tabIndex={-1}>
                 <ChevronRight />
               </Button>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-t-muted sm:hidden" />
               {bundled(s) ? (
-                <span className="size-8" />
+                <span className="hidden size-8 sm:block" />
               ) : (
                 <Button
                 variant="ghost"
                 size="sm"
+                className="hidden sm:inline-flex"
                 aria-label={`Remove ${s.id}`}
                 disabled={busy !== null}
                 onClick={() => void removeServer(s, key)}
