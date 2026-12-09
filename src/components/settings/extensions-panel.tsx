@@ -40,8 +40,9 @@ export function ExtensionSummary({ item, project = false, busy = false }: { item
   const detail = item.description ?? '';
   return (
     <>
-      <div className="flex items-center gap-2">
-        <span className="truncate text-sm font-medium text-t-primary">{item.name}</span>
+      {/* Wraps: on a phone the badges go below the name, not over it. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 [&>*]:shrink-0">
+        <span className="max-w-full !shrink truncate text-sm font-medium text-t-primary">{item.name}</span>
         {item.version && (
           <Badge variant="outline" size="sm">
             {item.version}

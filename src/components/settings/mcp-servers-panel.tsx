@@ -346,9 +346,10 @@ export function McpServersPanel({
         size="sm"
         disabled={busy !== null}
         onClick={() => void act(key, () => sendCommand({ type: 'mcp.logout', provider, ...wireScope(scope), id: s.id }), 'Signed out')}
+        aria-label="Sign out"
         data-testid={`mcp-logout-${s.id}`}
       >
-        <LogOut /> Sign out
+        <LogOut /> <span className="hidden sm:inline">Sign out</span>
       </Button>
     ) : (
       <Button
@@ -356,9 +357,10 @@ export function McpServersPanel({
         size="sm"
         disabled={busy !== null}
         onClick={() => void act(key, () => sendCommand({ type: 'mcp.login', provider, ...wireScope(scope), id: s.id }), 'Sign-in opened in the browser')}
+        aria-label="Sign in"
         data-testid={`mcp-login-${s.id}`}
       >
-        <LogIn /> Sign in
+        <LogIn /> <span className="hidden sm:inline">Sign in</span>
       </Button>
     ));
   const removeServer = (s: McpServer, key: string) =>
@@ -457,11 +459,12 @@ export function McpServersPanel({
                 }}
                 data-testid={`mcp-open-${s.id}`}
               >
-                <div className="flex items-center gap-2">
+                {/* Wraps: on a phone the badges go below the name, not over it. */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 [&>*]:shrink-0">
                   <Tooltip label={s.id}>
-                    <span className="truncate text-sm font-medium text-t-primary">{shownName(s)}</span>
+                    <span className="max-w-full !shrink truncate text-sm font-medium text-t-primary">{shownName(s)}</span>
                   </Tooltip>
-                  {s.title && s.title.toLowerCase() !== s.id.toLowerCase() && <span className="truncate text-xs text-t-tertiary">{s.title}</span>}
+                  {s.title && s.title.toLowerCase() !== s.id.toLowerCase() && <span className="max-w-full !shrink truncate text-xs text-t-tertiary">{s.title}</span>}
                   <Badge variant="outline" size="sm">
                     {s.transport}
                   </Badge>

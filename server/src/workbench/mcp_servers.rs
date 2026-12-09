@@ -59,8 +59,10 @@ use super::provider_settings::{
 };
 
 /// How long a login is watched for the address it prints before the browser
-/// is answered. The flow itself keeps running after that.
-const URL_WITHIN: Duration = Duration::from_secs(20);
+/// is answered. The flow itself keeps running after that. Long enough that a
+/// command failing while it starts is reported as a failure; short enough that
+/// a command opening the browser itself, printing no address, is not a long wait.
+const URL_WITHIN: Duration = Duration::from_secs(8);
 
 /// How long `codex mcp list --json` is given to answer for the sign-ins the
 /// file could not tell.
@@ -790,7 +792,7 @@ pub fn set_enabled(
 
 /// Start `<provider> mcp login <id>` (or `logout`) for this account, in the
 /// project when one is named, and answer as soon as it has printed the page to
-/// open or twenty seconds have passed. The command keeps running on its own:
+/// open or eight seconds have passed. The command keeps running on its own:
 /// an OAuth flow finishes in the browser and calls back to the command, not
 /// to this server.
 pub async fn login(
