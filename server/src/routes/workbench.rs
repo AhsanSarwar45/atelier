@@ -499,10 +499,16 @@ impl WorkbenchState {
             value["resets"] = last.as_ref().map_or(Value::Null, |last| last["resets"].clone());
             value
         };
+        // Claude answers without figures on an account at its usage limit.
+        // Such an answer is a miss: drawn or cached, it would hide the known
+        // reading, and on a refusal the next beat would fall back to it again.
         if scan {
             // Claude reads the plan while it builds the breakdown, so the API
             // is not asked as well.
-            return Ok(with_last_resets(json(self.read_claude_once(named, true, at).await?)?));
+            let usage = with_last_resets(json(self.read_claude_once(named, true, at.clone()).await?)?);
+            if usage["available"] == true {
+                return Ok(usage);
+            }
         }
         let miss = if self.usage_waiting(key).await {
             ClaudeMiss::Limited(None)
@@ -513,12 +519,14 @@ impl WorkbenchState {
                     return json(usage);
                 }
                 Err(ClaudeMiss::Renew) => {
-                    let mut usage = self.read_claude_once(named, false, at).await?;
-                    // The login is fresh again, so the resets can be read.
-                    if usage.available {
+                    let mut usage = self.read_claude_once(named, false, at.clone()).await?;
+                    if !usage.available {
+                        ClaudeMiss::Failed("Claude answered without usage figures".into())
+                    } else {
+                        // The login is fresh again, so the resets can be read.
                         usage.resets = read_claude_resets(&directory).await.ok().flatten();
+                        return json(usage);
                     }
-                    return json(usage);
                 }
                 Err(ClaudeMiss::Limited(after)) => {
                     // Asking again while refused keeps the refusal going, so
@@ -541,13 +549,15 @@ impl WorkbenchState {
                 .as_str()
                 .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
         };
+        // A last reading without figures is not one to fall back on.
+        let known = last.as_ref().filter(|last| last["available"] == true);
         if let Some(saved) = crate::workbench::usage::claude_snapshot(&directory) {
             let saved = with_last_resets(json(saved)?);
-            if last.as_ref().is_none_or(|last| taken(&saved) > taken(last)) {
+            if known.is_none_or(|known| taken(&saved) > taken(known)) {
                 return Ok(saved);
             }
         }
-        last.ok_or_else(|| match miss {
+        known.cloned().ok_or_else(|| match miss {
             ClaudeMiss::Limited(_) => "Claude's usage API asked to wait before the next reading".into(),
             ClaudeMiss::Failed(error) => error,
             ClaudeMiss::Renew => "The claude.ai login has expired".into(),
@@ -4609,6 +4619,56 @@ mod tests {
         );
         let usage = state.account_usage("claude", Some("work")).await.unwrap();
         assert_eq!(usage["at"], "2020-01-01T00:00:00Z");
+    }
+
+    /// Claude answers a plan read without figures on an account at its usage
+    /// limit. That answer is a miss, not a reading: it must not take the place
+    /// of the last known one, or the plan chip disappears while the account is
+    /// stopped, and keeps disappearing for as long as the API refuses reads.
+    #[tokio::test]
+    async fn a_claude_answer_without_figures_never_replaces_a_known_reading() {
+        let (_directory, state) = fixture();
+        let mut fake = crate::workbench::claude::transport::tests::fake_config();
+        fake.environment
+            .push(("ATELIER_FAKE_CLAUDE_NO_FIGURES".into(), "1".into()));
+        *state.claude_reader.lock().unwrap() = Some(fake);
+        let key = usage_key("claude", "work");
+        let known = json!({
+            "available": true, "at": "2026-12-14T10:36:40Z",
+            "session": {"key": "session", "percent": 100.0}
+        });
+        state.usage_cache.lock().await.insert(
+            key.clone(),
+            (std::time::Instant::now() - Duration::from_secs(3600), known.clone()),
+        );
+        // The usage API is refusing reads, as it does at the limit.
+        state.usage_paused.lock().await.insert(
+            key.clone(),
+            std::time::Instant::now() + Duration::from_secs(600),
+        );
+
+        let opened = state
+            .account_usage_with("claude", Some("work"), true)
+            .await
+            .unwrap();
+        assert_eq!(opened["available"], true, "the open view keeps the known reading");
+        assert_eq!(opened["session"]["percent"], 100.0);
+
+        state.usage_cache.lock().await.get_mut(&key).unwrap().0 =
+            std::time::Instant::now() - Duration::from_secs(3600);
+        let beat = state.account_usage("claude", Some("work")).await.unwrap();
+        assert_eq!(beat["available"], true, "the next beat keeps the known reading");
+        assert_eq!(beat["at"], "2026-12-14T10:36:40Z");
+
+        // A last reading without figures is not one to fall back on.
+        state.usage_cache.lock().await.insert(
+            key.clone(),
+            (
+                std::time::Instant::now() - Duration::from_secs(3600),
+                json!({"available": false, "at": "2026-12-14T10:37:07Z"}),
+            ),
+        );
+        assert!(state.account_usage("claude", Some("work")).await.is_err());
     }
 
     #[tokio::test]

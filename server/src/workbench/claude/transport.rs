@@ -545,6 +545,12 @@ pub(crate) mod tests {
                     json!({"commands":[{"name":"compact"}],"models":[{"value":"sonnet"}]})
                 }
                 "echo" => request["value"].clone(),
+                // What Claude answers when it has no figures for the account,
+                // as it does on one already at its usage limit.
+                "get_usage" if std::env::var_os("ATELIER_FAKE_CLAUDE_NO_FIGURES").is_some() => json!({
+                    "subscription_type":"team","rate_limits_available":false,
+                    "behaviors": {"day":{"request_count":7,"session_count":2,"behaviors":[]}}
+                }),
                 // The breakdown is what costs Claude a read of every
                 // transcript, so it comes back only when it was not skipped.
                 "get_usage" => json!({
