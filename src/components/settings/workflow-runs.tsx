@@ -14,6 +14,7 @@ import { Play, Workflow as WorkflowIcon } from 'lucide-react';
 import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Panel } from '@/components/ui/panel';
@@ -58,6 +59,94 @@ function itemKey(item: Item): string {
     if (text(item[key])) return text(item[key]);
   }
   return JSON.stringify(item);
+}
+
+/** The item's group, as its Items command named it; blank for none. */
+function itemGroup(item: Item): string {
+  return text(item.group).trim();
+}
+
+/**
+ * Items in the order their command printed them, split by `group`: each group
+ * where its first item came, and items without one last. No group at all gives
+ * one list without a heading.
+ */
+export function groupItems(items: Item[]): { name: string; items: Item[] }[] {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const name = itemGroup(item);
+    groups.set(name, [...(groups.get(name) ?? []), item]);
+  }
+  const named = [...groups].filter(([name]) => name).map(([name, list]) => ({ name, items: list }));
+  const loose = groups.get('') ?? [];
+  if (!named.length) return [{ name: '', items: loose }];
+  return loose.length ? [...named, { name: 'No group', items: loose }] : named;
+}
+
+function ItemRow({ item, picked, onPick }: { item: Item; picked: Set<string>; onPick: (keys: string[], on: boolean) => void }) {
+  const key = itemKey(item);
+  const id = `run-item-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`;
+  return (
+    <li className="flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-hover">
+      <Checkbox id={id} checked={picked.has(key)} onCheckedChange={(on) => onPick([key], on === true)} />
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer truncate text-sm">
+        <span className="font-medium">{key}</span>
+        {text(item.title) && <span className="text-t-secondary"> {text(item.title)}</span>}
+      </label>
+    </li>
+  );
+}
+
+/**
+ * The items to pick from. When the Items command gives items a `group`, each
+ * group is a collapsible section with a tick that picks all of it; the first
+ * group starts open, so the command decides which one that is by its order.
+ */
+function RunItems({ items, picked, onPick }: {
+  items: Item[];
+  picked: Set<string>;
+  onPick: (update: (now: Set<string>) => Set<string>) => void;
+}) {
+  const pick = (keys: string[], on: boolean) => onPick((now) => {
+    const next = new Set(now);
+    for (const key of keys) { if (on) next.add(key); else next.delete(key); }
+    return next;
+  });
+  const groups = groupItems(items);
+  if (groups.length === 1 && !groups[0].name) {
+    return (
+      <ul className="max-h-80 min-w-0 space-y-1 overflow-y-auto">
+        {items.map((item) => <ItemRow key={itemKey(item)} item={item} picked={picked} onPick={pick} />)}
+      </ul>
+    );
+  }
+  return (
+    <div className="max-h-80 min-w-0 space-y-1 overflow-y-auto">
+      {groups.map((group, index) => {
+        const keys = group.items.map(itemKey);
+        const count = keys.filter((key) => picked.has(key)).length;
+        const state = count === 0 ? false : count === keys.length ? true : 'indeterminate';
+        return (
+          <Collapsible key={`${index}:${group.name}`} defaultOpen={index === 0} className="min-w-0">
+            <div className="flex min-w-0 items-center gap-3 px-2 py-1.5">
+              <Checkbox aria-label={`Select all in ${group.name}`} checked={state} onCheckedChange={() => pick(keys, state !== true)} />
+              <CollapsibleTriggerRow className="min-w-0 flex-1">
+                <span className="truncate">{group.name}</span>
+                <span className="shrink-0 text-xs font-normal text-t-muted">
+                  {count ? `${count} of ${keys.length}` : keys.length}
+                </span>
+              </CollapsibleTriggerRow>
+            </div>
+            <CollapsibleContent asChild>
+              <ul className="min-w-0 space-y-1 pl-4">
+                {group.items.map((item) => <ItemRow key={itemKey(item)} item={item} picked={picked} onPick={pick} />)}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
+        );
+      })}
+    </div>
+  );
 }
 
 async function act(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -150,29 +239,7 @@ export function RunDialog({ open, onOpenChange, workflow, projectId, projectPath
         ) : items.length === 0 && !error ? (
           <p className="py-4 text-sm text-t-muted">No items to run.</p>
         ) : (
-          <ul className="max-h-80 min-w-0 space-y-1 overflow-y-auto">
-            {items.map((item) => {
-              const key = itemKey(item);
-              const id = `run-item-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`;
-              return (
-                <li key={key} className="flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-hover">
-                  <Checkbox
-                    id={id}
-                    checked={picked.has(key)}
-                    onCheckedChange={(on) => setPicked((now) => {
-                      const next = new Set(now);
-                      if (on) next.add(key); else next.delete(key);
-                      return next;
-                    })}
-                  />
-                  <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer truncate text-sm">
-                    <span className="font-medium">{key}</span>
-                    {text(item.title) && <span className="text-t-secondary"> {text(item.title)}</span>}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+          <RunItems items={items} picked={picked} onPick={setPicked} />
         )}
         <div className="min-w-0 border-t border-border pt-2">
           <AgentFields agent={agent} onChange={setAgent} projectId={projectId} projectPath={projectPath} idPrefix="run" />

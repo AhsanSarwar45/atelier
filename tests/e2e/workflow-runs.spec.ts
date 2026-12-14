@@ -142,6 +142,47 @@ test('the run dialog says why the items command failed', async ({ page, request 
   await dialog.screenshot({ path: join(results, 'items-error.png'), animations: 'disabled' });
 });
 
+const GROUPED = JSON.stringify([
+  { identifier: 'KEY-11', title: 'Fix login', group: 'Cycle 42' },
+  { identifier: 'KEY-12', title: 'Rename courses', group: 'Cycle 42' },
+  { identifier: 'KEY-21', title: 'Export grades', group: 'Cycle 43' },
+  { identifier: 'KEY-31', title: 'Tidy the footer' },
+]);
+
+test('items with a group are listed under collapsible headings', async ({ page, request }) => {
+  await seed(request, [flow(`printf '%s' '${GROUPED}'`)]);
+  await openFlow(page);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Run Ticket flow' });
+  // The first group is open, the others start folded.
+  const first = dialog.getByRole('button', { name: /Cycle 42/ });
+  const second = dialog.getByRole('button', { name: /Cycle 43/ });
+  await expect(first).toHaveAttribute('aria-expanded', 'true');
+  await expect(second).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog.getByRole('checkbox', { name: /KEY-11.*Fix login/ })).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /KEY-21/ })).toBeHidden();
+  // Items without a group come last, under their own heading.
+  await expect(dialog.getByRole('button', { name: /No group/ })).toBeVisible();
+  await dialog.screenshot({ path: join(results, 'grouped-items.png'), animations: 'disabled' });
+
+  // A group's own tick picks every item in it, folded or not.
+  await dialog.getByRole('checkbox', { name: 'Select all in Cycle 43' }).check();
+  await second.click();
+  await expect(dialog.getByRole('checkbox', { name: /KEY-21/ })).toBeChecked();
+  // Picking one item of two leaves the group's tick part-filled.
+  await dialog.getByRole('checkbox', { name: /KEY-11/ }).check();
+  await expect(dialog.getByRole('checkbox', { name: 'Select all in Cycle 42' })).toHaveAttribute('data-state', 'indeterminate');
+  await expect(first).toContainText('1 of 2');
+  await dialog.screenshot({ path: join(results, 'grouped-items-picked.png'), animations: 'disabled' });
+
+  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const runs = page.getByTestId('workflow-run');
+  await expect(runs.filter({ hasText: 'KEY-11' })).toHaveCount(1);
+  await expect(runs.filter({ hasText: 'KEY-21' })).toHaveCount(1);
+  await expect(runs.filter({ hasText: 'KEY-12' })).toHaveCount(0);
+});
+
 test('the runs list and run dialog fit a phone', async ({ page, request }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await seed(request, [flow(`printf '%s' '${ITEMS}'`)]);

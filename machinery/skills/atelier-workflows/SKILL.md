@@ -37,6 +37,11 @@ These act on the project of the folder the command runs in.
 | List the project's runs | `atelier workflow runs` |
 | Stop a run | `atelier workflow stop RUN` |
 
+- A workflow's Items command prints a JSON list of objects. Each item is
+  keyed by its `identifier`, `id`, `key`, `branchName` or `url`, and shows its
+  `title`. An optional `group` string (for example a Linear cycle) lists the
+  items under collapsible headings in the Run dialog. Print the group to open
+  first as the first group.
 - To edit a workflow, read it with `show ID --json`, change the JSON and
   `save` it. Saving an existing ID replaces the whole workflow, so keep the
   fields you did not mean to change.

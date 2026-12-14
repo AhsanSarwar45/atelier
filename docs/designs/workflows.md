@@ -25,6 +25,11 @@ workflow says so.
   `{"identifier": "KEY-1", "title": "Fix login", "branchName": "feature/key-1"}`.
   An item's key is its `identifier`, `id`, `key`, `branchName` or `url`, in
   that order.
+  An item may also have a `group`, such as a Linear cycle. The **Run** dialog
+  then lists the items under one collapsible heading per group, in the order
+  the command printed them. Each heading has a tick that picks the whole
+  group. The first group starts open and the others start collapsed. Items
+  without a group come last, under **No group**.
 - **Agent:** the provider and account each run's chat starts on, with a
   model and an effort (**Default** leaves either to the account). It is kept
   as `agent: {provider, profile_id, model, effort}`; `profile_id` is left out
