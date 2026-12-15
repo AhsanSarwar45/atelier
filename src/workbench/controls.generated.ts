@@ -31,12 +31,17 @@ export const APP_CONTROLS: AppControls = [
       },
       {
         "name": "id"
+      },
+      {
+        "name": "account",
+        "optional": true
       }
     ],
-    "link": "/settings?section={provider}&tab=mcp&item={id}",
+    "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
     "example": {
       "provider": "claude",
-      "id": "linear"
+      "id": "linear",
+      "account": "system"
     },
     "actions": [
       {
@@ -82,12 +87,17 @@ export const APP_CONTROLS: AppControls = [
       },
       {
         "name": "id"
+      },
+      {
+        "name": "account",
+        "optional": true
       }
     ],
-    "link": "/settings?section={provider}&tab=plugins&item={id}",
+    "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
     "example": {
       "provider": "claude",
-      "id": "skilltap@market"
+      "id": "skilltap@market",
+      "account": "system"
     },
     "actions": [
       {

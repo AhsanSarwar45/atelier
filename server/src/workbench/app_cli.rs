@@ -704,6 +704,30 @@ fn provider(rest: &[String]) -> Result<&str, String> {
     }
 }
 
+/// The account a command is about: `--account ID`, else the account of the
+/// chat it runs in, which the chat's provider variable points at
+/// (`…/profiles/claude/ID`), else the system one. A chat on a named account
+/// must not read or change the system account's servers and plugins.
+fn account(rest: &[String], provider: &str) -> String {
+    if let Some(id) = flag(rest, "--account") {
+        return id.to_string();
+    }
+    chat_account(provider, crate::workbench::profiles::variable(provider).and_then(std::env::var_os).map(PathBuf::from))
+}
+
+fn chat_account(provider: &str, dir: Option<PathBuf>) -> String {
+    dir.as_deref()
+        .filter(|dir| {
+            let parent = dir.parent();
+            parent.and_then(Path::file_name).is_some_and(|name| name == provider)
+                && parent.and_then(Path::parent).and_then(Path::file_name).is_some_and(|name| name == "profiles")
+        })
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::workbench::profiles::SYSTEM.to_string())
+}
+
 fn params(words: &[String]) -> Result<serde_json::Map<String, Value>, String> {
     words
         .iter()
@@ -763,7 +787,15 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
         }
         Some("show") => {
             let id = words.get(1).ok_or("usage: atelier app show CONTROL [NAME=VALUE ...]")?;
-            print!("{}", controls::handed_over(id, &params(&words[2..])?, "Shown in the chat.")?);
+            let mut params = params(&words[2..])?;
+            // A control about one account is about the chat's own unless named.
+            let takes_account = controls::control(id)
+                .is_some_and(|one| one["params"].as_array().into_iter().flatten().any(|p| p["name"] == "account"));
+            if takes_account && !params.contains_key("account") {
+                let provider = params.get("provider").and_then(Value::as_str).unwrap_or("claude").to_string();
+                params.insert("account".into(), json!(account(&[], &provider)));
+            }
+            print!("{}", controls::handed_over(id, &params, "Shown in the chat.")?);
             Ok(0)
         }
         _ => Err(crate::commands::area_help("app")),
@@ -774,10 +806,11 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
 /// both hand them the server's control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
     let provider = provider(rest)?;
-    let words = positional(rest, &["--provider"]);
+    let account = account(rest, provider);
+    let words = positional(rest, &["--provider", "--account"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account", "profileId": account })).await?;
             if rest.iter().any(|word| word == "--json") {
                 println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
                 return Ok(0);
@@ -797,6 +830,7 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             let mut params = serde_json::Map::new();
             params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
+            params.insert("account".into(), json!(account));
             let why = if action == "login" {
                 format!("Sign-in to {id} requires the user: the sign-in is shown in the chat.")
             } else {
@@ -813,10 +847,11 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
 /// `atelier plugin list|enable|disable`.
 pub async fn plugin(rest: &[String]) -> Result<i32, String> {
     let provider = provider(rest)?;
-    let words = positional(rest, &["--provider"]);
+    let account = account(rest, provider);
+    let words = positional(rest, &["--provider", "--account"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account" })).await?;
+            let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account", "profileId": account })).await?;
             let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
                 .filter(|kind| kind["kind"] == "plugins")
                 .flat_map(|kind| kind["items"].as_array().cloned().unwrap_or_default())
@@ -833,11 +868,32 @@ pub async fn plugin(rest: &[String]) -> Result<i32, String> {
         }
         (Some(action @ ("enable" | "disable")), Some(id)) => {
             let enabled = action == "enable";
-            command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "id": id, "enabled": enabled })).await?;
+            command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "profileId": account, "id": id, "enabled": enabled })).await?;
             println!("{id} is {}", if enabled { "on" } else { "off" });
             Ok(0)
         }
         (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider claude|codex]")),
         _ => Err(crate::commands::area_help("plugin")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_on_a_named_account_speaks_for_that_account() {
+        let named = PathBuf::from("/data/atelier/profiles/claude/tapforce");
+        assert_eq!(chat_account("claude", Some(named.clone())), "tapforce");
+        // Another provider's folder, the system folder, or none: the system account.
+        assert_eq!(chat_account("codex", Some(named)), "system");
+        assert_eq!(chat_account("claude", Some(PathBuf::from("/home/me/.claude"))), "system");
+        assert_eq!(chat_account("claude", None), "system");
+    }
+
+    #[test]
+    fn an_account_flag_names_the_account() {
+        let rest = vec!["list".to_string(), "--account".to_string(), "work".to_string()];
+        assert_eq!(account(&rest, "claude"), "work");
     }
 }

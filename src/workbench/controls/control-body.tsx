@@ -36,16 +36,23 @@ export const GROUP_SECTION: Record<string, string> = {
   limits: 'limits',
 };
 
-/** The page a control lives on, its `{param}`s filled in. */
+/**
+ * The page a control lives on, its `{param}`s filled in. A query value a
+ * widget does not name (one drawn before the param existed) is left out, so
+ * the page uses its own default rather than an empty value.
+ */
 export function controlLink(widget: ControlWidget): string {
   const control = APP_CONTROLS.find((c) => c.id === widget.control);
-  return (control?.link ?? '/settings').replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(widget.params?.[name] ?? ''));
+  return (control?.link ?? '/settings')
+    .replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(widget.params?.[name] ?? ''))
+    .replace(/[?&]\w+=(?=&|$)/g, '')
+    .replace(/^([^?]*)&/, '$1?');
 }
 
 function Body({ widget }: { widget: ControlWidget }) {
   const params = widget.params ?? {};
-  if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} />;
-  if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} />;
+  if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} account={params.account} />;
+  if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   if (widget.control === 'account') return <AccountsSettings />;
   if (widget.control === 'setting') {
     const group = GROUPS[params.group];

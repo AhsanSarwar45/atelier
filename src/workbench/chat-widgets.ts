@@ -135,7 +135,10 @@ export function widget(value: unknown): ChatWidget | null {
   return null;
 }
 
-/** A listed control with exactly its params, each a short string it may take. */
+/**
+ * A listed control with exactly its params, each a short string it may take.
+ * An optional param may be missing: a widget drawn before it existed.
+ */
 function controlWidget(value: Record<string, unknown>): ControlWidget | null {
   const control = APP_CONTROLS.find((c) => c.id === value.control);
   if (!control) return null;
@@ -145,6 +148,7 @@ function controlWidget(value: Record<string, unknown>): ControlWidget | null {
   if (!Object.keys(params).every((name) => names.has(name))) return null;
   for (const param of control.params) {
     const given = params[param.name];
+    if (given === undefined && param.optional) continue;
     if (!text(given) || (param.values && !param.values.includes(given))) return null;
   }
   return value as ControlWidget;

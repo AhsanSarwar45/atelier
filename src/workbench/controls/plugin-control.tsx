@@ -10,21 +10,21 @@ import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** One installed plugin of the account, with the switch that enables it or off. */
-export function PluginControl({ provider, id }: { provider: Provider; id: string }) {
+/** One installed plugin of the chat's account, with the switch that turns it on or off. */
+export function PluginControl({ provider, id, account }: { provider: Provider; id: string; account?: string }) {
   const [plugin, setPlugin] = useState<ExtensionItem | null | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const read = useCallback(() => {
-    sendCommand<{ kinds: ExtensionKindList[] }>({ type: 'extensions.list', provider, scope: 'account' })
+    sendCommand<{ kinds: ExtensionKindList[] }>({ type: 'extensions.list', provider, scope: 'account', profileId: account })
       .then((r) => {
         const items = r.kinds?.find((k) => k.kind === 'plugins')?.items ?? [];
         setPlugin(items.find((item) => item.id === id) ?? null);
         setProblem(null);
       })
       .catch((e: unknown) => setProblem(said(e)));
-  }, [provider, id]);
+  }, [provider, id, account]);
 
   useEffect(() => {
     read();
@@ -44,7 +44,7 @@ export function PluginControl({ provider, id }: { provider: Provider; id: string
 
   const toggle = (on: boolean) => {
     setBusy(true);
-    sendCommand({ type: 'plugin.set-enabled', provider, scope: 'account', id, enabled: on })
+    sendCommand({ type: 'plugin.set-enabled', provider, scope: 'account', profileId: account, id, enabled: on })
       .then(read, (e: unknown) => setProblem(said(e)))
       .finally(() => setBusy(false));
   };

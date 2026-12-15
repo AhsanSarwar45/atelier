@@ -74,6 +74,25 @@ pub fn system_dir(provider: &str) -> Option<PathBuf> {
     }))
 }
 
+/// The folder a provider's CLI runs in for an account-wide command. Never the
+/// home folder: from there Claude reads `~/.claude/settings.json` (and Codex
+/// `~/.codex/config.toml`) a second time as the folder's project settings,
+/// which can switch off a plugin the account itself has on. An empty folder
+/// of the app's own has no project settings at all.
+pub fn account_folder() -> PathBuf {
+    #[cfg(test)]
+    let folder = std::env::temp_dir().join("atelier-account-folder-test");
+    #[cfg(not(test))]
+    let folder = crate::identity::data_dir()
+        .map(|dir| dir.join("account-folder"))
+        .unwrap_or_else(|| std::env::temp_dir().join("atelier-account-folder"));
+    if std::fs::create_dir_all(&folder).is_ok() {
+        folder
+    } else {
+        std::env::temp_dir()
+    }
+}
+
 /// Where one chat reads its account from, for the call sites that hold a
 /// session but no registry handle. `system` is the directory the server booted
 /// with, which is what a chat on the system profile answers.

@@ -453,7 +453,7 @@ fn claude_list_names(account: &Account, project: Option<&Path>) -> Option<std::c
             command.current_dir(path);
         }
         None => {
-            command.current_dir(std::env::temp_dir());
+            command.current_dir(super::profiles::account_folder());
         }
     }
     if !account.system {
@@ -833,14 +833,27 @@ pub async fn login_with(
         }
     }
     // Claude drops a plugin's server when a claude.ai connector has the same
-    // address, so every name for it is refused. Any other refusal is the CLI's own.
+    // address, so every name for it is refused. Said only when the list shows
+    // that is the case: any other refusal is the CLI's own, said as it is.
     Err(match refused {
-        Some(_) if provider == "claude" && id.starts_with("plugin:") => format!(
+        Some(_) if provider == "claude" && id.starts_with("plugin:") && known_not_loaded(scope, account, id) => format!(
             "Claude does not load {id}: a claude.ai connector at the same address takes its place. Sign in to that connector on claude.ai."
         ),
-        Some(why) => why,
+        // The CLI lists every server it knows after the refusal: too long to show.
+        Some(why) => match why.split_once(" Configured servers:") {
+            Some((refusal, _)) => refusal.to_string(),
+            None => why,
+        },
         None => format!("{provider} mcp could not sign in to {id}"),
     })
+}
+
+/// Whether the list marks `id` as a plugin server Claude does not load.
+fn known_not_loaded(scope: &Scope, account: &Account, id: &str) -> bool {
+    list("claude", scope, account)
+        .ok()
+        .and_then(|listing| listing.servers.into_iter().find(|s| s.id == id))
+        .is_some_and(|server| server.not_loaded)
 }
 
 async fn login_once(
@@ -865,8 +878,9 @@ async fn login_once(
         .map_err(|error| format!("{provider} mcp {verb} could not open a terminal: {error}"))?;
     let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, program);
     command.args(["mcp", verb, id]);
-    if let Scope::Project { path } = scope {
-        command.cwd(path);
+    match scope {
+        Scope::Project { path } => command.cwd(path),
+        Scope::Account { .. } => command.cwd(super::profiles::account_folder()),
     }
     if !account.system {
         if let Some(variable) = super::profiles::variable(provider) {
@@ -1472,9 +1486,10 @@ fn codex_status_by_cli(account: &Account, scope: &Scope) -> Option<HashMap<Strin
     let program = crate::routes::find_tool("codex", &[])?;
     let mut command = std::process::Command::new(program);
     command.args(["mcp", "list", "--json"]);
-    if let Scope::Project { path } = scope {
-        command.current_dir(path);
-    }
+    match scope {
+        Scope::Project { path } => command.current_dir(path),
+        Scope::Account { .. } => command.current_dir(super::profiles::account_folder()),
+    };
     if !account.system {
         if let Some(variable) = super::profiles::variable("codex") {
             command.env(variable, &account.dir);
@@ -2875,6 +2890,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(started.url.as_deref(), Some("https://slack.example/oauth"));
+    }
+
+    #[tokio::test]
+    async fn native_workbench_mcp_account_sign_in_runs_outside_the_home_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        // From the home folder Claude reads ~/.claude/settings.json as project
+        // settings, which can switch off the very plugin being signed in to.
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        let program = home.path().join("claude-cli");
+        let seen = home.path().join("cwd");
+        fs::write(
+            &program,
+            format!("#!/bin/sh\npwd > '{}'\necho 'Open https://slack.example/oauth to sign in'\nsleep 5\n", seen.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        login_with(&program, "claude", &account(), &acct, "plugin:engineering:slack", false)
+            .await
+            .unwrap();
+        let ran_in = PathBuf::from(fs::read_to_string(&seen).unwrap().trim());
+        assert_eq!(ran_in.canonicalize().unwrap(), super::super::profiles::account_folder().canonicalize().unwrap());
+        assert!(!ran_in.join(".claude").exists());
+    }
+
+    #[tokio::test]
+    async fn native_workbench_mcp_an_unknown_name_is_refused_in_the_cli_words_not_blamed_on_a_connector() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let acct = account_with_shared_slack(home.path());
+        let program = home.path().join("claude-cli");
+        fs::write(
+            &program,
+            "#!/bin/sh\necho \"No MCP server named \\\"$3\\\". Configured servers: claude.ai Gmail, claude.ai Box\"; exit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let refused = login_with(&program, "claude", &account(), &acct, "plugin:engineering:pagerduty", false)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("No MCP server named \"plugin:engineering:pagerduty\""), "{refused}");
+        assert!(!refused.contains("Configured servers"), "{refused}");
+        assert!(!refused.contains("connector"), "{refused}");
     }
 
     #[test]

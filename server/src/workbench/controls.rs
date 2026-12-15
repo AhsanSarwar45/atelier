@@ -74,6 +74,12 @@ fn param(name: &str, values: Option<&[&str]>) -> Value {
     }
 }
 
+/// A param a widget may leave out. The account a control is about is one: a
+/// widget drawn before it existed reads the default account.
+fn optional_param(name: &str) -> Value {
+    json!({ "name": name, "optional": true })
+}
+
 /// Every control, as `atelier app controls --json` prints it.
 pub fn list() -> Vec<Value> {
     let groups: Vec<&str> = SETTING_GROUPS.iter().map(|(group, _)| *group).collect();
@@ -83,9 +89,9 @@ pub fn list() -> Vec<Value> {
             "title": "MCP server",
             "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
             "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "connector", "authenticate", "auth", "not signed in"],
-            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
-            "link": "/settings?section={provider}&tab=mcp&item={id}",
-            "example": { "provider": "claude", "id": "linear" },
+            "params": [param("provider", Some(PROVIDERS)), param("id", None), optional_param("account")],
+            "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
+            "example": { "provider": "claude", "id": "linear", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
                 action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
@@ -97,9 +103,9 @@ pub fn list() -> Vec<Value> {
             "title": "Plugin",
             "summary": "Enable or disable a plugin",
             "keywords": ["plugin", "plugins", "enable", "disable", "enable", "disable", "extension"],
-            "params": [param("provider", Some(PROVIDERS)), param("id", None)],
-            "link": "/settings?section={provider}&tab=plugins&item={id}",
-            "example": { "provider": "claude", "id": "skilltap@market" },
+            "params": [param("provider", Some(PROVIDERS)), param("id", None), optional_param("account")],
+            "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
+            "example": { "provider": "claude", "id": "skilltap@market", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
                 action("enable", "Enable", "agent", "atelier plugin enable ID --provider PROVIDER"),
@@ -220,7 +226,12 @@ pub fn widget(id: &str, params: &Map<String, Value>) -> Result<Value, String> {
     }
     for p in &declared {
         let name = p["name"].as_str().unwrap_or_default();
-        let value = params.get(name).ok_or_else(|| format!("params.{name} is required for {id}"))?;
+        let Some(value) = params.get(name) else {
+            if p["optional"] == true {
+                continue;
+            }
+            return Err(format!("params.{name} is required for {id}"));
+        };
         let value = value.as_str().filter(|v| !v.trim().is_empty() && v.len() <= 200)
             .ok_or_else(|| format!("params.{name} is a string of 1 to 200 characters"))?;
         if let Some(values) = p["values"].as_array() {
@@ -249,7 +260,14 @@ pub fn link(id: &str, params: &Map<String, Value>) -> Option<String> {
         }).collect();
         link = link.replace(&format!("{{{name}}}"), &encoded);
     }
-    Some(link)
+    // An optional param left out leaves its query part out, not a placeholder.
+    Some(match link.split_once('?') {
+        Some((path, query)) => {
+            let kept: Vec<&str> = query.split('&').filter(|part| !part.contains('{')).collect();
+            if kept.is_empty() { path.to_string() } else { format!("{path}?{}", kept.join("&")) }
+        }
+        None => link,
+    })
 }
 
 /// The fence the chat draws, and a line naming the page, for a control.
@@ -260,4 +278,33 @@ pub fn handed_over(id: &str, params: &Map<String, Value>, why: &str) -> Result<S
         "{why}\nSettings: {link}\n```atelier-widget\n{}\n```\n",
         serde_json::to_string(&shown).unwrap_or_default()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> Map<String, Value> {
+        pairs.iter().map(|(name, value)| (name.to_string(), json!(value))).collect()
+    }
+
+    #[test]
+    fn an_mcp_server_control_names_the_account_it_is_about() {
+        let given = params(&[("provider", "claude"), ("id", "plugin:skilltap:skilltap"), ("account", "tapforce")]);
+        let shown = widget("mcp.server", &given).unwrap();
+        assert_eq!(shown["params"]["account"], "tapforce");
+        assert_eq!(
+            link("mcp.server", &given).unwrap(),
+            "/settings?section=claude&account=tapforce&tab=mcp&item=plugin%3Askilltap%3Askilltap"
+        );
+    }
+
+    #[test]
+    fn a_control_without_its_account_still_draws_and_links_to_the_default_one() {
+        let given = params(&[("provider", "claude"), ("id", "linear")]);
+        assert!(widget("mcp.server", &given).is_ok());
+        assert_eq!(link("mcp.server", &given).unwrap(), "/settings?section=claude&tab=mcp&item=linear");
+        // A required param is still required.
+        assert!(widget("mcp.server", &params(&[("provider", "claude")])).is_err());
+    }
 }

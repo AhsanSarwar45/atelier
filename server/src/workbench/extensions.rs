@@ -596,9 +596,10 @@ async fn cli_output(
     if let Some(dir) = config_dir {
         command.env(variable, dir);
     }
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
+    match cwd {
+        Some(cwd) => command.current_dir(cwd),
+        None => command.current_dir(super::profiles::account_folder()),
+    };
     let child = command
         .spawn()
         .map_err(|error| format!("{} could not be started: {error}", program.display()))?;

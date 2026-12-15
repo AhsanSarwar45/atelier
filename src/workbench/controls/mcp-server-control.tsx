@@ -15,9 +15,10 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /**
  * One MCP server of the account, with the sign-in and sign-out its settings
  * row has. Read again whenever the window comes back, so a sign-in finished
- * in the browser shows here without drawing the chat again.
+ * in the browser shows here without drawing the chat again. `account` is the
+ * chat's account; a widget from before it was named reads the default one.
  */
-export function McpServerControl({ provider, id }: { provider: Provider; id: string }) {
+export function McpServerControl({ provider, id, account }: { provider: Provider; id: string; account?: string }) {
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -25,13 +26,13 @@ export function McpServerControl({ provider, id }: { provider: Provider; id: str
   const [confirming, setConfirming] = useState(false);
 
   const read = useCallback(() => {
-    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account' })
+    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account', profileId: account })
       .then((r) => {
         setServers(r.servers);
         setProblem(null);
       })
       .catch((e: unknown) => setProblem(said(e)));
-  }, [provider]);
+  }, [provider, account]);
 
   useEffect(() => {
     read();
@@ -87,7 +88,7 @@ export function McpServerControl({ provider, id }: { provider: Provider; id: str
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => void act(() => sendCommand({ type: 'mcp.login', provider, scope: 'account', id }), 'Sign-in opened in the browser')}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.login', provider, scope: 'account', profileId: account, id }), 'Sign-in opened in the browser')}
           >
             <LogIn /> Sign in
           </Button>
@@ -99,7 +100,7 @@ export function McpServerControl({ provider, id }: { provider: Provider; id: str
             variant="destructive"
             size="sm"
             disabled={busy}
-            onClick={() => void act(() => sendCommand({ type: 'mcp.logout', provider, scope: 'account', id }), 'Signed out')}
+            onClick={() => void act(() => sendCommand({ type: 'mcp.logout', provider, scope: 'account', profileId: account, id }), 'Signed out')}
           >
             Sign out of {shownName(server)}
           </Button>
