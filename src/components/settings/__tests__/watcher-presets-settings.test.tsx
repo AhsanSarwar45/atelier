@@ -16,7 +16,7 @@ const SCRIBE: WatcherPreset = {
   prompt: 'You are the scribe.',
   scope: 'tree',
   kind: 'scribe',
-  triggers: { cooldownSeconds: 300 },
+  triggers: { events: ['compaction', 'stopped'], intervalSeconds: 600, toolCalls: 0, cooldownSeconds: 300, reportWaitSeconds: 0 },
   returns: ['entries', 'asks'],
   builtIn: true,
   savedIn: null,
@@ -67,14 +67,16 @@ it('lists each preset with its kind, when it runs, and where it comes from', asy
   expect(row.textContent).toContain('Scribe · compaction · chat stopped · every 10 min');
 });
 
-it('opens a built-in with its prompt and kind in settings rows, and no events to pick', async () => {
+it('opens a built-in with its prompt, kind and own events and timer in settings rows', async () => {
   await shown('p1');
   const prompt = await openScribe();
   expect(prompt.value).toBe('You are the scribe.');
   expect(screen.getByRole('radio', { name: 'Scribe' }).getAttribute('data-state')).toBe('on');
-  expect(screen.queryByLabelText('When a turn ends')).toBeNull();
-  expect(screen.queryByLabelText('Every')).toBeNull();
-  expect(screen.queryByLabelText('After')).toBeNull();
+  expect(screen.getByLabelText('When a turn ends').getAttribute('data-state')).toBe('unchecked');
+  expect(screen.getByLabelText('When a compaction starts').getAttribute('data-state')).toBe('checked');
+  expect(screen.getByLabelText('When the chat stops').getAttribute('data-state')).toBe('checked');
+  expect((screen.getByLabelText('Every') as HTMLInputElement).value).toBe('10');
+  expect((screen.getByLabelText('After') as HTMLInputElement).value).toBe('0');
   expect(screen.getByLabelText('Watch workers').getAttribute('data-state')).toBe('checked');
 });
 
@@ -86,7 +88,7 @@ it('saves a change for the project, and lists it as Edited', async () => {
   await screen.findByRole('status');
   expect(saved.scribe.savedIn).toBe('project');
   expect(saved.scribe.kind).toBe('scribe');
-  expect(saved.scribe.triggers).toEqual({ cooldownSeconds: 300 });
+  expect(saved.scribe.triggers).toEqual({ events: ['compaction', 'stopped'], intervalSeconds: 600, toolCalls: 0, cooldownSeconds: 300, reportWaitSeconds: 0 });
   expect(asks.find((a) => a.action === 'preset.save')?.projectId).toBe('p1');
 
   fireEvent.click(screen.getByTestId('back-to-list'));
@@ -165,8 +167,8 @@ it('refuses to save a new preset without a prompt', async () => {
 });
 
 it('summarises when each kind runs, and reads a kind a preset does not say', () => {
-  expect(runsSummary('guard', ['warnings'])).toBe('Guard · each stop · every 30 tool calls');
-  expect(runsSummary('guard', ['concerns'])).toBe('Guard · each stop');
+  expect(runsSummary('guard', { events: ['turn-end', 'worker-report'], toolCalls: 30 })).toBe('Guard · turn end · worker report · every 5 min · every 30 tool calls');
+  expect(runsSummary('guard', { events: ['turn-end'], intervalSeconds: 0 })).toBe('Guard · turn end');
   expect(kindOf({ returns: ['entries', 'asks'] })).toBe('scribe');
   expect(kindOf({ returns: ['concerns'] })).toBe('guard');
   expect(sourceOf({ ...SCRIBE, savedIn: 'install' }, 'project').label).toBe('All projects');

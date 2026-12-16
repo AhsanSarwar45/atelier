@@ -30,11 +30,87 @@ const WATCHER_USAGE: &str = "usage:
   atelier tool watcher preset delete ID --scope project|install
   atelier tool watcher add PRESET [--cooldown SECONDS]
   atelier tool watcher list
+  atelier tool watcher show ID                (every setting it runs with)
+  atelier tool watcher set ID [SETTINGS] [--file FILE]   (settings JSON, or stdin when no SETTINGS flag)
   atelier tool watcher pause ID | resume ID | run ID | stop ID | remove ID
   atelier tool watcher runs ID
   atelier tool watcher notes
   atelier tool watcher dismiss NOTE --reason TEXT
+
+SETTINGS of `set`, each changing only this chat's watcher, not its preset:
+  --events turn-end,worker-report,compaction,stopped (or none)
+  --every SECONDS (0 for no timer)   --tool-calls N (0 for none)
+  --cooldown SECONDS   --report-wait SECONDS
+  --notes-to auto|chat|orchestrator   --when after-tool-call|turn-end   --urgent on|off
+  --read-chars N   --tool-output-chars N   --asked-chars N   --call-timeout SECONDS
+  --pause-after N   --memory-facts N   --memory-notes N
+  --judge on|off   --ask-why on|off
 ";
+
+/// The flags of `watcher set`: (flag, group, setting, kind of value).
+const SET_FLAGS: [(&str, &str, &str, &str); 18] = [
+    ("--every", "triggers", "intervalSeconds", "number"),
+    ("--tool-calls", "triggers", "toolCalls", "number"),
+    ("--events", "triggers", "events", "list"),
+    ("--cooldown", "triggers", "cooldownSeconds", "number"),
+    ("--report-wait", "triggers", "reportWaitSeconds", "number"),
+    ("--notes-to", "delivery", "notesTo", "text"),
+    ("--when", "delivery", "when", "text"),
+    ("--urgent", "delivery", "urgent", "switch"),
+    ("--read-chars", "limits", "readChars", "number"),
+    ("--tool-output-chars", "limits", "toolOutputChars", "number"),
+    ("--asked-chars", "limits", "askedChars", "number"),
+    ("--call-timeout", "limits", "callTimeoutSeconds", "number"),
+    ("--pause-after", "limits", "pauseAfterFailures", "number"),
+    ("--memory-facts", "limits", "memoryFacts", "number"),
+    ("--memory-notes", "limits", "memoryThreads", "number"),
+    ("--judge", "", "judge", "switch"),
+    ("--ask-why", "", "askWhy", "switch"),
+    ("--file", "", "", "file"),
+];
+
+/// Whether `watcher set`'s `rest` names a setting as a flag.
+fn sets_by_flag(rest: &[String]) -> bool {
+    SET_FLAGS.iter().any(|(name, _, _, kind)| *kind != "file" && rest.iter().any(|word| word == name))
+}
+
+/// The request `watcher set` sends for chat `session`: `rest` is its words
+/// from `set` on; `file` the settings JSON it was given, which its flags change.
+fn set_body(session: &str, rest: &[String], file: Option<Value>) -> Result<Value, String> {
+    let words = plain(rest.get(1..).unwrap_or_default());
+    let id = words.first().cloned().ok_or_else(|| format!("name the watcher: atelier tool watcher set ID [SETTINGS]\n\n{WATCHER_USAGE}"))?;
+    let mut settings = file.unwrap_or_else(|| json!({}));
+    if !settings.is_object() {
+        return Err("the settings JSON is an object of triggers, delivery, limits, judge and askWhy".into());
+    }
+    for (name, group, key, kind) in SET_FLAGS {
+        let Some(given) = flag(rest, name) else { continue };
+        let value = match kind {
+            "number" => json!(given.parse::<u64>().map_err(|_| format!("{name} takes a whole number of 0 or more, not {given}"))?),
+            "list" if given == "none" => json!([]),
+            "list" => json!(given.split(',').map(str::trim).filter(|e| !e.is_empty()).collect::<Vec<_>>()),
+            "switch" => match given {
+                "on" | "true" | "yes" => json!(true),
+                "off" | "false" | "no" => json!(false),
+                _ => return Err(format!("{name} takes on or off, not {given}")),
+            },
+            "text" => json!(given),
+            _ => continue,
+        };
+        if group.is_empty() {
+            settings[key] = value;
+        } else {
+            if !settings[group].is_object() {
+                settings[group] = json!({});
+            }
+            settings[group][key] = value;
+        }
+    }
+    if settings.as_object().is_some_and(serde_json::Map::is_empty) {
+        return Err(format!("give at least one setting to change\n\n{WATCHER_USAGE}"));
+    }
+    Ok(json!({"action": "settings", "session": session, "watcher": id, "settings": settings}))
+}
 
 fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
     rest.iter().position(|word| word == name).and_then(|at| rest.get(at + 1)).map(String::as_str)
@@ -258,6 +334,15 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
             json!({"action": "add", "session": session, "preset": id()?, "triggers": triggers})
         }
         "notes" => json!({"action": "notes", "session": session}),
+        "set" => {
+            id()?;
+            let file = if flag(rest, "--file").is_some() || !sets_by_flag(rest) { Some(json_input(rest)?) } else { None };
+            set_body(&session, rest, file)?
+        }
+        "show" => {
+            id()?;
+            json!({"action": "list", "session": session})
+        }
         "dismiss" => {
             let note = id()?.trim_start_matches('#').parse::<i64>().map_err(|_| WATCHER_USAGE.to_string())?;
             let reason = flag(rest, "--reason").map(str::trim).filter(|r| !r.is_empty())
@@ -269,6 +354,17 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
     };
     let value = post("/api/workbench/watchers", &body).await?;
     match action {
+        "show" => {
+            let wanted = id()?;
+            let found = value["watchers"].as_array().into_iter().flatten().find(|w| w["id"] == wanted.as_str())
+                .ok_or_else(|| format!("{wanted} is not a watcher of this chat"))?;
+            let shown = json!({"id": found["id"], "name": found["name"], "kind": found["kind"], "triggers": found["triggers"],
+                               "delivery": found["delivery"], "limits": found["limits"], "judge": found["judge"], "askWhy": found["askWhy"]});
+            println!("{}", serde_json::to_string_pretty(&shown).unwrap_or_default());
+        }
+        "set" => {
+            println!("{} now runs with:\n{}", value["watcher"].as_str().unwrap_or(""), serde_json::to_string_pretty(&value["settings"]).unwrap_or_default());
+        }
         "presets" => {
             for preset in value["presets"].as_array().cloned().unwrap_or_default() {
                 println!("{}  {}  ({})", preset["id"].as_str().unwrap_or(""), preset["name"].as_str().unwrap_or(""), source(&preset));
@@ -327,4 +423,26 @@ pub async fn watcher(rest: &[String]) -> Result<i32, String> {
         _ => println!("Done."),
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod watcher_set_tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn watcher_set_sends_the_settings_it_is_given() {
+        let body = set_body("chat-1", &words("set verification --every 300 --tool-calls 20 --events turn-end,compaction --cooldown 60"), None).unwrap();
+        assert_eq!(body["action"], "settings");
+        assert_eq!(body["watcher"], "verification");
+        assert_eq!(body["settings"]["triggers"], json!({"intervalSeconds": 300, "toolCalls": 20, "events": ["turn-end", "compaction"], "cooldownSeconds": 60}));
+        let file = json!({"delivery": {"when": "turn-end"}, "limits": {"readChars": 4000}});
+        let body = set_body("chat-1", &words("set verification"), Some(file.clone())).unwrap();
+        assert_eq!(body["settings"], file);
+        assert!(set_body("chat-1", &words("set verification --every soon"), None).is_err());
+        assert!(set_body("chat-1", &words("set"), None).is_err());
+    }
 }

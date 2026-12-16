@@ -37,7 +37,21 @@ import { request } from '@/lib/api';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu, StateDot, type Tone } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
+import {
+  runsSummary,
+  settingsDraftOf,
+  settingsOfDraft,
+  WatcherSettingsFields,
+  type PartialSettings,
+  type SettingsDraft,
+  type WatcherDelivery,
+  type WatcherKind,
+  type WatcherLimits,
+  type WatcherTriggers,
+} from './watcher-settings-fields';
 import { slugOf } from './workflows-settings';
+
+export { runsSummary, type WatcherKind };
 
 type Place = 'project' | 'install';
 
@@ -46,9 +60,17 @@ export interface WatcherPreset {
   name: string;
   prompt: string;
   scope: 'tree' | 'chat';
-  /** A scribe keeps the ledger; a guard checks the work and sends notes. The kind decides when it runs. */
+  /** A scribe keeps the ledger; a guard checks the work and sends notes. The kind gives the defaults of the settings below. */
   kind?: WatcherKind;
-  triggers: { cooldownSeconds?: number };
+  /** When it runs: events, timer, tool calls, cooldown and report wait. */
+  triggers: WatcherTriggers;
+  /** Where and when its notes go, and whether urgent concerns interrupt. */
+  delivery?: WatcherDelivery;
+  limits?: WatcherLimits;
+  /** Whether the outcome judge reads if its notes were acted on. */
+  judge?: boolean;
+  /** Whether the Scribe asks a chat why an attempt failed. */
+  askWhy?: boolean;
   /** The kinds of reply the watcher sends back; absent means every kind. */
   returns?: string[];
   builtIn: boolean;
@@ -58,8 +80,6 @@ export interface WatcherPreset {
 }
 
 export const NEW_PRESET = 'new';
-
-export type WatcherKind = 'guard' | 'scribe';
 
 export const WATCHER_KINDS: { id: WatcherKind; label: string }[] = [
   { id: 'guard', label: 'Guard' },
@@ -75,20 +95,11 @@ export const KINDS: { id: string; label: string; description: string }[] = [
   { id: 'asks', label: 'Questions', description: 'Asks the chat for a missing explanation or measurement' },
 ];
 
-/** The cooldown, in seconds, of a preset that does not say. */
-const COOLDOWN_SECONDS = 180;
-
 /** A preset's kind: the one it says, or else a guard when it sends notes and a scribe otherwise, as the server decides. */
 export function kindOf(preset: Pick<WatcherPreset, 'kind' | 'returns'>): WatcherKind {
   if (preset.kind) return preset.kind;
   const returns = preset.returns ?? KINDS.map((k) => k.id);
   return returns.some((k) => k === 'warnings' || k === 'drift' || k === 'concerns') ? 'guard' : 'scribe';
-}
-
-/** When a watcher of this kind runs (docs/designs/watchers-and-topics.md §4): "Guard · each stop · 30 tool calls". */
-export function runsSummary(kind: WatcherKind, returns: string[]): string {
-  if (kind === 'scribe') return 'Scribe · compaction · chat stopped · every 10 min';
-  return returns.includes('warnings') ? 'Guard · each stop · every 30 tool calls' : 'Guard · each stop';
 }
 
 /** Where a preset comes from, as this screen sees it, and the dot it wears. */
@@ -189,7 +200,7 @@ export function WatcherPresetsSettings({ projectId, item, onItem }: {
                   key={preset.id}
                   testId={`watcher-preset-row-${preset.id}`}
                   title={preset.name}
-                  subtitle={runsSummary(kindOf(preset), preset.returns ?? KINDS.map((k) => k.id))}
+                  subtitle={runsSummary(kindOf(preset), preset.triggers ?? {})}
                   tone={source.tone}
                   stateLabel={source.label}
                   showState
@@ -211,30 +222,34 @@ interface Draft {
   name: string;
   prompt: string;
   kind: WatcherKind;
-  cooldown: string;
   returns: string[];
   tree: boolean;
+  settings: SettingsDraft;
+}
+
+/** A preset's settings, as the server keeps them. */
+function settingsOf(preset: WatcherPreset): PartialSettings {
+  return { triggers: preset.triggers, delivery: preset.delivery, limits: preset.limits, judge: preset.judge, askWhy: preset.askWhy };
 }
 
 function draftOf(preset: WatcherPreset | null): Draft {
   const all = KINDS.map((k) => k.id);
-  if (!preset) return { name: '', prompt: '', kind: 'guard', cooldown: String(COOLDOWN_SECONDS / 60), returns: all, tree: true };
-  const cooldownSeconds = preset.triggers.cooldownSeconds ?? COOLDOWN_SECONDS;
+  if (!preset) return { name: '', prompt: '', kind: 'guard', returns: all, tree: true, settings: settingsDraftOf('guard', {}) };
+  const kind = kindOf(preset);
   return {
     name: preset.name,
     prompt: preset.prompt,
-    kind: kindOf(preset),
-    cooldown: cooldownSeconds > 0 ? String(Math.round(cooldownSeconds / 60)) : '',
+    kind,
     returns: preset.returns ? all.filter((k) => preset.returns?.includes(k)) : all,
     tree: preset.scope !== 'chat',
+    settings: settingsDraftOf(kind, settingsOf(preset)),
   };
 }
 
-/** A whole number of 0 or more from a field; empty is 0, anything else null. */
-function whole(text: string): number | null {
-  if (text.trim() === '') return 0;
-  const value = Number(text);
-  return Number.isInteger(value) && value >= 0 ? value : null;
+/** The triggers the fields say, for the summary; a field not yet a number counts as 0. */
+function settingsOfDraftTriggers(draft: SettingsDraft): WatcherTriggers {
+  const number = (text: string) => (Number.isFinite(Number(text)) ? Number(text) : 0);
+  return { events: draft.events, intervalSeconds: Math.round(number(draft.every) * 60), toolCalls: number(draft.after) };
 }
 
 function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChanged, onDuplicate, onBack }: {
@@ -268,11 +283,17 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
   const resets = own && preset?.replaces;
   const source = preset ? sourceOf(preset, here) : null;
 
+  /** A new kind; settings still on the old kind's defaults move to the new kind's. */
+  const changeKind = (kind: WatcherKind) => {
+    const untouched = JSON.stringify(draft.settings) === JSON.stringify(settingsDraftOf(draft.kind, {}));
+    edit({ kind, ...(untouched ? { settings: settingsDraftOf(kind, {}) } : {}) });
+  };
+
   async function save() {
-    const cooldown = whole(draft.cooldown);
     if (!draft.name.trim()) return setError('Name is required');
     if (!draft.prompt.trim()) return setError('Prompt is required');
-    if (cooldown === null) return setError('Enter the cooldown as a whole number of minutes');
+    const read = settingsOfDraft(draft.settings);
+    if ('error' in read) return setError(read.error);
     // Only the scribe records entries; a guard's are dropped.
     const returns = draft.returns.filter((k) => draft.kind === 'scribe' || k !== 'entries');
     if (returns.length === 0) return setError('Choose at least one thing the watcher sends back');
@@ -292,7 +313,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
           output: 'notice',
           kind: draft.kind,
           returns,
-          triggers: { cooldownSeconds: cooldown * 60 },
+          ...read.settings,
         },
       });
       setNotice('Saved');
@@ -337,7 +358,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         meta={
           <>
             {source && <span className="inline-flex items-center gap-1.5"><StateDot tone={source.tone} />{source.label}</span>}
-            <span>{runsSummary(draft.kind, draft.returns)}</span>
+            <span>{runsSummary(draft.kind, settingsOfDraftTriggers(draft.settings))}</span>
           </>
         }
         actions={
@@ -379,6 +400,26 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         <SettingRow label="Watch workers" description="Also read the workers this chat starts" htmlFor="watcher-preset-tree">
           <Switch id="watcher-preset-tree" checked={draft.tree} onCheckedChange={(tree) => edit({ tree })} />
         </SettingRow>
+        <SettingRow
+          label="Kind"
+          description={draft.kind === 'scribe'
+            ? 'Keeps the ledger: one run reads every chat of its tree and records what they tried, measured and decided.'
+            : "Checks the work and sends notes. A worker's report waits for its notes."}
+        >
+          <ToggleGroup
+            type="single"
+            size="xs"
+            aria-label="Kind"
+            value={draft.kind}
+            onValueChange={(value) => value && changeKind(value as WatcherKind)}
+          >
+            {WATCHER_KINDS.map((k) => (
+              <ToggleGroupItem key={k.id} value={k.id} aria-label={k.label}>
+                {k.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SettingRow>
       </SettingsGroup>
 
       <section className="mb-8">
@@ -395,34 +436,12 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         />
       </section>
 
-      <SettingsGroup title="Runs" description="Runs only if the chat has new activity since the last run.">
-        <SettingRow
-          label="Kind"
-          description={draft.kind === 'scribe'
-            ? 'Keeps the ledger. Reads the chats on compaction, when a chat stops for good, and every 10 minutes.'
-            : 'Checks the work at each stop and sends notes. One that sends repeat warnings also checks every 30 tool calls.'}
-        >
-          <ToggleGroup
-            type="single"
-            size="xs"
-            aria-label="Kind"
-            value={draft.kind}
-            onValueChange={(value) => value && edit({ kind: value as WatcherKind })}
-          >
-            {WATCHER_KINDS.map((k) => (
-              <ToggleGroupItem key={k.id} value={k.id} aria-label={k.label}>
-                {k.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </SettingRow>
-        <SettingRow label="Cooldown" description="The shortest time between two runs on one chat. Anything that happens meanwhile is read in the next run." htmlFor="watcher-preset-cooldown">
-          <div className="flex items-center gap-2">
-            <Input id="watcher-preset-cooldown" type="number" min={0} inputMode="numeric" value={draft.cooldown} placeholder="None" onChange={(e) => edit({ cooldown: e.target.value })} className="w-24" />
-            <span className="text-sm text-t-muted">minutes</span>
-          </div>
-        </SettingRow>
-      </SettingsGroup>
+      <WatcherSettingsFields
+        kind={draft.kind}
+        draft={draft.settings}
+        idPrefix="watcher-preset"
+        onChange={(change) => edit({ settings: { ...draft.settings, ...change } })}
+      />
 
       <SettingsGroup title="Sends back" description="Anything else in the watcher's reply is ignored.">
         {KINDS.filter((kind) => draft.kind === 'scribe' || kind.id !== 'entries').map((kind) => (

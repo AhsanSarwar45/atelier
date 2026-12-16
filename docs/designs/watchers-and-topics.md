@@ -107,32 +107,64 @@ events was what let a Scribe run on every tool call.
 
 ## 4. When watchers run
 
+Every part of a watcher's behaviour is a setting. The kind (guard or
+Scribe) only gives the defaults below; nothing about when a watcher runs,
+where its notes go or how much it reads is fixed by its kind in code. A
+preset holds the settings, and each chat's own watcher holds a copy that
+can be changed without changing the preset: in Settings > Watchers, from
+Settings on the watcher's card, or with `atelier tool watcher set ID`.
+A setting left out takes the kind's default.
+
+### The settings
+
+| Group | Setting | Meaning | Guard default | Scribe default |
+|---|---|---|---|---|
+| `triggers` | `events` | What starts a run: `turn-end` (its own chat's turn ends), `worker-report` (a worker's turn ends, before its report reaches the chat), `compaction` (a compaction starts), `stopped` (the chat is closed for good) | `turn-end`, `worker-report` | `compaction`, `stopped` |
+| | `intervalSeconds` | A run on a timer while the chat has new activity; 0 for none | 300 | 600 |
+| | `toolCalls` | A run after this many tool calls since the last; 0 for none | 0 | 0 |
+| | `cooldownSeconds` | The least time between two runs on one chat; an event in the cooldown is read by the next run, never lost | 180 | 180 |
+| | `reportWaitSeconds` | How long a worker's report waits for a guard's notes | 180 | 180 |
+| `delivery` | `notesTo` | `auto` (a worker's notes go to its orchestrator, a chat's to itself), `chat` or `orchestrator` | `auto` | `auto` |
+| | `when` | `after-tool-call` or `turn-end` | `after-tool-call` | `after-tool-call` |
+| | `urgent` | Whether an urgent concern stops the chat | on | on (the built-in Scribe: off) |
+| `limits` | `readChars` | The most new activity one run reads | 12000 | 12000 |
+| | `toolOutputChars` | The end of each tool output a run reads | 600 | 600 |
+| | `askedChars` | How much of what the chat was asked a run reads | 8000 | 8000 |
+| | `callTimeoutSeconds` | A longer model call counts as failed | 600 | 600 |
+| | `pauseAfterFailures` | Failed runs in a row before the watcher pauses | 3 | 3 |
+| | `memoryFacts`, `memoryThreads` | Facts and notes from earlier runs a run is told | 60, 12 | 60, 12 |
+| | `judge` | Whether the outcome judge reads if its notes were acted on | on | on (the built-in Scribe: off) |
+| | `askWhy` | Whether the Scribe asks a chat why an attempt failed | on (built-in guards: off; only the Scribe asks) | on |
+
+The guard and Scribe defaults above are the kind defaults. The built-in
+presets spell out every setting they run with:
+
+| Built-in | Events | Timer | Tool calls | Cooldown |
+|---|---|---|---|---|
+| Redundancy guard | turn end, worker report | 5 min | 30 | 120 s |
+| Drift guard | turn end, worker report | 5 min | — | 300 s |
+| Performance guard | turn end, worker report | 5 min | — | 300 s |
+| Verification guard | turn end, worker report | 5 min | — | 120 s |
+| Scribe | compaction, chat stopped | 10 min | — | 300 s |
+
+A watcher needs at least one event, a timer or a tool-call count; one with
+none is refused. Every run, however it starts, runs only if a covered chat
+has new activity since the last.
+
 ### Guards
 
-A guard checks a chat at each of its **stops**: a mid-turn state goes to
-`idle`, `waiting_for_agents`, `stopped` or `errored`, and no queued message
-continues it. There are two kinds of stop.
-
-- **A report stop**: the chat has something to say. It recorded a ledger
-  entry, asked a question, said it finished, or ended `idle` (not waiting on
-  anything it started).
-- **A quiet stop**: the chat ended `waiting_for_agents` (a task it started
-  is still running), recorded no entry and asked nothing since its last
-  report. This rule is deterministic and needs no model.
-
-`redundancy` also runs after every 30 tool calls while a chat works, to
-catch a repeat while it is under way. It can only send an urgent stop
-mid-turn; anything else waits for the next stop.
-
-A guard runs on one chat at most once per 120 s. A stop within the
-cooldown is read by the next run, never lost.
+A guard's report stop (the chat recorded an entry, asked something, said it
+finished, or ended `idle`) and quiet stop (`waiting_for_agents`, nothing
+new to say) are both turn ends. Its timer checks the chat while it works,
+so a chat that starts no workers is still checked. A tool-call count can
+only send an urgent stop mid-turn; anything else waits for the next stop.
 
 ### Scribe
 
-The Scribe runs every 10 minutes, as **one run over every chat in the tree
-that did something new**. It also runs when a chat stops for good (stopped,
-archived, deleted) and when a compaction starts, so nothing is lost with
-the context. It never runs on a report or a tool-call count.
+By default the Scribe runs every 10 minutes, as **one run over every chat
+in the tree that did something new**, and when a chat stops for good or a
+compaction starts, so nothing is lost with the context. It can also be
+given turn-end events or a tool-call count.
 
 ## 5. Where replies go
 
@@ -252,8 +284,13 @@ gets a "rarely useful" mark. The user decides what to do with it.
   any earlier built-in default, is reset to the current built-in. This
   fixes the corsetta Scribe. A watcher the user changed keeps its settings,
   and the card notes that it differs from the built-in.
-- Preset fields become: kind, prompt, sends back, cooldown, and model.
-  Events, interval and tool-call counts move into the kind.
+- Preset fields are: kind, prompt, sends back, scope, and every setting of
+  §4 (`triggers`, `delivery`, `limits`, `judge`, `askWhy`). The kind only
+  gives the defaults of the settings a preset leaves out.
+- At start, every watcher and saved preset is completed: a missing setting
+  is filled from the built-in of the same id, else from its kind. A chat's
+  built-in watcher still on an earlier built-in's triggers moves to the
+  current ones; one the user changed keeps its change.
 
 ## 9. Topics
 

@@ -297,16 +297,16 @@ pub fn dismiss_note(db: &Connection, chat: &str, id: i64, reason: &str) -> Resul
 }
 
 /// Chat `chat` answered: the notes sent to it that have no answer yet take
-/// `reply` as their answer. Their ids and texts, for the outcome judge.
-pub fn answer_notes(db: &Connection, chat: &str, reply: &str) -> Result<Vec<(i64, String)>, String> {
-    let answered: Vec<(i64, String)> = {
+/// `reply` as their answer. Their ids, texts and watchers, for the outcome judge.
+pub fn answer_notes(db: &Connection, chat: &str, reply: &str) -> Result<Vec<(i64, String, String)>, String> {
+    let answered: Vec<(i64, String, String)> = {
         let mut statement = db.prepare(
-            "SELECT seq, text FROM watcher_note WHERE chat = ?1 AND sent_at IS NOT NULL AND reply IS NULL AND outcome IS NULL ORDER BY seq",
+            "SELECT seq, text, watcher FROM watcher_note WHERE chat = ?1 AND sent_at IS NOT NULL AND reply IS NULL AND outcome IS NULL ORDER BY seq",
         ).map_err(|e| e.to_string())?;
-        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?))).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(|e| e.to_string())?;
         rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
     };
-    for (id, _) in &answered {
+    for (id, _, _) in &answered {
         db.execute("UPDATE watcher_note SET reply = ?2 WHERE seq = ?1", params![id, reply]).map_err(|e| e.to_string())?;
     }
     Ok(answered)

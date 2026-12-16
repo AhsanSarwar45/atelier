@@ -5,7 +5,7 @@
 //! with, so changing a preset changes only watchers added afterwards.
 
 use super::ledger::{read, write};
-use super::watchers::{built_in, COOLDOWN, KINDS};
+use super::watchers::{built_in, KINDS};
 use super::{ApiError, WorkbenchState};
 use serde_json::{json, Value};
 
@@ -86,8 +86,8 @@ pub(super) async fn effective(state: &WorkbenchState, project: Option<&str>) -> 
     Ok(all)
 }
 
-/// The preset as it is stored, or why it cannot be.
-fn checked(preset: &Value) -> Result<Value, String> {
+/// The preset as it is stored, with every setting it runs with, or why it cannot be.
+pub(super) fn checked(preset: &Value) -> Result<Value, String> {
     let text = |key: &str| preset.get(key).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
     let id = text("id").ok_or("a preset needs an id")?;
     if id.len() > 40 || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') || id.starts_with('-') {
@@ -103,15 +103,6 @@ fn checked(preset: &Value) -> Result<Value, String> {
     if output != "notice" {
         return Err(format!("output must be \"notice\", not {output}"));
     }
-    let triggers = preset.get("triggers").cloned().unwrap_or_else(|| json!({}));
-    if !triggers.is_object() {
-        return Err("triggers is an object: cooldownSeconds".into());
-    }
-    // Events, interval and tool calls belong to the kind; any sent are dropped.
-    let cooldown = match triggers.get("cooldownSeconds") {
-        None | Some(Value::Null) => COOLDOWN,
-        Some(value) => value.as_u64().ok_or_else(|| format!("cooldownSeconds must be an integer ≥ 0, not {value}"))?,
-    };
     let returns: Vec<&str> = match preset.get("returns") {
         None | Some(Value::Null) => KINDS.to_vec(),
         Some(Value::Array(kinds)) => {
@@ -142,9 +133,14 @@ fn checked(preset: &Value) -> Result<Value, String> {
             None => super::watchers::kind_of(&json!({"returns": returns})),
         },
     };
+    // Every setting, those it leaves out from its kind (docs/designs/watchers-and-topics.md §4).
+    let mut with_kind = preset.clone();
+    with_kind["kind"] = json!(kind);
+    let settings = super::watchers::checked_settings(&with_kind)?;
     Ok(json!({
         "id": id, "name": name, "kind": kind, "prompt": prompt, "scope": scope, "output": output, "builtIn": false,
-        "edited": true, "returns": returns, "triggers": {"cooldownSeconds": cooldown},
+        "edited": true, "returns": returns, "triggers": settings["triggers"], "delivery": settings["delivery"],
+        "limits": settings["limits"], "judge": settings["judge"], "askWhy": settings["askWhy"],
     }))
 }
 
@@ -199,8 +195,8 @@ mod tests {
         assert_eq!(preset["builtIn"], false);
         assert_eq!(preset["kind"], "guard", "a preset that returns notes is a guard");
         assert_eq!(preset["edited"], true);
-        assert!(preset["triggers"].get("intervalSeconds").is_none(), "the interval belongs to the kind: {preset}");
-        assert_eq!(preset["triggers"]["cooldownSeconds"], COOLDOWN);
+        assert_eq!(preset["triggers"]["intervalSeconds"], 600, "the interval it was saved with was dropped: {preset}");
+        assert_eq!(preset["triggers"]["cooldownSeconds"], super::super::watchers::COOLDOWN);
         assert_eq!(preset["returns"], json!(KINDS));
     }
 
@@ -235,4 +231,48 @@ mod tests {
         preset["returns"] = json!(["gossip"]);
         assert!(checked(&preset).unwrap_err().contains("not a kind"));
     }
+
+    #[test]
+    fn a_preset_keeps_every_setting_it_is_saved_with() {
+        let mut preset = base();
+        preset["triggers"] = json!({"events": ["turn-end", "compaction"], "intervalSeconds": 240, "toolCalls": 15,
+                                    "cooldownSeconds": 60, "reportWaitSeconds": 30});
+        preset["delivery"] = json!({"notesTo": "orchestrator", "when": "turn-end", "urgent": false});
+        preset["limits"] = json!({"readChars": 4000, "callTimeoutSeconds": 90, "pauseAfterFailures": 5});
+        preset["judge"] = json!(false);
+        preset["askWhy"] = json!(false);
+        let kept = checked(&preset).unwrap();
+        assert_eq!(kept["triggers"], preset["triggers"]);
+        assert_eq!(kept["delivery"], preset["delivery"]);
+        assert_eq!(kept["limits"]["readChars"], 4000);
+        assert_eq!(kept["limits"]["callTimeoutSeconds"], 90);
+        assert_eq!(kept["limits"]["pauseAfterFailures"], 5);
+        assert_eq!((kept["judge"].clone(), kept["askWhy"].clone()), (json!(false), json!(false)));
+    }
+
+    #[test]
+    fn bad_settings_are_refused_with_what_is_allowed() {
+        let with = |path: &str, value: Value| {
+            let mut preset = base();
+            preset["triggers"] = json!({});
+            preset["delivery"] = json!({});
+            preset["limits"] = json!({});
+            preset["judge"] = json!(true);
+            *preset.pointer_mut(path).unwrap_or_else(|| panic!("{path}")) = value;
+            checked(&preset)
+        };
+        let set = |parent: &str, key: &str, value: Value| {
+            let mut preset = base();
+            preset[parent] = json!({key: value});
+            checked(&preset)
+        };
+        assert!(set("triggers", "events", json!(["lunch"])).unwrap_err().contains("not an event"));
+        assert!(set("triggers", "intervalSeconds", json!(-1)).unwrap_err().contains("integer"));
+        assert!(set("triggers", "toolCalls", json!("many")).unwrap_err().contains("integer"));
+        assert!(set("delivery", "notesTo", json!("everyone")).unwrap_err().contains("notesTo"));
+        assert!(set("delivery", "when", json!("never")).unwrap_err().contains("when"));
+        assert!(set("limits", "readChars", json!(0)).unwrap_err().contains("readChars"));
+        assert!(with("/judge", json!("yes")).unwrap_err().contains("judge"));
+    }
 }
+

@@ -84,19 +84,21 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     await expect(scribeRow).toContainText('Scribe · compaction · chat stopped · every 10 min');
     await page.screenshot({ path: `${SHOTS}/settings-list.png` });
 
-    // 2. A built-in shows its prompt and kind as settings rows; the kind decides when it runs.
+    // 2. A built-in shows its prompt, kind and every setting it runs with as settings rows.
     await scribeRow.click();
     const prompt = presets.getByLabel('Prompt');
     await expect(prompt).toHaveValue(/^You are the scribe/);
     await expect(presets.getByRole('radio', { name: 'Scribe' })).toHaveAttribute('data-state', 'on');
-    await expect(presets.getByLabel('When a turn ends')).toHaveCount(0);
-    await expect(presets.getByLabel('Every')).toHaveCount(0);
+    await expect(presets.getByLabel('When a turn ends')).toHaveAttribute('data-state', 'unchecked');
+    await expect(presets.getByLabel('When a compaction starts')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('When the chat stops')).toHaveAttribute('data-state', 'checked');
+    await expect(presets.getByLabel('Every')).toHaveValue('10');
     await expect(presets.getByLabel('Cooldown')).toHaveValue('5');
     await expect(presets.getByLabel('Ledger entries')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Questions')).toHaveAttribute('data-state', 'checked');
     await expect(presets.getByLabel('Concerns')).toHaveAttribute('data-state', 'unchecked');
     await page.screenshot({ path: `${SHOTS}/settings-editor.png` });
-    await presets.getByRole('radio', { name: 'Scribe' }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await presets.getByLabel('When a turn ends').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: `${SHOTS}/settings-runs.png` });
 
     // 3. Changed for this project; the command line sees the change.
@@ -108,7 +110,7 @@ test('presets are edited, reset, copied and deleted from the Watchers section', 
     const shown = watcher(chat, ['preset', 'show', 'scribe']);
     expect(JSON.parse(shown).prompt).toBe('Record only benchmark results.');
     expect(JSON.parse(shown).kind).toBe('scribe');
-    expect(JSON.parse(shown).triggers).toEqual({ cooldownSeconds: 600 });
+    expect(JSON.parse(shown).triggers).toEqual({ events: ['compaction', 'stopped'], intervalSeconds: 600, toolCalls: 0, cooldownSeconds: 600, reportWaitSeconds: 0 });
     expect(JSON.parse(shown).returns).toEqual(['entries']);
     await page.reload();
     await expect(presets.getByLabel('Cooldown')).toHaveValue('10');

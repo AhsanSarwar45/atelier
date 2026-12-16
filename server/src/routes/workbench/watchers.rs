@@ -92,20 +92,257 @@ fn entry_types() -> String {
     text
 }
 
-fn preset(id: &str, name: &str, kind: &str, prompt: &str, cooldown: u64, returns: &[&str]) -> Value {
-    json!({"id": id, "name": name, "kind": kind, "prompt": prompt, "scope": "tree", "triggers": {"cooldownSeconds": cooldown},
-           "returns": returns, "output": "notice", "builtIn": true})
+/// A built-in preset: its kind's settings with the triggers it names, so the
+/// preset spells out every setting it runs with.
+fn preset(id: &str, name: &str, kind: &str, prompt: &str, returns: &[&str], triggers: Value, judge: bool, ask_why: bool) -> Value {
+    let mut settings = kind_defaults(kind);
+    for (key, value) in triggers.as_object().into_iter().flatten() {
+        settings["triggers"][key] = value.clone();
+    }
+    // Only a guard raises concerns that may interrupt a turn.
+    settings["delivery"]["urgent"] = json!(kind == "guard");
+    json!({"id": id, "name": name, "kind": kind, "prompt": prompt, "scope": "tree", "returns": returns, "output": "notice", "builtIn": true,
+           "triggers": settings["triggers"], "delivery": settings["delivery"], "limits": settings["limits"], "judge": judge, "askWhy": ask_why})
 }
 
-/// The presets every chat is offered. Their kind decides when they run.
+/// The presets every chat is offered, each with every setting it runs with.
+/// The guards check at each turn end and worker report, and every five
+/// minutes during a long turn; the redundancy guard also every 30 tool calls,
+/// to catch a repeat while it is under way. The Scribe reads the tree before
+/// a compaction or a stop loses it, and every ten minutes.
 pub fn built_in() -> Vec<Value> {
+    let guard = |cooldown: u64, tool_calls: u64| json!({
+        "events": ["turn-end", "worker-report"], "intervalSeconds": 300, "toolCalls": tool_calls,
+        "cooldownSeconds": cooldown, "reportWaitSeconds": REPORT_WAIT,
+    });
+    let scribe = json!({"events": ["compaction", "stopped"], "intervalSeconds": 600, "toolCalls": 0, "cooldownSeconds": 300, "reportWaitSeconds": 0});
     vec![
-        preset("scribe", "Scribe", "scribe", SCRIBE, 300, &["entries", "asks"]),
-        preset("redundancy", "Redundancy guard", "guard", REDUNDANCY, 120, &["warnings"]),
-        preset("drift", "Drift guard", "guard", DRIFT, 300, &["drift"]),
-        preset("performance", "Performance guard", "guard", PERFORMANCE, 300, &["concerns", "asks"]),
-        preset("verification", "Verification guard", "guard", VERIFICATION, 120, &["concerns"]),
+        preset("scribe", "Scribe", "scribe", SCRIBE, &["entries", "asks"], scribe, false, true),
+        preset("redundancy", "Redundancy guard", "guard", REDUNDANCY, &["warnings"], guard(120, 30), true, false),
+        preset("drift", "Drift guard", "guard", DRIFT, &["drift"], guard(300, 0), true, false),
+        preset("performance", "Performance guard", "guard", PERFORMANCE, &["concerns", "asks"], guard(300, 0), true, false),
+        preset("verification", "Verification guard", "guard", VERIFICATION, &["concerns"], guard(120, 0), true, false),
     ]
+}
+
+// --- Settings ----------------------------------------------------------------------------
+// Every part of a watcher's behaviour is a setting of its config
+// (docs/designs/watchers-and-topics.md §4): its kind only gives the value
+// of one the config leaves out.
+
+/// What can start a watcher's run, besides its timer and tool calls.
+pub(super) const EVENTS: [&str; 4] = ["turn-end", "worker-report", "compaction", "stopped"];
+/// Where a watcher's notes go: `auto` sends a worker's to its orchestrator,
+/// `chat` to the chat it read, `orchestrator` every one of a worker's,
+/// urgent stops too, to its orchestrator.
+pub(super) const NOTES_TO: [&str; 3] = ["auto", "chat", "orchestrator"];
+/// When a note reaches a chat in a turn: after its current tool call, or once the turn ends.
+pub(super) const DELIVER: [&str; 2] = ["after-tool-call", "turn-end"];
+/// The limits and their values when a config leaves them out.
+const LIMITS: [(&str, u64); 7] = [
+    ("readChars", 12_000),
+    ("toolOutputChars", 600),
+    ("askedChars", 8000),
+    ("callTimeoutSeconds", 600),
+    ("pauseAfterFailures", 3),
+    ("memoryFacts", 60),
+    ("memoryThreads", 12),
+];
+const TRIGGER_NUMBERS: [&str; 4] = ["intervalSeconds", "toolCalls", "cooldownSeconds", "reportWaitSeconds"];
+
+/// Every setting of a watcher of `kind`, as a config leaving all of them out runs.
+pub(super) fn kind_defaults(kind: &str) -> Value {
+    let scribe = kind == "scribe";
+    let limits: serde_json::Map<String, Value> = LIMITS.iter().map(|(key, value)| (key.to_string(), json!(value))).collect();
+    json!({
+        "triggers": {
+            "events": if scribe { ["compaction", "stopped"] } else { ["turn-end", "worker-report"] },
+            "intervalSeconds": if scribe { 600 } else { 300 },
+            "toolCalls": 0,
+            "cooldownSeconds": COOLDOWN,
+            "reportWaitSeconds": REPORT_WAIT,
+        },
+        "delivery": {"notesTo": "auto", "when": "after-tool-call", "urgent": true},
+        "limits": limits,
+        "judge": true,
+        "askWhy": true,
+    })
+}
+
+/// The settings `config` gives, checked, with each it leaves out taken from
+/// its kind: `{triggers, delivery, limits, judge, askWhy}`, or what is wrong.
+pub(super) fn checked_settings(config: &Value) -> Result<Value, String> {
+    let mut full = kind_defaults(kind_of(config));
+    let allowed = |group: &str| -> Vec<&str> {
+        match group {
+            "triggers" => ["events"].into_iter().chain(TRIGGER_NUMBERS).collect(),
+            "delivery" => vec!["notesTo", "when", "urgent"],
+            _ => LIMITS.iter().map(|(key, _)| *key).collect(),
+        }
+    };
+    for group in ["triggers", "delivery", "limits"] {
+        let given = match config.get(group) {
+            None | Some(Value::Null) => continue,
+            Some(Value::Object(given)) => given,
+            Some(other) => return Err(format!("{group} is an object of {}, not {other}", allowed(group).join(", "))),
+        };
+        for (key, value) in given {
+            if value.is_null() {
+                continue;
+            }
+            if !allowed(group).contains(&key.as_str()) {
+                return Err(format!("{key} is not a setting of {group}; use {}", allowed(group).join(", ")));
+            }
+            match (group, key.as_str()) {
+                ("triggers", "events") => {
+                    let mut events: Vec<&str> = Vec::new();
+                    for event in value.as_array().ok_or_else(|| format!("triggers.events is a list of events, not {value}"))? {
+                        match event.as_str() {
+                            Some(name) if EVENTS.contains(&name) => {
+                                if !events.contains(&name) {
+                                    events.push(name);
+                                }
+                            }
+                            _ => return Err(format!("{event} is not an event; use {}", EVENTS.join(", "))),
+                        }
+                    }
+                    full[group][key] = json!(events);
+                }
+                ("triggers", _) => {
+                    let number = value.as_u64().ok_or_else(|| format!("triggers.{key} must be an integer of 0 or more, not {value}"))?;
+                    full[group][key] = json!(number);
+                }
+                ("delivery", "urgent") => {
+                    full[group][key] = json!(value.as_bool().ok_or_else(|| format!("delivery.urgent must be true or false, not {value}"))?);
+                }
+                ("delivery", _) => {
+                    let choices: &[&str] = if key == "notesTo" { &NOTES_TO } else { &DELIVER };
+                    match value.as_str() {
+                        Some(choice) if choices.contains(&choice) => full[group][key] = json!(choice),
+                        _ => return Err(format!("delivery.{key} must be {}, not {value}", choices.join(" or "))),
+                    }
+                }
+                _ => {
+                    let number = value.as_u64().filter(|n| *n > 0).ok_or_else(|| format!("limits.{key} must be an integer of 1 or more, not {value}"))?;
+                    full[group][key] = json!(number);
+                }
+            }
+        }
+    }
+    for key in ["judge", "askWhy"] {
+        match config.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::Bool(on)) => full[key] = json!(on),
+            Some(other) => return Err(format!("{key} must be true or false, not {other}")),
+        }
+    }
+    let triggers = &full["triggers"];
+    if triggers["events"].as_array().is_some_and(Vec::is_empty) && triggers["intervalSeconds"] == 0 && triggers["toolCalls"] == 0 {
+        return Err("a watcher needs at least one event, a timer (intervalSeconds) or a tool-call count (toolCalls) to start it".into());
+    }
+    Ok(full)
+}
+
+/// What a watcher runs with, read from its config.
+#[derive(Clone, Debug)]
+pub(super) struct Settings {
+    pub events: Vec<String>,
+    /// Seconds between runs while the chat works; 0 for none.
+    pub interval: u64,
+    /// Tool calls between runs; 0 for none.
+    pub tool_calls: u64,
+    /// The shortest time between two runs on one chat.
+    pub cooldown: Duration,
+    /// How long a worker's report waits for it.
+    pub report_wait: Duration,
+    pub notes_to: String,
+    pub deliver: String,
+    /// Whether an urgent concern interrupts the turn.
+    pub urgent: bool,
+    /// Whether the outcome judge reads whether its notes were acted on.
+    pub judge: bool,
+    /// Whether the Scribe asks a chat why an attempt failed.
+    pub ask_why: bool,
+    pub read_chars: usize,
+    pub tool_output_chars: usize,
+    pub asked_chars: usize,
+    pub call_timeout: Duration,
+    pub pause_after_failures: i64,
+    pub memory_facts: usize,
+    pub memory_threads: usize,
+}
+
+/// The settings `config` runs with. A value it cannot use, as in a config
+/// saved by hand, is taken from its kind.
+pub(super) fn settings_of(config: &Value) -> Settings {
+    let defaults = kind_defaults(kind_of(config));
+    let full = checked_settings(config).unwrap_or_else(|_| {
+        // Each group on its own, so one bad value does not lose the rest.
+        let mut full = defaults.clone();
+        for group in ["triggers", "delivery", "limits"] {
+            for (key, value) in config[group].as_object().into_iter().flatten() {
+                let alone = json!({"kind": kind_of(config), group: {key.as_str(): value}});
+                if let Ok(one) = checked_settings(&alone) {
+                    full[group][key] = one[group][key].clone();
+                }
+            }
+        }
+        for key in ["judge", "askWhy"] {
+            if config[key].is_boolean() {
+                full[key] = config[key].clone();
+            }
+        }
+        full
+    });
+    let number = |group: &str, key: &str| full[group][key].as_u64().or_else(|| defaults[group][key].as_u64()).unwrap_or(0);
+    let text = |group: &str, key: &str| full[group][key].as_str().unwrap_or("").to_string();
+    Settings {
+        events: full["triggers"]["events"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+        interval: number("triggers", "intervalSeconds"),
+        tool_calls: number("triggers", "toolCalls"),
+        cooldown: Duration::from_secs(number("triggers", "cooldownSeconds")),
+        report_wait: Duration::from_secs(number("triggers", "reportWaitSeconds")),
+        notes_to: text("delivery", "notesTo"),
+        deliver: text("delivery", "when"),
+        urgent: full["delivery"]["urgent"] != false,
+        judge: full["judge"] != false,
+        ask_why: full["askWhy"] != false,
+        read_chars: number("limits", "readChars") as usize,
+        tool_output_chars: number("limits", "toolOutputChars") as usize,
+        asked_chars: number("limits", "askedChars") as usize,
+        call_timeout: Duration::from_secs(number("limits", "callTimeoutSeconds")),
+        pause_after_failures: number("limits", "pauseAfterFailures") as i64,
+        memory_facts: number("limits", "memoryFacts") as usize,
+        memory_threads: number("limits", "memoryThreads") as usize,
+    }
+}
+
+/// Change `config`'s settings by `change` (any of triggers, delivery,
+/// limits, judge, askWhy; a group's keys not sent are kept). A change that
+/// is not valid changes nothing.
+pub(super) fn apply_settings(config: &mut Value, change: &Value) -> Result<(), String> {
+    let change = change.as_object().ok_or("settings is an object of triggers, delivery, limits, judge and askWhy")?;
+    let mut next = config.clone();
+    for (key, value) in change {
+        match key.as_str() {
+            "triggers" | "delivery" | "limits" => {
+                let fields = value.as_object().ok_or_else(|| format!("{key} is an object, not {value}"))?;
+                if !next[key.as_str()].is_object() {
+                    next[key.as_str()] = json!({});
+                }
+                for (field, value) in fields {
+                    next[key.as_str()][field] = value.clone();
+                }
+            }
+            "judge" | "askWhy" => next[key.as_str()] = value.clone(),
+            other => return Err(format!("{other} is not a setting; use triggers, delivery, limits, judge or askWhy")),
+        }
+    }
+    let full = checked_settings(&next)?;
+    for key in ["triggers", "delivery", "limits", "judge", "askWhy"] {
+        config[key] = full[key].clone();
+    }
+    Ok(())
 }
 
 /// A watcher's kind: the one it names, or for one saved before kinds, a
@@ -124,12 +361,6 @@ pub(super) fn kind_of(config: &Value) -> &'static str {
     }
 }
 
-/// How often the Scribe reads the tree, when something in it is new.
-const SCRIBE_EVERY: u64 = 600;
-/// A guard that warns about repeats also checks after this many tool calls,
-/// to catch a repeat while it is under way, before it costs a whole turn.
-const REPEAT_TOOL_CALLS: u64 = 30;
-
 /// `from` for a line a watcher sends into a chat, naming the watcher, so a
 /// turn that only answers it does not run the watcher again.
 fn sent_by(watcher: &Watcher, label: impl Into<String>) -> Value {
@@ -139,63 +370,87 @@ fn sent_by(watcher: &Watcher, label: impl Into<String>) -> Value {
 }
 
 /// Triggers a built-in shipped with before its current ones, by preset id,
-/// without the cooldown, which came later. A watcher still on one of these
-/// never chose them: it is moved to the current built-in.
+/// without the cooldown, which is checked on its own. A watcher still on one
+/// of these never chose them: it is moved to the current built-in.
 fn earlier_triggers(id: &str) -> Vec<Value> {
-    match id {
-        // The scribe ran every 30 tool calls (fb760eda until ab256d5d).
-        "scribe" => vec![json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30})],
-        _ => Vec::new(),
+    let mut earlier = Vec::new();
+    if built_in().iter().any(|b| b["id"] == id) {
+        // Until every setting was spelled out, a built-in named only its
+        // cooldown and its kind fixed the rest.
+        earlier.push(json!({}));
     }
+    if id == "scribe" {
+        // The scribe ran every 30 tool calls (fb760eda until ab256d5d).
+        earlier.push(json!({"events": ["turn-end", "compaction", "worker-report"], "intervalSeconds": 600, "toolCalls": 30}));
+    }
+    earlier
 }
 
 /// Whether `triggers` are one of `id`'s earlier built-in defaults: the same
-/// events, interval and tool calls, and no cooldown or the one a fill gave it.
+/// events, interval and tool calls, and no cooldown or the current one.
 fn on_earlier_default(id: &str, triggers: &Value, current: &Value) -> bool {
     let cooldown = triggers.get("cooldownSeconds");
     if cooldown.is_some_and(|c| *c != current["cooldownSeconds"]) {
         return false;
     }
-    earlier_triggers(id).iter().any(|earlier| {
-        ["events", "intervalSeconds", "toolCalls"].iter().all(|key| triggers.get(*key) == earlier.get(*key))
-            && triggers.as_object().is_some_and(|t| t.keys().all(|k| earlier.get(k).is_some() || k == "cooldownSeconds"))
-    })
+    let mut rest = triggers.clone();
+    if let Some(fields) = rest.as_object_mut() {
+        fields.remove("cooldownSeconds");
+    }
+    earlier_triggers(id).iter().any(|earlier| rest == *earlier || (rest.is_null() && *earlier == json!({})))
 }
 
-/// Watchers and presets saved before `returns` and `cooldownSeconds` existed
-/// get them once: a copy of a built-in gets the built-in's, any other every
-/// kind and the default cooldown. After this every one carries its own. A
-/// watcher made from a built-in and still on an earlier default of it is
-/// moved to the current one (docs/designs/watchers-and-topics.md §8); one
-/// whose triggers the user changed keeps them.
+/// Watchers and presets saved before a setting existed get it once: a copy
+/// of a built-in gets the built-in's, any other its kind's. After this every
+/// one spells out every setting it runs with. A watcher made from a built-in
+/// and still on an earlier default of it is moved to the current one
+/// (docs/designs/watchers-and-topics.md §8); one whose triggers the user
+/// changed keeps them.
 async fn fill_settings(state: &WorkbenchState) {
     match write(state, fill_rows).await {
         Ok(0) => {}
-        Ok(count) => tracing::info!(count, "watchers and presets given their reply kinds and cooldown"),
-        Err(error) => tracing::warn!(error = error.message, "watchers and presets could not be given their reply kinds and cooldown"),
+        Ok(count) => tracing::info!(count, "watchers and presets given every setting"),
+        Err(error) => tracing::warn!(error = error.message, "watchers and presets could not be given every setting"),
     }
 }
 
 /// `fill_settings` on the database: how many rows it filled.
 fn fill_rows(db: &rusqlite::Connection) -> Result<usize, String> {
     let fill = |value: &mut Value, id: &str, watcher: bool| -> bool {
+        let before = value.clone();
         let known = built_in().into_iter().find(|b| b["id"] == id);
-        let mut changed = false;
-        if let Some(current) = known.as_ref().filter(|_| watcher && value["builtIn"] == true) {
+        let copy = known.as_ref().filter(|_| watcher && value["builtIn"] == true);
+        if let Some(current) = copy {
             if on_earlier_default(id, &value["triggers"], &current["triggers"]) {
                 value["triggers"] = current["triggers"].clone();
-                changed = true;
             }
         }
         if value.get("returns").is_none() {
             value["returns"] = known.as_ref().map_or_else(|| json!(KINDS), |b| b["returns"].clone());
-            changed = true;
         }
-        if value["triggers"].is_object() && value["triggers"].get("cooldownSeconds").is_none() {
-            value["triggers"]["cooldownSeconds"] = known.as_ref().map_or_else(|| json!(COOLDOWN), |b| b["triggers"]["cooldownSeconds"].clone());
-            changed = true;
+        // A setting it leaves out: the built-in's of the same id, else its kind's.
+        let given = match known.as_ref() {
+            Some(current) => Ok(current.clone()),
+            None => checked_settings(value),
+        };
+        if let Ok(given) = given {
+            for group in ["triggers", "delivery", "limits"] {
+                if !value[group].is_object() {
+                    value[group] = json!({});
+                }
+                for (key, setting) in given[group].as_object().into_iter().flatten() {
+                    if value[group].get(key).is_none_or(Value::is_null) {
+                        value[group][key] = setting.clone();
+                    }
+                }
+            }
+            for key in ["judge", "askWhy"] {
+                if !value[key].is_boolean() {
+                    value[key] = given[key].clone();
+                }
+            }
         }
-        changed
+        *value != before
     };
     let mut count = 0;
     for (table, key, column) in [("watcher", "session", "config"), ("watcher_preset", "scope_key", "preset")] {
@@ -325,9 +580,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             // It runs on the chat's own account and model until the user picks others.
             config["runsOn"] = runs_on_of(&session);
             if let Some(triggers) = ask.get("triggers").filter(|t| t.is_object()) {
-                for (key, value) in triggers.as_object().unwrap() {
-                    config["triggers"][key] = value.clone();
-                }
+                apply_settings(&mut config, &json!({"triggers": triggers})).map_err(ApiError::from)?;
             }
             let (id, owner) = (wanted.to_string(), session.id.clone());
             write(&state, move |db| {
@@ -393,6 +646,30 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             state.watchers.send(Message::Reload);
             Ok(Json(json!({"ok": true})))
         }
+        "settings" => {
+            // This chat's own watcher; the preset it came from is unchanged.
+            let id = watcher()?;
+            let change = ask.get("settings").filter(|v| v.is_object())
+                .ok_or_else(|| ApiError::from("settings is required: any of triggers, delivery, limits, judge and askWhy".to_string()))?
+                .clone();
+            let (owner, key) = (session.id.clone(), id.clone());
+            let changed = write(&state, move |db| {
+                let text: Option<String> = db.query_row(
+                    "SELECT config FROM watcher WHERE session = ?1 AND id = ?2", rusqlite::params![owner, key], |row| row.get(0),
+                ).ok();
+                let Some(text) = text else { return Ok(None) };
+                let mut config: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                apply_settings(&mut config, &change)?;
+                db.execute("UPDATE watcher SET config = ?3 WHERE session = ?1 AND id = ?2", rusqlite::params![owner, key, config.to_string()])
+                    .map_err(|e| e.to_string())?;
+                Ok(Some(config))
+            }).await?;
+            let Some(config) = changed else {
+                return Err(format!("{id} is not a watcher of this chat").into());
+            };
+            state.watchers.send(Message::Reload);
+            Ok(Json(json!({"ok": true, "watcher": id, "settings": settings_json(&config)})))
+        }
         "stop" => {
             let id = watcher()?;
             let key = (session.id.clone(), id.clone());
@@ -431,8 +708,25 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
             Ok(Json(json!({"runs": runs})))
         }
-        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, runs, notes, dismiss, preset.save or preset.delete").into()),
+        other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, settings, runs, notes, dismiss, preset.save or preset.delete").into()),
     }
+}
+
+/// Every setting `config` runs with: `{triggers, delivery, limits, judge, askWhy}`.
+fn settings_json(config: &Value) -> Value {
+    let full = checked_settings(config).unwrap_or_else(|_| {
+        let s = settings_of(config);
+        json!({
+            "triggers": {"events": s.events, "intervalSeconds": s.interval, "toolCalls": s.tool_calls,
+                         "cooldownSeconds": s.cooldown.as_secs(), "reportWaitSeconds": s.report_wait.as_secs()},
+            "delivery": {"notesTo": s.notes_to, "when": s.deliver, "urgent": s.urgent},
+            "limits": {"readChars": s.read_chars, "toolOutputChars": s.tool_output_chars, "askedChars": s.asked_chars,
+                       "callTimeoutSeconds": s.call_timeout.as_secs(), "pauseAfterFailures": s.pause_after_failures,
+                       "memoryFacts": s.memory_facts, "memoryThreads": s.memory_threads},
+            "judge": s.judge, "askWhy": s.ask_why,
+        })
+    });
+    json!({"triggers": full["triggers"], "delivery": full["delivery"], "limits": full["limits"], "judge": full["judge"], "askWhy": full["askWhy"]})
 }
 
 /// The account, model and effort of chat `session`, for a watcher of it to run on.
@@ -561,9 +855,11 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         // Why its account could not run the last run, until one runs.
         let unavailable = last.as_ref().filter(|(_, status, _)| status == "unavailable").and_then(|(_, _, error)| error.clone());
         let runs_on = if config["runsOn"].is_object() { config["runsOn"].clone() } else { runs_on_of(chat) };
+        let settings = settings_json(&config);
         json!({
             "id": id, "name": config["name"], "status": status, "lastRun": last.map(|(at, _, _)| at), "unavailable": unavailable,
-            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "kind": kind_of(&config), "triggers": config["triggers"], "scope": config["scope"],
+            "warnings": warnings, "paused": paused, "pausedReason": config["pausedReason"], "stats": config["$stats"], "rarelyUseful": config["$rarely"], "kind": kind_of(&config), "triggers": settings["triggers"], "scope": config["scope"],
+            "delivery": settings["delivery"], "limits": settings["limits"], "judge": settings["judge"], "askWhy": settings["askWhy"],
             "runs": runs, "entries": entries, "provider": runs_on["provider"],
             "profile": runs_on["profileId"], "model": runs_on["model"], "effort": runs_on["effort"],
             "current": current,
@@ -580,19 +876,14 @@ struct Watcher {
     name: String,
     prompt: String,
     tree: bool,
-    events: Vec<String>,
-    interval: u64,
-    tool_calls: u64,
-    /// The shortest time between two runs on one chat.
-    cooldown: Duration,
+    /// When it runs, where its notes go and its limits.
+    settings: Settings,
     paused: bool,
     /// The kinds of reply it may send back; any other kind is ignored.
     returns: Vec<String>,
     /// Whether it is a guard: it warns or raises concerns, and a worker's
     /// report waits for it.
     guard: bool,
-    /// How long a worker's report waits for it.
-    report_wait: Duration,
     /// The account, model and effort it runs on; null for the watched chat's.
     runs_on: Value,
     /// Whether it is the Scribe: one run reads every chat of its tree.
@@ -609,7 +900,6 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
     }).await.unwrap_or_default();
     rows.into_iter().map(|(session, id, config, paused)| {
         let config: Value = serde_json::from_str(&config).unwrap_or_default();
-        let triggers = &config["triggers"];
         let scribe = kind_of(&config) == "scribe";
         let guard = !scribe;
         let returns: Vec<String> = match config["returns"].as_array() {
@@ -618,43 +908,32 @@ async fn configs(state: &WorkbenchState) -> Vec<Watcher> {
         };
         // A guard checks the work; entries are the Scribe's.
         let returns: Vec<String> = returns.into_iter().filter(|kind| scribe || kind != "entries").collect();
-        // The kind decides when it runs (docs/designs/watchers-and-topics.md §4).
-        let (events, interval, tool_calls) = if scribe {
-            (vec!["compaction".to_string(), "stopped".to_string()], SCRIBE_EVERY, 0)
-        } else {
-            let repeats = returns.iter().any(|kind| kind == "warnings");
-            (vec!["turn-end".to_string(), "worker-report".to_string()], 0, if repeats { REPEAT_TOOL_CALLS } else { 0 })
-        };
+        // Its settings decide when it runs (docs/designs/watchers-and-topics.md §4).
+        let settings = settings_of(&config);
         Watcher {
             session,
             name: config["name"].as_str().unwrap_or(&id).to_string(),
             id,
             prompt: config["prompt"].as_str().unwrap_or("").to_string(),
             tree: config["scope"] != "chat",
-            events,
-            interval,
-            tool_calls,
-            cooldown: Duration::from_secs(triggers["cooldownSeconds"].as_u64().unwrap_or(COOLDOWN)),
+            settings,
             paused,
             returns,
             guard,
-            report_wait: Duration::from_secs(triggers["reportWaitSeconds"].as_u64().unwrap_or(REPORT_WAIT)),
             runs_on: config["runsOn"].clone(),
             scribe,
         }
     }).collect()
 }
 
-/// How much of a chat's recent activity the engine keeps.
+/// How many of a chat's recent words, tool calls and outputs the engine keeps.
 const KEEP_ITEMS: usize = 200;
-/// How much of one tool's output is kept: its end, where results print.
-const OUTPUT_MOST: usize = 600;
-/// How much activity one run reads.
-const READ_MOST: usize = 12_000;
 
 struct Item {
     message: Option<String>,
     text: String,
+    /// Whether it is a tool's output, which each watcher reads the end of.
+    output: bool,
     /// The chat's `version` when this item last changed.
     changed: u64,
 }
@@ -676,7 +955,7 @@ impl Activity {
                 item.text.push_str(text);
                 item.changed = version;
             }
-            None => self.items.push(Item { message: Some(message.to_string()), text: text.to_string(), changed: version }),
+            None => self.items.push(Item { message: Some(message.to_string()), text: text.to_string(), output: false, changed: version }),
         }
         self.trim();
     }
@@ -684,14 +963,14 @@ impl Activity {
     fn tool(&mut self, line: String) {
         self.version += 1;
         self.tools += 1;
-        self.items.push(Item { message: None, text: line, changed: self.version });
+        self.items.push(Item { message: None, text: line, output: false, changed: self.version });
         self.trim();
     }
 
     /// A tool's output: read, but not counted as a tool call.
-    fn printed(&mut self, line: String) {
+    fn printed(&mut self, output: String) {
         self.version += 1;
-        self.items.push(Item { message: None, text: line, changed: self.version });
+        self.items.push(Item { message: None, text: output, output: true, changed: self.version });
         self.trim();
     }
 
@@ -701,18 +980,25 @@ impl Activity {
         }
     }
 
-    /// What changed after `version`, the most recent `READ_MOST` characters.
-    fn since(&self, version: u64) -> String {
-        let text: Vec<&str> = self.items.iter().filter(|item| item.changed > version).map(|item| item.text.as_str()).collect();
-        let text = text.join("\n");
-        let count = text.chars().count();
-        text.chars().skip(count.saturating_sub(READ_MOST)).collect()
+    /// What changed after `version`: the most recent `read` characters, with
+    /// the last `output` characters of each tool's output.
+    fn since(&self, version: u64, read: usize, output: usize) -> String {
+        let text: Vec<String> = self.items.iter().filter(|item| item.changed > version).map(|item| {
+            if item.output { format!("[output] {}", tail(&item.text, output)) } else { item.text.clone() }
+        }).collect();
+        tail(&text.join("\n"), read)
     }
+}
+
+/// The last `most` characters of `text`.
+fn tail(text: &str, most: usize) -> String {
+    let count = text.chars().count();
+    text.chars().skip(count.saturating_sub(most)).collect()
 }
 
 /// Whether `watcher` ran on this chat less than its cooldown ago.
 fn cooling(watcher: &Watcher, cursor: &Cursor) -> bool {
-    cursor.ran.is_some_and(|ran| ran.elapsed() < watcher.cooldown)
+    cursor.ran.is_some_and(|ran| ran.elapsed() < watcher.settings.cooldown)
 }
 
 /// What a watcher has read of one chat.
@@ -881,9 +1167,11 @@ impl Engine {
                 if output.is_empty() {
                     return;
                 }
-                let count = output.chars().count();
-                let tail: String = output.chars().skip(count.saturating_sub(OUTPUT_MOST)).collect();
-                self.activity.entry(chat.to_string()).or_default().printed(format!("[output] {tail}"));
+                // As much as the watcher that keeps the most reads.
+                let most = self.watchers.iter().map(|w| w.settings.tool_output_chars).max().unwrap_or(0);
+                if most > 0 {
+                    self.activity.entry(chat.to_string()).or_default().printed(tail(output, most));
+                }
             }
             EventKind::SessionState => {
                 let now = text("state");
@@ -915,10 +1203,18 @@ impl Engine {
                     && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
                     // The turn answered the notes that went in with its message.
+                    let (read, output) = self.watchers.iter()
+                        .filter(|w| w.settings.judge)
+                        .fold((0, 0), |(r, o), w| (r.max(w.settings.read_chars), o.max(w.settings.tool_output_chars)));
                     let did = self.turn_began.remove(chat)
-                        .and_then(|began| self.activity.get(chat).map(|a| a.since(began)))
+                        .and_then(|began| self.activity.get(chat).map(|a| a.since(began, read, output)))
                         .unwrap_or_default();
-                    answered(&self.state, chat, &did).await;
+                    // Only the notes of watchers whose outcome judge is on are judged.
+                    let judged: HashSet<String> = self.watchers.iter()
+                        .filter(|w| w.settings.judge)
+                        .map(|w| format!("{}/{}", w.session, w.id))
+                        .collect();
+                    answered(&self.state, chat, &did, &judged).await;
                     let answering = self.prompted_by.contains_key(chat);
                     let fired = Instant::now();
                     let guards = self.fire(chat, parent.as_deref(), &["turn-end", "worker-report"], "turn-end");
@@ -944,9 +1240,15 @@ impl Engine {
         let answering = self.prompted_by.get(chat).cloned();
         let mut checking = Vec::new();
         for watcher in self.covering(chat, parent) {
-            let listens = watcher.events.iter().any(|e| {
-                // A worker's report is its turn's end, heard by its orchestrator's watcher.
-                events.contains(&e.as_str()) && (e != "worker-report" || watcher.session != chat)
+            let listens = watcher.settings.events.iter().any(|e| {
+                // A turn end is the watcher's own chat's; a worker's report
+                // is a worker's turn end, heard by its orchestrator's watcher.
+                events.contains(&e.as_str())
+                    && match e.as_str() {
+                        "turn-end" => watcher.session == chat,
+                        "worker-report" => watcher.session != chat,
+                        _ => true,
+                    }
             });
             if !listens || answering.as_ref().is_some_and(|(session, id)| *session == watcher.session && *id == watcher.id) {
                 continue;
@@ -1013,7 +1315,7 @@ impl Engine {
             tokio::spawn(async move { super::workers::report(&state, &worker, &ended_in, checked).await });
             return;
         }
-        let wait = guards.iter().map(|g| g.report_wait).max().unwrap_or_default();
+        let wait = guards.iter().map(|g| g.settings.report_wait).max().unwrap_or_default();
         let notify = Arc::new(tokio::sync::Notify::new());
         let opened = fired;
         let gate = Gate {
@@ -1075,9 +1377,9 @@ impl Engine {
                 }
                 if let Some(trigger) = cursor.waiting.take() {
                     self.launch(&watcher, &chat, &trigger);
-                } else if watcher.tool_calls > 0 && tools.saturating_sub(cursor.tools) >= watcher.tool_calls {
+                } else if watcher.settings.tool_calls > 0 && tools.saturating_sub(cursor.tools) >= watcher.settings.tool_calls {
                     self.launch(&watcher, &chat, "tool-calls");
-                } else if watcher.interval > 0 && cursor.last.elapsed() >= Duration::from_secs(watcher.interval) {
+                } else if watcher.settings.interval > 0 && cursor.last.elapsed() >= Duration::from_secs(watcher.settings.interval) {
                     self.launch(&watcher, &chat, "interval");
                 }
             }
@@ -1093,8 +1395,10 @@ impl Engine {
             }
             if let Some(trigger) = cursor.waiting.take() {
                 self.launch_scribe(&watcher, &trigger);
-            } else if new && cursor.last.elapsed() >= Duration::from_secs(watcher.interval) {
+            } else if new && watcher.settings.interval > 0 && cursor.last.elapsed() >= Duration::from_secs(watcher.settings.interval) {
                 self.launch_scribe(&watcher, "interval");
+            } else if new && watcher.settings.tool_calls > 0 && self.tools_since(&watcher) >= watcher.settings.tool_calls {
+                self.launch_scribe(&watcher, "tool-calls");
             }
         }
     }
@@ -1110,6 +1414,14 @@ impl Engine {
         chats.sort();
         chats.dedup();
         chats
+    }
+
+    /// The tool calls the chats of `watcher`'s tree made since it last read them.
+    fn tools_since(&self, watcher: &Watcher) -> u64 {
+        self.tree_of(watcher).iter().map(|chat| {
+            let seen = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.clone())).map_or(0, |c| c.tools);
+            self.activity.get(chat).map_or(0, |a| a.tools.saturating_sub(seen))
+        }).sum()
     }
 
     /// Whether a chat of `watcher`'s tree did something it has not read.
@@ -1135,7 +1447,8 @@ impl Engine {
         let mut reads = Vec::new();
         for chat in &tree {
             let seen = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.clone())).map_or(0, |c| c.version);
-            let Some((version, tools, said)) = self.activity.get(chat).map(|a| (a.version, a.tools, a.since(seen))) else { continue };
+            let Some((version, tools, said)) = self.activity.get(chat)
+                .map(|a| (a.version, a.tools, a.since(seen, watcher.settings.read_chars, watcher.settings.tool_output_chars))) else { continue };
             if version > seen && !said.trim().is_empty() {
                 reads.push((chat.clone(), said));
             }
@@ -1182,7 +1495,7 @@ impl Engine {
     fn launch(&mut self, watcher: &Watcher, chat: &str, trigger: &str) {
         let (version, tools, said) = self.activity.get(chat).map_or((0, 0, String::new()), |a| {
             let cursor = self.cursors.get(&(watcher.session.clone(), watcher.id.clone(), chat.to_string()));
-            (a.version, a.tools, a.since(cursor.map_or(0, |c| c.version)))
+            (a.version, a.tools, a.since(cursor.map_or(0, |c| c.version), watcher.settings.read_chars, watcher.settings.tool_output_chars))
         });
         let cursor = self.cursor(watcher, chat);
         cursor.version = version;
@@ -1216,7 +1529,7 @@ impl Engine {
 /// output): the notes sent to it with no answer yet take its reply as their
 /// answer, and the outcome judge reads from what the turn did whether it
 /// acted on them.
-async fn answered(state: &WorkbenchState, chat: &str, did: &str) {
+async fn answered(state: &WorkbenchState, chat: &str, did: &str, judged: &HashSet<String>) {
     let Ok(Some(reply)) = state.database().last_reply(chat.to_string()).await else { return };
     let reply: String = reply.trim().chars().take(REPLY_MOST).collect();
     if reply.is_empty() {
@@ -1224,8 +1537,12 @@ async fn answered(state: &WorkbenchState, chat: &str, did: &str) {
     }
     let (id, kept) = (chat.to_string(), reply.clone());
     match write(state, move |db| ledger::answer_notes(db, &id, &kept)).await {
-        Ok(notes) if !notes.is_empty() => judge(state, chat, if did.trim().is_empty() { &reply } else { did }, notes).await,
-        Ok(_) => {}
+        Ok(notes) => {
+            let notes: Vec<(i64, String)> = notes.into_iter().filter(|(_, _, by)| judged.contains(by)).map(|(id, text, _)| (id, text)).collect();
+            if !notes.is_empty() {
+                judge(state, chat, if did.trim().is_empty() { &reply } else { did }, notes).await;
+            }
+        }
         Err(error) => tracing::warn!(chat, error = error.message, "a chat's answer to its notes could not be kept"),
     }
 }
@@ -1296,10 +1613,16 @@ fn finished_check(state: &WorkbenchState, watcher: &Watcher, chat: &str, started
     }
 }
 
+/// When `watcher`'s notes reach a chat in a turn, by its `delivery.when`.
+fn when_of(watcher: &Watcher) -> When {
+    if watcher.settings.deliver == "turn-end" { When::TurnEnd } else { When::AfterToolCall }
+}
+
 /// Notes that need no interrupt. Each is kept (`ledger::sent_note`) so its
 /// answer and outcome can be read, then sent as a message: a busy chat reads
-/// it after its current tool call. A worker's go to its orchestrator, into
-/// the report held for them when one is open. A note the chat dismissed is
+/// it after its current tool call, or at its turn's end, as `delivery.when`
+/// says. A worker's go to its orchestrator, into the report held for them
+/// when one is open, unless `delivery.notesTo` is `chat`. A note the chat dismissed is
 /// not raised again on the same evidence.
 async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name: &str, started: Instant, notes: Vec<(String, String, Option<String>)>) {
     let chat = session.id.clone();
@@ -1314,7 +1637,7 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
             fresh.push((k, text, quote));
         }
     }
-    let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker());
+    let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker() && watcher.settings.notes_to != "chat");
     let to = orchestrator.clone().unwrap_or_else(|| chat.clone());
     if orchestrator.is_some() {
         fresh = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\": {text}"), quote)).collect();
@@ -1344,13 +1667,10 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
         None => format!("{} notes", watcher.name),
     };
     let details = format!("- {}", new.join("\n- "));
-    tell_chat(state, &to, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), When::AfterToolCall).await;
+    tell_chat(state, &to, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), when_of(watcher)).await;
 }
 
 // --- One run ---------------------------------------------------------------------------------
-
-/// How many failed runs in a row pause a watcher.
-const FAILS_MOST: i64 = 3;
 
 async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &str, reads: &[(String, String)], tree: &[String], started: Instant) {
     let project = match state.database().get_session(watcher.session.clone()).await {
@@ -1380,6 +1700,8 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
     let cost = result["cost"].as_f64().unwrap_or(0.0);
     let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
     let error = result["error"].as_str().unwrap_or("").to_string();
+    // How many failed runs in a row pause it.
+    let fails_most = watcher.settings.pause_after_failures;
     let stored = write(state, move |db| {
         db.execute(
             "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result, project, cost) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -1391,12 +1713,12 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         // Failing every time, it would only spend: it pauses and says why.
         let failed: i64 = db.query_row(
             "SELECT COUNT(*) FROM (SELECT status FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT ?3) WHERE status = 'error'",
-            rusqlite::params![session, id, FAILS_MOST], |row| row.get(0),
+            rusqlite::params![session, id, fails_most], |row| row.get(0),
         ).map_err(|e| e.to_string())?;
-        if failed < FAILS_MOST {
+        if failed < fails_most {
             return Ok(false);
         }
-        let reason = format!("Paused after {FAILS_MOST} failed runs in a row: {error}");
+        let reason = format!("Paused after {fails_most} failed runs in a row: {error}");
         db.execute(
             "UPDATE watcher SET paused = 1, config = json_set(config, '$.pausedReason', ?3) WHERE session = ?1 AND id = ?2",
             rusqlite::params![session, id, reason],
@@ -1410,22 +1732,19 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
     }
 }
 
-/// How much of what a chat was asked a run reads.
-const ASKED_MOST: usize = 8000;
-
 /// What a chat was asked to do, as a watcher reads it: its open tasks, its
-/// first request, and as many of the latest as fit in `ASKED_MOST`.
-fn asked_lines(tasks: &[String], asks: &[String]) -> String {
+/// first request, and as many of the latest as fit in `most` characters.
+fn asked_lines(tasks: &[String], asks: &[String], most: usize) -> String {
     let clip = |text: &str, most: usize| -> String {
         if text.chars().count() <= most { text.to_string() } else { format!("{}…", text.chars().take(most).collect::<String>()) }
     };
     let mut lines: Vec<String> = tasks.to_vec();
     if let Some((first, rest)) = asks.split_first() {
-        lines.push(format!("First request:\n{}", clip(first, ASKED_MOST / 4)));
-        let mut room = ASKED_MOST.saturating_sub(lines.iter().map(String::len).sum());
+        lines.push(format!("First request:\n{}", clip(first, most / 4)));
+        let mut room = most.saturating_sub(lines.iter().map(String::len).sum());
         let mut latest = Vec::new();
         for ask in rest.iter().rev() {
-            let ask = clip(ask, ASKED_MOST / 4);
+            let ask = clip(ask, most / 4);
             if ask.len() > room {
                 break;
             }
@@ -1440,9 +1759,6 @@ fn asked_lines(tasks: &[String], asks: &[String]) -> String {
     if lines.is_empty() { "(nothing yet)".into() } else { lines.join("\n\n") }
 }
 
-/// How long one run's model call may take before it counts as failed.
-const CALL_MOST: Duration = Duration::from_secs(10 * 60);
-
 /// Ask the watcher's model `prompt` in one call, on the account and model it
 /// runs on: its reply and cost, or `None` when the user stopped the run.
 async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt: &str) -> Result<Option<(String, f64)>, String> {
@@ -1455,7 +1771,7 @@ async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt:
         effort: text("effort"),
     };
     let key = (watcher.session.clone(), watcher.id.clone());
-    let call = crate::routes::commit_message::ask_once(&settings, prompt, CALL_MOST);
+    let call = crate::routes::commit_message::ask_once(&settings, prompt, watcher.settings.call_timeout);
     tokio::pin!(call);
     loop {
         tokio::select! {
@@ -1472,9 +1788,6 @@ async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt:
     }
 }
 
-/// How many facts and notes of its own memory a run is told.
-const FACTS_MOST: usize = 60;
-const THREADS_MOST: usize = 12;
 /// How much of a chat's answer to a note is kept with it.
 pub(super) const REPLY_MOST: usize = 1500;
 
@@ -1482,10 +1795,12 @@ pub(super) const REPLY_MOST: usize = 1500;
 /// runs checked, and each note it raised with what became of it.
 async fn memory(state: &WorkbenchState, watcher: &Watcher, chat: &str) -> Result<String, String> {
     let (session, id, about) = (watcher.session.clone(), watcher.id.clone(), chat.to_string());
+    // How many facts and notes of its memory a run is told.
+    let (facts_most, threads_most) = (watcher.settings.memory_facts, watcher.settings.memory_threads);
     let (facts, threads, others) = read(state, move |db| {
-        let facts = ledger::facts(db, &session, &id, &about, FACTS_MOST)?;
-        let threads = ledger::note_threads(db, &format!("{session}/{id}"), &about, THREADS_MOST)?;
-        let others = ledger::others_notes(db, &format!("{session}/{id}"), &about, THREADS_MOST)?;
+        let facts = ledger::facts(db, &session, &id, &about, facts_most)?;
+        let threads = ledger::note_threads(db, &format!("{session}/{id}"), &about, threads_most)?;
+        let others = ledger::others_notes(db, &format!("{session}/{id}"), &about, threads_most)?;
         Ok((facts, threads, others))
     }).await.map_err(|e| e.message)?;
     let mut text = String::from("What your earlier runs on this chat checked:\n");
@@ -1572,7 +1887,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         cited_entries(&found, said),
         watcher.prompt,
         reply_shape(&watcher.returns),
-        asked_lines(&tasks, &asks),
+        asked_lines(&tasks, &asks, watcher.settings.asked_chars),
     );
     result["prompt"] = json!(prompt);
     let Some((reply, cost)) = ask(state, watcher, &session, &prompt).await? else { return Ok(false) };
@@ -1628,7 +1943,8 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         if text.is_empty() {
             continue;
         }
-        urgent |= concern["urgent"] == true;
+        // A watcher whose urgent stops are off sends them as notes.
+        urgent |= concern["urgent"] == true && watcher.settings.urgent;
         let said = if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") };
         keyed.push((
             format!("concern:{}", if quote.is_empty() { &text } else { &quote }),
@@ -1673,18 +1989,26 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         };
         let line = format!("{label}: {what}");
         let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
-        let when = if urgent { When::Urgent } else { When::AfterToolCall };
-        tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
-        if let Some(orchestrator) = orchestrator.as_ref().filter(|_| session.is_worker()) {
+        let when = if urgent { When::Urgent } else { when_of(watcher) };
+        // A worker's go to the worker, with a copy for its orchestrator;
+        // `notesTo` sends them only to one of the two.
+        let orchestrator = orchestrator.as_ref().filter(|_| session.is_worker());
+        let to_orchestrator = orchestrator.filter(|_| watcher.settings.notes_to != "chat");
+        if to_orchestrator.is_none() || watcher.settings.notes_to != "orchestrator" {
+            tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
+        }
+        if let Some(orchestrator) = to_orchestrator {
             let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
-            let details = format!("Worker \"{name}\" ({chat}) was told by {label}:\n{}", all.join("\n"));
+            let told = if watcher.settings.notes_to == "orchestrator" { "found" } else { "was told by" };
+            let details = format!("Worker \"{name}\" ({chat}) {told} {label}:\n{}", all.join("\n"));
             let line = format!("Worker \"{name}\": {label}: {what}");
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), When::AfterToolCall).await;
+            let when = if watcher.settings.notes_to == "orchestrator" { when } else { when_of(watcher) };
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), when).await;
         }
     }
     let asks_now = if !watcher.guard || now_needed { asks } else { Vec::new() };
     for ask in asks_now {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), When::AfterToolCall).await;
+        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), when_of(watcher)).await;
     }
     Ok(true)
 }
@@ -1772,7 +2096,7 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
                     let number = row.number;
                     let shown = presented(topic.clone(), vec![row]).await.pop().unwrap_or_default();
                     result["entries"].as_array_mut().unwrap().push(json!({"topic": topic.slug, "id": shown["id"], "chat": chat}));
-                    if shown["status"] == "unexplained" {
+                    if shown["status"] == "unexplained" && watcher.settings.ask_why {
                         let kept = topic.clone();
                         write(state, move |db| ledger::ask_later(db, &kept, number)).await.map_err(|e| e.message)?;
                     }
@@ -1797,7 +2121,11 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
             }
         }
     }
-    // One question per chat, only once its attempt is over, never twice.
+    // One question per chat, only once its attempt is over, never twice;
+    // none when the watcher does not ask why.
+    if !watcher.settings.ask_why {
+        return Ok(true);
+    }
     let mut asked: Vec<&String> = tree.iter().collect();
     for (chat, _, _, _) in &chats {
         if !asked.contains(&chat) {
@@ -1825,7 +2153,7 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
             .collect();
         body.push("Why did each outcome differ from what you expected? Find the technical cause with evidence (a profile, a measurement, a log), then record it.".into());
         result["asks"].as_array_mut().unwrap().push(json!({"chat": chat, "entries": numbers}));
-        tell_chat(state, chat, format!("{line}\n\n{}", block(&body.join("\n"))), sent_by(watcher, line.clone()), When::AfterToolCall).await;
+        tell_chat(state, chat, format!("{line}\n\n{}", block(&body.join("\n"))), sent_by(watcher, line.clone()), when_of(watcher)).await;
     }
     Ok(true)
 }
@@ -1845,7 +2173,7 @@ mod fill_tests {
         let kept = json!({"name": "y", "prompt": "p", "returns": ["drift"], "triggers": {"events": [], "cooldownSeconds": 60}}).to_string();
         db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'mine', ?1, 'now')", [kept.clone()]).unwrap();
 
-        assert_eq!(fill_rows(&db).unwrap(), 3);
+        assert_eq!(fill_rows(&db).unwrap(), 4, "every row lacking a setting is filled");
         let config = |table: &str, column: &str, id: &str| -> Value {
             let text: String = db.query_row(&format!("SELECT {column} FROM {table} WHERE id = ?1"), [id], |row| row.get(0)).unwrap();
             serde_json::from_str(&text).unwrap()
@@ -1858,7 +2186,14 @@ mod fill_tests {
         assert_eq!(custom["returns"], json!(KINDS));
         assert_eq!(custom["triggers"]["cooldownSeconds"], COOLDOWN);
         assert_eq!(config("watcher_preset", "preset", "scribe")["returns"], json!(["entries", "asks"]));
-        assert_eq!(config("watcher", "config", "mine").to_string(), kept, "a watcher that had both was changed");
+        // One that had its reply kinds and cooldown keeps them, and gets the rest of its kind's settings.
+        let mine = config("watcher", "config", "mine");
+        assert_eq!(mine["returns"], json!(["drift"]), "a watcher's own reply kinds changed");
+        assert_eq!(mine["triggers"]["events"], json!([]), "a watcher's own events changed");
+        assert_eq!(mine["triggers"]["cooldownSeconds"], 60, "a watcher's own cooldown changed");
+        assert_eq!(mine["triggers"]["intervalSeconds"], 300, "a guard without a timer was not given its kind's");
+        assert!(mine["delivery"].is_object() && mine["limits"].is_object(), "a watcher was not given every setting: {mine}");
+        let _ = kept;
         assert_eq!(fill_rows(&db).unwrap(), 0, "a second fill changed rows again");
     }
 
@@ -1890,3 +2225,129 @@ mod fill_tests {
         assert_eq!(config("b")["triggers"]["toolCalls"], 12, "a scribe the user edited was reset");
     }
 }
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    fn preset(id: &str) -> Value {
+        built_in().into_iter().find(|b| b["id"] == id).unwrap()
+    }
+
+    #[test]
+    fn a_watcher_runs_on_the_events_timer_and_tool_calls_its_settings_name() {
+        for kind in ["guard", "scribe"] {
+            let config = json!({"kind": kind, "returns": ["concerns"], "triggers": {
+                "events": ["compaction"], "intervalSeconds": 90, "toolCalls": 7, "cooldownSeconds": 45, "reportWaitSeconds": 20}});
+            let s = settings_of(&config);
+            assert_eq!(s.events, vec!["compaction".to_string()], "{kind} ignored its events");
+            assert_eq!((s.interval, s.tool_calls), (90, 7), "{kind} ignored its timer or tool calls");
+            assert_eq!(s.cooldown, Duration::from_secs(45));
+            assert_eq!(s.report_wait, Duration::from_secs(20));
+        }
+    }
+
+    #[test]
+    fn a_setting_left_out_takes_the_kinds_default() {
+        let guard = settings_of(&json!({"kind": "guard", "returns": ["concerns"]}));
+        assert_eq!(guard.events, vec!["turn-end".to_string(), "worker-report".to_string()]);
+        assert_eq!((guard.interval, guard.tool_calls), (300, 0), "a guard has no timer by default");
+        let scribe = settings_of(&json!({"kind": "scribe", "returns": ["entries"]}));
+        assert_eq!(scribe.events, vec!["compaction".to_string(), "stopped".to_string()]);
+        assert_eq!((scribe.interval, scribe.tool_calls), (600, 0));
+        // The verification watcher of a chat saved before timers existed.
+        let verification = settings_of(&json!({"kind": "guard", "returns": ["concerns"], "triggers": {"cooldownSeconds": 120}}));
+        assert_eq!(verification.interval, 300, "a saved guard still has no timer");
+        assert_eq!(settings_of(&preset("redundancy")).tool_calls, 30);
+        assert_eq!(settings_of(&preset("verification")).interval, 300);
+    }
+
+    #[test]
+    fn delivery_limits_judge_and_ask_why_come_from_settings() {
+        let config = json!({"kind": "guard", "returns": ["concerns"],
+            "delivery": {"notesTo": "chat", "when": "turn-end", "urgent": false},
+            "limits": {"readChars": 5000, "toolOutputChars": 100, "askedChars": 2000, "callTimeoutSeconds": 60,
+                       "pauseAfterFailures": 9, "memoryFacts": 5, "memoryThreads": 2},
+            "judge": false, "askWhy": false});
+        let s = settings_of(&config);
+        assert_eq!(s.notes_to, "chat");
+        assert_eq!(s.deliver, "turn-end");
+        assert!(!s.urgent && !s.judge && !s.ask_why);
+        assert_eq!((s.read_chars, s.tool_output_chars, s.asked_chars), (5000, 100, 2000));
+        assert_eq!(s.call_timeout, Duration::from_secs(60));
+        assert_eq!((s.pause_after_failures, s.memory_facts, s.memory_threads), (9, 5, 2));
+        let plain = settings_of(&json!({"kind": "guard", "returns": ["concerns"]}));
+        assert_eq!((plain.notes_to.as_str(), plain.deliver.as_str()), ("auto", "after-tool-call"));
+        assert!(plain.urgent && plain.judge && plain.ask_why);
+        assert_eq!((plain.read_chars, plain.call_timeout), (12_000, Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn a_chats_own_watcher_settings_can_be_changed_and_bad_ones_are_refused() {
+        let mut config = preset("verification");
+        apply_settings(&mut config, &json!({"triggers": {"toolCalls": 20, "intervalSeconds": 120}, "delivery": {"when": "turn-end"}})).unwrap();
+        let s = settings_of(&config);
+        assert_eq!((s.interval, s.tool_calls), (120, 20));
+        assert_eq!(s.deliver, "turn-end");
+        assert_eq!(config["triggers"]["cooldownSeconds"], 120, "a setting not sent was lost");
+        assert!(apply_settings(&mut config, &json!({"triggers": {"events": ["lunch"]}})).unwrap_err().contains("not an event"));
+        assert!(apply_settings(&mut config, &json!({"triggers": {"intervalSeconds": -5}})).unwrap_err().contains("integer"));
+        assert!(apply_settings(&mut config, &json!({"delivery": {"notesTo": "everyone"}})).unwrap_err().contains("notesTo"));
+        assert_eq!(settings_of(&config).tool_calls, 20, "a refused change was applied");
+    }
+
+    #[test]
+    fn every_built_in_preset_spells_out_every_setting_it_runs_with() {
+        for preset in built_in() {
+            let id = preset["id"].as_str().unwrap().to_string();
+            for key in ["events", "intervalSeconds", "toolCalls", "cooldownSeconds", "reportWaitSeconds"] {
+                assert!(preset["triggers"].get(key).is_some(), "{id} leaves triggers.{key} to the code");
+            }
+            for key in ["notesTo", "when", "urgent"] {
+                assert!(preset["delivery"].get(key).is_some(), "{id} leaves delivery.{key} to the code");
+            }
+            for key in ["readChars", "toolOutputChars", "askedChars", "callTimeoutSeconds", "pauseAfterFailures", "memoryFacts", "memoryThreads"] {
+                assert!(preset["limits"].get(key).is_some(), "{id} leaves limits.{key} to the code");
+            }
+            assert!(preset["judge"].is_boolean() && preset["askWhy"].is_boolean(), "{id} leaves judge or askWhy to the code");
+            // What the engine runs is exactly what the preset says.
+            let s = settings_of(&preset);
+            assert_eq!(json!(s.events), preset["triggers"]["events"], "{id} runs on other events than it shows");
+            assert_eq!(json!(s.interval), preset["triggers"]["intervalSeconds"], "{id}");
+            assert_eq!(json!(s.tool_calls), preset["triggers"]["toolCalls"], "{id}");
+            assert_eq!(json!(s.cooldown.as_secs()), preset["triggers"]["cooldownSeconds"], "{id}");
+            // A built-in passes the checks a saved preset must pass, unchanged.
+            let saved = super::super::watcher_presets::checked(&preset).unwrap_or_else(|e| panic!("{id}: {e}"));
+            for key in ["triggers", "delivery", "limits", "judge", "askWhy", "returns", "kind", "scope"] {
+                assert_eq!(saved[key], preset[key], "{id}: saving it changes {key}");
+            }
+        }
+        let guards = built_in().into_iter().filter(|p| p["kind"] == "guard").collect::<Vec<_>>();
+        assert!(guards.iter().all(|g| g["triggers"]["intervalSeconds"].as_u64().is_some_and(|i| i > 0)), "a built-in guard has no timer");
+    }
+
+    #[test]
+    fn a_chats_built_in_watcher_left_on_its_old_settings_moves_to_the_current_preset() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        ledger::ensure_schema(&db).unwrap();
+        let current = preset("verification");
+        let mut old = current.clone();
+        for key in ["delivery", "limits", "judge", "askWhy"] {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        old["triggers"] = json!({"cooldownSeconds": 120});
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('a', 'verification', ?1, 'now')", [old.to_string()]).unwrap();
+        let mut edited = old.clone();
+        edited["triggers"]["cooldownSeconds"] = json!(30);
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('b', 'verification', ?1, 'now')", [edited.to_string()]).unwrap();
+        fill_rows(&db).unwrap();
+        let config = |session: &str| -> Value {
+            let text: String = db.query_row("SELECT config FROM watcher WHERE session = ?1", [session], |row| row.get(0)).unwrap();
+            serde_json::from_str(&text).unwrap()
+        };
+        assert_eq!(config("a")["triggers"], current["triggers"], "an untouched built-in kept its old triggers");
+        assert_eq!(config("a")["delivery"], current["delivery"]);
+        assert_eq!(config("b")["triggers"]["cooldownSeconds"], 30, "a watcher the user changed was reset");
+    }
+}
+

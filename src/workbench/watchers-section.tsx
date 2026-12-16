@@ -5,7 +5,8 @@
  * guards that check the chat's stops, and the Scribe that keeps its ledger.
  * Each run is one model call on the account, model and effort shown, and
  * each card says what the watcher's week cost and how often its notes were
- * acted on, with Pause or Resume, Run now, Stop, Account and model, and Delete.
+ * acted on, with Pause or Resume, Run now, Stop, Account and model, Settings
+ * (when it runs, where its notes go and its limits) and Delete.
  */
 
 import { forwardRef, useCallback, useEffect, useState, type ComponentProps } from 'react';
@@ -16,6 +17,17 @@ import { useSearchParams } from 'next/navigation';
 import { AlertTriangle, BarChart3, Clock, Cpu, Eye, Gauge, NotebookPen, Pause, Play, Plus, RotateCw, Settings2, SlidersHorizontal, Square, Trash2, UserRound, Zap } from 'lucide-react';
 
 import {
+  settingsDraftOf,
+  settingsOfDraft,
+  WatcherSettingsFields,
+  type SettingsDraft,
+  type WatcherDelivery,
+  type WatcherKind,
+  type WatcherLimits,
+  type WatcherSettings,
+  type WatcherTriggers,
+} from '@/components/settings/watcher-settings-fields';
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -25,6 +37,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -72,6 +85,13 @@ export type WatcherRow = {
   pausedReason?: string | null;
   /** Why its account could not run its last run, such as an expired sign-in. */
   unavailable?: string | null;
+  /** Its settings, each completed from its kind's defaults by the server. */
+  kind?: WatcherKind;
+  triggers?: WatcherTriggers;
+  delivery?: WatcherDelivery;
+  limits?: WatcherLimits;
+  judge?: boolean;
+  askWhy?: boolean;
 };
 
 /** "12 runs · $0.84 · 10 notes · 10% acted": a watcher's week. */
@@ -222,6 +242,79 @@ interface WatcherActions {
   onStop: (id: string) => void;
   onDelete: (id: string) => void;
   onConfigure: (id: string, runsOn: RunsOn) => void;
+  /** Saves this watcher's settings; resolves to an error to show, if any. */
+  onSettings?: (id: string, settings: WatcherSettings) => Promise<string | null | undefined | void>;
+}
+
+/** This watcher's own settings: the fields a preset has, saved for this watcher only. */
+function SettingsDialog({
+  row,
+  open,
+  onOpenChange,
+  onSettings,
+}: {
+  row: WatcherRow;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSettings: NonNullable<WatcherActions['onSettings']>;
+}) {
+  const kind: WatcherKind = row.kind ?? 'guard';
+  const given = { triggers: row.triggers, delivery: row.delivery, limits: row.limits, judge: row.judge, askWhy: row.askWhy };
+  const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraftOf(kind, given));
+  const [touched, setTouched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The watcher as last read: a change made elsewhere (the command line, another window) shows until a field is edited.
+  const latest = JSON.stringify(settingsDraftOf(kind, given));
+  useEffect(() => {
+    if (!open) {
+      setTouched(false);
+      setError(null);
+      return;
+    }
+    if (!touched) setDraft(JSON.parse(latest) as SettingsDraft);
+  }, [open, touched, latest]);
+  const save = async () => {
+    const read = settingsOfDraft(draft);
+    if ('error' in read) return setError(read.error);
+    setSaving(true);
+    const failed = await onSettings(row.id, read.settings);
+    setSaving(false);
+    if (failed) return setError(failed);
+    onOpenChange(false);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{row.name} settings</DialogTitle>
+          <DialogDescription>For this watcher on this chat only. Its preset stays as it is.</DialogDescription>
+        </DialogHeader>
+        <WatcherSettingsFields
+          kind={kind}
+          draft={draft}
+          idPrefix={`watcher-${row.id}`}
+          onChange={(change) => {
+            setTouched(true);
+            setDraft((was) => ({ ...was, ...change }));
+          }}
+        />
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={saving} onClick={() => void save()}>
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function WatcherCard({
@@ -235,8 +328,10 @@ function WatcherCard({
   onStop,
   onDelete,
   onConfigure,
+  onSettings,
 }: WatcherActions & { row: WatcherRow; now: number; sessionId: string; choices: Choices }) {
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const model = modelName(row.model ?? null);
   const account = accountName(row, choices.accounts);
   const checking = row.status === 'checking';
@@ -330,11 +425,13 @@ function WatcherCard({
             <CardAction label="Run now" icon={Zap} disabled={checking} onClick={() => onRun(row.id)} />
             {checking && <CardAction label="Stop" icon={Square} onClick={() => onStop(row.id)} />}
             <RunsOnMenu row={row} sessionId={sessionId} choices={choices} onConfigure={onConfigure} />
+            {onSettings && <CardAction label="Settings" icon={Settings2} onClick={() => setEditing(true)} />}
             <span className="ml-auto" />
             <CardAction label="Delete watcher" icon={Trash2} onClick={() => setDeleting(true)} />
           </CardActions>
         }
       />
+      {onSettings && <SettingsDialog row={row} open={editing} onOpenChange={setEditing} onSettings={onSettings} />}
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
@@ -437,6 +534,22 @@ async function ask<T>(body: Record<string, unknown>): Promise<T | null> {
   }
 }
 
+/** Asks, and resolves to the server's error, or null when it was done. */
+async function askOrError(body: Record<string, unknown>): Promise<string | null> {
+  try {
+    const res = await request('/api/workbench/watchers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return null;
+    const answer = (await res.json().catch(() => null)) as { error?: string } | null;
+    return answer?.error ?? "Couldn't save the settings";
+  } catch {
+    return "Couldn't save the settings";
+  }
+}
+
 /** The watchers of chat `sessionId`, read every five seconds while shown, and faster while one checks. */
 export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [watchers, setWatchers] = useState<WatcherRow[]>([]);
@@ -519,6 +632,11 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
         onStop={(id) => void act('stop', id)}
         onDelete={(id) => void act('remove', id)}
         onConfigure={(id, runsOn) => void ask({ action: 'configure', session: sessionId, watcher: id, runsOn }).then(load)}
+        onSettings={async (id, settings) => {
+          const answer = await askOrError({ action: 'settings', session: sessionId, watcher: id, settings });
+          await load();
+          return answer;
+        }}
         sessionId={sessionId}
         accounts={accounts}
         providers={providers}
