@@ -195,6 +195,16 @@ export interface QueuedMessage {
 export interface MessageFrom {
   kind: string;
   label: string;
+  /** The watcher that sent it, for a watcher's notes: its chat and id. */
+  watcher?: WatcherRef;
+  /** Every watcher whose notes were merged into it, in order, when more than one. */
+  watchers?: WatcherRef[];
+}
+
+/** A watcher by the chat it belongs to and its id there. */
+export interface WatcherRef {
+  session: string;
+  id: string;
 }
 
 export interface ImagePayload {

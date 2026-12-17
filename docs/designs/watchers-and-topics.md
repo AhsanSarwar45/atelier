@@ -159,6 +159,29 @@ new to say) are both turn ends. Its timer checks the chat while it works,
 so a chat that starts no workers is still checked. A tool-call count can
 only send an urgent stop mid-turn; anything else waits for the next stop.
 
+#### When a guard speaks
+
+A guard stays quiet unless it has strong reason to speak: something wrong
+that matters to the work in hand, with evidence it can quote from the
+activity, the ledger or the output shown. Every guard, built-in or custom,
+gets the same rules after its own prompt (`GUARD_RULES` in
+`server/src/routes/workbench/watchers.rs`):
+
+- An empty reply is the usual outcome of a run.
+- Side facts the chat mentioned in passing (a figure quoted from memory, a
+  detail of a file it read, a remark outside its task) are left alone
+  unless the work rests on them.
+- Once the chat has acted on a note (corrected itself, re-checked or looked
+  further), its follow-up is the answer. The guard says nothing about it
+  unless it shows a new problem with evidence.
+- No restating a note in other words, and no asking for a check the chat
+  already made.
+
+These are instructions, not a filter: nothing the guard decides to say is
+cut in code. A turn that answers watcher notes does not run the watchers
+that sent them, even when several watchers' notes were merged into one
+message.
+
 ### Scribe
 
 By default the Scribe runs every 10 minutes, as **one run over every chat
@@ -217,6 +240,17 @@ reason matters. This is about 3 to 4 questions a day per busy tree.
   (a new quote or a new number). The chat can dismiss with
   `atelier tool watcher dismiss NOTE --reason TEXT`.
 - Each sent note is kept, so its answer and outcome can be measured.
+- A note shows what it is about as a quote, then the objection in its own
+  paragraph: a concern quotes the chat's words, a drift note quotes
+  `Asked: …`, and a repeat quotes `Repeats #12 (topic)`. Several notes in one
+  message are separated by a rule, inside an `<atelier_watcher_notes>`
+  block. The chat draws them as a watcher message with a watcher mark.
+- In the chat's filter, watcher notes have their own **Watchers** switch,
+  with one switch under it for each watcher that spoke in that chat.
+- Clicking a watcher's card opens its history: every run, newest at the
+  bottom, with its trigger, time, cost, status and what it raised. It uses
+  the chat's virtualizer and reads older runs a page at a time as the user
+  scrolls up (the `runs` action takes `before` and returns `older`).
 - An earlier version held notes in a tray that went with the chat's next
   message. Findings then often never reached the chat, so the tray is gone.
 

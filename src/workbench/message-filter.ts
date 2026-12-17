@@ -61,6 +61,15 @@ export const COMMANDS = 'commands';
 export const STATUS = 'status';
 export const QUESTIONS = 'questions';
 
+/**
+ * Watchers' notes, beside you and the agent: their own group, with one
+ * switch per watcher that spoke in this chat. A watcher is `watcher:` and its
+ * id, a prefix for the same reason a tool is one.
+ */
+export const WATCHERS = 'watchers';
+export const watcherKind = (id: string): KindId => `watcher:${id}`;
+export const isWatcher = (id: KindId): boolean => id.startsWith('watcher:');
+
 /** The tool's own name, as the agent reported it. */
 export const toolKind = (name: string): KindId => `tool:${name}`;
 export const toolName = (id: KindId): string => id.slice('tool:'.length);
@@ -104,6 +113,7 @@ export const kindUnder = (id: KindId): string | null => cut(id)[2];
 /** What each fixed kind is called on screen, in the user's words. */
 const LABELS: Record<string, string> = {
   [YOU]: 'You',
+  [WATCHERS]: 'Watchers',
   [AGENT]: 'The agent',
   [REPLIES]: 'Replies',
   [THINKING]: 'Thinking',
@@ -176,7 +186,31 @@ const saidPlainly = (kind: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** A message's watchers, the one that names it first, as `from` lists them. */
+const watchersOf = (item: TranscriptItem): string[] => {
+  if (item.kind !== 'message' || item.from?.kind !== 'watcher') return [];
+  const named = item.from.watchers ?? (item.from.watcher ? [item.from.watcher] : []);
+  return named.map((watcher) => watcher.id);
+};
+
+/**
+ * What a watcher is called in this conversation: its notes' label without
+ * the " notes" or " asks" its messages end in. One that only shared a merged
+ * message goes by its id.
+ */
+function watcherNames(items: TranscriptItem[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== 'message' || item.from?.kind !== 'watcher' || item.from.watchers) continue;
+    const id = item.from.watcher?.id;
+    if (!id || names.has(id)) continue;
+    names.set(id, item.from.label.replace(/^Worker "[^"]*": /, '').replace(/ (notes|asks)$|: .*$/, ''));
+  }
+  return names;
+}
+
 export const labelOf = (id: KindId): string => {
+  if (isWatcher(id)) return id.slice('watcher:'.length);
   if (isTool(id)) return toolName(id);
   if (!isStatus(id)) return LABELS[id] ?? id;
   const kind = kindUnder(id);
@@ -188,13 +222,14 @@ export const labelOf = (id: KindId): string => {
 /** The kind directly above this one, or null for the two at the top. */
 export function above(id: KindId): KindId | null {
   if (isTool(id)) return COMMANDS;
+  if (isWatcher(id)) return WATCHERS;
   if (isStatus(id)) {
     const family = familyOfKind(id);
     if (family === null) return STATUS;
     if (kindUnder(id) === null) return audienceKind(audienceOfKind(id));
     return statusKind(audienceOfKind(id), family);
   }
-  if (id === YOU || id === AGENT) return null;
+  if (id === YOU || id === AGENT || id === WATCHERS) return null;
   return AGENT;
 }
 
@@ -212,6 +247,8 @@ export function kindOf(item: TranscriptItem): KindId {
   // page rather than the wire (bw-jkh2.12).
   const machine = machineIn(item);
   if (machine !== null) return statusOf(machine.audience, machine.family, machine.kind);
+  const watcher = watchersOf(item)[0];
+  if (watcher !== undefined) return watcherKind(watcher);
   switch (item.kind) {
     case 'message':
       return item.role === 'user' ? YOU : REPLIES;
@@ -296,7 +333,17 @@ export function treeOf(items: TranscriptItem[]): KindNode[] {
     id === COMMANDS ? group(COMMANDS, tools) : id === STATUS ? group(STATUS, audiences) : leaf(id, tally),
   );
 
-  return [leaf(YOU, tally), group(AGENT, branches)];
+  // Only watchers that spoke here, by name; a watcher that only shared a
+  // merged message still gets its switch.
+  const names = watcherNames(items);
+  const spoke = new Set<string>();
+  for (const item of items) for (const id of watchersOf(item)) spoke.add(id);
+  const watchers = Array.from(spoke)
+    .map((id) => ({ ...leaf(watcherKind(id), tally), label: names.get(id) ?? id }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  const top = [leaf(YOU, tally), group(AGENT, branches)];
+  return watchers.length === 0 ? top : [...top, group(WATCHERS, watchers)];
 }
 
 const leaf = (id: KindId, tally: Map<KindId, number>): KindNode => ({

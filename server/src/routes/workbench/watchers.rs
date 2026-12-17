@@ -53,6 +53,40 @@ const PERFORMANCE: &str = "You are the performance guard. Read the chat's new ac
 
 const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.";
 
+/// What every guard is told after its own prompt, whatever its preset says:
+/// a guard that speaks for the sake of it starts loops with the chat, which
+/// answers each note and gives the guard more to read.
+pub(super) const GUARD_RULES: &str = "Rules for every guard. Stay quiet unless you have strong reason to speak: something wrong that matters to the work in hand, with evidence for it you can quote from the activity, the ledger or the output shown. Most runs find nothing worth saying, and an empty reply is the right one then. Leave alone side facts the chat mentioned in passing, such as a figure quoted from memory, a detail of a file it read or a remark outside its task, unless the work rests on them. When the chat has acted on a note (it corrected itself, re-checked or looked further), what it does next is the answer: say nothing about that follow-up unless it shows a new problem you have evidence for. Do not restate a note in other words, ask the chat to re-check what it already checked, or raise a point you cannot back with evidence.";
+
+/// A note as the chat reads it: what it is about as a quote (the chat's own
+/// words, the request it drifts from, or the entry it repeats), then the
+/// objection in its own paragraph. A note about nothing quotable is the
+/// objection alone.
+pub(super) fn note_markdown(kind: &str, note: &Value) -> String {
+    let text = note["text"].as_str().unwrap_or("").trim();
+    let about = match kind {
+        "drift" => note["asked"].as_str().map(str::trim).filter(|a| !a.is_empty()).map(|a| format!("Asked: {a}")),
+        "warnings" => note["entry"].as_i64().map(|entry| match note["topic"].as_str().filter(|t| !t.is_empty()) {
+            Some(topic) => format!("Repeats #{entry} ({topic})"),
+            None => format!("Repeats #{entry}"),
+        }),
+        _ => note["quote"].as_str().map(str::trim).filter(|q| !q.is_empty()).map(str::to_string),
+    };
+    match about {
+        Some(about) => {
+            let quoted: Vec<String> = about.lines().map(|line| if line.trim().is_empty() { ">".to_string() } else { format!("> {line}") }).collect();
+            format!("{}\n\n{text}", quoted.join("\n"))
+        }
+        None => text.to_string(),
+    }
+}
+
+/// Several notes as one message's body: each apart, a rule between them,
+/// in the block the app draws as watcher notes.
+fn notes_block(notes: &[String]) -> String {
+    crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WATCHER_NOTES, &notes.join("\n\n---\n\n"))
+}
+
 /// What a watcher may send back. A preset's `returns` lists the kinds its
 /// job covers; one that does not say returns every kind.
 pub(super) const KINDS: [&str; 5] = ["entries", "warnings", "drift", "concerns", "asks"];
@@ -705,8 +739,10 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
         }
         "runs" => {
             let (id, owner) = (watcher()?, session.id.clone());
-            let runs = read(&state, move |db| runs_of(db, &owner, &id, 50)).await?;
-            Ok(Json(json!({"runs": runs})))
+            let before = ask["before"].as_i64();
+            let most = ask["most"].as_u64().map_or(RUNS_PAGE, |most| (most as usize).clamp(1, 200));
+            let (runs, older) = read(&state, move |db| runs_page(db, &owner, &id, most, before)).await?;
+            Ok(Json(json!({"runs": runs, "older": older})))
         }
         other => Err(format!("{other} is not a watcher action; use list, presets, add, remove, pause, resume, run, stop, configure, settings, runs, notes, dismiss, preset.save or preset.delete").into()),
     }
@@ -762,21 +798,42 @@ async fn discard(state: &WorkbenchState, id: &str) {
     state.publish_external_sessions().await;
 }
 
-fn runs_of(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize) -> Result<Vec<Value>, String> {
+/// A page of watcher `watcher`'s runs of chat `session`, newest first: at
+/// most `most`, each older than run `before` when given, and the cursor of
+/// the next older page, `None` when nothing is older.
+pub(super) fn runs_page(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize, before: Option<i64>) -> Result<(Vec<Value>, Option<i64>), String> {
     let mut statement = db.prepare(
-        "SELECT at, trigger, chat, status, result FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT ?3",
+        "SELECT seq, at, trigger, chat, status, result, cost FROM watcher_run
+         WHERE session = ?1 AND watcher = ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4",
     ).map_err(|e| e.to_string())?;
-    let rows = statement.query_map(rusqlite::params![session, watcher, most as i64], |row| {
-        let result: String = row.get(4)?;
+    let rows = statement.query_map(rusqlite::params![session, watcher, before.unwrap_or(i64::MAX), most as i64 + 1], |row| {
+        let result: String = row.get(5)?;
         let mut run: Value = serde_json::from_str(&result).unwrap_or(json!({}));
-        run["at"] = json!(row.get::<_, String>(0)?);
-        run["trigger"] = json!(row.get::<_, String>(1)?);
-        run["chat"] = json!(row.get::<_, String>(2)?);
-        run["status"] = json!(row.get::<_, String>(3)?);
+        if !run.is_object() {
+            run = json!({});
+        }
+        run["seq"] = json!(row.get::<_, i64>(0)?);
+        run["at"] = json!(row.get::<_, String>(1)?);
+        run["trigger"] = json!(row.get::<_, String>(2)?);
+        run["chat"] = json!(row.get::<_, String>(3)?);
+        run["status"] = json!(row.get::<_, String>(4)?);
+        if let Some(cost) = row.get::<_, Option<f64>>(6)? {
+            run["cost"] = json!(cost);
+        }
         Ok(run)
     }).map_err(|e| e.to_string())?;
-    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    let mut runs: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    let older = if runs.len() > most {
+        runs.truncate(most);
+        runs.last().and_then(|run| run["seq"].as_i64())
+    } else {
+        None
+    };
+    Ok((runs, older))
 }
+
+/// How many runs a page of a watcher's history holds.
+const RUNS_PAGE: usize = 30;
 
 /// Below this share of its week's notes acted on, a watcher is marked rarely useful.
 const RARELY_USEFUL: f64 = 0.2;
@@ -1022,9 +1079,9 @@ struct Engine {
     sides: HashSet<String>,
     states: HashMap<String, String>,
     cursors: HashMap<(String, String, String), Cursor>,
-    /// The watcher, as `(session, id)`, whose line started a chat's latest
-    /// prompt: the turn that answers it does not run that watcher again.
-    prompted_by: HashMap<String, (String, String)>,
+    /// The watchers, as `(session, id)`, whose lines started a chat's latest
+    /// prompt: the turn that answers them does not run those watchers again.
+    prompted_by: HashMap<String, HashSet<(String, String)>>,
     /// Lines watchers sent into a chat: not the chat's own activity.
     from_watchers: HashMap<String, HashSet<String>>,
     /// When each worker's stop was last reported (or held at a gate), for
@@ -1131,10 +1188,18 @@ impl Engine {
         }
         match event.kind {
             EventKind::MessageStarted if text("role") == "user" => {
-                let watcher = fields.get("from").filter(|from| from["kind"] == "watcher").map(|from| &from["watcher"]);
-                match watcher.and_then(|w| Some((w["session"].as_str()?.to_string(), w["id"].as_str()?.to_string()))) {
-                    Some(key) => {
-                        self.prompted_by.insert(chat.to_string(), key);
+                let from = fields.get("from").filter(|from| from["kind"] == "watcher");
+                // Several watchers' notes merged into one message name them all.
+                let named = from.map(|from| match from["watchers"].as_array() {
+                    Some(all) => all.clone(),
+                    None => vec![from["watcher"].clone()],
+                });
+                let keys: HashSet<(String, String)> = named.into_iter().flatten()
+                    .filter_map(|w| Some((w["session"].as_str()?.to_string(), w["id"].as_str()?.to_string())))
+                    .collect();
+                match Some(keys).filter(|keys| !keys.is_empty()) {
+                    Some(keys) => {
+                        self.prompted_by.insert(chat.to_string(), keys);
                         self.from_watchers.entry(chat.to_string()).or_default().insert(text("messageId"));
                     }
                     // The user or anyone else spoke after it: the turn is theirs too.
@@ -1250,7 +1315,7 @@ impl Engine {
                         _ => true,
                     }
             });
-            if !listens || answering.as_ref().is_some_and(|(session, id)| *session == watcher.session && *id == watcher.id) {
+            if !listens || answering.as_ref().is_some_and(|keys| keys.contains(&(watcher.session.clone(), watcher.id.clone()))) {
                 continue;
             }
             if watcher.scribe {
@@ -1640,7 +1705,7 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
     let orchestrator = session.parent_session_id.clone().filter(|_| session.is_worker() && watcher.settings.notes_to != "chat");
     let to = orchestrator.clone().unwrap_or_else(|| chat.clone());
     if orchestrator.is_some() {
-        fresh = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\": {text}"), quote)).collect();
+        fresh = fresh.into_iter().map(|(k, text, quote)| (k, format!("Worker \"{name}\":\n\n{text}"), quote)).collect();
     }
     // The same note is sent once: one already sent under the same key is skipped.
     let mut new = Vec::new();
@@ -1658,7 +1723,8 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
     if orchestrator.is_some() {
         let mut gates = state.watchers.gates.lock().unwrap();
         if let Some(gate) = gates.open.get_mut(&chat).filter(|gate| started >= gate.opened && gate.pending.contains_key(&key)) {
-            gate.notes.extend(new);
+            // The report lists notes from several guards: each names its own.
+            gate.notes.extend(new.into_iter().map(|text| format!("{}:\n\n{text}", watcher.name)));
             return;
         }
     }
@@ -1666,8 +1732,7 @@ async fn hold(state: &WorkbenchState, watcher: &Watcher, session: &Session, name
         Some(_) => format!("Worker \"{name}\": {} notes", watcher.name),
         None => format!("{} notes", watcher.name),
     };
-    let details = format!("- {}", new.join("\n- "));
-    tell_chat(state, &to, format!("{line}\n\n{}", block(&details)), sent_by(watcher, line), when_of(watcher)).await;
+    tell_chat(state, &to, format!("{line}\n\n{}", notes_block(&new)), sent_by(watcher, line), when_of(watcher)).await;
 }
 
 // --- One run ---------------------------------------------------------------------------------
@@ -1881,8 +1946,9 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
     // The ledger comes first and then the activity: every watcher of the
     // chat shares the ledger as a prefix, the guards checking one stop share
     // the activity too, and the provider's prompt cache reads them once.
+    let rules = if watcher.guard { format!("\n\n{GUARD_RULES}") } else { String::new() };
     let prompt = format!(
-        "{}\n\n---\n\nThe chat \"{name}\"'s new activity:\n{said}\n\n{}\n\n---\n\n{}\n\n{}\n\nWhat the chat was asked to do:\n{}{remembered}\n",
+        "{}\n\n---\n\nThe chat \"{name}\"'s new activity:\n{said}\n\n{}\n\n---\n\n{}{rules}\n\n{}\n\nWhat the chat was asked to do:\n{}{remembered}\n",
         short_ledger(&found),
         cited_entries(&found, said),
         watcher.prompt,
@@ -1923,17 +1989,19 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
             .or_else(|| found.iter().find(|(_, es)| es.iter().any(|e| e["id"] == json!(entry))).map(|(t, _)| t.slug.clone()));
         let Some(slug) = slug else { continue };
         let text = warning["text"].as_str().unwrap_or("").trim().to_string();
-        warned.push(format!("#{entry} ({slug}): {text}"));
-        keyed.push((format!("repeat:{slug}#{entry}"), format!("{label}: repeats #{entry} ({slug}): {text}"), None));
-        result["warnings"].as_array_mut().unwrap().push(json!({"entry": entry, "topic": slug, "text": text}));
+        let note = json!({"entry": entry, "topic": slug, "text": text});
+        warned.push(note_markdown("warnings", &note));
+        keyed.push((format!("repeat:{slug}#{entry}"), note_markdown("warnings", &note), None));
+        result["warnings"].as_array_mut().unwrap().push(note);
     }
     let mut drifted = Vec::new();
     for drift in reply["drift"].as_array().into_iter().flatten() {
         let line = drift["asked"].as_str().unwrap_or("").trim().to_string();
         let text = drift["text"].as_str().unwrap_or("").trim().to_string();
-        drifted.push(format!("You were asked: \"{line}\". {text}"));
-        keyed.push((format!("drift:{line}"), format!("{label}: drift from \"{line}\": {text}"), Some(line.clone())));
-        result["drift"].as_array_mut().unwrap().push(json!({"asked": line, "text": text}));
+        let note = json!({"asked": line, "text": text});
+        drifted.push(note_markdown("drift", &note));
+        keyed.push((format!("drift:{line}"), note_markdown("drift", &note), Some(line.clone())));
+        result["drift"].as_array_mut().unwrap().push(note);
     }
     let mut concerned = Vec::new();
     let mut urgent = false;
@@ -1945,10 +2013,10 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         }
         // A watcher whose urgent stops are off sends them as notes.
         urgent |= concern["urgent"] == true && watcher.settings.urgent;
-        let said = if quote.is_empty() { text.clone() } else { format!("\"{quote}\": {text}") };
+        let said = note_markdown("concerns", &json!({"quote": quote, "text": text}));
         keyed.push((
             format!("concern:{}", if quote.is_empty() { &text } else { &quote }),
-            format!("{label}: {said}"),
+            said.clone(),
             Some(quote.clone()).filter(|q| !q.is_empty()),
         ));
         concerned.push(said);
@@ -1963,21 +2031,12 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         .map(str::trim).filter(|a| !a.is_empty()).map(str::to_string).collect();
     if watcher.guard {
         // A guard's questions wait like its other notes.
-        keyed.extend(asks.iter().map(|ask| (format!("ask:{ask}"), format!("{label} asks: {ask}"), None)));
+        keyed.extend(asks.iter().map(|ask| (format!("ask:{ask}"), format!("Question: {ask}"), None)));
     }
     if !now_needed {
         hold(state, watcher, &session, &name, started, keyed).await;
     } else if !warned.is_empty() || !drifted.is_empty() || !concerned.is_empty() {
-        let mut body = Vec::new();
-        if !warned.is_empty() {
-            body.push(format!("This repeats work the ledger already holds:\n{}", warned.join("\n")));
-        }
-        if !drifted.is_empty() {
-            body.push(format!("This works against what you were asked to do:\n{}", drifted.join("\n")));
-        }
-        if !concerned.is_empty() {
-            body.push(concerned.join("\n"));
-        }
+        let mut body: Vec<String> = warned.iter().chain(&drifted).chain(&concerned).cloned().collect();
         body.push("Stop and reconsider. If you are sure, say why in the ledger (`atelier tool ledger contest` with evidence, or a `decided` entry) before going on.".into());
         let cited: Vec<String> = result["warnings"].as_array().unwrap().iter().map(|w| format!("#{}", w["entry"])).collect();
         let what = if !cited.is_empty() {
@@ -1988,7 +2047,7 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
             "check this".to_string()
         };
         let line = format!("{label}: {what}");
-        let message = format!("{line}\n\n{}", block(&body.join("\n\n")));
+        let message = format!("{line}\n\n{}", notes_block(&body));
         let when = if urgent { When::Urgent } else { when_of(watcher) };
         // A worker's go to the worker, with a copy for its orchestrator;
         // `notesTo` sends them only to one of the two.
@@ -1998,17 +2057,17 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
             tell_chat(state, chat, message, sent_by(watcher, line.clone()), when).await;
         }
         if let Some(orchestrator) = to_orchestrator {
-            let all: Vec<&str> = warned.iter().chain(&drifted).chain(&concerned).map(String::as_str).collect();
             let told = if watcher.settings.notes_to == "orchestrator" { "found" } else { "was told by" };
-            let details = format!("Worker \"{name}\" ({chat}) {told} {label}:\n{}", all.join("\n"));
+            let mut details = vec![format!("Worker \"{name}\" ({chat}) {told} {label}:")];
+            details.extend(warned.iter().chain(&drifted).chain(&concerned).cloned());
             let line = format!("Worker \"{name}\": {label}: {what}");
             let when = if watcher.settings.notes_to == "orchestrator" { when } else { when_of(watcher) };
-            tell_chat(state, orchestrator, format!("{line}\n\n{}", block(details.trim())), sent_by(watcher, line), when).await;
+            tell_chat(state, orchestrator, format!("{line}\n\n{}", notes_block(&details)), sent_by(watcher, line), when).await;
         }
     }
     let asks_now = if !watcher.guard || now_needed { asks } else { Vec::new() };
     for ask in asks_now {
-        tell_chat(state, chat, format!("{label} asks\n\n{}", block(&ask)), sent_by(watcher, format!("{label} asks")), when_of(watcher)).await;
+        tell_chat(state, chat, format!("{label} asks\n\n{}", notes_block(&[ask])), sent_by(watcher, format!("{label} asks")), when_of(watcher)).await;
     }
     Ok(true)
 }
@@ -2351,3 +2410,58 @@ mod settings_tests {
     }
 }
 
+
+/// A guard speaks only with evidence and only on what matters to the work in
+/// hand; a run sends at most its `limits.notesPerRun` notes; each note shows
+/// what it is about apart from what is wrong with it; and a watcher's runs
+/// are read a page at a time.
+#[cfg(test)]
+mod guard_note_tests {
+    use super::*;
+
+    #[test]
+    fn a_guard_is_told_to_stay_quiet_without_strong_reason() {
+        let rules = GUARD_RULES;
+        for must in ["Stay quiet", "in passing", "acted on", "evidence"] {
+            assert!(rules.contains(must), "the guard rules say {must:?}: {rules}");
+        }
+    }
+
+    #[test]
+    fn a_note_shows_what_it_is_about_apart_from_what_is_wrong() {
+        let concern = note_markdown("concerns", &json!({"quote": "Builds the staged tree.", "text": "It takes files other chats edited."}));
+        assert_eq!(concern, "> Builds the staged tree.\n\nIt takes files other chats edited.");
+        let drift = note_markdown("drift", &json!({"asked": "only the parser", "text": "It edits the renderer."}));
+        assert_eq!(drift, "> Asked: only the parser\n\nIt edits the renderer.");
+        let warning = note_markdown("warnings", &json!({"entry": 12, "topic": "physics", "text": "Tried before."}));
+        assert_eq!(warning, "> Repeats #12 (physics)\n\nTried before.");
+        // A multi-line quote stays one quote.
+        let long = note_markdown("concerns", &json!({"quote": "line one\nline two", "text": "Wrong."}));
+        assert_eq!(long, "> line one\n> line two\n\nWrong.");
+        // Nothing quoted: the objection alone.
+        assert_eq!(note_markdown("concerns", &json!({"quote": "", "text": "Wrong."})), "Wrong.");
+    }
+
+    #[test]
+    fn a_watchers_runs_are_read_a_page_at_a_time_newest_first() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        ledger::ensure_schema(&db).unwrap();
+        for n in 1..=5 {
+            db.execute(
+                "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result, project, cost) VALUES ('s', 'w', 'c', ?1, 'timer', 'ok', ?2, 'p', 0.5)",
+                rusqlite::params![format!("2026-12-16T10:0{n}:00Z"), json!({"concerns": [], "n": n}).to_string()],
+            ).unwrap();
+        }
+        db.execute("INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result) VALUES ('s', 'other', 'c', 'x', 't', 'ok', '{}')", []).unwrap();
+        let (page, older) = runs_page(&db, "s", "w", 2, None).unwrap();
+        assert_eq!(page.iter().map(|r| r["n"].as_i64().unwrap()).collect::<Vec<_>>(), [5, 4]);
+        assert_eq!(page[0]["cost"], 0.5);
+        assert!(page[0]["seq"].is_i64());
+        let cursor = older.expect("more runs are older");
+        let (page, older) = runs_page(&db, "s", "w", 2, Some(cursor)).unwrap();
+        assert_eq!(page.iter().map(|r| r["n"].as_i64().unwrap()).collect::<Vec<_>>(), [3, 2]);
+        let (page, older) = runs_page(&db, "s", "w", 2, older).unwrap();
+        assert_eq!(page.len(), 1);
+        assert!(older.is_none(), "the oldest page says there is nothing older");
+    }
+}

@@ -59,6 +59,7 @@ import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/p
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProviders, type ProviderAvailability } from '@/workbench/providers';
 import { useNow } from '@/workbench/subagent-panel';
+import { WatcherHistory } from '@/workbench/watcher-history';
 
 export type WatcherRow = {
   id: string;
@@ -244,6 +245,8 @@ interface WatcherActions {
   onConfigure: (id: string, runsOn: RunsOn) => void;
   /** Saves this watcher's settings; resolves to an error to show, if any. */
   onSettings?: (id: string, settings: WatcherSettings) => Promise<string | null | undefined | void>;
+  /** Opens this watcher's history. */
+  onOpen?: (id: string) => void;
 }
 
 /** This watcher's own settings: the fields a preset has, saved for this watcher only. */
@@ -329,6 +332,7 @@ function WatcherCard({
   onDelete,
   onConfigure,
   onSettings,
+  onOpen,
 }: WatcherActions & { row: WatcherRow; now: number; sessionId: string; choices: Choices }) {
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -344,6 +348,9 @@ function WatcherCard({
         kindLabel="watcher"
         icon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
         name={row.name}
+        onOpen={onOpen ? () => onOpen(row.id) : undefined}
+        openLabel={`Open ${row.name} history`}
+        openTestId="watcher-open-history"
         quiet={row.paused}
         state={watcherState(row)}
         badge={
@@ -557,6 +564,9 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
   const [read, setRead] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
   const [menu, setMenu] = useState(false);
+  // The watcher whose history is open, by id.
+  const [history, setHistory] = useState<string | null>(null);
+  const shown = watchers.find((row) => row.id === history);
   const accounts = useAccounts();
   const providers = useProviders();
   const params = useSearchParams();
@@ -632,6 +642,7 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
         onStop={(id) => void act('stop', id)}
         onDelete={(id) => void act('remove', id)}
         onConfigure={(id, runsOn) => void ask({ action: 'configure', session: sessionId, watcher: id, runsOn }).then(load)}
+        onOpen={setHistory}
         onSettings={async (id, settings) => {
           const answer = await askOrError({ action: 'settings', session: sessionId, watcher: id, settings });
           await load();
@@ -669,6 +680,14 @@ export function WatchersSection({ sessionId }: { sessionId: string }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {shown && (
+        <WatcherHistory
+          sessionId={sessionId}
+          watcher={{ id: shown.id, name: shown.name }}
+          open
+          onOpenChange={(open) => !open && setHistory(null)}
+        />
+      )}
     </div>
   );
 }

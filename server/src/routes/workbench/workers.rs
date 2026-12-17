@@ -405,8 +405,8 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
     let mut found = String::new();
     if !checked.notes.is_empty() {
         found.push_str(&format!(
-            "\n\nWatcher notes on this stop. The worker has not seen them; decide what it should hear:\n- {}",
-            checked.notes.join("\n- ")
+            "\n\nWatcher notes on this stop. The worker has not seen them; decide what it should hear:\n\n{}",
+            checked.notes.join("\n\n---\n\n")
         ));
     }
     if !checked.running.is_empty() {

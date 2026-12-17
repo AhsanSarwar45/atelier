@@ -355,6 +355,21 @@ fn combined(lines: &[Value]) -> Value {
     if lines.iter().any(|line| line["from"]["asks"] == true) {
         from["asks"] = json!(true);
     }
+    // Watcher notes keep which watchers sent them, each once, in order: the
+    // chat's filter sorts a message under the watcher that sent it.
+    let mut watchers: Vec<Value> = Vec::new();
+    for line in lines {
+        let sent = &line["from"]["watcher"];
+        if sent.is_object() && !watchers.contains(sent) {
+            watchers.push(sent.clone());
+        }
+    }
+    if let Some(first_watcher) = watchers.first() {
+        from["watcher"] = first_watcher.clone();
+        if watchers.len() > 1 {
+            from["watchers"] = json!(watchers);
+        }
+    }
     let text: Vec<&str> = lines.iter().filter_map(|line| line["text"].as_str()).collect();
     let mut message = first.clone();
     message["text"] = json!(text.join("\n\n"));
@@ -5935,5 +5950,29 @@ mod tests {
                     .as_str()
                     .is_some_and(|message| message.contains("provider process stayed behind"))
         }));
+    }
+}
+
+/// Watcher notes queued together and sent as one message still say which
+/// watchers sent them, so the chat's filter can show or hide each watcher.
+#[cfg(test)]
+mod merged_watcher_tests {
+    use super::*;
+
+    fn note(id: &str, label: &str) -> Value {
+        json!({"text": format!("{label}\n\n- x"), "from": {"kind": "watcher", "label": label, "watcher": {"session": "s", "id": id}}})
+    }
+
+    #[test]
+    fn merged_watcher_notes_keep_the_watchers_that_sent_them() {
+        let one = combined(&[note("verification", "Verification guard notes"), note("verification", "Verification guard notes")]);
+        assert_eq!(one["from"]["watcher"], json!({"session": "s", "id": "verification"}), "one watcher stays named");
+        let two = combined(&[note("verification", "Verification guard notes"), note("drift", "Drift guard notes")]);
+        assert_eq!(two["from"]["kind"], "watcher");
+        assert_eq!(
+            two["from"]["watchers"],
+            json!([{"session": "s", "id": "verification"}, {"session": "s", "id": "drift"}]),
+        );
+        assert_eq!(two["from"]["watcher"], json!({"session": "s", "id": "verification"}), "the first watcher names the message");
     }
 }
