@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { cn } from '@/lib/utils';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -89,20 +90,32 @@ function ChoiceControl({
   onChange,
   id,
   scope,
+  provider,
 }: {
   control: Extract<Control, { kind: 'choice' }>;
   value: unknown;
   onChange: (v: unknown) => void;
   id: string;
   scope: Scope;
+  provider: Provider;
 }) {
   const text = asText(value);
-  const own = useOutputStyles(scope, control.plus === 'outputStyles');
+  const styles = useOutputStyles(scope, control.plus === 'outputStyles');
+  const listed = control.plus === 'models' || control.plus === 'efforts';
+  const offered = useProviderModels(listed ? provider : null, scope.profileId, scope.kind === 'project' ? scope.projectPath : undefined);
+  const own =
+    control.plus === 'models'
+      ? offered.models.filter((c) => c.value !== 'default')
+      : control.plus === 'efforts'
+        ? offered.efforts
+        : styles.map((name) => ({ value: name, label: name, hint: 'Yours' }));
   // A value the provider ignores from this kind of file is not offered here,
   // so the user is never handed a choice that does nothing (bw-6ecp.10).
   const honoured = control.choices.filter((c) => !c.scopes || c.scopes.includes(scope.kind));
-  const choices = [...honoured, ...own.filter((name) => !control.choices.some((c) => c.value === name)).map((name) => ({ value: name, label: name, hint: 'Yours' }))];
-  const listed = choices.some((c) => c.value === text);
+  const choices = [...honoured, ...own.filter((c) => !control.choices.some((mine) => mine.value === c.value))];
+  // A value the CLI does not list now is still shown as set, never as unset.
+  if (text && listed && !choices.some((c) => c.value === text) && !(control.free && text)) choices.push({ value: text, label: text });
+  const known = choices.some((c) => c.value === text);
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState(text);
   const [replacing, setReplacing] = useState(false);
@@ -125,7 +138,7 @@ function ChoiceControl({
       </div>
     );
   }
-  if (control.free && (custom || (text && !listed))) {
+  if (control.free && (custom || (text && !known))) {
     return (
       <div className="flex items-center gap-2">
         <Input
@@ -298,16 +311,18 @@ function SettingControl({
   onChange,
   id,
   scope,
+  provider,
 }: {
   def: SettingDef;
   value: unknown;
   onChange: (v: unknown) => void;
   id: string;
   scope: Scope;
+  provider: Provider;
 }) {
   switch (def.control.kind) {
     case 'choice':
-      return <ChoiceControl control={def.control} value={value} onChange={onChange} id={id} scope={scope} />;
+      return <ChoiceControl control={def.control} value={value} onChange={onChange} id={id} scope={scope} provider={provider} />;
     case 'toggle':
       return <ToggleControl value={value} onChange={onChange} id={id} />;
     case 'text':
@@ -430,7 +445,7 @@ export function ProviderSettingsPanel({
                     </>
                   }
                 >
-                  <SettingControl def={def} value={own} onChange={(v) => change(def.key, v)} id={id} scope={scope} />
+                  <SettingControl def={def} value={own} onChange={(v) => change(def.key, v)} id={id} scope={scope} provider={provider} />
                 </SettingRow>
               );
             })}

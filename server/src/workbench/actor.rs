@@ -498,6 +498,14 @@ impl ChatDb {
     pub async fn account_handoff(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.account_handoff(&id)).await
     }
+    /// Whether a chat's kept catalogue was told by a CLI build other than the
+    /// one installed now.
+    pub async fn catalogue_is_stale(&self, session_id: String, current: Option<String>) -> Result<bool, String> {
+        self.read(move |store, _| store.catalogue_is_stale(&session_id, current.as_deref())).await
+    }
+    pub async fn account_lists(&self, provider: String, profile: String, project_path: String) -> Result<Option<(serde_json::Value, Option<String>)>, String> {
+        self.read(move |store, _| store.account_lists(&provider, &profile, &project_path)).await
+    }
     pub async fn account_catalogue(&self, provider: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
         self.read(move |store, _| store.account_catalogue(&provider, &profile, &project_id, &project_path)).await
     }
@@ -1296,9 +1304,53 @@ fn live_steering_menu(
     session_id: &str,
 ) -> Option<Event> {
     match live_menus.get(session_id) {
-        Some(own) => Some(with_what_the_provider_offers(store, live_menus, session_id, own.clone())),
+        Some(own) => Some(with_newer_catalogue(
+            store,
+            session_id,
+            with_what_the_provider_offers(store, live_menus, session_id, own.clone()),
+        )),
         None => provider_menu(store, live_menus, session_id),
     }
+}
+
+/// Whether this chat's account and project catalogue was told after the
+/// chat's own menu was.
+fn kept_is_newer(store: &Store, session_id: &str, own: &Event) -> bool {
+    let Some(session) = store.get_session(session_id).ok().flatten() else {
+        return false;
+    };
+    let own_at = own.fields.get("at").and_then(serde_json::Value::as_str).unwrap_or("");
+    store
+        .catalogue_told_at(&session)
+        .ok()
+        .flatten()
+        .is_some_and(|told_at| told_at.as_str() > own_at)
+}
+
+/// A chat's own menu, with the provider's lists replaced by newer ones its
+/// account and project were told since.
+///
+/// A chat keeps the menu it announced until the app restarts, even after its
+/// agent exits. After a CLI update, a newer chat on the same account and
+/// project announces the new models, and the older chat still offered only the
+/// models from before the update. The lists are the provider's, so the newest
+/// telling wins. The option values stay this chat's own.
+fn with_newer_catalogue(store: &Store, session_id: &str, mut own: Event) -> Event {
+    if !kept_is_newer(store, session_id, &own) {
+        return own;
+    }
+    let Some(catalogue) = store.provider_catalogue(session_id).ok().flatten() else {
+        return own;
+    };
+    for field in super::store::PROVIDER_CATALOGUE_FIELDS {
+        if *field == "configOptions" {
+            continue;
+        }
+        if let Some(list) = catalogue.get(*field).filter(|list| list.as_array().is_some_and(|list| !list.is_empty())) {
+            own.fields.insert((*field).into(), list.clone());
+        }
+    }
+    own
 }
 
 /// A chat's own menu, with what it did not say taken from its provider's.
@@ -1868,9 +1920,14 @@ fn run(
                 // made the chat's live menu: what it is set to stays its own,
                 // and what a sent command is checked against stays its own
                 // session's (bw-zldt.2, bw-2m8so.1).
-                let lacking = live_menus
-                    .get(&session_id)
-                    .is_none_or(|own| !said(own, "models") || !names_provider_commands(own));
+                // One whose own menu is older than this answer is offered it
+                // too: it was asked because a CLI update made its lists stale.
+                // So is any chat when asking gave up, so its menu stops saying
+                // the answer is on its way.
+                let lacking = !answered
+                    || live_menus.get(&session_id).is_none_or(|own| {
+                        !said(own, "models") || !names_provider_commands(own) || kept_is_newer(&store, &session_id, own)
+                    });
                 let offered = lacking
                     .then(|| {
                         live_steering_menu(&store, &live_menus, &session_id).or_else(|| {
@@ -2179,6 +2236,82 @@ mod tests {
         }));
         take_menu(&store, &mut live, "haiku", &mut haiku);
         assert_eq!(haiku.fields["efforts"], json!([]));
+    }
+
+    /// A CLI update brings new models. A chat that announced its menu before
+    /// the update kept offering the old models after a newer chat on the same
+    /// account and project announced the new ones.
+    #[test]
+    fn an_older_chats_menu_takes_the_models_a_newer_chat_announced() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let session = |id: &str, project: &str| Session {
+            id: id.into(), provider: "codex".into(), external_id: Some(format!("thread-{id}")),
+            project_id: project.into(), project_path: format!("/{project}"), cwd: format!("/{project}"),
+            model: None, permission_mode: "default".into(), effort: None,
+            collaboration_mode: None, profile: Some("azeem".into()), title: None, state: "dormant".into(),
+            origin: "app".into(), created_at: "2026-12-01T00:00:00Z".into(),
+            last_active_at: "2026-12-01T00:00:00Z".into(), last_spoke_at: None, begun_by: None, named_by_owner: false, auto_approve: false,
+            parent_session_id: None,
+            workers: None,
+        };
+        for row in [session("old", "here"), session("new", "here"), session("elsewhere", "there")] {
+            store.create_session(&row).unwrap();
+        }
+        let menu = |id: &str, at: &str, models: &[&str]| -> Event {
+            serde_json::from_value(json!({
+                "type":"session.menu", "sessionId":id, "seq":1, "at":at,
+                "models": models.iter().map(|m| json!({"value":m,"displayName":m})).collect::<Vec<_>>(),
+                "commands":[{"name":"compact"}],
+                "configOptions":[{"id":"fast-mode","name":"Fast mode","type":"boolean","currentValue":true}]
+            }))
+            .unwrap()
+        };
+        let mut live = HashMap::new();
+        let mut old = menu("old", "2026-12-01T01:00:00Z", &["gpt-6-astra"]);
+        take_menu(&store, &mut live, "old", &mut old);
+        let mut far = menu("elsewhere", "2026-12-01T01:00:00Z", &["gpt-6-astra"]);
+        take_menu(&store, &mut live, "elsewhere", &mut far);
+        let mut new = menu("new", "2026-12-17T21:00:00Z", &["gpt-6.3-astra", "gpt-6-astra"]);
+        take_menu(&store, &mut live, "new", &mut new);
+
+        let shown = live_steering_menu(&store, &live, "old").unwrap();
+        assert_eq!(shown.fields["models"][0]["value"], "gpt-6.3-astra");
+        // What the old chat set stays its own.
+        assert_eq!(shown.fields["configOptions"][0]["currentValue"], true);
+        // Another project can limit its models, so its list is not taken.
+        let other = live_steering_menu(&store, &live, "elsewhere").unwrap();
+        assert_eq!(other.fields["models"], json!([{"value":"gpt-6-astra","displayName":"gpt-6-astra"}]));
+    }
+
+    /// A kept catalogue is stale when a different CLI build told it, and one
+    /// kept before builds were recorded is stale once.
+    #[test]
+    fn a_catalogue_from_another_cli_build_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let session = Session {
+            id: "chat".into(), provider: "codex".into(), external_id: Some("thread-chat".into()),
+            project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
+            model: None, permission_mode: "default".into(), effort: None,
+            collaboration_mode: None, profile: None, title: None, state: "dormant".into(),
+            origin: "app".into(), created_at: "2026-12-01T00:00:00Z".into(),
+            last_active_at: "2026-12-01T00:00:00Z".into(), last_spoke_at: None, begun_by: None, named_by_owner: false, auto_approve: false,
+            parent_session_id: None,
+            workers: None,
+        };
+        store.create_session(&session).unwrap();
+        // Nothing kept: nothing to refresh.
+        assert!(!store.catalogue_is_stale("chat", Some("codex-0.178")).unwrap());
+        let menu = json!({"type":"session.menu","sessionId":"chat","at":"2026-12-01T01:00:00Z","models":[{"value":"gpt-6-astra"}]});
+        store.remember_catalogue_from(&session, &menu, None).unwrap();
+        assert!(store.catalogue_is_stale("chat", Some("codex-0.178")).unwrap());
+        store.remember_catalogue_from(&session, &menu, Some("codex-0.153")).unwrap();
+        assert!(store.catalogue_is_stale("chat", Some("codex-0.178")).unwrap());
+        store.remember_catalogue_from(&session, &menu, Some("codex-0.178")).unwrap();
+        assert!(!store.catalogue_is_stale("chat", Some("codex-0.178")).unwrap());
+        // No CLI found: nothing can be asked, so nothing is stale.
+        assert!(!store.catalogue_is_stale("chat", None).unwrap());
     }
 
     /// A restart forgets every live menu. A stopped chat still has the

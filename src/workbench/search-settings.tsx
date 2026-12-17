@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
-import { CLAUDE_EFFORT, CLAUDE_MODELS, CODEX_EFFORT, CODEX_MODELS } from '@/components/settings/provider-schema';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
@@ -32,6 +32,9 @@ const LIMITS = [
   { value: 300, label: '5 minutes' },
   { value: 600, label: '10 minutes' },
 ];
+
+/** The chooser brings its own Default, so the catalogue's is left out. */
+const named = (choices: { value: string; label: string }[]) => choices.filter((c) => c.value !== 'default');
 
 export function Choose({
   id,
@@ -101,6 +104,7 @@ export function SearchSettings() {
 
   const provider = settings?.provider === 'codex' ? 'codex' : 'claude';
   const { profiles } = useProfiles(provider);
+  const offered = useProviderModels(settings?.provider === 'claude' || settings?.provider === 'codex' ? provider : null, settings?.profile);
 
   if (unread) {
     return (
@@ -149,7 +153,7 @@ export function SearchSettings() {
             <Choose
               id="search-model"
               value={settings.model}
-              choices={settings.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS}
+              choices={named(offered.models)}
               onChange={(model) => void save({ model })}
             />
           ) : (
@@ -171,7 +175,7 @@ export function SearchSettings() {
           <Choose
             id="search-effort"
             value={settings.effort}
-            choices={settings.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
+            choices={offered.efforts}
             onChange={(effort) => void save({ effort })}
           />
         </SettingRow>

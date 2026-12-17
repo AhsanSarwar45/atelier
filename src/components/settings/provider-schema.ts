@@ -40,8 +40,12 @@ export type Control =
       table?: string;
       /** Also accept a value not in the list. */
       free?: boolean;
-      /** Choices read from the scope's own files and added to the list. */
-      plus?: 'outputStyles';
+      /**
+       * Choices read at run time and added to the list: the scope's own output
+       * styles, or the models or efforts the account's CLI offers. Models and
+       * efforts are never written here; they change with every release.
+       */
+      plus?: 'outputStyles' | 'models' | 'efforts';
     }
   | { kind: 'toggle' }
   | { kind: 'text'; placeholder?: string; mono?: boolean }
@@ -78,24 +82,6 @@ const yesNo = { kind: 'toggle' } as const;
 
 export const LANGUAGES: Choice[] = ['English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian', 'Dutch', 'Japanese', 'Chinese', 'Korean', 'Russian', 'Arabic', 'Hindi', 'Urdu'].map((name) => ({ value: name, label: name }));
 
-export const CLAUDE_MODELS: Choice[] = [
-  { value: 'default', label: 'Default' },
-  { value: 'fable', label: 'Fable' },
-  { value: 'opus', label: 'Opus' },
-  { value: 'sonnet', label: 'Sonnet' },
-  { value: 'haiku', label: 'Haiku' },
-  { value: 'opusplan', label: 'Opus for plans, Sonnet for work' },
-  { value: 'opus[1m]', label: 'Opus, 1M context' },
-  { value: 'sonnet[1m]', label: 'Sonnet, 1M context' },
-];
-
-export const CLAUDE_EFFORT: Choice[] = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'xhigh', label: 'Extra high' },
-];
-
 export const CLAUDE_PERMISSION_MODES: Choice[] = [
   { value: 'default', label: 'Default', hint: 'Asks the first time each tool is used' },
   { value: 'acceptEdits', label: 'Accept edits', hint: 'Auto-approve file edits; ask before commands' },
@@ -114,9 +100,9 @@ export const CLAUDE_PAGES: ProviderPageDef[] = [
         id: 'model',
         title: 'Model',
         settings: [
-          { key: 'model', label: 'Model', description: 'Used when a chat does not choose another model', control: { kind: 'choice', choices: CLAUDE_MODELS, free: true } },
-          { key: 'effortLevel', label: 'Effort', description: 'How much reasoning the model uses by default', control: { kind: 'choice', choices: CLAUDE_EFFORT } },
-          { key: 'maxEffortLevel', label: 'Effort limit', description: 'Maximum effort allowed; the lowest configured limit wins', control: { kind: 'choice', choices: [...CLAUDE_EFFORT, { value: 'max', label: 'Max' }] } },
+          { key: 'model', label: 'Model', description: 'Used when a chat does not choose another model', control: { kind: 'choice', choices: [], free: true, plus: 'models' } },
+          { key: 'effortLevel', label: 'Effort', description: 'How much reasoning the model uses by default', control: { kind: 'choice', choices: [], plus: 'efforts' } },
+          { key: 'maxEffortLevel', label: 'Effort limit', description: 'Maximum effort allowed; the lowest configured limit wins', control: { kind: 'choice', choices: [], plus: 'efforts' } },
           { key: 'alwaysThinkingEnabled', label: 'Extended thinking', description: 'Allow longer reasoning before an answer', control: yesNo },
           { key: 'fallbackModel', label: 'Fallback models', description: 'Tried in order when the selected model is unavailable', control: { kind: 'list', placeholder: 'sonnet' } },
         ],
@@ -206,31 +192,6 @@ export const CLAUDE_PAGES: ProviderPageDef[] = [
   },
 ];
 
-export const CODEX_EFFORT: Choice[] = [
-  { value: 'minimal', label: 'Minimal' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'xhigh', label: 'Extra high' },
-];
-
-/**
- * The models Codex will still run, read 2026-09-19.
- *
- * GPT-5.4 and 5.4 mini retired from Codex on 2026-08-31 and were still offered
- * here, so picking one wrote a model Codex refuses; 5.3 Codex Spark is in
- * neither the reference nor the CLI (bw-6ecp.9). The list is `free`, so a model
- * newer than this table can still be typed in.
- * Source: https://learn.chatgpt.com/docs/models
- */
-export const CODEX_MODELS: Choice[] = [
-  { value: 'gpt-6-astra', label: 'GPT-6 Astra' },
-  { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
-  { value: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
-  { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
-  { value: 'gpt-5.5', label: 'GPT-5.5', hint: 'Retires 14 Oct 2026' },
-];
-
 export const CODEX_PAGES: ProviderPageDef[] = [
   {
     id: 'defaults',
@@ -240,13 +201,13 @@ export const CODEX_PAGES: ProviderPageDef[] = [
         id: 'model',
         title: 'Model',
         settings: [
-          { key: 'model', label: 'Model', description: 'Used when a chat does not choose another model', control: { kind: 'choice', choices: CODEX_MODELS, free: true } },
-          { key: 'model_reasoning_effort', label: 'Reasoning effort', description: 'How much reasoning the model uses by default', control: { kind: 'choice', choices: CODEX_EFFORT } },
-          { key: 'plan_mode_reasoning_effort', label: 'Reasoning effort in plan mode', description: 'Reasoning used while creating or updating a plan', control: { kind: 'choice', choices: [{ value: 'none', label: 'None' }, ...CODEX_EFFORT] } },
+          { key: 'model', label: 'Model', description: 'Used when a chat does not choose another model', control: { kind: 'choice', choices: [], free: true, plus: 'models' } },
+          { key: 'model_reasoning_effort', label: 'Reasoning effort', description: 'How much reasoning the model uses by default', control: { kind: 'choice', choices: [], plus: 'efforts' } },
+          { key: 'plan_mode_reasoning_effort', label: 'Reasoning effort in plan mode', description: 'Reasoning used while creating or updating a plan', control: { kind: 'choice', choices: [{ value: 'none', label: 'None' }], plus: 'efforts' } },
           { key: 'model_reasoning_summary', label: 'Reasoning summary', description: 'Amount of reasoning shown with the answer', control: { kind: 'choice', choices: [{ value: 'auto', label: 'Auto' }, { value: 'concise', label: 'Concise' }, { value: 'detailed', label: 'Detailed' }, { value: 'none', label: 'None' }] } },
           { key: 'model_verbosity', label: 'Verbosity', description: 'Default level of detail in responses', control: { kind: 'choice', choices: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] } },
           { key: 'personality', label: 'Personality', description: 'Default tone for responses', control: { kind: 'choice', choices: [{ value: 'none', label: 'None' }, { value: 'friendly', label: 'Friendly' }, { value: 'pragmatic', label: 'Pragmatic' }] } },
-          { key: 'review_model', label: 'Review model', description: 'For /review', control: { kind: 'choice', choices: CODEX_MODELS, free: true } },
+          { key: 'review_model', label: 'Review model', description: 'For /review', control: { kind: 'choice', choices: [], free: true, plus: 'models' } },
           { key: 'model_context_window', label: 'Context window', description: 'Tokens', control: { kind: 'number', min: 1000 } },
           { key: 'model_auto_compact_token_limit', label: 'Compact at', description: 'Tokens', control: { kind: 'number', min: 1000 } },
         ],

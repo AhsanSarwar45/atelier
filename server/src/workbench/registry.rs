@@ -1809,6 +1809,21 @@ impl WorkbenchRegistry {
         Ok(json!({"models": list("models"), "efforts": list("efforts")}))
     }
 
+    /// The models and efforts an account offers, for a setting that picks a
+    /// default before any chat runs. Read from the provider's CLI; the app
+    /// keeps no list of its own (`workbench::provider_models`).
+    async fn provider_models(&self, command: &Command) -> Result<Value, String> {
+        let provider = Self::field(command, "provider")?;
+        if !matches!(provider, "claude" | "codex") {
+            return Err(format!("{provider} has no model list to read"));
+        }
+        let profile = Self::maybe(command, "profileId")
+            .filter(|id| *id != super::profiles::SYSTEM)
+            .unwrap_or_default();
+        let project_path = Self::maybe(command, "projectPath").unwrap_or_default();
+        Ok(super::provider_models::lists(&self.database, provider, profile, project_path).await)
+    }
+
     async fn set_workers(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let session = self
@@ -3335,6 +3350,7 @@ impl WorkbenchRegistry {
             // the agent's setting (docs/designs/orchestrator-workers.md).
             CommandKind::SessionWorkers => self.set_workers(command).await,
             CommandKind::WorkersModels => self.worker_models(command).await,
+            CommandKind::ProviderModels => self.provider_models(command).await,
             // A window opened before auto-approve became its own setting can
             // still offer the old mode. Pinning it would leave the chat in a
             // mode no provider has and nothing answering (bw-q8ehk.1).

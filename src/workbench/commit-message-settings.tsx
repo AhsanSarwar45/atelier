@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
-import { CLAUDE_EFFORT, CLAUDE_MODELS, CODEX_EFFORT, CODEX_MODELS } from '@/components/settings/provider-schema';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { ReadFailed } from '@/components/ui/read-failed';
 import {
@@ -62,6 +62,7 @@ export function CommitMessageSettings() {
 
   const provider = settings?.provider === 'codex' ? 'codex' : 'claude';
   const { profiles } = useProfiles(provider);
+  const offered = useProviderModels(settings?.provider === 'claude' || settings?.provider === 'codex' ? provider : null, settings?.profile);
 
   if (unread) {
     return (
@@ -115,7 +116,7 @@ export function CommitMessageSettings() {
           <Choose
             id="commit-message-model"
             value={settings.model}
-            choices={named(settings.provider === 'codex' ? CODEX_MODELS : CLAUDE_MODELS)}
+            choices={named(offered.models)}
             onChange={(model) => void save({ model })}
           />
         </SettingRow>
@@ -129,7 +130,7 @@ export function CommitMessageSettings() {
           <Choose
             id="commit-message-effort"
             value={settings.effort}
-            choices={settings.provider === 'codex' ? CODEX_EFFORT : CLAUDE_EFFORT}
+            choices={offered.efforts}
             onChange={(effort) => void save({ effort })}
           />
         </SettingRow>

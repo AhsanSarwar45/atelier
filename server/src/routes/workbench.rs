@@ -3360,12 +3360,18 @@ async fn with_atelier_commands(
     };
     let commands = crate::workbench::store::native_commands(menu);
     let models = menu["models"].as_array().is_some_and(|models| !models.is_empty());
+    // What was kept was told by another CLI build: an update can change the
+    // models, and the old list would be offered until a chat in this project
+    // happened to wake.
+    let build = crate::workbench::provider_build::current(&session.provider);
+    let stale = database.catalogue_is_stale(session_id.to_string(), build).await.unwrap_or(false);
     // A chat with a driver is told its menu by that driver; one without,
     // whatever state it stopped in, asks for what nothing has told this app:
-    // the provider's commands (bw-zldt.2) or its models, efforts and modes
-    // (bw-2m8so.1). Until it answers, the menu says the provider's commands
-    // are on their way rather than that there are none.
-    if (commands.is_empty() || !models) && ask_provider_for_menu(database, &session) {
+    // the provider's commands (bw-zldt.2), its models, efforts and modes
+    // (bw-2m8so.1), or a catalogue newer than the CLI build that told it.
+    // Until it answers, the menu says the provider's commands are on their way
+    // rather than that there are none.
+    if (commands.is_empty() || !models || stale) && ask_provider_for_menu(database, &session) {
         if !menu.is_object() {
             *menu = json!({});
         }
