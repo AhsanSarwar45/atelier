@@ -15,10 +15,22 @@ export function toBase64Url(value: ArrayBuffer): string {
 }
 
 /**
+ * Browsers offer WebAuthn only in a secure context (HTTPS or localhost). On
+ * plain HTTP `navigator.credentials` is undefined, so say why instead of
+ * failing with a TypeError.
+ */
+function requirePasskeys(): void {
+  if (typeof navigator === 'undefined' || !navigator.credentials) {
+    throw new Error('Passkeys need HTTPS. Open Atelier over HTTPS, or approve on the computer.');
+  }
+}
+
+/**
  * Sign a challenge with one of the user's passkeys. The browser asks for the
  * owner's fingerprint, face or PIN; the root helper checks the signature.
  */
 export async function signChallenge(challenge: string): Promise<RootGrantAssertion> {
+  requirePasskeys();
   const credential = await navigator.credentials.get({
     publicKey: {
       challenge: fromBase64Url(challenge),
@@ -42,6 +54,7 @@ export async function signChallenge(challenge: string): Promise<RootGrantAsserti
  * keeps: the credential's id and its public key (SPKI), both base64url.
  */
 export async function createPasskey(): Promise<{ credentialId: string; publicKey: string }> {
+  requirePasskeys();
   const credential = await navigator.credentials.create({
     publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(32)),
