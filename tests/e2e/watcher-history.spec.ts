@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 type Project = { id: string; path: string };
 
@@ -72,6 +72,15 @@ function tool(chat: string, area: string, args: string[]): string {
   });
 }
 
+/** A screenshot once every animation on the page (popover and dialog fades) has finished. */
+async function settledShot(page: Page, path: string) {
+  await page.evaluate(() => Promise.all(document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined))));
+  await page.screenshot({ path });
+}
+
 async function command(request: APIRequestContext, data: Record<string, unknown>) {
   const answer = await request.post('/api/workbench/command', { data });
   expect(answer.ok(), await answer.text()).toBe(true);
@@ -98,7 +107,7 @@ test("a guard's note, its history and its filter switch", async ({ page, request
   const full = note.first().getByTestId('automated-message-full');
   await expect(full).toContainText(OBJECTION);
   await full.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${SHOTS}/1-note.png` });
+  await settledShot(page, `${SHOTS}/1-note.png`);
   if (!BEFORE) {
     await expect(note.first()).toHaveAttribute('data-mark', 'watcher');
     await expect(full.locator('blockquote')).toContainText(QUOTE);
@@ -110,13 +119,13 @@ test("a guard's note, its history and its filter switch", async ({ page, request
   await filter.click();
   const panel = page.getByTestId('kind-filter-panel');
   await expect(panel).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/2-filter.png` });
+  await settledShot(page, `${SHOTS}/2-filter.png`);
   if (!BEFORE) {
     await expect(panel.getByRole('checkbox', { name: 'Verification guard' })).toBeVisible();
     await panel.getByRole('checkbox', { name: 'Watchers' }).click();
     await page.keyboard.press('Escape');
     await expect(note).toHaveCount(0);
-    await page.screenshot({ path: `${SHOTS}/3-watchers-hidden.png` });
+    await settledShot(page, `${SHOTS}/3-watchers-hidden.png`);
     // Back on for the rest.
     await filter.click();
     await panel.getByRole('checkbox', { name: 'Watchers' }).click();
@@ -132,7 +141,7 @@ test("a guard's note, its history and its filter switch", async ({ page, request
   const card = page.getByRole('region', { name: 'Watchers' }).getByRole('listitem', { name: 'Verification guard' });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await card.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${SHOTS}/4-card.png` });
+  await settledShot(page, `${SHOTS}/4-card.png`);
   if (!BEFORE) {
     await card.getByRole('button', { name: 'Open Verification guard history' }).click();
     const dialog = page.getByRole('dialog', { name: 'Verification guard history' });
@@ -141,7 +150,7 @@ test("a guard's note, its history and its filter switch", async ({ page, request
     await expect(dialog.locator('blockquote').first()).toContainText(QUOTE);
     await expect(dialog).toContainText(OBJECTION);
     await expect(dialog).toContainText('Raised notes');
-    await page.screenshot({ path: `${SHOTS}/5-history.png` });
+    await settledShot(page, `${SHOTS}/5-history.png`);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
   }
