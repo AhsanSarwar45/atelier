@@ -8,8 +8,8 @@
 //! only that, until the grant ends; logs every action, allowed or refused;
 //! and can undo the grant's changes.
 //!
-//! Full access to any command is a separate choice. It says whether the
-//! system can roll back, and takes a snapshot first where it can.
+//! Full access to any command is a separate choice. It cannot be rolled back:
+//! the root helper takes no snapshot.
 
 pub mod elevate;
 pub mod grant;
@@ -131,7 +131,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 print!("{}", card(id));
                 println!("Asked the user for root access as grant {id}. Wait for the answer: atelier sudo wait {id}");
                 if reply["rollback"] == "none" {
-                    println!("This system has no snapshot tool, so full access cannot be rolled back.");
+                    println!("Full access cannot be rolled back.");
                 }
             }
             Ok(0)

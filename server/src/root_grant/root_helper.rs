@@ -23,7 +23,7 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
-    grant::{challenge, nonce, Added, Approval, Change, Grant, Items, Undo},
+    grant::{challenge, nonce, Added, Change, Grant, Items, Undo},
     passkey::{self, Assertion, Trusted},
     system::{Machine, SYSTEM_PATH},
 };
@@ -38,7 +38,8 @@ const CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
 /// What this root helper can do, so Settings can tell an installed root helper that is
 /// too old for the app. 2: approving with the password window. 3: an approval
 /// returns before its snapshot is taken, and a listed grant can name commands.
-pub const ROOT_HELPER_VERSION: u32 = 3;
+/// 4: a grant for any command takes no snapshot.
+pub const ROOT_HELPER_VERSION: u32 = 4;
 
 /// How long a caller has to send its request line. A caller that connects
 /// and says nothing must not keep a thread waiting on it.
@@ -350,11 +351,10 @@ fn request_grant(shared: &Shared, request: &Value) -> Result<Value, String> {
         return Err("a listed grant must include at least one package, service, file or command".into());
     }
     let mut state = lock(shared);
-    let rollback = if scope == "listed" {
-        "undo".to_string()
-    } else {
-        state.machine.snapshot_tool().unwrap_or("none").to_string()
-    };
+    // A listed grant is undone item by item. A grant for any command has no
+    // rollback: the root helper takes no snapshot, so approving it is instant
+    // and costs no disk space.
+    let rollback = if scope == "listed" { "undo" } else { "none" }.to_string();
     let id = format!("g{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
     let mut grant = Grant {
         id: id.clone(), title, why, minutes, scope, rollback, items,
@@ -425,9 +425,6 @@ fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value,
             return Err(error);
         }
     };
-    if what == "grant" && grant.scope == "anything" && grant.rollback != "none" {
-        return start_snapshot(shared, state, id);
-    }
     let grant = state.grant(id)?;
     if what == "grant" {
         grant.problem = None;
@@ -441,54 +438,6 @@ fn approve(shared: &Shared, request: &Value, peer: Option<u32>) -> Result<Value,
     state.audit(id, "approve", json!({ "what": what }), true, None);
     state.save()?;
     Ok(json!({ "grant": view }))
-}
-
-/// A grant for any command is approved once its snapshot is taken, so a
-/// failed one leaves nothing approved. A snapshot can take many minutes, so
-/// it runs on its own thread: the approval returns at once, the grant says
-/// it is taking the snapshot, and the root helper answers everything else
-/// meanwhile. A second approval while it runs joins the first.
-fn start_snapshot(shared: &Shared, mut state: MutexGuard<'_, State>, id: &str) -> Result<Value, String> {
-    let at = now();
-    let grant = state.grant(id)?;
-    if grant.approval.is_none() {
-        grant.approval = Some(Approval { step: "snapshot".into(), started_at: at });
-        grant.problem = None;
-        let (title, challenge, tool) = (grant.title.clone(), grant.challenge.clone(), grant.rollback.clone());
-        state.audit(id, "approve", json!({ "what": "grant", "snapshot": tool }), true, None);
-        state.save()?;
-        let (shared, id, machine) = (shared.clone(), id.to_string(), state.machine.clone());
-        std::thread::spawn(move || {
-            let taken = machine.snapshot(&title);
-            let mut state = lock(&shared);
-            let minute_ms = state.config.minute_ms;
-            let Some(grant) = state.grants.get_mut(&id) else { return };
-            grant.approval = None;
-            // Denied, or changed, while the snapshot was being taken: the
-            // approval no longer applies.
-            if grant.state != "waiting" || grant.challenge != challenge {
-                return;
-            }
-            let done = now();
-            let error = match taken {
-                Ok(()) => {
-                    grant.state = "approved".into();
-                    grant.approved_at = Some(done);
-                    // The time runs from when the grant can be used.
-                    grant.ends_at = Some(done + grant.minutes as i64 * minute_ms);
-                    None
-                }
-                Err(error) => {
-                    grant.problem = Some(error.clone());
-                    Some(error)
-                }
-            };
-            state.audit(&id, "snapshot", json!({ "tool": tool }), error.is_none(), error.as_deref());
-            let _ = state.save();
-        });
-    }
-    let grant = state.grant(id)?;
-    Ok(json!({ "grant": grant.view(at) }))
 }
 
 fn finish(shared: &Shared, id: &str, op: &str, may: impl Fn(&Grant) -> bool, to: &str) -> Result<Value, String> {

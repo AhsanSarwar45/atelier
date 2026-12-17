@@ -31,11 +31,10 @@ export interface RootGrant {
   endsAt?: string | null;
   changes?: Array<{ kind: string; action: string; target: string; undone?: boolean }>;
   /**
-   * An approval under way: the system's password window is open, or the
-   * snapshot a grant for any command takes first is being made. The grant
+   * An approval under way: the system's password window is open. The grant
    * stays `waiting` until it is done.
    */
-  approval?: { step: 'password' | 'snapshot'; startedAt?: string | null } | null;
+  approval?: { step: string; startedAt?: string | null } | null;
   /** Why the last approval did not go through. */
   problem?: string | null;
 }
@@ -267,11 +266,7 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
           <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
           <div className="min-w-0">
             <p className="font-medium text-foreground">Any command as root</p>
-            <p className="text-t-secondary">
-              {grant.rollback === 'none'
-                ? 'No rollback on this system'
-                : `A ${grant.rollback} snapshot is taken when you approve`}
-            </p>
+            <p className="text-t-secondary">No rollback</p>
           </div>
         </div>
       ) : (
@@ -302,9 +297,7 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
       {approving && (
         <p role="status" className="flex items-center gap-2 text-sm text-t-secondary">
           <Spinner />
-          {approving.step === 'password'
-            ? 'Waiting for your password in the system window'
-            : `Taking a ${grant.rollback} snapshot. This can take several minutes.`}
+          {approving.step === 'password' ? 'Waiting for your password in the system window' : 'Approving…'}
         </p>
       )}
 

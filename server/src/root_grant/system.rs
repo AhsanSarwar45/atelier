@@ -1,5 +1,5 @@
-//! What the root helper runs on the machine: the package manager, the service
-//! manager and a snapshot tool, each found on the root helper's own fixed path.
+//! What the root helper runs on the machine: the package manager and the
+//! service manager, each found on the root helper's own fixed path.
 //!
 //! Each action knows how to read the state it changes, so the root helper can
 //! record how to put it back before it changes it.
@@ -94,23 +94,6 @@ impl Machine {
 
     pub fn packages(&self) -> Option<Packages> {
         PACKAGE_MANAGERS.iter().find(|m| self.find(m.program).is_some()).copied()
-    }
-
-    /// Which snapshot tool this machine has, if any.
-    pub fn snapshot_tool(&self) -> Option<&'static str> {
-        ["timeshift", "snapper", "tmutil"].into_iter().find(|tool| self.find(tool).is_some())
-    }
-
-    /// Take a snapshot to roll back to, with `label` as its description.
-    pub fn snapshot(&self, label: &str) -> Result<(), String> {
-        let tool = self.snapshot_tool().ok_or("this system has no snapshot tool")?;
-        let comment = format!("Atelier: {label}");
-        let ran = match tool {
-            "timeshift" => self.words(tool, &["--create", "--comments", &comment, "--scripted"])?,
-            "snapper" => self.words(tool, &["create", "--description", &comment])?,
-            _ => self.words(tool, &["localsnapshot"])?,
-        };
-        if ran.ok { Ok(()) } else { Err(format!("{tool} could not take a snapshot: {}", ran.out.trim())) }
     }
 
     /// Whether `name` is installed, asked of the package manager.

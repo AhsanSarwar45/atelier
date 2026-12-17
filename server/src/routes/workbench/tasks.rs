@@ -788,28 +788,41 @@ pub(super) async fn act(
             })
             .await
             .map_err(failed)?;
-        let (proposal, task, mut prompt, session, grids) = refused_or(outcome)?;
-        if let Some(place) = place {
-            let number = task.as_ref().and_then(|task| task["number"].as_i64());
-            let title = proposal["title"].as_str().unwrap_or_default().to_string();
-            prompt = match move_for_work(&state, &session, place, number, &title).await {
-                Ok(name) => format!("{prompt}\n\nThis chat now works in the worktree {name}; the check files went with it."),
-                Err(error) => format!("{prompt}\n\nThis chat couldn't move to the worktree: {error}"),
-            };
-        }
+        let (proposal, task, prompt, session, grids) = refused_or(outcome)?;
         announce(&state, &proposal["projectId"], task.as_ref().map_or(&Value::Null, |task| &task["number"]));
         announce_grids(&state, &project, &grids);
-        // The agent stopped to wait for this; it hears the answer as its
-        // next message, queued behind a turn still running.
-        let telling = state.clone();
-        let said = prompt.clone();
         let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
             _ => "You chose to work without a task".to_string(),
         });
-        tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::AfterToolCall).await });
-        return Ok(Json(json!({"proposal": proposal, "task": task, "summary": prompt})));
+        // The answer is saved. Making a worktree checks out the whole project,
+        // which in a large repository takes longer than the screen waits, so it
+        // happens after the reply, in a job the request does not own: a screen
+        // that stops waiting drops the request, and with it any work still in
+        // it, which left a branch with no worktree and a chat never told.
+        let moving = place.map(|place| {
+            let number = task.as_ref().and_then(|task| task["number"].as_i64());
+            (place, number, proposal["title"].as_str().unwrap_or_default().to_string())
+        });
+        let summary = match moving {
+            Some(_) => format!("{prompt}\n\nThe worktree is being made; this chat moves into it when it is ready."),
+            None => prompt.clone(),
+        };
+        let telling = state.clone();
+        tokio::spawn(async move {
+            let said = match moving {
+                Some((place, number, title)) => match move_for_work(&telling, &session, place, number, &title).await {
+                    Ok(name) => format!("{prompt}\n\nThis chat now works in the worktree {name}; the check files went with it."),
+                    Err(error) => format!("{prompt}\n\nThis chat couldn't move to the worktree: {error}"),
+                },
+                None => prompt,
+            };
+            // The agent stopped to wait for this; it hears the answer as its
+            // next message, queued behind a turn still running.
+            tell_chat(&telling, &session, said, from, When::AfterToolCall).await
+        });
+        return Ok(Json(json!({"proposal": proposal, "task": task, "summary": summary})));
     }
     if request.action == "create" && request.actor == "owner" {
         return owner_create(&state, project, request.grid, request.chat, request.provider).await;
@@ -1717,6 +1730,28 @@ mod tests {
         std::fs::canonicalize(&cwd).unwrap_or_else(|_| cwd.into())
     }
 
+    /// Chat `chat`'s folder once it has left `from`, waiting up to `within`
+    /// for the move that follows Create task's answer; `from` if it never left.
+    async fn folder_after_move(state: &WorkbenchState, chat: &str, from: &std::path::Path, within: std::time::Duration) -> std::path::PathBuf {
+        let until = std::time::Instant::now() + within;
+        loop {
+            let folder = folder_of(state, chat).await;
+            if folder != from || std::time::Instant::now() >= until {
+                return folder;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Makes every checkout in `dir`'s repository, a new worktree's included,
+    /// take `seconds` longer, the way a large repository does.
+    fn slow_checkouts(dir: &std::path::Path, seconds: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = dir.join(".git/hooks/post-checkout");
+        std::fs::write(&hook, format!("#!/bin/sh\necho checking out >&2\nsleep {seconds}\necho checked out >&2\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// A proposal from chat `chat` whose check file was changed and not committed.
     async fn proposed_with_a_changed_check(state: &WorkbenchState, project: &str, chat: &str) -> (tempfile::TempDir, std::path::PathBuf, i64) {
         let repo = a_chat_in_a_repo(state, project, chat).await;
@@ -1735,7 +1770,7 @@ mod tests {
         let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
         let Json(answer) = create_in(&state, &project, id, Some(json!({"new": true}))).await.map_err(|error| error.message).unwrap();
         let number = answer["task"]["number"].as_i64().unwrap_or_else(|| panic!("no task: {answer}"));
-        let moved = folder_of(&state, "asker").await;
+        let moved = folder_after_move(&state, "asker", &dir, std::time::Duration::from_secs(20)).await;
         assert_ne!(moved, dir, "WORK_IN_NEW the chat stayed in the project folder");
         assert!(moved.ends_with(format!("task-{number}-export")), "WORK_IN_NEW the chat is in {}", moved.display());
         assert_eq!(git(&moved, &["rev-parse", "--abbrev-ref", "HEAD"]), format!("task/{number}-export"));
@@ -1753,7 +1788,8 @@ mod tests {
         let Json(answer) = create_in(&state, &project, id, Some(json!({"path": side.display().to_string()})))
             .await.map_err(|error| error.message).unwrap();
         assert!(answer["task"]["number"].is_i64(), "{answer}");
-        assert_eq!(folder_of(&state, "asker").await, side, "WORK_IN_EXISTING the chat did not move to the worktree");
+        assert_eq!(folder_after_move(&state, "asker", &dir, std::time::Duration::from_secs(20)).await, side,
+            "WORK_IN_EXISTING the chat did not move to the worktree");
         assert_eq!(std::fs::read_to_string(side.join("check.sh")).unwrap(), "echo 'value FAILED' # proposed\nexit 1\n",
             "WORK_IN_EXISTING the check file did not go with the chat");
     }
@@ -1780,6 +1816,38 @@ mod tests {
                 "SELECT status FROM task_proposal WHERE project_id = ?1 AND id = ?2", rusqlite::params![asked, id], |row| row.get::<_, String>(0)))
             .await.unwrap();
         assert_eq!(status, "pending");
+    }
+
+    /// Create task in a new worktree answers as soon as the task is saved,
+    /// not after the checkout: in a large repository a checkout takes longer
+    /// than the screen waits for an answer.
+    #[tokio::test]
+    async fn create_task_in_a_new_worktree_answers_before_a_slow_checkout_ends() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        slow_checkouts(&dir, 4);
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(2), create_in(&state, &project, id, Some(json!({"new": true})))).await;
+        let Ok(Ok(Json(answer))) = answered else {
+            panic!("SLOW_CHECKOUT_ANSWER the answer did not come back within 2 s of a 4 s checkout");
+        };
+        assert!(answer["task"]["number"].is_i64(), "SLOW_CHECKOUT_ANSWER no task: {answer}");
+    }
+
+    /// A Create task the screen stopped waiting for still makes the worktree
+    /// and moves the chat into it: the request being dropped mid-checkout no
+    /// longer leaves a saved task, a branch with no worktree and a chat that
+    /// was never moved.
+    #[tokio::test]
+    async fn a_create_task_the_screen_stopped_waiting_for_still_moves_the_chat() {
+        let (_directory, state, project) = fixture(RowFirst { fail: false, race: false }).await;
+        let (_repo, dir, id) = proposed_with_a_changed_check(&state, &project, "asker").await;
+        slow_checkouts(&dir, 2);
+        // The screen gives up and the request is dropped, as a closed
+        // connection drops it, while the checkout is still running.
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), create_in(&state, &project, id, Some(json!({"new": true})))).await;
+        let moved = folder_after_move(&state, "asker", &dir, std::time::Duration::from_secs(20)).await;
+        assert_ne!(moved, dir, "DROPPED_ANSWER the chat never moved into the new worktree");
+        assert!(moved.join("check.sh").is_file(), "DROPPED_ANSWER the worktree at {} has no checkout", moved.display());
     }
 
     /// Create task with no place named keeps the chat where it is.

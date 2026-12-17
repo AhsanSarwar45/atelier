@@ -166,7 +166,7 @@ describe('root access card', () => {
   it('says plainly when full access has no rollback', async () => {
     grant = { ...waiting(), scope: 'anything', rollback: 'none', packages: null, services: [], files: [] };
     pinned();
-    expect(await screen.findByText('No rollback on this system')).toBeVisible();
+    expect(await screen.findByText('No rollback')).toBeVisible();
   });
 
   it('asks only for the items added to an approved grant', async () => {
@@ -204,8 +204,7 @@ describe('root access card', () => {
 
 /**
  * An approval takes time the card does not control: the user typing their
- * password into the system's password window, then a snapshot that can run
- * for minutes. The root helper and the app keep that progress on the grant,
+ * password into the system's password window. The root helper and the app keep that progress on the grant,
  * so every place the grant is drawn (the bar, the transcript line, another
  * tab, after a reload) shows the same thing, and Approve cannot be pressed
  * a second time while one is under way.
@@ -217,13 +216,6 @@ describe('an approval in progress', () => {
     expect(await screen.findByText('Waiting for your password in the system window')).toBeVisible();
     expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
-  });
-
-  it('says it is taking the snapshot', async () => {
-    grant = { ...waiting(), scope: 'anything', rollback: 'timeshift', packages: null, services: [], files: [], approval: { step: 'snapshot' } };
-    pinned();
-    expect(await screen.findByText(/Taking a timeshift snapshot/i)).toBeVisible();
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
   });
 
   it('shows the same progress on the transcript line when it is opened', async () => {

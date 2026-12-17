@@ -12,7 +12,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RootAccessSettings } from '@/components/settings/root-access-settings';
+import { ROOT_HELPER_VERSION, RootAccessSettings } from '@/components/settings/root-access-settings';
 import { createPasskey, onTheComputer } from '@/workbench/root-access/passkey';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -25,7 +25,7 @@ type Sent = { type: string; [field: string]: unknown };
 const sent = () => send.mock.calls.map(([command]) => command as Sent);
 
 /** A server where root access is on with `count` passkeys, or off when null. */
-function server(count: number | null, installed = 2) {
+function server(count: number | null, installed = ROOT_HELPER_VERSION) {
   let passkeys = count;
   let rootHelperVersion = installed;
   send.mockImplementation(async (command) => {
@@ -34,7 +34,7 @@ function server(count: number | null, installed = 2) {
       if (passkeys === null) throw new Error('root access is not set up');
       return { count: passkeys, rpIds: ['localhost'], helper: rootHelperVersion } as never; // the root helper's version field
     }
-    if (c.type === 'sudo.setup') { passkeys = passkeys ?? 0; rootHelperVersion = 2; return { code: '135790' } as never; }
+    if (c.type === 'sudo.setup') { passkeys = passkeys ?? 0; rootHelperVersion = ROOT_HELPER_VERSION; return { code: '135790' } as never; }
     if (c.type === 'sudo.enroll') { passkeys = (passkeys ?? 0) + 1; return { count: passkeys } as never; }
     throw new Error(`unexpected ${c.type}`);
   });

@@ -47,15 +47,14 @@ and config files need none. Then ask for exactly what the fix needs:
   menu, rebuilding the initramfs) is a listed grant, not full access.
 - The command prints the card, so the chat shows it. Then run `atelier sudo
   wait ID`. The user may untick items, so read what `status` says was
-  approved. While the user types their password or a snapshot is taken,
+  approved. While the user types their password,
   `status` shows `approval` and the grant is still `waiting`; keep waiting.
   If an approval fails, `problem` says why.
 - If you find later that you need more, `extend` asks only for the new items.
   Everything already approved keeps working meanwhile.
 - `"scope": "anything"` lets `run` take any command. Ask for it only when no
   list can describe the fix, such as reinstalling the boot loader from a
-  rescue shell. `request` says whether the system can roll back. Approving
-  it takes a full system snapshot first, which can take many minutes.
+  rescue shell. It cannot be rolled back: no snapshot is taken.
 
 ## What happens
 
