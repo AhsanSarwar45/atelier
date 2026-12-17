@@ -104,8 +104,6 @@ struct Rig {
     log: PathBuf,
     installed: PathBuf,
     enabled: PathBuf,
-    bin: PathBuf,
-    keys: PathBuf,
     owner: Passkey,
     root_helper: Child,
 }
@@ -176,7 +174,7 @@ esac
         fs::write(&keys, json!([owner.public()]).to_string()).unwrap();
         let socket = at.join("sudo.sock");
         let root_helper = Rig::spawn_helper(&socket, &state, &root, &bin, &keys, &data);
-        let mut rig = Rig { _scratch: scratch, socket, root, state, data, log, installed, enabled, bin, keys, owner, root_helper };
+        let mut rig = Rig { _scratch: scratch, socket, root, state, data, log, installed, enabled, owner, root_helper };
         rig.wait_for_socket();
         rig
     }
@@ -202,16 +200,6 @@ esac
             assert!(started.elapsed() < Duration::from_secs(30), "the root helper never opened its socket");
             std::thread::sleep(Duration::from_millis(50));
         }
-    }
-
-    /// The root helper stops at once, as on a crash or a reboot, and starts
-    /// again on the state it had saved.
-    fn restart(&mut self) {
-        let _ = self.root_helper.kill();
-        let _ = self.root_helper.wait();
-        let _ = fs::remove_file(&self.socket);
-        self.root_helper = Rig::spawn_helper(&self.socket, &self.state, &self.root, &self.bin, &self.keys, &self.data);
-        self.wait_for_socket();
     }
 
     fn atelier(&self, args: &[&str], stdin: &str) -> Output {
@@ -421,27 +409,23 @@ fn every_action_is_in_the_log_allowed_or_refused() {
 }
 
 #[test]
-fn the_anything_scope_says_there_is_no_rollback_without_a_snapshot_tool() {
+fn the_anything_scope_has_no_rollback() {
     let rig = Rig::new();
     let (_, _, printed) = rig.request(json!({ "title": "Fix boot", "why": "grub is broken", "minutes": 30, "scope": "anything" }));
     assert_eq!(printed["rollback"], "none", "{printed}");
 }
 
 #[test]
-fn the_anything_scope_snapshots_first_where_it_can() {
+fn the_anything_scope_takes_no_snapshot_even_where_a_snapshot_tool_is_installed() {
     let rig = Rig::with(&["timeshift"]);
     let (id, challenge, printed) = rig.request(json!({ "title": "Fix boot", "why": "grub is broken", "minutes": 30, "scope": "anything" }));
-    assert_eq!(printed["rollback"], "timeshift", "{printed}");
+    assert_eq!(printed["rollback"], "none", "{printed}");
     rig.approve(&id, &challenge);
-    // The approval returns while the snapshot is taken; the grant is
-    // approved once it is done.
-    let grant = until(&rig, &id, Duration::from_secs(10), |g| g["state"] != "waiting");
-    assert_eq!(grant["state"], "approved", "{grant}");
+    let grant = status_within(&rig, &id, Duration::from_secs(5)).unwrap();
+    assert_eq!(grant["state"], "approved", "the approval did not take effect at once: {grant}");
     rig.ok(&["sudo", "run", &id, "--", "systemctl", "daemon-reload"], "");
     let calls = rig.calls();
-    let snapshot = calls.find("timeshift --create").unwrap_or_else(|| panic!("no snapshot was taken: {calls}"));
-    let command = calls.find("systemctl daemon-reload").expect("the command did not run");
-    assert!(snapshot < command, "the snapshot came after the command: {calls}");
+    assert!(!calls.contains("timeshift"), "a snapshot was taken: {calls}");
 }
 
 #[test]
@@ -483,11 +467,6 @@ fn a_password_approval_holds_only_for_the_grant_as_it_was_shown() {
     assert!(rig.calls().contains("pipewire"), "{}", rig.calls());
 }
 
-// An approval that has to take a snapshot first. A snapshot can take
-// minutes (Timeshift in rsync mode copies the whole system), so it must never
-// stop the root helper answering anything else, must not be started twice,
-// and must leave a reason behind when it fails.
-
 /// Grant `id` as `atelier sudo status` prints it, or None if the root helper
 /// did not answer within `limit`.
 fn status_within(rig: &Rig, id: &str, limit: Duration) -> Option<Value> {
@@ -510,111 +489,6 @@ fn status_within(rig: &Rig, id: &str, limit: Duration) -> Option<Value> {
     }
 }
 
-/// Reads grant `id` until `done` holds, for up to `limit`.
-fn until(rig: &Rig, id: &str, limit: Duration, done: impl Fn(&Value) -> bool) -> Value {
-    let started = Instant::now();
-    loop {
-        let grant = status_within(rig, id, Duration::from_secs(5)).expect("the root helper did not answer within 5s");
-        if done(&grant) || started.elapsed() > limit {
-            return grant;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-fn fix_boot() -> Value {
-    json!({ "title": "Fix boot", "why": "grub is broken", "minutes": 30, "scope": "anything" })
-}
-
-#[test]
-fn an_approval_returns_before_its_snapshot_is_done() {
-    let rig = Rig::with_scripts(&[("timeshift", "sleep 5")]);
-    let (id, challenge, _) = rig.request(fix_boot());
-    let started = Instant::now();
-    rig.approve(&id, &challenge);
-    let took = started.elapsed();
-    assert!(took < Duration::from_secs(2), "the approval waited {took:?} for the snapshot to finish");
-    let grant = until(&rig, &id, Duration::from_secs(20), |g| g["state"] != "waiting");
-    assert_eq!(grant["state"], "approved", "{grant}");
-    assert_eq!(rig.calls().matches("timeshift --create").count(), 1, "{}", rig.calls());
-}
-
-#[test]
-fn status_answers_while_a_snapshot_is_being_taken_and_says_so() {
-    let rig = Rig::with_scripts(&[("timeshift", "sleep 6")]);
-    let (id, challenge, _) = rig.request(fix_boot());
-    let (other, _, _) = rig.request(audio_fix());
-    std::thread::scope(|scope| {
-        let (rig, id, signed) = (&rig, &id, rig.owner.sign(&challenge));
-        scope.spawn(move || rig.atelier(&["sudo", "approve", id], &signed));
-        std::thread::sleep(Duration::from_millis(1000));
-        let grant = status_within(&rig, &id, Duration::from_secs(2))
-            .expect("the root helper did not answer within 2s while the snapshot was being taken");
-        assert_eq!(grant["state"], "waiting", "{grant}");
-        assert_eq!(grant["approval"]["step"], "snapshot", "{grant}");
-        status_within(&rig, &other, Duration::from_secs(2))
-            .expect("another grant could not be read while the snapshot was being taken");
-        rig.ok(&["sudo", "deny", &other], "");
-    });
-}
-
-#[test]
-fn approving_twice_while_the_first_is_in_progress_takes_one_snapshot_and_both_succeed() {
-    let rig = Rig::with_scripts(&[("timeshift", "sleep 3")]);
-    let (id, challenge, _) = rig.request(fix_boot());
-    let (first, second) = std::thread::scope(|scope| {
-        let (r, i, a, b) = (&rig, &id, rig.owner.sign(&challenge), rig.owner.sign(&challenge));
-        let first = scope.spawn(move || r.atelier(&["sudo", "approve", i], &a));
-        std::thread::sleep(Duration::from_millis(300));
-        let second = scope.spawn(move || r.atelier(&["sudo", "approve", i], &b));
-        (first.join().unwrap(), second.join().unwrap())
-    });
-    assert!(first.status.success(), "the first approval failed: {}", String::from_utf8_lossy(&first.stderr));
-    assert!(second.status.success(), "the second approval failed: {}", String::from_utf8_lossy(&second.stderr));
-    let grant = until(&rig, &id, Duration::from_secs(20), |g| g["state"] != "waiting");
-    assert_eq!(grant["state"], "approved", "{grant}");
-    assert_eq!(rig.calls().matches("timeshift --create").count(), 1, "{}", rig.calls());
-}
-
-#[test]
-fn a_failed_snapshot_leaves_the_grant_waiting_and_says_why() {
-    let rig = Rig::with_scripts(&[("timeshift", "echo 'not enough space for a snapshot' >&2\nexit 1")]);
-    let (id, challenge, _) = rig.request(fix_boot());
-    let _ = rig.atelier(&["sudo", "approve", &id], &rig.owner.sign(&challenge));
-    let grant = until(&rig, &id, Duration::from_secs(10), |g| g["approval"].is_null());
-    assert_eq!(grant["state"], "waiting", "{grant}");
-    let problem = grant["problem"].as_str().unwrap_or_default();
-    assert!(problem.contains("not enough space for a snapshot"), "the grant does not say why it was not approved: {grant}");
-    rig.refused(&["sudo", "run", &id, "--", "systemctl", "daemon-reload"], "");
-}
-
-#[test]
-fn a_restart_during_the_snapshot_leaves_the_grant_waiting_and_says_why() {
-    let mut rig = Rig::with_scripts(&[("timeshift", "sleep 10")]);
-    let (id, challenge, _) = rig.request(fix_boot());
-    let signed = rig.owner.sign(&challenge);
-    let approving = {
-        let mut program = Command::new(env!("CARGO_BIN_EXE_atelier"));
-        let mut child = program.args(["sudo", "approve", &id])
-            .env("ATELIER_DATA_DIR", &rig.data).env("ATELIER_SUDO_SOCKET", &rig.socket)
-            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(signed.as_bytes()).unwrap();
-        child
-    };
-    std::thread::sleep(Duration::from_millis(1000));
-    rig.restart();
-    let grant = status_within(&rig, &id, Duration::from_secs(5)).expect("the restarted root helper did not answer");
-    let mut approving = approving;
-    let _ = approving.kill();
-    let _ = approving.wait();
-    assert_eq!(grant["state"], "waiting", "{grant}");
-    assert!(grant["approval"].is_null(), "{grant}");
-    let problem = grant["problem"].as_str().unwrap_or_default();
-    assert!(problem.contains("restarted"), "the grant does not say its approval was cut short: {grant}");
-}
-
-/// A root helper that takes the connection and never answers: one stuck on
-/// something, or one that is not a root helper at all.
 #[test]
 fn sudo_wait_and_status_give_up_when_the_root_helper_does_not_answer() {
     let scratch = tempfile::tempdir().unwrap();
@@ -649,7 +523,7 @@ fn sudo_wait_and_status_give_up_when_the_root_helper_does_not_answer() {
 
 // A listed grant can name exact commands. A small fix such as changing the
 // boot menu needs one file and one command; without this it needed a grant
-// for any command, which takes a full system snapshot first.
+// for any command.
 
 fn grub_fix() -> Value {
     json!({
