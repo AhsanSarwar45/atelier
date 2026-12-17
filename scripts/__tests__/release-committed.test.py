@@ -55,13 +55,15 @@ def check(mode):
         git('init', '--bare', '-q', str(remote))
         git('remote', 'add', 'origin', str(remote))
         git('push', '-q', 'origin', 'main', '--tags')
-        write('content.txt', 'staged\n')
-        write('package.json', json.dumps({'name': 'local-edits', 'version': '9.9.9'}) + '\n')
-        git('add', 'content.txt', 'package.json')
-        write('content.txt', 'unstaged\n')
-        write('untracked.txt', 'untracked\n')
-        # An edited helper must not control the version of the committed release.
-        write('scripts/release-bump.sh', '#!/bin/sh\necho major\n')
+        if mode != 'clean':
+            # Uncommitted edits, including to a version file, must not be published or touched.
+            write('content.txt', 'staged\n')
+            write('package.json', json.dumps({'name': 'local-edits', 'version': '9.9.9'}) + '\n')
+            git('add', 'content.txt', 'package.json')
+            write('content.txt', 'unstaged\n')
+            write('untracked.txt', 'untracked\n')
+            # An edited helper must not control the version of the committed release.
+            write('scripts/release-bump.sh', '#!/bin/sh\necho major\n')
         before = {str(p.relative_to(repo)): p.read_bytes() for p in repo.rglob('*')
                   if p.is_file() and '.git' not in p.relative_to(repo).parts}
         index = (repo / '.git/index').read_bytes()
@@ -78,7 +80,9 @@ def check(mode):
             path = bin_dir / name
             path.write_text(content)
             path.chmod(0o755)
-        worktrees = git('worktree', 'list', '--porcelain')
+        def worktree_paths():
+            return [l for l in git('worktree', 'list', '--porcelain').splitlines() if l.startswith('worktree ')]
+        worktrees = worktree_paths()
         temp_dir = root / 'temporary'
         temp_dir.mkdir()
         release_env = dict(env, TMPDIR=str(temp_dir), RELEASE_TEST_MODE=mode, PATH=str(bin_dir) + ':' + env['PATH'],
@@ -86,12 +90,14 @@ def check(mode):
         args = ['bash', 'scripts/release.sh'] + (['--dry-run'] if mode == 'dry-run' else [])
         run = subprocess.run(args, cwd=repo, env=release_env,
                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        if mode == 'clean':
+            assert 'local main has the release commit' in run.stdout, run.stdout
         if mode == 'failure':
             assert run.returncode != 0 and 'Linux package publication failed' in run.stdout, run.stdout
         else:
             assert run.returncode == 0, 'release rejected uncommitted changes:\n' + run.stdout
         assert not list(temp_dir.glob('atelier-release.*')), 'temporary release checkout was not removed: ' + str(list(temp_dir.glob('atelier-release.*')))
-        assert git('worktree', 'list', '--porcelain') == worktrees, 'temporary worktree registration remains'
+        assert worktree_paths() == worktrees, 'temporary worktree registration remains'
         published = git('--git-dir=' + str(remote), 'rev-parse', 'main')
         if mode == 'dry-run':
             assert published == base, 'dry run published a commit'
@@ -102,6 +108,12 @@ def check(mode):
             assert git('show', published + ':content.txt') == 'committed', 'local source edits published'
             assert json.loads(git('show', published + ':package.json')) == {'name': 'release-test', 'version': '0.1.1'}, 'local manifest edits published'
             assert 'untracked.txt' not in git('ls-tree', '-r', '--name-only', published).splitlines()
+        if mode == 'clean':
+            # Local main gets the release commit, so the next release is not behind what is online.
+            assert git('rev-parse', 'HEAD') == published, 'local main does not have the release commit'
+            assert git('status', '--porcelain=v1', '--untracked-files=all') == '', 'the source checkout was left dirty'
+            assert json.loads((repo / 'package.json').read_text())['version'] == '0.1.1'
+            return
         assert git('rev-parse', 'HEAD') == base, 'source HEAD changed'
         assert (repo / '.git/index').read_bytes() == index, 'source index changed'
         assert git('status', '--porcelain=v1', '--untracked-files=all') == status, 'source status changed'
@@ -112,7 +124,7 @@ def check(mode):
 
 if __name__ == '__main__':
     try:
-        for mode in ('success', 'dry-run', 'failure'):
+        for mode in ('success', 'dry-run', 'failure', 'clean'):
             check(mode)
     except (AssertionError, subprocess.SubprocessError) as error:
         print('FAIL release-committed:', error)
