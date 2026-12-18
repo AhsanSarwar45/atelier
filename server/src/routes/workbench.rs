@@ -3667,6 +3667,14 @@ async fn command(
         },
         _ => false,
     };
+    // The user's own message, sent or pushed from their queue, carries a run
+    // they stopped on. Before the prompt goes, so a stage the agent reports
+    // at once finds its run running. Other chats' messages go through `tell_chat` instead.
+    if matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush) {
+        if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
+            workflow_runs::resumed_by_owner(&state, session).await;
+        }
+    }
     let reply = state.registry.execute(&command).await?;
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {

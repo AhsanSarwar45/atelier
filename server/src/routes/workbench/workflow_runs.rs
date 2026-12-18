@@ -925,6 +925,22 @@ pub(super) async fn stopped_by_owner(state: &WorkbenchState, session: &str) {
     }
 }
 
+/// The user wrote to chat `session`: a run of it they stopped carries on in
+/// the stage it stopped in. Its turn's end moves it on by the agent's report,
+/// or reminds the agent to report; a chat with no agent enters the stage again
+/// on the next tick.
+pub(super) async fn resumed_by_owner(state: &WorkbenchState, session: &str) {
+    let Ok(runs) = runs_where(state, "session_id = ?1", session.to_string()).await else { return };
+    // Newest first from the table: the run the chat was last in.
+    let Some(mut run) = runs.into_iter().find(|run| run.status == "stopped") else { return };
+    run.status = "running".into();
+    run.note = None;
+    run.reminders = 0;
+    if let Err(error) = save(state, &run).await {
+        tracing::warn!(run = run.id, %error, "a stopped workflow run could not resume");
+    }
+}
+
 /// Rerun every waiting run's check, and start runs for new items of every
 /// enabled schedule that is due, in one project.
 async fn tick(state: &WorkbenchState, project_id: &str, project_path: &str, force: bool) -> Result<(), String> {
@@ -1327,3 +1343,5 @@ pub fn watch(state: WorkbenchState) {
 
 #[cfg(test)]
 mod announce_tests;
+#[cfg(test)]
+mod owner_resume_tests;

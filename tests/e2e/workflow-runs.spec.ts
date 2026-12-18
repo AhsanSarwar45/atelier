@@ -500,3 +500,47 @@ test('an agent stage that ends without reporting is reminded and moves on when i
   await expect(page.getByText(/ended its turn without reporting/).first(), 'the chat does not show the reminder').toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: join(results, 'reminded.png'), animations: 'disabled' });
 });
+
+test('a stopped run carries on in its stage when the user writes to its chat', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  await seed(request, [{
+    ...flow(`printf '[]'`), id: 'resume-flow', name: 'Resume flow',
+    stages: [
+      { id: 'build', name: 'Build', kind: 'agent', prompt: 'run the long command for {{item.identifier}}',
+        routes: [{ outcome: 'done', to: 'review' }], auto: { plan: false, done: false, questions: false } },
+      { id: 'review', name: 'Review', kind: 'approval', prompt: '', routes: [] },
+    ],
+  }]);
+  const started = await request.post('/api/workbench/workflow-runs', {
+    data: { action: 'start', projectId: project.id, projectPath: project.path, workflow: 'resume-flow',
+      items: [{ identifier: 'KEY-41', title: 'Resume', branchName: 'feature/key-41-resume' }] },
+  });
+  expect(started.ok(), await started.text()).toBeTruthy();
+  const id = (await started.json()).runs[0].id;
+  const read = async () => {
+    const answer = await (await request.get(`/api/workbench/workflow-runs?projectPath=${encodeURIComponent(project.path)}`)).json();
+    return answer.runs.find((r: { id: string }) => r.id === id);
+  };
+  await expect.poll(async () => (await read())?.sessionId, { timeout: 30_000 }).toBeTruthy();
+  await page.goto(`/project?id=${project.id}&tab=chat&chat=${(await read()).sessionId}`);
+  const badge = page.getByTestId('chat-status-line').getByTestId('chat-workflow-stage');
+  await expect(badge, 'the chat does not show its stage').toHaveText('Build', { timeout: 30_000 });
+
+  // The user stops the run from the Runs list; the chat goes on working.
+  expect((await act(request, 'stop', id)).ok()).toBeTruthy();
+  await expect(badge, 'a stopped run still shows its stage').toHaveCount(0, { timeout: 15_000 });
+  await page.screenshot({ path: join(results, 'stopped-run.png'), animations: 'disabled' });
+
+  // Then writes to the chat: the run carries on in Build, and the stage the
+  // agent reports moves it on to Review.
+  const composer = page.getByTestId('composer');
+  await composer.fill('say you read this, then report the outcome done');
+  await composer.press('ControlOrMeta+Enter');
+  await expect.poll(async () => {
+    const now = await read();
+    return `${now.status} ${now.stage}`;
+  }, { timeout: 60_000, message: 'the stopped run did not carry on when the user wrote to its chat' }).toBe('needs_owner review');
+  await expect(badge, 'the chat does not show the stage its run carried on to').toHaveText('Review', { timeout: 15_000 });
+  await page.screenshot({ path: join(results, 'resumed-run.png'), animations: 'disabled' });
+  await act(request, 'stop', id);
+});
