@@ -3144,6 +3144,8 @@ const MENTION_WAIT: Duration = Duration::from_millis(250);
 #[derive(Deserialize)]
 struct ChatTextQuery {
     session: String,
+    /// One message of the chat, printed whole instead of the conversation.
+    message: Option<String>,
 }
 
 /// A whole chat as plain text, for `atelier tool chat read`: which chat it is,
@@ -3160,6 +3162,18 @@ async fn chat_text(
         .await?
         .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
+    if let Some(message) = query.message.filter(|message| !message.is_empty()) {
+        let (role, text) = database
+            .message_text(query.session.clone(), message.clone())
+            .await?
+            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: message not found.", query.session)))?;
+        return Ok(format!(
+            "Message {message} in chat {} — \"{name}\" ({})\n\n{}: {text}\n",
+            session.id,
+            session.provider,
+            if role == "assistant" { "Assistant" } else { "User" },
+        ));
+    }
     let text = database.chat_text(query.session.clone()).await?;
     Ok(format!(
         "Chat {} — \"{name}\" ({}), in {}\n\n{}\n",
@@ -3360,12 +3374,18 @@ async fn with_atelier_commands(
     };
     let commands = crate::workbench::store::native_commands(menu);
     let models = menu["models"].as_array().is_some_and(|models| !models.is_empty());
+    // What was kept was told by another CLI build: an update can change the
+    // models, and the old list would be offered until a chat in this project
+    // happened to wake.
+    let build = crate::workbench::provider_build::current(&session.provider);
+    let stale = database.catalogue_is_stale(session_id.to_string(), build).await.unwrap_or(false);
     // A chat with a driver is told its menu by that driver; one without,
     // whatever state it stopped in, asks for what nothing has told this app:
-    // the provider's commands (bw-zldt.2) or its models, efforts and modes
-    // (bw-2m8so.1). Until it answers, the menu says the provider's commands
-    // are on their way rather than that there are none.
-    if (commands.is_empty() || !models) && ask_provider_for_menu(database, &session) {
+    // the provider's commands (bw-zldt.2), its models, efforts and modes
+    // (bw-2m8so.1), or a catalogue newer than the CLI build that told it.
+    // Until it answers, the menu says the provider's commands are on their way
+    // rather than that there are none.
+    if (commands.is_empty() || !models || stale) && ask_provider_for_menu(database, &session) {
         if !menu.is_object() {
             *menu = json!({});
         }
@@ -3647,6 +3667,14 @@ async fn command(
         },
         _ => false,
     };
+    // The user's own message, sent or pushed from their queue, carries a run
+    // they stopped on. Before the prompt goes, so a stage the agent reports
+    // at once finds its run running. Other chats' messages go through `tell_chat` instead.
+    if matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush) {
+        if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
+            workflow_runs::resumed_by_owner(&state, session).await;
+        }
+    }
     let reply = state.registry.execute(&command).await?;
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {

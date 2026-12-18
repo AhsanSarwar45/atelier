@@ -176,15 +176,25 @@ pub async fn present(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-/// `atelier tool chat read CHAT-ID`: a whole chat, printed from the running
-/// app — what an agent handed `@chat:<id>` runs to read it (bw-mi3s.3).
+/// `atelier tool chat read CHAT-ID [--message MESSAGE-ID]`: a whole chat, or
+/// one message of it, printed from the running app — what an agent handed
+/// `@chat:<id>` or `@chat:<id>#<message>` runs to read it (bw-mi3s.3). The
+/// reference itself, `CHAT-ID#MESSAGE-ID`, reads the same as the flag.
 pub async fn chat(rest: &[String]) -> Result<i32, String> {
-    let (Some("read"), Some(id), None) = (rest.first().map(String::as_str), rest.get(1), rest.get(2)) else {
-        return Err("usage: atelier tool chat read CHAT-ID".into());
+    const USAGE: &str = "usage: atelier tool chat read CHAT-ID [--message MESSAGE-ID]";
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let (id, message) = match words.as_slice() {
+        ["read", id] => crate::workbench::references::chat_parts(id),
+        ["read", id, "--message", message] => (*id, Some(*message)),
+        _ => return Err(USAGE.into()),
     };
+    let mut query = vec![("session", id)];
+    if let Some(message) = message {
+        query.push(("message", message));
+    }
     let response = reqwest::Client::new()
         .get(server_url("/api/workbench/chat-text"))
-        .query(&[("session", id)])
+        .query(&query)
         .send()
         .await
         .map_err(|error| format!("Could not reach Atelier: {error}"))?;

@@ -141,6 +141,9 @@ fn view_slots(event: &Event) -> Vec<String> {
     slots
 }
 
+/// Where a kept catalogue records the CLI build that told it.
+const CATALOGUE_BUILD: &str = "cliBuild";
+
 /// The parts of a provider's menu that describe the provider rather than one
 /// chat: its commands, skills and agents stay with the chat that announced
 /// them (bw-y5dc.1).
@@ -2037,6 +2040,14 @@ fn belongs_to_its_project(
         let Some(session) = self.get_session(session_id)? else {
             return Ok(());
         };
+        let build = super::provider_build::current(&session.provider);
+        self.remember_catalogue_from(&session, menu, build.as_deref())
+    }
+
+    /// The catalogue a menu told, kept with the CLI build that told it, so a
+    /// catalogue from before a CLI update is known to be stale.
+    pub fn remember_catalogue_from(&self, session: &Session, menu: &Value, build: Option<&str>) -> rusqlite::Result<()> {
+        let session = session.clone();
         let kept = self.stored_catalogue(&session)?.unwrap_or_default();
         // A list a menu leaves empty is kept from before. An imported chat's
         // menu names no models, and once it was written over the catalogue
@@ -2056,6 +2067,9 @@ fn belongs_to_its_project(
         }
         if !folders.is_empty() {
             catalogue.insert(COMMANDS_BY_FOLDER.into(), Value::Object(folders));
+        }
+        if let Some(build) = build {
+            catalogue.insert(CATALOGUE_BUILD.into(), Value::String(build.to_string()));
         }
         let at = menu["at"].as_str().map(str::to_string).unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
         self.connection.execute(
@@ -2110,6 +2124,59 @@ fn belongs_to_its_project(
             .map(|catalogue| {
                 catalogue.map(|catalogue| json!({"models": catalogue["models"], "efforts": catalogue["efforts"]}))
             })
+    }
+
+    /// The models and efforts a provider account last offered, for a screen
+    /// that sets a default before any chat runs: what it offered in this
+    /// folder if a chat there has run, else what it offered most recently
+    /// anywhere. Also the CLI build that told it, when that was recorded.
+    pub fn account_lists(&self, provider: &str, profile: &str, project_path: &str) -> rusqlite::Result<Option<(Value, Option<String>)>> {
+        self.connection
+            .query_row(
+                "SELECT json FROM provider_catalogue WHERE provider = ?1 AND profile = ?2
+                 ORDER BY (project_path = ?3) DESC, at DESC LIMIT 1",
+                params![provider, profile, project_path],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|json| serde_json::from_str::<Value>(&json).map_err(json_error))
+            .transpose()
+            .map(|catalogue| {
+                catalogue.map(|catalogue| {
+                    let build = catalogue[CATALOGUE_BUILD].as_str().map(str::to_string);
+                    (json!({"models": catalogue["models"], "efforts": catalogue["efforts"]}), build)
+                })
+            })
+    }
+
+    /// Whether this chat's account and project catalogue was told by a CLI
+    /// build other than `current`, the one installed now. A catalogue kept
+    /// before builds were recorded counts as stale, so it is asked for once.
+    /// Nothing is stale when the CLI is not found, or when nothing was kept.
+    pub fn catalogue_is_stale(&self, session_id: &str, current: Option<&str>) -> rusqlite::Result<bool> {
+        let (Some(current), Some(session)) = (current, self.get_session(session_id)?) else {
+            return Ok(false);
+        };
+        Ok(self
+            .stored_catalogue(&session)?
+            .is_some_and(|catalogue| catalogue[CATALOGUE_BUILD].as_str() != Some(current)))
+    }
+
+    /// When this chat's account and project catalogue was last told.
+    pub fn catalogue_told_at(&self, session: &Session) -> rusqlite::Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT at FROM provider_catalogue
+                 WHERE provider = ?1 AND profile = ?2 AND project_id = ?3 AND project_path = ?4",
+                params![
+                    session.provider,
+                    session.profile.as_deref().unwrap_or_default(),
+                    session.project_id,
+                    session.project_path,
+                ],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
     }
 
     fn stored_catalogue(&self, session: &Session) -> rusqlite::Result<Option<Value>> {
@@ -2563,6 +2630,26 @@ fn belongs_to_its_project(
             })
             .collect::<Vec<_>>();
         Ok(lines.join("\n\n"))
+    }
+
+    /// One message of a chat, as who wrote it and its text: what a reference
+    /// to that message (`@chat:<chat>#<message>`) carries, and what
+    /// `atelier tool chat read CHAT --message ID` prints. The user's words are
+    /// without the blocks Atelier added to them.
+    pub fn message_text(&self, session_id: &str, message_id: &str) -> rusqlite::Result<Option<(String, String)>> {
+        self.store_grown_now()?;
+        let found = self
+            .connection
+            .query_row(
+                "SELECT role, text FROM message WHERE session_id=?1 AND message_id=?2",
+                [session_id, message_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        Ok(found.map(|(role, text)| {
+            let text = if role == "assistant" { text } else { super::metadata::persons_words(&text) };
+            (role, text)
+        }))
     }
 
     /// What chat `session_id` was asked to do, oldest first: the user's own

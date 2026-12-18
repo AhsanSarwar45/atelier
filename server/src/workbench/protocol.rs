@@ -109,6 +109,7 @@ wire_kinds!(CommandKind {
     SessionAutoApprove => "session.auto-approve",
     SessionWorkers => "session.workers",
     WorkersModels => "workers.models",
+    ProviderModels => "provider.models",
     SessionModel => "session.model",
     SessionEffort => "session.effort",
     SessionProfile => "session.profile",

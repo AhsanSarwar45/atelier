@@ -3565,10 +3565,18 @@ impl AcpDriver {
         }
         let mut looked = Looked::default();
         for id in references::wanted(&found, Kind::Chat) {
-            let chat = self.database.get_session(id.clone()).await.ok().flatten().map(|session| {
+            let (chat_id, message_id) = references::chat_parts(&id);
+            if let Some(message_id) = message_id {
+                let message = self.database.message_text(chat_id.to_string(), message_id.to_string()).await.ok().flatten();
+                looked.messages.push((id.clone(), message));
+            }
+            if looked.chats.iter().any(|(known, _)| known == chat_id) {
+                continue;
+            }
+            let chat = self.database.get_session(chat_id.to_string()).await.ok().flatten().map(|session| {
                 (crate::workbench::chat_name::name_session(&session), session.provider.clone())
             });
-            looked.chats.push((id, chat));
+            looked.chats.push((chat_id.to_string(), chat));
         }
         for id in references::wanted(&found, Kind::Diff) {
             let file = match references::DiffRef::parse(&id) {

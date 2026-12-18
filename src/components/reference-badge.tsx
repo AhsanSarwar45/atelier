@@ -34,13 +34,16 @@ import { cn } from '@/lib/utils';
 import { parseGridId, type Chosen, type GridRef } from '@/workbench/grids/selection';
 import type { Provider } from '@/workbench/protocol';
 import { ProviderIcon, providerName } from '@/workbench/provider-icon';
-import { parseDiffId, type DiffReference } from '@/workbench/references';
+import { chatParts, parseDiffId, type DiffReference } from '@/workbench/references';
 
 /** What a badge needs to know to draw one reference. */
 export type Reference =
   | {
       kind: 'chat';
+      /** The chat's id, then `#` and a message's id when it names one message. */
       id: string;
+      /** The message in the chat it names, or none for the whole chat. */
+      message?: string | null;
       /** The chat's name, or null while it is not known yet. */
       name: string | null;
       provider?: Provider;
@@ -152,7 +155,7 @@ const SKILL_COLOR = 'border-[#e0a526]/40 bg-[#e0a526]/10 text-[#c98f10] dark:tex
 
 /** The words a badge shows. */
 export function referenceLabel(ref: Reference): string {
-  if (ref.kind === 'chat') return ref.name || 'Chat';
+  if (ref.kind === 'chat') return `${ref.name || 'Chat'}${ref.message ? ' · message' : ''}`;
   if (ref.kind === 'diff') {
     if (!ref.diff) return ref.id;
     const name = ref.diff.path.split('/').pop() || ref.diff.path;
@@ -168,7 +171,7 @@ export function referenceLabel(ref: Reference): string {
 
 /** What the pointer says over it. */
 export function referenceTitle(ref: Reference): string {
-  if (ref.kind === 'chat') return `Open chat${ref.provider ? ` · ${providerName(ref.provider)}` : ''}`;
+  if (ref.kind === 'chat') return `${ref.message ? 'Open message' : 'Open chat'}${ref.provider ? ` · ${providerName(ref.provider)}` : ''}`;
   if (ref.kind === 'diff') {
     const what = ref.diff?.commit ? `Commit ${ref.diff.commit.slice(0, 7)}` : 'Uncommitted changes';
     return `Open diff · ${what} · ${ref.diff?.path ?? ref.id}`;
@@ -313,7 +316,8 @@ export function ReferenceBadge({
         router.push(addressWith(params, { id: projectId, tab: 'tasks', task: null, view: 'grids', grid: grid.slug, cell: one }));
       }
     } else if (reference.kind === 'chat') {
-      router.push(addressWith(params, { id: reference.projectId ?? projectId, tab: 'chat', chat: reference.id }));
+      const { chat, message } = chatParts(reference.id);
+      router.push(addressWith(params, { id: reference.projectId ?? projectId, tab: 'chat', chat, message }));
     } else {
       router.push('/settings?section=library');
     }

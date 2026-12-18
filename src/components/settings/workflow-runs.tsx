@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import Link from 'next/link';
 
-import { Play, Workflow as WorkflowIcon } from 'lucide-react';
+import { ChevronDown, Play, Search, Workflow as WorkflowIcon } from 'lucide-react';
 
 import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { request } from '@/lib/api';
 import { onWorkbench } from '@/workbench/live-wire';
@@ -257,6 +259,30 @@ export function RunDialog({ open, onOpenChange, workflow, projectId, projectPath
   );
 }
 
+/** How many runs the box shows until it is expanded. */
+const COLLAPSED = 5;
+type StatusFilter = 'all' | 'active' | 'needs_owner' | 'done' | 'stopped';
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'needs_owner', label: 'Needs you' },
+  { value: 'done', label: 'Done' },
+  { value: 'stopped', label: 'Stopped' },
+];
+const ACTIVE: WorkflowRun['status'][] = ['queued', 'running', 'waiting'];
+const ALL_STAGES = '*';
+
+function statusMatches(run: WorkflowRun, filter: StatusFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'active') return ACTIVE.includes(run.status);
+  return run.status === filter;
+}
+
+/**
+ * A workflow's runs, newest first as the server sends them. The box shows the
+ * newest few until it is expanded; the search and the Status and Stage filters
+ * narrow the list before that limit.
+ */
 export function RunsList({ runs, workflow, projectId, onChanged }: {
   runs: WorkflowRun[];
   workflow: Workflow;
@@ -264,6 +290,10 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
   onChanged: () => void;
 }) {
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [stageFilter, setStageFilter] = useState(ALL_STAGES);
+  const [expanded, setExpanded] = useState(false);
   async function run(action: 'continue' | 'stop', id: string) {
     setError('');
     try {
@@ -274,49 +304,107 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
     }
   }
   if (runs.length === 0) return null;
+  const needle = query.trim().toLowerCase();
+  const matching = runs.filter((r) => statusMatches(r, status)
+    && (stageFilter === ALL_STAGES || r.stage === stageFilter)
+    && (!needle || `${itemKey(r.item)} ${text(r.item.title)}`.toLowerCase().includes(needle)));
+  const visible = expanded ? matching : matching.slice(0, COLLAPSED);
+  // A run can sit in a stage the workflow no longer has; it still gets a choice.
+  const stages = [
+    ...workflow.stages.map((s) => ({ id: s.id, name: s.name || s.id })),
+    ...[...new Set(runs.map((r) => r.stage))].filter((id) => !workflow.stages.some((s) => s.id === id)).map((id) => ({ id, name: id })),
+  ];
   return (
     <section className="mt-8 min-w-0" data-testid="workflow-runs">
-      <h2 className="mb-2 text-sm font-semibold text-t-secondary">Runs</h2>
+      <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-t-secondary">
+        Runs
+        <span className="text-xs font-normal text-t-muted">{runs.length}</span>
+      </h2>
       {error && <Panel tone="danger" role="alert" className="mb-2 text-sm text-danger">{error}</Panel>}
-      <ul className="divide-y divide-border rounded-lg border border-border">
-        {runs.map((r) => {
-          // A run waiting on a stopped account is still running, but it reads as paused.
-          const paused = r.status === 'running' && r.note?.startsWith(PAUSED) ? r.note.slice(PAUSED.length) : null;
-          const status = paused !== null ? { label: 'Paused', tone: 'warn' as const } : STATUS[r.status] ?? STATUS.running;
-          const note = paused !== null ? paused.charAt(0).toUpperCase() + paused.slice(1) : r.note;
-          const stage = workflow.stages.find((s) => s.id === r.stage)?.name ?? r.stage;
-          return (
-            <li key={r.id} data-testid="workflow-run" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm">
-                  <span className="font-medium">{itemKey(r.item)}</span>
-                  {text(r.item.title) && <span className="text-t-secondary"> {text(r.item.title)}</span>}
-                </div>
-                <div className="flex min-w-0 items-center gap-1.5 text-xs text-t-muted">
-                  <StateDot tone={status.tone} />
-                  <span>{status.label}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="truncate">{stage}</span>
-                </div>
-                {note && <p className="mt-0.5 break-words text-xs text-t-muted">{note}</p>}
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {r.status === 'needs_owner' && (
-                  <Button size="sm" variant="outline" onClick={() => void run('continue', r.id)}>Continue</Button>
-                )}
-                {(r.status === 'queued' || r.status === 'running' || r.status === 'waiting' || r.status === 'needs_owner') && (
-                  <Button size="sm" variant="ghost" onClick={() => void run('stop', r.id)}>Stop</Button>
-                )}
-                {r.sessionId && (
-                  <Button size="sm" variant="ghost" asChild>
-                    <Link href={`/project?id=${encodeURIComponent(projectId)}&tab=chat&chat=${encodeURIComponent(r.sessionId)}`}>Open chat</Link>
-                  </Button>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="min-w-0 rounded-lg border border-border">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-2">
+          <Input
+            containerClassName="min-w-40 flex-1"
+            size="sm"
+            start={<Search className="size-3.5 text-t-muted" />}
+            aria-label="Search runs"
+            placeholder="Search runs"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+            <SelectTrigger aria-label="Status" className="h-8 w-auto min-w-32 flex-1 sm:flex-none">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={stageFilter} onValueChange={setStageFilter}>
+            <SelectTrigger aria-label="Stage" className="h-8 w-auto min-w-32 flex-1 sm:flex-none">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_STAGES}>All stages</SelectItem>
+              {stages.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        {matching.length === 0 ? (
+          <p className="px-3 py-4 text-center text-sm text-t-muted">No runs match</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {visible.map((r) => {
+              // A run waiting on a stopped account is still running, but it reads as paused.
+              const paused = r.status === 'running' && r.note?.startsWith(PAUSED) ? r.note.slice(PAUSED.length) : null;
+              const label = paused !== null ? { label: 'Paused', tone: 'warn' as const } : STATUS[r.status] ?? STATUS.running;
+              const note = paused !== null ? paused.charAt(0).toUpperCase() + paused.slice(1) : r.note;
+              const stage = workflow.stages.find((s) => s.id === r.stage)?.name ?? r.stage;
+              return (
+                <li key={r.id} data-testid="workflow-run" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm">
+                      <span className="font-medium">{itemKey(r.item)}</span>
+                      {text(r.item.title) && <span className="text-t-secondary"> {text(r.item.title)}</span>}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1.5 text-xs text-t-muted">
+                      <StateDot tone={label.tone} />
+                      <span>{label.label}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{stage}</span>
+                    </div>
+                    {note && <p className="mt-0.5 break-words text-xs text-t-muted">{note}</p>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {r.status === 'needs_owner' && (
+                      <Button size="sm" variant="outline" onClick={() => void run('continue', r.id)}>Continue</Button>
+                    )}
+                    {(r.status === 'queued' || r.status === 'running' || r.status === 'waiting' || r.status === 'needs_owner') && (
+                      <Button size="sm" variant="ghost" onClick={() => void run('stop', r.id)}>Stop</Button>
+                    )}
+                    {r.sessionId && (
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link href={`/project?id=${encodeURIComponent(projectId)}&tab=chat&chat=${encodeURIComponent(r.sessionId)}`}>Open chat</Link>
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {matching.length > COLLAPSED && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((on) => !on)}
+            className="group/more flex w-full items-center justify-center gap-1.5 border-t border-border px-3 py-2 text-xs font-medium text-t-secondary transition-colors hover:bg-surface-hover hover:text-t-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {expanded ? 'Show fewer' : `Show all ${matching.length} runs`}
+            <ChevronDown aria-hidden="true" className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
     </section>
   );
 }

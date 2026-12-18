@@ -61,6 +61,30 @@ say()  { printf '  %s\n' "$*"; }
 would(){ printf '  \033[2m%s\033[0m\n' "$*"; }
 die()  { printf '  \033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
+# The release commit is made in a separate checkout and pushed from there, so
+# local $TRUNK does not have it. Left like that, local $TRUNK is behind what is
+# online, and the next release stops at step 1. Bring it into local $TRUNK,
+# unless the five version files have local edits; those would conflict.
+VERSION_FILES=(package.json package-lock.json server/Cargo.toml server/Cargo.lock flake.nix)
+bring_release_home() {
+  local here=$PWD
+  cd "$SOURCE_REPO" || return 0
+  if git merge-base --is-ancestor "$SHA" HEAD; then
+    :
+  elif [ "$(git symbolic-ref --short HEAD 2>/dev/null)" != "$TRUNK" ]; then
+    say "this checkout is no longer on $TRUNK; run: git switch $TRUNK && git merge $SHA"
+  elif ! git diff --quiet HEAD -- "${VERSION_FILES[@]}"; then
+    say "the version files have local edits, so local $TRUNK does not have the release commit yet; run: git merge $SHA"
+  elif git merge --ff-only --quiet "$SHA" 2>/dev/null \
+    || git -c commit.gpgsign=false merge --quiet --no-edit "$SHA" 2>/dev/null; then
+    ok "local $TRUNK has the release commit"
+  else
+    git merge --abort 2>/dev/null
+    say "could not merge the release commit into local $TRUNK; run: git merge $SHA"
+  fi
+  cd "$here" || exit 1
+}
+
 # Something that would stop a real run. A dry run writes nothing, so it says so
 # and carries on showing the rest — being told one reason at a time is what made
 # the by-hand release take three goes.
@@ -389,6 +413,7 @@ else
   git push --quiet origin "$SHA:$PUBLISHED" \
     || die "could not put the line online"
   ok "pushed $(git rev-parse --short "$SHA")"
+  bring_release_home
 fi
 
 # ── 5 of 6 ────────────────────────────────────────────────────────────────

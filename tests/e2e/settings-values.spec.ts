@@ -45,25 +45,48 @@ test('the unsandboxed-retry setting writes the boolean Claude Code reads', async
   await page.screenshot({ path: join(results, 'desktop-claude-sandbox.png') });
 });
 
-test('Codex is not offered a model it has retired', async ({ page }) => {
+test('the Codex model list is the one its CLI reports, not a list of the app\'s own', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
+  // The list is asked of the CLI, which takes a few seconds the first time.
+  test.setTimeout(180_000);
+  // What the installed CLI offers this account, read the way a person would.
+  const catalog = JSON.parse(
+    execFileSync('codex', ['debug', 'models'], { env: { ...process.env, CODEX_HOME: codexHome }, encoding: 'utf8', timeout: 60_000 }),
+  ) as { models: { slug: string; display_name: string; visibility: string }[] };
+  const offered = catalog.models.filter((model) => model.visibility === 'list');
+  expect(offered.length).toBeGreaterThan(0);
   await page.goto('/settings?section=codex');
-  await page.locator('#setting-codex-model').click();
-  for (const gone of ['GPT-5.4', 'GPT-5.4 mini', 'GPT-5.3 Codex Spark']) {
-    await expect(page.getByRole('option', { name: gone, exact: true })).toHaveCount(0);
+  const control = page.locator('#setting-codex-model');
+  for (const model of offered) {
+    await expect(async () => {
+      await control.click();
+      await expect(page.getByRole('option', { name: model.display_name, exact: true })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
+    await page.keyboard.press('Escape');
   }
-  await expect(page.getByRole('option', { name: /GPT-6 Astra/ })).toBeVisible();
-  // 5.5 still runs until 14 October 2026, and says so.
-  await expect(page.getByRole('option', { name: /GPT-5.5/ })).toContainText('Retires 14 Oct 2026');
+  await control.click();
+  await expect(page.getByRole('option', { name: offered[0].display_name, exact: true })).toBeVisible();
+  // A model the CLI hides is not offered.
+  for (const hidden of catalog.models.filter((model) => model.visibility !== 'list')) {
+    await expect(page.getByRole('option', { name: hidden.display_name, exact: true })).toHaveCount(0);
+  }
+  await page.waitForFunction(() => document.getAnimations().length === 0);
   await page.screenshot({ path: join(results, 'desktop-codex-models.png') });
+  await page.keyboard.press('Escape');
+  // Its efforts are the CLI's too, not a list of the app's own.
+  await page.locator('#setting-codex-model_reasoning_effort').click();
+  await expect(page.getByRole('option', { name: 'Not set' })).toBeVisible();
+  await expect.poll(async () => page.getByRole('option').count(), { timeout: 30_000 }).toBeGreaterThan(1);
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  await page.screenshot({ path: join(results, 'desktop-codex-efforts.png') });
 });
 
 test('the two modes a project file cannot enable are offered only on the account', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=claude&tab=permissions');
   await page.locator('#setting-claude-permissions-defaultMode').click();
-  await expect(page.getByRole('option', { name: /Auto/ })).toBeVisible();
-  await expect(page.getByRole('option', { name: /Bypass/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^Auto/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^Bypass/ })).toBeVisible();
   await page.keyboard.press('Escape');
 
   const repo = mkdtempSync(join(tmpdir(), 'atelier-modes-'));
@@ -74,8 +97,8 @@ test('the two modes a project file cannot enable are offered only on the account
   await page.goto(`/project?id=${id}&settings=claude&ptab=permissions`);
   await page.locator('#setting-claude-permissions-defaultMode').click();
   // Claude Code ignores these two from a project or local file, without a word.
-  await expect(page.getByRole('option', { name: /Auto/ })).toHaveCount(0);
-  await expect(page.getByRole('option', { name: /Bypass/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /^Auto/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /^Bypass/ })).toHaveCount(0);
   // The rest of the list is honoured there and is still offered.
   await expect(page.getByRole('option', { name: /Accept edits/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /Plan/ })).toBeVisible();
@@ -94,7 +117,7 @@ test('a mistyped environment line refuses rather than emptying the variables', a
   // nothing but typos wrote `{}` over everything that was there.
   await env.fill('FOO=1\nBAR');
   await env.blur();
-  await expect(page.getByTestId('setting-claude-env-wrong')).toContainText('not NAME=value');
+  await expect(page.getByTestId('setting-claude-env-wrong')).toContainText('Use NAME=value');
   expect(claudeSettings().env).toEqual({ FOO: '1', BAR: '2' });
   await page.screenshot({ path: join(results, 'desktop-claude-env-refused.png') });
 
@@ -138,6 +161,6 @@ test('an approval policy written as a table is shown, not flattened', async ({ p
 test('the sandbox and the permission profile say not to be combined', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=codex&tab=permissions');
-  await expect(page.getByTestId('settings-group-sandbox')).toContainText('Do not set these and a permission profile together');
-  await expect(page.getByTestId('settings-group-profile')).toContainText('Do not set this and the sandbox above together');
+  await expect(page.getByTestId('settings-group-sandbox')).toContainText('Cannot be combined with a permission profile');
+  await expect(page.getByTestId('settings-group-profile')).toContainText('Cannot be combined with sandbox settings');
 });

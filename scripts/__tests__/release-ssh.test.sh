@@ -49,7 +49,7 @@ cat > "$FAKE_BIN/git" <<'EOF'
 #!/usr/bin/env bash
 case "$1 ${2:-} ${3:-}" in
   'remote get-url --push') printf 'git@github.com:AhsanSarwar45/atelier.git\n' ;;
-  'symbolic-ref --short HEAD') printf 'ours\n' ;;
+  'symbolic-ref --short HEAD') printf 'main\n' ;;
   'status --porcelain --untracked-files=no') ;;
   'fetch --quiet origin') printf '%s\n' "$SSH_AUTH_SOCK" >> "$TEST_ROOT/git-agent" ;;
   'merge-base --is-ancestor origin/main') printf '%s\n' "$SSH_AUTH_SOCK" >> "$TEST_ROOT/git-agent"; exit 1 ;;
