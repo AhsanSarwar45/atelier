@@ -123,6 +123,9 @@ describe('a pasted address of this app', () => {
 
   it('is the reference to the chat it opens', () => {
     expect(referenceForAddress(`${HERE}/project?id=p1&tab=chat&chat=${CHAT}`, HERE)).toBe(`@chat:${CHAT}`);
+    // A message's link, as "Copy link to message" copies it, keeps the message.
+    expect(referenceForAddress(`${HERE}/project?id=p1&tab=chat&chat=${CHAT}&message=acp-msg_01X`, HERE)).toBe(`@chat:${CHAT}#acp-msg_01X`);
+    expect(referenceForPaste(`${HERE}/project?id=p1&tab=chat&chat=${CHAT}&message=acp-msg_01X`, HERE)).toBe(`@chat:${CHAT}#acp-msg_01X`);
     // A card of the retired board is no reference any more.
     expect(referenceForAddress(`${HERE}/project?id=p1&card=bw-mi3s.5`, HERE)).toBeNull();
   });

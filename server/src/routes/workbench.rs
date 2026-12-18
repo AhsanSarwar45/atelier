@@ -3144,6 +3144,8 @@ const MENTION_WAIT: Duration = Duration::from_millis(250);
 #[derive(Deserialize)]
 struct ChatTextQuery {
     session: String,
+    /// One message of the chat, printed whole instead of the conversation.
+    message: Option<String>,
 }
 
 /// A whole chat as plain text, for `atelier tool chat read`: which chat it is,
@@ -3160,6 +3162,18 @@ async fn chat_text(
         .await?
         .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
+    if let Some(message) = query.message.filter(|message| !message.is_empty()) {
+        let (role, text) = database
+            .message_text(query.session.clone(), message.clone())
+            .await?
+            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: message not found.", query.session)))?;
+        return Ok(format!(
+            "Message {message} in chat {} — \"{name}\" ({})\n\n{}: {text}\n",
+            session.id,
+            session.provider,
+            if role == "assistant" { "Assistant" } else { "User" },
+        ));
+    }
     let text = database.chat_text(query.session.clone()).await?;
     Ok(format!(
         "Chat {} — \"{name}\" ({}), in {}\n\n{}\n",

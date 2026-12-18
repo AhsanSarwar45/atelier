@@ -20,7 +20,7 @@ import { diffBadge, gridBadge, type Reference } from '@/components/reference-bad
 import { parseGridId } from '@/workbench/grids/selection';
 import { useChatNames } from '@/workbench/live';
 import type { Provider, CommandInfo } from '@/workbench/protocol';
-import type { AtelierKind } from '@/workbench/references';
+import { chatParts, type AtelierKind } from '@/workbench/references';
 
 export interface ChatName {
   name: string;
@@ -145,14 +145,16 @@ export function useDescribeReference(commands: readonly CommandInfo[] | undefine
         return { kind, id, title: null };
       }
       if (kind === 'chat') {
-        const session = live.get(id);
+        // A message in a chat is drawn as its chat, named and coloured alike.
+        const { chat, message } = chatParts(id);
+        const session = live.get(chat);
         if (session) {
-          return { kind, id, name: session.name, provider: session.provider, projectId: session.projectId };
+          return { kind, id, message, name: session.name, provider: session.provider, projectId: session.projectId };
         }
-        const known = chats.get(id);
-        if (known) return { kind, id, ...known };
-        askAbout(kind, id);
-        return { kind, id, name: null };
+        const known = chats.get(chat);
+        if (known) return { kind, id, message, ...known };
+        askAbout(kind, chat);
+        return { kind, id, message, name: null };
       }
       const command = menu.get(id);
       if (command) return { kind, id, name: command.title || id, description: command.description };

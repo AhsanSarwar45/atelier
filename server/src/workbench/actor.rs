@@ -512,6 +512,9 @@ impl ChatDb {
     pub async fn chat_text(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.chat_text(&id)).await
     }
+    pub async fn message_text(&self, id: String, message: String) -> Result<Option<(String, String)>, String> {
+        self.read(move |store, _| store.message_text(&id, &message)).await
+    }
     pub async fn asks(&self, id: String) -> Result<Vec<String>, String> {
         self.read(move |store, _| store.asks(&id)).await
     }

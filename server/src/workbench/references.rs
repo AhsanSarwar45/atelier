@@ -8,7 +8,9 @@
 //!
 //! - a chat: its id, its name and its provider, and the command that prints the
 //!   whole conversation. Nothing of the conversation itself: a chat can be
-//!   hours long, and the agent reads it only if it needs to;
+//!   hours long, and the agent reads it only if it needs to. A message in a
+//!   chat is `@chat:<chat>#<message>`, what pasting a "Copy link to message"
+//!   link writes; its entry carries that one message's text;
 //! - a skill: its text, as guidance for this request. `/skill:<id>` at the
 //!   start of a message is the command form, and its own block says to run it
 //!   (`library.rs`, `Snapshot::command_block`);
@@ -275,7 +277,13 @@ fn reference_at(text: &str, at: usize) -> Option<Found> {
         let prefix = format!("{}:", kind.word());
         if rest.starts_with(&prefix) {
             let from = at + 1 + prefix.len();
-            let end = if kind == Kind::Diff { diff_id_at(text, from)? } else { id_at(text, from)? };
+            let mut end = if kind == Kind::Diff { diff_id_at(text, from)? } else { id_at(text, from)? };
+            // A message in the chat: `#` and the message's id.
+            if kind == Kind::Chat && text.as_bytes().get(end) == Some(&b'#') {
+                if let Some(message_end) = id_at(text, end + 1) {
+                    end = message_end;
+                }
+            }
             let id = &text[from..end];
             if kind == Kind::Task && task_number(id).is_none() {
                 return None;
@@ -392,6 +400,9 @@ pub fn find(text: &str) -> Vec<Found> {
 pub struct Looked {
     /// Each chat's name and provider; None when there is no such chat.
     pub chats: Vec<(String, Option<(String, String)>)>,
+    /// Each message named in a chat (`@chat:<chat>#<message>`), by the whole
+    /// id: who wrote it and its text; None when the chat has no such message.
+    pub messages: Vec<(String, Option<(String, String)>)>,
     /// Each diff's patch for its file; None when there is no such change.
     pub diffs: Vec<(String, Option<DiffFile>)>,
     /// Each task as the HTTP API has it (`tasks::to_json`); None when the
@@ -428,7 +439,40 @@ pub(super) fn provider_name(provider: &str) -> &str {
     }
 }
 
-fn chat_entry(id: &str, chat: Option<&(String, String)>) -> String {
+/// A chat reference's chat, and the message in it when it names one.
+pub fn chat_parts(id: &str) -> (&str, Option<&str>) {
+    match id.split_once('#') {
+        Some((chat, message)) => (chat, Some(message)),
+        None => (id, None),
+    }
+}
+
+/// How much of a named message is carried. A message is what the user pointed
+/// at, so most of one fits; the rest is a command away.
+const MESSAGE_TEXT: usize = 12_000;
+
+fn chat_entry(id: &str, chat: Option<&(String, String)>, message: Option<&(String, String)>) -> String {
+    let (chat_id, message_id) = chat_parts(id);
+    if let Some(message_id) = message_id {
+        let Some((name, provider)) = chat else {
+            return format!("@chat:{id}: chat not found.");
+        };
+        let Some((role, text)) = message else {
+            return format!(
+                "@chat:{id} — a message in Atelier chat \"{name}\" with {}, which is no longer in it. Print the whole chat with `atelier tool chat read {chat_id}`.",
+                provider_name(provider)
+            );
+        };
+        let who = if role == "assistant" { "the assistant's" } else { "the user's" };
+        let mut body = clipped(text, MESSAGE_TEXT);
+        if text.trim().chars().count() > MESSAGE_TEXT {
+            body.push_str(&format!("\n\n`atelier tool chat read {chat_id} --message {message_id}` prints all of it."));
+        }
+        return format!(
+            "@chat:{id} — one message, {who}, in Atelier chat \"{name}\" with {}. This message is what the user points at. Its text:\n\n{body}\n\nPrint the whole chat with `atelier tool chat read {chat_id}` if you need its context.",
+            provider_name(provider),
+        );
+    }
     match chat {
         Some((name, provider)) => format!(
             "@chat:{id} — Atelier chat \"{name}\" with {}. Its conversation is not included; print the whole of it with `atelier tool chat read {id}` if you need it.",
@@ -591,7 +635,8 @@ pub fn block(found: &[Found], looked: &Looked, library: &Snapshot) -> Option<Str
         entries.push(match reference.kind {
             Kind::Chat => chat_entry(
                 &reference.id,
-                looked.chats.iter().find(|(id, _)| *id == reference.id).and_then(|(_, c)| c.as_ref()),
+                looked.chats.iter().find(|(id, _)| id == chat_parts(&reference.id).0).and_then(|(_, c)| c.as_ref()),
+                looked.messages.iter().find(|(id, _)| *id == reference.id).and_then(|(_, m)| m.as_ref()),
             ),
             Kind::Skill => skill_entry(&reference.id, library),
             Kind::Diff => diff_entry(
@@ -680,6 +725,25 @@ mod tests {
         assert!(block.contains("@chat:abc-1 — Atelier chat \"Standup\" with Claude"));
         assert!(block.contains("atelier tool chat read abc-1"));
         assert!(block.starts_with(&format!("<{REFERENCES}>")));
+    }
+
+    #[test]
+    fn a_message_in_a_chat_carries_its_text() {
+        let found = find("what does @chat:abc-1#acp-msg_01X mean?");
+        assert_eq!(found[0].id, "abc-1#acp-msg_01X");
+        assert_eq!(wanted(&found, Kind::Chat), vec!["abc-1#acp-msg_01X".to_string()]);
+        let looked = Looked {
+            chats: vec![("abc-1".into(), Some(("Standup".into(), "claude".into())))],
+            messages: vec![("abc-1#acp-msg_01X".into(), Some(("assistant".into(), "Your \"a\" never reached this chat.".into())))],
+            ..Default::default()
+        };
+        let block = block(&found, &looked, &Snapshot::default()).unwrap();
+        assert!(block.contains("@chat:abc-1#acp-msg_01X — one message, the assistant's, in Atelier chat \"Standup\" with Claude"), "{block}");
+        assert!(block.contains("Your \"a\" never reached this chat."), "{block}");
+        assert!(block.contains("`atelier tool chat read abc-1`"), "{block}");
+        // A message gone from the chat is said so, and the chat still named.
+        let gone = Looked { messages: vec![("abc-1#acp-msg_01X".into(), None)], ..looked };
+        assert!(super::block(&found, &gone, &Snapshot::default()).unwrap().contains("which is no longer in it"));
     }
 
     #[test]

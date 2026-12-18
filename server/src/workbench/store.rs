@@ -2631,6 +2631,26 @@ fn belongs_to_its_project(
         Ok(lines.join("\n\n"))
     }
 
+    /// One message of a chat, as who wrote it and its text: what a reference
+    /// to that message (`@chat:<chat>#<message>`) carries, and what
+    /// `atelier tool chat read CHAT --message ID` prints. The user's words are
+    /// without the blocks Atelier added to them.
+    pub fn message_text(&self, session_id: &str, message_id: &str) -> rusqlite::Result<Option<(String, String)>> {
+        self.store_grown_now()?;
+        let found = self
+            .connection
+            .query_row(
+                "SELECT role, text FROM message WHERE session_id=?1 AND message_id=?2",
+                [session_id, message_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        Ok(found.map(|(role, text)| {
+            let text = if role == "assistant" { text } else { super::metadata::persons_words(&text) };
+            (role, text)
+        }))
+    }
+
     /// What chat `session_id` was asked to do, oldest first: the user's own
     /// words and the lines Atelier sent that carry a request (`tell::asking`),
     /// without the blocks Atelier added; not its ledger summaries, warnings or
