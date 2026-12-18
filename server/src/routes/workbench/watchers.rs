@@ -51,12 +51,12 @@ const DRIFT: &str = "You are the drift guard. Warn when the chat's new activity 
 
 const PERFORMANCE: &str = "You are the performance guard. Read the chat's new activity for what its work costs: a frame time, a pass or system's milliseconds, memory, load time, a request's latency, a build's length. Judge each number against what the work is part of, as an experienced engineer would at a glance: the frame or request budget it shares, and how much of that a part of this size should take. Grass, one effect among many in a scene, taking 50 ms of a 16.6 ms frame is far over; it should cost a few milliseconds at most. Raise a concern when a number is out of proportion to its share, when it got worse and the chat did not remark on it, or when the chat calls a cost fine that is not. Quote the number or words in `quote` exactly as they appear, and say what a reasonable cost would be and why. When the chat has not measured work whose cost matters, ask it to. Say nothing when the costs are reasonable or the chat already knows and is dealing with them. Do not record entries.";
 
-const VERIFICATION: &str = "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.";
+const VERIFICATION: &str = "You are the verification guard. Raise a concern only when a result the work rests on is wrong or unproven, and a decision, the code or a result that is kept would change once it is corrected. These are what to look for: a measurement or test taken from a build that does not hold the change (a patch that did not apply, files that were not copied, the wrong folder, a stale binary); a comparison against the wrong baseline; a pass claimed with no run behind it, or a test changed so it passes more easily; a failure the chat's report leaves out; runs spoiled by something else on the machine; old or more flattering numbers quoted as current; a method that picks which runs count after seeing them. Leave alone the wording of the chat's summaries and reports: how precise a word is (\"nearly\", \"most\"), a label, rounding, how a figure is framed, which source it quotes, or output that was cut off when nothing rests on it. A claim the chat passes on from a worker is checked by that worker's own guard; check only what the chat itself ran, measured or concluded. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.";
 
 /// What every guard is told after its own prompt, whatever its preset says:
 /// a guard that speaks for the sake of it starts loops with the chat, which
 /// answers each note and gives the guard more to read.
-pub(super) const GUARD_RULES: &str = "Rules for every guard. Stay quiet unless you have strong reason to speak: something wrong that matters to the work in hand, with evidence for it you can quote from the activity, the ledger or the output shown. Most runs find nothing worth saying, and an empty reply is the right one then. Leave alone side facts the chat mentioned in passing, such as a figure quoted from memory, a detail of a file it read or a remark outside its task, unless the work rests on them. When the chat has acted on a note (it corrected itself, re-checked or looked further), what it does next is the answer: say nothing about that follow-up unless it shows a new problem you have evidence for. Do not restate a note in other words, ask the chat to re-check what it already checked, or raise a point you cannot back with evidence.";
+pub(super) const GUARD_RULES: &str = "Rules for every guard. Stay quiet unless you have strong reason to speak: something wrong that matters to the work in hand, with evidence for it you can quote from the activity, the ledger or the output shown. Most runs find nothing worth saying, and an empty reply is the right one then. Leave alone side facts the chat mentioned in passing, such as a figure quoted from memory, a detail of a file it read or a remark outside its task, unless the work rests on them. When the chat has acted on a note (it corrected itself, re-checked or looked further), what it does next is the answer: say nothing about that follow-up unless it shows a new problem you have evidence for. Do not restate a note in other words, ask the chat to re-check what it already checked, or raise a point you cannot back with evidence. Before you speak, ask whether a decision, the code or a result that is kept would change once your point is corrected; if not, say nothing. Never send a note whose only request is to tell the user something differently: the user is told of a correction by the chat when a decision of theirs rests on it.";
 
 /// A note as the chat reads it: what it is about as a quote (the chat's own
 /// words, the request it drifts from, or the entry it repeats), then the
@@ -406,6 +406,23 @@ fn sent_by(watcher: &Watcher, label: impl Into<String>) -> Value {
 /// Triggers a built-in shipped with before its current ones, by preset id,
 /// without the cooldown, which is checked on its own. A watcher still on one
 /// of these never chose them: it is moved to the current built-in.
+/// `id`'s earlier built-in prompts, word for word: a chat's copy still on one
+/// of them was never edited, so it gets the current prompt (`fill_rows`).
+fn earlier_prompts(id: &str) -> &'static [&'static str] {
+    match id {
+        // Until it was told to judge whether a decision rests on a result,
+        // it checked every sentence of every report (task #104).
+        "verification" => EARLIER_VERIFICATION,
+        _ => &[],
+    }
+}
+
+const EARLIER_VERIFICATION: &[&str] = &[
+    "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.",
+    "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.",
+    "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest wait for the chat's turn to end. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.",
+];
+
 fn earlier_triggers(id: &str) -> Vec<Value> {
     let mut earlier = Vec::new();
     if built_in().iter().any(|b| b["id"] == id) {
@@ -457,6 +474,13 @@ fn fill_rows(db: &rusqlite::Connection) -> Result<usize, String> {
         if let Some(current) = copy {
             if on_earlier_default(id, &value["triggers"], &current["triggers"]) {
                 value["triggers"] = current["triggers"].clone();
+            }
+        }
+        // A prompt word for word an earlier built-in one was never edited,
+        // whatever else was changed or saved as a preset: it gets the current one.
+        if let Some(current) = known.as_ref() {
+            if value["prompt"].as_str().is_some_and(|prompt| earlier_prompts(id).contains(&prompt)) {
+                value["prompt"] = current["prompt"].clone();
             }
         }
         if value.get("returns").is_none() {
@@ -2418,6 +2442,71 @@ mod settings_tests {
 #[cfg(test)]
 mod guard_note_tests {
     use super::*;
+
+    /// The verification guard raises a result only when something rests on
+    /// it, and leaves the wording of the chat's reports alone.
+    #[test]
+    fn the_verification_guard_speaks_only_when_a_decision_rests_on_it() {
+        assert!(
+            !VERIFICATION.contains("a report that says something the code or output it shows does not"),
+            "the verification guard still checks every sentence of a report: {VERIFICATION}"
+        );
+        for must in ["decision", "wording", "label", "rounding", "worker"] {
+            assert!(VERIFICATION.contains(must), "the verification guard prompt says {must:?}: {VERIFICATION}");
+        }
+        for must in ["decision", "tell the user"] {
+            assert!(GUARD_RULES.contains(must), "the guard rules say {must:?}: {GUARD_RULES}");
+        }
+    }
+
+    /// A chat's copy of a built-in guard still on an earlier prompt gets the
+    /// current one; a prompt the user changed is kept.
+    #[test]
+    fn a_built_in_copy_on_an_earlier_prompt_gets_the_current_one() {
+        let earlier = [
+        "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one a guard already raised, and nothing when the evidence holds. Do not record entries.",
+        "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest reach the chat after its current tool call. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.",
+        "You are the verification guard. Raise a concern when the chat states a result its evidence does not support: a measurement or test taken from a build that does not hold the change (a patch that did not apply, the wrong folder, a stale binary), a comparison against the wrong baseline, old or more flattering numbers quoted as current, a method that picks which runs count after seeing them, or a report that says something the code or output it shows does not. Quote the chat's words or output in `quote` exactly, and say in one or two sentences what is wrong and what would settle it. Mark a concern `urgent` only when work now under way will be wasted unless the chat stops, such as a long run on a broken build; the rest wait for the chat's turn to end. Speak only about this chat's own work. Say nothing about a point the ledger already settles or one you raised before, and nothing when the evidence holds. Do not record entries.",
+        ];
+        assert!(!earlier.contains(&VERIFICATION), "the verification prompt is one of its earlier ones");
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        ledger::ensure_schema(&db).unwrap();
+        let copy = |prompt: &str| {
+            let mut value = built_in().into_iter().find(|b| b["id"] == "verification").unwrap();
+            value["prompt"] = json!(prompt);
+            value.to_string()
+        };
+        for (at, prompt) in earlier.iter().enumerate() {
+            db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES (?1, 'verification', ?2, 'now')", [format!("old-{at}"), copy(prompt)]).unwrap();
+        }
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('mine', 'verification', ?1, 'now')", [copy("My own verification prompt.")]).unwrap();
+        // A preset saved to change its model or timer, and a watcher made
+        // from it, keep the prompt they were saved with and are not marked built in.
+        let saved = |prompt: &str| {
+            let mut value: Value = serde_json::from_str(&copy(prompt)).unwrap();
+            value["builtIn"] = json!(false);
+            value["edited"] = json!(true);
+            value["runsOn"] = json!({"model": "opus", "effort": "high"});
+            value.to_string()
+        };
+        db.execute("INSERT INTO watcher (session, id, config, created_at) VALUES ('saved', 'verification', ?1, 'now')", [saved(earlier[0])]).unwrap();
+        db.execute("INSERT INTO watcher_preset (scope_key, id, preset) VALUES ('install', 'verification', ?1)", [saved(earlier[0])]).unwrap();
+        db.execute("INSERT INTO watcher_preset (scope_key, id, preset) VALUES ('project', 'verification', ?1)", [saved("My own verification prompt.")]).unwrap();
+        fill_rows(&db).unwrap();
+        let prompt = |session: &str| -> String {
+            db.query_row("SELECT json_extract(config, '$.prompt') FROM watcher WHERE session = ?1", [session], |row| row.get(0)).unwrap()
+        };
+        for at in 0..earlier.len() {
+            assert_eq!(prompt(&format!("old-{at}")), VERIFICATION, "copy {at} kept an earlier prompt");
+        }
+        assert_eq!(prompt("mine"), "My own verification prompt.", "a prompt the user changed was replaced");
+        assert_eq!(prompt("saved"), VERIFICATION, "a watcher saved with other settings kept an earlier prompt");
+        let preset = |scope: &str| -> String {
+            db.query_row("SELECT json_extract(preset, '$.prompt') FROM watcher_preset WHERE scope_key = ?1", [scope], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(preset("install"), VERIFICATION, "a preset saved with other settings kept an earlier prompt");
+        assert_eq!(preset("project"), "My own verification prompt.", "a preset's own prompt was replaced");
+    }
 
     #[test]
     fn a_guard_is_told_to_stay_quiet_without_strong_reason() {

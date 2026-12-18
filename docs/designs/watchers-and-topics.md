@@ -176,6 +176,20 @@ gets the same rules after its own prompt (`GUARD_RULES` in
   unless it shows a new problem with evidence.
 - No restating a note in other words, and no asking for a check the chat
   already made.
+- Before speaking, the guard asks whether a decision, the code or a result
+  that is kept would change once its point is corrected. If not, it says
+  nothing.
+- No note whose only request is to tell the user something differently.
+  The chat tells the user of a correction when a decision of theirs rests
+  on it.
+
+The verification guard's own prompt names what it looks for: a build that
+does not hold the change, a wrong baseline, a pass with no run behind it, a
+test made easier, a failure a report leaves out, runs spoiled by other load
+on the machine, and runs picked after seeing them. It leaves alone the
+wording of the chat's reports: how precise a word is, labels, rounding, how
+a figure is framed, and which source it quotes. A claim the chat passes on
+from a worker is checked by that worker's own guard.
 
 These are instructions, not a filter: nothing the guard decides to say is
 cut in code. A turn that answers watcher notes does not run the watchers
@@ -325,6 +339,11 @@ gets a "rarely useful" mark. The user decides what to do with it.
   is filled from the built-in of the same id, else from its kind. A chat's
   built-in watcher still on an earlier built-in's triggers moves to the
   current ones; one the user changed keeps its change.
+- A prompt word for word one of its built-in's earlier prompts was never
+  edited, so it moves to the current prompt. This holds for a chat's
+  watcher and a saved preset alike, even when other settings were changed
+  and saved (choosing a model saves the whole preset). A prompt the user
+  wrote keeps its words.
 
 ## 9. Topics
 

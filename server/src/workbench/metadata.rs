@@ -87,6 +87,25 @@ pub fn added_by_atelier(tag: &str, body: &str) -> String {
     format!("<{tag}>\n{body}\n</{tag}>")
 }
 
+/// A message as the conversation holds it: a watcher's notes, a worker's
+/// report and another chat's note are lines the chat was sent, so their text
+/// stays, without their tags; context Atelier added (guidance, ledger,
+/// references, a command's instructions) is taken out as in `persons_words`.
+pub fn conversation_words(message: &str) -> String {
+    let mut rest = message.to_string();
+    for tag in [WATCHER_NOTES, TEAM_NOTES, WORKER_REPORT] {
+        let (opening, closing) = (format!("<{tag}>"), format!("</{tag}>"));
+        // Atelier's block is the last one; its own tags inside are escaped.
+        if let Some(start) = rest.rfind(&opening) {
+            if let Some(at) = rest[start..].find(&closing) {
+                let body = rest[start + opening.len()..start + at].trim().to_string();
+                rest.replace_range(start..start + at + closing.len(), &body);
+            }
+        }
+    }
+    persons_words(&rest)
+}
+
 /// A message as the user wrote it: every block Atelier added taken out.
 pub fn persons_words(message: &str) -> String {
     let mut rest = message.to_string();

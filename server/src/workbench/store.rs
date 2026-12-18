@@ -2543,7 +2543,8 @@ fn belongs_to_its_project(
     /// Every message of a chat, oldest first, as `User:` and `Assistant:`
     /// paragraphs: what `atelier tool chat read` prints for an agent handed a
     /// reference to this chat (bw-mi3s.3). The user's messages are their own
-    /// words, without the blocks Atelier added to them.
+    /// words, without the context Atelier added to them; the watcher notes,
+    /// worker reports and team notes the chat was sent keep their text.
     pub fn chat_text(&self, session_id: &str) -> rusqlite::Result<String> {
         self.store_grown_now()?;
         let mut statement = self
@@ -2557,7 +2558,7 @@ fn belongs_to_its_project(
                 if role == "assistant" {
                     format!("Assistant: {text}")
                 } else {
-                    format!("User: {}", super::metadata::persons_words(&text))
+                    format!("User: {}", super::metadata::conversation_words(&text))
                 }
             })
             .collect::<Vec<_>>();
@@ -4412,6 +4413,38 @@ mod tests {
         assert!(text.starts_with("User: Look at @bead:bw-1"), "{text}");
         let assistant = text.find("Assistant: It is in progress.").unwrap();
         assert!(assistant < text.find("User: Thanks").unwrap(), "{text}");
+    }
+
+    /// A watcher's notes, a worker's report and a team note are lines of the
+    /// conversation, so `atelier tool chat read` prints what they say; only
+    /// context Atelier added (guidance, ledger, references) is left out.
+    #[test]
+    fn a_chat_reads_back_with_the_notes_and_reports_it_was_sent() {
+        use super::super::metadata::{added_by_atelier, LEDGER, TEAM_NOTES, WATCHER_NOTES, WORKER_REPORT};
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        store.create_session(&session("chat", "claude", None, "2026-09-25T00:00:00Z")).unwrap();
+        let note = format!("Verification guard notes\n\n{}", added_by_atelier(WATCHER_NOTES, "> 42 tests fail\n\nThe run was on a stale build."));
+        let report = format!("Worker \"Fix\" finished\n\n{}", added_by_atelier(WORKER_REPORT, "All 12 cases pass."));
+        let team = format!("Message from chat \"Other\"\n\n{}", added_by_atelier(TEAM_NOTES, "I renamed login()."));
+        let ledger = format!("Go on\n\n{}", added_by_atelier(LEDGER, "LEDGER SUMMARY"));
+        let said = [
+            ("u1", "user", note.as_str(), "2026-09-25T00:00:01Z"),
+            ("u2", "user", report.as_str(), "2026-09-25T00:00:02Z"),
+            ("u3", "user", team.as_str(), "2026-09-25T00:00:03Z"),
+            ("u4", "user", ledger.as_str(), "2026-09-25T00:00:04Z"),
+        ];
+        for (id, role, text, at) in said {
+            store.open_message("chat", id, role, at).unwrap();
+            store.grow_message("chat", id, text).unwrap();
+        }
+        let text = store.chat_text("chat").unwrap();
+        assert!(text.contains("The run was on a stale build."), "{text}");
+        assert!(text.contains("> 42 tests fail"), "{text}");
+        assert!(text.contains("All 12 cases pass."), "{text}");
+        assert!(text.contains("I renamed login()."), "{text}");
+        assert!(!text.contains("LEDGER SUMMARY"), "{text}");
+        assert!(!text.contains("<atelier_"), "{text}");
     }
 
     #[test]
