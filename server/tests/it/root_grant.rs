@@ -571,3 +571,84 @@ fn a_listed_command_must_be_a_plain_program_and_arguments() {
         rig.refused(&["sudo", "request", "--json"], &scope.to_string());
     }
 }
+
+// Kernel settings live in folders that take no new files (/proc/sys, /sys).
+// Writing a temporary file beside the target fails there, so such a file is
+// written in place. Here a read-only folder with a writable file stands in.
+#[test]
+fn a_file_in_a_folder_that_takes_no_new_files_is_written_in_place() {
+    let rig = Rig::new();
+    let kernel = rig.root.join("proc/sys/kernel");
+    fs::create_dir_all(&kernel).unwrap();
+    let setting = kernel.join("perf_event_paranoid");
+    fs::write(&setting, "2\n").unwrap();
+    fs::set_permissions(&setting, fs::Permissions::from_mode(0o666)).unwrap();
+    fs::set_permissions(&kernel, fs::Permissions::from_mode(0o555)).unwrap();
+    let (id, challenge, _) = rig.request(json!({
+        "title": "Allow sampling", "why": "profile", "minutes": 30, "scope": "listed",
+        "files": ["/proc/sys/kernel/perf_event_paranoid"],
+    }));
+    rig.approve(&id, &challenge);
+    let out = rig.atelier(&["sudo", "write", &id, "/proc/sys/kernel/perf_event_paranoid"], "1\n");
+    fs::set_permissions(&kernel, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(out.status.success(), "the write failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(&setting).unwrap(), "1\n");
+}
+
+/// A stand-in for an installed root helper of `version`: it answers `keys`
+/// and records every other request it is sent.
+fn old_root_helper(socket: &Path, version: u32) -> std::sync::Arc<std::sync::Mutex<Vec<String>>> {
+    use std::io::{BufRead as _, BufReader};
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let op = request["op"].as_str().unwrap_or("").to_string();
+            let reply = if op == "keys" {
+                json!({ "ok": true, "count": 1, "rpIds": [], "helper": version })
+            } else {
+                log.lock().unwrap().push(op);
+                json!({ "ok": true, "id": "g1", "challenge": "c", "rollback": "undo" })
+            };
+            (&stream).write_all(format!("{reply}\n").as_bytes()).unwrap();
+        }
+    });
+    seen
+}
+
+fn sudo_against(socket: &Path, data: &Path, args: &[&str], stdin: &Value) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_atelier"))
+        .args(args)
+        .env("ATELIER_DATA_DIR", data)
+        .env("ATELIER_SUDO_SOCKET", socket)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().unwrap();
+    child.stdin.take().unwrap().write_all(stdin.to_string().as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn an_out_of_date_root_helper_refuses_a_grant_it_would_get_wrong() {
+    let scratch = tempfile::tempdir().unwrap();
+    let socket = scratch.path().join("sudo.sock");
+    let seen = old_root_helper(&socket, 2);
+    for scope in [
+        json!({ "title": "Boot menu", "why": "w", "minutes": 5, "scope": "listed", "commands": [["grub2-mkconfig"]] }),
+        json!({ "title": "Fix boot", "why": "w", "minutes": 5, "scope": "anything" }),
+    ] {
+        let out = sudo_against(&socket, scratch.path(), &["sudo", "request", "--json"], &scope);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "the request went ahead: {scope}");
+        assert!(said.contains("out of date") && said.contains("Settings > Root access"), "{said}");
+    }
+    assert!(seen.lock().unwrap().is_empty(), "the old root helper was sent {:?}", seen.lock().unwrap());
+    // A grant it handles correctly still goes ahead.
+    let out = sudo_against(&socket, scratch.path(), &["sudo", "request", "--json"],
+        &json!({ "title": "Audio", "why": "w", "minutes": 5, "scope": "listed", "packages": { "install": ["pipewire"] } }));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(*seen.lock().unwrap(), vec!["request".to_string()]);
+}

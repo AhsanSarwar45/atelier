@@ -107,6 +107,35 @@ fn print_output(reply: &Value) {
     }
 }
 
+/// The installed root helper's version, from its `keys` answer. Versions
+/// before the field existed count as 1.
+fn installed_helper_version() -> Result<u32, String> {
+    Ok(call(json!({ "op": "keys" }))?["helper"].as_u64().unwrap_or(1) as u32)
+}
+
+/// Refuses a request an out-of-date root helper would get wrong. An older
+/// root helper drops the commands a listed grant names without saying so,
+/// and takes a system snapshot for a grant for any command. Other requests
+/// go ahead with a warning.
+fn require_current_helper(request: &Value) -> Result<(), String> {
+    let installed = installed_helper_version()?;
+    if installed >= root_helper::ROOT_HELPER_VERSION {
+        return Ok(());
+    }
+    let names_commands = request["commands"].as_array().is_some_and(|c| !c.is_empty());
+    let any_command = request["scope"] == "anything";
+    let message = format!(
+        "the installed root helper is out of date (version {installed}, this Atelier needs {}). \
+         Ask the user to click Update in Settings > Root access, then ask again.",
+        root_helper::ROOT_HELPER_VERSION
+    );
+    if names_commands || any_command {
+        return Err(message);
+    }
+    eprintln!("warning: {message}");
+    Ok(())
+}
+
 /// `atelier sudo …`, with the words after `sudo`.
 pub fn cli(args: &[String]) -> Result<i32, String> {
     let json_out = args.iter().any(|a| a == "--json");
@@ -123,6 +152,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
         "request" => {
             let mut request = stdin_json()?;
             request["op"] = json!("request");
+            require_current_helper(&request)?;
             let reply = call(request)?;
             let id = reply["id"].as_str().unwrap_or_default();
             if json_out {
@@ -141,6 +171,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
             let mut request = stdin_json()?;
             request["op"] = json!("extend");
             request["id"] = json!(id);
+            require_current_helper(&request)?;
             let reply = call(request)?;
             if json_out {
                 println!("{}", json!({ "id": id, "challenge": reply["challenge"] }));

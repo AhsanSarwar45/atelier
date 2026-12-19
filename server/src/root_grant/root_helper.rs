@@ -38,8 +38,9 @@ const CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
 /// What this root helper can do, so Settings can tell an installed root helper that is
 /// too old for the app. 2: approving with the password window. 3: an approval
 /// returns before its snapshot is taken, and a listed grant can name commands.
-/// 4: a grant for any command takes no snapshot.
-pub const ROOT_HELPER_VERSION: u32 = 4;
+/// 4: a grant for any command takes no snapshot. 5: writes a file in place
+/// in a folder that takes no new files, such as /proc/sys.
+pub const ROOT_HELPER_VERSION: u32 = 5;
 
 /// How long a caller has to send its request line. A caller that connects
 /// and says nothing must not keep a thread waiting on it.
@@ -657,9 +658,21 @@ fn write(shared: &Shared, request: &Value) -> Result<Value, String> {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let temp = target.with_file_name(format!(".{}.atelier-new", target.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
-        fs::write(&temp, content.as_bytes()).map_err(|e| e.to_string())?;
-        fs::set_permissions(&temp, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
-        fs::rename(&temp, &target).map_err(|e| e.to_string())
+        match fs::write(&temp, content.as_bytes()) {
+            Ok(()) => {
+                fs::set_permissions(&temp, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+                fs::rename(&temp, &target).map_err(|e| e.to_string())
+            }
+            // A folder that takes no new files, such as /proc/sys or /sys,
+            // can still have its existing files written in place.
+            Err(_) if target.is_file() => fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&target)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, content.as_bytes()))
+                .map_err(|e| e.to_string()),
+            Err(error) => Err(error.to_string()),
+        }
     })();
     match result {
         Ok(()) => {

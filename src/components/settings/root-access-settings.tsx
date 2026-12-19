@@ -36,9 +36,9 @@ const rootHelperVersion = (keys: Keys): number => keys.helper ?? 1; // the root 
 /**
  * The root helper this app needs: 2 approves with the password window; 3
  * runs the commands a listed grant names; 4 takes no snapshot for a grant for
- * any command. Kept equal to `ROOT_HELPER_VERSION` in the root helper.
+ * any command; 5 writes files in /proc/sys and /sys. Kept equal to `ROOT_HELPER_VERSION` in the root helper.
  */
-export const ROOT_HELPER_VERSION = 4;
+export const ROOT_HELPER_VERSION = 5;
 type Problem = { title: string; detail: string };
 
 export function RootAccessSettings() {
