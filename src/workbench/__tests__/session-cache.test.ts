@@ -1,15 +1,22 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { WbpEvent } from '@/workbench/protocol';
 import { EMPTY } from '@/workbench/fold';
-import { cacheSessionEvent, useSession } from '@/workbench/use-session';
+import { useLiveSessions } from '@/workbench/live';
+import type { WbpEvent } from '@/workbench/protocol';
+import { useSession } from '@/workbench/use-session';
 
+let sidebar: { frame(data: string): void };
 let listener: { snapshot(data: string): void; event(data: string): void; error?(data: string): void } | null = null;
 vi.mock('@/workbench/live-wire', () => ({
+  onWorkbench: (next: typeof sidebar) => { sidebar = next; return () => {}; },
   onChat: (_id: string, next: typeof listener) => { listener = next; return () => {}; },
 }));
 vi.mock('@/lib/api', () => ({ request: vi.fn() }));
+
+function sidebarEvent(event: WbpEvent) {
+  sidebar.frame(JSON.stringify({ kind: 'event', event }));
+}
 
 const opened = {
   ...EMPTY,
@@ -41,25 +48,32 @@ describe('the browser session cache', () => {
     expect(opened.result.current.error).toBeNull();
   });
 
-  it('folds app-wide events into a chat while its pane is not mounted', () => {
+  it('keeps the last confirmed page until the reopened chat receives a snapshot', () => {
+    renderHook(useLiveSessions);
     const first = renderHook(() => useSession('cache-background'));
-    act(() => listener!.snapshot(JSON.stringify({ ...EMPTY, lastSeq: 1 })));
+    act(() => listener!.snapshot(JSON.stringify(opened)));
     first.unmount();
 
-    act(() => cacheSessionEvent({
-      type: 'message.started', sessionId: 'cache-background', seq: 2, at: '', messageId: 'm2', role: 'assistant',
-    } as WbpEvent));
+    act(() => sidebarEvent({
+      type: 'message.started', sessionId: 'cache-background', seq: 4, at: '', messageId: 'm2', role: 'assistant',
+    }));
     const reopened = renderHook(() => useSession('cache-background'));
-    expect(reopened.result.current.items.some((item) => item.id === 'm2')).toBe(true);
+    expect(reopened.result.current.items.map(item => item.id)).toEqual(['m1']);
+    expect(reopened.result.current.lastSeq).toBe(3);
+    act(() => listener!.snapshot(JSON.stringify({
+      ...opened, items: [...opened.items, { ...opened.items[0], id: 'm2' }], lastSeq: 4,
+    })));
+    expect(reopened.result.current.items.map(item => item.id)).toEqual(['m1', 'm2']);
   });
 
   it('lets the ordered chat feed own a transcript while its pane is mounted', () => {
+    renderHook(useLiveSessions);
     const { result } = renderHook(() => useSession('cache-open'));
     act(() => listener!.snapshot(JSON.stringify({ ...EMPTY, lastSeq: 1 })));
 
-    act(() => cacheSessionEvent({
+    act(() => sidebarEvent({
       type: 'text.delta', sessionId: 'cache-open', seq: 3, at: '', messageId: 'm2', text: 'in order',
-    } as WbpEvent));
+    }));
     act(() => {
       listener!.event(JSON.stringify({
         type: 'message.started', sessionId: 'cache-open', seq: 2, at: '', messageId: 'm2', role: 'assistant',
@@ -71,6 +85,14 @@ describe('the browser session cache', () => {
 
     expect(result.current.items).toHaveLength(1);
     expect(result.current.items[0]?.kind === 'message' && result.current.items[0].text).toBe('in order');
+  });
+
+  it('discards the history cursor when the stream resets the transcript', () => {
+    const sessionId = 'reset-history';
+    const { result } = renderHook(() => useSession(sessionId));
+    act(() => listener!.snapshot(JSON.stringify({ ...opened, hasOlder: true, historyCursor: 2 })));
+    act(() => listener!.event(JSON.stringify({ type: 'transcript.reset', sessionId, seq: 4, at: '' })));
+    expect(result.current).toMatchObject({ items: [], historyCursor: null, hasOlder: false, loadOlder: null });
   });
 
   it('shows no row from the previous chat while the next snapshot is loading', () => {

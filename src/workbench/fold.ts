@@ -1119,6 +1119,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
     // already drawing the old copy must drop it rather than append (bw-1u1.27).
     case 'transcript.reset':
       next.items = [];
+      next.historyCursor = null;
+      next.hasOlder = false;
       next.agents = [];
       if (view.finishedAgentCount !== undefined) next.finishedAgentCount = 0;
       return next;
