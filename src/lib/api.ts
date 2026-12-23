@@ -8,6 +8,7 @@ import { CellDetailSchema, GridDetailSchema, GridsResponseSchema, ProposalAnswer
 import type { Project, Tag } from '@/types';
 import type { CellDetail, GridActionAnswer, GridDetail, GridOwnerAction, GridsList } from '@/workbench/grids/types';
 import { onFolder, onRepository } from '@/workbench/live-wire';
+import { invalidate, type Change } from '@/workbench/synced';
 import type { OwnerAction, ProposalChoice, Task, TaskEvent, TaskProposal, TaskTypeInfo, TaskTypesChange, TaskTypesListing } from '@/workbench/tasks/types';
 
 /**
@@ -1681,6 +1682,23 @@ export const storage = {
  * Tasks (docs/tasks.md, "HTTP"). The screens act as the user; agents change
  * tasks through `atelier task`, never through here.
  */
+/**
+ * A write to something the window keeps a copy of (synced.ts). A refusal
+ * usually means the copy was out of date (the task had already moved on), so
+ * every copy the write names reads again before the error goes back.
+ */
+async function writing<T>(named: Change[], work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (cause) {
+    invalidate(named);
+    throw cause;
+  }
+}
+
+/** What a write to a project's tasks can leave out of date. */
+const taskCopies = (projectId: string): Change[] => [{ kind: 'tasks', key: projectId }, { kind: 'grids', key: projectId }];
+
 export const tasks = {
   list: async (projectId: string, sessionId?: string | null) => {
     const query = new URLSearchParams({ project: projectId });
@@ -1705,35 +1723,35 @@ export const tasks = {
   setSwitch: async (projectId: string | null | undefined, enabled: boolean | null, setting: TasksSettingName = 'enabled') => {
     const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';
     const scope = projectId ? 'project' : 'install';
-    return fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
+    return writing([{ kind: 'tasksSwitch', key: projectId || '*' }], fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
       method: 'PUT',
       body: JSON.stringify(setting === 'enabled' ? { scope, enabled } : { scope, setting, enabled }),
-    });
+    }));
   },
   /** Set Require merge's target branch for the app, or for a project (`null` or blank forgets it). */
   setMergeBranch: async (projectId: string | null | undefined, branch: string | null) => {
     const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';
     const scope = projectId ? 'project' : 'install';
-    return fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
+    return writing([{ kind: 'tasksSwitch', key: projectId || '*' }], fetchApi<TasksSwitchState>(`/api/workbench/tasks-switch${query}`, {
       method: 'PUT',
       body: JSON.stringify({ scope, setting: 'mergeBranch', branch }),
-    });
+    }));
   },
   typesListing: async (projectId?: string | null) => {
     const query = projectId ? `?${new URLSearchParams({ project: projectId })}` : '';
     return fetchApi<TaskTypesListing>(`/api/workbench/task-types${query}`);
   },
   /** Change a scope's task types, or undo a change. A refusal throws an ApiError carrying the server's sentence. */
-  changeTypes: async (projectId: string | null | undefined, change: TaskTypesChange) => fetchApi<{ summary: string }>('/api/workbench/task-types', {
+  changeTypes: async (projectId: string | null | undefined, change: TaskTypesChange) => writing([{ kind: 'taskTypes', key: projectId || '*' }], fetchApi<{ summary: string }>('/api/workbench/task-types', {
     method: 'POST',
     body: JSON.stringify({ ...(projectId ? { project: projectId } : {}), change }),
-  }),
+  })),
   /** One owner action. A refusal throws an ApiError carrying the server's sentence. */
   act: async (projectId: string, number: number, action: OwnerAction, payload?: Record<string, unknown>) => {
-    const answer = await fetchApi<{ task: Task; widget: string | null; summary?: string }>('/api/workbench/task', {
+    const answer = await writing(taskCopies(projectId), fetchApi<{ task: Task; widget: string | null; summary?: string }>('/api/workbench/task', {
       method: 'POST',
       body: JSON.stringify({ action, actor: 'owner', project: projectId, number, ...(payload ? { payload } : {}) }),
-    });
+    }));
     return TaskActionResponseSchema.parse(answer);
   },
   /**
@@ -1742,10 +1760,10 @@ export const tasks = {
    * one, whose agent is told to start. Answers with the task and its chat.
    */
   createForCells: async (projectId: string, grid: GridTaskCells, chat: string | 'new') => {
-    const answer = await fetchApi<{ task: Task; sessionId: string }>('/api/workbench/task', {
+    const answer = await writing(taskCopies(projectId), fetchApi<{ task: Task; sessionId: string }>('/api/workbench/task', {
       method: 'POST',
       body: JSON.stringify({ action: 'create', actor: 'owner', project: projectId, grid, chat }),
-    });
+    }));
     return TaskCreateResponseSchema.parse(answer);
   },
   /** A proposal as it stands now. */
@@ -1759,10 +1777,10 @@ export const tasks = {
   answerProposal: async (projectId: string, id: number, choice: ProposalChoice, note?: string, workIn?: WorkIn) => {
     const payload: Record<string, unknown> = note === undefined ? { choice } : { choice, note };
     if (workIn) payload.workIn = workIn;
-    const answer = await fetchApi<{ proposal: TaskProposal; task: Task | null; summary?: string }>('/api/workbench/task', {
+    const answer = await writing(taskCopies(projectId), fetchApi<{ proposal: TaskProposal; task: Task | null; summary?: string }>('/api/workbench/task', {
       method: 'POST',
       body: JSON.stringify({ action: 'answer_proposal', actor: 'owner', project: projectId, number: id, payload }),
-    });
+    }));
     return ProposalAnswerSchema.parse(answer);
   },
   /** The worktrees of chat `sessionId`'s project, with the chats in each. */
@@ -1838,7 +1856,7 @@ export const grids = {
   /** One owner action. A refusal throws an ApiError carrying the server's sentence. */
   act: async (action: GridOwnerAction, target: GridActionTarget, payload?: Record<string, unknown>) => {
     const long = action === 'verify' || action === 'discover';
-    return fetchApi<GridActionAnswer>('/api/workbench/grid', {
+    return writing(taskCopies(target.projectId), fetchApi<GridActionAnswer>('/api/workbench/grid', {
       method: 'POST',
       ...(long ? { deadlineMs: GRID_LONG_MS } : {}),
       body: JSON.stringify({
@@ -1850,6 +1868,6 @@ export const grids = {
         ...(target.col ? { col: target.col } : {}),
         ...(payload ? { payload } : {}),
       }),
-    });
+    }));
   },
 };

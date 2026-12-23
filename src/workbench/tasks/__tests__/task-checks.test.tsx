@@ -24,6 +24,7 @@ vi.mock('@/workbench/live', async (original) => ({
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
   onWorkbench: () => () => {},
+  onChanges: () => () => {},
 }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),

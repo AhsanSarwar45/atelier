@@ -256,7 +256,8 @@ describe('one wire', () => {
     letGo();
     await settled();
     expect(Stream.open).toHaveLength(1);
-    expect(watching()).toBe('chat=abc&since=0');
+    // The change feed rides on every connection (live-wire.ts, `shape`).
+    expect(watching()).toBe('chat=abc&since=0&changes=1');
   });
 
   it('carries the number of the last thing the chat drew when it asks again', async () => {

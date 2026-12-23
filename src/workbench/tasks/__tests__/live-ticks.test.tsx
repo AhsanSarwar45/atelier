@@ -25,8 +25,16 @@ vi.mock('@/workbench/live', async (original) => ({
   useLiveSessions: () => [{ id: 's1', state: 'idle', cwd: '/repo', name: 'Chat one' }],
 }));
 const feed: Array<{ frame: (data: string) => void }> = [];
+/** Who hears the change feed (synced.ts). */
+const changed: Array<(said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void> = [];
+let rev = 0;
+const names = (...changes: Array<{ kind: string; key: string; detail?: string }>) => { rev += 1; for (const tell of [...changed]) tell({ rev, changed: changes }); };
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
+  onChanges: (tell: (said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void) => {
+    changed.push(tell);
+    return () => { changed.splice(changed.indexOf(tell), 1); };
+  },
   onWorkbench: (listener: { frame: (data: string) => void }) => {
     feed.push(listener);
     return () => { feed.splice(feed.indexOf(listener), 1); };
@@ -202,7 +210,7 @@ describe('plan items ticked while a task is in progress', () => {
 
     list.mockResolvedValue([after]);
     get.mockResolvedValue({ task: after, events: [] });
-    feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 2 })));
+    names({ kind: 'tasks', key: 'p1' });
     await waitFor(() => expect(states(screen.getByTestId('task-detail')).c).toBe('yes'));
   });
 });

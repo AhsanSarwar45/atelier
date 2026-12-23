@@ -8,10 +8,10 @@
 import { act as react, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { widget } from '@/workbench/chat-widgets';
 import { makeCellDetail, makeDetail } from '@/workbench/grids/__tests__/fixtures';
 import { CellDetailPanel } from '@/workbench/grids/cell-detail';
 import { GridCard } from '@/workbench/grids/grid-card';
-import { widget } from '@/workbench/chat-widgets';
 import type { GridWidget } from '@/workbench/grids/types';
 import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
@@ -39,8 +39,16 @@ vi.mock('@/workbench/live', async (original) => ({
   useLiveSessions: () => [],
 }));
 const frames: Array<(data: string) => void> = [];
+/** Who hears the change feed (synced.ts). */
+const changed: Array<(said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void> = [];
+let rev = 0;
+const names = (...changes: Array<{ kind: string; key: string; detail?: string }>) => { rev += 1; for (const tell of [...changed]) tell({ rev, changed: changes }); };
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
+  onChanges: (tell: (said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void) => {
+    changed.push(tell);
+    return () => { changed.splice(changed.indexOf(tell), 1); };
+  },
   onWorkbench: ({ frame }: { frame: (data: string) => void }) => {
     frames.push(frame);
     return () => { frames.splice(frames.indexOf(frame), 1); };
@@ -89,7 +97,7 @@ describe("a task's cells", () => {
     taskGet.mockResolvedValue({ task: makeTask({ cells: [{ ...cells[0]!, state: 'proved' }] }), events: [] });
     render(<TaskCard task={makeTask({ status: 'in_progress', cells: [cells[0]!] })} />);
     expect(screen.getByTestId('task-cell').dataset.state).toBe('unchecked');
-    react(() => { for (const frame of [...frames]) frame(JSON.stringify({ type: 'grids.changed', projectId: 'p1', slug: 'camera' })); });
+    react(() => { names({ kind: 'grids', key: 'p1', detail: 'camera' }); });
     await waitFor(() => expect(screen.getByTestId('task-cell').dataset.state).toBe('proved'));
   });
 

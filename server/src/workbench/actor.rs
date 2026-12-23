@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 type LiveMenus = Arc<Mutex<HashMap<String, Event>>>;
@@ -222,6 +222,10 @@ impl Drop for Owner {
 pub struct ChatDb {
     owner: Arc<Owner>,
     global: broadcast::Sender<StoreUpdate>,
+    /// The revision of the last change to anything a window keeps a copy of
+    /// (`changes.rs`). A watch holds only the newest value, so a slow reader
+    /// can never fall behind it: it just sees a later revision.
+    changes: watch::Sender<i64>,
     sessions: Arc<Mutex<HashMap<String, broadcast::Sender<SessionUpdate>>>>,
 }
 
@@ -230,6 +234,9 @@ impl ChatDb {
         // Open before starting the thread so migration/open failures are
         // returned to startup instead of becoming a lost worker panic.
         let store = Store::open(path).map_err(|error| error.to_string())?;
+        let opening_rev = super::changes::latest(store.connection()).map_err(|error| error.to_string())?;
+        let (changes, _) = watch::channel(opening_rev);
+        let worker_changes = changes.clone();
         let live_menus: LiveMenus = Default::default();
         let (reads, read_queue) = std::sync::mpsc::channel::<ReadJob>();
         let read_queue = Arc::new(Mutex::new(read_queue));
@@ -266,7 +273,7 @@ impl ChatDb {
         let worker = thread::Builder::new()
             .name("atelier-chat-db".to_string())
             .spawn(move || {
-                run(store, receiver, worker_global, worker_sessions, worker_menus);
+                run(store, receiver, worker_global, worker_sessions, worker_menus, worker_changes);
                 #[cfg(test)]
                 worker_stopped.store(true, std::sync::atomic::Ordering::SeqCst);
             })
@@ -281,6 +288,7 @@ impl ChatDb {
                 stopped,
             }),
             global,
+            changes,
             sessions,
         })
     }
@@ -867,6 +875,24 @@ impl ChatDb {
 
     pub fn subscribe_all(&self) -> broadcast::Receiver<StoreUpdate> {
         self.global.subscribe()
+    }
+
+    /// The revision of the last change to anything a window keeps a copy of,
+    /// updated after every write that moved it.
+    pub fn watch_changes(&self) -> watch::Receiver<i64> {
+        self.changes.subscribe()
+    }
+
+    /// What changed after `rev`, each thing once (`changes::since`).
+    pub async fn changes_since(&self, rev: i64) -> Result<Vec<super::changes::Change>, String> {
+        self.read(move |store, _| super::changes::since(store.connection(), rev)).await
+    }
+
+    /// Record a change kept in a file, where no trigger sees it.
+    pub async fn record_change(&self, kind: &'static str, key: String, detail: Option<String>) -> Result<(), String> {
+        self.write_tasks(move |store| super::changes::record(store.connection(), kind, &key, detail.as_deref()))
+            .await?
+            .map_err(|error| error.to_string())
     }
 
     pub fn subscribe_session(&self, session_id: &str) -> broadcast::Receiver<SessionUpdate> {
@@ -1599,6 +1625,7 @@ fn run(
     global: broadcast::Sender<StoreUpdate>,
     sessions: Arc<Mutex<HashMap<String, broadcast::Sender<SessionUpdate>>>>,
     shared_menus: LiveMenus,
+    changes: watch::Sender<i64>,
 ) {
     let mut agent_lifecycles: HashMap<String, super::lifecycle::AgentLifecycle> = HashMap::new();
     // Provider catalogues describe the installed provider right now. They are
@@ -1606,6 +1633,15 @@ fn run(
     // from a chat's durable history; only the provider's own last menu is
     // (`Store::provider_catalogue`).
     loop {
+        // Whatever the last command was and however it ended, a write it made
+        // to anything a window keeps a copy of is told before the next one.
+        if let Ok(rev) = super::changes::latest(store.connection()) {
+            changes.send_if_modified(|told| {
+                let moved = *told != rev;
+                *told = rev;
+                moved
+            });
+        }
         let command = commands.blocking_recv();
         let Some(command) = command else {
             let _ = store.store_grown(None);

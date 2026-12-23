@@ -117,6 +117,12 @@ pub struct LiveParams {
     pub since: Option<u64>,
     /// Whether anything on screen reads the server's all-sessions feed.
     pub workbench: Option<String>,
+    /// Whether anything on screen keeps a copy of tasks, grids, workflow
+    /// runs or what waits on the user (src/workbench/synced.ts).
+    pub changes: Option<String>,
+    /// The last change revision this window has heard, so a window coming
+    /// back is told exactly what changed while it was away.
+    pub changes_from: Option<i64>,
     /// Whether this screen is showing dependency installation progress.
     pub bootstrap: Option<String>,
     /// Whether anything on screen is watching an update run — the About
@@ -231,6 +237,54 @@ async fn relay_native_watch(state: workbench::WorkbenchState, tx: mpsc::Sender<T
             },
             Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         }}
+    }
+}
+
+/// Tell a window what changed among the things it keeps copies of, from the
+/// revision it last heard until it goes away (workbench/changes.rs).
+///
+/// Nothing here can be lost. The revision is a watch, which holds only the
+/// newest value, and what changed since the window's place is read from the
+/// database each time. A window too slow to read is not dropped from: while
+/// it catches up the revision moves on, and its next frame names everything
+/// that changed in between, each thing once.
+///
+/// A window that names no place, or a place this database never reached
+/// (one restored from a backup), cannot be caught up change by change: it is
+/// told to read everything again (`reset`), from the latest revision.
+pub(super) async fn relay_changes(state: workbench::WorkbenchState, from: Option<i64>, tx: mpsc::Sender<Tagged>) {
+    let mut revisions = state.database().watch_changes();
+    let now = *revisions.borrow_and_update();
+    let mut told = match from {
+        Some(from) if from <= now => from,
+        _ => {
+            let frame = serde_json::json!({"rev": now, "reset": true});
+            if tx.send(Tagged::new(Some("changes"), frame.to_string())).await.is_err() {
+                return;
+            }
+            now
+        }
+    };
+    loop {
+        let now = *revisions.borrow_and_update();
+        if now > told {
+            match state.database().changes_since(told).await {
+                Ok(changed) => {
+                    let rev = changed.iter().map(|change| change.rev).max().unwrap_or(now).max(now);
+                    let frame = serde_json::json!({"rev": rev, "changed": changed});
+                    if tx.send(Tagged::new(Some("changes"), frame.to_string())).await.is_err() {
+                        return;
+                    }
+                    told = rev;
+                    continue;
+                }
+                // Asked again at the next change; the window's place stands.
+                Err(error) => tracing::warn!(error, "could not read what changed"),
+            }
+        }
+        if revisions.changed().await.is_err() {
+            return;
+        }
     }
 }
 
@@ -651,6 +705,10 @@ pub async fn live(
         tokio::spawn(relay_native_watch(native.clone(), tx.clone()));
     }
 
+    if asked(&params.changes) {
+        tokio::spawn(relay_changes(native.clone(), params.changes_from, tx.clone()));
+    }
+
     if asked(&params.bootstrap) {
         let mut updates = bootstrap.0.subscribe();
         let bootstrap_tx = tx.clone();
@@ -926,6 +984,108 @@ mod tests {
         .await
         .unwrap_or(false);
         assert!(restated, "the feed fell behind and never restated its chats");
+    }
+
+    /// A task written on the server, as any route or store code writes one.
+    async fn a_task_written(state: &workbench::WorkbenchState, project: &str, number: i64) {
+        let project = project.to_string();
+        state
+            .database()
+            .write_tasks(move |store| {
+                store.connection().execute(
+                    "INSERT OR REPLACE INTO task (project_id, number, type, title, why, status, plan, created_at, updated_at)
+                     VALUES (?1, ?2, 'bug', 'A task', 'Because', 'review', '{}', 1, 1)",
+                    rusqlite::params![project, number],
+                )
+            })
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    async fn latest_revision(state: &workbench::WorkbenchState) -> i64 {
+        state.database().write_tasks(|store| crate::workbench::changes::latest(store.connection())).await.unwrap().unwrap()
+    }
+
+    fn said(frame: &Tagged) -> serde_json::Value {
+        assert_eq!(frame.tag.as_deref(), Some("changes"), "{frame:?}");
+        serde_json::from_str(&frame.data).unwrap()
+    }
+
+    fn names(said: &serde_json::Value, kind: &str, key: &str) -> bool {
+        said["changed"].as_array().is_some_and(|changed| {
+            changed.iter().any(|change| change["kind"] == kind && change["key"] == key)
+        })
+    }
+
+    /// A window too slow to read loses nothing: when it catches up it is told
+    /// every thing that changed, up to the server's latest revision.
+    #[tokio::test]
+    async fn a_window_too_slow_to_read_is_caught_up_with_every_change_it_missed() {
+        let (_directory, state) = workbench_fixture();
+        let from = latest_revision(&state).await;
+        let (tx, mut rx) = mpsc::channel(1);
+        tokio::spawn(relay_changes(state.clone(), Some(from), tx));
+        // Nobody reads while far more changes land than any buffer holds.
+        for number in 0..200 {
+            a_task_written(&state, ["p1", "p2", "p3"][number as usize % 3], number).await;
+        }
+        let last = latest_revision(&state).await;
+
+        let mut heard = std::collections::HashSet::new();
+        let caught_up = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = rx.recv().await {
+                let said = said(&frame);
+                assert_ne!(said["reset"], true, "a window that kept its place was told to start over: {said}");
+                for project in ["p1", "p2", "p3"] {
+                    if names(&said, "tasks", project) {
+                        heard.insert(project);
+                    }
+                }
+                if said["rev"].as_i64() == Some(last) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false);
+        assert!(caught_up, "the window never reached the latest revision {last}");
+        assert_eq!(heard.len(), 3, "a change the window missed went unsaid: heard {heard:?}");
+    }
+
+    /// A window that comes back after its connection dropped says where it
+    /// was, and is told what changed while it was away.
+    #[tokio::test]
+    async fn a_window_coming_back_hears_what_changed_while_it_was_away() {
+        let (_directory, state) = workbench_fixture();
+        let left_at = latest_revision(&state).await;
+        a_task_written(&state, "p1", 64).await;
+
+        let (tx, mut rx) = mpsc::channel(8);
+        tokio::spawn(relay_changes(state.clone(), Some(left_at), tx));
+        let first = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().expect("a frame");
+        let said = said(&first);
+        assert!(names(&said, "tasks", "p1"), "a change made while the window was away went unsaid: {said}");
+        assert_eq!(said["rev"].as_i64(), Some(latest_revision(&state).await), "{said}");
+    }
+
+    /// A window with no place, or a place this database never reached (it was
+    /// restored from a backup), cannot be caught up change by change: it is
+    /// told to read everything again.
+    #[tokio::test]
+    async fn a_window_with_no_place_or_a_place_from_elsewhere_starts_over() {
+        let (_directory, state) = workbench_fixture();
+        a_task_written(&state, "p1", 1).await;
+        let now = latest_revision(&state).await;
+        for from in [None, Some(now + 100)] {
+            let (tx, mut rx) = mpsc::channel(8);
+            tokio::spawn(relay_changes(state.clone(), from, tx));
+            let first = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().expect("a frame");
+            let said = said(&first);
+            assert_eq!(said["reset"], true, "from {from:?} the window was not told to start over: {said}");
+            assert_eq!(said["rev"].as_i64(), Some(now), "{said}");
+        }
     }
 
     #[test]

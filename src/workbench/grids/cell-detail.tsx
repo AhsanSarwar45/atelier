@@ -5,7 +5,7 @@
  * open, the proof behind it and what became of each check, its history, and
  * the user's buttons.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { ArrowLeft, Check, GitMerge, X } from 'lucide-react';
 
@@ -20,9 +20,8 @@ import { cn } from '@/lib/utils';
 import { CreateTaskButton } from '@/workbench/grids/create-task';
 import { CellSquare } from '@/workbench/grids/grid-heatmap';
 import { blocker } from '@/workbench/grids/selection';
-import { cellLook, LOOK_LABEL, NEEDS_CHECK_LABEL, needsACheck, type Benchmark, type CellDetail, type CellFull, type GridEvent, type GridOwnerAction } from '@/workbench/grids/types';
-import { gridsChangedFor } from '@/workbench/grids/use-grids';
-import { onWorkbench } from '@/workbench/live-wire';
+import { cellLook, LOOK_LABEL, NEEDS_CHECK_LABEL, needsACheck, type Benchmark, type CellFull, type GridEvent, type GridOwnerAction } from '@/workbench/grids/types';
+import { useCell } from '@/workbench/grids/use-grids';
 import { NotesView } from '@/workbench/notes';
 import { CheckList } from '@/workbench/tasks/check-views';
 import { readCheck } from '@/workbench/tasks/checks';
@@ -310,27 +309,7 @@ export function CellDetailPanel({ projectId, slug, row, col, gridName, onClose, 
   /** A task was made for this cell. */
   onCreated?: () => void;
 }) {
-  const [detail, setDetail] = useState<CellDetail | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [round, setRound] = useState(0);
-
-  useEffect(() => {
-    setDetail(null);
-    setError(null);
-  }, [projectId, slug, row, col]);
-
-  useEffect(() => {
-    let alive = true;
-    gridsApi.cell(projectId, slug, row, col)
-      .then((found) => { if (alive) { setDetail(found); setError(null); } })
-      .catch((e: unknown) => { if (alive) setError(e instanceof Error ? e : new Error(String(e))); });
-    return () => { alive = false; };
-  }, [projectId, slug, row, col, round]);
-
-  useEffect(() => onWorkbench({
-    frame: (data) => { if (gridsChangedFor(data, projectId)) setRound((n) => n + 1); },
-    dropped: () => {},
-  }), [projectId]);
+  const { data: detail, error, refetch } = useCell(projectId, slug, row, col);
 
   const cell = detail?.cell;
   // A cell that still needs work can be listed in a new task.
@@ -354,7 +333,7 @@ export function CellDetailPanel({ projectId, slug, row, col, gridName, onClose, 
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         {error && !detail ? (
-          <ReadFailed what="Couldn't load cell." why={error.message} onRetry={() => setRound((n) => n + 1)} />
+          <ReadFailed what="Couldn't load cell." why={error.message} onRetry={refetch} />
         ) : !detail || !cell ? (
           <div className="flex justify-center p-6"><Spinner className="size-5 text-muted-foreground" /></div>
         ) : (
@@ -385,7 +364,7 @@ export function CellDetailPanel({ projectId, slug, row, col, gridName, onClose, 
                   <div className="whitespace-pre-wrap break-words text-sm">{cell.reason}</div>
                 </Panel>
               )}
-              <CellOwnerActions projectId={projectId} slug={slug} row={row} col={col} cell={cell} onDone={() => setRound((n) => n + 1)} />
+              <CellOwnerActions projectId={projectId} slug={slug} row={row} col={col} cell={cell} onDone={refetch} />
               {open && (
                 <div className="flex">
                   <CreateTaskButton
@@ -393,7 +372,7 @@ export function CellDetailPanel({ projectId, slug, row, col, gridName, onClose, 
                     cells={{ slug, rows: [row], cols: [col], onlyGaps: false }}
                     label="Create task"
                     testId="cell-create-task"
-                    onCreated={() => { setRound((n) => n + 1); onCreated?.(); }}
+                    onCreated={() => { refetch(); onCreated?.(); }}
                     onOpenChat={onOpenChat}
                   />
                 </div>
@@ -417,7 +396,7 @@ export function CellDetailPanel({ projectId, slug, row, col, gridName, onClose, 
                 notes={detail.notes ?? []}
                 onAdd={async (text) => {
                   await gridsApi.act('note', { projectId, slug, row, col }, { text });
-                  setRound((n) => n + 1);
+                  refetch();
                 }}
               />
             </section>

@@ -1,7 +1,8 @@
 //! Every window shows each workflow chat's stage and learns that a run moved
 //! from the feed it already holds, so no screen asks for the runs on a timer.
 //! A run changes only where it is written: queued, and saved with its new
-//! stage or status. Each write is announced with the run's project.
+//! stage or status. Each write names the run's project folder in the change
+//! log every window follows (`workbench::changes`).
 use super::*;
 use crate::workbench::actor::ChatDb;
 use crate::workbench::registry::{RegistryPaths, UnavailableFactory, WorkbenchRegistry};
@@ -21,21 +22,18 @@ fn state() -> (tempfile::TempDir, WorkbenchState) {
     (directory, WorkbenchState::new(registry))
 }
 
-/// The changes announced for `project` since the last look.
-fn announced(feed: &mut tokio::sync::broadcast::Receiver<Value>, project: &str) -> usize {
-    let mut count = 0;
-    while let Ok(frame) = feed.try_recv() {
-        if frame["kind"] == "workflowRuns.changed" && frame["projectPath"] == project {
-            count += 1;
-        }
-    }
-    count
+/// Whether the change log names `project`'s runs after revision `from`, and
+/// the revision now.
+async fn announced(state: &WorkbenchState, from: i64, project: &str) -> (bool, i64) {
+    let changed = state.database().changes_since(from).await.unwrap();
+    let now = changed.iter().map(|change| change.rev).max().unwrap_or(from);
+    (changed.iter().any(|change| change.kind == "runs" && change.key == project), now)
 }
 
 #[tokio::test]
 async fn a_run_queued_and_moved_is_announced_to_every_window() {
     let (_directory, state) = state();
-    let (mut feed, _lease) = state.watch_poll_subscription().await;
+    let from = *state.database().watch_changes().borrow();
     let flow: Workflow = serde_json::from_value(json!({
         "id": "ticket", "name": "Ticket",
         "stages": [
@@ -47,13 +45,12 @@ async fn a_run_queued_and_moved_is_announced_to_every_window() {
     let agent = Agent { provider: "claude".into(), profile_id: None, model: None, effort: None };
 
     let id = queue(&state, "project-1", "/project", &flow, json!({"id": "KEY-1"}), &agent).await.unwrap();
-    let queued = announced(&mut feed, "/project");
-    println!("queueing a run announced {queued} changes");
-    assert_eq!(queued, 1, "queueing a run announced {queued} changes; the windows never hear of it");
+    let (queued, from) = announced(&state, from, "/project").await;
+    assert!(queued, "queueing a run named no change; the windows never hear of it");
 
     let mut run = run_by_id(&state, &id).await.unwrap().unwrap();
     run.stage = "qa".into();
     save(&state, &run).await.unwrap();
-    let moved = announced(&mut feed, "/project");
-    assert_eq!(moved, 1, "moving a run to its next stage announced {moved} changes");
+    let (moved, _) = announced(&state, from, "/project").await;
+    assert!(moved, "moving a run to its next stage named no change");
 }

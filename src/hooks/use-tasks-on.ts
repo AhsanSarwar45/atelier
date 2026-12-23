@@ -7,24 +7,15 @@
  *
  * On until the server says otherwise, so the usual case never flickers.
  */
-import { useEffect, useState } from 'react';
-
 import { tasks as tasksApi } from '@/lib/api';
-import { onWorkbench } from '@/workbench/live-wire';
+import { changes, useSynced } from '@/workbench/synced';
 
 export function useTasksOn(projectId?: string | null): boolean {
-  const [on, setOn] = useState(true);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let gone = false;
-    tasksApi.switchState(projectId)
-      .then((read) => { if (!gone) setOn(read.enabled); })
-      .catch(() => {});
-    return () => { gone = true; };
-  }, [projectId, round]);
-  useEffect(
-    () => onWorkbench({ frame: (data) => { if (data.includes('tasksSwitch.changed')) setRound((n) => n + 1); }, dropped: () => {} }),
-    [],
+  const { data } = useSynced(
+    `tasksSwitch:${projectId ?? ''}`,
+    changes.tasksSwitch(projectId),
+    () => tasksApi.switchState(projectId).then((read) => read.enabled),
+    true,
   );
-  return on;
+  return data;
 }

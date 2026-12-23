@@ -35,8 +35,16 @@ vi.mock('@/lib/api', async (original) => ({
   grids: { act: (...args: unknown[]) => gridAct(...args) },
 }));
 const feed: Array<{ frame: (data: string) => void }> = [];
+/** Who hears the change feed (synced.ts). */
+const changed: Array<(said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void> = [];
+let rev = 0;
+const names = (...changes: Array<{ kind: string; key: string; detail?: string }>) => { rev += 1; for (const tell of [...changed]) tell({ rev, changed: changes }); };
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
+  onChanges: (tell: (said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void) => {
+    changed.push(tell);
+    return () => { changed.splice(changed.indexOf(tell), 1); };
+  },
   onWorkbench: (listener: { frame: (data: string) => void }) => {
     feed.push(listener);
     return () => { feed.splice(feed.indexOf(listener), 1); };
@@ -167,11 +175,11 @@ describe('the list everything reads', () => {
     await waitFor(() => expect(screen.getByTestId('project-waiting')).toHaveTextContent('1'));
 
     waiting = [REVIEW, PROPOSAL];
-    act(() => feed.forEach((l) => l.frame(JSON.stringify({ kind: 'tasks.changed', projectId: 'p1', number: null }))));
+    act(() => names({ kind: 'tasks', key: 'p1' }));
     await waitFor(() => expect(screen.getByTestId('project-waiting')).toHaveTextContent('2'));
 
     waiting = [];
-    act(() => feed.forEach((l) => l.frame(JSON.stringify({ kind: 'grids.changed', projectId: 'p1', slug: 'data' }))));
+    act(() => names({ kind: 'grids', key: 'p1', detail: 'data' }));
     await waitFor(() => expect(screen.queryByTestId('project-waiting')).toBeNull());
   });
 

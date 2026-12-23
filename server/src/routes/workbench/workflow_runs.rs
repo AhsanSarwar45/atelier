@@ -154,16 +154,7 @@ async fn run_by_id(state: &WorkbenchState, id: &str) -> Result<Option<Run>, Stri
     Ok(runs_where(state, "id = ?1", id.to_string()).await?.into_iter().next())
 }
 
-/// Tell every open window a run of `project_path` changed, so its stage
-/// badges and runs list read again instead of asking on a timer.
-fn announce_runs(state: &WorkbenchState, project_path: &str) {
-    let _ = state.watch_polls.send(json!({
-        "type": "workflowRuns.changed", "kind": "workflowRuns.changed", "projectPath": project_path,
-    }));
-}
-
 async fn save(state: &WorkbenchState, run: &Run) -> Result<(), String> {
-    let project_path = run.project_path.clone();
     let run = run.clone();
     state
         .database()
@@ -180,7 +171,6 @@ async fn save(state: &WorkbenchState, run: &Run) -> Result<(), String> {
         })
         .await?
         .map_err(|error| error.to_string())?;
-    announce_runs(state, &project_path);
     Ok(())
 }
 
@@ -386,7 +376,6 @@ async fn queue(state: &WorkbenchState, project_id: &str, project_path: &str, flo
         })
         .await?
         .map_err(|error| error.to_string())?;
-    announce_runs(state, project_path);
     Ok(id)
 }
 

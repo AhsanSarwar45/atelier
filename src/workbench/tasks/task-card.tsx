@@ -30,9 +30,9 @@ import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task
 import { ImageComparisonView } from '@/workbench/image-comparison';
 import { ImageViewer } from '@/workbench/image-viewer';
 import { useLiveSessions } from '@/workbench/live';
-import { onWorkbench } from '@/workbench/live-wire';
 import { NotesView } from '@/workbench/notes';
 import type { LookableImage, SessionState } from '@/workbench/protocol';
+import { changes, useSynced } from '@/workbench/synced';
 import { CheckDiffView, CheckFlagsPanel, CheckStateProvider, FlagLines, ItemChecks, PlanChecks, useCheckState, type CheckState } from '@/workbench/tasks/check-views';
 import { checkDiff, flagsFor, itemChecks, planChecks, readFlags, tallyLine, withoutChecks } from '@/workbench/tasks/checks';
 import { useComposerPrefill } from '@/workbench/tasks/composer-prefill';
@@ -55,7 +55,7 @@ import {
   type TaskProposal,
   type TaskStatus,
 } from '@/workbench/tasks/types';
-import { tasksChangedFor, useLiveTask } from '@/workbench/tasks/use-tasks';
+import { useLiveTask } from '@/workbench/tasks/use-tasks';
 import { WorkInArrow, WorkInLine, useWorkIn } from '@/workbench/tasks/work-in';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
@@ -1544,18 +1544,13 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
 
   // A card printed long ago may have been answered since, here or elsewhere:
   // read it while it is still waiting, and again whenever tasks change.
-  useEffect(() => {
-    if (!pending) return;
-    let alive = true;
-    const read = () => {
-      tasksApi.proposal(projectId, id)
-        .then((now) => { if (alive) setProposal(remember(now)); })
-        .catch(() => {});
-    };
-    read();
-    const off = onWorkbench({ frame: (data) => { if (tasksChangedFor(data, projectId)) read(); }, dropped: () => {} });
-    return () => { alive = false; off(); };
-  }, [pending, projectId, id]);
+  const { data: now } = useSynced<TaskProposal | null>(
+    pending ? `proposal:${projectId}:${id}` : null,
+    changes.tasks(projectId),
+    () => tasksApi.proposal(projectId, id),
+    null,
+  );
+  useEffect(() => { if (now) setProposal(remember(now)); }, [now]);
 
   if (proposal.status === 'superseded') {
     return (

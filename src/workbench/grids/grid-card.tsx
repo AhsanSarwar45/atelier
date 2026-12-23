@@ -3,10 +3,10 @@
 /**
  * The `grid` chat widget (docs/grids.md, "Cards"): the line printed by every
  * `atelier grid` change. Every line is a read-only summary: nothing in a grid
- * waits for the user. Every line reads its grid again on `grids.changed`, so
+ * waits for the user. Every line reads its grid again when the change feed names it, so
  * a line printed long ago shows where things stand now.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -19,17 +19,14 @@ import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { addressWith } from '@/lib/address';
-import { grids as gridsApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
   cellLook,
   LOOK_LABEL,
-  type CellDetail,
   type GridSummary,
   type GridWidget,
 } from '@/workbench/grids/types';
-import { gridsChangedFor, useGrid, useGrids } from '@/workbench/grids/use-grids';
-import { onWorkbench } from '@/workbench/live-wire';
+import { useCell, useGrid, useGrids } from '@/workbench/grids/use-grids';
 
 /* ------------------------------------------------------------------ pieces */
 
@@ -162,22 +159,6 @@ function TemplateRow({ widget }: { widget: GridWidget }) {
   return <GridLine event="template" icon={Columns3} tone="plain" label="Template changed" what={template.name} more={more} />;
 }
 
-/** A cell as it stands now, read again on `grids.changed`. */
-function useLiveCell(projectId: string, slug: string, row: string, col: string): [CellDetail | null, () => void] {
-  const [detail, setDetail] = useState<CellDetail | null>(null);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    gridsApi.cell(projectId, slug, row, col).then((found) => { if (alive) setDetail(found); }).catch(() => {});
-    return () => { alive = false; };
-  }, [projectId, slug, row, col, round]);
-  useEffect(() => onWorkbench({
-    frame: (data) => { if (gridsChangedFor(data, projectId)) setRound((n) => n + 1); },
-    dropped: () => {},
-  }), [projectId]);
-  return [detail, () => setRound((n) => n + 1)];
-}
-
 const CELL_EVENT: Record<string, [string, LucideIcon, Tone]> = {
   prove: ['Proved', Check, 'done'],
   pass: ['Audit passed', CircleCheckBig, 'done'],
@@ -188,7 +169,7 @@ const CELL_EVENT: Record<string, [string, LucideIcon, Tone]> = {
 function CellRow({ widget }: { widget: GridCardWidget }) {
   const snapshot = widget.cell!;
   const grid = widget.grid;
-  const [detail] = useLiveCell(grid.projectId, grid.slug, snapshot.row, snapshot.col);
+  const { data: detail } = useCell(grid.projectId, grid.slug, snapshot.row, snapshot.col);
   const open = useOpenGrid(grid, snapshot);
   const cell = { ...snapshot, ...(detail?.cell ?? {}) };
   const state = cell.state ?? 'unchecked';

@@ -332,32 +332,31 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
 /// task in review, a proposal, a plan change, a grid draft, an N/A request
 /// (`workbench::waiting`) — once, as a permission question is pushed.
 ///
-/// Those change through the task and grid routes, which tell the pages so on
-/// `frames`; each such frame asks which items no device has heard of yet.
+/// Those change only by writes to tasks and grids, which the change log names
+/// (`workbench::changes`); each revision that names a task or grid asks which
+/// items no device has heard of yet. The revision is a watch, so a burst of
+/// changes is one read, never a lost one.
 /// What was already waiting when the watcher starts is written down as told
 /// without a push, so a restart, or the first start of a copy that never
 /// pushed these, does not send the whole backlog at once.
 fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchState) {
     tokio::spawn(async move {
-        use tokio::sync::broadcast::error::RecvError;
-
         let http = reqwest::Client::new();
-        let mut frames = workbench.frames();
+        let mut revisions = workbench.database().watch_changes();
+        let mut heard = *revisions.borrow_and_update();
         let mut quiet = true;
 
         loop {
             if !quiet {
-                match frames.recv().await {
-                    Ok(frame) => {
-                        let kind = frame["kind"].as_str().unwrap_or_default();
-                        if kind != "tasks.changed" && kind != "grids.changed" {
-                            continue;
-                        }
-                    }
-                    // A missed frame is a change still waiting to be read, and
-                    // the read below sees everything, so it is not lost.
-                    Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => break,
+                if revisions.changed().await.is_err() {
+                    break;
+                }
+                let now = *revisions.borrow_and_update();
+                // A failed read of what changed still reads below: that sees everything.
+                let changed = workbench.database().changes_since(heard).await.unwrap_or_default();
+                heard = changed.iter().map(|change| change.rev).max().unwrap_or(now).max(now);
+                if !changed.is_empty() && !changed.iter().any(|change| change.kind == "tasks" || change.kind == "grids") {
+                    continue;
                 }
             }
             let Some(projects) = workbench.projects() else {

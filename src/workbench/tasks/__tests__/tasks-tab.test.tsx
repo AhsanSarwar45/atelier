@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { changes } from '@/workbench/synced';
 import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 import TasksTab, { filterTasks, groupTasks, historyText, historyTime } from '@/workbench/tasks/tasks-tab';
-import { tasksChangedFor } from '@/workbench/tasks/use-tasks';
 
 const list = vi.fn();
 const get = vi.fn();
@@ -24,8 +24,16 @@ vi.mock('@/workbench/live', async (original) => ({
   ],
 }));
 const feed: Array<{ frame: (data: string) => void }> = [];
+/** Who hears the change feed (synced.ts). */
+const changed: Array<(said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void> = [];
+let rev = 0;
+const names = (...changes: Array<{ kind: string; key: string; detail?: string }>) => { rev += 1; for (const tell of [...changed]) tell({ rev, changed: changes }); };
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
+  onChanges: (tell: (said: { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string; detail?: string }> }) => void) => {
+    changed.push(tell);
+    return () => { changed.splice(changed.indexOf(tell), 1); };
+  },
   onWorkbench: (listener: { frame: (data: string) => void }) => {
     feed.push(listener);
     return () => { feed.splice(feed.indexOf(listener), 1); };
@@ -76,11 +84,11 @@ describe('task grouping and filtering', () => {
     expect(filterTasks(tasks, { session: 's2' }).map((t) => t.number)).toEqual([3, 7]);
   });
 
-  it("reads only this project's change frames", () => {
-    expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 2 }), 'p1')).toBe(true);
-    expect(tasksChangedFor(JSON.stringify({ kind: 'tasks.changed', projectId: 'p1' }), 'p1')).toBe(true);
-    expect(tasksChangedFor(JSON.stringify({ type: 'tasks.changed', projectId: 'p2' }), 'p1')).toBe(false);
-    expect(tasksChangedFor('{"kind":"running","sessions":[]}', 'p1')).toBe(false);
+  it("reads only this project's changes", () => {
+    const mine = changes.tasks('p1');
+    expect(mine({ kind: 'tasks', key: 'p1' })).toBe(true);
+    expect(mine({ kind: 'tasks', key: 'p2' })).toBe(false);
+    expect(mine({ kind: 'grids', key: 'p1', detail: 'x' })).toBe(false);
   });
 });
 
@@ -202,9 +210,9 @@ describe('the Tasks tab', () => {
     await screen.findByText('Current work');
     expect(list).toHaveBeenCalledTimes(1);
     list.mockResolvedValue([...tasks, makeTask({ number: 8, title: 'Fresh task', status: 'todo' })]);
-    feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'p1', number: 8 })));
+    names({ kind: 'tasks', key: 'p1' });
     expect(await screen.findByText('Fresh task')).toBeVisible();
-    feed.forEach((l) => l.frame(JSON.stringify({ type: 'tasks.changed', projectId: 'other', number: 1 })));
+    names({ kind: 'tasks', key: 'other' });
     expect(list).toHaveBeenCalledTimes(2);
   });
 

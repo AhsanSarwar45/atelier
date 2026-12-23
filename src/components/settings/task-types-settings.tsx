@@ -7,7 +7,7 @@
  * in this scope. The user adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the user sees
  * each change as a card in the chat and can undo it there.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { X } from 'lucide-react';
 
@@ -21,41 +21,26 @@ import { Switch } from '@/components/ui/switch';
 import { tasks as tasksApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { failure } from '@/workbench/grids/cell-detail';
-import { onWorkbench } from '@/workbench/live-wire';
+import { changes, useSynced } from '@/workbench/synced';
 import type { TaskTypeInfo, TaskTypesListing } from '@/workbench/tasks/types';
-
-/** Whether a `workbench` frame says task types changed. */
-function typesChanged(data: string, projectId?: string | null): boolean {
-  if (!data.includes('taskTypes.changed')) return false;
-  try {
-    const frame = JSON.parse(data) as { projectId?: unknown };
-    return !projectId || frame.projectId === projectId;
-  } catch {
-    return false;
-  }
-}
 
 /** The type every task can fall back on, which cannot be disabled. */
 const ALWAYS_ON = 'general';
 
 export function TaskTypesSettings({ projectId }: { projectId?: string | null }) {
   const scope = projectId ? 'project' : 'install';
-  const [listing, setListing] = useState<TaskTypesListing | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
+  const read = useSynced<TaskTypesListing | null>(
+    `taskTypes:${projectId ?? ''}`,
+    changes.taskTypes(projectId),
+    () => tasksApi.typesListing(projectId),
+    null,
+  );
+  const listing = read.data;
+  // A copy that fails to read again keeps what it had and keeps trying.
+  const unread = read.error && !listing ? failure(read.error) : null;
+  const reread = read.refetch;
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const reread = useCallback(() => setRound((n) => n + 1), []);
-
-  useEffect(() => {
-    let gone = false;
-    tasksApi.typesListing(projectId)
-      .then((read) => { if (!gone) { setListing(read); setUnread(null); } })
-      .catch((e) => { if (!gone) setUnread(failure(e)); });
-    return () => { gone = true; };
-  }, [projectId, round]);
-
-  useEffect(() => onWorkbench({ frame: (data) => { if (typesChanged(data, projectId)) reread(); }, dropped: () => {} }), [projectId, reread]);
 
   const turn = async (name: string, on: boolean) => {
     setBusy(name);

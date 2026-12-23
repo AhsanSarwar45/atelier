@@ -3,8 +3,8 @@
  * for the stages, in every window. They were read every three seconds
  * whether or not any run was going: twenty reads a minute a window, each
  * parsing every running workflow's file. A run changes only where the server
- * writes it, and the server says so on the feed every window holds; the
- * stages are read once and again only when told, or after the feed comes back.
+ * writes it, and the change feed every window holds names it; the stages
+ * are read once and again only when told, or when the feed says to start over.
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,18 +21,21 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
-type Listener = { frame: (data: string) => void; dropped: () => void };
-const listeners = new Set<Listener>();
+type Said = { rev: number; reset?: boolean; changed?: Array<{ kind: string; key: string }> };
+const listeners = new Set<(said: Said) => void>();
 vi.mock('@/workbench/live-wire', () => ({
-  onWorkbench: (listener: Listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+  onChanges: (tell: (said: Said) => void) => {
+    listeners.add(tell);
+    return () => listeners.delete(tell);
   },
 }));
 
-function say(frame: object) {
-  for (const listener of listeners) listener.frame(JSON.stringify(frame));
+let rev = 0;
+function say(said: Omit<Said, 'rev'>) {
+  rev += 1;
+  for (const tell of listeners) tell({ rev, ...said });
 }
+const runOf = (key: string) => ({ changed: [{ kind: 'runs', key }] });
 
 async function settle() {
   await act(async () => {
@@ -75,7 +78,7 @@ describe("a chat's workflow stage", () => {
     const hook = await shown();
     expect(hook.result.current?.stage).toBe('Build');
     stage = 'QA';
-    say({ type: 'workflowRuns.changed', kind: 'workflowRuns.changed', projectPath: '/project' });
+    say(runOf('/project'));
     await settle();
     expect(hook.result.current?.stage, 'the badge kept the old stage after the run moved').toBe('QA');
   });
@@ -83,7 +86,7 @@ describe("a chat's workflow stage", () => {
   it('is read again when the feed comes back', async () => {
     await shown();
     const before = stageReads();
-    say({ kind: 'snapshot', sessions: [] });
+    say({ reset: true });
     await settle();
     expect(stageReads(), 'a run that moved while the feed was down is never shown').toBeGreaterThan(before);
   });
@@ -110,11 +113,11 @@ describe("a workflow's runs in settings", () => {
   it("are read again when one of this project's runs changes, and not for another project's", async () => {
     const hook = await shown();
     const first = runReads();
-    say({ type: 'workflowRuns.changed', kind: 'workflowRuns.changed', projectPath: '/elsewhere' });
+    say(runOf('/elsewhere'));
     await settle();
     expect(runReads(), "another project's run was read for").toBe(first);
     stage = 'QA';
-    say({ type: 'workflowRuns.changed', kind: 'workflowRuns.changed', projectPath: '/project' });
+    say(runOf('/project'));
     await settle();
     expect(runReads()).toBeGreaterThan(first);
     expect(hook.result.current.runs[0]?.stage).toBe('QA');

@@ -4184,6 +4184,9 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     super::workflows::ensure_schema(transaction)?;
     // Topic ledgers and watchers (`ledger.rs`).
     super::ledger::ensure_schema(transaction)?;
+    // What changed when, for every window's copies (`changes.rs`). Last: its
+    // triggers sit on the tables made above.
+    super::changes::ensure_schema(transaction)?;
 
     one_row_per_external_chat(transaction)
 }

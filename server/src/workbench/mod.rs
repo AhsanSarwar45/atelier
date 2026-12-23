@@ -9,6 +9,7 @@ pub mod actor;
 pub mod agent_files;
 pub mod answering;
 pub mod browser;
+pub mod changes;
 pub mod chat_name;
 pub mod chrome;
 pub mod cleanup;

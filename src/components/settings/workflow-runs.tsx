@@ -5,7 +5,7 @@
  */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import Link from 'next/link';
 
@@ -22,8 +22,7 @@ import { Panel } from '@/components/ui/panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { request } from '@/lib/api';
-import { onWorkbench } from '@/workbench/live-wire';
-import { runsChangedIn } from '@/workbench/workflow-stage-chip';
+import { changes, useSynced } from '@/workbench/synced';
 
 import { StateDot } from './library-list';
 import { AgentFields, type WorkflowAgent } from './workflow-agent';
@@ -158,29 +157,22 @@ async function act(body: Record<string, unknown>): Promise<Record<string, unknow
   return answer;
 }
 
-/** The runs of one workflow, read again when the server says one of the project's runs changed. */
+const NO_RUNS: WorkflowRun[] = [];
+
+/** The runs of one workflow, read again when the change feed names one of the project's runs. */
 export function useWorkflowRuns(projectPath: string, workflow: string) {
-  const [runs, setRuns] = useState<WorkflowRun[]>([]);
-  const load = useCallback(async () => {
-    const response = await request(`${API}?${new URLSearchParams({ projectPath })}`);
-    if (!response.ok) return;
-    const answer = (await response.json()) as { runs: WorkflowRun[] };
-    setRuns(answer.runs.filter((run) => run.workflow === workflow));
-  }, [projectPath, workflow]);
-  useEffect(() => {
-    void load();
-    let missed = false;
-    return onWorkbench({
-      frame: (data) => {
-        if (missed || runsChangedIn(data, projectPath)) {
-          missed = false;
-          void load();
-        }
-      },
-      dropped: () => { missed = true; },
-    });
-  }, [load, projectPath]);
-  return { runs, reload: load };
+  const { data, refetch } = useSynced<WorkflowRun[]>(
+    `runs:${projectPath}`,
+    changes.runs(projectPath),
+    async () => {
+      const response = await request(`${API}?${new URLSearchParams({ projectPath })}`);
+      if (!response.ok) throw new Error(`workflow runs: ${response.status}`);
+      return ((await response.json()) as { runs: WorkflowRun[] }).runs;
+    },
+    NO_RUNS,
+  );
+  const runs = useMemo(() => data.filter((run) => run.workflow === workflow), [data, workflow]);
+  return { runs, reload: refetch };
 }
 
 export function RunDialog({ open, onOpenChange, workflow, projectId, projectPath, onStarted }: {

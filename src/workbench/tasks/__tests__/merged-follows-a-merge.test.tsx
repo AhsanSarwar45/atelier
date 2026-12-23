@@ -1,10 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useTasks } from '@/workbench/tasks/use-tasks';
+
 const watched: Array<{ repo: string; tell: () => void }> = [];
 vi.mock('@/workbench/live-wire', async (original) => ({
   ...(await original<typeof import('@/workbench/live-wire')>()),
   onWorkbench: () => () => {},
+  onChanges: () => () => {},
   onRepository: (repo: string, tell: () => void) => {
     const entry = { repo, tell };
     watched.push(entry);
@@ -17,8 +20,6 @@ vi.mock('@/lib/api', async (original) => ({
   ...(await original<typeof import('@/lib/api')>()),
   tasks: { list: (...args: unknown[]) => list(...(args as [])) },
 }));
-
-import { useTasks } from '@/workbench/tasks/use-tasks';
 
 afterEach(() => { vi.useRealTimers(); list.mockClear(); answer = []; });
 

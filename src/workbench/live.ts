@@ -426,11 +426,10 @@ function noteMismatch(now: boolean): void {
 }
 
 function absorb(frame: WatchFrame): void {
-  // Tasks, task types and grids changing (docs/tasks.md) are about no chat, so
-  // this store has nothing to do with them; their hooks read them off the same
-  // feed. Read as an event they threw, and the throw was taken for an old
-  // server: the list said "Chat status is unavailable" after every task or grid
-  // change until the next running frame cleared it.
+  // A server older than this window still announces task, grid and run
+  // changes as `*.changed` frames, which are about no chat. Read as an event
+  // they threw, and the throw was taken for an old server. Windows now hear
+  // of those changes on the change feed (synced.ts).
   const named = frame as { kind?: unknown; type?: unknown };
   if (typeof named.kind === 'string' && named.kind.endsWith('.changed')) return;
   if (typeof named.type === 'string' && named.type.endsWith('.changed')) return;

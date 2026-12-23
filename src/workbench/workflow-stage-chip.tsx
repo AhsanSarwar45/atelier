@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { onWorkbench } from '@/workbench/live-wire';
+import { changes, syncedStore } from '@/workbench/synced';
 
 /** Where a workflow chat's run is: its workflow, its stage and how far along. */
 export interface WorkflowStage {
@@ -22,73 +22,25 @@ export interface WorkflowStage {
 
 type Stages = Record<string, WorkflowStage>;
 
-/**
- * Whether a frame on the `workbench` feed means workflow runs must be read
- * again: the server says a run of `projectPath` changed (any project when it
- * is not given), or the feed came back and sent its snapshot, so a change
- * made while it was down would otherwise be missed.
- */
-export function runsChangedIn(data: string, projectPath?: string): boolean {
-  if (!data.includes('workflowRuns.changed') && !data.includes('"snapshot"')) return false;
-  try {
-    const frame = JSON.parse(data) as { type?: unknown; kind?: unknown; projectPath?: unknown };
-    if (frame.kind === 'snapshot') return true;
-    const changed = frame.type === 'workflowRuns.changed' || frame.kind === 'workflowRuns.changed';
-    return changed && (projectPath === undefined || frame.projectPath === projectPath);
-  } catch {
-    return false;
-  }
-}
-
 // One read for every chat on screen, however many rows and headers ask: the
-// rail and the open chat share it. The server says on the feed when a run
-// changes, so it is read again only then, not on a timer.
-let stages: Stages = {};
-const listeners = new Set<() => void>();
-let unfollow: (() => void) | null = null;
-
-async function load() {
-  try {
+// rail and the open chat share it. It is read again when the change feed
+// names a workflow run (synced.ts), not on a timer.
+const stages = syncedStore<Stages>({
+  matches: changes.runs(),
+  read: async () => {
     const response = await request('/api/workbench/workflow-stages');
-    if (!response.ok) return;
+    if (!response.ok) throw new Error(`workflow stages: ${response.status}`);
     const answer = (await response.json()) as { chats?: Stages };
-    stages = answer.chats ?? {};
-  } catch {
-    // Kept as it was: the next change reads again.
-    return;
-  }
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  if (unfollow === null) {
-    void load();
-    let missed = false;
-    unfollow = onWorkbench({
-      frame: (data) => {
-        if (missed || runsChangedIn(data)) {
-          missed = false;
-          void load();
-        }
-      },
-      dropped: () => { missed = true; },
-    });
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && unfollow !== null) {
-      unfollow();
-      unfollow = null;
-    }
-  };
-}
+    return answer.chats ?? {};
+  },
+  initial: {},
+});
 
 /** The stage chat `sessionId`'s workflow run is on; null for any other chat. */
 export function useWorkflowStage(sessionId: string | null | undefined): WorkflowStage | null {
   return useSyncExternalStore(
-    subscribe,
-    () => (sessionId ? stages[sessionId] ?? null : null),
+    stages.subscribe,
+    () => (sessionId ? stages.get()[sessionId] ?? null : null),
     () => null,
   );
 }

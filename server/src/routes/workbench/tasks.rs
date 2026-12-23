@@ -5,7 +5,7 @@
 //! commits a `done` names, and the media store, for its evidence files — is
 //! done here before the change is handed to the database writer.
 
-use super::grids::{announce_grids, prints_for};
+use super::grids::prints_for;
 use super::tell::{tell_chat, When};
 use super::{decoded, presentation_directory, ApiError, WorkbenchState};
 use crate::workbench::grids;
@@ -290,7 +290,9 @@ pub(super) async fn set_tasks_switch(
         tasks::switch::write_key(&folder, key, value)?;
     }
     let answer = switch_state(&state, project)?;
-    let _ = state.watch_polls.send(json!({"type": "tasksSwitch.changed", "kind": "tasksSwitch.changed", "projectId": project}));
+    // Kept in a file, where no trigger sees it: recorded for every window.
+    // An install-wide change (no project) is every project's: key `*`.
+    state.database().record_change("tasksSwitch", project.unwrap_or("*").to_string(), None).await?;
     Ok(Json(answer))
 }
 
@@ -332,10 +334,10 @@ pub(super) async fn change_kinds(State(state): State<WorkbenchState>, Json(reque
         tasks::catalog::change_with_id(&data, dir.as_deref(), &request.change)?
     };
     let mut answer = json!({"summary": summary});
+    // Kept in a file, where no trigger sees it: recorded for every window.
+    // An install-wide change (no project) is every project's: key `*`.
+    state.database().record_change("taskTypes", project.clone().unwrap_or_else(|| "*".into()), None).await?;
     if let Some(project) = &project {
-        let _ = state.watch_polls.send(json!({
-            "type": "taskTypes.changed", "kind": "taskTypes.changed", "projectId": project, "summary": summary,
-        }));
         // The card the chat shows for the change, with its Undo.
         if let Some(id) = &id {
             let widget = tasks::catalog::widget(project, scope, &summary, id)?;
@@ -726,7 +728,6 @@ pub(super) async fn act(
         let (proposal, summary) = refused_or(outcome)?;
         let widget = tasks::proposal_widget(&proposal).map_err(failed)?;
         crate::workbench::wire::printed_card(printed_for.as_deref().unwrap_or_default(), &widget);
-        announce(&state, &proposal["projectId"], &Value::Null);
         return Ok(Json(json!({"proposal": proposal, "widget": widget, "summary": summary})));
     }
     if request.action == "answer_proposal" && request.actor == "owner" {
@@ -748,7 +749,6 @@ pub(super) async fn act(
                 .await
                 .map_err(failed)?;
             let (proposal, prompt, session) = refused_or(outcome)?;
-            announce(&state, &proposal["projectId"], &Value::Null);
             let telling = state.clone();
             let said = prompt.clone();
             let from = super::tell::from("proposal", "You asked for changes to the proposal");
@@ -788,9 +788,7 @@ pub(super) async fn act(
             })
             .await
             .map_err(failed)?;
-        let (proposal, task, prompt, session, grids) = refused_or(outcome)?;
-        announce(&state, &proposal["projectId"], task.as_ref().map_or(&Value::Null, |task| &task["number"]));
-        announce_grids(&state, &project, &grids);
+        let (proposal, task, prompt, session, _) = refused_or(outcome)?;
         let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
@@ -923,7 +921,6 @@ pub(super) async fn act(
     } else {
         measure_task_checks(&state, &project, request.number, &request.action, &request.actor, cwd.as_deref(), &payload).await
     };
-    let announced = project.clone();
     let types = type_catalog(&state, &project)?;
     let asked = Request {
         action: request.action,
@@ -951,13 +948,11 @@ pub(super) async fn act(
         })
         .await
         .map_err(failed)?;
-    let (task, summary, grids, detail, row) = refused_or(outcome)?;
+    let (task, summary, _, detail, row) = refused_or(outcome)?;
     let widget = tasks::widget(&action, &task, &detail).map_err(failed)?;
     if let Some(chat) = printed_for.as_deref() {
         crate::workbench::wire::printed_card(chat, &widget);
     }
-    announce(&state, &task["projectId"], &task["number"]);
-    announce_grids(&state, &announced, &grids);
     // The user's approve, reopen and plan-change answers are told to the
     // chat the task is assigned to, like a proposal's answer.
     if let Some(session) = tasks::told_chat(&actor, &action, &row).map(str::to_string) {
@@ -1065,7 +1060,7 @@ async fn owner_create(
         .await
         .map_err(failed)
         .and_then(refused_or);
-    let (task, grids, prompt) = match outcome {
+    let (task, _, prompt) = match outcome {
         Ok(created) => created,
         Err(error) => {
             if let Some(id) = &made {
@@ -1074,8 +1069,6 @@ async fn owner_create(
             return Err(error);
         }
     };
-    announce(state, &task["projectId"], &task["number"]);
-    announce_grids(state, &project, &grids);
     let telling = state.clone();
     let told = session.clone();
     let from = super::tell::from("grid", format!("You created task #{} from the grid", task["number"]));
@@ -1154,13 +1147,6 @@ fn refused_or<T>(outcome: Result<T, TaskError>) -> Result<T, ApiError> {
 }
 
 
-/// Tell every screen the project's tasks changed.
-pub(super) fn announce(state: &WorkbenchState, project: &Value, number: &Value) {
-    let _ = state.watch_polls.send(json!({
-        "type": "tasks.changed", "kind": "tasks.changed",
-        "projectId": project, "number": number,
-    }));
-}
 
 #[cfg(test)]
 mod tests {

@@ -56,6 +56,27 @@ interface WorkbenchListener {
   dropped: () => void;
 }
 
+/** One thing that changed on the server (server/src/workbench/changes.rs). */
+export interface Change {
+  /** `tasks`, `grids`, `runs`, `taskTypes` or `tasksSwitch`. */
+  kind: string;
+  /** The project id; for `runs`, the project folder; `*` for every project. */
+  key: string;
+  /** The grid slug, for a change to one grid. */
+  detail?: string;
+}
+
+/**
+ * What the server's change feed says: everything that changed since the
+ * revision this window last heard, or `reset` when it cannot say (the window
+ * had no place yet, or a place the server's database never reached).
+ */
+export interface ChangesFrame {
+  rev: number;
+  reset?: boolean;
+  changed?: Change[];
+}
+
 /** Told about one chat: the conversation as it stands, then the live tail. */
 interface ChatListener {
   snapshot: (data: string) => void;
@@ -76,6 +97,14 @@ const repositories = new Map<string, Set<RepositoryListener>>();
 const watchedFolders = new Map<string, Set<FolderListener>>();
 const bootstrappers = new Set<(data: string) => void>();
 const updaters = new Set<(data: string) => void>();
+const changers = new Set<(said: ChangesFrame) => void>();
+
+/**
+ * The last change revision this window heard. A connection opened again
+ * (after a drop, or to watch something else) starts from here, so the server
+ * tells it exactly what changed in between and nothing is lost.
+ */
+let changesRev: number | null = null;
 
 let source: WebSocket | null = null;
 /** Nothing is waiting to be unpacked. */
@@ -128,6 +157,11 @@ function shape(): string {
     params.set('chat', chat);
     params.set('since', String(furthestSeen(chat)));
   }
+  // The change feed rides on every connection, wanted or not yet: it costs a
+  // frame per write, and a copy opening later (a row's chip, a card scrolled
+  // into view) would otherwise change the shape and reopen the connection.
+  // It also keeps the window's revision moving while no copy is open.
+  if (changers.size > 0 || params.size > 0) params.set('changes', '1');
   return params.toString();
 }
 
@@ -190,7 +224,10 @@ function close(): void {
  * page's own address to be relative to.
  */
 function wire(want: string): string {
-  const path = apiUrl(`/api/live?${want}${unpacks() ? '&pack=gzip' : ''}`);
+  // Where the window stands is not part of the shape: it moves with every
+  // change heard, and a moving shape would reopen the connection each time.
+  const from = changesRev !== null ? `&changes_from=${changesRev}` : '';
+  const path = apiUrl(`/api/live?${want}${from}${unpacks() ? '&pack=gzip' : ''}`);
   const absolute = /^https?:/i.test(path) ? path : new URL(path, window.location.href).toString();
   return absolute.replace(/^http/i, 'ws');
 }
@@ -278,6 +315,18 @@ function heard(raw: string): void {
       watchedFolders.get(openFolder() ?? '')?.forEach((tell) => tell(paths));
       return;
     }
+    case 'changes': {
+      let told: ChangesFrame;
+      try {
+        told = JSON.parse(said) as ChangesFrame;
+      } catch {
+        return;
+      }
+      if (typeof told.rev !== 'number') return;
+      changesRev = told.rev;
+      changers.forEach((tell) => tell(told));
+      return;
+    }
     case 'bootstrap':
       bootstrappers.forEach((tell) => tell(said));
       return;
@@ -331,6 +380,7 @@ function nothingWanted(): boolean {
     chats.size === 0 &&
     bootstrappers.size === 0 &&
     updaters.size === 0 &&
+    changers.size === 0 &&
     repositories.size === 0 &&
     watchedFolders.size === 0
   );
@@ -514,6 +564,19 @@ export function onWorkbench(listener: WorkbenchListener): () => void {
   };
 }
 
+/**
+ * Hear every change to what the server keeps copies of, from where this
+ * window last stood (src/workbench/synced.ts is the one reader).
+ */
+export function onChanges(tell: (said: ChangesFrame) => void): () => void {
+  changers.add(tell);
+  reshape();
+  return () => {
+    changers.delete(tell);
+    reshape();
+  };
+}
+
 /** Watch dependency-install progress on the window's existing connection. */
 export function onBootstrap(tell: (data: string) => void): () => void {
   bootstrappers.add(tell);
@@ -573,6 +636,8 @@ export function forgetEverything(): void {
   chats.clear();
   bootstrappers.clear();
   updaters.clear();
+  changers.clear();
+  changesRev = null;
   missed = false;
   close();
   if (again !== null) {

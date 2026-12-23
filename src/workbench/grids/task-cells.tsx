@@ -8,8 +8,9 @@
  */
 import { useEffect, useState } from 'react';
 
-import { Grid3x3 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
+
+import { Grid3x3 } from 'lucide-react';
 
 import { gridBadge, ReferenceBadge } from '@/components/reference-badge';
 import { Button } from '@/components/ui/button';
@@ -18,8 +19,7 @@ import { tasks as tasksApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CellSquare } from '@/workbench/grids/grid-heatmap';
 import { CELL_STATES, STATE_LABEL, type CellState } from '@/workbench/grids/types';
-import { gridsChangedFor } from '@/workbench/grids/use-grids';
-import { onWorkbench } from '@/workbench/live-wire';
+import { changes, useSynced } from '@/workbench/synced';
 import type { ClaimShape, Task, TaskCell, TaskProposal } from '@/workbench/tasks/types';
 
 const isState = (state: string | null): state is CellState => !!state && (CELL_STATES as readonly string[]).includes(state);
@@ -82,20 +82,14 @@ export function TaskCells({ task }: { task: Pick<Task, 'projectId' | 'number' | 
   // The task moved: take its cells as it hands them over.
   useEffect(() => { setCells(task.cells ?? []); }, [task.cells, task.updatedAt]);
 
-  useEffect(() => {
-    if (!claims) return;
-    let alive = true;
-    const off = onWorkbench({
-      frame: (data) => {
-        if (!gridsChangedFor(data, projectId)) return;
-        tasksApi.get(projectId, number)
-          .then((found) => { if (alive) setCells(found.task.cells ?? []); })
-          .catch(() => {});
-      },
-      dropped: () => {},
-    });
-    return () => { alive = false; off(); };
-  }, [claims, projectId, number]);
+  // Cells change state in their grids, and the claim moves with the task.
+  const { data: read } = useSynced<TaskCell[] | null>(
+    claims ? `taskCells:${projectId}:${number}` : null,
+    changes.any(changes.grids(projectId), changes.tasks(projectId)),
+    () => tasksApi.get(projectId, number).then((found) => found.task.cells ?? []),
+    null,
+  );
+  useEffect(() => { if (read) setCells(read); }, [read]);
 
   if (cells.length === 0) return null;
   // A whole row, column or grid is said as one line rather than cell by cell.

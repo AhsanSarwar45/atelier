@@ -19,8 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request } from '@/lib/api';
 import { workingAsOne } from '@/workbench/chat-state';
 import { useLiveSessions } from '@/workbench/live';
-import { onWorkbench } from '@/workbench/live-wire';
-import { changesWaiting } from '@/workbench/waiting';
+import { useWaiting } from '@/workbench/waiting';
 
 /** One thing the app has to say, as the server hands it over. */
 export interface Notification {
@@ -129,25 +128,14 @@ export function useNotifications(): {
     }
   }, []);
 
+  // A task or grid changing can start or end something waiting on the user,
+  // which no chat's state says. The app's list of what waits is a synced copy
+  // (waiting.ts), so a new list is what asks again here.
+  const waiting = useWaiting();
+
   useEffect(() => {
     void load();
-  }, [load, standing]);
-
-  // A task or grid changing can start or end something waiting on the user,
-  // which no chat's state says; the feed announces those changes, and a
-  // dropped connection may have missed one.
-  useEffect(() => {
-    let missed = false;
-    return onWorkbench({
-      frame: (data) => {
-        if (missed || changesWaiting(data)) {
-          missed = false;
-          void load();
-        }
-      },
-      dropped: () => { missed = true; },
-    });
-  }, [load]);
+  }, [load, standing, waiting]);
 
   const clear = useCallback(async () => {
     // Cleared against the states the user was actually shown, not the states

@@ -233,8 +233,8 @@ write transaction:
   `git rev-parse HEAD` in the project folder. When HEAD has moved since a
   grid's `discovery.head`, it runs `git diff --name-only <old> <new>` and
   reruns the search for each grid whose `watch` matches a changed path. It
-  runs one grid at a time, at most one run per grid at once, and sends
-  `grids.changed` after each run. The per-window Git panel watcher
+  runs one grid at a time, at most one run per grid at once. Each run's
+  writes are named on the change feed like any other grid write. The per-window Git panel watcher
   (`routes/git_watch.rs`) is not reused. It only runs while a window
   subscribes to it, and discovery has to happen with no window open.
 
@@ -736,8 +736,9 @@ JSON is camelCase.
   `reopen verify discover note order`; none of them is an approval. Long
   actions (`prove`, `verify`, `discover`, `review`) run their commands
   before going to the writer.
-- Every change sends `{type: "grids.changed", kind: "grids.changed",
-  projectId, slug}` on the `workbench` feed.
+- Every write to a grid's tables is named on the change feed as
+  `{kind: "grids", key: projectId, detail: slug}` (a template change has no
+  `detail`); see docs/tasks.md, "The change feed".
 - Widget: `{type: "grid", event, grid: GridSummary, cell?, template?,
   audit?}`, validated in `media.rs` like `task`. A `template` widget has no
   `grid`; its `template` is `{name, projectId, columns, updatedAt,
@@ -805,13 +806,13 @@ When the app opens a database from an older build, `bring_over` in
   **Re-check**, and **Reopen** (with a reason) when proved or N/A.
 - **Cards** (widget `grid`): draft, template, N/A, prove, audit and discover
   cards are read-only summaries; none carries a button for the user. Every
-  card rereads on `grids.changed`. Draft cards start open. Others start
+  card rereads when the change feed names the project's grids. Draft cards start open. Others start
   folded (as in `opensByDefault`).
 - **`@` menu.** Adds "Draft a coverage grid" (`@matrix `), "Audit a grid"
   (`@audit ` then grid slugs offered), and grids by title (`@grid:slug`) in
   `mention.rs`.
-- Hooks: `useGrids(projectId)` and `useGrid(projectId, slug)`, refetched on
-  `grids.changed`, modelled on `useTasks`.
+- Hooks: `useGrids(projectId)` and `useGrid(projectId, slug)`, kept current by
+  the synced store (`src/workbench/synced.ts`), like `useTasks`.
 
 ## Agent guidance
 
@@ -916,7 +917,7 @@ throwaway grid; never the user's app on port 3008):
 ## Rollout
 
 1. Server: schema, `grids::apply`, row search, proof and fingerprints, CLI,
-   routes, `grids.changed`, unit tests.
+   routes, the change feed, unit tests.
 2. Task integration: `cells` on create/propose/done, the grid
    reference kinds (`@grid`, `@matrix`, `@audit`) on both sides, widget
    validation, reconnect lines.

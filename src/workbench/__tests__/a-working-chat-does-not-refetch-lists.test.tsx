@@ -22,7 +22,7 @@ vi.mock('@/lib/api', () => ({
 
 let live: Record<string, unknown>[] = [];
 vi.mock('@/workbench/live', () => ({ useLiveSessions: () => live }));
-vi.mock('@/workbench/live-wire', () => ({ onWorkbench: () => () => undefined }));
+vi.mock('@/workbench/live-wire', () => ({ onWorkbench: () => () => undefined, onChanges: () => () => undefined }));
 
 function aChat(id: string, state: string) {
   return { id, state, provider: 'claude', projectId: 'project-1', projectPath: '/project', externalId: null, model: null };

@@ -33,15 +33,6 @@ fn refused_or<T>(outcome: Result<T, TaskError>) -> Result<T, ApiError> {
     }
 }
 
-/// Tell every screen these grids changed.
-pub(super) fn announce_grids(state: &WorkbenchState, project: &str, slugs: &[String]) {
-    for slug in slugs {
-        let _ = state.watch_polls.send(json!({
-            "type": "grids.changed", "kind": "grids.changed", "projectId": project, "slug": slug,
-        }));
-    }
-}
-
 fn folder_path(state: &WorkbenchState, project: &str) -> Option<PathBuf> {
     project_folder(state, project).map(PathBuf::from).filter(|path| path.is_dir())
 }
@@ -476,7 +467,6 @@ async fn respond(
             touched.push(slug.clone());
         }
     }
-    announce_grids(state, project, &touched);
     let grid = match &outcome.slug {
         Some(slug) => Some(grid_detail(state, project, slug).await?),
         None => None,
@@ -691,7 +681,6 @@ async fn verify(state: &WorkbenchState, request: Request) -> Result<Json<Value>,
     for (row, col) in &targets {
         match verify_one(state, &request, row, col).await {
             Ok(outcome) => {
-                announce_grids(state, &project, std::slice::from_ref(&slug));
                 match outcome.failed {
                     Some(reason) => failures.push(format!("{slug}.{row}.{col}: {reason}")),
                     None => passed += 1,
@@ -776,7 +765,6 @@ async fn watch_tick(state: &WorkbenchState) {
             match discover(state, &project, &slug, None, "app").await {
                 Ok(outcome) => {
                     tracing::info!(project = %project, grid = %slug, "{}", outcome.summary);
-                    announce_grids(state, &project, std::slice::from_ref(&slug));
                 }
                 Err(error) => tracing::warn!(project = %project, grid = %slug, "grid discovery failed: {}", error.message),
             }

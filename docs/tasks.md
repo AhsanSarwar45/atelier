@@ -592,7 +592,7 @@ are no commits or git could not tell (see Merging).
   types change (`change.action` `create edit disable enable`, or `undo` with `scope` and,
   from a card, the change's `id`). `widget` is the `taskTypes` card
   (`{projectId, scope, summary, change}`) for a change made in a project.
-  It sends `taskTypes.changed {projectId, summary}` to the app.
+  The change feed names it as `{kind: "taskTypes", key: projectId or "*"}`.
 - `POST /api/workbench/task` with `{action, actor, session?, project?, number?, payload?}`
   → `{task, widget, summary}` or `400 {error}`. `actor` is `agent` (the CLI; `session`
   required, project comes from the session) or `owner` (the UI; `project`
@@ -612,9 +612,28 @@ are no commits or git could not tell (see Merging).
 - `GET /api/workbench/task-proposals/:project/:id` → `{proposal}`, where a
   proposal is `{projectId, id, sessionId, type, title, why, plan, status,
   taskNumber, createdAt, decidedAt, note}`.
-- Every change sends `{type: "tasks.changed", projectId, number}` on the live
-  `workbench` feed (the frame also carries `kind: "tasks.changed"`, like the
-  feed's other frames). Clients refetch.
+- Every change is named on the change feed (below). Clients read again.
+
+### The change feed
+
+Every write the app's screens copy is recorded in `workbench.db` by
+triggers (`server/src/workbench/changes.rs`): a single revision counter and
+one `change_topic` row per thing changed, at the revision of its last
+change. Writes kept in files (task types, the tasks switch) record theirs
+the same way. Kinds: `tasks` (key: project, also proposals), `grids` (key:
+project, detail: slug), `runs` (key: project folder), `taskTypes` and
+`tasksSwitch` (key: project, or `*` for the install).
+
+A window asks the live feed for `changes=1&changes_from=REV`, where REV is
+the last revision it heard. The feed answers `{rev, changed: [...]}` with
+everything since REV, each thing once, then again after each write. With no
+REV, or one the server never reached, it answers `{rev, reset: true}` and
+the window reads every copy again. Nothing is lost to a slow or closed
+connection: it is caught up from its revision when it reads again.
+
+The window keeps each copy in `src/workbench/synced.ts`, which reads it
+again when the feed names it, retries a failed read with backoff, and reads
+again after a refused write.
 
 The `task` widget is `{type: "task", event, task, detail?}`, where `event`
 is the action that produced it and `task` is the snapshot after it.
@@ -853,8 +872,8 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
   its plan, each item's checks folded under it with any weak-check flags, with **Create task**, **Work without a task**, **Request changes**
   (a note box and Send) and **Cancel** while it waits, and what became of
   it once answered: a note sent back shows as "Changes requested: <note>",
-  and a proposal replaced by a newer one folds to one line. It rereads the proposal on
-  `tasks.changed`, so an answer given elsewhere shows.
+  and a proposal replaced by a newer one folds to one line. It rereads the proposal when
+  the change feed names the project's tasks, so an answer given elsewhere shows.
 - **Merged badge** on a done task's card, next to its commits.
 - **Why this type**: a fold under a task's or proposal's header with the
   agent's reason for each type, its own type's first.
