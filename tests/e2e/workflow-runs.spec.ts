@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -68,7 +68,8 @@ test.afterAll(async ({ request }) => {
 });
 
 test('runs a workflow on a picked item and follows it to its chat', async ({ page, request }) => {
-  await seed(request, [flow(`printf '%s' '${ITEMS}'`)]);
+  const ticket = flow(`printf '%s' '${ITEMS}'`);
+  await seed(request, [{ ...ticket, setup: { ...ticket.setup, delete_worktree_after_completion: false } }]);
   await openFlow(page);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Run Ticket flow' });
@@ -89,6 +90,7 @@ test('runs a workflow on a picked item and follows it to its chat', async ({ pag
 
   const listed = await (await request.get(`/api/workbench/workflow-runs?projectPath=${encodeURIComponent(project.path)}`)).json();
   const started = listed.runs.find((r: any) => r.item.identifier === 'KEY-1');
+  expect(started.cleanup.action).toBe('keep');
   expect(execFileSync('git', ['-C', started.cwd, 'rev-parse', '--abbrev-ref', 'HEAD']).toString().trim()).toBe('feature/key-1-fix-login');
 
   await row.getByRole('link', { name: 'Open chat' }).click();
@@ -104,6 +106,14 @@ test('the stage prompt is drawn as an automated message, on a phone too', async 
   await dialog.getByRole('button', { name: 'Start', exact: true }).click();
   const row = page.getByTestId('workflow-runs').getByTestId('workflow-run').filter({ hasText: 'KEY-2' });
   await expect(row.getByText('Done', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText('Deleted', { exact: true })).toBeVisible();
+  const listed = await (await request.get(`/api/workbench/workflow-runs?projectPath=${encodeURIComponent(project.path)}`)).json();
+  const completed = listed.runs.find((r: any) => r.item.identifier === 'KEY-2');
+  expect(completed.cleanup).toMatchObject({ action: 'delete', path: completed.cwd });
+  expect(existsSync(completed.cwd)).toBe(false);
+  const git = (...args: string[]) => execFileSync('git', ['-C', project.path, ...args]).toString();
+  expect(git('worktree', 'list', '--porcelain')).not.toContain(completed.cwd);
+  expect(git('branch', '--list')).toContain('feature/key-2-rename-courses');
   await row.getByRole('link', { name: 'Open chat' }).click();
 
   const automated = page.locator('[data-testid="automated-message"][data-from="workflow"]').first();

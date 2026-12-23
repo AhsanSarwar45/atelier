@@ -1571,16 +1571,36 @@ export async function saveMemorySettings(settings: MemorySettings): Promise<Memo
 }
 
 /** One cleanup rule (server/src/workbench/cleanup.rs). */
+export interface CleanupConditions {
+  workflowId?: string | null;
+  workflowStates?: string[] | null;
+  taskStates?: string[] | null;
+  chatStates?: string[] | null;
+  gitStates?: string[] | null;
+  includeShared?: boolean;
+  includeReused?: boolean;
+  includeUnpushed?: boolean;
+  includeRetained?: boolean;
+}
+
+export interface CleanupDecision {
+  action: 'delete' | 'keep' | 'failed';
+  path: string;
+  reason: string;
+}
+
 export interface StorageRule {
   id: string;
   enabled: boolean;
   amount: number;
   unit: 'days' | 'weeks' | 'months';
-  delete: 'chats' | 'archive' | 'images' | 'files' | 'output';
+  delete: 'chats' | 'archive' | 'images' | 'files' | 'output' | 'worktrees';
+  conditions?: CleanupConditions | null;
   projectId?: string | null;
 }
 
 export interface StorageRunReport {
+  worktrees?: CleanupDecision[];
   at: string;
   chats: number;
   archived?: number;
@@ -1599,6 +1619,7 @@ export interface StorageRules {
 }
 
 export interface StorageEffect {
+  worktrees?: CleanupDecision[];
   id: string;
   chats: number;
   items: number;

@@ -8,6 +8,7 @@
 
 use super::tell::{account_stopped, tell_chat, When};
 use super::{ApiError, WorkbenchState};
+use crate::workbench::cleanup_policy::{self, Checkout, Decision};
 use crate::workbench::protocol::{Command, CommandKind};
 use crate::workbench::workflows::{self, Agent, Stage, StageKind, TriggerKind, Workflow};
 use axum::{
@@ -88,6 +89,8 @@ struct Run {
     status: String,
     session: Option<String>,
     cwd: Option<String>,
+    checkout: Option<Checkout>,
+    cleanup: Option<Decision>,
     attempts: Map<String, Value>,
     /// Reminders sent in a row for turns that ended without a report.
     reminders: i64,
@@ -104,13 +107,13 @@ impl Run {
         json!({
             "id": self.id, "projectId": self.project_id, "projectPath": self.project_path,
             "workflow": self.workflow, "item": self.item, "stage": self.stage, "status": self.status,
-            "sessionId": self.session, "cwd": self.cwd, "attempts": self.attempts, "note": self.note, "agent": self.agent,
+            "sessionId": self.session, "cwd": self.cwd, "cleanup": self.cleanup, "attempts": self.attempts, "note": self.note, "agent": self.agent,
         })
     }
 }
 
 const COLUMNS: &str =
-    "id, project_id, project_path, workflow_id, item, stage, status, session_id, cwd, attempts, reminders, note, agent, report";
+    "id, project_id, project_path, workflow_id, item, stage, status, session_id, cwd, attempts, reminders, note, agent, report, checkout, cleanup";
 
 fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Run> {
     let item: String = row.get(4)?;
@@ -125,6 +128,8 @@ fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Run> {
         status: row.get(6)?,
         session: row.get(7)?,
         cwd: row.get(8)?,
+        checkout: row.get::<_, Option<String>>(14)?.and_then(|s| serde_json::from_str(&s).ok()),
+        cleanup: row.get::<_, Option<String>>(15)?.and_then(|s| serde_json::from_str(&s).ok()),
         attempts: serde_json::from_str(&attempts).unwrap_or_default(),
         reminders: row.get(10)?,
         note: row.get(11)?,
@@ -170,11 +175,11 @@ async fn save(state: &WorkbenchState, run: &Run) -> Result<(), String> {
         .write_tasks(move |store| {
             store.connection().execute(
                 "UPDATE workflow_run SET stage = ?2, status = ?3, session_id = ?4, cwd = ?5, attempts = ?6,
-                   reminders = ?7, note = ?8, updated_at = ?9, report = ?10 WHERE id = ?1",
+                   reminders = ?7, note = ?8, updated_at = ?9, report = ?10, checkout = ?11 WHERE id = ?1 AND status != 'done'",
                 params![
                     run.id, run.stage, run.status, run.session, run.cwd,
                     Value::Object(run.attempts.clone()).to_string(), run.reminders, run.note, now(),
-                    run.report.as_ref().map(Value::to_string)
+                    run.report.as_ref().map(Value::to_string), run.checkout.as_ref().map(|c| json!(c).to_string())
                 ],
             )
         })
@@ -333,10 +338,10 @@ async fn items(project_path: &str, workflow: &Workflow) -> Result<Vec<Value>, St
 
 /// The worktree a run works in: the one already on the item's branch, or a
 /// new one, starting the branch from the workflow's base when it is new.
-async fn worktree(project_path: &str, branch: &str, base: Option<&str>) -> Result<String, String> {
+async fn worktree(project_path: &str, branch: &str, base: Option<&str>) -> Result<(String, bool), String> {
     let repo = Path::new(project_path);
     if let Some(path) = crate::routes::git::tree_on_branch(repo, branch).await {
-        return Ok(path);
+        return Ok((path, true));
     }
     let exists = |reference: String| async move {
         crate::routes::git::run_git(repo, &["rev-parse", "--verify", "--quiet", &reference])
@@ -353,7 +358,7 @@ async fn worktree(project_path: &str, branch: &str, base: Option<&str>) -> Resul
     };
     crate::routes::git::add_tree(repo, &request)
         .await
-        .map(|entry| entry.path)
+        .map(|entry| (entry.path, false))
         .map_err(|refused| format!("Could not make the worktree for {branch}: {}", refused.said()))
 }
 
@@ -500,7 +505,12 @@ async fn begin(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result
     } else {
         branch.trim().to_string()
     };
-    let cwd = worktree(&run.project_path, &branch, flow.setup.base.as_deref()).await?;
+    let (cwd, reused) = worktree(&run.project_path, &branch, flow.setup.base.as_deref()).await?;
+    run.checkout = Checkout::register(Path::new(&run.project_path), Path::new(&cwd), reused).await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, %cwd, "Cannot identify checkout for cleanup");
+            None
+        });
     let session = uuid::Uuid::new_v4().to_string();
     let title = item_label(&item);
     let mut fields = Map::from_iter([
@@ -628,6 +638,50 @@ fn paused(level: u8) -> String {
     format!("Paused: usage at {level}%")
 }
 
+/// Claim completion durably before removing anything. Replayed reports after
+/// a restart can never delete a new checkout that has taken the old path.
+async fn complete(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result<(), String> {
+    let retained = !flow.setup.delete_worktree_after_completion.unwrap_or(true);
+    let path = Path::new(run.cwd.as_deref().unwrap_or(&run.project_path));
+    let reason = match (retained, &run.checkout) {
+        (true, _) => "Deletion disabled in workflow settings",
+        (_, None) => "No verified linked worktree",
+        _ => "Cleanup interrupted",
+    };
+    let initial = Decision::keep(path, reason);
+    let pending = json!(initial).to_string();
+    let id = run.id.clone();
+    let claimed = state.database().write_tasks(move |store| {
+        store.connection().execute(
+            "UPDATE workflow_run SET status='done',note=NULL,report=NULL,retained=?2,cleanup=?3,updated_at=?4
+             WHERE id=?1 AND cleanup IS NULL AND status IN ('running','needs_owner','waiting')",
+            params![id, retained, pending, now()])
+    }).await?.map_err(|e| e.to_string())?;
+    if claimed == 0 {
+        if let Some(latest) = run_by_id(state, &run.id).await? {
+            *run = latest;
+        }
+        return Ok(());
+    }
+    run.status = "done".into();
+    run.note = None;
+    run.report = None;
+    run.cleanup = Some(initial);
+    if let Some(checkout) = run.checkout.as_ref().filter(|_| !retained) {
+        let conditions = flow.setup.worktree_conditions.clone().unwrap_or_default();
+        let decision = cleanup_policy::finish(state.registry(), Path::new(&run.project_path), checkout, &conditions).await;
+        let outcome = json!(decision).to_string();
+        let id = run.id.clone();
+        run.cleanup = Some(decision);
+        state.database().write_tasks(move |store| {
+            store.connection().execute("UPDATE workflow_run SET cleanup=?2 WHERE id=?1", params![id,outcome])
+        }).await?.map_err(|e| e.to_string())?;
+        state.publish_external_sessions().await;
+    }
+    announce_runs(state, &run.project_path);
+    Ok(())
+}
+
 /// Take the route for `outcome` from the run's stage; a stage with no routes
 /// finishes the run.
 async fn follow(state: &WorkbenchState, flow: &Workflow, run: &mut Run, outcome: &str) -> Result<(), String> {
@@ -635,9 +689,7 @@ async fn follow(state: &WorkbenchState, flow: &Workflow, run: &mut Run, outcome:
         return hold(state, run, format!("The workflow has no stage {}", run.stage)).await;
     };
     if stage.routes.is_empty() {
-        run.status = "done".into();
-        run.note = None;
-        return save(state, run).await;
+        return complete(state, flow, run).await;
     }
     match stage.routes.iter().find(|route| route.outcome.trim().eq_ignore_ascii_case(outcome.trim())) {
         Some(route) => {
@@ -1100,7 +1152,9 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask
         "continue" | "stop" => {
             let id = needs(&ask.run, "run")?;
             let mut run = run_by_id(&state, id).await?.ok_or_else(|| ApiError::not_found(format!("No run {id}")))?;
-            if ask.action == "stop" {
+            if run.status == "done" {
+                return Err("This run has already completed".to_string().into());
+            } else if ask.action == "stop" {
                 run.status = "stopped".into();
                 run.note = None;
                 save(&state, &run).await?;

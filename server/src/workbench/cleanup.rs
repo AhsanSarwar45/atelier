@@ -1,8 +1,7 @@
-//! Clearing old chats by the user's rules.
+//! Clearing old chats and worktrees according to Storage rules.
 //!
-//! A rule names an age, what to do with chats older than that — delete the
-//! whole chat, archive it, remove only its images or only its other files,
-//! or shorten its long tool output — and optionally one project. Rules are
+//! A rule specifies an age, an action and optional project and activity
+//! filters. Worktree deletion has its own action and Git conditions. Rules are
 //! kept in the settings table as one list (`storage.cleanup.rules`); none are
 //! set by default, and with none set nothing is ever removed.
 //!
@@ -12,8 +11,7 @@
 //! chat leaves the record for a compressed file of its own and can be put
 //! back; a rule that deletes chats deletes archives of that age too. Images
 //! and files are marked removed in the storage index and their stored file is
-//! deleted once no chat still shows it. Chats linked to a card that is still
-//! open are left alone unless the user turns that off.
+//! deleted once no chat still shows it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -24,6 +22,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use super::cleanup_policy::{self, Conditions, Decision, Snapshot};
 use super::protocol::{Command, CommandKind};
 use super::registry::WorkbenchRegistry;
 use super::storage_index::{AssetReferences, Indexed, Kind, StorageIndex};
@@ -76,6 +75,7 @@ pub enum Target {
     Images,
     Files,
     Output,
+    Worktrees,
 }
 
 impl Target {
@@ -104,6 +104,8 @@ pub struct Rule {
     /// One project, or every project when absent.
     #[serde(default)]
     pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<Conditions>,
 }
 
 impl Rule {
@@ -125,6 +127,9 @@ pub fn check(rules: &[Rule]) -> Result<(), String> {
     for rule in rules {
         if rule.id.trim().is_empty() || !ids.insert(rule.id.as_str()) {
             return Err("Each rule needs its own ID.".into());
+        }
+        if let Some(conditions) = &rule.conditions {
+            conditions.validate()?;
         }
         if rule.amount == 0 || rule.days() > LONGEST_DAYS {
             return Err(format!("Age must be between 1 day and {} years.", LONGEST_DAYS / 365));
@@ -153,6 +158,8 @@ pub fn save_rules(settings: &crate::db::Database, rules: &[Rule]) -> Result<(), 
 #[serde(rename_all = "camelCase")]
 pub struct RunReport {
     pub at: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worktrees: Vec<Decision>,
     pub chats: usize,
     #[serde(default)]
     pub archived: usize,
@@ -162,7 +169,7 @@ pub struct RunReport {
     pub images: usize,
     pub files: usize,
     pub bytes: u64,
-    /// Chats a rule matched that could not be cleared, with the first reason.
+    /// Items a rule matched that could not be cleared, with the first reason.
     pub failed: usize,
     #[serde(default)]
     pub error: Option<String>,
@@ -194,6 +201,8 @@ pub struct Chat {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Effect {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub worktrees: Vec<Decision>,
     pub id: String,
     /// Chats the rule deletes or archives, or chats it removes from.
     pub chats: usize,
@@ -233,10 +242,11 @@ fn broadest(rules: &[Rule], applies: impl Fn(&Rule) -> bool) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
-fn applies(rule: &Rule, project: &str, last_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+fn applies(rule: &Rule, project: &str, last_at: DateTime<Utc>, now: DateTime<Utc>, id: &str, snapshot: &Snapshot) -> bool {
     rule.enabled
         && last_at < now - chrono::Duration::days(rule.days() as i64)
         && rule.project_id.as_ref().is_none_or(|p| p == project)
+        && rule.conditions.as_ref().is_none_or(|c| c.exclusion(&snapshot.chat(id), false).is_none())
 }
 
 /// Decide what a list of rules does to the chats as they stand.
@@ -253,6 +263,7 @@ pub fn plan(
     indexed: &Indexed,
     sizes: &HashMap<String, u64>,
     now: DateTime<Utc>,
+    snapshot: &Snapshot,
 ) -> Plan {
     let mut effects: Vec<Effect> = rules
         .iter()
@@ -276,7 +287,7 @@ pub fn plan(
         refs_by_chat.entry(r.session_id.as_str()).or_default().push(r);
     }
     for chat in &by_age {
-        let Some(at) = broadest(rules, |rule| rule.delete.removes() && applies(rule, &chat.project_id, chat.last_at, now))
+        let Some(at) = broadest(rules, |rule| rule.delete.removes() && applies(rule, &chat.project_id, chat.last_at, now, &chat.id, snapshot))
         else {
             continue;
         };
@@ -303,7 +314,7 @@ pub fn plan(
             continue;
         };
         let Some(at) =
-            broadest(rules, |rule| rule.delete == Target::Chats && applies(rule, &archive.project_id, last_at, now))
+            broadest(rules, |rule| rule.delete == Target::Chats && applies(rule, &archive.project_id, last_at, now, &archive.id, snapshot))
         else {
             continue;
         };
@@ -322,7 +333,7 @@ pub fn plan(
             continue;
         }
         if let Some(at) =
-            broadest(rules, |rule| rule.delete == Target::Output && applies(rule, &chat.project_id, chat.last_at, now))
+            broadest(rules, |rule| rule.delete == Target::Output && applies(rule, &chat.project_id, chat.last_at, now, &chat.id, snapshot))
         {
             if let Some((events, bytes)) = indexed.trimmable.get(&chat.id).filter(|(events, _)| *events > 0) {
                 effects[at].chats += 1;
@@ -333,7 +344,7 @@ pub fn plan(
         }
         for kind in [Kind::Images, Kind::Files] {
             let Some(at) = broadest(rules, |rule| {
-                rule.delete.kind() == Some(kind) && applies(rule, &chat.project_id, chat.last_at, now)
+                rule.delete.kind() == Some(kind) && applies(rule, &chat.project_id, chat.last_at, now, &chat.id, snapshot)
             }) else {
                 continue;
             };
@@ -560,10 +571,26 @@ impl Cleaner {
         Ok((answer[0].as_i64().unwrap_or(0), answer[1].as_u64().unwrap_or(0)))
     }
 
-    pub async fn preview(&self, registry: &WorkbenchRegistry, rules: &[Rule]) -> Result<Vec<Effect>, String> {
+    async fn evaluate(&self, registry: &WorkbenchRegistry, rules: &[Rule], execute: bool) -> Result<(Plan, Vec<Decision>), String> {
         check(rules)?;
-        let found = self.gather(registry, false).await?;
-        Ok(plan(rules, &found.chats, &found.archived, &found.indexed, &found.sizes, Utc::now()).effects)
+        let now = Utc::now();
+        let snapshot = if rules.iter().any(|r| r.enabled && (r.conditions.is_some() || r.delete == Target::Worktrees)) {
+            Snapshot::read(registry).await?
+        } else {
+            Snapshot::default()
+        };
+        let mut plan = if rules.iter().any(|r| r.enabled && r.delete != Target::Worktrees) {
+            let found = self.gather(registry, execute).await?;
+            plan(rules, &found.chats, &found.archived, &found.indexed, &found.sizes, now, &snapshot)
+        } else {
+            plan(rules, &[], &[], &Indexed::default(), &HashMap::new(), now, &snapshot)
+        };
+        let decisions = cleanup_policy::storage(registry, &self.settings, &snapshot, rules, &mut plan.effects, execute, now).await?;
+        Ok((plan, decisions))
+    }
+
+    pub async fn preview(&self, registry: &WorkbenchRegistry, rules: &[Rule]) -> Result<Vec<Effect>, String> {
+        Ok(self.evaluate(registry, rules, false).await?.0.effects)
     }
 
     /// Follow the saved rules now. Refused while another run is going.
@@ -572,13 +599,24 @@ impl Cleaner {
             return Err("A cleanup is already running.".into());
         };
         let rules = rules(&self.settings)?;
-        let found = self.gather(registry, true).await?;
-        let plan = plan(&rules, &found.chats, &found.archived, &found.indexed, &found.sizes, Utc::now());
+        let (plan, worktrees) = self.evaluate(registry, &rules, true).await?;
         let before = self.disk_bytes();
         let mut report = RunReport {
+            worktrees,
             at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             ..RunReport::default()
         };
+        for decision in &report.worktrees {
+            if decision.action == "failed" {
+                report.failed += 1;
+                report.error.get_or_insert_with(|| decision.reason.clone());
+            }
+        }
+        if rules.iter().any(|r| r.enabled && r.delete == Target::Worktrees)
+            && !rules.iter().any(|r| r.enabled && r.delete != Target::Worktrees)
+        {
+            return self.record(report);
+        }
         let fail = |report: &mut RunReport, error: String| {
             report.failed += 1;
             report.error.get_or_insert(error);
@@ -616,7 +654,7 @@ impl Cleaner {
         // Threads Codex's own agents began are no chat of the app's, so no
         // rule ever matches them; they go at the age the youngest rule that
         // removes chats names, and never without such a rule.
-        let youngest = rules.iter().filter(|rule| rule.enabled && rule.delete.removes()).map(Rule::days).min();
+        let youngest = rules.iter().filter(|rule| rule.enabled && rule.delete.removes() && rule.conditions.is_none() && rule.project_id.is_none()).map(Rule::days).min();
         let codex_bytes = match youngest {
             Some(days) => {
                 super::codex_sweep::sweep_every_home(registry, Duration::from_secs(u64::from(days) * 86_400)).await
@@ -654,6 +692,10 @@ impl Cleaner {
         // The Codex homes are not among what `disk_bytes` measures; what the
         // sweep gave back is measured on their own files and added here.
         report.bytes = before.saturating_sub(self.disk_bytes()) + codex_bytes;
+        self.record(report)
+    }
+
+    fn record(&self, report: RunReport) -> Result<RunReport, String> {
         let text = serde_json::to_string(&report).map_err(|e| e.to_string())?;
         self.settings
             .set_setting(LAST_RUN, Some(&text))
@@ -1008,6 +1050,8 @@ fn unused_files(media: &Path, indexed: &Indexed) -> Vec<(String, u64)> {
 /// Publish what this copy shows, when its index is complete, and take in what
 /// every other copy sharing the store shows, so neither plans to remove it.
 fn shared_references(index: &StorageIndex, media: &Path, indexed: &mut Indexed, complete: bool) -> Result<(), String> {
+    // A new installation has no media directory until its first upload.
+    if !media.try_exists().map_err(|e| e.to_string())? { return Ok(()); }
     let references = AssetReferences::beside(media);
     let copy = std::fs::canonicalize(index.chats_path()).unwrap_or_else(|_| index.chats_path().to_path_buf());
     if complete {
@@ -1173,6 +1217,7 @@ mod tests {
             unit: Unit::Days,
             delete,
             project_id: project.map(String::from),
+            conditions: None,
         }
     }
 
@@ -1223,14 +1268,14 @@ mod tests {
             rule("archive", 30, Target::Archive, None),
         ];
         let archived = vec![archive("old", 400, &[B], now), archive("young", 100, &[], now)];
-        let plan = plan(&rules, &chats, &archived, &indexed, &sizes, now);
+        let plan = plan(&rules, &chats, &archived, &indexed, &sizes, now, &Snapshot::default());
         assert_eq!(plan.archive, vec!["recent"]);
         assert!(plan.delete.is_empty());
         assert_eq!(plan.drop, vec!["old"]);
         // The archived chat keeps its image; the deleted archive frees its own.
         assert_eq!(plan.free, vec![B.to_string()]);
-        assert_eq!(plan.effects[0], Effect { id: "delete".into(), chats: 1, items: 0, bytes: 27 });
-        assert_eq!(plan.effects[1], Effect { id: "archive".into(), chats: 1, items: 0, bytes: 700 });
+        assert_eq!(plan.effects[0], Effect { worktrees: Vec::new(), id: "delete".into(), chats: 1, items: 0, bytes: 27 });
+        assert_eq!(plan.effects[1], Effect { worktrees: Vec::new(), id: "archive".into(), chats: 1, items: 0, bytes: 700 });
     }
 
     #[test]
@@ -1242,7 +1287,7 @@ mod tests {
             rule("older", 180, Target::Chats, None),
             rule("all", 90, Target::Chats, None),
         ];
-        let plan = plan(&rules, &chats, &[], &Indexed::default(), &HashMap::new(), now);
+        let plan = plan(&rules, &chats, &[], &Indexed::default(), &HashMap::new(), now, &Snapshot::default());
         let credited: Vec<usize> = plan.effects.iter().map(|e| e.chats).collect();
         assert_eq!(credited, vec![0, 0, 2]);
     }
@@ -1261,11 +1306,11 @@ mod tests {
             rule("images", 30, Target::Images, None),
             rule("chats", 90, Target::Chats, None),
         ];
-        let plan = plan(&rules, &chats, &[], &indexed, &sizes, now);
+        let plan = plan(&rules, &chats, &[], &indexed, &sizes, now, &Snapshot::default());
         assert_eq!(plan.delete, vec!["old"]);
         // `old` belongs to the chat rule, so the images rule only takes `mid`.
-        assert_eq!(plan.effects[0], Effect { id: "images".into(), chats: 1, items: 1, bytes: 0 });
-        assert_eq!(plan.effects[1], Effect { id: "chats".into(), chats: 1, items: 0, bytes: 20 });
+        assert_eq!(plan.effects[0], Effect { worktrees: Vec::new(), id: "images".into(), chats: 1, items: 1, bytes: 0 });
+        assert_eq!(plan.effects[1], Effect { worktrees: Vec::new(), id: "chats".into(), chats: 1, items: 0, bytes: 20 });
         // A is still shown by `new`; B has been removed from both chats that showed it;
         // the PDF is not an image.
         assert_eq!(plan.free, vec![B.to_string()]);
@@ -1281,7 +1326,7 @@ mod tests {
         let mut off = rule("off", 1, Target::Chats, None);
         off.enabled = false;
         let rules = vec![off, rule("p-only", 30, Target::Chats, Some("p"))];
-        let plan = plan(&rules, &chats, &[], &Indexed::default(), &HashMap::new(), now);
+        let plan = plan(&rules, &chats, &[], &Indexed::default(), &HashMap::new(), now, &Snapshot::default());
         assert_eq!(plan.delete, vec!["mine"]);
         assert_eq!(plan.effects[0].chats, 0);
     }
@@ -1292,7 +1337,7 @@ mod tests {
         let mut indexed = refs(&[(A, "c", 2)]);
         indexed.cleared.insert(("c".into(), Kind::Images), 2);
         let sizes = HashMap::from([(A.to_string(), 10)]);
-        let plan = plan(&[rule("i", 1, Target::Images, None)], &[chat("c", "p", 5, now)], &[], &indexed, &sizes, now);
+        let plan = plan(&[rule("i", 1, Target::Images, None)], &[chat("c", "p", 5, now)], &[], &indexed, &sizes, now, &Snapshot::default());
         assert_eq!(plan.effects[0].chats, 0);
         assert!(plan.clear.is_empty() && plan.free.is_empty());
     }

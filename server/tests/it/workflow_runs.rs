@@ -910,6 +910,100 @@ fn an_older_run_table_gains_the_agent_column() {
     assert!(columns.iter().any(|c| c == "reminders"), "the run table did not gain the reminders column: {columns:?}");
     let kept: i64 = connection.query_row("SELECT count(*) FROM workflow_run", [], |row| row.get(0)).unwrap();
     assert_eq!(kept, 1, "upgrading the run table lost a run");
+    let unprocessed: bool = connection.query_row(
+        "SELECT checkout IS NULL AND cleanup IS NULL AND retained = 0 FROM workflow_run WHERE id = 'r'",
+        [], |row| row.get(0),
+    ).unwrap();
+    assert!(unprocessed, "migration scheduled a completed run for cleanup");
+}
+
+#[tokio::test]
+async fn cleanup_waits_for_the_final_turn_and_never_repeats_after_restart() {
+    let f = fixture().await;
+    let mut flow = ticket_flow();
+    flow["stages"] = json!([agent("finish", "Finish", json!([]))]);
+    save(&f, flow);
+    let run = start(&f, "ticket", item(1)).await;
+    let cwd = run["cwd"].as_str().unwrap();
+    let id = session(&run);
+    told_more(&f, &id, 0).await;
+    let (status, _) = report(&f, &id, "done", json!({"outcome":"done"})).await;
+    assert_eq!(status, 200);
+    assert!(std::path::Path::new(cwd).exists());
+    assert!(runs(&f).await[0]["cleanup"].is_null());
+    replies(&f, &id, "Finished").await;
+    let completed = run_where(&f, &run["id"], |r| r["cleanup"]["action"] == "delete").await;
+    assert_eq!(completed["cleanup"]["action"], "delete", "{completed}");
+    assert!(!std::path::Path::new(cwd).exists());
+    git(&f.repo, &["worktree", "add", cwd, "feature/key-1-fix-login"]);
+    let rebooted = restart(&f);
+    ticks(&rebooted, 2).await;
+    assert_eq!(runs(&rebooted).await[0]["cleanup"], completed["cleanup"]);
+    assert_eq!(git(cwd, &["branch", "--show-current"]), "feature/key-1-fix-login");
+}
+
+#[tokio::test]
+async fn unpushed_work_requires_an_explicit_choice_and_the_branch_survives() {
+    for include in [false, true] {
+        let f = fixture().await;
+        let mut flow = ticket_flow();
+        flow["stages"] = json!([{"id":"approve","kind":"approval","name":"Approve","prompt":"Approve","routes":[]}]);
+        flow["setup"]["worktree_conditions"] = json!({"includeUnpushed":include});
+        save(&f, flow);
+        let run = start(&f, "ticket", item(1)).await;
+        let cwd = run["cwd"].as_str().unwrap();
+        git(cwd, &["commit", "--no-gpg-sign", "--allow-empty", "-qm", "Local work"]);
+        let head = git(cwd, &["rev-parse", "HEAD"]);
+        let (status, body) = act(&f, json!({"action":"continue", "run":run["id"]})).await;
+        assert_eq!(status, 200);
+        assert_eq!(body["run"]["status"], "done");
+        assert_eq!(body["run"]["cleanup"]["action"], if include { "delete" } else { "keep" });
+        assert_eq!(std::path::Path::new(cwd).exists(), !include);
+        assert_eq!(git(&f.repo, &["rev-parse", "feature/key-1-fix-login"]), head);
+    }
+}
+
+#[tokio::test]
+async fn overlapping_rules_recheck_git_locks_and_report_each_worktree_once() {
+    use atelier::workbench::{cleanup::{self, Cleaner}, storage_index::StorageIndex};
+    let f = fixture().await;
+    let mut flow = ticket_flow();
+    flow["stages"] = json!([{"id":"finish","kind":"command","name":"Finish","prompt":"git status","routes":[]}]);
+    flow["setup"]["delete_worktree_after_completion"] = json!(false);
+    save(&f, flow);
+    let run = start(&f, "ticket", item(1)).await;
+    let cwd = run["cwd"].as_str().unwrap();
+    let root = f._directory.path();
+    let db = root.join("workbench.db");
+    rusqlite::Connection::open(&db).unwrap().execute(
+        "UPDATE session SET last_spoke_at=NULL, last_active_at='2020-01-01T00:00:00Z'", [],
+    ).unwrap();
+    let cleaner = Cleaner::new(
+        Arc::new(atelier::db::Database::new_in_memory().unwrap()),
+        Arc::new(StorageIndex::new(root.join("storage.db"), db.clone())),
+        None, db, root.join("archive"),
+    );
+    let rules: Vec<cleanup::Rule> = ["first","second"].into_iter().map(|id| {
+        serde_json::from_value(json!({
+            "id":id, "projectId":"project-1", "enabled":true, "amount":7, "unit":"days", "delete":"worktrees",
+            "conditions":{"workflowId":"ticket", "includeRetained":true}
+        })).unwrap()
+    }).collect();
+    cleanup::save_rules(&cleaner.settings, &rules).unwrap();
+    let preview = cleaner.preview(f.state.registry(), &rules).await.unwrap();
+    assert_eq!(preview[0].worktrees[0].action, "delete");
+    assert_eq!(preview[1].worktrees[0].action, "keep");
+    git(&f.repo, &["worktree", "lock", cwd]);
+    let locked = cleaner.run(f.state.registry()).await.unwrap();
+    assert_eq!(locked.worktrees.len(), 1);
+    assert_eq!(locked.worktrees[0].action, "keep");
+    assert!(locked.worktrees[0].reason.contains("locked"));
+    assert_eq!(f.state.database().get_session(session(&run)).await.unwrap().unwrap().cwd, cwd);
+    git(&f.repo, &["worktree", "unlock", cwd]);
+    let result = cleaner.run(f.state.registry()).await.unwrap();
+    assert_eq!(result.worktrees.len(), 1);
+    assert_eq!(result.worktrees[0].action, "delete");
+    assert!(!std::path::Path::new(cwd).exists());
 }
 
 // --- The agent reports its stage with `atelier workflow` ---
