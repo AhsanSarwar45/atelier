@@ -21,10 +21,11 @@ import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { request } from '@/lib/api';
+import { request, type CleanupDecision } from '@/lib/api';
 import { onWorkbench } from '@/workbench/live-wire';
 import { runsChangedIn } from '@/workbench/workflow-stage-chip';
 
+import { WorktreeDecision } from './cleanup-conditions';
 import { StateDot } from './library-list';
 import { AgentFields, type WorkflowAgent } from './workflow-agent';
 
@@ -39,6 +40,7 @@ export interface WorkflowRun {
   status: 'queued' | 'running' | 'waiting' | 'needs_owner' | 'done' | 'stopped';
   sessionId?: string | null;
   note?: string | null;
+  cleanup?: CleanupDecision | null;
 }
 
 const API = '/api/workbench/workflow-runs';
@@ -374,6 +376,7 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
                       <span className="truncate">{stage}</span>
                     </div>
                     {note && <p className="mt-0.5 break-words text-xs text-t-muted">{note}</p>}
+                    {r.cleanup && <WorktreeDecision decision={r.cleanup} />}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {r.status === 'needs_owner' && (

@@ -7,7 +7,7 @@
  * chat rule already removes never does anything. A delete rule also deletes
  * archives of its age, so an archive rule never makes one do nothing.
  */
-import type { StorageAgeId, StoragePartId, StorageRule } from '@/lib/api';
+import type { CleanupConditions, StorageAgeId, StoragePartId, StorageRule } from '@/lib/api';
 import { newId } from '@/workbench/protocol';
 
 export const UNIT_DAYS: Record<StorageRule['unit'], number> = { days: 1, weeks: 7, months: 30 };
@@ -18,6 +18,7 @@ export const TARGETS: { id: StorageRule['delete']; label: string; hint: string }
   { id: 'images', label: 'Delete images', hint: 'Keeps the chat and deletes its images.' },
   { id: 'files', label: 'Delete files', hint: 'Keeps the chat and deletes its attached files.' },
   { id: 'output', label: 'Trim tool output', hint: 'Keeps the start and end of long tool output and removes the middle.' },
+  { id: 'worktrees', label: 'Delete worktree', hint: 'Moves linked chats to the project folder and deletes matching worktrees.' },
 ];
 
 export const UNITS: { id: StorageRule['unit']; label: string; one: string }[] = [
@@ -59,6 +60,7 @@ export function ageWords(rule: Pick<StorageRule, 'amount' | 'unit'>): string {
 }
 
 const TITLES: Record<StorageRule['delete'], string> = {
+  worktrees: 'Delete worktrees',
   chats: 'Delete chats',
   archive: 'Archive chats',
   images: 'Delete images in chats',
@@ -68,7 +70,51 @@ const TITLES: Record<StorageRule['delete'], string> = {
 
 /** The rule as one line: "Delete chats older than 30 days". */
 export function ruleTitle(rule: StorageRule): string {
-  return `${TITLES[rule.delete]} older than ${ageWords(rule)}`;
+  const age = rule.delete === 'worktrees' ? 'inactive for' : 'older than';
+  return `${TITLES[rule.delete]} ${age} ${ageWords(rule)}`;
+}
+
+export interface CleanupFilter {
+  key: 'workflowStates' | 'taskStates' | 'chatStates' | 'gitStates';
+  label: string;
+  options: Record<string, string>;
+  defaults: string[];
+}
+
+export const CLEANUP_FILTERS: CleanupFilter[] = [
+  {
+    key: 'workflowStates', label: 'Workflow status', defaults: ['done', 'none'],
+    options: {
+      queued: 'Queued', running: 'Running', waiting: 'Waiting', needs_owner: 'Needs you',
+      done: 'Done', stopped: 'Stopped', none: 'No workflow',
+    },
+  },
+  {
+    key: 'taskStates', label: 'Task status', defaults: ['done', 'cancelled', 'none'],
+    options: {
+      pending: 'Pending', todo: 'To do', in_progress: 'In progress', blocked: 'Blocked',
+      review: 'In review', done: 'Done', cancelled: 'Cancelled', none: 'No task',
+    },
+  },
+  {
+    key: 'chatStates', label: 'Chat activity', defaults: ['idle', 'none'],
+    options: { idle: 'Idle', queued: 'Queued', active: 'Active', none: 'No chat' },
+  },
+  {
+    key: 'gitStates', label: 'Git status', defaults: ['clean'],
+    options: { clean: 'Clean', dirty: 'Uncommitted changes' },
+  },
+];
+
+export const WORKTREE_OPTIONS = {
+  includeShared: 'Shared worktrees',
+  includeReused: 'Reused worktrees',
+  includeUnpushed: 'Worktrees with unpushed commits',
+  includeRetained: 'Worktrees kept by workflows',
+};
+
+export function selectedStates(filter: CleanupFilter, value: CleanupConditions | null | undefined, worktrees: boolean) {
+  return value?.[filter.key] ?? (worktrees ? filter.defaults : Object.keys(filter.options).filter((key) => key !== 'active'));
 }
 
 export interface Conflict {
@@ -84,6 +130,19 @@ export interface Conflict {
  * out of reach of every rule but a delete.
  */
 function covers(a: StorageRule, b: StorageRule): boolean {
+  const worktrees = a.delete === 'worktrees';
+  if (worktrees !== (b.delete === 'worktrees')) return false;
+  if (a.conditions?.workflowId && a.conditions.workflowId !== b.conditions?.workflowId) return false;
+  for (const filter of CLEANUP_FILTERS) {
+    if (!worktrees && filter.key === 'gitStates') continue;
+    const allowed = selectedStates(filter, a.conditions, worktrees);
+    if (selectedStates(filter, b.conditions, worktrees).some((state) => !allowed.includes(state))) return false;
+  }
+  if (worktrees) {
+    for (const key of Object.keys(WORKTREE_OPTIONS) as (keyof typeof WORKTREE_OPTIONS)[]) {
+      if (b.conditions?.[key] && !a.conditions?.[key]) return false;
+    }
+  }
   const scope = !a.projectId || a.projectId === (b.projectId ?? null);
   const target =
     a.delete === 'chats' || (a.delete === 'archive' && b.delete !== 'chats') || a.delete === b.delete;
@@ -98,10 +157,6 @@ function already(a: StorageRule, b: StorageRule): string {
   return `deletes these ${b.delete}`;
 }
 
-function same(a: StorageRule, b: StorageRule): boolean {
-  return a.delete === b.delete && days(a) === days(b) && (a.projectId ?? null) === (b.projectId ?? null);
-}
-
 /**
  * Rules that can never do anything because another rule that is on removes
  * the same things first. Of two identical rules, the later one is flagged.
@@ -112,12 +167,13 @@ export function conflicts(rules: StorageRule[]): Map<string, Conflict> {
   rules.forEach((b, bi) => {
     if (!b.enabled) return;
     for (let ai = 0; ai < rules.length; ai++) {
+      // Worktrees are claimed by the first matching rule, regardless of age.
+      if (b.delete === 'worktrees' && ai >= bi) break;
       const a = rules[ai];
       if (ai === bi || !a.enabled || !covers(a, b)) continue;
       const name = `rule ${ai + 1}`;
-      // Of two rules that take each other's chats, the earlier one does.
-      if (ai > bi && covers(b, a)) continue;
-      if (same(a, b)) {
+      if (covers(b, a)) {
+        if (ai > bi) continue;
         found.set(b.id, { by: a.id, kind: 'duplicate', message: `Same as ${name}.` });
       } else {
         found.set(b.id, { by: a.id, kind: 'covered', message: `No effect. ${name[0].toUpperCase()}${name.slice(1)} already ${already(a, b)}.` });

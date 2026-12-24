@@ -14,7 +14,7 @@ import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
-import { request } from '@/lib/api';
+import { request, type CleanupConditions } from '@/lib/api';
 import type { CommandInfo } from '@/workbench/protocol';
 
 import { useOpenItem } from './item-page';
@@ -33,7 +33,12 @@ export interface Workflow {
   name: string;
   enabled: boolean;
   trigger: { kind: 'manual' | 'schedule'; every_minutes?: number; items?: string };
-  setup: { branch?: string; base?: string };
+  setup: {
+    branch?: string;
+    base?: string;
+    delete_worktree_after_completion?: boolean;
+    worktree_conditions?: CleanupConditions | null;
+  };
   stages: Stage[];
   agent?: WorkflowAgent;
   max_concurrent?: number;
@@ -99,7 +104,9 @@ export function WorkflowsSettings({ projectId, projectPath, item, onItem }: {
       body: JSON.stringify({ workflows, revision: answer.revision }),
     });
     if (!response.ok) throw new Error(await response.text());
-    setAnswer((await response.json()) as WorkflowsAnswer);
+    const saved = (await response.json()) as WorkflowsAnswer;
+    setAnswer(saved);
+    return saved.workflows;
   }, [answer, url]);
 
   const shown = useMemo(() => {

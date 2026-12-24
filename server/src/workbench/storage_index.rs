@@ -180,6 +180,9 @@ pub fn names_in(text: &str) -> impl Iterator<Item = &str> {
 pub struct StorageIndex {
     path: PathBuf,
     chats: PathBuf,
+    // A preview can open the index alongside its first background fill.
+    // Serialize setup only, so both cannot try to enable WAL at once.
+    opening: Mutex<()>,
     /// One fill at a time; a second caller waits and then finds little to do.
     filling: Mutex<()>,
     progress: Mutex<Progress>,
@@ -196,6 +199,7 @@ impl StorageIndex {
         Self {
             path,
             chats,
+            opening: Mutex::new(()),
             filling: Mutex::new(()),
             progress: Mutex::new(Progress::default()),
             filled: std::sync::atomic::AtomicBool::new(false),
@@ -231,6 +235,7 @@ impl StorageIndex {
     }
 
     fn open(&self) -> rusqlite::Result<Connection> {
+        let _opening = self.opening.lock().unwrap_or_else(|p| p.into_inner());
         let connection = Connection::open(&self.path)?;
         connection.busy_timeout(Duration::from_secs(10))?;
         connection.execute_batch(
@@ -877,6 +882,25 @@ mod tests {
     fn chats_db(path: &Path) -> Chats {
         let store = crate::workbench::store::Store::open(path).unwrap();
         Chats { connection: Connection::open(path).unwrap(), store }
+    }
+
+    #[test]
+    fn a_fresh_preview_and_background_fill_can_open_the_index_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workbench.db");
+        let chats = chats_db(&path);
+        chats.chat("first");
+        let index = StorageIndex::new(dir.path().join("storage.db"), path);
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                ready.wait();
+                index.refresh().unwrap();
+            });
+            ready.wait();
+            index.read().unwrap();
+        });
+        assert!(index.read().unwrap().chats.contains_key("first"));
     }
 
     struct Chats {
