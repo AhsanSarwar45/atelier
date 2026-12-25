@@ -71,6 +71,11 @@ pub struct Trigger {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Setup {
+    /// Unset workflows inherit the completion default, including existing files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_worktree_after_completion: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_conditions: Option<super::cleanup_policy::Conditions>,
     /// The branch each item's worktree uses, with `{{item.…}}` placeholders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -162,6 +167,9 @@ pub fn validate(file: &WorkflowsFile) -> Result<(), String> {
         if workflow.trigger.kind == TriggerKind::Schedule && workflow.trigger.every_minutes.unwrap_or(0) == 0 {
             return Err(format!("{}: schedule interval (minutes) is required", workflow.name));
         }
+        if let Some(conditions) = &workflow.setup.worktree_conditions {
+            conditions.validate()?;
+        }
         let mut stages = HashSet::new();
         for stage in &workflow.stages {
             if !valid_id(&stage.id) {
@@ -220,6 +228,9 @@ CREATE TABLE IF NOT EXISTS workflow_run (
   note TEXT,
   agent TEXT,
   report TEXT,
+  checkout TEXT,
+  cleanup TEXT,
+  retained INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -229,6 +240,15 @@ CREATE INDEX IF NOT EXISTS workflow_run_by_project ON workflow_run(project_path,
 
 pub fn ensure_schema(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
     connection.execute_batch(RUNS_SCHEMA)?;
+    for (column, kind) in [("checkout","TEXT"), ("cleanup","TEXT"), ("retained","INTEGER NOT NULL DEFAULT 0")] {
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('workflow_run') WHERE name = ?1)",
+            [column], |row| row.get(0),
+        )?;
+        if !exists {
+            connection.execute_batch(&format!("ALTER TABLE workflow_run ADD COLUMN {column} {kind}"))?;
+        }
+    }
     // 0.25.9 made the table without the run's agent.
     let has_agent: bool = connection.query_row(
         "SELECT count(*) > 0 FROM pragma_table_info('workflow_run') WHERE name = 'agent'",

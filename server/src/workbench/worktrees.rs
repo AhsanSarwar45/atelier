@@ -15,7 +15,7 @@ pub struct Worktree {
     pub is_main: bool,
 }
 
-async fn git(at: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) async fn git(at: &Path, args: &[&str]) -> Result<String, String> {
     let output = crate::routes::git_output(at, args).await.map_err(|error| format!("git could not run: {error}"))?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
@@ -26,10 +26,10 @@ async fn git(at: &Path, args: &[&str]) -> Result<String, String> {
 
 /// The checkouts of the repository at `project`, the project's own first.
 pub async fn list(project: &Path) -> Result<Vec<Worktree>, String> {
-    let listed = git(project, &["worktree", "list", "--porcelain"]).await?;
+    let listed = git(project, &["worktree", "list", "--porcelain", "-z"]).await?;
     let mut trees = Vec::new();
     let mut current: Option<Worktree> = None;
-    for line in listed.lines() {
+    for line in listed.split(char::from(0)) {
         if let Some(path) = line.strip_prefix("worktree ") {
             trees.extend(current.take());
             current = Some(Worktree { path: PathBuf::from(path), branch: None, is_main: trees.is_empty() });

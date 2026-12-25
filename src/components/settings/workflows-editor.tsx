@@ -39,6 +39,7 @@ import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
 import type { CommandInfo } from '@/workbench/protocol';
 import { useDescribeReference } from '@/workbench/reference-names';
 
+import { CleanupFields } from './cleanup-conditions';
 import { DetailHeader, MoreMenu, StateDot } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
 import { AgentFields } from './workflow-agent';
@@ -80,7 +81,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
   commands: CommandInfo[];
   projectId: string;
   projectPath: string;
-  onSave: (workflows: Workflow[]) => Promise<void>;
+  onSave: (workflows: Workflow[]) => Promise<Workflow[] | void>;
   onSaved: (id: string) => void;
   onBack: () => void;
 }) {
@@ -184,8 +185,9 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
     setSaving(true);
     setError('');
     try {
-      await onSave(isNew ? [...workflows, next] : workflows.map((w) => (w.id === id ? next : w)));
-      setDraft(next);
+      const updated = await onSave(isNew ? [...workflows, next] : workflows.map((w) => (w.id === id ? next : w)));
+      // The server fills in omitted cleanup conditions when it saves the workflow.
+      setDraft(updated?.find((workflow) => workflow.id === workflowId) ?? next);
       setFresh(new Set());
       setNotice('Saved');
       if (workflowId !== id) onSaved(workflowId);
@@ -327,6 +329,26 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
         <SettingRow label="Base branch" htmlFor="workflow-base">
           <Input id="workflow-base" value={draft.setup.base ?? ''} placeholder="main" onChange={(e) => edit((w) => ({ ...w, setup: { ...w.setup, base: e.target.value || undefined } }))} className="w-full font-mono text-xs sm:w-72" />
         </SettingRow>
+        <SettingRow
+          label="Delete worktree after completion"
+          htmlFor="workflow-delete-worktree"
+          description="When the run reaches Done, delete its worktree if it meets the cleanup conditions."
+        >
+          <Switch
+            id="workflow-delete-worktree"
+            checked={draft.setup.delete_worktree_after_completion ?? true}
+            onCheckedChange={(value) => edit((w) => ({ ...w, setup: { ...w.setup, delete_worktree_after_completion: value } }))}
+          />
+        </SettingRow>
+        {(draft.setup.delete_worktree_after_completion ?? true) && (
+          <div className="px-4 py-3">
+            <CleanupFields
+              mode="workflow"
+              value={draft.setup.worktree_conditions}
+              onChange={(conditions) => edit((w) => ({ ...w, setup: { ...w.setup, worktree_conditions: conditions } }))}
+            />
+          </div>
+        )}
       </SettingsGroup>
 
       <section aria-labelledby="workflow-stages" className="mb-8">

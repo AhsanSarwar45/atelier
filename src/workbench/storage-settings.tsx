@@ -10,13 +10,14 @@
  */
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import Link from 'next/link';
 
 import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 
 
+import { CleanupFields, WorktreeDecision } from '@/components/settings/cleanup-conditions';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import {
   AlertDialog,
@@ -38,6 +39,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import {
   storage,
   type ArchivedChat,
+  type CleanupDecision,
   type StorageChat,
   type StorageEffect,
   type StoragePartId,
@@ -283,6 +285,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   const [attempt, setAttempt] = useState(0);
   const [effects, setEffects] = useState<Map<string, StorageEffect> | null>(null);
   const [counting, setCounting] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
 
@@ -307,19 +310,30 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   const found = useMemo(() => conflicts(draft), [draft]);
 
   // What the draft would delete now, asked again a moment after each change.
-  const asked = useRef(0);
   useEffect(() => {
+    setEffects(null);
+    setPreviewError(null);
+    setCounting(Boolean(serverRules && allValid));
     if (!serverRules || !allValid) return;
-    const ask = ++asked.current;
-    setCounting(true);
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       storage
         .preview(draft)
-        .then((list) => ask === asked.current && setEffects(new Map(list.map((e) => [e.id, e]))))
-        .catch(() => ask === asked.current && setEffects(null))
-        .finally(() => ask === asked.current && setCounting(false));
+        .then((list) => {
+          if (cancelled) return;
+          const preview = new Map(list.map((e) => [e.id, e]));
+          if (draft.some((rule) => rule.enabled && !preview.has(rule.id))) {
+            throw new Error('The preview is missing an enabled rule.');
+          }
+          setEffects(preview);
+        })
+        .catch((e) => !cancelled && setPreviewError(message(e)))
+        .finally(() => !cancelled && setCounting(false));
     }, 400);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [draft, serverRules, allValid]);
 
   const change = (id: string, patch: Partial<StorageRule>) =>
@@ -371,13 +385,18 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
       else if (rule.delete === 'archive') sum.archived += effect.chats;
       else if (rule.delete === 'images') sum.images += effect.items;
       else if (rule.delete === 'files') sum.files += effect.items;
-      else sum.trimmed += effect.items;
+      else if (rule.delete === 'worktrees') {
+        for (const decision of effect.worktrees ?? []) {
+          if (decision.action === 'delete') sum.worktrees.set(decision.path, decision);
+        }
+      } else sum.trimmed += effect.items;
       sum.bytes += effect.bytes;
       return sum;
     },
-    { chats: 0, archived: 0, images: 0, files: 0, trimmed: 0, bytes: 0 },
+    { chats: 0, archived: 0, images: 0, files: 0, trimmed: 0, bytes: 0, worktrees: new Map<string, CleanupDecision>() },
   );
   const deletes = [
+    totals.worktrees.size && count(totals.worktrees.size, 'worktree'),
     totals.chats && count(totals.chats, 'chat'),
     totals.images && count(totals.images, 'image'),
     totals.files && count(totals.files, 'file'),
@@ -389,16 +408,17 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   ].filter((part): part is string => Boolean(part));
   const nothing = steps.length === 0;
   const lasting = deletes.length > 0 || totals.trimmed > 0;
+  const canRun = !dirty && allValid && enabled.length > 0 && !running && !counting && effects !== null;
 
   const actions = (
     <div className="flex items-center gap-2">
-      <Tooltip label={dirty ? 'Save changes first' : enabled.length === 0 ? 'No rules enabled' : 'Run enabled rules now'}>
+      <Tooltip label={dirty ? 'Save changes first' : enabled.length === 0 ? 'No rules enabled' : previewError ? 'Preview unavailable' : counting ? 'Loading preview' : 'Run enabled rules now'}>
         <span>
           <Button
             variant="outline"
             size="sm"
             data-testid="storage-run"
-            disabled={dirty || enabled.length === 0 || running}
+            disabled={!canRun}
             onClick={() => setConfirming(true)}
           >
             {running && <Spinner size="sm" />}
@@ -423,7 +443,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
       {draft.length === 0 && (
         <div className="px-4 py-8 text-center" data-testid="storage-rules-empty">
           <div className="text-sm font-medium text-t-secondary">No rules yet</div>
-          <div className="mt-1 text-xs text-t-muted">Add a rule to clear old chats automatically.</div>
+          <div className="mt-1 text-xs text-t-muted">Add a rule to clear old chats or worktrees automatically.</div>
         </div>
       )}
       {draft.map((rule, index) => (
@@ -440,6 +460,12 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         />
       ))}
 
+      {previewError && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2" role="alert">
+          <p className="min-w-0 text-sm text-danger [overflow-wrap:anywhere]">Couldn’t preview cleanup. {previewError}</p>
+          <Button size="sm" variant="outline" onClick={() => setDraft([...draft])}>Retry</Button>
+        </div>
+      )}
       {serverRules.lastRun && !dirty && <LastRun run={serverRules.lastRun} />}
 
       {refused && (
@@ -469,19 +495,21 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
       )}
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent data-testid="storage-run-confirm">
+        <AlertDialogContent data-testid="storage-run-confirm" className="max-h-[90dvh] overflow-y-auto">
           <AlertDialogTitle>Run cleanup now?</AlertDialogTitle>
           <AlertDialogDescription>
             {nothing
-              ? 'No chats match the enabled rules right now.'
+              ? 'Nothing matches the enabled rules right now.'
               : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Unused images and files are also deleted.${
                   lasting ? ' You can’t undo this.' : ' You can restore archived chats later.'
                 }`}
           </AlertDialogDescription>
+          {totals.worktrees.size > 0 && <WorktreeList decisions={[...totals.worktrees.values()]} preview />}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               data-testid="storage-run-confirmed"
+              disabled={!canRun}
               className={cn(lasting && 'bg-destructive text-destructive-foreground hover:bg-destructive/90')}
               onClick={() => void run()}
             >
@@ -537,7 +565,7 @@ function RuleCard({
           data-testid="storage-rule-enabled"
         />
         <div className="min-w-0 flex-1">
-          <div className={cn('truncate text-sm font-medium', rule.enabled ? 'text-t-primary' : 'text-t-muted')} data-testid="storage-rule-title">
+          <div className={cn('text-sm font-medium [overflow-wrap:anywhere]', rule.enabled ? 'text-t-primary' : 'text-t-muted')} data-testid="storage-rule-title">
             {ruleTitle(rule)}
             {projectName && <span className="font-normal text-t-tertiary"> · {projectName}</span>}
           </div>
@@ -552,7 +580,14 @@ function RuleCard({
 
       <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr]">
         <Field label="Action">
-          <Select value={rule.delete} onValueChange={(value) => onChange({ delete: value as StorageRule['delete'] })}>
+          <Select value={rule.delete} onValueChange={(value) => {
+            const patch: Partial<StorageRule> = { delete: value as StorageRule['delete'] };
+            if (rule.delete === 'worktrees' && rule.conditions) {
+              const { workflowId, workflowStates, taskStates, chatStates } = rule.conditions;
+              patch.conditions = { workflowId, workflowStates, taskStates, chatStates };
+            }
+            onChange(patch);
+          }}>
             <SelectTrigger aria-label="Action" data-testid="storage-rule-target">
               <SelectValue />
             </SelectTrigger>
@@ -565,7 +600,7 @@ function RuleCard({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Older than">
+        <Field label={rule.delete === 'worktrees' ? 'Inactive for' : 'Older than'}>
           <div className="flex gap-2">
             <Input
               type="number"
@@ -621,6 +656,11 @@ function RuleCard({
       </div>
 
       <p className="text-xs text-t-muted">{TARGETS.find((t) => t.id === rule.delete)?.hint}</p>
+      <CleanupFields
+        mode={rule.delete === 'worktrees' ? 'worktrees' : 'chats'}
+        value={rule.conditions}
+        onChange={(conditions) => onChange({ conditions })}
+      />
       {!ok && (
         <p className="text-xs text-danger" role="alert">
           Enter an age between 1 day and 10 years.
@@ -637,12 +677,36 @@ function RuleCard({
   );
 }
 
+function WorktreeList({ decisions, preview = false }: { decisions: CleanupDecision[]; preview?: boolean }) {
+  return (
+    <ul
+      tabIndex={0}
+      className="max-h-60 min-w-0 divide-y divide-border overflow-y-auto focus-visible:outline-ring"
+      aria-label={preview ? 'Worktree preview' : 'Worktree results'}
+    >
+      {decisions.map((decision) => (
+        <li key={decision.path}><WorktreeDecision decision={decision} preview={preview} /></li>
+      ))}
+    </ul>
+  );
+}
+
 function EffectLine({ rule, effect, counting }: { rule: StorageRule; effect?: StorageEffect; counting: boolean }) {
   if (!effect) {
     return (
       <div className="flex items-center gap-1.5 text-xs text-t-muted">
         {counting && <Spinner size="2xs" />}
         {counting ? 'Counting…' : ''}
+      </div>
+    );
+  }
+  if (rule.delete === 'worktrees') {
+    const trees = effect.worktrees ?? [];
+    const matches = trees.filter((decision) => decision.action === 'delete').length;
+    return (
+      <div className="text-xs text-t-tertiary" data-testid="storage-rule-effect">
+        {matches ? `Matches ${count(matches, 'worktree')}` : 'No matches right now'}
+        {trees.length > 0 && <WorktreeList decisions={trees} preview />}
       </div>
     );
   }
@@ -659,8 +723,11 @@ function EffectLine({ rule, effect, counting }: { rule: StorageRule; effect?: St
 }
 
 function LastRun({ run }: { run: StorageRunReport }) {
+  const worktrees = run.worktrees ?? [];
+  const removed = worktrees.filter((decision) => decision.action === 'delete').length;
   const when = new Date(run.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const deleted = [
+    removed && count(removed, 'worktree'),
     run.chats && count(run.chats, 'chat'),
     run.images && count(run.images, 'image'),
     run.files && count(run.files, 'file'),
@@ -676,9 +743,10 @@ function LastRun({ run }: { run: StorageRunReport }) {
         Last run {when} · {done.length ? done.join(' · ') : 'Nothing cleared'}
         {run.bytes > 0 && ` · Freed ${bytesWords(run.bytes)}`}
       </div>
+      {worktrees.length > 0 && <WorktreeList decisions={worktrees} />}
       {run.failed > 0 && (
         <div className="text-warning">
-          Couldn’t clear {count(run.failed, 'chat')}.{run.error ? ` ${run.error}` : ''}
+          Couldn’t clear {count(run.failed, worktrees.some((tree) => tree.action === 'failed') ? 'item' : 'chat')}.{run.error ? ` ${run.error}` : ''}
         </div>
       )}
       {run.remaining > 0 && <div>{count(run.remaining, 'more chat', 'more chats')} will be cleared on the next run.</div>}
