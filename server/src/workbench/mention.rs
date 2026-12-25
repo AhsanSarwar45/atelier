@@ -360,7 +360,7 @@ mod tests {
             status: status.into(), session_id: None, created_by: None, plan: Value::Null, result: None,
             unmet_criteria: false, blocked: None, cancel_reason: None, pending_amend: None,
             created_at: 0, updated_at: 0, started_at: None, finished_at: None, checks: None, check_state: None,
-            decisions: Value::Null, type_def: None,
+            decisions: Value::Null, type_def: None, merge_permission: None,
         }
     }
 

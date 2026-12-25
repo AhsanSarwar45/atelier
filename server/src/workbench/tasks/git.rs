@@ -254,6 +254,8 @@ pub struct MergeFacts {
     /// The branch checked out here; None when detached.
     pub branch: Option<String>,
     pub base: Option<String>,
+    /// A failed lookup cannot establish that the branch has no checkout.
+    pub worktrees_known: bool,
     /// The worktree that has the base branch checked out, if any.
     pub base_checkout: Option<String>,
     /// Whether that worktree has no uncommitted changes.
@@ -284,6 +286,7 @@ pub async fn merge_facts(cwd: &Path, named: Option<&str>) -> MergeFacts {
         repo: false,
         branch: None,
         base: None,
+        worktrees_known: false,
         base_checkout: None,
         base_clean: None,
     };
@@ -299,10 +302,12 @@ pub async fn merge_facts(cwd: &Path, named: Option<&str>) -> MergeFacts {
     };
     if let Some(base) = facts.base.as_deref() {
         if let Some(listing) = git(cwd, &["worktree", "list", "--porcelain"]).await {
+            facts.worktrees_known = true;
             facts.base_checkout = checkout_of(&listing, base);
         }
         if let Some(checkout) = facts.base_checkout.as_deref() {
-            facts.base_clean = git(Path::new(checkout), &["status", "--porcelain"]).await.map(|status| status.is_empty());
+            facts.base_clean = git(Path::new(checkout), &["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"])
+                .await.map(|status| status.is_empty());
         }
     }
     facts
@@ -310,13 +315,13 @@ pub async fn merge_facts(cwd: &Path, named: Option<&str>) -> MergeFacts {
 
 /// What a bare `@merge` tells the agent.
 pub fn merge_instructions(facts: &MergeFacts) -> String {
-    merge_steps("@merge — The user asks you to merge this chat's branch into the base branch.", facts)
+    merge_steps("@merge — The user asks you to merge this chat's branch into the base branch.", facts, false)
 }
 
 /// What git says about the chat's folder and the steps to merge its branch
 /// into the base branch, under `head`: `@merge`'s text, and what a done
 /// refused by Require merge says.
-pub fn merge_steps(head: &str, facts: &MergeFacts) -> String {
+pub(super) fn merge_steps(head: &str, facts: &MergeFacts, granted: bool) -> String {
     if !facts.repo {
         return format!("{head} {} is not a git repository, so there is nothing to merge. Tell the user so.", facts.cwd);
     }
@@ -338,6 +343,9 @@ pub fn merge_steps(head: &str, facts: &MergeFacts) -> String {
             facts.cwd
         );
     }
+    if !facts.worktrees_known || (facts.base_checkout.is_some() && facts.base_clean.is_none()) {
+        return format!("{head} Git could not verify the checkout of {base}. Do not merge. Report the problem to the user.");
+    }
     let mut lines = vec![
         head.to_string(),
         "Atelier detected:".to_string(),
@@ -347,6 +355,16 @@ pub fn merge_steps(head: &str, facts: &MergeFacts) -> String {
     ];
     match (facts.base_checkout.as_deref(), facts.base_clean) {
         (Some(checkout), Some(true)) => lines.push(format!("- {base} is checked out at {checkout}, which is clean")),
+        (Some(checkout), Some(false)) if granted => {
+            lines.push(format!("- {base} is checked out at {checkout}, which has uncommitted changes"));
+            lines.push(String::new());
+            lines.push(format!(
+                "The user allows this merge only. Before the fast-forward, verify that {checkout} still has {base} checked out. \
+                 Preserve all staged, unstaged and untracked changes there. Leave unrelated files in place. \
+                 If you must temporarily save changes, restore them and their staging state immediately after the attempt, even if it fails. \
+                 Verify that the changes are intact. Never discard or commit someone else's work. If a conflict prevents a safe restore, keep the backup and report it."
+            ));
+        }
         (Some(checkout), _) => {
             lines.push(format!("- {base} is checked out at {checkout}, which has uncommitted changes"));
             lines.push(String::new());
@@ -493,6 +511,13 @@ mod tests {
         let text = merge_instructions(&dirty);
         assert!(text.contains("Do not merge") && text.contains("uncommitted changes"), "{text}");
         assert!(!text.contains("--ff-only"), "{text}");
+
+        let unknown = MergeFacts { base_clean: None, ..dirty.clone() };
+        let missing = MergeFacts { worktrees_known: false, base_checkout: None, ..unknown.clone() };
+        for facts in [unknown, missing] {
+            let steps = merge_steps("Merge required.", &facts, true);
+            assert!(steps.contains("Do not merge") && !steps.contains("--ff-only"), "{steps}");
+        }
 
         let on_base = merge_instructions(&merge_facts(&main, None).await);
         assert!(on_base.contains("already on the base branch main"), "{on_base}");

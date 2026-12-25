@@ -612,18 +612,15 @@ async fn merge_state(state: &WorkbenchState, project: &str, folder: &str, commit
         Ok(unmerged) => (unmerged, None),
         Err(error) => (Vec::new(), Some(error)),
     };
-    let steps = if unmerged.is_empty() {
-        String::new()
+    let (head, facts) = if unmerged.is_empty() {
+        (String::new(), None)
     } else {
         let short: Vec<&str> = unmerged.iter().map(|sha| &sha[..sha.len().min(10)]).collect();
-        let head = if approved {
-            format!("Require merge is on: task #{number} is approved, and it is done only once its commits are in {branch}. Not there yet: {}.", short.join(", "))
-        } else {
-            format!("Require merge is on: task #{number} is done only once its commits are in {branch}. Not there yet: {}.", short.join(", "))
-        };
-        tasks::git::merge_steps(&head, &tasks::git::merge_facts(dir, Some(&branch)).await)
+        let status = if approved { format!(" Task #{number} is approved.") } else { String::new() };
+        let head = format!("Require merge is on.{status} Merge {} into {branch} to finish task #{number}.", short.join(", "));
+        (head, Some(tasks::git::merge_facts(dir, Some(&branch)).await))
     };
-    Some(tasks::MergeState { branch, unmerged, error, steps })
+    Some(tasks::MergeState { branch, unmerged, error, commits: commits.to_vec(), head, facts })
 }
 
 /// Which of these commits the repository at `cwd` does not have.
@@ -878,20 +875,30 @@ pub(super) async fn act(
             }
             _ => None,
         },
-        ("approve", "owner") => match request.number {
+        ("approve" | "approve_merge", "owner") => match request.number {
             Some(number) => {
+                let grant = request.action == "approve_merge";
+                if grant && request.by_workflow {
+                    return Err("Only the user can allow a merge with uncommitted changes.".to_string().into());
+                }
                 let listed = project.clone();
                 let found = state
                     .database()
-                    .read_tasks(move |store| Ok(tasks::get(store.connection(), &listed, number)?.map(|row| (folder_of(store, &row), row.result))))
+                    .read_tasks(move |store| Ok(tasks::get(store.connection(), &listed, number)?.map(|row| {
+                        let commits = if grant {
+                            row.merge_permission.as_ref().map(|permission| permission.commits().to_vec()).unwrap_or_default()
+                        } else {
+                            row.result.as_ref().map(payload_commits).unwrap_or_default()
+                        };
+                        (folder_of(store, &row), commits)
+                    })))
                     .await
                     .map_err(failed)?;
                 match found {
-                    Some((folder, result)) => {
-                        let commits = result.as_ref().map(payload_commits).unwrap_or_default();
-                        let folder = folder.or_else(|| project_folder(&state, &project));
+                    Some((folder, commits)) => {
+                        let folder = if grant { folder } else { folder.or_else(|| project_folder(&state, &project)) };
                         match folder {
-                            Some(folder) => merge_state(&state, &project, &folder, &commits, number, true).await,
+                            Some(folder) => merge_state(&state, &project, &folder, &commits, number, !grant).await,
                             None => None,
                         }
                     }
@@ -919,10 +926,19 @@ pub(super) async fn act(
             cwd: cwd.clone(),
             visual_files: visual.clone(),
             merge: merge.clone(),
+            now: chrono::Utc::now().timestamp_millis(),
             ..Default::default()
         };
-        let outcome = state.database().write_tasks(move |store| tasks::precheck_done(store, &first)).await.map_err(failed)?;
-        refused_or(outcome)?;
+        let outcome = state.database().write_tasks(move |store| {
+            tasks::precheck_done(store, &first).map(|waiting| waiting.map(|task| tasks::to_json(store, &task)))
+        }).await.map_err(failed)?;
+        if let Some(task) = refused_or(outcome)? {
+            let widget = tasks::widget("done", &task, &json!({})).map_err(failed)?;
+            crate::workbench::wire::printed_card(printed_for.as_deref().unwrap_or_default(), &widget);
+            let branch = task["mergePermission"]["branch"].as_str().unwrap_or_default();
+            let summary = format!("{branch} has uncommitted changes. Wait for the user to select Allow merge on the task card. The chat will receive the merge instructions.");
+            return Ok(Json(json!({"task": task, "widget": widget, "summary": summary, "failed": true})));
+        }
     }
     let check_results = if request.action == "create" && request.actor == "agent" {
         draft_check_results(&state, &project, cwd.as_deref(), &payload["type"], &payload["plan"]).await
@@ -964,9 +980,6 @@ pub(super) async fn act(
     // The user's approve, reopen and plan-change answers are told to the
     // chat the task is assigned to, like a proposal's answer.
     if let Some(session) = tasks::told_chat(&actor, &action, &row).map(str::to_string) {
-        // An approval says only that, in every chat: never a word about
-        // merging, which is the user's own call (`@merge`) or a workflow
-        // stage's.
         let said = if by_workflow && action == "approve" {
             Some(tasks::workflow_approval(&row))
         } else {
@@ -974,10 +987,10 @@ pub(super) async fn act(
         };
         // Require merge: an approval that waits on the merge tells the chat
         // how to merge, and to run done again.
-        let said = said.map(|said| match merge.as_ref().filter(|merge| action == "approve" && row.status != "done" && merge.waits()) {
+        let said = said.map(|said| match merge.as_ref().filter(|merge| row.status != "done" && merge.waits()) {
             Some(merge) => match &merge.error {
                 Some(error) => format!("{said} Require merge is on, but {error}. Tell the user."),
-                None => format!("{said}\n\n{}\n\nWhen the merge is done, run `atelier task done {}`{}.", merge.steps, row.number,
+                None => format!("{said}\n\n{}\n\nWhen the merge is done, run `atelier task done {}`{}.", merge.steps(action == "approve_merge"), row.number,
                     if row.status == "todo" { format!(" (start it first with `atelier task start {}`)", row.number) } else { String::new() }),
             },
             None => said,
@@ -989,6 +1002,7 @@ pub(super) async fn act(
             let label = match action.as_str() {
                 "approve" if by_workflow => format!("Workflow approved #{number}"),
                 "approve" => format!("You approved #{number}"),
+                "approve_merge" => format!("You allowed the merge for #{number}"),
                 "reopen" => format!("You reopened #{number}"),
                 _ => format!("You undid the plan change for #{number}"),
             };

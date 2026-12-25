@@ -247,6 +247,17 @@ describe('the visual types, finished', () => {
 });
 
 describe('the answer a finished line shows', () => {
+  it('keeps approval on the same submission when the merge changes the final summary', () => {
+    const printed = feature({ status: 'review', review: { submission: 4, approved: false }, result: { summary: 'Ready' } });
+    const done = feature({ status: 'done', review: { submission: 4, approved: true }, result: { summary: 'Merged' } });
+    expect(answer('done', printed, done)).toBe('Approved');
+    const earlier = { ...printed, review: { submission: 2, approved: false } };
+    expect(answer('done', earlier, done)).toBe('Reopened');
+    const pending = { ...printed, status: 'in_progress' as const, review: done.review, mergePermission: { id: 'request', branch: 'main' } };
+    expect(waitsOnOwner('done', earlier, pending)).toBe(false);
+    expect(waitsOnOwner('done', printed, pending)).toBe(true);
+  });
+
   it('says Reopened for a result a later done replaced, even once the task is approved', () => {
     const first = feature({ status: 'review', result: { summary: 'first', criteria: [] } });
     const approvedLater = feature({ status: 'done', result: { summary: 'second', criteria: [] } });

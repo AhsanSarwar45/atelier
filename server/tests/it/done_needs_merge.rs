@@ -317,6 +317,98 @@ async fn a_reviewed_task_is_merged_after_the_user_approves_it() {
     assert_eq!(app.task(number).await["status"], "done", "an approved, merged task is done, not back in review");
 }
 
+async fn merge_permission(app: &App, number: i64, actor: &str, request: &Value) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(app.url("/api/workbench/task"))
+        .json(&json!({
+            "action": "approve_merge", "actor": actor, "project": app.project,
+            "session": CHAT, "number": number, "payload": {"requestId": request["id"]}
+        }))
+        .send().await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_approval_with_uncommitted_changes_requests_separate_merge_permission() {
+    let app = app(json!({"merge": true, "mergeBranch": "main"})).await;
+    app.ok(&["task", "types", "create"], Some(&json!({
+        "name": "reviewed", "description": "Work the user approves", "code": true, "review": true, "items": []
+    }).to_string()));
+    git(&app.repo, &["add", "-A"]);
+    git(&app.repo, &["commit", "-q", "-m", "type"]);
+    git(&app.work, &["merge", "-q", "main"]);
+    let number = app.started("reviewed");
+    let sha = app.commit_work();
+    app.check(number);
+    let draft = app.repo.join("README.md");
+    std::fs::write(&draft, "unrelated draft\n").unwrap();
+    assert!(app.done(number, &sha).status.success());
+    assert!(app.task(number).await["mergePermission"].is_null());
+    let approved = app.approve(number).await;
+    let pending = &approved["task"]["mergePermission"];
+    assert_eq!(pending["branch"], "main", "review approval did not request permission to merge into main");
+    assert!(pending["id"].as_str().is_some_and(|id| !id.is_empty()));
+    assert_eq!(app.task(number).await["mergePermission"], *pending, "refresh lost the request");
+    assert_ne!(approved["task"]["status"], "done");
+    assert!(!merge_permission(&app, number, "agent", pending).await.status().is_success());
+    let grant = merge_permission(&app, number, "owner", pending).await;
+    assert!(grant.status().is_success(), "the merge permission request failed");
+    // A chat without a provider can receive the instructions in its queue.
+    let db = rusqlite::Connection::open_with_flags(
+        app.data.join("workbench.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let sent: bool = db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM (
+                    SELECT text FROM queued_message WHERE session_id=?1
+                    UNION ALL SELECT text FROM message WHERE session_id=?1 AND role='user'
+                ) WHERE text LIKE '%git merge main%' AND text LIKE '%restore%' AND text LIKE ?2
+            )",
+            rusqlite::params![CHAT, format!("%atelier task done {number}%")], |row| row.get(0),
+        ).unwrap();
+        if sent { break; }
+        assert!(tokio::time::Instant::now() < deadline, "the assigned chat received no merge instructions");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let task = app.task(number).await;
+    assert!(task["mergePermission"].is_null());
+    assert_ne!(task["status"], "done", "permission is not proof of a merge");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "unrelated draft\n");
+    assert!(!app.repo.join("work.txt").exists(), "the permission action must not modify Git");
+    assert!(!merge_permission(&app, number, "owner", pending).await.status().is_success());
+    let waiting = app.done(number, &sha);
+    let steps = said(&waiting);
+    assert!(!waiting.status.success());
+    assert!(steps.contains("git merge main") && steps.contains("--ff-only"), "{steps}");
+    assert!(steps.to_lowercase().contains("restore") && !steps.contains("Do not merge."), "{steps}");
+    git(&app.repo, &["merge", "-q", "--ff-only", "work"]);
+    assert!(app.done(number, &sha).status.success());
+    assert_eq!(app.task(number).await["status"], "done");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "unrelated draft\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unreviewed_task_requests_permission_and_rejects_a_stale_target() {
+    let app = app(json!({"merge": true, "mergeBranch": "main"})).await;
+    let number = app.started("feature");
+    let sha = app.commit_work();
+    app.check(number);
+    let draft = app.repo.join("notes.txt");
+    std::fs::write(&draft, "untracked draft\n").unwrap();
+    assert!(!app.done(number, &sha).status.success());
+    let task = app.task(number).await;
+    let pending = &task["mergePermission"];
+    assert_eq!(pending["branch"], "main", "a refused done did not request permission for the dirty target");
+    assert!(pending["id"].is_string());
+    app.put_setting("", json!({"scope":"install","setting":"mergeBranch","branch":"release"})).await;
+    let stale = merge_permission(&app, number, "owner", pending).await;
+    assert!(stale.status().is_client_error(), "permission must not transfer to another branch");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "untracked draft\n");
+    assert!(said(&app.done(number, &sha)).contains("git merge release"));
+    assert!(app.task(number).await["mergePermission"].is_null());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_user_sets_require_merge_and_its_branch_per_scope() {
     let app = app(json!({})).await;

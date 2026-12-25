@@ -145,6 +145,10 @@ export interface Task {
    * a card printed by the CLI.
    */
   merged?: boolean | null;
+  /** The latest review, identified by the submission event in this task's history. */
+  review?: { submission: number; approved: boolean } | null;
+  /** Permission to merge into a checkout with uncommitted changes. */
+  mergePermission?: { id: string; branch: string } | null;
   /**
    * The grid cells the task references, with their live states. A cell does
    * not depend on the task.
@@ -305,7 +309,7 @@ export interface TaskTypesWidget {
  */
 export type TaskEventDetail = Record<string, unknown>;
 
-export type OwnerAction = 'approve' | 'reopen' | 'undo_amend' | 'cancel' | 'release' | 'note';
+export type OwnerAction = 'approve' | 'approve_merge' | 'reopen' | 'undo_amend' | 'cancel' | 'release' | 'note';
 
 /**
  * The `task` chat widget: the card printed by every `atelier task` change, or

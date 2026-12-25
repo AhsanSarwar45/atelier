@@ -7,7 +7,7 @@
  * The same card is the `task` chat widget and the body of the Tasks tab's
  * detail panel.
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AlertTriangle, Ban, Check, ChevronDown, Circle, CircleDot, CircleSlash, GitMerge, Images, Minus, Pause, Pencil, Plus } from 'lucide-react';
 
@@ -959,9 +959,10 @@ export function ResultView({ type, plan, result, cwd, summarised = false }: {
 /* ------------------------------------------------------------------ actions */
 
 /** What the user can do to a task, by where it stands. */
-export function ownerActions(task: Pick<Task, 'status' | 'sessionId'>): OwnerAction[] {
+export function ownerActions(task: Pick<Task, 'status' | 'sessionId' | 'mergePermission'>): OwnerAction[] {
   const actions: OwnerAction[] = [];
   if (task.status === 'review') actions.push('approve', 'reopen');
+  if ((task.status === 'in_progress' || task.status === 'todo') && task.mergePermission) actions.push('approve_merge');
   if (task.status !== 'done' && task.status !== 'cancelled') actions.push('cancel');
   if (task.sessionId && task.status !== 'done' && task.status !== 'cancelled') actions.push('release');
   return actions;
@@ -972,16 +973,16 @@ function failure(e: unknown): string {
   return message.replace(/^API error: \d+\s*/, '');
 }
 
-/**
- * The user's buttons for one task. `only` limits them to a set — the chat
- * card shows the review ones; the Tasks tab shows them all.
- */
+/** Decisions shared by chat cards and the task detail. */
+export const CARD_ACTIONS: OwnerAction[] = ['approve', 'reopen', 'approve_merge'];
+
 export function TaskOwnerActions({ task, only, onChanged, className }: {
   task: Task;
   only?: OwnerAction[];
-  onChanged?: (task: Task) => void;
+  onChanged?: (task: Task, action: OwnerAction) => void;
   className?: string;
 }) {
+  const warningId = useId();
   const [busy, setBusy] = useState<OwnerAction | null>(null);
   const [asking, setAsking] = useState<'reopen' | 'cancel' | null>(null);
   const [words, setWords] = useState('');
@@ -996,7 +997,7 @@ export function TaskOwnerActions({ task, only, onChanged, className }: {
       const { task: next } = await tasksApi.act(task.projectId, task.number, action, payload);
       setAsking(null);
       setWords('');
-      onChanged?.(next);
+      onChanged?.(next, action);
     } catch (e) {
       setError(failure(e));
     } finally {
@@ -1005,6 +1006,7 @@ export function TaskOwnerActions({ task, only, onChanged, className }: {
   };
 
   const has = (a: OwnerAction) => actions.includes(a);
+  const permission = has('approve_merge') && task.mergePermission;
   return (
     <div className={cn('space-y-2', className)} data-testid="task-actions">
       {asking ? (
@@ -1032,7 +1034,19 @@ export function TaskOwnerActions({ task, only, onChanged, className }: {
           </div>
         </form>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {permission && (
+            <>
+              <p id={warningId} className="min-w-0 flex-[1_1_15rem] text-sm [overflow-wrap:anywhere]">
+                Branch <bdi className="font-mono font-medium">{permission.branch}</bdi> has uncommitted changes.{' '}
+                <span className="text-muted-foreground">The agent will preserve them while merging this task.</span>
+              </p>
+              <Button type="button" size="sm" aria-describedby={warningId} loading={busy === 'approve_merge'}
+                onClick={() => void act('approve_merge', { requestId: permission.id })}>
+                Allow merge
+              </Button>
+            </>
+          )}
           {has('approve') && <Button type="button" size="sm" onClick={() => void act('approve')} loading={busy === 'approve'}>Approve</Button>}
           {has('reopen') && <Button type="button" size="sm" variant="outline" onClick={() => setAsking('reopen')}>Reopen</Button>}
           {has('release') && <Button type="button" size="sm" variant="outline" onClick={() => void act('release')} loading={busy === 'release'}>Release</Button>}
@@ -1375,7 +1389,7 @@ export function CompactPlan({ task }: { task: Task }) {
  * later change prints a one-line row instead (task-event-row.tsx). Without
  * `event` it is the Tasks tab's detail: the whole task.
  */
-export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'] }: {
+export function TaskCard({ task: snapshot, event, actions = CARD_ACTIONS }: {
   task: Task;
   /** The action that printed this card, for a chat card. */
   event?: string;
@@ -1393,7 +1407,6 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
   const status = shownStatus(task, session?.state);
   const cwd = session?.cwd ?? null;
   const result = task.result;
-  const reviewing = task.status === 'review';
   // Plan items checked so far, ticked on the plan while the work goes on.
   const shape = shapeOf(task);
   const checked = useMemo(() => recordedEntries({ type: shape, result: null, checks: task.checks }), [shape, task.checks]);
@@ -1424,8 +1437,8 @@ export function TaskCard({ task: snapshot, event, actions = ['approve', 'reopen'
       {task.why && <Why text={task.why} />}
     </header>
   );
-  const answer = reviewing && (
-    <TaskOwnerActions task={task} only={actions.filter((a) => a === 'approve' || a === 'reopen')} onChanged={setActed} />
+  const answer = (task.status === 'review' || task.mergePermission) && (
+    <TaskOwnerActions task={task} only={actions.filter((a) => CARD_ACTIONS.includes(a))} onChanged={(next) => setActed(next)} />
   );
 
   // In a chat: where the task stands, the user's answer when it waits on

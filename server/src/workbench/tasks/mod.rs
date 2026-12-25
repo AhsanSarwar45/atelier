@@ -1,9 +1,8 @@
 //! Tasks: work the app owns, tied to the chat session that holds it
 //! (docs/tasks.md).
 //!
-//! Everything that changes a task goes through [`apply`], on the database
-//! writer, inside one transaction, and appends one `task_event` row. The
-//! route and the CLI only gather what needs the outside world first — which
+//! Task changes run on the database writer, inside one transaction, and
+//! append one `task_event` row. The route and CLI gather external facts first — which
 //! commits exist in the session's repository, which evidence files were
 //! uploaded — and hand it in.
 
@@ -41,6 +40,7 @@ pub(crate) fn decided(mut payload: Value) -> Value {
 
 use super::store::{legacy_names, Store};
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -98,7 +98,7 @@ CREATE INDEX IF NOT EXISTS task_proposal_by_session ON task_proposal(session_id,
 "#;
 
 pub const AGENT_ACTIONS: &[&str] = &["create", "propose", "start", "check", "block", "unblock", "amend", "done", "cancel", "take", "note"];
-pub const OWNER_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend", "cancel", "release", "answer_proposal", "create", "note"];
+pub const OWNER_ACTIONS: &[&str] = &["approve", "approve_merge", "reopen", "undo_amend", "cancel", "release", "answer_proposal", "create", "note"];
 /// The user's answers to a proposal (`propose`); `changes` (Request
 /// changes, with a note) is answered by `request_changes`.
 pub const PROPOSAL_CHOICES: &[&str] = &["create", "just_do_it", "cancel"];
@@ -126,6 +126,7 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
         ("task_proposal", "note"),
         // The check state's file hashes, kept apart (see `CHECK_HASHES`).
         ("task", "check_hashes"),
+        ("task", "merge_permission"),
     ] {
         let has = connection
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}'"))?
@@ -162,7 +163,7 @@ pub fn release_session(connection: &Connection, session_id: &str, now: i64) -> r
     drop(statement);
     for (project, number) in &open {
         connection.execute(
-            "UPDATE task SET session_id = NULL, updated_at = ?3 WHERE project_id = ?1 AND number = ?2",
+            "UPDATE task SET session_id = NULL, merge_permission = NULL, updated_at = ?3 WHERE project_id = ?1 AND number = ?2",
             params![project, number, now],
         )?;
         append_event(connection, project, *number, now, "released", Some(session_id), "owner",
@@ -256,11 +257,12 @@ pub struct TaskRow {
     /// A custom type's `{name, description, code, review}` as it was when
     /// the task was made; None for a built-in type.
     pub type_def: Option<Value>,
+    pub(crate) merge_permission: Option<MergePermission>,
 }
 
 const COLUMNS: &str = "project_id, number, type, title, why, status, session_id, created_by, plan, result,
     unmet_criteria, blocked, cancel_reason, pending_amend, created_at, updated_at, started_at, finished_at, checks, check_state,
-    decisions, type_def";
+    decisions, type_def, merge_permission";
 
 /// The check state's `hashes`, a digest of every file a task's checks rely
 /// on, are kept in a column of their own. They are most of a task's stored
@@ -299,6 +301,7 @@ fn task_row(row: &Row) -> rusqlite::Result<TaskRow> {
         check_state: json_column(row, 19)?,
         decisions: json_column(row, 20)?.unwrap_or(Value::Null),
         type_def: json_column(row, 21)?,
+        merge_permission: row.get::<_, Option<String>>(22)?.and_then(|text| serde_json::from_str(&text).ok()),
     })
 }
 
@@ -309,7 +312,7 @@ pub fn get(connection: &Connection, project: &str, number: i64) -> rusqlite::Res
             params![project, number],
             |row| {
                 let mut task = task_row(row)?;
-                if let (Some(state), Some(hashes)) = (task.check_state.as_mut(), json_column(row, 22)?) {
+                if let (Some(state), Some(hashes)) = (task.check_state.as_mut(), json_column(row, 23)?) {
                     state["hashes"] = hashes;
                 }
                 Ok(task)
@@ -380,8 +383,8 @@ fn save(connection: &Connection, task: &TaskRow) -> rusqlite::Result<()> {
     connection.execute(
         &format!(
             "INSERT OR REPLACE INTO task ({COLUMNS}, {CHECK_HASHES})
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,
-                     COALESCE(?23, (SELECT {CHECK_HASHES} FROM task WHERE project_id = ?1 AND number = ?2)))"
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,
+                     COALESCE(?24, (SELECT {CHECK_HASHES} FROM task WHERE project_id = ?1 AND number = ?2)))"
         ),
         params![
             task.project_id, task.number, task.kind, task.title, task.why, task.status,
@@ -389,6 +392,7 @@ fn save(connection: &Connection, task: &TaskRow) -> rusqlite::Result<()> {
             task.unmet_criteria as i64, text(&task.blocked), task.cancel_reason, text(&task.pending_amend),
             task.created_at, task.updated_at, task.started_at, task.finished_at, text(&task.checks),
             text(&state), (!task.decisions.is_null()).then(|| task.decisions.to_string()), text(&task.type_def),
+            task.merge_permission.as_ref().map(|permission| json!(permission).to_string()),
             hashes.map(|hashes| hashes.to_string()),
         ],
     )?;
@@ -419,6 +423,11 @@ pub fn notes(connection: &Connection, project: &str, number: i64) -> rusqlite::R
 
 /// The HTTP shape of a task (camelCase), with the name of the session it is assigned to.
 pub fn to_json(store: &Store, task: &TaskRow) -> Value {
+    let review = if task.result.is_some() && type_flag(task, "review").unwrap_or(false) {
+        latest_review(store.connection(), task).unwrap_or_default()
+    } else {
+        None
+    };
     let session_title = task.session_id.as_ref().and_then(|id| {
         store
             .get_session(id)
@@ -433,6 +442,8 @@ pub fn to_json(store: &Store, task: &TaskRow) -> Value {
         "plan": task.plan, "result": task.result, "unmetCriteria": task.unmet_criteria,
         "decisions": task.decisions, "typeDef": task.type_def, "shape": types::shape(&task.kind),
         "blocked": task.blocked, "cancelReason": task.cancel_reason, "pendingAmend": task.pending_amend,
+        "mergePermission": task.merge_permission.as_ref().filter(|permission| !permission.granted).map(MergePermission::public),
+        "review": review,
         "createdAt": task.created_at, "updatedAt": task.updated_at,
         "startedAt": task.started_at, "finishedAt": task.finished_at,
         "checks": task.checks,
@@ -484,6 +495,38 @@ pub struct Request {
     pub now: i64,
 }
 
+/// Permission covers one task's commits and its source and target checkouts.
+/// The task row supplies the project and number. Reassignment clears it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct MergeScope {
+    branch: String,
+    checkout: String,
+    source: String,
+    folder: String,
+    commits: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct MergePermission {
+    id: String,
+    scope: MergeScope,
+    granted: bool,
+}
+
+impl MergePermission {
+    fn request(scope: MergeScope) -> Self {
+        Self { id: uuid::Uuid::new_v4().to_string(), scope, granted: false }
+    }
+
+    fn public(&self) -> Value {
+        json!({"id": self.id, "branch": self.scope.branch})
+    }
+
+    pub(crate) fn commits(&self) -> &[String] {
+        &self.scope.commits
+    }
+}
+
 /// Where a task's commits stand against Require merge's target branch.
 #[derive(Clone, Debug, Default)]
 pub struct MergeState {
@@ -493,9 +536,9 @@ pub struct MergeState {
     /// Why git could not tell (no such branch, no repository); the task then
     /// waits as if unmerged.
     pub error: Option<String>,
-    /// What git says about the chat's folder and the merge steps
-    /// (`git::merge_steps`), when something is unmerged.
-    pub steps: String,
+    pub commits: Vec<String>,
+    pub head: String,
+    pub facts: Option<git::MergeFacts>,
 }
 
 impl MergeState {
@@ -504,36 +547,63 @@ impl MergeState {
         self.error.is_some() || !self.unmerged.is_empty()
     }
 
+    /// Only a known dirty checkout on another branch can be authorized.
+    fn scope(&self) -> Option<MergeScope> {
+        let facts = self.facts.as_ref()?;
+        let source = facts.branch.as_ref()?;
+        if !facts.worktrees_known || facts.base_clean != Some(false) || facts.base.as_ref() != Some(&self.branch) || source == &self.branch {
+            return None;
+        }
+        Some(MergeScope {
+            branch: self.branch.clone(),
+            checkout: facts.base_checkout.clone()?,
+            source: source.clone(),
+            folder: facts.cwd.clone(),
+            commits: self.commits.clone(),
+        })
+    }
+
+    pub(crate) fn steps(&self, granted: bool) -> String {
+        self.facts.as_ref().map(|facts| git::merge_steps(&self.head, facts, granted)).unwrap_or_default()
+    }
+
     /// The refusal of a done that cannot finish yet, if it cannot.
-    fn refusal(&self, number: i64) -> Option<String> {
+    fn refusal(&self, task: &TaskRow) -> Option<String> {
+        let number = task.number;
         if let Some(error) = &self.error {
             return Some(format!("Require merge is on: #{number} is done only once its commits are in {}, but {error}. Tell the user.", self.branch));
         }
-        (!self.unmerged.is_empty()).then(|| format!("{}\n\nWhen the merge is done, run `atelier task done {number}` again.", self.steps))
+        let granted = task.merge_permission.as_ref().is_some_and(|permission| {
+            permission.granted && self.scope().as_ref() == Some(&permission.scope)
+        });
+        (!self.unmerged.is_empty()).then(|| format!("{}\n\nWhen the merge is done, run `atelier task done {number}` again.", self.steps(granted)))
     }
 }
 
-/// Whether the user's last answer to the task's review was an approval:
-/// the task then waits only on Require merge, and its next done finishes it
-/// without a second review.
-fn approved_last(connection: &Connection, task: &TaskRow) -> rusqlite::Result<bool> {
-    Ok(events(connection, &task.project_id, task.number)?
-        .into_iter()
-        .filter(|event| matches!(event["kind"].as_str(), Some("submitted" | "approved" | "reopened")))
-        .next_back()
-        .is_some_and(|event| event["kind"] == "approved"))
+/// The submission event identifies the review even if the agent edits the
+/// summary after merging. Reopening a result requires a new submission.
+#[derive(Serialize)]
+struct Review {
+    submission: i64,
+    approved: bool,
 }
 
-/// Whether done submits the task for review, after refusing a done that
-/// Require merge does not let finish yet.
-fn done_goes_to_review(connection: &Connection, task: &TaskRow, request: &Request) -> Result<bool, TaskError> {
-    let review = type_flag(task, "review")? && !approved_last(connection, task)?;
-    if !review {
-        if let Some(refusal) = request.merge.as_ref().and_then(|merge| merge.refusal(task.number)) {
-            return refuse(refusal);
-        }
-    }
-    Ok(review)
+fn latest_review(connection: &Connection, task: &TaskRow) -> rusqlite::Result<Option<Review>> {
+    connection.query_row(
+        "SELECT s.seq, EXISTS(
+            SELECT 1 FROM task_event WHERE project_id = ?1 AND number = ?2
+            AND seq > s.seq AND kind = 'approved'
+         ) FROM task_event s
+         WHERE s.project_id = ?1 AND s.number = ?2 AND s.kind = 'submitted'
+         ORDER BY s.seq DESC LIMIT 1",
+        params![task.project_id, task.number],
+        |row| Ok(Review { submission: row.get(0)?, approved: row.get(1)? }),
+    ).optional()
+}
+
+/// Review precedes any request for permission to merge.
+fn done_goes_to_review(connection: &Connection, task: &TaskRow) -> Result<bool, TaskError> {
+    Ok(type_flag(task, "review")? && !latest_review(connection, task)?.is_some_and(|review| review.approved))
 }
 
 pub struct Outcome {
@@ -961,6 +1031,7 @@ fn insert_task(
         check_state,
         decisions: draft.decisions.clone(),
         type_def: draft.type_def.clone(),
+        merge_permission: None,
     };
     save(connection, &task)?;
     payload["type"] = json!(task.kind);
@@ -1300,12 +1371,16 @@ pub fn create_from_pick(
 }
 
 /// The user actions the assigned chat's agent is told of (`owner_prompt`).
-pub const TOLD_ACTIONS: &[&str] = &["approve", "reopen", "undo_amend"];
+pub const TOLD_ACTIONS: &[&str] = &["approve", "approve_merge", "reopen", "undo_amend"];
 
 /// The chat to tell of an action that succeeded: the assigned chat, when the
 /// owner approved or reopened the task or answered its plan change.
 pub fn told_chat<'a>(actor: &str, action: &str, task: &'a TaskRow) -> Option<&'a str> {
     (actor == "owner" && TOLD_ACTIONS.contains(&action)).then_some(())?;
+    if action == "approve" && task.merge_permission.is_some() {
+        // Wake this chat once, with the user's permission and merge steps.
+        return None;
+    }
     task.session_id.as_deref()
 }
 
@@ -1333,6 +1408,7 @@ pub fn owner_prompt(action: &str, task: &TaskRow, note: &str) -> Option<String> 
     let note = note.trim();
     Some(match action {
         "approve" => format!("Owner approved {named}."),
+        "approve_merge" => format!("The user allowed the merge for {named}."),
         "reopen" => {
             let said = if note.is_empty() { format!("Owner reopened {named}.") } else { format!("Owner reopened {named}: {}", sentence(note)) };
             if task.status == "todo" {
@@ -1379,26 +1455,82 @@ pub fn open_section(connection: &Connection, session: &str) -> rusqlite::Result<
     Ok(sections.join("\n"))
 }
 
-/// Apply one action. Runs inside a transaction; nothing is written on refusal.
+/// A permission request outlives a refused done. Keep it and its event
+/// together, including when a changed target invalidates an old request.
+fn save_permission(connection: &Connection, task: &mut TaskRow, request: &Request, kind: &str) -> Result<(), TaskError> {
+    let transaction = connection.unchecked_transaction()?;
+    task.updated_at = request.now;
+    save(&transaction, task)?;
+    let payload = task.merge_permission.as_ref().map(MergePermission::public).unwrap_or_default();
+    append_event(&transaction, &task.project_id, task.number, request.now, kind, task.session_id.as_deref(), &request.actor, &payload)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Validate the original request again on the writer. A click on an old
+/// card must never approve or dismiss a newer request.
+fn approve_merge(connection: &Connection, request: &Request) -> Result<Outcome, TaskError> {
+    let number = request.number.ok_or_else(|| TaskError::Refused("A task number is required.".into()))?;
+    let id = payload_text(&request.payload, "requestId", "the merge permission request")?;
+    let mut task = get(connection, &request.project, number)?
+        .ok_or_else(|| TaskError::Refused(format!("There is no task #{number} in this project.")))?;
+    status_is(&task, &["in_progress", "todo"], "approve_merge")?;
+    let Some(permission) = task.merge_permission.as_mut().filter(|p| p.id == id && !p.granted) else {
+        return refuse(format!("The merge request for #{number} is no longer pending."));
+    };
+    if task.session_id.is_none() || request.merge.as_ref().and_then(MergeState::scope).as_ref() != Some(&permission.scope) {
+        task.merge_permission = None;
+        save_permission(connection, &mut task, request, "merge_request_expired")?;
+        return refuse(format!("The merge target or checkout changed. Run `atelier task done {number}` again."));
+    }
+    permission.granted = true;
+    let summary = format!("The user allowed #{number} to merge into {}.", permission.scope.branch);
+    save_permission(connection, &mut task, request, "merge_allowed")?;
+    Ok(Outcome { task, summary, grids: Vec::new(), detail: json!({}) })
+}
+
 /// What `done` checks in its payload, without running anything: the route
 /// calls this before the checks run, so a malformed done is refused at once
-/// instead of after every check and the test command.
-pub fn precheck_done(store: &Store, request: &Request) -> Result<(), TaskError> {
+/// instead of after every check and the test command. Return the waiting
+/// task when the CLI needs to print a permission button and exit nonzero.
+pub fn precheck_done(store: &Store, request: &Request) -> Result<Option<TaskRow>, TaskError> {
     let connection = store.connection();
     let number = request.number.ok_or_else(|| TaskError::Refused("number is required for done".into()))?;
-    let task = get(connection, &request.project, number)?
+    let mut task = get(connection, &request.project, number)?
         .ok_or_else(|| TaskError::Refused(format!("there is no task #{number} in this project")))?;
     let caller = request.session.as_deref().ok_or_else(|| TaskError::Refused("session is required for done".into()))?;
     assigned_to(&task, caller)?;
     status_is(&task, &["in_progress"], "done")?;
     check_done(&task, request)?;
-    done_goes_to_review(connection, &task, request)?;
     let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
-    super::grids::check_done_cells(connection, &request.project, number, &cells)
+    super::grids::check_done_cells(connection, &request.project, number, &cells)?;
+    let Some(merge) = request.merge.as_ref().filter(|merge| merge.waits()) else {
+        // A successful done clears any permission with the normal done event.
+        return Ok(None);
+    };
+    if done_goes_to_review(connection, &task)? {
+        return Ok(None);
+    }
+    let scope = merge.scope();
+    if task.merge_permission.as_ref().map(|p| &p.scope) != scope.as_ref() {
+        task.merge_permission = scope.map(MergePermission::request);
+        let kind = if task.merge_permission.is_some() { "merge_requested" } else { "merge_request_expired" };
+        save_permission(connection, &mut task, request, kind)?;
+    }
+    if task.merge_permission.as_ref().is_some_and(|p| !p.granted) {
+        return Ok(Some(task));
+    }
+    if let Some(refusal) = merge.refusal(&task) {
+        return refuse(refusal);
+    }
+    Ok(None)
 }
 
 pub fn apply(store: &Store, request: &Request) -> Result<Outcome, TaskError> {
     let connection = store.connection();
+    if request.actor == "owner" && request.action == "approve_merge" {
+        return approve_merge(connection, request);
+    }
     let transaction = connection.unchecked_transaction()?;
     let outcome = apply_in(&transaction, request)?;
     transaction.commit()?;
@@ -1666,7 +1798,12 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "done")?;
             let (mut result, unmet) = check_done(&task, request)?;
-            let review = done_goes_to_review(connection, &task, request)?;
+            let review = done_goes_to_review(connection, &task)?;
+            if !review {
+                if let Some(refusal) = request.merge.as_ref().and_then(|merge| merge.refusal(&task)) {
+                    return refuse(refusal);
+                }
+            }
             let edited = if check_state::has_checks(&task) { check_state::done(&mut task, request.check_results.as_ref())? } else { Vec::new() };
             let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
             super::grids::check_done_cells(connection, &request.project, number, &cells)?;
@@ -1738,7 +1875,14 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                     task.status = if free { "in_progress" } else { "todo" }.into();
                     task.finished_at = None;
                     let branch = merge.branch.clone();
-                    ("approved", json!({"mergeInto": branch}), format!("#{number} is approved; it is done once its commits are merged into {branch}."))
+                    let mut detail = json!({"mergeInto": branch});
+                    if task.session_id.is_some() {
+                        task.merge_permission = merge.scope().map(MergePermission::request);
+                        if let Some(permission) = &task.merge_permission {
+                            detail["mergePermission"] = permission.public();
+                        }
+                    }
+                    ("approved", detail, format!("#{number} is approved. It is done once its commits are merged into {branch}."))
                 }
                 None => {
                     task.status = "done".into();
@@ -1788,6 +1932,9 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         }
         _ => return refuse(format!("{action} is not a task action")),
     };
+    if !matches!(action, "approve" | "start" | "check") {
+        task.merge_permission = None;
+    }
     task.updated_at = now;
     let session = event_session(&task).or(before_session);
     save(connection, &task).map_err(|error| match error {
@@ -2073,11 +2220,18 @@ mod tests {
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         let outcome = agent(&store, "s1", "done", Some(one), done_payload("plan")).unwrap();
         assert_eq!(outcome.task.status, "review");
+        let first = to_json(&store, &outcome.task)["review"].clone();
+        assert_eq!(first["approved"], false);
         assert_eq!(refused(owner(&store, "reopen", one, json!({}))), "note is required: what needs to change");
         let outcome = owner(&store, "reopen", one, json!({"note": "more detail"})).unwrap();
         assert_eq!(outcome.task.status, "in_progress");
-        agent(&store, "s1", "done", Some(one), done_payload("plan")).unwrap();
+        let second = agent(&store, "s1", "done", Some(one), done_payload("plan")).unwrap();
+        let submitted = to_json(&store, &second.task)["review"].clone();
+        assert_ne!(submitted["submission"], first["submission"]);
         let outcome = owner(&store, "approve", one, json!({})).unwrap();
+        let approved = to_json(&store, &outcome.task)["review"].clone();
+        assert_eq!(approved["submission"], submitted["submission"]);
+        assert_eq!(approved["approved"], true);
         assert_eq!(outcome.task.status, "done");
         assert!(outcome.task.finished_at.is_some());
     }
@@ -2187,8 +2341,16 @@ mod tests {
         let one = create(&store, "s1", "chore");
         let two = create(&store, "s1", "chore");
         agent(&store, "s1", "cancel", Some(two), json!({"reason": "r"})).unwrap();
+        let mut waiting = get(store.connection(), "p", one).unwrap().unwrap();
+        waiting.merge_permission = Some(MergePermission::request(MergeScope {
+            branch: "main".into(), checkout: "/repo".into(), source: "work".into(),
+            folder: "/repo/work".into(), commits: vec!["abcdef0".into()],
+        }));
+        save(store.connection(), &waiting).unwrap();
         store.delete_session("s1").unwrap();
-        assert_eq!(get(store.connection(), "p", one).unwrap().unwrap().session_id, None);
+        let released = get(store.connection(), "p", one).unwrap().unwrap();
+        assert_eq!(released.session_id, None);
+        assert!(released.merge_permission.is_none());
         assert_eq!(get(store.connection(), "p", two).unwrap().unwrap().session_id.as_deref(), Some("s1"));
         let last = events(store.connection(), "p", one).unwrap().pop().unwrap();
         assert_eq!(last["kind"], "released");

@@ -57,6 +57,7 @@ const task = object({
   sessionId: nullish(string),
   plan: nullish(object({})),
   result: nullish(object({})),
+  mergePermission: nullish(object({ id: string, branch: string })),
 });
 
 export const TasksResponseSchema = schema(object({ tasks: array(task) }));

@@ -84,6 +84,8 @@ const CHAT_EVENT: Record<string, string> = {
 /** The changes a chat row has no words for, or words that only fit inside the chat. */
 const OWN_LABEL: Record<string, string> = {
   created: 'Created', taken: 'Moved to another chat',
+  merge_requested: 'Merge permission requested', merge_allowed: 'Merge allowed',
+  merge_request_expired: 'Merge request expired',
   // Plan changes once waited for the user; older histories still hold these.
   amend_approved: 'Plan change approved', amend_rejected: 'Plan change rejected',
 };

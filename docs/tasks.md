@@ -94,18 +94,22 @@ commit is in the target branch (an ancestor of its tip, as for the Merged
 badge). Atelier never merges by itself: the agent merges, so it can resolve
 conflicts and re-run the tests.
 
-- **Done.** `atelier task done` is refused, before the checks run, while
-  any commit is not in the target branch. The refusal lists the missing
-  commits and gives the same facts and steps as `@merge`, with the target as
-  the base branch. After merging, the agent runs `done` again. If git cannot
-  tell (no such branch, no repository), the refusal says so and the agent
-  tells the user.
-- **Review types.** `done` submits the task for review without merging, so
-  the user reviews the branch. If the commits are not in the target yet
-  when the user approves, the task goes back to its chat in progress (todo if
-  that chat has another task in progress), and the chat is told the merge
-  steps. Its next `done` after the merge finishes it at once: a task whose
-  last review answer was an approval is not submitted again.
+- **Tasks without review.** If any commit is missing from the target branch,
+  `atelier task done` exits with an error before running the checks. The
+  agent gets the merge steps and runs `done` again after merging. If Git
+  cannot verify the branch or repository, the agent reports the problem.
+- **Tasks with review.** The user reviews the result before merging. If
+  commits still need merging when the user clicks **Approve**, the task
+  returns to its chat in progress (todo if that chat has another task in
+  progress). The approval stands. After merging, the agent runs `done`
+  again to finish the task.
+- **Uncommitted changes.** If the target checkout has local changes, both
+  paths pause before giving the agent merge instructions. The task card
+  names the branch and offers **Allow merge** in chat and in Tasks. The
+  button authorizes this task's merge only. Atelier checks the request
+  again and sends the assigned chat instructions to preserve the edits,
+  merge locally, restore any saved changes and verify them. The task stays
+  open until Git confirms the merge.
 - **Rules.** The Tasks rules chats receive name Require merge and the target
   branch, and no longer leave merging to the user.
 - Tasks without commits are not affected.
@@ -255,12 +259,12 @@ as a prompt, queued like a proposal's answer (queued while the chat is
 mid-turn, started if it is not running). A task assigned to no chat tells nobody;
 the user's other actions (`cancel`, `release`) tell nobody.
 
-- **approve**: `Owner approved task #N "T".` and nothing more (`The
-  workflow approved task #N "T".` when a workflow stage approves it). It
-  never mentions merging, a branch or a base branch, in any chat: the base
-  git reports (`origin/HEAD`) is only a guess and can be wrong for the
-  project, and merging is the user's own call (`@merge`) or a workflow
-  stage's.
+- **approve** sends `Owner approved task #N "T".` or
+  `The workflow approved task #N "T".` for a workflow. With Require merge
+  on, the message includes any remaining merge steps. If the target has
+  uncommitted changes, the card asks for permission first.
+- **approve_merge** sends merge instructions to the assigned chat once the
+  user allows the merge. A workflow cannot grant this permission.
 - **reopen**: `Owner reopened task #N "T": NOTE. Continue the work and run
   done again.` (no `: NOTE` when the note is empty). A reopened task left
   `todo` says ``Start it again with `atelier task start N`, continue the
@@ -578,6 +582,12 @@ JSON is camelCase. A task:
 done task is in the base branch, `false` when one is not, `null` when there
 are no commits or git could not tell (see Merging).
 
+`review` holds the latest submission's event number and approval status as
+`{submission, approved}`. This keeps the review attached to the same card
+even if the final summary changes after the merge. A pending request for
+permission to merge with local changes appears as `mergePermission: {id, branch}`.
+It is null otherwise.
+
 - `GET /api/workbench/tasks?project=ID[&session=ID]` → `{projectId, tasks: Task[]}`.
   `session` alone gives that session's tasks; `session` with `all=1` gives
   its whole project's (the CLI's `list` and `list --all`).
@@ -598,7 +608,9 @@ are no commits or git could not tell (see Merging).
   required, project comes from the session) or `owner` (the UI; `project`
   required). Agent actions: `create propose start check block unblock amend done cancel take`.
   `check` takes `{item, entry}` and, like `done`, `files`.
-  Owner actions: `approve reopen undo_amend cancel release answer_proposal`.
+  Owner actions: `approve approve_merge reopen undo_amend cancel release answer_proposal`.
+  `approve_merge` takes `{requestId}` from the pending request. A request
+  expires when its task, commits, branches or checkouts no longer match.
   `widget` is the fenced `atelier-widget` text the CLI prints.
   The server also keeps an agent's card (task, proposal, grid and task types)
   for its chat and puts it on that chat's next completed tool call

@@ -29,7 +29,7 @@ import { tallyLine } from '@/workbench/tasks/checks';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { diffLine, planDiff, same, type PlanDiff } from '@/workbench/tasks/plan-diff';
 import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, itemProgress, itemText, recordedEntries, shapeOf } from '@/workbench/tasks/progress';
-import { AmendDiff, DoneSummary, ShotPair, TaskOwnerActions, countsLine } from '@/workbench/tasks/task-card';
+import { AmendDiff, CARD_ACTIONS, DoneSummary, ShotPair, TaskOwnerActions, countsLine } from '@/workbench/tasks/task-card';
 import type { OwnerAction, Task, TaskEventDetail } from '@/workbench/tasks/types';
 import { useLiveTask } from '@/workbench/tasks/use-tasks';
 
@@ -38,14 +38,18 @@ const rec = (value: unknown): Loose => (typeof value === 'object' && value !== n
 const list = (value: unknown): Loose[] => (Array.isArray(value) ? value.map(rec) : []);
 const str = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
 
-/**
- * Whether the change this row tells of still waits on the user, read from
- * the task now: the same result still in review. Once answered, here or
- * anywhere, the buttons go.
- */
+/** Cards printed before review IDs were added only have the submitted result. */
+function sameReview(printed: Task, now: Task): boolean {
+  return printed.review && now.review
+    ? printed.review.submission === now.review.submission
+    : same(now.result, printed.result);
+}
+
+/** Only the current review or merge request can receive a decision. */
 export function waitsOnOwner(event: string, printed: Task, now: Task): boolean {
-  if (event === 'done') return printed.status === 'review' && now.status === 'review' && same(now.result, printed.result);
-  return false;
+  if (event !== 'done') return false;
+  if (printed.mergePermission) return printed.mergePermission.id === now.mergePermission?.id;
+  return printed.status === 'review' && (now.status === 'review' || !!now.mergePermission) && sameReview(printed, now);
 }
 
 /**
@@ -58,15 +62,13 @@ export function undoable(event: string, printed: Task, now: Task, detail: TaskEv
 }
 
 /** How a change was answered by the user, once it was. */
-export function answer(event: string, printed: Task, now: Task, detail: TaskEventDetail = {}): string {
-  if (waitsOnOwner(event, printed, now)) return '';
+export function answer(event: string, printed: Task, now: Task, detail: TaskEventDetail = {}, decision?: OwnerAction): string {
   if (event === 'amend' && detail.previous !== undefined && !same(now.plan, printed.plan) && same(now.plan, detail.previous)) {
     return 'Undone';
   }
   if (event === 'done' && printed.status === 'review') {
-    // A later done replaced this result, so this one was sent back, whatever the task says now.
-    if (!same(now.result, printed.result)) return 'Reopened';
-    if (now.status === 'done') return 'Approved';
+    if (!sameReview(printed, now)) return 'Reopened';
+    if (now.status === 'done' || now.review?.approved || now.mergePermission || decision === 'approve_merge') return 'Approved';
     if (now.status !== 'review') return 'Reopened';
   }
   return '';
@@ -155,21 +157,29 @@ export function eventText(event: string, task: Task, detail: TaskEventDetail = {
   }
 }
 
-/** Whether the row starts unfolded: only a finished task waiting on the user's review. */
+/** Open the result while a review or merge decision is pending. */
 export function rowOpensByDefault(event: string, waiting: boolean): boolean {
   return event === 'done' && waiting;
 }
 
 export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task; event: string; detail?: TaskEventDetail }) {
   const live = useLiveTask(printed);
-  const [acted, setActed] = useState<Task | null>(null);
-  const now = acted && acted.updatedAt >= live.updatedAt ? acted : live;
+  const [acted, setActed] = useState<{ task: Task; action: OwnerAction } | null>(null);
+  const local = acted && acted.task.updatedAt >= live.updatedAt ? acted : null;
+  const now = local?.task ?? live;
   const waiting = waitsOnOwner(event, printed, now);
   const [open, setOpen] = useState(() => rowOpensByDefault(event, waiting));
   const sessions = useLiveSessions();
   const cwd = (printed.sessionId ? sessions.find((s) => s.id === printed.sessionId)?.cwd : null) ?? null;
-  const text = useMemo(() => eventText(event, printed, detail, open), [event, printed, detail, open]);
-  const answered = answer(event, printed, now, detail);
+  const answered = answer(event, printed, now, detail, local?.action);
+  const text = useMemo(() => {
+    if (waiting && now.mergePermission) return 'Waiting for merge permission';
+    if (event === 'done' && (printed.mergePermission || answered === 'Approved')) {
+      if (now.status === 'done') return eventText(event, now, detail, open);
+      if (now.status === 'in_progress' || now.status === 'todo') return 'Awaiting merge';
+    }
+    return eventText(event, printed, detail, open);
+  }, [event, printed, now, answered, waiting, detail, open]);
   const item = event === 'check' ? checked(printed, detail) : null;
   const Icon = item?.met === false ? AlertTriangle : ICON[event] ?? Check;
   const warn = event === 'block' || (event === 'check' && item?.met === false) || (event === 'done' && printed.unmetCriteria);
@@ -190,7 +200,7 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
     );
   } else if (event === 'done' && printed.result) {
     // The result as printed, with the merge state as it is now.
-    more = <DoneSummary task={same(now.result, printed.result) ? { ...printed, merged: now.merged } : printed} cwd={cwd} counted />;
+    more = <DoneSummary task={sameReview(printed, now) ? { ...printed, merged: now.merged } : printed} cwd={cwd} counted />;
   } else if (event === 'block' && str(detail.needed_to_resume)) {
     more = <div className="text-sm"><span className="text-muted-foreground">Required to unblock: </span>{str(detail.needed_to_resume)}</div>;
   } else if (event === 'check' && VISUAL_TYPES.has(shapeOf(printed)) && item) {
@@ -200,11 +210,12 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
 
   // A bare label (Started, Approved) sits on the task's own line rather than on a line of its own.
   const short = !more && !waiting && text.length <= 28;
-  const only: OwnerAction[] = event === 'done' ? ['approve', 'reopen'] : [];
   // The user's buttons: after what they decide on when it is open, on the line when it is folded.
-  const buttons = waiting && only.length > 0
-    ? <TaskOwnerActions task={now} only={only} onChanged={setActed} className="flex justify-end" />
-    : undoable(event, printed, now, detail) ? <UndoChange task={now} onChanged={setActed} /> : null;
+  const buttons = waiting
+    ? <TaskOwnerActions task={now} only={CARD_ACTIONS} onChanged={(task, action) => setActed({ task, action })}
+        className={now.mergePermission ? 'border-t border-border/60 pt-2' : 'flex justify-end'} />
+    : undoable(event, printed, now, detail)
+      ? <UndoChange task={now} onChanged={(task) => setActed({ task, action: 'undo_amend' })} /> : null;
   const unfolded = open && !!more;
   // A click anywhere on the line opens the task, except on its buttons.
   const openFromLine = (e: MouseEvent<HTMLDivElement>) => {
