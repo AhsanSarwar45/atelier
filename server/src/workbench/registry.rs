@@ -2230,7 +2230,7 @@ impl WorkbenchRegistry {
     /// Move an idle chat to another checkout of its project. The agent is
     /// retired so the next message starts it in the new folder, and Claude's
     /// record of the conversation is copied to where Claude looks for it there.
-    async fn move_chat(&self, session: &crate::workbench::store::Session, target: &Path) -> Result<(), String> {
+    pub(super) async fn move_chat(&self, session: &crate::workbench::store::Session, target: &Path) -> Result<(), String> {
         let session_id = session.id.as_str();
         if Self::working(&session.state) {
             return Err("Wait for the current response to finish before moving this chat.".into());

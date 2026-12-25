@@ -13,6 +13,7 @@ pub mod changes;
 pub mod chat_name;
 pub mod chrome;
 pub mod cleanup;
+pub mod cleanup_policy;
 pub mod claude;
 pub mod app_cli;
 pub mod cli;
