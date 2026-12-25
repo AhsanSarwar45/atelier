@@ -20,7 +20,6 @@ import { onWorkbench } from '@/workbench/live-wire';
 import { NOTHING_KNOWN, type PlanUsage } from '@/workbench/plan-usage';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
 import type { Provider, RanCall, SessionState, SessionSummary, WatchFrame } from '@/workbench/protocol';
-import { cacheSessionEvent } from '@/workbench/use-session';
 
 /** What one chat is doing, as every global view needs it. */
 export interface LiveSession {
@@ -517,7 +516,6 @@ function absorb(frame: WatchFrame): void {
     return;
   }
   const e = frame.event;
-  cacheSessionEvent(e);
   // A session started while we were watching is not in the snapshot; it joins
   // the list on the first event that says what it is.
   if (e.type === 'session.started' && !sessions.some((s) => s.id === e.sessionId)) {

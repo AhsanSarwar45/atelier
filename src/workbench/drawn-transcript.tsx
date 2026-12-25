@@ -350,12 +350,12 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     return () => box.removeEventListener('scroll', keep);
   }, [sessionId, pane]);
 
-  // Where the chat opens: at the message a search found, else on the row it
-  // was left on, else at its end. A search's message can be far back in a long
-  // chat, and so can the row it was left on, so older pages are fetched until
-  // it is among the rows; looked at again whenever rows arrive, since a chat
-  // that is still loading has neither its rows nor its way to older ones yet.
-  const [left, setLeft] = useState(() => places.get(sessionId) ?? null);
+  // Only an explicit search can fetch pages to find a row. Restore the
+  // saved position when that row is still loaded, otherwise open at the end.
+  const [left, setLeft] = useState(() => {
+    const saved = places.get(sessionId);
+    return saved && rows.some(row => rowKey(row) === saved.key) ? saved : null;
+  });
   const goal = useMemo(
     () => (target ? { keys: keysFor(target), at: null } : left && { keys: [left.key], at: left.at }),
     [target, left],

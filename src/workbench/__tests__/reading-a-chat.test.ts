@@ -12,9 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { languagesOf } from '@/workbench/colouring';
 import { asView, EMPTY, foldAll, reduce, type SessionView } from '@/workbench/fold';
-import { movesTheClock } from '@/workbench/live';
+import { movesTheClock, useLiveSessions } from '@/workbench/live';
 import type { SessionState, WbpEvent } from '@/workbench/protocol';
-import { cacheSessionEvent, useSession } from '@/workbench/use-session';
+import { useSession } from '@/workbench/use-session';
 
 import { tagged } from './tagged';
 
@@ -232,6 +232,10 @@ class FakeStream {
     this.onmessage?.(tagged('chat', JSON.stringify(e), this.owner()));
   }
 
+  sidebar(event: WbpEvent): void {
+    this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'event', event })));
+  }
+
   dies(): void {
     this.onerror?.();
   }
@@ -288,13 +292,177 @@ describe('a chat opened, and opened again after the stream drops', () => {
       type: 'notice', text: 'arrived early', seq: opening.lastSeq + 1,
       sessionId, at: '2026-08-20T00:00:01.000Z',
     };
-    act(() => cacheSessionEvent(tail));
+    act(() => opened[0].says(tail));
 
     expect(opened[0].url).toContain('since=0');
     expect(result.current.loading).toBe(true);
     act(() => opened[0].hands(opening));
     expect(result.current.loading).toBe(false);
     expect(result.current.items.at(-1)).toMatchObject({ kind: 'notice', text: 'arrived early' });
+  });
+
+  describe('chat stream ownership', () => {
+    const socket = () => opened.at(-1)!;
+    const params = () => new URL(socket().url).searchParams;
+
+    async function openChat(sessionId: string) {
+      const hook = renderHook((id: string) => ({
+        chat: useSession(id),
+        sidebar: useLiveSessions(),
+      }), { initialProps: sessionId });
+      await act(async () => {});
+      const select = async (id: string) => {
+        await act(async () => hook.rerender(id));
+        expect(params().get('chat')).toBe(id);
+      };
+      const event = (data: Said<WbpEvent>) => ({ ...said(data), sessionId });
+      return { result: hook.result, select, event };
+    }
+
+    function page(sessionId: string, first: number) {
+      const events = Array.from({ length: 40 }, (_, index) => {
+        const messageId = String(first + index);
+        return [
+          said({ type: 'message.started', messageId, role: 'user' }),
+          said({ type: 'text.delta', messageId, text: `Message ${messageId}` }),
+          said({ type: 'message.completed', messageId }),
+        ];
+      }).flat().map(event => ({ ...event, sessionId }));
+      return { ...foldAll(events), historyCursor: first, hasOlder: first > 1 };
+    }
+
+    it('replaces overlapping cached history and pagination when returning to a changed chat', async () => {
+      const id = 'resume-overlap';
+      const { result, select } = await openChat(id);
+      const initial = page(id, 1);
+      const latest = page(id, 11);
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const before = new URL(String(input), location.href).searchParams.get('before');
+        return Response.json({ items: before === '11' ? initial.items.slice(0, 10) : [], cursor: 1, hasOlder: false });
+      });
+      act(() => socket().hands(initial));
+      await select('other-overlap');
+      await select(id);
+      act(() => socket().hands(latest));
+
+      expect(result.current.chat.items.map(item => item.id), 'Catch-up must show only the newest page')
+        .toEqual(latest.items.map(item => item.id));
+      expect(result.current.chat).toMatchObject({ historyCursor: 11, hasOlder: true });
+      await act(async () => { await result.current.chat.loadOlder!(); });
+      expect(result.current.chat.items.map(item => item.id)).toEqual(Array.from({ length: 50 }, (_, i) => String(i + 1)));
+      expect(result.current.chat.loadOlder).toBeNull();
+    });
+
+    it('ignores a late history page from a replaced transcript', async () => {
+      const id = 'resume-late-page';
+      const { result, select } = await openChat(id);
+      const earlier = page(id, 1);
+      const initial = page(id, 41);
+      const latest = page(id, 101);
+      let respond!: (response: Response) => void;
+      vi.stubGlobal('fetch', () => new Promise<Response>(resolve => { respond = resolve; }));
+      act(() => socket().hands(initial));
+      const pending = result.current.chat.loadOlder!();
+      await select('other-late-page');
+      await select(id);
+      act(() => socket().hands(latest));
+      await act(async () => {
+        respond(Response.json({ items: earlier.items, cursor: 1, hasOlder: false }));
+        await pending;
+      });
+      expect(result.current.chat.items.map(item => item.id), 'A late page must not change the new transcript')
+        .toEqual(latest.items.map(item => item.id));
+      expect(result.current.chat).toMatchObject({ historyCursor: 101, hasOlder: true });
+    });
+
+    it('keeps the loaded history on an unchanged reconnect', async () => {
+      const id = 'resume-unchanged';
+      const { result } = await openChat(id);
+      const earlier = page(id, 1);
+      const initial = page(id, 41);
+      vi.stubGlobal('fetch', async () => Response.json({ items: earlier.items, cursor: 1, hasOlder: false }));
+      act(() => socket().hands(initial));
+      await act(async () => { await result.current.chat.loadOlder!(); });
+      act(() => socket().dies());
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(params().get('since')).toBe(String(initial.lastSeq));
+      expect(result.current.chat.items).toEqual([...earlier.items, ...initial.items]);
+      expect(result.current.chat.loadOlder).toBeNull();
+    });
+
+    it('restores messages missed by the sidebar when reopening a chat', async () => {
+      const id = 'resume-background';
+      const { result, select, event } = await openChat(id);
+      const message = (messageId: string, text: string) => [
+        event({ type: 'message.started', messageId, role: 'user' }),
+        event({ type: 'text.delta', messageId, text }),
+        event({ type: 'message.completed', messageId }),
+      ];
+      const initial = message('first', 'Start');
+      act(() => socket().hands(foldAll(initial)));
+      await select('other-chat');
+
+      // While disconnected the sidebar missed a turn. It receives the next turn in full.
+      const missed = message('middle', 'Check the results');
+      const latest = message('last', 'Continue');
+      act(() => latest.forEach(e => socket().sidebar(e)));
+      await select(id);
+
+      // The server sends a new page only if the stored chat is ahead of the client.
+      const stored = foldAll([...initial, ...missed, ...latest]);
+      if (Number(params().get('since')) < stored.lastSeq) act(() => socket().hands(stored));
+      expect(result.current.chat.items.map(item => item.kind === 'message' && item.text),
+        'Reopened transcript must include the missed message exactly once',
+      ).toEqual(['Start', 'Check the results', 'Continue']);
+    });
+
+    it('resumes from the last chat event even when sidebar events are consecutive', async () => {
+      const id = 'resume-consecutive';
+      const { result, select, event } = await openChat(id);
+      const first = event({ type: 'message.started', messageId: 'first', role: 'user' });
+      const text = event({ type: 'text.delta', messageId: 'first', text: 'Saved' });
+      act(() => {
+        socket().hands(foldAll([first]));
+        socket().says(text);
+      });
+      await select('another-chat');
+      act(() => socket().sidebar(event({ type: 'message.completed', messageId: 'first' })));
+      await select(id);
+      expect(result.current.chat.items[0]).toMatchObject({ text: 'Saved' });
+      expect(params().get('since'), 'Only the chat stream may advance the resume position').toBe(String(text.seq));
+    });
+
+    it('keeps sidebar events out of the opening snapshot', async () => {
+      const { result, event } = await openChat('resume-opening');
+      const first = event({ type: 'message.started', messageId: 'first', role: 'assistant' });
+      const text = event({ type: 'text.delta', messageId: 'first', text: 'Full answer' });
+      const completed = event({ type: 'message.completed', messageId: 'first' });
+      act(() => {
+        socket().sidebar(completed);
+        socket().hands(foldAll([first]));
+        socket().says(text);
+        socket().says(completed);
+      });
+      expect(result.current.chat.items, 'The opening chat stream must retain the answer').toMatchObject([
+        { text: 'Full answer', done: true },
+      ]);
+    });
+
+    it('updates the sidebar status while a different chat is open', async () => {
+      const id = 'sidebar-status';
+      const { result, select, event } = await openChat(id);
+      const start = event({
+        type: 'session.started', provider: 'claude', externalId: null, model: 'opus',
+        permissionMode: 'default', collaborationMode: 'default', cwd: '/w',
+      });
+      act(() => {
+        socket().sidebar(start);
+        socket().hands(foldAll([start]));
+      });
+      await select('sidebar-other');
+      act(() => socket().sidebar(event({ type: 'session.state', state: 'thinking', label: null })));
+      expect(result.current.sidebar.find(row => row.id === id)?.state).toBe('thinking');
+    });
   });
 
   it('leaves older history unread until the user reaches the transcript head', () => {

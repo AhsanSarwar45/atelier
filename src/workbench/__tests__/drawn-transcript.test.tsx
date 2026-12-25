@@ -131,6 +131,21 @@ describe('the virtual transcript window', () => {
     expect(older).toHaveBeenCalledTimes(1);
   });
 
+  it('does not fetch history to restore a saved position outside the latest page', async () => {
+    const sessionId = 'replaced-page';
+    const first = chat({ sessionId, rows: rows(80, 'old') });
+    growsWithTheTranscript(first.pane.current!);
+    await act(async () => scroll(first.pane.current!, 200));
+    first.unmount();
+
+    const older = vi.fn().mockResolvedValue({ added: 0, hasOlder: false });
+    const reopened = chat({ sessionId, rows: rows(40, 'new'), onOlder: older });
+    await act(async () => {});
+    expect(older).not.toHaveBeenCalled();
+    await act(async () => wheel(reopened.pane.current!, -120));
+    expect(older).toHaveBeenCalledTimes(1);
+  });
+
   it('asks for older history when upward wheel intent cannot move a pane already at its top', async () => {
     const older = vi.fn().mockResolvedValue({ added: SCREENFUL, hasOlder: true });
     const { pane } = chat({ rows: rows(4), onOlder: older });
