@@ -62,6 +62,12 @@ pub struct SnapshotParts {
 /// Maintenance the writer runs as one command: archiving, trimming, reclaiming.
 type Maintenance = Box<dyn FnOnce(&mut Store) -> Result<serde_json::Value, String> + Send>;
 
+enum Batch {
+    Live,
+    Replay,
+    MoveProvider { session_id: String, provider: String },
+}
+
 enum Command {
     CreateSession(Session, Reply<()>),
     Maintenance(Maintenance, Reply<serde_json::Value>),
@@ -89,7 +95,7 @@ enum Command {
     ClearAccountHandoff(String, Reply<()>),
     Append(Event, Reply<Option<Event>>),
     AppendIfStateAt(Event, Option<i64>, Reply<Option<Event>>),
-    AppendMany(Vec<Event>, bool, Reply<usize>),
+    AppendMany(Vec<Event>, Batch, Reply<usize>),
     EventCount(String, Reply<i64>),
     TimelineCount(String, Reply<i64>),
     FollowedTo(String, Reply<Option<i64>>),
@@ -593,8 +599,16 @@ impl ChatDb {
     /// Persist a provider replay in one actor turn and one SQLite commit.
     /// Publication happens only after the whole batch is durable.
     pub async fn append_many(&self, events: Vec<Event>) -> Result<usize, String> {
-        self.request(|reply| Command::AppendMany(events, false, reply))
+        self.request(|reply| Command::AppendMany(events, Batch::Live, reply))
             .await
+    }
+
+    /// Keep the previous provider's transcript when the chat moves. The new
+    /// provider and its import state must be visible together.
+    pub(super) async fn move_provider(&self, session: &Session, events: Vec<Event>) -> Result<(), String> {
+        let batch = Batch::MoveProvider { session_id: session.id.clone(), provider: session.provider.clone() };
+        self.request(|reply| Command::AppendMany(events, batch, reply)).await?;
+        Ok(())
     }
 
     /// Persist a historical provider replay atomically and notify each live
@@ -602,7 +616,7 @@ impl ChatDb {
     /// of replay rows through a bounded live channel only creates lag and
     /// repeated snapshots while adding no information.
     pub async fn append_replay(&self, events: Vec<Event>) -> Result<usize, String> {
-        self.request(|reply| Command::AppendMany(events, true, reply))
+        self.request(|reply| Command::AppendMany(events, Batch::Replay, reply))
             .await
     }
 
@@ -1776,7 +1790,7 @@ fn run(
                     }
                 }
             }
-            Command::AppendMany(events, replay, reply) => {
+            Command::AppendMany(events, batch, reply) => {
                 let lifecycle_before = agent_lifecycles.clone();
                 let prepared = with_kept_notices(&store, events)
                     .and_then(|events| {
@@ -1818,6 +1832,17 @@ fn run(
                             }
                         }
                     }
+                    if let Batch::MoveProvider { session_id, provider } = &batch {
+                        // session.started has already detached the old external ID
+                        // and saved its alias under the original provider.
+                        let patch = SessionPatch { provider: Some(provider.clone()), ..Default::default() };
+                        if let Err(error) = store.update_session(session_id, patch, None)
+                            .and_then(|_| store.mark_imported(session_id))
+                        {
+                            store.rollback_event_batch();
+                            return Err(error.to_string());
+                        }
+                    }
                     if let Err(error) = store.commit_event_batch() {
                         store.rollback_event_batch();
                         return Err(error.to_string());
@@ -1826,6 +1851,9 @@ fn run(
                 });
                 match result {
                     Ok(mut stored) => {
+                        if let Batch::MoveProvider { session_id, .. } = &batch {
+                            live_menus.remove(session_id);
+                        }
                         let count = stored.len();
                         for (session_id, _, event) in &mut stored {
                             preserve_shared_library(event, live_menus.get(session_id));
@@ -1833,7 +1861,7 @@ fn run(
                                 take_menu(&store, &mut live_menus, session_id, event);
                             }
                         }
-                        if replay {
+                        if matches!(batch, Batch::Replay) {
                             let mut ranges = HashMap::<String, (i64, i64, Event)>::new();
                             for (session_id, seq, event) in stored {
                                 ranges

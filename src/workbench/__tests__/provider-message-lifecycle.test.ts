@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { foldAll } from '@/workbench/fold';
+import { QUIET, showing } from '@/workbench/message-filter';
 import type { WbpEvent } from '@/workbench/protocol';
 import { currentProviderMessages, type ProviderMessageSignal } from '@/workbench/provider-messages';
 import { drawnRows } from '@/workbench/system-messages';
@@ -37,6 +38,21 @@ describe('provider message lifecycle', () => {
     const view = foldAll([event(1, signal('active')), event(2, signal('resolved'))]);
     expect(currentProviderMessages(view.items).size).toBe(0);
     expect(drawnRows(view.items)).toMatchObject([{ row: 'machine', current: false }]);
+  });
+
+  it('shows resolved sign-in requests only in diagnostic history and keeps new requests visible', () => {
+    const auth = { id: 'provider-login', kind: 'authentication', detail: 'Authentication required' } as const;
+    const events = [event(1, signal('active', auth)), event(2, signal('resolved', auth))];
+    const { items } = foldAll(events);
+    expect(drawnRows(showing(items, QUIET))).toEqual([]);
+    expect(drawnRows(items)).toMatchObject([{
+      current: false, audience: 'machine', lines: [{ text: 'Sign-in was required', body: auth.detail }],
+    }]);
+
+    const fresh = foldAll([...events, event(3, signal('active', auth))]);
+    expect(drawnRows(showing(fresh.items, QUIET))).toMatchObject([{
+      current: true, audience: 'you', lines: [{ text: 'Sign in to continue' }],
+    }]);
   });
 
   // A signal never deletes a message, however confidently it names one. It

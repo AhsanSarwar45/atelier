@@ -478,12 +478,15 @@ async fn append_state(
 }
 
 pub(super) async fn append_notice(database: &ChatDb, session_id: &str, text: &str) -> Result<(), String> {
-    let event: Event = serde_json::from_value(json!({
+    database.append(notice_event(session_id, text)?).await?;
+    Ok(())
+}
+
+pub(super) fn notice_event(session_id: &str, text: &str) -> Result<Event, String> {
+    serde_json::from_value(json!({
         "type":"notice", "sessionId":session_id, "seq":0, "at":now(), "text":text
     }))
-    .map_err(|error| error.to_string())?;
-    database.append(event).await?;
-    Ok(())
+    .map_err(|error| error.to_string())
 }
 
 pub(super) fn reset_event(session_id: &str) -> Result<Event, String> {
@@ -498,16 +501,19 @@ pub(super) async fn append_started(
     session: &Session,
     read_only: bool,
 ) -> Result<(), String> {
-    let event: Event = serde_json::from_value(json!({
+    database.append(started_event(session, read_only)?).await?;
+    Ok(())
+}
+
+pub(super) fn started_event(session: &Session, read_only: bool) -> Result<Event, String> {
+    serde_json::from_value(json!({
         "type":"session.started","sessionId":session.id,"seq":0,"at":now(),
         "provider":session.provider,"externalId":session.external_id,"model":session.model,
         "cwd":session.cwd,"permissionMode":session.permission_mode,"effort":session.effort,
         "collaborationMode":session.collaboration_mode,"profile":session.profile,
         "autoApprove":session.auto_approve,"readOnly":read_only
     }))
-    .map_err(|error| error.to_string())?;
-    database.append(event).await?;
-    Ok(())
+    .map_err(|error| error.to_string())
 }
 
 async fn append_import_menu(

@@ -478,8 +478,9 @@ export type DrawnRow = MachineRow | { row: 'other'; item: TranscriptItem };
  */
 export const machineIn = (
   item: TranscriptItem,
+  current?: ReadonlySet<string>,
 ): { family: MachineFamily; audience: Audience; kind: string } | null => {
-  const line = systemMessageLine(item);
+  const line = systemMessageLine(item, current);
   return line === null ? null : { family: line.family, audience: line.audience, kind: line.kind };
 };
 
@@ -564,7 +565,7 @@ export function drawnRows(
     // A notice that a condition cleared is not a line of its own: it is what
     // makes the notice before it no longer current.
     if (item.kind === 'provider_message' && item.signal.phase !== 'active') continue;
-    const line = systemMessageLine(item);
+    const line = systemMessageLine(item, current);
     if (line !== null && alreadySaid.has(line.kind)) continue;
     if (!line) {
       rows.push({ row: 'other', item: hisOwnWords(item) });
@@ -628,7 +629,7 @@ export function hisOwnWords(item: TranscriptItem): TranscriptItem {
  * sidecar gave it; one recorded before there were families is the app speaking,
  * which is what an aside is.
  */
-function systemMessageLine(item: TranscriptItem): {
+function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>): {
   id: string;
   family: MachineFamily;
   audience: Audience;
@@ -640,6 +641,14 @@ function systemMessageLine(item: TranscriptItem): {
   if (item.kind === 'provider_message') {
     const signal = item.signal;
     if (signal.phase !== 'active') return null;
+    // A past sign-in request belongs in diagnostic history. Only a current
+    // request can tell the user to sign in to the selected account.
+    if (signal.kind === 'authentication' && current && !current.has(item.id)) {
+      return {
+        id: item.id, family: 'background', audience: 'machine', kind: 'provider/authentication',
+        rank: 'note', text: 'Sign-in was required', body: signal.detail ?? null,
+      };
+    }
     const family: MachineFamily = signal.severity === 'blocking' ? 'stopped'
       : signal.severity === 'error' ? 'failed'
         : signal.severity === 'warning' ? 'waiting' : 'breathing';
