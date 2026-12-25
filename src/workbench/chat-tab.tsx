@@ -1928,7 +1928,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     if (lines.outstanding.length !== pendingSends.length) setPendingSends(lines.outstanding);
   }, [lines.outstanding, pendingSends.length]);
 
-  /** The rows this conversation draws, once the user's switches and current conditions are obeyed. */
+  // Determine current conditions before filtering. Hiding replies must not
+  // bring a cleared notice back.
+  const current = useMemo(() => currentProviderMessages(view.items), [view.items]);
   const rows = useMemo(() => stillShowing(
     [
       // Each presenter call's widgets as a reply of their own (bw-yh4nu).
@@ -1938,16 +1940,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       ...lines.sent,
     ],
     offKinds,
-  ), [view.items, offKinds, lines.sent]);
+    current,
+  ), [view.items, offKinds, lines.sent, current]);
 
   /**
    * The same rows as they are drawn: every system message carrying the family that
    * decides its colour and its mark, and a run of one kind folded into a single
    * chip (bw-jkh2).
    */
-  // Read off the whole transcript, not the rows the user's switches left:
-  // hiding replies must not bring a cleared notice back.
-  const current = useMemo(() => currentProviderMessages(view.items), [view.items]);
   const drawn = useMemo(() => drawnRows(rows, current), [rows, current]);
 
   /** The pane the conversation scrolls in, which the window keeps the place of. */

@@ -24,7 +24,8 @@
 // so a bare `./protocol` here kills the sidecar on launch, forever, and no
 // chat opens at all (bw-7ks.22.35). Type-only imports are erased and never
 // meet Node, which is why the ones below can be spelled the short way.
-import { isOver } from './protocol.ts';
+import { isOver, SYSTEM_PROFILE } from './protocol.ts';
+import { currentProviderMessages, type ProviderMessageSignal } from './provider-messages.ts';
 
 import type { ChatWidget } from './chat-widgets';
 import type { EditChange } from './line-diff';
@@ -62,7 +63,6 @@ import type {
   WbpEvent,
   WorkersChoice,
 } from './protocol';
-import type { ProviderMessageSignal } from './provider-messages';
 
 export interface TranscriptMessage {
   kind: 'message';
@@ -597,6 +597,28 @@ export function asView(sent: Partial<SessionView> | null | undefined): SessionVi
   };
 }
 
+function switchedAccount(view: SessionView, event: Extract<WbpEvent, { type: 'session.started' }>): boolean {
+  return view.provider !== null && (
+    view.provider !== event.provider || (view.profile ?? SYSTEM_PROFILE) !== (event.profile ?? SYSTEM_PROFILE)
+  );
+}
+
+// A server that sends explicit resolutions has already closed these requests.
+// Older streams can announce the new account with just session.started.
+function closeSignInRequests(items: TranscriptItem[]): TranscriptProviderMessage[] {
+  const current = currentProviderMessages(items);
+  const closed: TranscriptProviderMessage[] = [];
+  for (const item of items) {
+    if (item.kind !== 'provider_message' || item.signal.kind !== 'authentication' || !current.has(item.id)) continue;
+    const { id, kind, scope } = item.signal;
+    closed.push({
+      kind: 'provider_message', id: `resolved-${item.id}`,
+      signal: { id, kind, scope, phase: 'resolved', severity: 'info' },
+    });
+  }
+  return closed;
+}
+
 /** Applies one event to the view. Pure, so replay and live tail agree by construction. */
 export function reduce(view: SessionView, e: WbpEvent): SessionView {
   const items = view.items;
@@ -604,6 +626,10 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
 
   switch (e.type) {
     case 'session.started':
+      if (switchedAccount(view, e)) {
+        const closed = closeSignInRequests(items);
+        if (closed.length) next.items = [...items, ...closed];
+      }
       // A menu is one provider's; a chat moved to another waits for that one's.
       if (view.provider !== null && e.provider !== view.provider) next.menu = NO_MENU;
       next.provider = e.provider;
@@ -1171,6 +1197,7 @@ function changeFields(e: Partial<EditChange>): Partial<EditChange> {
 
 export function foldAll(events: readonly WbpEvent[]): SessionView {
   const items: TranscriptItem[] = [];
+  let accountStart = 0;
   // Where each item sits, by name. A message and a block of thinking can carry
   // the same name — they are the same turn of the conversation — so they are
   // looked up apart from one another.
@@ -1185,6 +1212,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
 
   const forget = () => {
     items.length = 0;
+    accountStart = 0;
     messageAt.clear();
     thinkingAt.clear();
     toolAt.clear();
@@ -1198,6 +1226,11 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
 
     switch (e.type) {
       case 'session.started':
+        if (switchedAccount(view, e)) {
+          // Visit each account's rows only once, even on a long replay.
+          items.push(...closeSignInRequests(items.slice(accountStart)));
+          accountStart = items.length;
+        }
         if (view.provider !== null && e.provider !== view.provider) view.menu = NO_MENU;
         view.provider = e.provider;
         view.permissionMode = e.permissionMode || null;

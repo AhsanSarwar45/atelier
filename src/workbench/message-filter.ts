@@ -21,6 +21,7 @@
  *    inside it, so turning the group back on gives them all of it back rather
  *    than whatever remained of it the last time they were in there.
  */
+import { currentProviderMessages } from '@/workbench/provider-messages';
 import {
   AUDIENCES,
   drawnRows,
@@ -242,10 +243,14 @@ export function upward(id: KindId): KindId[] {
 
 /** Which switch one row of the conversation answers to. */
 export function kindOf(item: TranscriptItem): KindId {
+  return transcriptKind(item);
+}
+
+function transcriptKind(item: TranscriptItem, current?: ReadonlySet<string>): KindId {
   // Asked of the drawing first: an interrupt arrives shaped like something they
   // typed and is drawn as a system message, and the switch has to follow the
   // page rather than the wire (bw-jkh2.12).
-  const machine = machineIn(item);
+  const machine = machineIn(item, current);
   if (machine !== null) return statusOf(machine.audience, machine.family, machine.kind);
   const watcher = watchersOf(item)[0];
   if (watcher !== undefined) return watcherKind(watcher);
@@ -514,14 +519,18 @@ export function fromSubagent(item: TranscriptItem): boolean {
  * goes with it — hiding the call and leaving the work it spawned standing loose
  * would read as the agent doing that work itself (bw-7ks.22.2).
  */
-export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): TranscriptItem[] {
+export function showing(
+  items: TranscriptItem[],
+  off: ReadonlySet<KindId>,
+  current: ReadonlySet<string> = currentProviderMessages(items),
+): TranscriptItem[] {
   const gone = new Set<string>();
   const kept: TranscriptItem[] = [];
   for (const item of items) {
     const sentBy =
       item.kind === 'tool' || item.kind === 'message' || item.kind === 'thinking' ? item.parentId : null;
     const hidden =
-      upward(kindOf(item)).some((id) => off.has(id)) ||
+      upward(transcriptKind(item, current)).some((id) => off.has(id)) ||
       (sentBy !== null && gone.has(sentBy)) ||
       fromSubagent(item);
     if (hidden) gone.add(item.id);
@@ -550,7 +559,8 @@ export function showing(items: TranscriptItem[], off: ReadonlySet<KindId>): Tran
  * telling apart, because the answer either way is the one they already have.
  */
 export function hisDoing(items: TranscriptItem[], off: ReadonlySet<KindId>): boolean {
-  return items.some((item) => upward(kindOf(item)).some((id) => off.has(id) && !QUIET.has(id)));
+  const current = currentProviderMessages(items);
+  return items.some((item) => upward(transcriptKind(item, current)).some((id) => off.has(id) && !QUIET.has(id)));
 }
 
 /** The filters the user disabled last time, or the defaults if they never have. */

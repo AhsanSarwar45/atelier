@@ -11,7 +11,7 @@ use super::plugin_catalogue;
 use super::mcp_servers;
 use super::media;
 use super::profiles::Profiles;
-use super::protocol::{Command, CommandKind};
+use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
 use serde_json::{json, Value};
@@ -2038,29 +2038,32 @@ impl WorkbenchRegistry {
             // Every chat whose transcript still asks to sign in to this
             // account, attached or not: its notice is cleared here, and the
             // chat says what to do now.
-            let asks = self
-                .database
-                .current_notices(session_id.clone())
-                .await
-                .unwrap_or_default()
-                .iter()
-                .any(|signal| signal["kind"] == "authentication");
-            if asks {
-                let _ = self.after_signing_in(&session, profile_id).await;
-            }
+            let _ = self.after_signing_in(&session, profile_id).await;
         }
     }
 
+    /// Providers can assign their own condition IDs. Resolve each outstanding
+    /// request by its original ID so the transcript and sidebar agree.
+    async fn sign_in_resolutions(&self, session_id: &str) -> Result<Vec<Event>, String> {
+        self.database.current_notices(session_id.to_string()).await?
+            .into_iter()
+            .filter(|signal| signal["kind"] == "authentication")
+            .map(|signal| serde_json::from_value(json!({
+                "type":"provider.message", "sessionId":session_id, "seq":0,
+                "at":chrono::Utc::now().to_rfc3339(),
+                "signal":{
+                    "id":signal["id"], "kind":"authentication", "phase":"resolved",
+                    "severity":"info", "scope":signal["scope"]
+                }
+            })).map_err(|error| error.to_string()))
+            .collect()
+    }
+
     async fn after_signing_in(&self, session: &crate::workbench::store::Session, profile_id: &str) -> Result<(), String> {
-        let resolved: crate::workbench::protocol::Event = serde_json::from_value(json!({
-            "type":"provider.message", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
-            "signal":{
-                "id":"condition:authentication", "kind":"authentication", "phase":"resolved",
-                "severity":"info", "scope":"session"
-            }
-        }))
-        .map_err(|error| error.to_string())?;
-        self.database.append(resolved).await?;
+        let mut events = self.sign_in_resolutions(&session.id).await?;
+        if events.is_empty() {
+            return Ok(());
+        }
         let name = self
             .profiles
             .list(&session.provider)
@@ -2076,23 +2079,13 @@ impl WorkbenchRegistry {
             "family":"background", "audience":"you"
         }))
         .map_err(|error| error.to_string())?;
-        self.database.append(notice).await?;
-        self.database
-            .update_session(
-                session.id.clone(),
-                crate::workbench::store::SessionPatch {
-                    state: Some("idle".into()),
-                    ..Default::default()
-                },
-                None,
-            )
-            .await?;
         let state: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"session.state", "sessionId":session.id, "seq":0,
             "at":chrono::Utc::now().to_rfc3339(), "state":"idle", "label":"Idle"
         }))
         .map_err(|error| error.to_string())?;
-        self.database.append(state).await?;
+        events.extend([notice, state]);
+        self.database.append_many(events).await?;
         Ok(())
     }
 
@@ -2162,12 +2155,6 @@ impl WorkbenchRegistry {
                 .await?;
         }
 
-        let mut patch = crate::workbench::store::SessionPatch {
-            external_id: Some(None),
-            profile: Some(chosen.clone()),
-            state: Some("dormant".into()),
-            ..Default::default()
-        };
         if moving {
             // Model, effort and permissions are the provider's own words, so
             // the chat takes the ones a new chat there would start with.
@@ -2191,24 +2178,9 @@ impl WorkbenchRegistry {
             session.permission_mode = starting.permission_mode;
             session.effort = starting.effort;
             session.collaboration_mode = None;
-            patch.provider = Some(session.provider.clone());
-            patch.model = Some(session.model.clone());
-            patch.permission_mode = Some(session.permission_mode.clone());
-            patch.effort = Some(session.effort.clone());
-            patch.collaboration_mode = Some(None);
         }
         session.profile = chosen.clone();
         session.external_id = None;
-        session.state = "dormant".into();
-        self.database
-            .update_session(session_id.to_string(), patch, None)
-            .await?;
-        if moving {
-            // The past now lives only here. Reading the new provider's record
-            // back in would replace it with the part written there.
-            self.database.mark_imported(session_id.to_string()).await?;
-        }
-        super::provider::append_started(&self.database, &session, false).await?;
         let notice = if moving {
             format!(
                 "Switched to {}. The next message continues this conversation there.",
@@ -2217,13 +2189,20 @@ impl WorkbenchRegistry {
         } else {
             format!("Account changed to {}. The next message continues this conversation there.", profile.name)
         };
-        super::provider::append_notice(&self.database, session_id, &notice).await?;
-        self.database
-            .append(serde_json::from_value(json!({
-                "type":"session.state", "sessionId":session_id, "seq":0,
-                "at":chrono::Utc::now().to_rfc3339(), "state":"dormant", "label":"Asleep"
-            })).map_err(|error| error.to_string())?)
-            .await?;
+        // Commit the new identity and the end of the old account's requests
+        // together. Live readers must see the resolutions first.
+        let mut events = self.sign_in_resolutions(session_id).await?;
+        events.push(super::provider::started_event(&session, false)?);
+        events.push(super::provider::notice_event(session_id, &notice)?);
+        events.push(serde_json::from_value(json!({
+            "type":"session.state", "sessionId":session_id, "seq":0,
+            "at":chrono::Utc::now().to_rfc3339(), "state":"dormant", "label":"Asleep"
+        })).map_err(|error| error.to_string())?);
+        if moving {
+            self.database.move_provider(&session, events).await?;
+        } else {
+            self.database.append_many(events).await?;
+        }
         Ok(json!({"ok":true,"profile":chosen,"moved":moving}))
     }
 
@@ -4809,6 +4788,57 @@ mod tests {
             .execute(&command(CommandKind::ExtensionsList, json!({"provider":"claude","scope":"project","projectPath":"relative"})))
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn account_switch_resolves_only_the_previous_sign_in_requests() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let registry = WorkbenchRegistry::new(
+            database.clone(),
+            paths(root.path()),
+            Arc::new(FakeFactory { calls: Arc::new(AtomicUsize::new(0)) }),
+        );
+        let chat = a_chat("idle");
+        database.create_session(chat.clone()).await.unwrap();
+        super::super::provider::append_started(&database, &chat, false).await.unwrap();
+        let failure = |id: &str, kind: &str| serde_json::from_value(json!({
+            "type":"provider.message","sessionId":chat.id,"seq":0,"at":chat.created_at,
+            "signal":{"id":id,"kind":kind,"phase":"active","scope":"session","severity":"blocking"}
+        })).unwrap();
+        database.append_many(vec![
+            failure("condition:authentication", "authentication"),
+            failure("provider-login", "authentication"),
+            failure("network", "network"),
+        ]).await.unwrap();
+        let switch = |profile: &str| command(
+            CommandKind::SessionProfile, json!({"sessionId":chat.id,"profileId":profile}),
+        );
+        registry.execute(&switch("system")).await.unwrap();
+        assert_eq!(database.current_notices(chat.id.clone()).await.unwrap().len(), 3);
+        let made = registry.execute(&command(
+            CommandKind::ProfileCreate, json!({"provider":"claude","name":"Work"}),
+        )).await.unwrap();
+        registry.execute(&switch(made["profile"]["id"].as_str().unwrap())).await.unwrap();
+
+        let current = database.current_notices(chat.id.clone()).await.unwrap();
+        assert_eq!(current.len(), 1, "only the network notice should remain: {current:?}");
+        assert_eq!(current[0]["kind"], "network");
+        let snapshot = database.snapshot(chat.id.clone()).await.unwrap();
+        let phases: Vec<_> = snapshot.page.items.iter()
+            .filter(|row| row["signal"]["kind"] == "authentication")
+            .map(|row| row["signal"]["phase"].as_str().unwrap())
+            .collect();
+        assert_eq!(phases, ["active", "active", "resolved", "resolved"]);
+
+        database.append_replay(vec![super::super::provider::reset_event(&chat.id).unwrap()]).await.unwrap();
+        assert_eq!(database.current_notices(chat.id.clone()).await.unwrap(), current);
+        database.append(failure("provider-login", "authentication")).await.unwrap();
+        assert_eq!(database.current_notices(chat.id.clone()).await.unwrap().len(), 2);
+        registry.execute(&command(CommandKind::SessionProfile, json!({
+            "sessionId":chat.id,"provider":"codex","profileId":"system",
+        }))).await.unwrap();
+        assert_eq!(database.current_notices(chat.id).await.unwrap(), current);
     }
 
     #[tokio::test]
