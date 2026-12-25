@@ -23,7 +23,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ArrowLeftRight, Bot, ChevronDown, Copy, ExternalLink, Hand, MoreVertical, Pencil, Plus, Power, Search } from 'lucide-react';
+import { ArrowLeftRight, Bot, ChevronDown, Copy, ExternalLink, Hand, MoreVertical, Pencil, Plus, Power, RefreshCw, Search } from 'lucide-react';
 
 import { ToolButton } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
@@ -42,6 +42,7 @@ import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
+import { toast } from '@/hooks/use-toast';
 import { git, request } from '@/lib/api';
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
@@ -488,6 +489,13 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           // takes the thumb floor back as a reach band (bw-e3dw.18).
           data-reach="row"
           data-testid="row-name"
+          onKeyDown={(event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault();
+              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+              onMenu(row, { left, top: bottom });
+            }
+          }}
           // `truncate` on the WORDS, not on the button: it sets
           // overflow:hidden, and a reach band is a ::before of the
           // button's, so on the button it was clipped to the 20px
@@ -1046,6 +1054,16 @@ export const ChatSidebar = memo(function ChatSidebar({
 
   const openMenu = useCallback((row: RestoreRow, at: PointerAt) => setMenu({ row, at }), []);
 
+  const reload = useCallback(async (sessionId: string) => {
+    setFailed(null);
+    try {
+      const result = await sendCommand<{ pending: boolean }>({ type: 'session.reload', sessionId });
+      toast({ title: result.pending ? 'Reload queued' : 'Agent reloaded' });
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
+
   // An Atelier chat is copied as the reference the composer understands,
   // `@chat:<id>`, so pasting it into the chatbox names that chat. A chat the
   // provider holds but Atelier has not imported has no such reference yet, so
@@ -1170,6 +1188,12 @@ export const ChatSidebar = memo(function ChatSidebar({
           >
             <Copy aria-hidden="true" /> Copy ID
           </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!menu || !canClose(menu.row)}
+            onSelect={() => { if (menu?.row.sessionId) void reload(menu.row.sessionId); }}
+          >
+            <RefreshCw aria-hidden="true" /> Reload agent
+          </DropdownMenuItem>
           {onSwitchProvider && (
             <DropdownMenuItem
               data-testid="chat-menu-switch-provider"
@@ -1198,7 +1222,7 @@ export const ChatSidebar = memo(function ChatSidebar({
         </DropdownMenuContent>
       </DropdownMenu>
     </>
-  ), [askRename, copyId, end, menu, onSwitchProvider]);
+  ), [askRename, copyId, end, menu, onSwitchProvider, reload]);
 
   const closeDialog = useMemo(() => (
     <CloseChatDialog

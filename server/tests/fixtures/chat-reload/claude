@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The browser callback comes after the login URL. Reject plugin enable
+# so the server uses its normal settings.json fallback.
+set -eu
+dir="$(dirname "$0")"
+if [[ "$1 $2" == 'plugin install' && "$3" == notes@office ]]; then
+  printf '%s\n' '{"enabledPlugins":{"notes@office":true}}' > "$dir/settings.json"
+  exit 0
+fi
+[[ "$1 $2" == 'mcp login' && "$3" == notes ]] || exit 1
+printf 'Visit https://example.test/authorize\n'
+for ((i=0; i<200; i++)); do
+  if [[ -f "$dir/authorized" ]]; then
+    printf '%s\n' '{"mcpOAuth":{"notes":{"serverName":"notes","accessToken":"fixture"}}}' > "$dir/.credentials.json"
+    exit 0
+  fi
+  sleep 0.01
+done
+exit 1

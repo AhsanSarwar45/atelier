@@ -24,6 +24,7 @@ something, and record the result when you have one.
 | Explain an attempt | `atelier tool ledger explain SLUG N --explanation TEXT --evidence TEXT` |
 | Finish work in progress | `atelier tool ledger finish SLUG N [--file FILE]` |
 | Add, list and steer watchers | `atelier tool watcher presets`, `atelier tool watcher add PRESET [--cooldown SECONDS]`, `atelier tool watcher list`, `atelier tool watcher pause ID`, `atelier tool watcher resume ID`, `atelier tool watcher run ID`, `atelier tool watcher stop ID`, `atelier tool watcher runs ID`, `atelier tool watcher remove ID` |
+| Read or change a watcher's settings | `atelier tool watcher show ID`, `atelier tool watcher set ID [--every SECONDS] [--tool-calls N] [--events LIST] [--notes-to WHERE] [--file FILE]` |
 | Read this chat's watcher notes, or dismiss one | `atelier tool watcher notes`, `atelier tool watcher dismiss NOTE --reason TEXT` |
 | Read or change a watcher preset | `atelier tool watcher preset show ID`, `atelier tool watcher preset save --scope project\|install [--file FILE]` (JSON on stdin), `atelier tool watcher preset delete ID --scope project\|install` |
 

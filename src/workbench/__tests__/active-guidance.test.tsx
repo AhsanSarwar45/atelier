@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { ActiveGuidance } from '../active-guidance';
 
 describe('active guidance', () => {
+  it('does not tell people to reconnect for guidance changes', () => {
+    render(<ActiveGuidance snapshot={{ revision: 'latest', items: [] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Loaded context' }));
+    const panel = screen.getByTestId('guidance-popover');
+    expect(panel).toHaveTextContent('Loaded in this session');
+    expect(panel, 'Guidance still requires a manual reconnect').not.toHaveTextContent(/on reconnect|restart (the |this )?chat/i);
+  });
+
   it('distinguishes included instructions from on-demand skills and manual commands', () => {
     render(<ActiveGuidance snapshot={{ revision: 'private-revision', items: [
       { id: 'rules', name: 'Team rules', kind: 'instruction', source: 'global', state: 'available' },

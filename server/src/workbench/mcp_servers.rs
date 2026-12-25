@@ -802,14 +802,24 @@ pub async fn login(
     id: &str,
     out: bool,
 ) -> Result<Started, String> {
-    let program = crate::routes::find_tool(provider, &[])
-        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
-    login_with(&program, provider, scope, account, id, out).await
+    login_tracked(provider, scope, account, id, out).await.map(|(started, _)| started)
 }
 
-/// `login`, run with `program`. A plugin's server that another entry also
-/// starts exists to Claude under one name only, so each name the server goes
-/// by is tried until Claude knows one.
+// A URL starts authorization. The terminal process confirms success later.
+type Login = (Started, tokio::sync::oneshot::Receiver<()>);
+
+pub(super) async fn login_tracked(
+    provider: &str,
+    scope: &Scope,
+    account: &Account,
+    id: &str,
+    out: bool,
+) -> Result<Login, String> {
+    let program = crate::routes::find_tool(provider, &[])
+        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
+    login_program(&program, provider, scope, account, id, out).await
+}
+
 pub async fn login_with(
     program: &Path,
     provider: &str,
@@ -818,6 +828,20 @@ pub async fn login_with(
     id: &str,
     out: bool,
 ) -> Result<Started, String> {
+    login_program(program, provider, scope, account, id, out).await.map(|(started, _)| started)
+}
+
+/// `login`, run with `program`. A plugin's server that another entry also
+/// starts exists to Claude under one name only, so each name the server goes
+/// by is tried until Claude knows one.
+async fn login_program(
+    program: &Path,
+    provider: &str,
+    scope: &Scope,
+    account: &Account,
+    id: &str,
+    out: bool,
+) -> Result<Login, String> {
     check(provider, scope)?;
     if check_id(id).is_err() {
         check_bundled_name(id)?;
@@ -863,7 +887,7 @@ async fn login_once(
     account: &Account,
     id: &str,
     out: bool,
-) -> Result<Started, String> {
+) -> Result<Login, String> {
     let verb = if out { "logout" } else { "login" };
     // On a terminal of its own: `claude mcp login` (2.1.x) refuses to sign in
     // when its input is not a valid one, so that it can ask for a pasted redirect
@@ -899,6 +923,7 @@ async fn login_once(
         .try_clone_reader()
         .map_err(|error| format!("{provider} mcp {verb} could not be loaded: {error}"))?;
     let writer = pair.master.take_writer().ok();
+    let (success, completed) = tokio::sync::oneshot::channel();
     let (said_send, mut heard) = tokio::sync::mpsc::unbounded_channel::<Heard>();
     // A thread of its own rather than a blocking task: it lasts as long as the
     // sign-in, and the runtime waits for its blocking tasks before it stops.
@@ -924,7 +949,11 @@ async fn login_once(
         if !pending.is_empty() {
             let _ = said_send.send(Heard::Line(String::from_utf8_lossy(&pending).into_owned()));
         }
-        let _ = said_send.send(Heard::Ended(child.wait().ok()));
+        let status = child.wait().ok();
+        if status.as_ref().is_some_and(|status| status.success()) {
+            let _ = success.send(());
+        }
+        let _ = said_send.send(Heard::Ended(status));
     });
     let deadline = tokio::time::Instant::now() + URL_WITHIN;
     let mut said = Vec::new();
@@ -965,7 +994,7 @@ async fn login_once(
             _ = tokio::time::sleep_until(deadline) => break,
         }
     }
-    Ok(Started { started: true, url })
+    Ok((Started { started: true, url }, completed))
 }
 
 /// What the terminal a login runs on hands back: a line it printed, or the

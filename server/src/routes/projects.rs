@@ -202,6 +202,9 @@ pub async fn update_project_settings(
     crate::workbench::chat_name::check(&manifest.chat_name).map_err(manifest_error)?;
     project_manifest::write_atomic(&located.path, &manifest).map_err(manifest_error)?;
     project_manifest::write_instructions(&located.path, &instructions).map_err(manifest_error)?;
+    if located.instructions != instructions.trim() || located.manifest.project != manifest.project {
+        let _ = db.guidance_changes.send(Some(local_root(&project).map_err(manifest_error)?));
+    }
     // Every list names its chats by the template just written, not the one
     // read a moment ago (workbench::chat_name).
     crate::workbench::chat_name::forget();

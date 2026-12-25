@@ -21,6 +21,7 @@ mod amend_applies;
 mod a_session_event_reaches_the_file_on_disk;
 mod a_start_leaves_the_readers_own_settings_alone;
 mod build_hygiene;
+mod chat_reload;
 mod check_lock_scope;
 mod gaps;
 mod grid_change;

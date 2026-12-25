@@ -136,3 +136,64 @@ it('greys the close item on a chat with nothing of ours attached', async () => {
 
   expect(screen.getByTestId('chat-menu-close')).toHaveAttribute('data-disabled');
 });
+
+async function reloadMenu(phone = false, error?: string) {
+  const row = { ...chat, state: 'running_tool', name: 'Release planning' };
+  vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json([row]);
+    const command = JSON.parse(String(init.body));
+    commands.push(command);
+    if (command.type === 'providers.list') return Response.json({ providers: [] });
+    return error ? Response.json({ error }, { status: 409 }) : Response.json({ ok: true });
+  });
+  await draw(row.name);
+  // Account for the sidebar's initial request before checking the menu action.
+  expect(commands.shift()).toEqual({ type: 'providers.list' });
+  if (phone) fireEvent.click(screen.getByRole('button', { name: 'Actions for Release planning' }));
+  else await openMenu();
+  const menu = within(await screen.findByTestId('chat-context-menu'));
+  expect(menu.getByRole('menuitem', { name: 'Close chat' })).toBeVisible();
+  const item = menu.queryByRole('menuitem', { name: 'Reload agent' });
+  if (!item) throw new Error('Reload agent is missing from the chat menu');
+  return item;
+}
+
+it('reloads a busy agent from the chat menu without closing the chat', async () => {
+  fireEvent.click(await reloadMenu());
+  await waitFor(() => expect(commands).toEqual([{ type: 'session.reload', sessionId: chat.sessionId }]));
+  expect(screen.queryByTestId('close-chat-confirm')).not.toBeInTheDocument();
+  expect(screen.getByText('Release planning')).toBeVisible();
+});
+
+it('offers Reload agent from the phone actions button', async () => {
+  const item = await reloadMenu(true);
+  expect(item).toBeVisible();
+  expect(item).not.toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(item);
+  await waitFor(() => expect(commands).toEqual([{ type: 'session.reload', sessionId: chat.sessionId }]));
+});
+
+it('activates Reload agent with Enter', async () => {
+  const item = await reloadMenu();
+  act(() => item.focus());
+  expect(item).toHaveFocus();
+  fireEvent.keyDown(item, { key: 'Enter' });
+  await waitFor(() => expect(commands).toEqual([{ type: 'session.reload', sessionId: chat.sessionId }]));
+});
+
+it('keeps the chat available after a reload error', async () => {
+  const error = 'The provider is unavailable.';
+  fireEvent.click(await reloadMenu(false, error));
+  expect(await screen.findByText(/The provider is unavailable/)).toBeVisible();
+  expect(screen.getByText('Release planning')).toBeVisible();
+  await openMenu();
+  expect(screen.getByRole('menuitem', { name: 'Reload agent' })).toBeVisible();
+});
+
+it('disables Reload agent when no agent is connected', async () => {
+  await draw();
+  await openMenu();
+  const item = screen.queryByRole('menuitem', { name: 'Reload agent' });
+  if (!item) throw new Error('Reload agent is missing from the chat menu');
+  expect(item).toHaveAttribute('aria-disabled', 'true');
+});

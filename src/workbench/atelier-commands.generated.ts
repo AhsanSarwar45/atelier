@@ -673,7 +673,7 @@ export const ATELIER_COMMANDS = [
   {
     "path": "tool watcher preset show",
     "args": "ID",
-    "summary": "Print a watcher preset's prompt and triggers",
+    "summary": "Print a watcher preset's prompt and settings",
     "example": "atelier tool watcher preset show scribe",
     "effect": "read",
     "audience": "agent",
@@ -712,6 +712,24 @@ export const ATELIER_COMMANDS = [
     "summary": "List this chat's watchers",
     "example": "atelier tool watcher list",
     "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher show",
+    "args": "ID",
+    "summary": "Print every setting a watcher of this chat runs with",
+    "example": "atelier tool watcher show verification",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-ledger"
+  },
+  {
+    "path": "tool watcher set",
+    "args": "ID [--every SECONDS] [--tool-calls N] [--events LIST] [--notes-to WHERE] [--file FILE]",
+    "summary": "Change when a watcher of this chat runs, where its notes go and its limits",
+    "example": "atelier tool watcher set verification --every 300 --tool-calls 20",
+    "effect": "write",
     "audience": "agent",
     "guide": "atelier-ledger"
   },
@@ -762,8 +780,8 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "tool watcher notes",
-    "args": "[--all]",
-    "summary": "List the watcher notes waiting for this chat, or every note with --all",
+    "args": "",
+    "summary": "List the watcher notes sent to or about this chat",
     "example": "atelier tool watcher notes",
     "effect": "read",
     "audience": "agent",
@@ -1230,8 +1248,8 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "chat read",
-    "args": "ID",
-    "summary": "Read a whole chat",
+    "args": "ID [--message MESSAGE-ID]",
+    "summary": "Read a whole chat, or one message of it",
     "example": "atelier chat read chat-1",
     "effect": "read",
     "audience": "agent",
@@ -1243,6 +1261,15 @@ export const ATELIER_COMMANDS = [
     "summary": "Rename a chat",
     "example": "atelier chat rename chat-1 Login fix",
     "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-chats"
+  },
+  {
+    "path": "chat reload",
+    "args": "",
+    "summary": "Reload this chat's guidance and tools without closing the conversation",
+    "example": "atelier chat reload",
+    "effect": "run",
     "audience": "agent",
     "guide": "atelier-chats"
   },

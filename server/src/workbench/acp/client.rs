@@ -2635,6 +2635,7 @@ impl AcpDriver {
         } else {
             json!([])
         };
+        let pending_guidance = (!create_remote).then(|| task_policy.clone());
         let task_session_meta = session_meta(provider, &task_policy);
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
@@ -3527,8 +3528,7 @@ impl AcpDriver {
             // it into a new one as well spent its length a second time, and
             // made it the first thing the provider read as the user's
             // words, which is what it named the chat after (bw-8yln.1).
-            pending_guidance: (!create_remote)
-                .then(|| session_policy::with_open_tasks(shared_library.guidance(), &open_tasks)),
+            pending_guidance,
             shared_library,
             provider,
             database,
@@ -3976,6 +3976,19 @@ fn team_notes_block(command: &Command) -> Option<String> {
 }
 
 impl ProviderDriver for AcpDriver {
+    fn prepare_reload(&self) {
+        // Steering goes in after the current tool call. The tool may itself
+        // be the reload command, so never wait for it to finish here.
+        let (reply, _) = oneshot::channel();
+        let _ = self.controls.send(Control::Steer {
+            content: vec![ContentBlock::Text(TextContent::new(
+                "Atelier will reload your guidance and tools. Finish the current action and end this turn now. Atelier will resume unfinished work automatically.",
+            ))],
+            suppress_echo: true,
+            reply,
+        });
+    }
+
     fn reconciler(&self) -> Option<super::super::status::Reconciler> {
         Some(self.reconcile.clone())
     }

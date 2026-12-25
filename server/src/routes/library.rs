@@ -1,7 +1,7 @@
 //! Shared library settings. Uses the same local-origin protection as other
 //! settings; imports are copies and never remove native provider files.
 use crate::workbench::{agent_memory, library, skill_folders, workflows};
-use axum::{extract::Query, http::StatusCode, middleware, routing::get, Json, Router};
+use axum::{extract::{Query, State}, http::StatusCode, middleware, routing::get, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,7 @@ struct Update {
     source_revision: Option<String>,
 }
 async fn write(
+    State(db): State<crate::routes::projects::AppState>,
     Query(scope): Query<Scope>,
     Json(update): Json<Update>,
 ) -> Result<Json<Value>, Refusal> {
@@ -93,6 +94,9 @@ async fn write(
             }
         }
         library::write_with_source(&data, path.as_deref(), &update.library, &update.revision, update.source_revision.as_deref())?;
+        if library::revision(&update.library) != update.revision {
+            let _ = db.guidance_changes.send(path);
+        }
         answer(&scope)
     })
     .await
@@ -119,11 +123,13 @@ async fn read_skill(Query(scope): Query<SkillScope>) -> Result<Json<skill_folder
         skill_folders::edit_read(&data, path.as_deref(), &scope.id)
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }
-async fn write_skill(Query(scope): Query<SkillScope>, Json(update): Json<SkillUpdate>) -> Result<Json<skill_folders::Editor>, Refusal> {
+async fn write_skill(State(db): State<crate::routes::projects::AppState>, Query(scope): Query<SkillScope>, Json(update): Json<SkillUpdate>) -> Result<Json<skill_folders::Editor>, Refusal> {
     tokio::task::spawn_blocking(move || {
         let data = library::data_dir()?;
         let path = root(scope.path.as_deref())?;
-        skill_folders::edit_write(&data, path.as_deref(), &scope.id, &update.item, &update.revision)
+        let saved = skill_folders::edit_write(&data, path.as_deref(), &scope.id, &update.item, &update.revision)?;
+        let _ = db.guidance_changes.send(path);
+        Ok(saved)
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }
 #[derive(Deserialize)]
@@ -136,12 +142,13 @@ async fn plan_delete_skill(Query(scope): Query<SkillScope>) -> Result<Json<skill
         skill_folders::delete_read(&data, path.as_deref(), &scope.id)
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }
-async fn delete_skill(Query(scope): Query<SkillScope>, Json(update): Json<DeleteSkill>) -> Result<Json<Value>, Refusal> {
+async fn delete_skill(State(db): State<crate::routes::projects::AppState>, Query(scope): Query<SkillScope>, Json(update): Json<DeleteSkill>) -> Result<Json<Value>, Refusal> {
     tokio::task::spawn_blocking(move || {
         let data = library::data_dir()?;
         let path = root(scope.path.as_deref())?;
-        skill_folders::delete_write(&data, path.as_deref(), &scope.id, &update.revision)
-            .map(|archive| json!({"archive": archive}))
+        let archive = skill_folders::delete_write(&data, path.as_deref(), &scope.id, &update.revision)?;
+        let _ = db.guidance_changes.send(path);
+        Ok(json!({"archive": archive}))
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }
 /// A project scope names the folder the editor opened; memory is keyed by its
@@ -164,7 +171,7 @@ struct MemoryUpdate {
     previous_id: Option<String>,
     revision: Option<String>,
 }
-async fn write_memory(Query(scope): Query<Scope>, Json(update): Json<MemoryUpdate>) -> Result<Json<Value>, Refusal> {
+async fn write_memory(State(db): State<crate::routes::projects::AppState>, Query(scope): Query<Scope>, Json(update): Json<MemoryUpdate>) -> Result<Json<Value>, Refusal> {
     tokio::task::spawn_blocking(move || {
         let data = library::data_dir()?;
         let root = memory_root(&data, &scope)?;
@@ -172,6 +179,8 @@ async fn write_memory(Query(scope): Query<Scope>, Json(update): Json<MemoryUpdat
             return Err("An edit must send the revision it read".into());
         }
         agent_memory::save(&data, update.scope, root.as_deref(), update.previous_id.as_deref(), update.revision.as_deref(), &update.memory)?;
+        let folder = if update.scope == agent_memory::Scope::Global { None } else { root.clone() };
+        let _ = db.guidance_changes.send(folder);
         agent_memory::listing(&data, root.as_deref())
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }
@@ -182,11 +191,13 @@ struct MemoryDelete {
     id: String,
     revision: String,
 }
-async fn delete_memory(Query(scope): Query<Scope>, Json(update): Json<MemoryDelete>) -> Result<Json<Value>, Refusal> {
+async fn delete_memory(State(db): State<crate::routes::projects::AppState>, Query(scope): Query<Scope>, Json(update): Json<MemoryDelete>) -> Result<Json<Value>, Refusal> {
     tokio::task::spawn_blocking(move || {
         let data = library::data_dir()?;
         let root = memory_root(&data, &scope)?;
         agent_memory::remove(&data, update.scope, root.as_deref(), &update.id, Some(&update.revision))?;
+        let folder = if update.scope == agent_memory::Scope::Global { None } else { root.clone() };
+        let _ = db.guidance_changes.send(folder);
         agent_memory::listing(&data, root.as_deref())
     }).await.map_err(|e| error(e.to_string()))?.map(Json).map_err(error)
 }

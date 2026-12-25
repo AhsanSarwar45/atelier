@@ -52,6 +52,7 @@ const EXPECTED: &[&str] = &[
     "tool ledger list", "tool ledger search", "tool ledger contest", "tool ledger explain", "tool ledger finish",
     "tool ledger context", "tool ledger suggest", "tool ledger fields",
     "tool watcher presets", "tool watcher add", "tool watcher list", "tool watcher pause", "tool watcher resume",
+    "tool watcher show", "tool watcher set",
     "tool watcher run", "tool watcher runs", "tool watcher remove", "tool watcher notes", "tool watcher dismiss",
     "tool watcher preset show", "tool watcher preset save", "tool watcher preset delete",
     "task types", "task types create", "task types edit", "task types disable", "task types enable", "task types undo",
@@ -63,7 +64,7 @@ const EXPECTED: &[&str] = &[
     "case",
     "workflow show", "workflow done", "workflow wait", "workflow block",
     "workflow list", "workflow save", "workflow delete", "workflow start", "workflow runs", "workflow stop",
-    "chat list", "chat read", "chat rename", "chat move", "chat send", "chat who",
+    "chat list", "chat read", "chat rename", "chat reload", "chat move", "chat send", "chat who",
     "project list", "project show",
     "worktree list", "worktree delete",
     "library list", "library show", "library save", "library delete",
@@ -89,6 +90,20 @@ fn the_command_list_names_every_command_once() {
         assert!(command["example"].as_str().unwrap().starts_with(&format!("atelier {path}")), "{path}: the example runs the command itself");
         assert!(matches!(command["effect"].as_str(), Some("read" | "write" | "delete" | "run")), "{path}: effect is read, write, delete or run");
         assert!(matches!(command["audience"].as_str(), Some("agent" | "owner")), "{path}: audience is agent or owner");
+    }
+}
+
+#[test]
+fn chat_reload_requires_a_calling_chat_and_accepts_no_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let data = scratch.path().join("data");
+    for (args, error) in [
+        (&["chat", "reload"][..], "ATELIER_CHAT_SESSION_ID is not set"),
+        (&["chat", "reload", "other-chat"], "usage: atelier chat reload"),
+    ] {
+        let out = run_in(scratch.path(), &data, args);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains(error), "atelier {args:?}: {said}");
     }
 }
 

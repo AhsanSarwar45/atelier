@@ -287,7 +287,7 @@ async fn workflow_stop(run: &str) -> Result<String, String> {
 
 // ── chats ───────────────────────────────────────────────────────────────
 
-/// `atelier chat list|read|rename`.
+/// Commands under `atelier chat`.
 pub async fn chat(rest: &[String]) -> Result<i32, String> {
     match rest.first().map(String::as_str) {
         Some("read") => crate::workbench::cli::chat(rest).await,
@@ -330,6 +330,19 @@ pub async fn chat(rest: &[String]) -> Result<i32, String> {
                 if why.contains("no session") { format!("No chat {id}") } else { why }
             })?;
             println!("Renamed chat {id} to {title}.");
+            Ok(0)
+        }
+        Some("reload") => {
+            if rest.len() != 1 {
+                return Err("usage: atelier chat reload".into());
+            }
+            let body = json!({"action": "reload", "session": this_chat("reload")?});
+            let answer = send(reqwest::Method::POST, "/api/workbench/team", &[], &body).await?;
+            if answer["pending"] == true {
+                println!("Reload queued. End this turn after the current action finishes. Atelier will reload the agent and resume work automatically.");
+            } else {
+                println!("Agent reloaded.");
+            }
             Ok(0)
         }
         Some("move") => move_chat(&rest[1..]).await,

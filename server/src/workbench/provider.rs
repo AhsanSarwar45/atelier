@@ -1002,7 +1002,7 @@ impl SessionFactory for NativeProviderFactory {
                 ),
                 _ => return Err(format!("unknown provider {provider}")),
             };
-            if !create {
+            if !create && command.at("reload") != true {
                 append_notice(&database, &session.id, "Continuing this chat.").await?;
             }
             let stored = database

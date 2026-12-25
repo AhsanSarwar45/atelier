@@ -35,3 +35,8 @@ prints each match with its page and actions. Each action says who takes it:
 For a server that is not signed in, run `atelier mcp login ID`. Never tell
 the user to run `claude mcp login`, `codex mcp login` or another
 provider command for something a control does.
+
+After sign-in succeeds or a plugin is enabled, Atelier reloads affected
+chats automatically. If the tool is still missing, run `atelier chat reload`
+once and follow its instructions. If it remains unavailable, check the
+server or plugin status with `atelier mcp list` or `atelier plugin list`.

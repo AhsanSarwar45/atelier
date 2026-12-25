@@ -190,6 +190,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(CHATS, "chat list", "[--all]", "List this project's chats", "atelier chat list", "read"),
     agent(CHATS, "chat read", "ID [--message MESSAGE-ID]", "Read a whole chat, or one message of it", "atelier chat read chat-1", "read"),
     agent(CHATS, "chat rename", "ID TITLE", "Rename a chat", "atelier chat rename chat-1 Login fix", "write"),
+    agent(CHATS, "chat reload", "", "Reload this chat's guidance and tools without closing the conversation", "atelier chat reload", "run"),
     agent(CHATS, "chat who", "[--all]", "List this project's other active chats and the files each edited lately", "atelier chat who", "read"),
     agent(CHATS, "chat send", "ID [--urgent | --queue] [--reply-to MSG] [--text TEXT | --message FILE]", "Send another chat a message", "atelier chat send chat-2 --text I renamed login()", "write"),
     agent(CHATS, "chat move", "NAME|PATH | --new BRANCH", "Move this chat to another worktree when its turn ends", "atelier chat move --new fix/login", "write"),

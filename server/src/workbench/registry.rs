@@ -1,5 +1,8 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod reload;
+use reload::ReloadState;
+
 use super::actor::ChatDb;
 use super::agent_files;
 use super::browser::{self, BrowserCapture, BrowserRecipe};
@@ -43,6 +46,8 @@ pub type LaunchFuture<'a> =
 /// A live provider behind the browser's existing command vocabulary.
 pub trait ProviderDriver: Send {
     fn provider(&self) -> &'static str;
+    /// Ask an active agent to yield without cancelling a tool or answering a question.
+    fn prepare_reload(&self) {}
     fn reconciler(&self) -> Option<super::status::Reconciler> {
         None
     }
@@ -106,6 +111,8 @@ pub struct RegistryPaths {
 }
 
 enum DriverRequest {
+    Reload(reload::Reload, oneshot::Sender<Result<Value, String>>),
+    Settled,
     Command(Command, oneshot::Sender<Result<Value, String>>),
     WindowNow(oneshot::Sender<Result<Value, String>>),
     Close(Command, oneshot::Sender<Result<Value, String>>),
@@ -116,6 +123,7 @@ enum DriverRequest {
 struct Driver {
     requests: mpsc::UnboundedSender<DriverRequest>,
     reconcile: Option<super::status::Reconciler>,
+    reload: ReloadState,
 }
 impl std::ops::Deref for Driver {
     type Target = mpsc::UnboundedSender<DriverRequest>;
@@ -452,17 +460,17 @@ async fn drain_queue(
     drivers: &RwLock<HashMap<String, Driver>>,
     session_id: &str,
 ) {
-    let attached = drivers
-        .read()
-        .await
-        .get(session_id)
-        .is_some_and(|driver| !driver.is_closed());
-    if !attached {
-        return;
-    }
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
         return;
     };
+    let Some(driver) = drivers.read().await.get(session_id).filter(|d| !d.is_closed()).cloned()
+    else { return };
+    if driver.reload != ReloadState::Ready && session.state != "waiting_for_agents" {
+        if !super::status::is_active(&session.state) {
+            let _ = driver.send(DriverRequest::Settled);
+        }
+        return;
+    }
     // Only a finished turn drains the queue. A chat that stopped, failed or
     // went to sleep did not finish its turn, and sending the user's next
     // message into it would defeat the point of queueing. Those messages stay
@@ -519,9 +527,37 @@ async fn supervise_driver(
     mut requests: mpsc::UnboundedReceiver<DriverRequest>,
     queued: QueuedNotes,
 ) {
+    let mut pending: Option<reload::Reload> = None;
     loop {
         match requests.try_recv() {
+            Ok(request @ (DriverRequest::Reload(..) | DriverRequest::Settled)) => {
+                let (reload, reply) = match request {
+                    DriverRequest::Reload(reload, reply) => (reload, Some(reply)),
+                    _ => match pending.take() {
+                        Some(reload) => (reload, None),
+                        None => continue,
+                    },
+                };
+                let result = reload.apply(&database, &session_id, &mut driver, &mut pending).await;
+                if let Err(reason) = &result {
+                    requests.close();
+                    if let Ok(event) = serde_json::from_value(json!({
+                        "type":"error", "sessionId":session_id, "seq":0,
+                        "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
+                        "message":format!("Could not reload agent. {reason}")
+                    })) {
+                        let _ = database.append(event).await;
+                    }
+                }
+                let failed = result.is_err();
+                if let Some(reply) = reply { let _ = reply.send(result); }
+                if failed { return; }
+                continue;
+            }
             Ok(DriverRequest::Command(command, reply)) if command.kind == CommandKind::SessionStop => {
+                // Only Stop cancels a reload. An interrupt can be a new message
+                // that needs the new tools when the current turn ends.
+                pending = None;
                 // Stop must not wait on the agent it stops. Past the limit the
                 // driver is closed as far as it will close and dropped here, so
                 // nothing keeps draining it, and the registry ends the process.
@@ -1178,6 +1214,7 @@ impl WorkbenchRegistry {
             Driver {
                 requests,
                 reconcile: None,
+                reload: ReloadState::Ready,
             },
         );
         begin_supervising(&self.supervising, &self.database, &self.paths, session_id).await;
@@ -1237,6 +1274,7 @@ impl WorkbenchRegistry {
             Driver {
                 requests,
                 reconcile: driver.reconciler(),
+                reload: ReloadState::Ready,
             },
         );
         drop(drivers);
@@ -1585,6 +1623,13 @@ impl WorkbenchRegistry {
         let closing = command.kind == CommandKind::SessionClose;
         let driver = if closing {
             self.drivers.write().await.remove(session_id)
+        } else if command.kind == CommandKind::SessionStop {
+            // A replacement may already be starting. Revoke its continuation
+            // before waiting for the supervisor to process Stop.
+            self.drivers.write().await.get_mut(session_id).map(|driver| {
+                driver.reload = ReloadState::Ready;
+                driver.clone()
+            })
         } else {
             self.drivers.read().await.get(session_id).cloned()
         }
@@ -2518,6 +2563,9 @@ impl WorkbenchRegistry {
                 | CommandKind::McpSetEnabled
         ) {
             mcp_servers::forget_loaded();
+            if result.as_ref().is_ok_and(|response| response["ok"] != false) {
+                self.reload_tools(command).await;
+            }
         }
         // A message pushed into a turn the user then stopped was never read,
         // and the stopped chat will not send it on its own: it goes back to
@@ -2546,7 +2594,7 @@ impl WorkbenchRegistry {
     async fn stopped_at_limit(&self, command: &Command, id: Option<&str>) -> Result<Option<String>, String> {
         if !matches!(
             command.kind,
-            CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::SessionStart | CommandKind::SessionResume
+            CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::SessionStart | CommandKind::SessionResume | CommandKind::SessionReload
         ) || super::usage_stop::stopped().is_empty()
         {
             return Ok(None);
@@ -2571,6 +2619,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
+            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, false).await,
             // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
@@ -2931,7 +2980,18 @@ impl WorkbenchRegistry {
                 let id = Self::field(command, "id")?;
                 let account = self.mcp_account(provider, Self::maybe(command, "profileId"));
                 let out = command.kind == CommandKind::McpLogout;
-                serde_json::to_value(mcp_servers::login(provider, &scope, &account, id, out).await?)
+                let (started, completed) = mcp_servers::login_tracked(provider, &scope, &account, id, out).await?;
+                let registry = self.clone();
+                let provider = provider.to_owned();
+                let profile = Self::maybe(command, "profileId").map(str::to_owned);
+                tokio::spawn(async move {
+                    if completed.await.is_ok() {
+                        mcp_servers::forget_loaded();
+                        let account = profile.as_deref().unwrap_or(super::profiles::SYSTEM);
+                        registry.reload_matching(None, Some(&provider), Some(account)).await;
+                    }
+                });
+                serde_json::to_value(started)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsRead => {

@@ -255,7 +255,7 @@ pub(super) async fn tasks_switch(State(state): State<WorkbenchState>, Query(quer
 }
 
 /// PUT /api/workbench/tasks-switch: the user turns tasks on or off for the
-/// app, or for `project`. Chats pick it up when they next connect.
+/// app, or for `project`. Reload the instructions for affected chats.
 pub(super) async fn set_tasks_switch(
     State(state): State<WorkbenchState>,
     Query(query): Query<SwitchQuery>,
@@ -275,6 +275,7 @@ pub(super) async fn set_tasks_switch(
         "project" => dir.clone().ok_or_else(|| "name the project to change".to_string())?,
         other => return Err(format!("unknown scope {other}: use install or project").into()),
     };
+    let before = switch_state(&state, project)?;
     if key == tasks::switch::MERGE_BRANCH {
         let branch = change.branch.as_deref().map(str::trim).filter(|name| !name.is_empty());
         if let Some(name) = branch {
@@ -290,6 +291,13 @@ pub(super) async fn set_tasks_switch(
         tasks::switch::write_key(&folder, key, value)?;
     }
     let answer = switch_state(&state, project)?;
+    if before != answer {
+        if change.scope == "install" {
+            state.registry().reload_guidance(None).await;
+        } else if let Some(path) = project.and_then(|id| project_folder(&state, id)) {
+            state.registry().reload_guidance(Some(std::path::Path::new(&path))).await;
+        }
+    }
     // Kept in a file, where no trigger sees it: recorded for every window.
     // An install-wide change (no project) is every project's: key `*`.
     state.database().record_change("tasksSwitch", project.unwrap_or("*").to_string(), None).await?;

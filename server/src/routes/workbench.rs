@@ -218,6 +218,19 @@ impl WorkbenchState {
     }
 
     pub fn with_projects(mut self, projects: Arc<crate::db::Database>) -> Self {
+        let mut changes = projects.guidance_changes.subscribe();
+        let registry = Arc::downgrade(&self.registry);
+        tokio::spawn(async move {
+            loop {
+                let folder = match changes.recv().await {
+                    Ok(folder) => folder,
+                    Err(broadcast::error::RecvError::Lagged(_)) => None,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
+                let Some(registry) = registry.upgrade() else { break };
+                registry.reload_guidance(folder.as_deref()).await;
+            }
+        });
         self.projects = Some(projects);
         self
     }

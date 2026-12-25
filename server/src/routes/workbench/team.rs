@@ -4,6 +4,7 @@
 //!   `tell_chat`, the path worker messages and reports take.
 //! - `who`: the other chats of the caller's project that are active, with
 //!   the files each edited recently.
+//! - `reload`: reload guidance and tools for the calling chat.
 //! - Edit notes: when a chat edits a file another active chat of its project
 //!   edited recently, both are told. A note never interrupts a turn and never
 //!   wakes a chat: it is steered into a running turn, or queued for the chat's
@@ -18,7 +19,7 @@ use super::tell::{asking, from, tell_chat, Delivery, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::actor::StoreUpdate;
 use crate::workbench::metadata::{added_by_atelier, CHAT_MESSAGE};
-use crate::workbench::protocol::EventKind;
+use crate::workbench::protocol::{Command, CommandKind, EventKind};
 use crate::workbench::store::Session;
 use axum::{extract::State, Json};
 use serde::Deserialize;
@@ -69,7 +70,17 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask
     match ask.action.as_str() {
         "send" => send(&state, &caller, &ask).await,
         "who" => who(&state, &caller, ask.all).await,
-        other => Err(format!("{other} is not a chat action; use send or who").into()),
+        "reload" => {
+            if ask.to.is_some() {
+                return Err("An agent can reload only its own chat.".to_owned().into());
+            }
+            let command = Command {
+                kind: CommandKind::SessionReload,
+                fields: serde_json::Map::from_iter([("sessionId".into(), json!(caller.id))]),
+            };
+            Ok(Json(state.registry().execute(&command).await?))
+        }
+        other => Err(format!("Unknown chat action {other}. Use send, who or reload.").into()),
     }
 }
 

@@ -99,6 +99,7 @@ wire_kinds!(CommandKind {
     SessionInterrupt => "session.interrupt",
     SessionStopMain => "session.stop-main",
     SessionClose => "session.close",
+    SessionReload => "session.reload",
     SessionRename => "session.rename",
     SessionDelete => "session.delete",
     SessionFork => "session.fork",

@@ -157,7 +157,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
         const home: Category = draft.kind === 'skill' ? draft.automatic ? 'skill' : 'command' : draft.kind;
         setCategory(home); setChosen(c => ({ ...c, [home]: draft.id }));
       }
-      setDraft(undefined); setEditing(undefined); setNotice('Saved. New chats will use the changes.');
+      setDraft(undefined); setEditing(undefined); setNotice('Saved. Open chats update automatically.');
     } catch (e) { setError(String(e)); } finally { setSaving(false); }
   }
   function folderUrl(id: string) {
@@ -226,7 +226,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
       if (!response.ok) throw new Error(await response.text());
       const home: Category = draft.automatic ? 'skill' : 'command';
       setCategory(home); setChosen(c => ({ ...c, [home]: draft.id })); setDraft(undefined); setEditing(undefined); setFolderRevision(undefined);
-      await load(); setNotice('Saved. New chats will use the changes.');
+      await load(); setNotice('Saved. Open chats update automatically.');
     } catch (e) { setError(String(e)); } finally { setSaving(false); }
   }
   function create(content = '', name = '') {
@@ -425,7 +425,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
     <Dialog open={previewing} onOpenChange={setPreviewing}>
       <DialogContent className="sm:max-w-3xl" data-testid="library-preview">
         <DialogTitle>Prompt preview</DialogTitle>
-        <DialogDescription>System prompt for new chats. Skills are loaded on demand.</DialogDescription>
+        <DialogDescription>Shared instructions for chats. Skills are loaded on demand.</DialogDescription>
         {answer && <><p className="break-all text-xs text-t-muted">Revision {answer.resolved.revision}</p><Panel asChild inset="none" className="max-h-[60vh] overflow-auto p-4"><pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{answer.guidance}</pre></Panel></>}
       </DialogContent>
     </Dialog>

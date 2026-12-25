@@ -1,6 +1,6 @@
 ---
 name: atelier-chats
-description: Read before listing, reading, renaming or moving this project's chats, moving this chat to another worktree, or seeing and messaging the other chats working in this project.
+description: Read before listing, reading, renaming, moving or messaging chats. If updated guidance or a newly connected tool is missing, run `atelier chat reload` once. Never ask the user to restart the chat.
 ---
 
 # Atelier chats
@@ -10,15 +10,19 @@ description: Read before listing, reading, renaming or moving this project's cha
 | List this project's chats | `atelier chat list [--all]` |
 | Read a whole chat | `atelier chat read ID` |
 | Rename a chat | `atelier chat rename ID TITLE` |
+| Reload this chat's guidance and tools | `atelier chat reload` |
 | Move this chat to a worktree | `atelier chat move NAME\|PATH` |
 | Move this chat to a new worktree | `atelier chat move --new BRANCH [--name NAME]` |
-| See the other active chats | `atelier tool chat who [--all]` |
-| Message another chat | `atelier tool chat send ID [--urgent \| --queue] [--reply-to MSG] [--text TEXT \| --message FILE]` |
+| See the other active chats | `atelier chat who [--all]` |
+| Message another chat | `atelier chat send ID [--urgent \| --queue] [--reply-to MSG] [--text TEXT \| --message FILE]` |
 
 - `list` shows each chat's ID, state, provider and title for the project of the
   folder the command runs in; `--all` lists every project's chats.
 - Read another chat only when the task needs what was said there.
 - Rename a chat only when the user asks.
+- If a reload is queued, finish the current action and end the turn. Atelier
+  resumes work automatically in this chat. Check the guidance or tool again
+  when you resume. Do not reload twice for the same change.
 - `chat move` moves the chat it runs in, when the current turn ends. End
   your reply after running it. The app then moves the chat and tells you
   where it works, and you continue there. `NAME` is a worktree's folder name

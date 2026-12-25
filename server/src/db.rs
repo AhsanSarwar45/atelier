@@ -140,6 +140,8 @@ const TERMINAL_SHELL: &str = "terminal.shell";
 
 /// Thread-safe database wrapper
 pub struct Database {
+    /// The project whose agent guidance changed, or all projects for global settings.
+    pub(crate) guidance_changes: tokio::sync::broadcast::Sender<Option<std::path::PathBuf>>,
     conn: Mutex<Connection>,
 }
 
@@ -209,6 +211,7 @@ impl Database {
 
         let conn = Connection::open(&db_path)?;
         let db = Self {
+            guidance_changes: tokio::sync::broadcast::channel(64).0,
             conn: Mutex::new(conn),
         };
         db.init_schema()?;
@@ -219,6 +222,7 @@ impl Database {
     pub fn new_in_memory() -> Result<Self, DbError> {
         let conn = Connection::open_in_memory()?;
         let db = Self {
+            guidance_changes: tokio::sync::broadcast::channel(64).0,
             conn: Mutex::new(conn),
         };
         db.init_schema()?;

@@ -30,7 +30,8 @@ in global scope.
   unrelated fields and send back `{library, revision, source_revision}` from the
   GET, so a stale write is refused.
 - Never edit `library-snapshots/` or `skill-bundles/`; they are pinned copies.
-  Changes apply when the session reconnects.
+  Saving guidance in Settings reloads affected chats automatically. After
+  a direct file edit, run `atelier chat reload` to refresh this chat.
 
 ## Commands
 

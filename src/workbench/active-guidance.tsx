@@ -35,7 +35,7 @@ export function ActiveGuidance({ snapshot }: { snapshot: GuidanceSnapshot }) {
       <p>Instructions are included automatically. Skills and commands load only when used.</p>
       <section aria-label="Loaded guidance"><h3 className="mb-2 font-medium text-t-primary">Loaded in this session · {included.length}</h3>{included.length ? <ul className="space-y-1">{included.map(item => <li key={item.id}>{item.name} <span className="text-t-muted">· {source(item.source)}{item.kind === 'output_style' ? ' · Output style' : ''}</span></li>)}</ul> : <p>No shared instructions or output style included.</p>}</section>
       {onDemand.length > 0 && <section aria-label="On-demand guidance"><h3 className="mb-2 font-medium text-t-primary">Loaded on demand · {onDemand.length}</h3><ul className="space-y-1">{onDemand.map(item => <li key={item.id}>{item.name} <span className="text-t-muted">· {item.automatic === false ? 'Command' : 'Skill'} · {source(item.source)}</span></li>)}</ul></section>}
-      <p className="text-t-muted">Shows shared instructions only. Provider instructions aren&apos;t listed. Settings changes apply on reconnect.</p>
+      <p className="text-t-muted">Shared guidance updates automatically. Provider instructions aren&apos;t listed.</p>
       <Collapsible data-testid="guidance-diagnostics"><CollapsibleTriggerRow size="sm">Diagnostics</CollapsibleTriggerRow><CollapsibleContent><p className="mt-2 break-all font-mono">Revision {snapshot.revision}</p>{inactive.map(item => <p key={item.id}>{item.name} · {item.state.replaceAll('_', ' ')}</p>)}</CollapsibleContent></Collapsible>
     </div>
     </div>
