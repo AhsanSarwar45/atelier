@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+/**
+ * An ACP agent over a stand-in provider CLI. Like the real adapters, it reads
+ * the model list from the CLI it was started on, once, so an agent started
+ * before a CLI update keeps offering the old models until it is started again.
+ *
+ * A prompt whose text is `hold` works until `<dir>/finish` exists; meanwhile it
+ * announces its commands again, as an agent may at any time. Every process and
+ * prompt is written to `<dir>/agent.log`, where `<dir>` is the CLI's folder.
+ *
+ * A model is a name, or `{ value, resolvedModel, name }` where the row is an alias
+ * for an exact model. Like the real adapters, the agent takes either spelling
+ * when a model is set, and answers with the row's own value. The exact model a
+ * prompt runs on is written to the log as `model`.
+ */
+const { spawnSync } = require('node:child_process');
+const { appendFileSync, existsSync } = require('node:fs');
+const { dirname, join } = require('node:path');
+const readline = require('node:readline');
+
+const cli = process.env.CLAUDE_CODE_EXECUTABLE ?? process.env.CODEX_PATH;
+const dir = dirname(cli);
+const models = JSON.parse(spawnSync(cli, ['models'], { encoding: 'utf8' }).stdout);
+const log = (entry) => appendFileSync(join(dir, 'agent.log'), `${JSON.stringify({ pid: process.pid, models, ...entry })}\n`);
+const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+const announce = (sessionId) => say({
+  method: 'session/update',
+  params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Compact the conversation' }] } },
+});
+const rows = models.map((model) => (typeof model === 'string' ? { value: model, resolvedModel: model } : model));
+const rowFor = (asked) => rows.find((row) => row.value === asked)
+  ?? rows.find((row) => row.value !== 'default' && row.resolvedModel === asked)
+  ?? rows.find((row) => row.value === asked.replace(/\[1m\]$/, ''));
+let current = rows[0];
+const configOptions = () => [{
+  id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: current.value,
+  options: rows.map(({ value, resolvedModel, name = resolvedModel }) => ({
+    value, name: value === 'default' ? 'Default (recommended)' : name,
+    ...(value === 'default' ? { description: name } : {}),
+    ...(value === resolvedModel ? {} : { _meta: { resolvedModel } }),
+  })),
+}];
+let made = 0;
+
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined || method === undefined) {
+    if (method === 'session/cancel') log({ event: 'cancel' });
+    return;
+  }
+  const answer = (result) => say({ id, result });
+  switch (method) {
+    case 'initialize':
+      return answer({ protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, promptCapabilities: {}, sessionCapabilities: { close: {}, resume: {} } } });
+    case 'session/new': {
+      made += 1;
+      const sessionId = `thread-${process.pid}-${made}`;
+      log({ event: 'new', sessionId });
+      answer({ sessionId, configOptions: configOptions() });
+      return announce(sessionId);
+    }
+    case 'session/load':
+    case 'session/resume':
+      log({ event: 'resume', sessionId: params.sessionId });
+      answer({ sessionId: params.sessionId, configOptions: configOptions() });
+      return announce(params.sessionId);
+    case 'session/set_config_option':
+      if (params.configId === 'model') {
+        const row = rowFor(params.value);
+        if (!row) return say({ id, error: { code: -32602, message: `no model ${params.value}` } });
+        current = row;
+      }
+      return answer({ configOptions: configOptions() });
+    case 'session/set_mode':
+    case 'session/close':
+      return answer({});
+    case '_session/steering':
+      log({ event: 'steer' });
+      return answer({});
+    case 'session/prompt': {
+      const text = (params.prompt ?? []).map((block) => block.text ?? '').join('');
+      log({ event: 'prompt', text, model: current.resolvedModel });
+      const reply = (words) => say({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } } } });
+      reply('Working on it.');
+      if (!text.includes('hold')) return answer({ stopReason: 'end_turn' });
+      const beat = setInterval(() => {
+        if (!existsSync(join(dir, 'finish'))) return announce(params.sessionId);
+        clearInterval(beat);
+        reply('Finished.');
+        log({ event: 'finished' });
+        return answer({ stopReason: 'end_turn' });
+      }, 200);
+      return undefined;
+    }
+    default:
+      return say({ id, error: { code: -32601, message: `no ${method} here` } });
+  }
+});

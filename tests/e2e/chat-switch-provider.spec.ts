@@ -75,7 +75,7 @@ test('a Claude chat switches to Codex and carries on', async ({ page, request })
     const model = page.getByTestId('model-picker');
     await model.click();
     const options = page.getByTestId('model-picker-option');
-    // More than the one "Default model" row the app draws before any list arrives.
+    // More than the one "Recommended model" row the app draws before any list arrives.
     await options.nth(1).waitFor({ timeout: 120_000 });
     const values = await options.evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.value ?? ''));
     expect(values.filter((value) => /claude|opus|sonnet|haiku/i.test(value)), values.join(', ')).toEqual([]);

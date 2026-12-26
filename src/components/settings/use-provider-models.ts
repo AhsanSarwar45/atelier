@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 
 import type { Choice, Provider } from '@/components/settings/provider-schema';
 import type { EffortChoice, ModelChoice } from '@/workbench/protocol';
+import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
 
 export interface ProviderModels {
@@ -29,6 +30,7 @@ const asChoices = (rows: (ModelChoice | EffortChoice)[] | undefined): Choice[] =
  */
 export function useProviderModels(provider: Provider | null | undefined, profileId?: string | null, projectPath?: string): ProviderModels {
   const [offer, setOffer] = useState<ProviderModels>(NONE);
+  const revision = useModelsRevision(provider);
   useEffect(() => {
     if (!provider) {
       setOffer(NONE);
@@ -50,6 +52,6 @@ export function useProviderModels(provider: Provider | null | undefined, profile
     return () => {
       gone = true;
     };
-  }, [provider, profileId, projectPath]);
+  }, [provider, profileId, projectPath, revision]);
   return offer;
 }

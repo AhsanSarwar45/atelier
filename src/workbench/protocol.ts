@@ -311,6 +311,12 @@ export interface CommandInfo {
 /** One model this session could be switched to, as the provider names it. */
 export interface ModelChoice {
   value: string;
+  /**
+   * The exact model the row runs. The row may be an alias, which the provider
+   * moves to another model with a CLI update; a chat and the starred default
+   * are kept on this instead.
+   */
+  resolvedModel?: string;
   displayName: string;
   /** Runtime-supplied identity used for grouping and logos; never inferred billing ownership. */
   family?: string;

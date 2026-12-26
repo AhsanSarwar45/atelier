@@ -1,5 +1,6 @@
 //! Supervised ACP client driver backed by the official Rust SDK.
 
+use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::AcpNormalizer;
@@ -294,7 +295,7 @@ pub async fn list_sessions(
                     .pointer("/agentCapabilities/sessionCapabilities/list")
                     .is_none()
                 {
-                    return Err(acp_error("agent does not advertise session/list"));
+                    return Err(acp_error(format!("{NOT_ADVERTISED} session/list")));
                 }
 
                 let mut listed = Vec::new();
@@ -368,7 +369,7 @@ async fn one_shot_call(
                 .as_deref()
                 .is_some_and(|path| initialized.pointer(path).is_none())
             {
-                return Err(acp_error(format!("agent does not advertise {method}")));
+                return Err(acp_error(format!("{NOT_ADVERTISED} {method}")));
             }
             if method == "authenticate" {
                 let requested = params["methodId"].as_str().unwrap_or_default();
@@ -562,7 +563,7 @@ pub async fn load_history(
                 agreed_version(&initialized)?;
                 if initialized.pointer("/agentCapabilities/loadSession") != Some(&Value::Bool(true))
                 {
-                    return Err(acp_error("agent does not advertise session/load"));
+                    return Err(acp_error(format!("{NOT_ADVERTISED} session/load")));
                 }
                 let agent_controls = initialized
                     .pointer("/_meta/atelier/subagentControls")
@@ -616,7 +617,7 @@ pub async fn load_history(
         &agent_controls,
         &json!([]),
     );
-    let pinned_model = menu["currentModel"].as_str().map(str::to_string);
+    let pinned_model = exact_current_model(&menu).as_str().map(str::to_string);
     let pinned_mode = menu["currentMode"].as_str().map(str::to_string);
     let pinned_effort = menu["currentEffort"].as_str().map(str::to_string);
     let pinned_collaboration = menu["currentCollaborationMode"]
@@ -686,6 +687,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     if adapter_refused_recently(&session.provider).await {
         return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
     }
+    let cli_build = super::super::provider_build::current(&session.provider);
     let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())
         .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.provider))?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
@@ -742,7 +744,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         })
         .await
         .map_err(|error| error.to_string());
-    note_adapter_answer(&session.provider, answered.is_err()).await;
+    note_adapter_answer(&session.provider, is_refusal(&answered)).await;
     let (modes, config_options, agent_controls) = answered?;
     let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
@@ -750,6 +752,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         return Err(format!("{} didn't list its commands before the timeout", session.provider));
     }
     menu["commands"] = commands;
+    menu[CATALOGUE_BUILD] = json!(cli_build);
     Ok((menu, shared_library.commands()))
 }
 
@@ -1014,6 +1017,9 @@ impl ElicitationBroker {
 type Answering<T> = std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<T, agent_client_protocol::Error>> + Send>,
 >;
+
+/// How a request fails when the agent lacks the method it needs.
+const NOT_ADVERTISED: &str = "agent does not advertise";
 
 fn acp_error(error: impl ToString) -> agent_client_protocol::Error {
     agent_client_protocol::Error::internal_error().data(error.to_string())
@@ -2092,6 +2098,23 @@ fn select_values(options: &Value, ids: &[&str]) -> Vec<Value> {
         .collect()
 }
 
+/// The model choices, each with the exact model it runs. An adapter names that
+/// in `_meta` where the row is an alias; a row without it is its own model.
+fn model_values(options: &Value) -> Vec<Value> {
+    let mut rows = select_values(options, &["model"]);
+    let choices = options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|option| option["id"] == "model" || option["category"] == "model")
+        .flat_map(|option| option["options"].as_array().into_iter().flatten());
+    for (row, choice) in rows.iter_mut().zip(choices) {
+        let resolved = &choice["_meta"]["resolvedModel"];
+        row["resolvedModel"] = if resolved.is_string() { resolved.clone() } else { choice["value"].clone() };
+    }
+    rows
+}
+
 fn current_option(options: &Value, ids: &[&str]) -> Value {
     options
         .as_array()
@@ -2150,14 +2173,11 @@ fn config_choice_name(options: &Value, id: &str, value: &str) -> String {
 }
 
 /// The model a chat moves to when its own is not listed for the account: the
-/// first real model the account lists, else the account's own default entry.
+/// one the starred default falls back to as well (`model_rows::fallback`), so
+/// the star is always on what a new chat runs.
 fn fallback_model(options: &Value, id: &str) -> Option<String> {
-    let choices = config_choices(options, id);
-    choices
-        .iter()
-        .find(|(value, _)| value != "default")
-        .or_else(|| choices.first())
-        .map(|(value, _)| value.clone())
+    let rows: Vec<Value> = config_choices(options, id).into_iter().map(|(value, _)| json!({"value": value})).collect();
+    model_rows::fallback(&rows).and_then(|row| row["value"].as_str()).map(str::to_string)
 }
 
 fn desired_is_offered(options: &Value, id: &str, value: &Value) -> bool {
@@ -2311,7 +2331,7 @@ pub(super) fn menu_fields(
         "commands":[], "skills":[], "agentDefinitions":agent_definitions, "agentControls":agent_controls,
         "permissionModes":permission_modes,
         "currentMode":mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default()),
-        "models":select_values(&options, &["model"]),
+        "models":model_values(&options),
         "currentModel":current_option(&options, &["model"]),
         "efforts":select_values(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
         "currentEffort":current_option(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
@@ -2319,6 +2339,13 @@ pub(super) fn menu_fields(
         "currentCollaborationMode":current_option(&options, &["collaboration_mode"]),
         "configOptions":extra_config_options(&options), "transport":"acp"
     })
+}
+
+/// The model a chat on this menu is kept on: the exact one its current row
+/// runs, so a provider that moves an alias does not move the chat.
+pub(super) fn exact_current_model(menu: &Value) -> Value {
+    let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+    menu["currentModel"].as_str().map_or(Value::Null, |current| json!(model_rows::exact(rows, current)))
 }
 
 fn menu_fields_with_local_catalog(
@@ -2597,6 +2624,9 @@ impl AcpDriver {
             .await
             .ok()
             .and_then(|stats| stats.cost);
+        // Read before the agent starts, so a CLI replaced meanwhile is seen as
+        // newer than what this agent will offer.
+        let cli_build = super::super::provider_build::current(provider);
         let config = match adapter::launch_config(
             provider,
             session.model.as_deref(),
@@ -2657,6 +2687,7 @@ impl AcpDriver {
             Value::Null
         };
         let mut task_normalizer = AcpNormalizer::new(PathBuf::from(&task_session.cwd));
+        task_normalizer.told_by(cli_build);
         task_normalizer.shared_library(&shared_library);
         task_normalizer.seed_usage(task_saved_cost.as_ref());
         let normalizer = Arc::new(Mutex::new(task_normalizer));
@@ -3034,8 +3065,16 @@ impl AcpDriver {
                             (ConfigTarget::Effort, task_session.effort.as_deref()),
                             (ConfigTarget::Collaboration, task_session.collaboration_mode.as_deref()),
                         ] {
-                            if let Some(desired) = desired.filter(|value| !value.is_empty() && *value != "default") {
+                            if let Some(desired) = desired.filter(|value| !value.is_empty()) {
                                 let Some(key) = config_option_id(&config_options, &target) else { continue };
+                                // "default" is a row where the provider lists
+                                // one, and a chat kept on it must not come back
+                                // on the account's starred model instead.
+                                if desired == model_rows::RECOMMENDED
+                                    && !(matches!(target, ConfigTarget::Model) && lists_config_choice(&config_options, &key, desired))
+                                {
+                                    continue;
+                                }
                                 // A stopped chat can be set from the menu its
                                 // provider offered last time, and a level that
                                 // model has since lost would otherwise refuse
@@ -3044,12 +3083,19 @@ impl AcpDriver {
                                 // aliases its list does not spell out.
                                 if !matches!(target, ConfigTarget::Model) && !offers_config_value(&config_options, &key, desired) { continue }
                                 let desired = if provider == super::super::local::PROVIDER && matches!(target, ConfigTarget::Model) {
-                                    super::super::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired)
-                                } else { desired };
-                                let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired)).block_task().await;
+                                    super::super::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired).to_string()
+                                } else if matches!(target, ConfigTarget::Model) {
+                                    // Kept as the exact model; the agent takes
+                                    // the row that runs it.
+                                    model_rows::find(provider, &model_values(&config_options), desired)
+                                        .and_then(|row| row["value"].as_str())
+                                        .unwrap_or(desired)
+                                        .to_string()
+                                } else { desired.to_string() };
+                                let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired.as_str())).block_task().await;
                                 let response = match sent {
                                     Err(_) if checks_models && matches!(target, ConfigTarget::Model) => {
-                                        refused_model = Some(desired.to_string());
+                                        refused_model = Some(desired);
                                         continue;
                                     }
                                     sent => sent?,
@@ -3064,7 +3110,7 @@ impl AcpDriver {
                             let stranded = current.as_deref().is_some_and(|model| !lists_config_choice(&config_options, &key, model));
                             let missing = refused_model.or_else(|| current.clone().filter(|_| stranded));
                             if let Some(missing) = missing {
-                                if let Some(fallback) = fallback_model(&config_options, &key).filter(|_| stranded) {
+                                if let Some(fallback) = fallback_model(&config_options, &key).filter(|model| current.as_ref() != Some(model)) {
                                     let response = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key.clone(), fallback.as_str())).block_task().await?;
                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                                 }
@@ -3097,7 +3143,7 @@ impl AcpDriver {
                         let pinned_model = current_option(&config_options, &["model"]).as_str().map(|model| {
                             local_model.as_deref().and_then(super::super::local::decode_model)
                                 .map(|(runtime, _)| super::super::local::encode_model(runtime, model))
-                                .unwrap_or_else(|| model.to_string())
+                                .unwrap_or_else(|| model_rows::exact(&model_values(&config_options), model))
                         });
                         local_model = pinned_model.clone();
                         let pinned_effort = current_option(&config_options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]).as_str().map(str::to_string);
@@ -3408,7 +3454,7 @@ impl AcpDriver {
                                             task_database.append(serde_json::from_value(json!({
                                                 "type":"session.pinned", "sessionId":task_session.id,
                                                 "seq":0, "at":now(), "permissionMode":Value::Null,
-                                                "model":menu["currentModel"], "effort":menu["currentEffort"],
+                                                "model":exact_current_model(&menu), "effort":menu["currentEffort"],
                                                 "collaborationMode":menu["currentCollaborationMode"],
                                                 "configOptions":selected_options
                                             })).map_err(acp_error)?).await.map_err(acp_error)?;
@@ -4032,33 +4078,48 @@ impl ProviderDriver for AcpDriver {
 /// endpoints: the chat list learns it first, on a timer, and the transcript
 /// that opens a moment later would otherwise pay for the same discovery again.
 ///
-/// Provider-wide, and short. A refusal that was really about one chat sends the
+/// Provider-wide, short, and only for the CLI build that refused: an update can
+/// be what ends the refusal, and the new build's models are asked for at once.
+/// A refusal that was really about one chat sends the
 /// next minute's asks down the compatibility readers, which read the same
 /// records and produce the same transcripts — a slower way to be right
 /// (bw-t26l.20).
 const ADAPTER_REFUSED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
-fn adapter_refusals() -> &'static Mutex<HashMap<String, std::time::Instant>> {
-    static REFUSALS: std::sync::OnceLock<Mutex<HashMap<String, std::time::Instant>>> =
-        std::sync::OnceLock::new();
+/// When each provider refused, and the CLI build that did.
+type Refusals = HashMap<String, (std::time::Instant, Option<String>)>;
+
+fn adapter_refusals() -> &'static Mutex<Refusals> {
+    static REFUSALS: std::sync::OnceLock<Mutex<Refusals>> = std::sync::OnceLock::new();
     REFUSALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Whether this provider's adapter turned the app away a moment ago, whichever
 /// endpoint found out.
 pub async fn adapter_refused_recently(provider: &str) -> bool {
+    build_refused_recently(provider, super::super::provider_build::current(provider)).await
+}
+
+async fn build_refused_recently(provider: &str, installed: Option<String>) -> bool {
     adapter_refusals()
         .lock()
         .await
         .get(provider)
-        .is_some_and(|refused| refused.elapsed() < ADAPTER_REFUSED_FOR)
+        .is_some_and(|(refused, build)| refused.elapsed() < ADAPTER_REFUSED_FOR && *build == installed)
+}
+
+/// Whether a failed request means the adapter would refuse the next one too.
+/// One that only lacks the method asked for still answers every other.
+pub fn is_refusal<T>(answered: &Result<T, String>) -> bool {
+    answered.as_ref().is_err_and(|error| !error.contains(NOT_ADVERTISED))
 }
 
 /// Write down what an adapter just did, so the next endpoint need not find out.
 pub async fn note_adapter_answer(provider: &str, refused: bool) {
+    let build = super::super::provider_build::current(provider);
     let mut refusals = adapter_refusals().lock().await;
     if refused {
-        refusals.insert(provider.to_string(), std::time::Instant::now());
+        refusals.insert(provider.to_string(), (std::time::Instant::now(), build));
     } else {
         refusals.remove(provider);
     }
@@ -4090,8 +4151,10 @@ mod tests {
         assert!(lists_config_choice(&options, "model", "gpt-5.6-terra"));
         assert!(lists_config_choice(&options, "model", "default"));
 
-        // The first real model, not the account's default entry.
-        assert_eq!(fallback_model(&options, "model").as_deref(), Some("gpt-5.6-terra"));
+        // The provider's recommended entry where it lists one, as the star.
+        assert_eq!(fallback_model(&options, "model").as_deref(), Some("default"));
+        let named = json!([{"id": "model", "options": [{"value": "gpt-5.6-terra"}, {"value": "gpt-5.5"}]}]);
+        assert_eq!(fallback_model(&named, "model").as_deref(), Some("gpt-5.6-terra"));
         assert_eq!(config_choice_name(&options, "model", "gpt-5.6-terra"), "GPT-5.6 Terra");
         assert_eq!(config_choice_name(&options, "model", "gpt-5.5"), "gpt-5.5");
 
@@ -4252,6 +4315,21 @@ mod tests {
         assert!(adapter_refused_recently(provider).await);
         note_adapter_answer(provider, false).await;
         assert!(!adapter_refused_recently(provider).await);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_does_not_outlive_the_cli_build_that_gave_it() {
+        let provider = "provider-that-is-updated";
+        note_adapter_answer(provider, true).await;
+        assert!(build_refused_recently(provider, None).await);
+        assert!(!build_refused_recently(provider, Some("the next build".into())).await);
+    }
+
+    #[test]
+    fn an_adapter_without_one_method_has_not_refused_the_others() {
+        assert!(!is_refusal::<()>(&Err(acp_error(format!("{NOT_ADVERTISED} session/list")).to_string())));
+        assert!(is_refusal::<()>(&Err("Authentication required".into())));
+        assert!(!is_refusal(&Ok(())));
     }
 
     fn test_session(state: &str) -> Session {

@@ -8,6 +8,9 @@ use std::sync::Weak;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReloadState {
     Ready,
+    /// Waiting for the turn to end, leaving the turn alone. Anything else may
+    /// take its place.
+    Quiet,
     Pending,
     Reconnecting,
 }
@@ -17,18 +20,30 @@ pub(super) struct Reload {
     live: Weak<RwLock<HashMap<String, Driver>>>,
     owner: mpsc::WeakUnboundedSender<DriverRequest>,
     continue_work: bool,
+    /// Reconnect once the chat is idle. The running turn is neither
+    /// interrupted nor continued: nothing it was told has changed.
+    quiet: bool,
+}
+
+/// The CLI build installed for each provider.
+pub(super) fn installed_builds() -> HashMap<&'static str, Option<String>> {
+    crate::provider_cli::all()
+        .iter()
+        .map(|cli| (cli.provider(), crate::workbench::provider_build::current(cli.provider())))
+        .collect()
 }
 
 impl WorkbenchRegistry {
-    pub(super) async fn reload(&self, id: &str, changed: bool) -> Result<Value, String> {
+    pub(super) async fn reload(&self, id: &str, changed: bool, quiet: bool) -> Result<Value, String> {
         let (reply, answer) = oneshot::channel();
         {
             let mut live = self.drivers.write().await;
             let driver = live.get_mut(id).ok_or("This chat has no connected agent.")?;
             // A second click can share an in-flight reload. A new settings
             // write might have arrived after the replacement read its files.
-            if driver.reload != ReloadState::Ready {
-                if changed {
+            let replaces = driver.reload == ReloadState::Quiet && !quiet;
+            if driver.reload != ReloadState::Ready && !replaces {
+                if changed && !quiet {
                     driver.reload = ReloadState::Pending;
                 }
                 return Ok(json!({"ok":true,"pending":true}));
@@ -38,17 +53,44 @@ impl WorkbenchRegistry {
                 live: Arc::downgrade(&self.drivers),
                 owner: driver.requests.downgrade(),
                 continue_work: false,
+                quiet,
             };
             driver
                 .send(DriverRequest::Reload(request, reply))
                 .map_err(|_| "The agent stopped.")?;
-            driver.reload = ReloadState::Pending;
+            driver.reload = if quiet { ReloadState::Quiet } else { ReloadState::Pending };
         }
         let result = answer.await.map_err(|_| "The agent stopped during reload.")??;
         if result["ok"] == false {
             return Err("The agent stopped before it could reload.".into());
         }
         Ok(result)
+    }
+
+    /// Reconnect the chats whose agent was started on another build of the
+    /// provider's CLI than `build`, the one installed now, so they offer its
+    /// models. One at a time, those in `first` before the others. A chat that
+    /// is working reconnects when its turn ends.
+    pub(crate) async fn reload_onto_build(&self, provider: &str, build: &str, first: &[String]) {
+        let mut behind: Vec<String> = self
+            .drivers
+            .read()
+            .await
+            .iter()
+            .filter(|(_, driver)| {
+                !driver.is_closed()
+                    && driver.reload == ReloadState::Ready
+                    && driver.provider == provider
+                    && driver.build.as_deref() != Some(build)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        behind.sort_by_key(|id| !first.contains(id));
+        for id in behind {
+            if let Err(error) = self.reload(&id, true, true).await {
+                tracing::warn!(%id, %error, "Could not reconnect a chat to the updated CLI");
+            }
+        }
     }
 
     pub(crate) async fn reload_guidance(&self, folder: Option<&Path>) {
@@ -90,7 +132,7 @@ impl WorkbenchRegistry {
             }
             let registry = self.clone();
             tokio::spawn(async move {
-                if let Err(error) = registry.reload(&id, true).await {
+                if let Err(error) = registry.reload(&id, true, false).await {
                     tracing::warn!(%id, %error, "Could not reload agent");
                 }
             });
@@ -120,6 +162,14 @@ impl Reload {
         pending: &mut Option<Self>,
     ) -> Result<Value, String> {
         let live = self.live.upgrade().ok_or("Chat closed.")?;
+        if self.quiet {
+            // A reload the user or a settings change asked for took its place,
+            // or Stop cancelled it.
+            let mut table = live.write().await;
+            if self.current(&mut table, id).is_none_or(|entry| entry.reload != ReloadState::Quiet) {
+                return Ok(json!({"ok":true,"pending":true}));
+            }
+        }
         let session = database
             .get_session(id.to_string())
             .await?
@@ -128,6 +178,10 @@ impl Reload {
         if stopped() {
             self.cancel(id).await;
             return Ok(json!({"ok":false,"pending":false}));
+        }
+        if status::is_active(&session.state) && self.quiet {
+            *pending = Some(self);
+            return Ok(json!({"ok":true,"pending":true}));
         }
         if status::is_active(&session.state) {
             self.continue_work |= status::is_mid_turn(&session.state);
@@ -166,6 +220,7 @@ impl Reload {
             tokio::time::timeout(CLOSE_WAIT, driver.retire())
                 .await
                 .map_err(|_| "The previous agent did not disconnect in time.")??;
+            let build = crate::workbench::provider_build::current(&session.provider);
             let replacement = self.factory.launch(database.clone(), &resume).await?;
             *driver = replacement
                 .driver
@@ -175,6 +230,7 @@ impl Reload {
             let mut table = live.write().await;
             let entry = self.current(&mut table, id).ok_or("Chat closed.")?;
             entry.reconcile = driver.reconciler();
+            entry.build = build;
             // A save during startup may have missed the new connection.
             // Apply it before sending anything to the agent.
             if entry.reload == ReloadState::Ready || stopped() {

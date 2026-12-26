@@ -13,6 +13,7 @@ use super::mcp_catalogue;
 use super::plugin_catalogue;
 use super::mcp_servers;
 use super::media;
+use super::model_rows;
 use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
@@ -124,6 +125,9 @@ struct Driver {
     requests: mpsc::UnboundedSender<DriverRequest>,
     reconcile: Option<super::status::Reconciler>,
     reload: ReloadState,
+    provider: &'static str,
+    /// The provider CLI build the agent was started on.
+    build: Option<String>,
 }
 impl std::ops::Deref for Driver {
     type Target = mpsc::UnboundedSender<DriverRequest>;
@@ -1215,6 +1219,8 @@ impl WorkbenchRegistry {
                 requests,
                 reconcile: None,
                 reload: ReloadState::Ready,
+                provider: "pretend",
+                build: None,
             },
         );
         begin_supervising(&self.supervising, &self.database, &self.paths, session_id).await;
@@ -1252,6 +1258,9 @@ impl WorkbenchRegistry {
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let _launch = LaunchGuard(self.launching.clone());
 
+        // Read first: the chat's provider is known once it is launched, and a
+        // CLI replaced while the agent starts must count as newer than it.
+        let builds = reload::installed_builds();
         let mut launched = self.factory.launch(self.database.clone(), command).await?;
         let Some(driver) = launched.driver.take() else {
             return Ok(launched.reply);
@@ -1268,6 +1277,7 @@ impl WorkbenchRegistry {
         }
         let (requests, receiver) = mpsc::unbounded_channel();
         let session_id = launched.session_id;
+        let build = builds.get(driver.provider()).cloned().flatten();
         let owner = requests.clone();
         drivers.insert(
             session_id.clone(),
@@ -1275,6 +1285,8 @@ impl WorkbenchRegistry {
                 requests,
                 reconcile: driver.reconciler(),
                 reload: ReloadState::Ready,
+                provider: driver.provider(),
+                build,
             },
         );
         drop(drivers);
@@ -1823,35 +1835,52 @@ impl WorkbenchRegistry {
     async fn worker_models(&self, command: &Command) -> Result<Value, String> {
         // A chat names its project through its session; a workflow, which has
         // no chat yet, names the project itself.
-        let (project_id, project_path) = match Self::maybe(command, "sessionId") {
+        let project_path = match Self::maybe(command, "sessionId") {
             Some(session_id) => {
-                let session = self
-                    .database
+                self.database
                     .get_session(session_id.to_string())
                     .await?
-                    .ok_or_else(|| format!("session {session_id} does not exist"))?;
-                (session.project_id, session.project_path)
+                    .ok_or_else(|| format!("session {session_id} does not exist"))?
+                    .project_path
             }
-            None => (
-                Self::field(command, "projectId")?.to_string(),
-                Self::field(command, "projectPath")?.to_string(),
-            ),
+            None => Self::field(command, "projectPath")?.to_string(),
         };
-        let provider = Self::field(command, "provider")?.to_string();
+        let provider = Self::field(command, "provider")?;
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
-            .unwrap_or_default()
-            .to_string();
-        let catalogue = self
-            .database
-            .account_catalogue(provider, profile, project_id, project_path)
-            .await?
-            .unwrap_or(Value::Null);
-        let list = |field: &str| match &catalogue[field] {
+            .unwrap_or_default();
+        let lists = super::provider_models::lists(&self.database, provider, profile, &project_path).await;
+        let list = |field: &str| match &lists[field] {
             Value::Array(items) => Value::Array(items.clone()),
             _ => json!([]),
         };
         Ok(json!({"models": list("models"), "efforts": list("efforts")}))
+    }
+
+    /// The rows of the model list an account offers.
+    async fn account_models(&self, command: &Command, provider: &str) -> Vec<Value> {
+        let profile = Self::maybe(command, "profileId")
+            .filter(|id| *id != super::profiles::SYSTEM)
+            .unwrap_or_default();
+        super::provider_models::lists(&self.database, provider, profile, "").await["models"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// An account's saved defaults, with the row of the model list its default
+    /// model is on now: the model a new chat runs.
+    async fn with_default_model(
+        &self,
+        command: &Command,
+        provider: &str,
+        defaults: super::provider_defaults::ProviderDefaults,
+    ) -> Result<Value, String> {
+        let rows = self.account_models(command, provider).await;
+        let default = model_rows::default_model(provider, &rows, defaults.model.as_deref());
+        let mut answer = serde_json::to_value(defaults).map_err(|error| error.to_string())?;
+        answer["defaultModel"] = default;
+        Ok(answer)
     }
 
     /// The models and efforts an account offers, for a setting that picks a
@@ -1859,7 +1888,7 @@ impl WorkbenchRegistry {
     /// keeps no list of its own (`workbench::provider_models`).
     async fn provider_models(&self, command: &Command) -> Result<Value, String> {
         let provider = Self::field(command, "provider")?;
-        if !matches!(provider, "claude" | "codex") {
+        if crate::provider_cli::find(provider).is_none() {
             return Err(format!("{provider} has no model list to read"));
         }
         let profile = Self::maybe(command, "profileId")
@@ -1881,7 +1910,7 @@ impl WorkbenchRegistry {
             value => {
                 let choice: crate::workbench::store::WorkersChoice = serde_json::from_value(value.clone())
                     .map_err(|error| format!("workers must be a provider and account: {error}"))?;
-                if !matches!(choice.provider.as_str(), "claude" | "codex") {
+                if crate::provider_cli::find(&choice.provider).is_none() {
                     return Err(format!("workers cannot run on {}: no such provider", choice.provider));
                 }
                 serde_json::to_value(choice).map_err(|error| error.to_string())?
@@ -1940,16 +1969,11 @@ impl WorkbenchRegistry {
             CommandKind::SessionModel => {
                 let model = Self::field(command, "model")?;
                 let menu = self.database.offered_menu(session_id.to_string()).await?;
-                if model != "default"
-                    && !menu["models"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|choice| choice["value"] == model)
-                {
+                let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if model != "default" && !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model) {
                     return Err("that model is not in the session's advertised catalog".into());
                 }
-                session.model = (model != "default").then(|| model.to_string());
+                session.model = (model != "default").then(|| model_rows::exact(rows, model));
             }
             CommandKind::SessionEffort => {
                 session.effort = Some(Self::field(command, "effort")?.to_string());
@@ -2598,7 +2622,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
-            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, false).await,
+            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, false, false).await,
             // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
@@ -2976,14 +3000,21 @@ impl WorkbenchRegistry {
             CommandKind::ProviderDefaultsRead => {
                 let provider = Self::field(command, "provider")?;
                 let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.read(provider)?).map_err(|e| e.to_string())
+                self.with_default_model(command, provider, files.read(provider)?).await
             }
             CommandKind::ProviderDefaultsWrite => {
                 let provider = Self::field(command, "provider")?;
                 let kind = Self::field(command, "kind")?;
                 let value = Self::field(command, "value")?;
                 let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
-                serde_json::to_value(files.write(provider, kind, value)?).map_err(|e| e.to_string())
+                // A row can be an alias the provider moves. The star is kept
+                // on the model it was put on.
+                let exact = if kind == "model" {
+                    model_rows::exact(&self.account_models(command, provider).await, value)
+                } else {
+                    value.to_string()
+                };
+                self.with_default_model(command, provider, files.write(provider, kind, &exact)?).await
             }
             CommandKind::ProviderAuthenticate => {
                 let provider = Self::field(command, "provider")?;

@@ -16,8 +16,10 @@
 //! caught up exactly, with no log to trim and nothing to lose
 //! (routes/live.rs, `relay_changes`).
 //!
-//! Task types and the tasks switch live in files, where no trigger sees them;
-//! their writers call `record` instead.
+//! Task types and the tasks switch live in files, and a provider's CLI outside
+//! the app, where no trigger sees them; their writers, and the watcher of the
+//! CLIs, call `record` instead. The models a CLI told are kept in the database,
+//! so windows also learn of a list that arrives after the CLI's change did.
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -27,11 +29,11 @@ use serde::Serialize;
 pub struct Change {
     #[serde(skip)]
     pub rev: i64,
-    /// `tasks`, `grids`, `runs`, `asks`, `rootAccess`, `taskTypes` or
-    /// `tasksSwitch`.
+    /// `tasks`, `grids`, `runs`, `asks`, `rootAccess`, `taskTypes`,
+    /// `tasksSwitch` or `models`.
     pub kind: String,
     /// The project id; for `runs`, the project folder; for `rootAccess`, the
-    /// chat.
+    /// chat; for `models`, the provider.
     pub key: String,
     /// The grid slug, for a change to one grid.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +126,20 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
         batch.push_str(&format!(
             "DROP TRIGGER IF EXISTS {name}; CREATE TRIGGER {name} AFTER {fires} {when} BEGIN {} END;\n",
             stamp("asks", project, "''")
+        ));
+    }
+    // A provider announces its menu often and mostly unchanged, so only a
+    // different model list, or one told by another CLI build, is a change.
+    let other = |field: &str| format!("json_extract(OLD.json, '$.{field}') IS NOT json_extract(NEW.json, '$.{field}')");
+    for (op, when) in [
+        ("INSERT", String::new()),
+        ("UPDATE", format!("WHEN {} OR {}", other("models"), other(super::store::CATALOGUE_BUILD))),
+    ] {
+        let name = format!("change_provider_catalogue_{}", op.to_ascii_lowercase());
+        batch.push_str(&format!(
+            "DROP TRIGGER IF EXISTS {name};
+             CREATE TRIGGER {name} AFTER {op} ON provider_catalogue {when} BEGIN {} END;\n",
+            stamp("models", "NEW.provider", "''")
         ));
     }
     connection.execute_batch(&batch)

@@ -1,8 +1,8 @@
 //! Which build of a provider's CLI is installed.
 //!
 //! A provider's models, efforts and modes come from its CLI, and a CLI update
-//! can change them. A catalogue kept from an older build is stale: Codex
-//! 0.153 was offered a shorter model list than 0.177 and later, so chats whose
+//! can change them. A catalogue kept from an older build is stale: one CLI was
+//! offered a longer model list from a later release on, so chats whose
 //! catalogue was kept before the update never offered the new models.
 
 use std::path::Path;
@@ -12,22 +12,21 @@ use std::path::Path;
 /// the catalogue was told by a different build. None when the CLI is not
 /// installed.
 pub fn current(provider: &str) -> Option<String> {
-    if !matches!(provider, "claude" | "codex") {
-        return None;
-    }
-    let found = crate::routes::find_tool(provider, &[])?;
+    let found = crate::routes::find_tool(crate::provider_cli::find(provider)?.tool(), &[])?;
     of(&found)
 }
 
-fn of(path: &Path) -> Option<String> {
+pub(crate) fn of(path: &Path) -> Option<String> {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let metadata = std::fs::metadata(&resolved).ok()?;
     let modified = metadata
         .modified()
         .ok()
         .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_secs());
-    Some(format!("{}|{}|{}", resolved.display(), metadata.len(), modified))
+        .map_or(0, |since| since.as_nanos());
+    // The app asks the CLI through an adapter it ships, which can offer the
+    // lists differently from one app release to the next.
+    Some(format!("{}|{}|{}|{}", resolved.display(), metadata.len(), modified, env!("CARGO_PKG_VERSION")))
 }
 
 #[cfg(test)]

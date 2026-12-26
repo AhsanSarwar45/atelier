@@ -1,0 +1,262 @@
+//! Claude Code: its releases, its settings files, and how it spells a model.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use super::CliAdapter;
+use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
+
+pub struct Claude;
+
+impl CliAdapter for Claude {
+    fn provider(&self) -> &'static str {
+        "claude"
+    }
+
+    fn name(&self) -> &'static str {
+        "Claude Code"
+    }
+
+    fn tool(&self) -> &'static str {
+        "claude"
+    }
+
+    fn path_variable(&self) -> &'static str {
+        "CLAUDE_PATH"
+    }
+
+    fn package(&self) -> &'static str {
+        "@anthropic-ai/claude-code"
+    }
+
+    /// `claude update` installs the newest release of the channel in the
+    /// user's settings, so that channel's release is the latest here.
+    fn channel(&self) -> String {
+        let account = crate::workbench::profiles::ambient().map(|accounts| accounts.chat_dir(self.provider(), None));
+        [Some(managed_settings()), account.map(|folder| folder.join(self.defaults_file()))]
+            .into_iter()
+            .flatten()
+            .filter_map(|file| json_settings(&file).ok())
+            .find_map(|settings| settings.get("autoUpdatesChannel")?.as_str().map(str::to_string))
+            .filter(|channel| channel == "stable")
+            .unwrap_or_else(|| "latest".into())
+    }
+
+    fn defaults_file(&self) -> &'static str {
+        "settings.json"
+    }
+
+    fn read_defaults(&self, file: &Path) -> Result<ProviderDefaults, String> {
+        let settings = json_settings(file)?;
+        let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_string);
+        Ok(ProviderDefaults {
+            model: text(settings.get("model")),
+            effort: text(settings.get("effortLevel")),
+            permission_mode: text(settings.get("permissions").and_then(|permissions| permissions.get("defaultMode"))),
+        })
+    }
+
+    fn write_default(&self, file: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+        let mut settings = json_settings(file)?;
+        let (section, key) = match kind {
+            "permission" => (
+                settings
+                    .entry("permissions")
+                    .or_insert_with(|| Value::Object(Map::new()))
+                    .as_object_mut()
+                    .ok_or("Claude permissions setting is not an object")?,
+                "defaultMode",
+            ),
+            "model" => (&mut settings, "model"),
+            _ => (&mut settings, "effortLevel"),
+        };
+        match value {
+            Some(value) => { section.insert(key.into(), Value::String(value.into())); }
+            None => { section.remove(key); }
+        }
+        let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
+        bytes.push(b'\n');
+        atomic_write(file, &bytes)
+    }
+
+    fn refuses_default(&self, kind: &str, value: &str) -> Option<&'static str> {
+        match (kind, value) {
+            ("effort", "max") => Some("Claude does not allow Max as a persisted default"),
+            // Ultracode is a session switch, not a level `effortLevel` holds.
+            ("effort", "ultracode") => Some("Claude keeps Ultracode for one session; it is not a persisted default"),
+            _ => None,
+        }
+    }
+
+    fn settings_for_chat(&self, account: &Path, project: &Path) -> OwnerSettings {
+        read_owner_settings(account, project)
+    }
+
+    fn permission_mode(&self) -> &'static str {
+        "default"
+    }
+
+    /// Settings hold a model as an alias (`opus`), an exact id, or either with
+    /// a context window written `[1m]` or `-1m`. An exact id may end in its
+    /// release date. A version that no row has is no match: a saved Opus 4.6
+    /// must not become whatever `opus` means now.
+    fn row_for<'a>(&self, models: &'a [Value], saved: &str) -> Option<&'a Value> {
+        let saved = canonical(saved);
+        let saved = match saved.strip_prefix("opusplan") {
+            Some(window) => format!("opus{window}"),
+            None => saved,
+        };
+        let spellings: [fn(&str) -> String; 3] =
+            [canonical, |id| undated(&canonical(id)), |id| undated(without_window(&canonical(id)))];
+        spellings.iter().find_map(|spelled| {
+            let wanted = spelled(&saved);
+            let has = |row: &&Value, key: &str| row[key].as_str().is_some_and(|id| spelled(id) == wanted);
+            models
+                .iter()
+                .find(|row| has(row, "value"))
+                .or_else(|| models.iter().find(|row| row["value"] != "default" && has(row, "resolvedModel")))
+                .or_else(|| models.iter().find(|row| has(row, "resolvedModel")))
+        })
+    }
+}
+
+/// A model id in one spelling: lower case, its context window as `[1m]`.
+fn canonical(id: &str) -> String {
+    let id = id.trim().to_lowercase();
+    match id.rsplit_once('-') {
+        Some((model, window))
+            if window.strip_suffix('m').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            format!("{model}[{window}]")
+        }
+        _ => id,
+    }
+}
+
+fn without_window(id: &str) -> &str {
+    if id.ends_with(']') { id.split('[').next().unwrap_or(id) } else { id }
+}
+
+/// `claude-opus-4-1-20250805` without its release date, keeping a window.
+fn undated(id: &str) -> String {
+    let model = without_window(id);
+    let window = &id[model.len()..];
+    match model.rsplit_once('-') {
+        Some((model, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => format!("{model}{window}"),
+        _ => id.to_string(),
+    }
+}
+
+pub(crate) fn managed_settings() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        return PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json");
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return std::env::var_os("PROGRAMDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+            .join("ClaudeCode/managed-settings.json");
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        PathBuf::from("/etc/claude-code/managed-settings.json")
+    }
+}
+
+/// Claude's settings for a new chat on one account: the account's own
+/// `settings.json`, then the project's, then managed settings, lowest
+/// precedence first. Read only: steering one chat must never rewrite the
+/// owner's config.
+fn read_owner_settings(account: &Path, project: &Path) -> OwnerSettings {
+    let layers = [
+        account.join("settings.json"),
+        project.join(".claude/settings.json"),
+        project.join(".claude/settings.local.json"),
+        managed_settings(),
+    ];
+    let mut answer = OwnerSettings::default();
+    for path in layers {
+        let Some(settings) = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|value| value.as_object().cloned())
+        else {
+            continue;
+        };
+        if let Some(value) = settings
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            answer.model = Some(value.to_string());
+        }
+        if let Some(value) = settings
+            .get("effortLevel")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            answer.effort = Some(value.to_string());
+        }
+        if let Some(value) = settings
+            .get("permissions")
+            .and_then(Value::as_object)
+            .and_then(|permissions| permissions.get("defaultMode"))
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        {
+            answer.permission_mode = Some(value.to_string());
+        }
+    }
+    answer
+}
+
+fn json_settings(path: &Path) -> Result<Map<String, Value>, String> {
+    if !path.exists() {
+        return Ok(Map::new());
+    }
+    serde_json::from_slice::<Value>(&fs::read(path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?
+        .as_object()
+        .cloned()
+        .ok_or_else(|| format!("{} is not a settings object", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_saved_model_is_found_however_it_is_spelled() {
+        let models = json!([
+            {"value": "default", "resolvedModel": "claude-opus-5-6"},
+            {"value": "opus", "resolvedModel": "claude-opus-5-6"},
+            {"value": "claude-opus-5-5", "resolvedModel": "claude-opus-5-5"},
+            {"value": "sonnet[1m]", "resolvedModel": "claude-sonnet-5-6[1m]"},
+            {"value": "sonnet", "resolvedModel": "claude-sonnet-5-6"},
+            {"value": "haiku", "resolvedModel": "claude-haiku-4-5-20251001"},
+        ]);
+        let row = |saved: &str| {
+            Claude.row_for(models.as_array().unwrap(), saved).map(|row| row["value"].as_str().unwrap().to_string())
+        };
+        for (saved, value) in [
+            ("Opus", "opus"),
+            ("opus[1m]", "opus"),
+            ("opusplan", "opus"),
+            ("claude-opus-5-6", "opus"),
+            ("claude-opus-5-5-1m", "claude-opus-5-5"),
+            ("sonnet-1m", "sonnet[1m]"),
+            ("claude-sonnet-5-6[1m]", "sonnet[1m]"),
+            ("claude-sonnet-5-6", "sonnet"),
+            ("claude-haiku-4-5", "haiku"),
+            ("default", "default"),
+        ] {
+            assert_eq!(row(saved).as_deref(), Some(value), "{saved}");
+        }
+        assert_eq!(row("claude-opus-4-6"), None, "an older version is not what the alias means now");
+    }
+}

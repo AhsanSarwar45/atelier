@@ -1,10 +1,12 @@
 //! Atomic provider-default reads and writes without a Node settings process.
 
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+use crate::provider_cli::CliAdapter;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ProviderDefaults {
@@ -29,21 +31,9 @@ pub struct OwnerSettings {
 /// the move is not lost.
 const OUR_DEFAULTS: &str = "atelier-defaults.json";
 
-pub(crate) fn managed_claude_settings() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        return PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json");
-    }
-    #[cfg(target_os = "windows")]
-    {
-        return std::env::var_os("PROGRAMDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-            .join("ClaudeCode/managed-settings.json");
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        PathBuf::from("/etc/claude-code/managed-settings.json")
+impl From<ProviderDefaults> for OwnerSettings {
+    fn from(defaults: ProviderDefaults) -> Self {
+        Self { model: defaults.model, permission_mode: defaults.permission_mode, effort: defaults.effort }
     }
 }
 
@@ -62,64 +52,6 @@ pub fn legacy_auto_approve(directory: &Path) -> bool {
     settings.get("autoApprove").and_then(Value::as_bool) == Some(true)
         || settings.get("permissionMode").and_then(Value::as_str)
             == Some(super::answering::ATELIER_AUTO)
-}
-
-/// Claude's settings for a new chat on one account: the account's own
-/// `settings.json`, then the project's, then managed settings, lowest
-/// precedence first. Read only: steering one chat must never rewrite the
-/// owner's config.
-pub fn read_owner_settings(account: &Path, project: &Path) -> OwnerSettings {
-    let layers = [
-        account.join("settings.json"),
-        project.join(".claude/settings.json"),
-        project.join(".claude/settings.local.json"),
-        managed_claude_settings(),
-    ];
-    let mut answer = OwnerSettings::default();
-    for path in layers {
-        let Some(settings) = fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|value| value.as_object().cloned())
-        else {
-            continue;
-        };
-        if let Some(value) = settings
-            .get("model")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-        {
-            answer.model = Some(value.to_string());
-        }
-        if let Some(value) = settings
-            .get("effortLevel")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-        {
-            answer.effort = Some(value.to_string());
-        }
-        if let Some(value) = settings
-            .get("permissions")
-            .and_then(Value::as_object)
-            .and_then(|permissions| permissions.get("defaultMode"))
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-        {
-            answer.permission_mode = Some(value.to_string());
-        }
-    }
-    answer
-}
-
-fn json_settings(path: &Path) -> Result<Map<String, Value>, String> {
-    if !path.exists() {
-        return Ok(Map::new());
-    }
-    serde_json::from_slice::<Value>(&fs::read(path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?
-        .as_object()
-        .cloned()
-        .ok_or_else(|| format!("{} is not a settings object", path.display()))
 }
 
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -152,105 +84,26 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result
 }
 
-fn top_level_toml(text: &str, key: &str) -> Option<String> {
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            break;
-        }
-        let Some((name, value)) = trimmed.split_once('=') else {
-            continue;
-        };
-        if name.trim() != key {
-            continue;
-        }
-        let value = value.split('#').next()?.trim();
-        if value.len() >= 2
-            && matches!(value.as_bytes()[0], b'\'' | b'"')
-            && value.as_bytes().last() == value.as_bytes().first()
-        {
-            return Some(value[1..value.len() - 1].to_string());
-        }
-    }
-    None
-}
-
-fn set_top_level_toml(text: &str, key: &str, value: Option<&str>) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    let table = lines
-        .iter()
-        .position(|line| line.trim_start().starts_with('['))
-        .unwrap_or(lines.len());
-    if let Some(at) = lines[..table].iter().position(|line| {
-        line.split_once('=')
-            .is_some_and(|(name, _)| name.trim() == key)
-    }) {
-        lines.remove(at);
-    }
-    if let Some(value) = value {
-        let table = lines
-            .iter()
-            .position(|line| line.trim_start().starts_with('['))
-            .unwrap_or(lines.len());
-        let encoded = serde_json::to_string(value).unwrap();
-        lines.insert(table, format!("{key} = {encoded}"));
-    }
-    if lines.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", lines.join("\n"))
-    }
-}
-
+/// The settings file of one account that a provider's defaults are kept in.
+/// Which file, and how it is written, is the provider's adapter's to know.
 #[derive(Clone, Debug)]
 pub struct ProviderDefaultFiles {
-    claude: PathBuf,
-    codex: PathBuf,
+    directory: PathBuf,
 }
 
 impl ProviderDefaultFiles {
-    pub fn new(claude_config: &Path, codex_home: &Path) -> Self {
-        Self {
-            claude: claude_config.join("settings.json"),
-            codex: codex_home.join("config.toml"),
-        }
+    /// The files inside one account's directory.
+    pub fn in_directory(directory: &Path) -> Self {
+        Self { directory: directory.to_path_buf() }
     }
 
-    /// The files inside one account's directory. A profile belongs to a single
-    /// provider, so only the matching one of these two is ever read or written;
-    /// the other names a file that provider's CLI does not keep there.
-    pub fn in_directory(directory: &Path) -> Self {
-        Self::new(directory, directory)
+    fn adapter(provider: &str) -> Result<&'static dyn CliAdapter, String> {
+        crate::provider_cli::find(provider).ok_or_else(|| format!("{provider} keeps no defaults"))
     }
 
     pub fn read(&self, provider: &str) -> Result<ProviderDefaults, String> {
-        match provider {
-            "claude" => {
-                let settings = json_settings(&self.claude)?;
-                Ok(ProviderDefaults {
-                    model: settings
-                        .get("model")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                    effort: settings
-                        .get("effortLevel")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                    permission_mode: settings.get("permissions").and_then(Value::as_object)
-                        .and_then(|permissions| permissions.get("defaultMode"))
-                        .and_then(Value::as_str).map(str::to_string),
-                })
-            }
-            "codex" => {
-                let text = fs::read_to_string(&self.codex).unwrap_or_default();
-                Ok(ProviderDefaults {
-                    model: top_level_toml(&text, "model"),
-                    effort: top_level_toml(&text, "model_reasoning_effort"),
-                    permission_mode: top_level_toml(&text, "approval_policy"),
-                })
-            }
-            _ => Err("provider must be claude or codex".into()),
-        }
+        let adapter = Self::adapter(provider)?;
+        adapter.read_defaults(&self.directory.join(adapter.defaults_file()))
     }
 
     pub fn write(&self, provider: &str, kind: &str, value: &str) -> Result<ProviderDefaults, String> {
@@ -263,41 +116,13 @@ impl ProviderDefaultFiles {
         if kind == "permission" && value == super::answering::ATELIER_AUTO {
             return Err("auto-approve is its own setting, not a permission mode".into());
         }
-        match provider {
-            "claude" => {
-                if kind == "effort" && value == "max" {
-                    return Err("Claude does not allow Max as a persisted default".into());
-                }
-                // Ultracode is a session switch, not a level `effortLevel` holds.
-                if kind == "effort" && value == "ultracode" {
-                    return Err("Claude keeps Ultracode for one session; it is not a persisted default".into());
-                }
-                let mut settings = json_settings(&self.claude)?;
-                let key = if kind == "model" { "model" } else if kind == "effort" { "effortLevel" } else { "permissions" };
-                if kind == "permission" {
-                    let permissions = settings.entry(key).or_insert_with(|| Value::Object(Map::new()));
-                    permissions.as_object_mut().ok_or("Claude permissions setting is not an object")?
-                        .insert("defaultMode".into(), Value::String(value.into()));
-                } else if kind == "model" && value == "default" {
-                    settings.remove(key);
-                } else {
-                    settings.insert(key.into(), Value::String(value.into()));
-                }
-                let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-                bytes.push(b'\n');
-                atomic_write(&self.claude, &bytes)?;
-            }
-            "codex" => {
-                let text = fs::read_to_string(&self.codex).unwrap_or_default();
-                let key = if kind == "model" { "model" } else if kind == "effort" { "model_reasoning_effort" } else { "approval_policy" };
-                let value = (kind != "model" || value != "default").then_some(value);
-                atomic_write(
-                    &self.codex,
-                    set_top_level_toml(&text, key, value).as_bytes(),
-                )?;
-            }
-            _ => return Err("provider must be claude or codex".into()),
+        let adapter = Self::adapter(provider)?;
+        if let Some(why) = adapter.refuses_default(kind, value) {
+            return Err(why.into());
         }
+        // The provider's own default model is what applies with none saved.
+        let value = (kind != "model" || value != "default").then_some(value);
+        adapter.write_default(&self.directory.join(adapter.defaults_file()), kind, value)?;
         self.read(provider)
     }
 }
@@ -330,8 +155,9 @@ mod tests {
             "approval_policy = \"ask\"\n[projects.x]\ntrust_level = \"trusted\"\n",
         )
         .unwrap();
-        let defaults = ProviderDefaultFiles::new(&claude, &codex);
-        defaults.write("codex", "model", "gpt-5").unwrap();
+        let codex_defaults = ProviderDefaultFiles::in_directory(&codex);
+        let defaults = ProviderDefaultFiles::in_directory(&claude);
+        codex_defaults.write("codex", "model", "gpt-5").unwrap();
         let text = fs::read_to_string(codex.join("config.toml")).unwrap();
         assert!(text.contains("model = \"gpt-5\""));
         assert!(text.contains("approval_policy = \"ask\""));
@@ -343,8 +169,8 @@ mod tests {
         );
         defaults.write("claude", "permission", "bypassPermissions").unwrap();
         assert_eq!(defaults.read("claude").unwrap().permission_mode.as_deref(), Some("bypassPermissions"));
-        defaults.write("codex", "permission", "never").unwrap();
-        assert_eq!(defaults.read("codex").unwrap().permission_mode.as_deref(), Some("never"));
+        codex_defaults.write("codex", "permission", "never").unwrap();
+        assert_eq!(codex_defaults.read("codex").unwrap().permission_mode.as_deref(), Some("never"));
     }
 
     /// Ultracode is a switch Claude keeps for one session; it is not a level
@@ -354,7 +180,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let claude = root.path().join("claude");
         fs::create_dir_all(&claude).unwrap();
-        let defaults = ProviderDefaultFiles::new(&claude, &root.path().join("codex"));
+        let defaults = ProviderDefaultFiles::in_directory(&claude);
         defaults.write("claude", "effort", "high").unwrap();
         assert!(defaults.write("claude", "effort", "ultracode").is_err());
         assert_eq!(defaults.read("claude").unwrap().effort.as_deref(), Some("high"));
@@ -366,7 +192,7 @@ mod tests {
     fn auto_approve_is_not_written_into_an_accounts_settings() {
         let root = tempfile::tempdir().unwrap();
         let claude = root.path().join("claude");
-        let defaults = ProviderDefaultFiles::new(&claude, &root.path().join("codex"));
+        let defaults = ProviderDefaultFiles::in_directory(&claude);
         assert!(defaults.write("claude", "autoApprove", "on").is_err());
         assert!(defaults.write("claude", "permission", super::super::answering::ATELIER_AUTO).is_err());
         assert!(!claude.join(OUR_DEFAULTS).exists());

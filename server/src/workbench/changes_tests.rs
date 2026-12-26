@@ -147,3 +147,23 @@ fn what_changed_since_a_revision_names_each_thing_once_at_its_last_change() {
     assert_eq!(tasks.len(), 1, "one thing changed three times is named once: {changed:?}");
     assert_eq!(tasks[0].rev, latest(connection).unwrap(), "it is named at its last change");
 }
+
+/// A menu is announced again and again. Only a list that differs, or that
+/// another CLI build told, makes the windows read theirs again.
+#[test]
+fn a_kept_model_list_names_its_provider_when_it_changes() {
+    let (_directory, store) = a_store();
+    store.create_session(&a_chat("chat")).unwrap();
+    let mut from = latest(store.connection()).unwrap();
+    let mut told = |models: &[&str], build: &str| {
+        let models: Vec<_> = models.iter().map(|value| serde_json::json!({ "value": value })).collect();
+        let menu = serde_json::json!({"at": "2026-12-20T00:00:00Z", "models": models});
+        store.remember_catalogue_from(&a_chat("chat"), &menu, Some(build)).unwrap();
+        let changes = since(store.connection(), std::mem::replace(&mut from, latest(store.connection()).unwrap())).unwrap();
+        named(&changes, "models", "codex", None)
+    };
+    assert!(told(&["one"], "a"), "the first list");
+    assert!(!told(&["one"], "a"), "the same list again");
+    assert!(told(&["one", "two"], "a"), "another list");
+    assert!(told(&["one", "two"], "b"), "the same list from another build");
+}

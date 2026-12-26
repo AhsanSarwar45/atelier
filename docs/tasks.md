@@ -657,8 +657,8 @@ change. Writes kept in files (task types, the tasks switch) record theirs
 the same way. Kinds: `tasks` (key: project, also proposals), `grids` (key:
 project, detail: slug), `runs` (key: project folder), `asks` (key: project,
 a chat started or stopped asking the user something), `rootAccess` (key: the
-chat whose root grant changed), `taskTypes` and `tasksSwitch` (key: project,
-or `*` for the install).
+chat whose root grant changed), `models` (key: provider), `taskTypes` and
+`tasksSwitch` (key: project, or `*` for the install).
 
 A window asks the live feed for `changes=1&changes_from=REV`, where REV is
 the last revision it heard. The feed answers `{rev, changed: [...]}` with

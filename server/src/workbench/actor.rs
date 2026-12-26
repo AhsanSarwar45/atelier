@@ -520,9 +520,6 @@ impl ChatDb {
     pub async fn account_lists(&self, provider: String, profile: String, project_path: String) -> Result<Option<(serde_json::Value, Option<String>)>, String> {
         self.read(move |store, _| store.account_lists(&provider, &profile, &project_path)).await
     }
-    pub async fn account_catalogue(&self, provider: String, profile: String, project_id: String, project_path: String) -> Result<Option<serde_json::Value>, String> {
-        self.read(move |store, _| store.account_catalogue(&provider, &profile, &project_id, &project_path)).await
-    }
     pub async fn chat_text(&self, id: String) -> Result<String, String> {
         self.read(move |store, _| store.chat_text(&id)).await
     }
@@ -920,6 +917,12 @@ impl ChatDb {
             sender
         });
         sender.subscribe()
+    }
+
+    /// The chats some window has open.
+    pub fn watched_sessions(&self) -> Vec<String> {
+        let sessions = self.sessions.lock().unwrap();
+        sessions.iter().filter(|(_, sender)| sender.receiver_count() > 0).map(|(id, _)| id.clone()).collect()
     }
 
     #[cfg(test)]
@@ -1562,6 +1565,8 @@ fn names_provider_commands(menu: &Event) -> bool {
 /// a menu with fewer choices than it already had (bw-2m8so.1).
 fn take_menu(store: &Store, live_menus: &mut HashMap<String, Event>, session_id: &str, menu: &mut Event) {
     remember_catalogue(store, session_id, menu);
+    // For keeping only: a window has no use for it.
+    menu.fields.remove(super::store::CATALOGUE_BUILD);
     *menu = with_what_the_provider_offers(store, live_menus, session_id, menu.clone());
     live_menus.insert(session_id.to_string(), menu.clone());
 }

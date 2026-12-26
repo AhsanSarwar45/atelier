@@ -22,6 +22,7 @@ import { modelName } from '@/workbench/model-mode-chips';
 import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
 import { providerName } from '@/workbench/provider-icon';
 import { providerIsAvailable, type ProviderAvailability } from '@/workbench/providers';
+import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
 
 /** The providers a chat can run on somebody's account. `local` has none. */
@@ -73,6 +74,7 @@ export function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
 /** The models and efforts account `profileId` of `provider` offers, asked for chat `sessionId`. */
 export function useOffered(sessionId: string, provider: Provider | undefined, profileId: string | null | undefined) {
   const [offered, setOffered] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
+  const revision = useModelsRevision(provider);
   useEffect(() => {
     let current = true;
     if (!provider) {
@@ -91,7 +93,7 @@ export function useOffered(sessionId: string, provider: Provider | undefined, pr
     return () => {
       current = false;
     };
-  }, [sessionId, provider, profileId]);
+  }, [sessionId, provider, profileId, revision]);
   return offered;
 }
 

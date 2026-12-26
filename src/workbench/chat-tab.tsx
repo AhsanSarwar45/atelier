@@ -85,6 +85,7 @@ import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as st
 import { MessageRepliesContext, messageAsDraft, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { CHIP_GAP, ModeMark, modelName, modelWords, modeWords } from '@/workbench/model-mode-chips';
+import { modelRow, starredRow, type DefaultModel } from '@/workbench/model-rows';
 import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import { PathChip } from '@/workbench/path-chip';
 import { usePathActions } from '@/workbench/path-menu';
@@ -120,6 +121,7 @@ import { whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { WorkingLine, whatItWasAsked } from '@/workbench/transcript-rows';
 import { UsageStoppedBanner } from '@/workbench/usage-stopped-banner';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
+import { useModelsRevision } from '@/workbench/use-models-revision';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
 import { useWaiting, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
@@ -370,7 +372,7 @@ function ChoiceWithStar({
   );
 }
 
-type ProviderDefaultsReply = { model: string | null; effort: string | null; permissionMode: string | null };
+type ProviderDefaultsReply = { defaultModel?: DefaultModel | null; effort: string | null; permissionMode: string | null };
 
 
 export function Picker({
@@ -1346,7 +1348,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
   /** The account selected in the dialog, per provider, until it is closed. */
   const [newProfile, setNewProfile] = useState<Partial<Record<Provider, string>>>({});
-  const [modelDefaults, setModelDefaults] = useState<Partial<Record<Provider, string>>>({});
+  const [starredModels, setStarredModels] = useState<Partial<Record<Provider, DefaultModel>>>({});
   const [effortDefaults, setEffortDefaults] = useState<Partial<Record<Provider, string>>>({});
   const [permissionDefaults, setPermissionDefaults] = useState<Partial<Record<Provider, string>>>({});
   const [composerSettingsOpen, setComposerSettingsOpen] = useState(false);
@@ -2100,7 +2102,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // much as a woken one; nothing is made up here while it is on its way
   // (bw-2m8so.1).
   const composer = view.menu;
-  const selectedModel = composer.models.find((model) => model.value === view.model);
+  const selectedModel = modelRow(composer.models, view.model);
+  const modelDefaults = useMemo<Partial<Record<Provider, string | null>>>(
+    () => ({ [sessionProvider]: starredRow(composer.models, starredModels[sessionProvider]) }),
+    [composer.models, sessionProvider, starredModels],
+  );
+  const modelsRevision = useModelsRevision(sessionProvider);
   // The chat's own accounts are needed even on the system account: that is the
   // row from which somebody switches to a named one. Names belong to the
   // account and move when it is renamed, so they are looked up rather than
@@ -2178,19 +2185,19 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     })
       .then((defaults) => {
         if (!current) return;
-        setModelDefaults((was) => ({ ...was, [sessionProvider]: defaults.model ?? undefined }));
+        setStarredModels((was) => ({ ...was, [sessionProvider]: defaults.defaultModel ?? undefined }));
         setEffortDefaults((was) => ({ ...was, [sessionProvider]: defaults.effort ?? undefined }));
         setPermissionDefaults((was) => ({ ...was, [sessionProvider]: defaults.permissionMode ?? undefined }));
       })
       .catch((e: unknown) => current && setSteerError(e instanceof Error ? e.message : String(e)));
     return () => { current = false; };
-  }, [sessionProvider, view.profile]);
+  }, [sessionProvider, view.profile, modelsRevision]);
   const makeProviderDefault = useCallback((kind: 'model' | 'effort' | 'permission', value: string) => {
     setSteerError(null);
     void sendCommand<ProviderDefaultsReply>({
       type: 'provider-defaults.write', provider: sessionProvider, kind, value, profileId: view.profile ?? undefined,
     }).then((defaults) => {
-      setModelDefaults((was) => ({ ...was, [sessionProvider]: defaults.model ?? undefined }));
+      setStarredModels((was) => ({ ...was, [sessionProvider]: defaults.defaultModel ?? undefined }));
       setEffortDefaults((was) => ({ ...was, [sessionProvider]: defaults.effort ?? undefined }));
       setPermissionDefaults((was) => ({ ...was, [sessionProvider]: defaults.permissionMode ?? undefined }));
     }).catch((e: unknown) => setSteerError(e instanceof Error ? e.message : String(e)));
@@ -3182,7 +3189,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               testid="model-picker"
               // A session that has not been given a model is on the provider's own
               // default, and the list has a row for exactly that.
-              current={sessionProvider === 'local' ? view.model : view.model ?? PROVIDER_DEFAULT_MODEL}
+              current={selectedModel?.value ?? (sessionProvider === 'local' ? view.model : view.model ?? PROVIDER_DEFAULT_MODEL)}
               currentLabel={sessionProvider === 'local' && !view.model ? 'Choose model' : modelWords(view.model ?? PROVIDER_DEFAULT_MODEL, composer.models)}
               asleep={asleep}
               // The list announces ids as often as names — `claude-opus-5[1m]`
@@ -3446,7 +3453,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
                 icon={<ModelIcon provider={sessionProvider} model={view.model} identity={selectedModel?.family ?? selectedModel?.publisher} className="h-4 w-4" />}
                 label="Model"
                 testid="mobile-model-picker"
-                current={sessionProvider === 'local' ? view.model : view.model ?? PROVIDER_DEFAULT_MODEL}
+                current={selectedModel?.value ?? (sessionProvider === 'local' ? view.model : view.model ?? PROVIDER_DEFAULT_MODEL)}
                 currentLabel={sessionProvider === 'local' && !view.model ? 'Choose model' : modelWords(view.model ?? PROVIDER_DEFAULT_MODEL, composer.models)}
                 asleep={asleep}
                 options={composer.models.map((model) => ({
