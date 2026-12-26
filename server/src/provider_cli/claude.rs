@@ -60,7 +60,7 @@ impl CliAdapter for Claude {
 
     fn write_default(&self, file: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
         let mut settings = json_settings(file)?;
-        let (holder, key) = match kind {
+        let (section, key) = match kind {
             "permission" => (
                 settings
                     .entry("permissions")
@@ -73,8 +73,8 @@ impl CliAdapter for Claude {
             _ => (&mut settings, "effortLevel"),
         };
         match value {
-            Some(value) => { holder.insert(key.into(), Value::String(value.into())); }
-            None => { holder.remove(key); }
+            Some(value) => { section.insert(key.into(), Value::String(value.into())); }
+            None => { section.remove(key); }
         }
         let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
         bytes.push(b'\n');
