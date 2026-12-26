@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { patchClaudeLiveWindow } from './claude-live-window.mjs';
+import { patchClaudeModelIdentity } from './claude-model-identity.mjs';
 import { patchClaudeResumedSubagents } from './claude-resumed-subagents.mjs';
 import { patchClaudeStopMain } from './claude-stop-main.mjs';
 import { patchClaudeTurnPhase } from './claude-turn-phase.mjs';
@@ -718,6 +719,7 @@ const builderFingerprint = createHash('sha256')
   .update(readFileSync(new URL('./claude-turn-phase.mjs', import.meta.url)))
   .update(readFileSync(new URL('./claude-live-window.mjs', import.meta.url)))
   .update(readFileSync(new URL('./claude-stop-main.mjs', import.meta.url)))
+  .update(readFileSync(new URL('./claude-model-identity.mjs', import.meta.url)))
   .update(readFileSync(new URL('./claude-ultracode.mjs', import.meta.url)))
   .update(readFileSync(new URL('./codex-model-catalog.mjs', import.meta.url)))
   .digest('hex');
@@ -772,7 +774,7 @@ try {
   writeFileSync(modelFile, catalog.model);
   writeFileSync(serverFile, catalog.server);
   const claudeAgentFile = join(claudeSource, 'src', 'acp-agent.ts');
-  writeFileSync(claudeAgentFile, patchClaudeStopMain(patchClaudeLiveWindow(patchClaudeTurnPhase(patchClaudeUltracode(readFileSync(claudeAgentFile, 'utf8'))))));
+  writeFileSync(claudeAgentFile, patchClaudeModelIdentity(patchClaudeStopMain(patchClaudeLiveWindow(patchClaudeTurnPhase(patchClaudeUltracode(readFileSync(claudeAgentFile, 'utf8')))))));
   patchClaudeWindowNow(claudeSource);
   patchClaudeAccounting(claudeSource);
   const claudeSubagentsFile = join(claudeSource, 'src', 'native-subagents.ts');
