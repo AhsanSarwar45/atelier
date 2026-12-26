@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
 import { ProviderIcon, providerName } from '@/workbench/provider-icon';
 import { providerIsAvailable, useProviders } from '@/workbench/providers';
+import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
 
 import { SettingRow } from './section';
@@ -52,6 +53,7 @@ function useModels(agent: WorkflowAgent | undefined, projectId: string, projectP
   const [offer, setOffer] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
   const provider = agent?.provider as Provider | undefined;
   const profileId = agent?.profile_id;
+  const revision = useModelsRevision(provider);
   useEffect(() => {
     if (!provider) return;
     let gone = false;
@@ -59,7 +61,7 @@ function useModels(agent: WorkflowAgent | undefined, projectId: string, projectP
       .then((answer) => { if (!gone) setOffer({ models: answer.models ?? [], efforts: answer.efforts ?? [] }); })
       .catch(() => { if (!gone) setOffer({ models: [], efforts: [] }); });
     return () => { gone = true; };
-  }, [provider, profileId, projectId, projectPath]);
+  }, [provider, profileId, projectId, projectPath, revision]);
   return offer;
 }
 

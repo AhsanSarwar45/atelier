@@ -138,7 +138,7 @@ describe('what the chat is running, on its own line', () => {
       ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
       ['claude-opus-4-5-20251101', 'Opus 4.5'],
       ['claude-sonnet-5-latest', 'Sonnet 5'],
-      ['default', 'Default model'],
+      ['default', 'Recommended model'],
       // No family it knows: the id opened up is better than the id.
       ['some-new-thing', 'Some new thing'],
       ['gpt-5-3-codex', 'GPT 5.3 Codex'],
@@ -172,7 +172,7 @@ describe('what the chat is running, on its own line', () => {
 
   it('says the provider’s default only where there is a picker to mean it', () => {
     const { unmount } = draw(null, 'default');
-    expect(modelChip()?.textContent).toBe('Default model');
+    expect(modelChip()?.textContent).toBe('Recommended model');
     unmount();
 
     // Nothing is driving this one and its record has not answered yet: an

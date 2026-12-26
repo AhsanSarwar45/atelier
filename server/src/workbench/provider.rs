@@ -128,7 +128,7 @@ async fn ask_provider_to_load(
         return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
     }
     let loaded = super::acp::client::load_history(database, session, times, external_session).await;
-    super::acp::client::note_adapter_answer(&session.provider, loaded.is_err()).await;
+    super::acp::client::note_adapter_answer(&session.provider, super::acp::client::is_refusal(&loaded)).await;
     loaded
 }
 
@@ -344,21 +344,10 @@ pub(super) fn new_session(
         .map(str::to_string)
         .unwrap_or_else(now);
     // What was starred on the account the chat runs on, read from the same
-    // files the star writes (`Profiles::default_files`).
-    let owner = if provider == "claude" {
-        Some(super::provider_defaults::read_owner_settings(
-            &accounts.chat_dir(&provider, profile),
-            Path::new(&project_path),
-        ))
-    } else if provider == "codex" {
-        accounts.default_files(&provider, profile).read("codex").ok().map(|defaults| {
-            super::provider_defaults::OwnerSettings {
-                model: defaults.model,
-                permission_mode: defaults.permission_mode,
-                effort: defaults.effort,
-            }
-        })
-    } else { None };
+    // files the star writes (`Profiles::default_files`). A saved model is
+    // resolved against the account's model list when the chat connects.
+    let adapter = crate::provider_cli::find(&provider);
+    let owner = adapter.map(|adapter| adapter.settings_for_chat(&accounts.chat_dir(&provider, profile), Path::new(&project_path)));
     Ok(Session {
         id,
         provider: provider.clone(),
@@ -389,14 +378,7 @@ pub(super) fn new_session(
                     .as_ref()
                     .and_then(|settings| settings.permission_mode.clone())
             })
-            .unwrap_or_else(|| {
-                if provider == "codex" || provider == super::local::PROVIDER {
-                    "on-request"
-                } else {
-                    "default"
-                }
-                .to_string()
-            }),
+            .unwrap_or_else(|| adapter.map_or("on-request", |adapter| adapter.permission_mode()).to_string()),
         effort: field(command, "effort")
             .map(str::to_string)
             .or_else(|| owner.as_ref().and_then(|settings| settings.effort.clone())),

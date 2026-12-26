@@ -22,6 +22,7 @@ pub mod search_settings;
 pub mod storage;
 pub mod projects;
 pub mod update_run;
+pub mod provider_updates;
 pub mod update_settings;
 pub mod version;
 pub mod workbench;
@@ -310,7 +311,7 @@ fn unix_dirs(home: Option<&Path>, mac: bool) -> Vec<PathBuf> {
 /// the whole difference between `git` and a note somebody left called `git`,
 /// and the check follows a link, because `/usr/bin/python3` is usually one.
 #[cfg(unix)]
-fn runnable(file: &Path) -> bool {
+pub(crate) fn runnable(file: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(file).is_ok_and(|about| {
         about.is_file() && about.permissions().mode() & 0o111 != 0
@@ -322,7 +323,7 @@ fn runnable(file: &Path) -> bool {
 /// Windows carries no runnable bit; the ending is what says so, and the name
 /// was already spelt with one.
 #[cfg(not(unix))]
-fn runnable(file: &Path) -> bool {
+pub(crate) fn runnable(file: &Path) -> bool {
     file.is_file()
 }
 

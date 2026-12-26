@@ -4,6 +4,31 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
+const InStack = React.createContext(false);
+
+/**
+ * Where notices stand when there can be more than one: the same corner, one
+ * above the other, so no two cover each other. Too many for the screen scroll.
+ * The room around them stays clickable.
+ */
+export function NoticeStack({ className, children, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <InStack.Provider value={true}>
+      <div
+        data-slot="notice-stack"
+        className={cn(
+          'pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex max-h-dvh flex-col gap-3 overflow-y-auto p-4',
+          'sm:left-auto sm:max-w-[26rem]',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </div>
+    </InStack.Provider>
+  );
+}
+
 /**
  * Where a lasting notice stands: the bottom corner of the window, clear of the
  * work, until the user answers it or puts it away.
@@ -26,12 +51,13 @@ export const Notice = React.forwardRef<HTMLDivElement, React.ComponentProps<'div
   { className, ...props },
   ref,
 ) {
+  const stacked = React.useContext(InStack);
   return (
     <div
       ref={ref}
       data-slot="notice"
       className={cn(
-        'fixed bottom-4 left-4 right-4 z-30 sm:left-auto sm:max-w-sm',
+        stacked ? 'pointer-events-auto shrink-0' : 'fixed bottom-4 left-4 right-4 z-30 sm:left-auto sm:max-w-sm',
         'animate-in fade-in slide-in-from-bottom-4 duration-300',
         className,
       )}

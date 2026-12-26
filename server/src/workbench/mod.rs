@@ -44,6 +44,7 @@ mod render_model;
 mod mesh_model;
 pub mod chat_processes;
 pub mod memory;
+pub mod model_rows;
 pub mod limit_resume;
 pub mod usage_stop;
 pub mod memory_limit;

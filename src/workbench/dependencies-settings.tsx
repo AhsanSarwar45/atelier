@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { request } from '@/lib/api';
+import { useProviderUpdates } from '@/lib/provider-updates';
+import { CheckForUpdates, ProviderUpdateRow } from '@/workbench/provider-updates';
 
 interface ToolStatus {
   tool: 'git' | 'claude' | 'codex' | 'browser';
@@ -32,15 +34,21 @@ export function DependenciesSettings() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const updates = useProviderUpdates();
+
+  const load = useCallback(async (keepPaths = false) => {
     const response = await request('/api/environment');
     if (!response.ok) throw new Error(await response.text());
     const rows = await response.json() as ToolStatus[];
     setTools(rows);
-    setPaths(Object.fromEntries(rows.map((row) => [row.tool, row.path ?? ''])));
+    if (!keepPaths) setPaths(Object.fromEntries(rows.map((row) => [row.tool, row.path ?? ''])));
   }, []);
 
   useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : String(e))); }, [load]);
+
+  // An update moves the versions listed here. A path being typed stays.
+  const installed = updates.rows.map((row) => row.installed).join(' ');
+  useEffect(() => { if (installed) void load(true).catch(() => undefined); }, [installed, load]);
 
   async function save(tool: string) {
     setBusy(tool); setError(null);
@@ -51,13 +59,16 @@ export function DependenciesSettings() {
       });
       if (!response.ok) throw new Error((await response.json() as { error?: string }).error ?? `Could not save ${tool}`);
       await load();
+      void updates.reload();
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(null); }
   }
 
   if (!tools.length && !error) return <p className="text-sm text-t-tertiary">Checking dependencies…</p>;
+  const updateOf = (tool: string) => updates.rows.find((row) => row.tool === tool && row.found);
   return <div className="space-y-4">
-    {tools.map((tool, index) => <Fragment key={tool.tool}>{index > 0 && <Separator />}<div>
+    <CheckForUpdates checking={updates.checking} failed={updates.failed} onCheck={() => void updates.check()} />
+    {tools.map((tool, index) => { const update = updateOf(tool.tool); return <Fragment key={tool.tool}>{index > 0 && <Separator />}<div>
       <div className="flex items-start justify-between gap-3">
         <div><p className="font-medium capitalize text-t-secondary">{tool.tool}</p><p className="text-xs text-t-muted">For {tool.requiredFor} · {tool.version ?? (tool.found ? 'Found' : 'Not found')}</p></div>
         <Button variant="primary" mode="link" underline="solid" size="sm" asChild><a href={docs[tool.tool]} target="_blank" rel="noreferrer">Install guide <ExternalLink className="size-3" /></a></Button>
@@ -67,7 +78,8 @@ export function DependenciesSettings() {
         <Button size="sm" variant="outline" disabled={busy === tool.tool} onClick={() => void save(tool.tool)}>Save</Button>
       </div>
       {!tool.found && <p className="mt-1 text-xs text-danger">{tool.hint}</p>}
-    </div></Fragment>)}
+      {update && <ProviderUpdateRow row={update} refused={updates.refused[update.provider]} onUpdate={() => void updates.start(update.provider)} onSkip={(version) => void updates.skip(update.provider, version)} />}
+    </div></Fragment>; })}
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
   </div>;
 }

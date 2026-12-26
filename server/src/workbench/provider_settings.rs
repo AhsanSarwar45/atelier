@@ -13,7 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, InlineTable, Item, Table};
 
-use super::provider_defaults::{atomic_write, managed_claude_settings};
+use super::provider_defaults::atomic_write;
+use crate::provider_cli::adapters::claude::managed_settings;
 
 /// The largest patch a write accepts, so a runaway client cannot fill a disk.
 const MAX_PATCH_KEYS: usize = 500;
@@ -79,7 +80,7 @@ pub fn layers(
     Ok(match (provider, scope) {
         ("claude", Scope::Account { .. }) => vec![
             (Layer::User, account_dir.join("settings.json"), true),
-            (Layer::Managed, managed_claude_settings(), false),
+            (Layer::Managed, managed_settings(), false),
         ],
         ("claude", Scope::Project { path }) => vec![
             (Layer::Project, path.join(".claude/settings.json"), true),

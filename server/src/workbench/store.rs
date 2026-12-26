@@ -142,7 +142,7 @@ fn view_slots(event: &Event) -> Vec<String> {
 }
 
 /// Where a kept catalogue records the CLI build that told it.
-const CATALOGUE_BUILD: &str = "cliBuild";
+pub(crate) const CATALOGUE_BUILD: &str = "cliBuild";
 
 /// The parts of a provider's menu that describe the provider rather than one
 /// chat: its commands, skills and agents stay with the chat that announced
@@ -2040,7 +2040,15 @@ fn belongs_to_its_project(
         let Some(session) = self.get_session(session_id)? else {
             return Ok(());
         };
-        let build = super::provider_build::current(&session.provider);
+        let installed = super::provider_build::current(&session.provider);
+        let build = menu[CATALOGUE_BUILD].as_str().map(str::to_string).or_else(|| installed.clone());
+        // An agent started before a CLI update goes on announcing the old
+        // CLI's lists. They must not replace what the installed one told.
+        if build != installed
+            && self.stored_catalogue(&session)?.is_some_and(|kept| kept[CATALOGUE_BUILD].as_str() == installed.as_deref())
+        {
+            return Ok(());
+        }
         self.remember_catalogue_from(&session, menu, build.as_deref())
     }
 
@@ -2105,25 +2113,6 @@ fn belongs_to_its_project(
             }
             catalogue
         }))
-    }
-
-    /// The models and efforts a provider account last offered, for a chat
-    /// choosing what its workers start on: what it offered in this project
-    /// if it has run here, else what it offered most recently anywhere.
-    pub fn account_catalogue(&self, provider: &str, profile: &str, project_id: &str, project_path: &str) -> rusqlite::Result<Option<Value>> {
-        self.connection
-            .query_row(
-                "SELECT json FROM provider_catalogue WHERE provider = ?1 AND profile = ?2
-                 ORDER BY (project_id = ?3 AND project_path = ?4) DESC, at DESC LIMIT 1",
-                params![provider, profile, project_id, project_path],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .map(|json| serde_json::from_str::<Value>(&json).map_err(json_error))
-            .transpose()
-            .map(|catalogue| {
-                catalogue.map(|catalogue| json!({"models": catalogue["models"], "efforts": catalogue["efforts"]}))
-            })
     }
 
     /// The models and efforts a provider account last offered, for a screen

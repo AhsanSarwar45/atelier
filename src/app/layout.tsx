@@ -1,10 +1,11 @@
 import { DevTools } from '@/components/dev-tools';
 import { ProjectTitleInitScript } from '@/components/project-title-init';
+import { ProviderUpdateBanner } from '@/components/provider-update-banner';
 import { ThemeInitScript } from '@/components/theme-init';
+import { NoticeStack } from '@/components/ui/notice';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { UpdateBanner } from '@/components/update-banner';
-
 import { PRODUCT_NAME } from '@/lib/identity';
 import { Terminals } from '@/workbench/terminal-tabs';
 
@@ -58,7 +59,10 @@ export default function RootLayout({
           <Terminals>
             <div className="flex-1">{children}</div>
           </Terminals>
-          <UpdateBanner />
+          <NoticeStack>
+            <ProviderUpdateBanner />
+            <UpdateBanner />
+          </NoticeStack>
           <DevTools />
           <Toaster />
         </TooltipProvider>

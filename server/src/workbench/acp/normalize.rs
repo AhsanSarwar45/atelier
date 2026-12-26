@@ -1,6 +1,7 @@
 //! Lossless ACP session updates translated once into Atelier's canonical events.
 
 use super::super::protocol::{record_event_id, Event, EventKind};
+use super::super::store::CATALOGUE_BUILD;
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -337,8 +338,12 @@ impl AcpNormalizer {
     /// Whoever announced last wins, in both directions. Answers with the
     /// merged menu, which is what a caller must record.
     pub fn set_menu(&mut self, menu: Value) -> Value {
+        let told_by = self.menu[CATALOGUE_BUILD].clone();
         let announced = ["commands", "skills"].map(|field| (field, self.menu[field].clone()));
         self.menu = menu;
+        if !told_by.is_null() {
+            self.menu[CATALOGUE_BUILD] = told_by;
+        }
         for (field, catalogue) in announced {
             let replaced_by_nothing = self.menu[field]
                 .as_array()
@@ -349,6 +354,14 @@ impl AcpNormalizer {
         }
         self.merge_shared_commands();
         self.menu.clone()
+    }
+
+    /// The CLI build this agent runs, said with each menu it announces: the
+    /// lists are that build's, whatever has been installed since.
+    pub fn told_by(&mut self, build: Option<String>) {
+        if let Some(build) = build {
+            self.menu[CATALOGUE_BUILD] = json!(build);
+        }
     }
 
     fn menu_event(&mut self, session_id: &str, provider: &str, raw: &Value) -> Event {
@@ -2464,7 +2477,7 @@ impl AcpNormalizer {
                     &self.menu["agentControls"],
                     &self.menu["agentDefinitions"],
                 );
-                let model = translated["currentModel"].clone();
+                let model = super::client::exact_current_model(&translated);
                 let effort = translated["currentEffort"].clone();
                 let collaboration = translated["currentCollaborationMode"].clone();
                 for field in ["efforts","collaborationModes","configOptions"] {

@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { hueFor } from '@/lib/hue';
 import { cn } from '@/lib/utils';
+import { modelRow } from '@/workbench/model-rows';
 import { PROVIDER_DEFAULT_MODEL, type ApiProvider, type CollaborationModeChoice, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
 import { effortInWords, inWords, PERMISSION_MODE, UNKNOWN_MODE_TONE } from '@/workbench/sdk-message-text';
 
@@ -60,8 +61,12 @@ export function endpointWords(providers: ApiProvider[]): { label: string; title:
   };
 }
 
-/** The provider's own word for a chat nobody has pinned a model to. */
-const PROVIDER_DEFAULT_LABEL = 'Default model';
+/**
+ * The provider's own recommendation, which is also what a chat nobody has
+ * pinned a model to runs. Not "Default": the default is the starred row, and
+ * that can be another one.
+ */
+const PROVIDER_DEFAULT_LABEL = 'Recommended model';
 
 /**
  * The one distance between two chips on the chat's status line.
@@ -154,7 +159,7 @@ export function modelName(wire: string | null, announced?: string | null): strin
  */
 export function modelWords(model: string | null, models: ModelChoice[]): string | null {
   if (!model) return null;
-  return modelName(model, models.find((m) => m.value === model)?.displayName);
+  return modelName(model, modelRow(models, model)?.displayName);
 }
 
 /**

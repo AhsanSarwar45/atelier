@@ -589,6 +589,9 @@ async fn serve(open_browser: bool) {
     // operating system freezing it (push.rs).
     atelier::push::watch(database.clone(), workbench_state.clone());
 
+    // What brings chats and model lists onto a provider CLI that changed.
+    routes::workbench::watch_provider_clis(workbench_state.clone());
+
     // What reruns a coverage grid's row search when the project's HEAD moves
     // across what it watches (docs/grids.md, "Row search").
     routes::workbench::watch_grids(workbench_state.clone());
@@ -731,6 +734,11 @@ async fn serve(open_browser: bool) {
         .nest(
             "/api",
             routes::update_settings::update_settings_routes().with_state(database.clone()),
+        )
+        // The provider CLIs' versions and updates (routes/provider_updates.rs).
+        .nest(
+            "/api",
+            routes::provider_updates::provider_update_routes().with_state(database.clone()),
         )
         // Where a device asked to be pushed to lives. Same table, same guard
         // (routes/push.rs).

@@ -27,6 +27,7 @@ use tokio::sync::broadcast;
 
 mod ai_search;
 mod grids;
+mod provider_watch;
 mod ledger;
 mod tasks;
 mod team;
@@ -1251,6 +1252,12 @@ pub fn watch_usage_stops(state: WorkbenchState, settings: Arc<crate::db::Databas
     crate::workbench::usage_stop::watch(settings, registry, read);
 }
 
+/// Start the watcher that keeps every model list on the installed CLIs
+/// (`provider_watch`).
+pub fn watch_provider_clis(state: WorkbenchState) {
+    provider_watch::watch(state);
+}
+
 /// Start the coverage grids' watcher, which reruns row searches when a
 /// project's HEAD moves (docs/grids.md).
 pub fn watch_grids(state: WorkbenchState) {
@@ -2127,7 +2134,7 @@ async fn ask_provider_to_list(
     }
     // What the list learned is worth telling the transcript, which opens next
     // and would otherwise start the same adapter to hear the same refusal.
-    crate::workbench::acp::client::note_adapter_answer(provider, listed.is_err()).await;
+    crate::workbench::acp::client::note_adapter_answer(provider, crate::workbench::acp::client::is_refusal(&listed)).await;
     listed
 }
 
@@ -3436,10 +3443,13 @@ fn with_library(menu: &mut Value, mut native: Vec<Value>, shared: Vec<Value>) {
 /// True while the provider is being asked for this chat.
 fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::Session) -> bool {
     static ASKS: std::sync::LazyLock<std::sync::Mutex<CommandAsks>> = std::sync::LazyLock::new(Default::default);
-    if !matches!(session.provider.as_str(), "claude" | "codex") {
+    if crate::provider_cli::find(&session.provider).is_none() {
         return false;
     }
-    let key = ask_key(session);
+    // A question asked of the CLI before it changed does not answer for the
+    // one installed now.
+    let build = crate::workbench::provider_build::current(&session.provider).unwrap_or_default();
+    let key = [ask_key(session), build].join("\u{0}");
     let Ok(first) = ASKS.lock().map(|mut asks| asks.join(&key, &session.id)) else {
         return false;
     };

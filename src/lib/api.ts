@@ -1278,6 +1278,52 @@ export const update = {
   perform: () => fetchApi<UpdateResponse>('/api/update', { method: 'POST' }),
 };
 
+/** One provider CLI's version and last update (server/src/routes/provider_updates.rs). */
+export interface ProviderUpdate {
+  provider: string;
+  /** The CLI's product name. */
+  name: string;
+  /** Its row in Dependencies settings. */
+  tool: string;
+  found: boolean;
+  installed: string | null;
+  latest: string | null;
+  updateAvailable: boolean;
+  skippedVersion: string | null;
+  /** Why the latest version is not known. */
+  error: string | null;
+  run: {
+    phase: 'idle' | 'running' | 'done' | 'failed';
+    version: string | null;
+    failed: string | null;
+    /** Only root can change the install, and the system's password window is open. */
+    waitingForPassword?: boolean;
+  };
+}
+
+/** Provider CLI updates. */
+export const providerUpdates = {
+  /** `refresh` skips the hour the server keeps the latest versions for. */
+  list: (refresh = false) =>
+    fetchApi<ProviderUpdate[]>(`/api/providers/updates${refresh ? '?refresh=true' : ''}`),
+  /** Start an update. Answers once it has started; `list` says how it ended. */
+  start: (provider: string) =>
+    providerUpdateRequest(`/api/providers/${encodeURIComponent(provider)}/update`, { method: 'POST' }),
+  /** Skip a version, or stop skipping with null. */
+  skip: (provider: string, version: string | null) =>
+    providerUpdateRequest(`/api/providers/${encodeURIComponent(provider)}/update/skip`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version }),
+    }),
+};
+
+/** Neither write has a body to read; a refusal is a sentence for the user. */
+async function providerUpdateRequest(path: string, init: RequestInit): Promise<void> {
+  const answer = await request(path, init);
+  if (!answer.ok) throw new Error((await answer.text()) || `Request failed (${answer.status})`);
+}
+
 /** What the user has said about updates (server/src/routes/update_settings.rs). */
 export interface UpdateSettings {
   /** The version they asked not to be told about again, or null for none. */
