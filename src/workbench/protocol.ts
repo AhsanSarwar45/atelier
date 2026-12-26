@@ -655,6 +655,8 @@ export type WbpEvent = EventBase &
         effort?: string;
         /** Set when the SDK says this row is now running elsewhere, or is now in the background. */
         state?: AgentState;
+        /** A workflow's phases and agents, whole. Absent means unchanged. */
+        workflow?: WorkflowProgress;
       }
     /**
      * It answered, gave up, or was stopped. `result` is its last word — kept on
@@ -671,6 +673,8 @@ export type WbpEvent = EventBase &
         model: string | null;
         effort?: string | null;
         result: string | null;
+        /** A workflow's phases and agents as it ended. Absent means unchanged. */
+        workflow?: WorkflowProgress;
       }
     /**
      * A finished subagent runs again: Claude restarts one when the main agent
@@ -854,6 +858,32 @@ export interface ApiProvider {
 }
 
 export type AgentKind = 'subagent' | 'command' | 'watch' | 'run';
+
+/** One agent of a workflow run. */
+export interface WorkflowAgent {
+  /** Names its transcript. Null until it starts. */
+  id: string | null;
+  label: string | null;
+  /** The `index` of its phase, or null for an agent outside any phase. */
+  phase: number | null;
+  model: string | null;
+  state: 'queued' | 'running' | 'done' | 'failed';
+  /** Milliseconds since the epoch, or null while queued. */
+  startedAt: number | null;
+  seconds: number;
+  tokens: number;
+  calls: number;
+  /** Its latest tool call. */
+  doing: string | null;
+  /** The start of its answer, or its error when it failed. */
+  result: string | null;
+}
+
+/** The phases and agents of a workflow run (Claude's `Workflow` tool). */
+export interface WorkflowProgress {
+  phases: { index: number; title: string | null }[];
+  agents: WorkflowAgent[];
+}
 
 /**
  * Where a subagent or background task has got to.
