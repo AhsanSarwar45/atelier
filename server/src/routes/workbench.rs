@@ -2940,10 +2940,16 @@ async fn history(
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let page = if let Some(parent) = query.parent {
-        state
+        let stored = state
             .database()
-            .agent_transcript_items(query.session, parent, query.before, 40)
-            .await?
+            .agent_transcript_items(query.session.clone(), parent.clone(), query.before, 40)
+            .await?;
+        if stored.items.is_empty() {
+            if let Some(page) = workflow_agent_page(&state, query.session, parent, query.before).await? {
+                return Ok(Json(page));
+            }
+        }
+        stored
     } else {
         let before = query
             .before
@@ -2956,6 +2962,35 @@ async fn history(
     Ok(Json(
         json!({"items":page.items,"cursor":page.cursor,"hasOlder":page.has_older}),
     ))
+}
+
+/// A page of a workflow agent's transcript, which Claude keeps in a file of
+/// its own and never sends to the chat. The cursor is a place in that file's
+/// rows. None for any other id.
+async fn workflow_agent_page(
+    state: &WorkbenchState,
+    session: String,
+    agent: String,
+    before: Option<i64>,
+) -> Result<Option<Value>, ApiError> {
+    let Some(session) = state.database().get_session(session).await? else { return Ok(None) };
+    let Some(external) = session.external_id.filter(|_| session.provider == "claude") else { return Ok(None) };
+    let config = crate::workbench::profiles::chat_dir(
+        "claude",
+        session.profile.as_deref(),
+        state.claude_config_directory(),
+    );
+    let items = tokio::task::spawn_blocking(move || {
+        let record = crate::workbench::liveness::find_record(&config, &external)?;
+        crate::workbench::claude::workflows::agent_items(&record, &agent)
+    })
+    .await
+    .map_err(|error| ApiError::from(error.to_string()))?;
+    Ok(items.map(|items| {
+        let end = before.map_or(items.len(), |before| (before.max(0) as usize).min(items.len()));
+        let start = end.saturating_sub(40);
+        json!({"items":&items[start..end], "cursor":(start > 0).then_some(start), "hasOlder":start > 0})
+    }))
 }
 
 #[derive(Deserialize)]

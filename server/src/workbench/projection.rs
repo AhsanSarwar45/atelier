@@ -233,6 +233,14 @@ fn menu(event: &Event) -> Value {
     Value::Object(menu)
 }
 
+/// A workflow's phases and agents, sent whole each time. An event without
+/// them leaves the row's as they were.
+fn keep_workflow(row: &mut Value, event: &Event) {
+    if let Some(workflow) = event.fields.get("workflow").filter(|sent| sent.is_object()) {
+        row["workflow"] = workflow.clone();
+    }
+}
+
 /// Fold a complete, sequence-ordered canonical history in one pass.
 pub fn fold_all(events: &[Event]) -> Projection {
     let mut view = empty_view();
@@ -530,6 +538,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                         .get("finalUsage")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
+                    keep_workflow(&mut agents[at], event);
                     if is_over(&agents[at]["state"]) {
                         if final_usage {
                             for field in ["seconds", "tokens", "calls"] {
@@ -613,6 +622,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                         agents[at]["state"] = value(event, "state");
                         agents[at]["result"] = value(event, "result");
                     }
+                    keep_workflow(&mut agents[at], event);
                     for field in ["seconds", "tokens", "calls"] {
                         if integer(event, field) != 0 {
                             agents[at][field] = value(event, field);

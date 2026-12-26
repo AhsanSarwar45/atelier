@@ -880,6 +880,10 @@ impl ChatDb {
         self.read(move |store, _| store.projected_agents(&session_id)).await
     }
 
+    pub async fn agents_of_type(&self, agent_type: &'static str) -> Result<Vec<(String, serde_json::Value)>, String> {
+        self.read(move |store, _| store.agents_of_type(agent_type)).await
+    }
+
     /// The subagents not yet finished, folded in full; finished ones' reports
     /// are never read.
     pub async fn open_agents(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {

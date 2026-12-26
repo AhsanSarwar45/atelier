@@ -303,11 +303,16 @@ pub fn find_record(config: &Path, session_id: &str) -> Option<PathBuf> {
     if !valid_session_id(session_id) {
         return None;
     }
-    record_files(config).into_iter().find(|path| {
-        path.file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|stem| stem.eq_ignore_ascii_case(session_id))
-    })
+    // A chat moved to another project leaves a transcript in the old folder
+    // that is never written again; the current one is the last written.
+    record_files(config)
+        .into_iter()
+        .filter(|path| {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| stem.eq_ignore_ascii_case(session_id))
+        })
+        .max_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok())
 }
 
 fn as_nonempty(value: &Value) -> Option<String> {
@@ -1459,7 +1464,8 @@ pub fn handed_off(answer: &Value, tool_call_id: &str, title: &str) -> Option<Val
     if task_type.contains("agent") {
         return None;
     }
-    let kind = if task_type.contains("workflow") {
+    let workflow = task_type.contains("workflow");
+    let kind = if workflow {
         "run"
     } else if task_type.contains("monitor") || task_type.contains("watch") {
         "watch"
@@ -1483,7 +1489,8 @@ pub fn handed_off(answer: &Value, tool_call_id: &str, title: &str) -> Option<Val
     };
     Some(json!({
         "type":"agent.started", "agentId":task, "toolCallId":tool_call_id, "kind":kind,
-        "what":what, "agentType":task_type, "model":Value::Null
+        "what":what, "model":Value::Null,
+        "agentType":if workflow { super::workflows::AGENT_TYPE } else { task_type.as_str() }
     }))
 }
 
@@ -1683,6 +1690,11 @@ fn whole_rows(text: &str) -> (Vec<Value>, u64) {
         through = text.len();
     }
     (jsonl_rows(&text[..through]), through as u64)
+}
+
+/// A subagent's own conversation, its rows under `parent`.
+pub(super) fn subagent_transcript(path: &Path, parent: &str) -> Vec<Value> {
+    transcript_events(&ordered_conversation(&jsonl(path), true), Some(parent))
 }
 
 fn subagent_facts(path: &Path) -> Option<SubagentFacts> {
@@ -2314,6 +2326,7 @@ pub fn read_history(record: &Path) -> ClaudeHistory {
             .into_iter()
             .filter(|notice| !about_a_subagent(notice)),
     );
+    super::workflows::fill_endings(record, &mut events);
     if let Some(used) = spent.context {
         events.push(json!({"type":"context", "used":used, "window":spent.window}));
     }

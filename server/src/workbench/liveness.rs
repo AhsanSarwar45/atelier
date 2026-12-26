@@ -147,13 +147,17 @@ pub fn subagent_reply(record: &Path, agent_id: &str) -> Ending {
 /// seconds; uncached, that listing never stopped (bw-ifjt.2). A follower that
 /// is starting does not ask here: it gives up on a miss and is not retried,
 /// so it must not be handed a miss that is ten seconds old.
+///
+/// A chat moved to another project gets a new transcript in that project's
+/// folder, so a found record is compared with the file of the same name in
+/// each project folder. That lists one folder and not the files in the rest.
 pub fn find_record(config: &Path, session_id: &str) -> Option<PathBuf> {
     static FOUND: LazyLock<Mutex<HashMap<(PathBuf, String), (Instant, Option<PathBuf>)>>> =
         LazyLock::new(Default::default);
     let key = (config.to_path_buf(), session_id.to_string());
     if let Some((at, found)) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         match found {
-            Some(path) if path.exists() => return Some(path.clone()),
+            Some(path) if path.exists() => return Some(newest_copy(path)),
             None if at.elapsed() < Duration::from_secs(10) => return None,
             _ => {}
         }
@@ -164,6 +168,21 @@ pub fn find_record(config: &Path, session_id: &str) -> Option<PathBuf> {
         .unwrap_or_else(|e| e.into_inner())
         .insert(key, (Instant::now(), found.clone()));
     found
+}
+
+/// The last written of a record and its copies in the other project folders.
+fn newest_copy(record: &Path) -> PathBuf {
+    let written = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let projects = record.parent().and_then(Path::parent).map(fs::read_dir);
+    projects
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .map(|project| project.path().join(record.file_name().unwrap_or_default()))
+        .chain([record.to_path_buf()])
+        .max_by_key(|path| written(path))
+        .unwrap_or_else(|| record.to_path_buf())
 }
 
 /// Every ending of background work the record's notices wrote, by task.

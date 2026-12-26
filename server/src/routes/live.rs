@@ -499,7 +499,8 @@ pub(crate) async fn follow_native_record(
                     // appended, so only new lines are worth a replay.
                     let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
                     if let Some(growth)=growth{for line in growth.lines{claude_lines.push_back(line)}}
-                    let fresh=if grew{crate::workbench::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
+                    let mut fresh=if grew{crate::workbench::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
+                    crate::workbench::claude::workflows::fill_endings(&record,&mut fresh);
                     while claude_lines.len()>256{claude_lines.pop_front();}
                     fresh
                 }

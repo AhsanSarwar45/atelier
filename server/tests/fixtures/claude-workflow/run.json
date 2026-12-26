@@ -1,0 +1,83 @@
+{
+  "runId": "wf_02081a63-3d3",
+  "timestamp": "2026-12-26T09:20:37.409Z",
+  "taskId": "we90zo3l4",
+  "result": {
+    "a": "ONE",
+    "b": "TWO"
+  },
+  "agentCount": 2,
+  "logs": [],
+  "durationMs": 11500,
+  "summary": "Two agents each run one short command",
+  "workflowName": "two-echoes",
+  "status": "completed",
+  "startTime": 1798276825906,
+  "phases": [
+    {
+      "title": "First"
+    },
+    {
+      "title": "Second"
+    }
+  ],
+  "defaultModel": "claude-haiku-5-5",
+  "workflowProgress": [
+    {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "First"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 2,
+      "title": "Second"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "first-echo",
+      "phaseIndex": 1,
+      "phaseTitle": "First",
+      "agentId": "a8216c0683aae7548",
+      "model": "claude-haiku-5-5",
+      "state": "done",
+      "startedAt": 1798276825914,
+      "queuedAt": 1798276825912,
+      "attempt": 1,
+      "lastToolName": "Bash",
+      "lastToolSummary": "sleep 4; echo one",
+      "promptPreview": "Run the Bash command: sleep 4; echo one. Then reply with the word ONE.",
+      "promptFramed": true,
+      "lastProgressAt": 1798276831789,
+      "tokens": 18623,
+      "toolCalls": 1,
+      "durationMs": 5875,
+      "resultPreview": "ONE"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "second-echo",
+      "phaseIndex": 2,
+      "phaseTitle": "Second",
+      "agentId": "a14e392bcd5eaab5b",
+      "model": "claude-haiku-5-5",
+      "state": "done",
+      "startedAt": 1798276831791,
+      "queuedAt": 1798276831789,
+      "attempt": 1,
+      "lastToolName": "Bash",
+      "lastToolSummary": "sleep 4; echo two",
+      "promptPreview": "Run the Bash command: sleep 4; echo two. Then reply with the word TWO.",
+      "promptFramed": true,
+      "lastProgressAt": 1798276837408,
+      "tokens": 18623,
+      "toolCalls": 1,
+      "durationMs": 5617,
+      "resultPreview": "TWO"
+    }
+  ],
+  "totalTokens": 37246,
+  "totalToolCalls": 2
+}

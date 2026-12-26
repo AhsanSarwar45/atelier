@@ -138,6 +138,17 @@ other level, or a model switch that clamps it away, also sends
 carry the value like any other effort. Like Max, Ultracode cannot be saved as
 Claude's default effort.
 
+Claude's dynamic workflows (the `Workflow` tool) are background tasks of type
+`local_workflow`. The SDK streams their phases and agents, which the adapter
+drops. The `atelier-workflows` patch (`scripts/claude-workflows.mjs`) keeps the
+latest list for each task and sends it whole in
+`_meta["atelier.dev/workflow"]` on `async_task_progress`. The server puts it on
+the row as `workflow`, from `agent.progress` and `agent.finished`. Claude's own
+run file (`<session>/workflows/wf_*.json`) supplies the same list and the totals
+for a run that ended while no adapter was attached. An agent's transcript is
+read from `<session>/subagents/workflows/<run>/agent-<id>.jsonl` when it is
+opened, and is not copied into the store.
+
 ACP v2 does not make every extension universal. The standard capability
 handshake is authoritative for standard features. Native subagent sessions,
 Claude parent metadata, collaboration modes and some usage detail arrive via

@@ -6,7 +6,7 @@
 //! the same facts. Those facts are the ones that stay true when a message is
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
-use super::{actor::ChatDb, liveness, protocol::Event, store::Session};
+use super::{actor::ChatDb, claude::workflows, liveness, protocol::Event, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{
@@ -192,8 +192,8 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
 ///
 /// An ending is taken from, in order: the notice the provider wrote in its
 /// record; a backgrounded command's output file that no process holds open
-/// any more; a subagent's own record ending its reply; the chat's process being
-/// gone. Work nothing can show has ended stays open — a task is not closed on
+/// any more; a subagent's own record ending its reply; the file a workflow's
+/// run was saved to; the chat's process being gone. Work nothing can show has ended stays open — a task is not closed on
 /// a guess. A chat started from a terminal runs outside this app, so its
 /// process not being attached here says nothing about its tasks.
 pub async fn settle_background(
@@ -234,7 +234,11 @@ pub async fn settle_background(
     for agent in open {
         let Some(id) = agent["id"].as_str() else { continue };
         let ending = if let Some(notice) = notices.get(id) {
-            Some(notice.clone())
+            let mut notice = notice.clone();
+            if let Some(record) = record {
+                workflows::fill_endings(record, [&mut notice]);
+            }
+            Some(notice)
         } else if agent["kind"] == "subagent" {
             record
                 .and_then(|record| liveness::subagent_reply(record, id))
@@ -249,7 +253,13 @@ pub async fn settle_background(
             match agent["toolCallId"].as_str().and_then(|call| outputs.get(call)) {
                 Some(file) if open_files.contains(file) => None,
                 Some(_) => Some(finished(id, "done", None)),
-                None => process_gone.then(|| finished(id, "stopped", None)),
+                None => process_gone.then(|| {
+                    let mut ending = finished(id, "stopped", None);
+                    for (field, value) in record.and_then(|record| workflows::finished_run(record, id)).into_iter().flatten() {
+                        ending[field] = value;
+                    }
+                    ending
+                }),
             }
         };
         match ending {
@@ -273,6 +283,42 @@ pub async fn settle_background(
         database.append_many(endings).await?;
     }
     Ok(alive)
+}
+
+/// Correct the workflow rows an older version saved: it knew neither their
+/// agents nor their totals, and called finished ones stopped. Claude's own
+/// file says how each run ended. A corrected row has the current type, so
+/// this finds each row once.
+pub async fn correct_saved_workflows(database: &ChatDb) -> Result<(), String> {
+    for (session_id, row) in database.agents_of_type(workflows::TASK_TYPE).await? {
+        let Some(session) = database.get_session(session_id.clone()).await? else { continue };
+        let Some(id) = row["id"].as_str() else { continue };
+        let mut edges = vec![json!({"type":"agent.identified", "agentId":id, "agentType":workflows::AGENT_TYPE})];
+        let run = record_of(&session).and_then(|record| workflows::finished_run(&record, id));
+        let over = matches!(row["state"].as_str(), Some("done" | "failed" | "stopped"));
+        if over {
+            edges.push(json!({"type":"agent.resumed", "agentId":id}));
+        }
+        if over || run.is_some() {
+            let mut ending = finished(id, row["state"].as_str().unwrap_or_default(), row["result"].as_str().map(str::to_string));
+            for (field, value) in run.into_iter().flatten() {
+                ending[field] = value;
+            }
+            edges.push(ending);
+        }
+        let events = edges
+            .into_iter()
+            .map(|mut edge| {
+                edge["sessionId"] = json!(session_id);
+                edge["seq"] = json!(0);
+                edge["at"] = json!(session.last_active_at);
+                edge["source"] = json!("background-reconciliation");
+                serde_json::from_value::<Event>(edge).map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        database.append_many(events).await?;
+    }
+    Ok(())
 }
 
 fn finished(id: &str, state: &str, words: Option<String>) -> Value {
