@@ -647,6 +647,16 @@ async fn serve(open_browser: bool) {
         tokio::spawn(async move { registry.hand_back_the_orphaned().await });
     }
 
+    // Workflows an older version saved without their agents and totals.
+    {
+        let chats = workbench_state.database().clone();
+        tokio::spawn(async move {
+            if let Err(error) = atelier::workbench::status::correct_saved_workflows(&chats).await {
+                tracing::warn!("Couldn't correct saved workflows: {error}");
+            }
+        });
+    }
+
     // What older versions wired into registered projects for the board comes
     // back out, once per start and off the request path (join.rs).
     atelier::join::tidy_registered(database.clone());

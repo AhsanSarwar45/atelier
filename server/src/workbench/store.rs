@@ -3258,6 +3258,18 @@ fn belongs_to_its_project(
             .collect())
     }
 
+    /// Every subagent of this type in every chat, with the chat's id.
+    pub fn agents_of_type(&self, agent_type: &str) -> rusqlite::Result<Vec<(String, Value)>> {
+        self.connection
+            .prepare("SELECT session_id, json FROM transcript_agent WHERE json_extract(json,'$.agentType')=?1")?
+            .query_map([agent_type], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+            .map(|row| {
+                let (session, json) = row?;
+                Ok((session, serde_json::from_str(&json).map_err(json_error)?))
+            })
+            .collect()
+    }
+
     pub fn snapshot_agents(&self, session_id: &str) -> rusqlite::Result<(Vec<Value>, usize)> {
         // The live subagents and a count of the rest, however many the chat
         // has run.

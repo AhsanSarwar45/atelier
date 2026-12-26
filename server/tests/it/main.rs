@@ -66,6 +66,7 @@ mod ledger;
 mod app_controls;
 mod mcp_login;
 mod queued_message_migration;
+mod claude_workflows;
 mod provider_model_default;
 mod provider_model_lists;
 mod provider_updates;

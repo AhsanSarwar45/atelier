@@ -19,11 +19,11 @@
  */
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 
 import dynamic from 'next/dynamic';
 
-import { Clock, Coins, Gauge, X } from 'lucide-react';
+import { ArrowLeft, Clock, Coins, Gauge, X } from 'lucide-react';
 
 import type { Mentions } from '@/components/markdown-body';
 import { Badge } from '@/components/ui/badge';
@@ -39,9 +39,10 @@ import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { modelName } from '@/workbench/model-mode-chips';
 import { withPresented } from '@/workbench/presented';
 import type { AgentControl } from '@/workbench/protocol';
-import { AgentSteering, effortNamed, forHowLong, isOver, KINDS, liveSeconds, spend, STATES, steerable, useNow } from '@/workbench/subagent-panel';
+import { AgentSteering, effortNamed, forHowLong, isOver, isWorkflow, kindNamed, KINDS, liveSeconds, spend, STATES, steerable, typeNamed, useNow } from '@/workbench/subagent-panel';
 import { InSubagentPane, TranscriptRow } from '@/workbench/transcript-rows';
 import { sendCommand } from '@/workbench/use-session';
+import { agentRow, timed, WorkflowAgents } from '@/workbench/workflow-agents';
 // A finished shell's output is drawn with xterm, fetched when one is shown (bw-fbzd.4).
 const RanTerminal = dynamic(() => import('@/workbench/ran-terminal').then((m) => m.RanTerminal), { ssr: false });
 
@@ -131,25 +132,53 @@ function RelayBox({ row, sessionId, typing }: { row: SubagentRow; sessionId: str
   );
 }
 
-export interface AgentViewProps {
-  row: SubagentRow;
-  /** The whole conversation; what belongs to this agent is picked out here. */
+/**
+ * How long after an agent ends its transcript is read once more. Claude reports
+ * a workflow's agent done before it writes the agent's last message to the file.
+ */
+const LAST_MESSAGE_MS = 1000;
+
+interface HistoryPage {
   items: TranscriptItem[];
-  sessionId: string;
-  /** Which steering controls this chat's provider has. None is a real answer. */
-  controls: AgentControl[];
-  mentions: Mentions;
-  onClose: () => void;
+  cursor: number | null;
+  hasOlder: boolean;
 }
 
-export function AgentView({ row, items, sessionId, controls, mentions, onClose }: AgentViewProps) {
-  const sentBy = row.toolCallId ?? row.id;
-  // A command has no conversation, and never had one. What it has is a
-  // terminal, and this pane draws that instead: no transcript is read for it,
-  // no older pages are fetched, and no box invites the user to talk to a
-  // shell (command-run.ts).
-  const isShell = row.kind === 'command';
-  const live = useMemo(() => saidBy(items, row), [items, row]);
+/** One page of an agent's transcript: the newest, or the one before `before`. */
+async function historyPage(sessionId: string, sentBy: string, before?: number): Promise<HistoryPage> {
+  const older = before === undefined ? '' : `&before=${before}`;
+  const res = await request(`/api/workbench/history?session=${encodeURIComponent(sessionId)}&parent=${encodeURIComponent(sentBy)}${older}`);
+  if (!res.ok) throw new Error(`history failed: ${res.status}`);
+  const page = (await res.json()) as Partial<HistoryPage>;
+  if (!Array.isArray(page.items)) throw new Error('history returned no transcript items');
+  const cursor = page.cursor ?? null;
+  return { items: page.items, cursor, hasOlder: page.hasOlder === true && cursor !== null };
+}
+
+/**
+ * One agent's transcript: the stored pages, with the live rows on top.
+ *
+ * `version` is for an agent whose rows do not arrive live, such as a
+ * workflow's: whenever it changes, the newest page is read again.
+ */
+function useTranscript({
+  reading,
+  items,
+  sentBy,
+  sessionId,
+  version,
+  ended,
+}: {
+  /** False for a pane with no transcript to read. */
+  reading: boolean;
+  items: TranscriptItem[];
+  sentBy: string;
+  sessionId: string;
+  version: string;
+  /** Whether the agent `version` is for has ended. */
+  ended: boolean;
+}) {
+  const live = useMemo(() => (reading ? saidBy(items, { id: sentBy, toolCallId: null }) : []), [items, reading, sentBy]);
   const [history, setHistory] = useState<TranscriptItem[]>(live);
   const [historyReady, setHistoryReady] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -173,8 +202,10 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
     return withPresented(merged);
   }, [history, historyReady, live]);
 
+  const held = useRef(history);
+  held.current = history;
+
   useEffect(() => {
-    if (isShell) return;
     const generation = requestGeneration.current + 1;
     requestGeneration.current = generation;
     openingKeys.current = new Set(liveRef.current.map((item) => `${item.kind}:${item.id}`));
@@ -184,17 +215,16 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
     setCursor(null);
     setHasOlder(false);
     setHistoryError(null);
+    setLoadingOlder(false);
+    if (!reading) return;
     void (async () => {
       try {
-        const res = await request(`/api/workbench/history?session=${encodeURIComponent(sessionId)}&parent=${encodeURIComponent(sentBy)}`);
-        if (!res.ok) throw new Error(`history failed: ${res.status}`);
-        const page = (await res.json()) as Partial<{ items: TranscriptItem[]; cursor: number | null; hasOlder: boolean }>;
-        if (!Array.isArray(page.items)) throw new Error('history returned no transcript items');
+        const page = await historyPage(sessionId, sentBy);
         if (requestGeneration.current !== generation) return;
         setHistory(page.items);
         setHistoryReady(true);
-        setCursor(page.cursor ?? null);
-        setHasOlder(page.hasOlder === true && page.cursor != null);
+        setCursor(page.cursor);
+        setHasOlder(page.hasOlder);
       } catch (error) {
         if (requestGeneration.current === generation) {
           setHistoryError(error instanceof Error ? error.message : String(error));
@@ -204,7 +234,46 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
     return () => {
       if (requestGeneration.current === generation) requestGeneration.current += 1;
     };
-  }, [isShell, sentBy, sessionId]);
+  }, [reading, sentBy, sessionId]);
+
+  // The newest page again as the agent works, onto what is already shown.
+  const readAt = useRef({ sentBy, version });
+  useEffect(() => {
+    const last = readAt.current;
+    readAt.current = { sentBy, version };
+    if (!reading || last.sentBy !== sentBy || last.version === version) return;
+    let stale = false;
+    const read = async (): Promise<void> => {
+      const generation = requestGeneration.current;
+      try {
+        const page = await historyPage(sessionId, sentBy);
+        if (stale || requestGeneration.current !== generation) return;
+        const first = page.items[0];
+        const from = first ? held.current.findIndex((item) => item.kind === first.kind && item.id === first.id) : -1;
+        if (from < 0) {
+          // More was said than one page holds. Start again from this page; the
+          // rows before it load on scroll like any others.
+          requestGeneration.current += 1;
+          setLoadingOlder(false);
+          setCursor(page.cursor);
+          setHasOlder(page.hasOlder);
+        }
+        setHistory(from < 0 ? page.items : [...held.current.slice(0, from), ...page.items]);
+        setHistoryReady(true);
+        setHistoryError(null);
+      } catch (error) {
+        if (!stale && requestGeneration.current === generation) {
+          setHistoryError(error instanceof Error ? error.message : String(error));
+        }
+      }
+    };
+    void read();
+    const lastMessage = ended ? setTimeout(() => void read(), LAST_MESSAGE_MS) : undefined;
+    return () => {
+      stale = true;
+      clearTimeout(lastMessage);
+    };
+  }, [ended, reading, sentBy, sessionId, version]);
 
   const loadOlder = useCallback(async (): Promise<void> => {
     if (loadingOlderRef.current || !hasOlder || cursor === null) return;
@@ -216,18 +285,15 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
     const previousHeight = pane?.scrollHeight ?? 0;
     const previousTop = pane?.scrollTop ?? 0;
     try {
-      const res = await request(`/api/workbench/history?session=${encodeURIComponent(sessionId)}&parent=${encodeURIComponent(sentBy)}&before=${cursor}`);
-      if (!res.ok) throw new Error(`history failed: ${res.status}`);
-      const page = (await res.json()) as Partial<{ items: TranscriptItem[]; cursor: number | null; hasOlder: boolean }>;
-      if (!Array.isArray(page.items)) throw new Error('history returned no transcript items');
+      const page = await historyPage(sessionId, sentBy, cursor);
       if (requestGeneration.current !== generation) return;
       const olderItems = page.items;
       setHistory((current) => {
         const known = new Set(current.map((item) => `${item.kind}:${item.id}`));
         return [...olderItems.filter((item) => !known.has(`${item.kind}:${item.id}`)), ...current];
       });
-      setCursor(page.cursor ?? null);
-      setHasOlder(page.hasOlder === true && page.cursor != null && page.cursor !== cursor);
+      setCursor(page.cursor);
+      setHasOlder(page.hasOlder && page.cursor !== cursor);
       const restore = (): void => {
         if (pane) pane.scrollTop = previousTop + pane.scrollHeight - previousHeight;
       };
@@ -254,7 +320,45 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
       if (requestGeneration.current === generation) setLoadingOlder(false);
     }
   }, [cursor, hasOlder, sentBy, sessionId]);
-  const { label: kind, Icon } = KINDS[row.kind];
+
+  return { said, historyRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder };
+}
+
+export interface AgentViewProps {
+  row: SubagentRow;
+  /** The whole conversation; what belongs to this agent is picked out here. */
+  items: TranscriptItem[];
+  sessionId: string;
+  /** Which steering controls this chat's provider has. None is a real answer. */
+  controls: AgentControl[];
+  mentions: Mentions;
+  onClose: () => void;
+}
+
+export function AgentView({ row: opened, items, sessionId, controls, mentions, onClose }: AgentViewProps) {
+  // A workflow has no conversation of its own. It opens onto its agents, and
+  // each of those onto its transcript.
+  const workflow = isWorkflow(opened);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const agent = (agentId !== null && opened.workflow?.agents.find((one) => one.id === agentId)) || null;
+  const row = agent ? agentRow(agent, opened) : opened;
+  const listing = workflow && !agent;
+  // A command has no conversation, and never had one. What it has is a
+  // terminal, and this pane draws that instead: no transcript is read for it,
+  // no older pages are fetched, and no box invites the user to talk to a
+  // shell (command-run.ts).
+  const isShell = row.kind === 'command';
+  const { said, historyRef, historyReady, historyError, hasOlder, loadingOlder, loadOlder } = useTranscript({
+    reading: !isShell && !listing,
+    items,
+    sentBy: row.toolCallId ?? row.id,
+    sessionId,
+    version: agent ? `${row.state}:${agent.calls}:${agent.tokens}` : '',
+    ended: agent !== null && isOver(row.state),
+  });
+  const { Icon } = KINDS[row.kind];
+  const kind = agent ? 'agent' : kindNamed(row);
+  const agentType = typeNamed(row);
   const state = STATES[row.state];
   const model = modelName(row.model);
   const effort = effortNamed(row.effort);
@@ -263,14 +367,41 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
   // beside a row reading `2s` is two accounts of one agent (measured 2026-08-20).
   const now = useNow(!isOver(row.state));
   const shell = isShell ? commandRun(row, items, liveSeconds(row, now)) : null;
-  const relaying = !isShell && !isOver(row.state) && controls.includes('say');
+  const relaying = !isShell && !workflow && !isOver(row.state) && controls.includes('say');
   const sheet = useRef<HTMLDivElement>(null);
   const typing = useRef<ComposerHandle>(null);
+  const agentList = useRef<HTMLDivElement>(null);
+  /** Where the list was when an agent was opened from it, and whether the keyboard came back to it. */
+  const leftAt = useRef<{ id: string; top: number; keyboard?: boolean } | null>(null);
+  const openAgent = (id: string): void => {
+    leftAt.current = { id, top: agentList.current?.scrollTop ?? 0 };
+    setAgentId(id);
+  };
+  const goBack = (event: ReactMouseEvent): void => {
+    // A key press on a button arrives as a click with no count.
+    if (leftAt.current) leftAt.current.keyboard = event.detail === 0;
+    setAgentId(null);
+  };
+  // The button that was pressed is gone with its screen. Focus goes to the pane
+  // and not to a button in it, whose tooltip would open and take the first
+  // Escape; the keyboard gets back the card it left from.
+  useLayoutEffect(() => {
+    const left = leftAt.current;
+    if (!left) return;
+    if (!listing) {
+      sheet.current?.focus();
+      return;
+    }
+    leftAt.current = null;
+    if (agentList.current) agentList.current.scrollTop = left.top;
+    const card = left.keyboard && agentList.current?.querySelector<HTMLElement>(`[data-testid="workflow-agent-open-${CSS.escape(left.id)}"]`);
+    (card || sheet.current)?.focus({ preventScroll: true });
+  }, [listing]);
 
   return (
     <Overlay
       testId="agent-view"
-      label={row.what || KINDS[row.kind].label}
+      label={row.what || kind}
       data-agent={row.id}
       data-said={said.length}
       onClose={onClose}
@@ -297,6 +428,13 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
         className={cn(overlayPanel, 'max-w-4xl outline-none', !isShell && 'sm:h-[85vh]')}
       >
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-4 py-3">
+          {agent && (
+            <Tooltip label="Back to workflow">
+              <Button size="sm" mode="icon" variant="ghost" data-testid="agent-view-back" aria-label="Back to workflow" onClick={goBack}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          )}
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground">
             <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
@@ -305,10 +443,10 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
                 three things the row says, in the same order, top to bottom. */}
             <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
               <span data-testid="agent-view-kind">{kind}</span>
-              {row.agentType && row.agentType !== kind && (
+              {agentType && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="truncate normal-case tracking-normal" data-testid="agent-view-agent-type">{row.agentType}</span>
+                  <span className="truncate normal-case tracking-normal" data-testid="agent-view-agent-type">{agentType}</span>
                 </>
               )}
             </div>
@@ -342,7 +480,7 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
                   </span>
                 </Tooltip>
               )}
-              {!isShell && (
+              {!isShell && (!agent || timed(row)) && (
                 <span className="flex items-center gap-1" data-testid="agent-view-for">
                   <Clock className="h-3 w-3" aria-hidden="true" />
                   {forHowLong(liveSeconds(row, now))}
@@ -359,11 +497,14 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
             </div>
           </div>
           {/* On a phone the buttons take a row of their own under the title,
-              which otherwise has no room left beside them. */}
-          <div className="order-last flex w-full justify-end sm:order-none sm:w-auto">
-            <AgentSteering row={row} sessionId={sessionId} controls={controls} placement="header" />
-          </div>
-          {steerable(row, controls) && (
+              which otherwise has no room left beside them. Stop acts on a
+              whole workflow, so it is not drawn beside one of its agents. */}
+          {!agent && (
+            <div className="order-last flex w-full justify-end sm:order-none sm:w-auto">
+              <AgentSteering row={row} sessionId={sessionId} controls={controls} placement="header" />
+            </div>
+          )}
+          {!agent && steerable(row, controls) && (
             <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-border sm:block" />
           )}
           <Button size="sm" mode="icon" variant="ghost" data-testid="agent-view-close" aria-label="Close" onClick={onClose}>
@@ -374,6 +515,10 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
         {shell ? (
           <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="agent-view-shell">
             <RanTerminal run={shell.run} outcome={shell.outcome} rows={24} />
+          </div>
+        ) : listing ? (
+          <div ref={agentList} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" data-testid="agent-view-workflow">
+            <WorkflowAgents run={row} now={now} onOpen={openAgent} />
           </div>
         ) : (
           <div
@@ -387,6 +532,9 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
           >
             {loadingOlder && <div className="text-center text-[11px] text-muted-foreground" data-testid="agent-view-older-loading">Loading older messages…</div>}
             {historyError && <div className="text-center text-[11px] text-red-500" data-testid="agent-view-history-error">{historyError}</div>}
+            {agent && historyReady && !historyError && said.length === 0 && (
+              <p className="text-center text-xs text-muted-foreground">No messages yet</p>
+            )}
             <InSubagentPane.Provider value={true}>
               {said.map((item) => (
                 <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
@@ -420,7 +568,9 @@ export function AgentView({ row, items, sessionId, controls, mentions, onClose }
             at the end of what it said, not scrolled back into the chat. Never
             for a shell: what a command "answered" is its own output, which the
             grid above already holds in full (bw-sb5g.3). */}
-        {row.result && !isShell && (
+        {/* A workflow's agent answers in the last message above; only an error
+            is missing from there. */}
+        {row.result && !isShell && (!agent || row.state === 'failed') && (
           <div className="border-t border-border/60 px-4 py-3">
             <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Result</h3>
             <p className="mt-1 whitespace-pre-wrap text-xs text-foreground" data-testid="agent-view-result">

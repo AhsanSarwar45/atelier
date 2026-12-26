@@ -1,5 +1,6 @@
 //! Lossless ACP session updates translated once into Atelier's canonical events.
 
+use super::super::claude::workflows;
 use super::super::protocol::{record_event_id, Event, EventKind};
 use super::super::store::CATALOGUE_BUILD;
 use chrono::Utc;
@@ -7,6 +8,10 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+
+/// Where the adapter puts a workflow's phases and agents
+/// (`scripts/claude-workflows.mjs`).
+const WORKFLOW_META: &str = "atelier.dev/workflow";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct TokenTally {
@@ -2501,7 +2506,10 @@ impl AcpNormalizer {
             Some("session_info_update") => self.session_info(session_id, provider, raw),
             Some("async_task_spawned") => {
                 let id = update["asyncTaskId"].as_str().unwrap_or_default();
-                let task_type = update["taskType"].as_str().unwrap_or("task");
+                let task_type = match update["taskType"].as_str().unwrap_or("task") {
+                    workflows::TASK_TYPE => workflows::AGENT_TYPE,
+                    other => other,
+                };
                 let kind = match task_type {
                     "shell" => "command",
                     "monitor" => "watch",
@@ -2528,23 +2536,30 @@ impl AcpNormalizer {
             Some("async_task_progress") => {
                 let usage = &update["usage"];
                 let milliseconds = usage["durationMs"].as_i64().unwrap_or_default().max(0);
-                let doing = update["summary"]
+                // A workflow's summary is what the whole run is for, on every
+                // message; its description names the agent at work.
+                let workflow = workflows::progress(&update["_meta"][WORKFLOW_META]);
+                let summary = if workflow.is_some() { &Value::Null } else { &update["summary"] };
+                let doing = summary
                     .as_str()
                     .filter(|value| !value.is_empty())
                     .or_else(|| update["description"].as_str().filter(|value| !value.is_empty()))
                     .or_else(|| update["lastToolName"].as_str().filter(|value| !value.is_empty()));
-                vec![self.envelope(
-                    session_id,
-                    provider,
-                    raw,
-                    json!({
-                        "type":"agent.progress", "agentId":update["asyncTaskId"],
-                        "seconds":milliseconds.saturating_add(500) / 1000,
-                        "tokens":usage["totalTokens"].as_i64().unwrap_or_default().max(0),
-                        "calls":usage["toolUses"].as_i64().unwrap_or_default().max(0),
-                        "doing":doing, "state":"running", "acp":update
-                    }),
-                )]
+                let mut event = json!({
+                    "type":"agent.progress", "agentId":update["asyncTaskId"],
+                    "seconds":milliseconds.saturating_add(500) / 1000,
+                    "tokens":usage["totalTokens"].as_i64().unwrap_or_default().max(0),
+                    "calls":usage["toolUses"].as_i64().unwrap_or_default().max(0),
+                    "doing":doing, "state":"running", "acp":update
+                });
+                if let Some(workflow) = workflow {
+                    event["workflow"] = workflow;
+                    // Said once is enough: the list is long and sent often.
+                    if let Some(meta) = event["acp"]["_meta"].as_object_mut() {
+                        meta.remove(WORKFLOW_META);
+                    }
+                }
+                vec![self.envelope(session_id, provider, raw, event)]
             }
             Some("async_task_state_update") => {
                 let native_state = update["state"].as_str().unwrap_or("running");

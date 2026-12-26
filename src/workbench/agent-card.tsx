@@ -230,7 +230,10 @@ export function CardAction({
 /** How many rows a list draws whole before it mounts only those on screen. */
 const WHOLE = 12;
 
-/** Shares the rail's scrollbar; only visible cards need to mount. */
+/** What a long list of cards scrolls in: the rail, or a workflow's pane. */
+const SCROLLS = '[data-testid="chat-right-rail-body"], [data-testid="agent-view-workflow"]';
+
+/** Shares its container's scrollbar; only visible cards need to mount. */
 export function CardList<T>({ rows, keyOf, draw }: { rows: T[]; keyOf: (row: T) => string; draw: (row: T) => ReactNode }) {
   // Small lists also work outside the rail (for example in an agent detail pane).
   return rows.length <= WHOLE ? <>{rows.map(draw)}</> : <VirtualCardList rows={rows} keyOf={keyOf} draw={draw} />;
@@ -239,7 +242,7 @@ export function CardList<T>({ rows, keyOf, draw }: { rows: T[]; keyOf: (row: T) 
 function VirtualCardList<T>({ rows, keyOf, draw }: { rows: T[]; keyOf: (row: T) => string; draw: (row: T) => ReactNode }) {
   const list = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
-  const host = () => list.current?.closest<HTMLElement>('[data-testid="chat-right-rail-body"]') ?? null;
+  const host = () => list.current?.closest<HTMLElement>(SCROLLS) ?? null;
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: host,

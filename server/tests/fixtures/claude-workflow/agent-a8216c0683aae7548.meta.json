@@ -1,0 +1,1 @@
+{"agentType": "workflow-subagent", "isBuiltIn": true, "description": "first-echo", "workflowPhase": "First", "spawnDepth": 1, "requestShape": "foreground", "requestNonInteractive": true, "model": "claude-haiku-5-5", "modelNotNamed": true, "pickedEffortModel": "claude-haiku-5-5", "inWorkflowRun": true}

@@ -62,6 +62,7 @@ import type {
   TodoItem,
   WbpEvent,
   WorkersChoice,
+  WorkflowProgress,
 } from './protocol';
 
 export interface TranscriptMessage {
@@ -328,6 +329,8 @@ export interface SubagentRow {
    * that sent it, naming it. Kept so the row can say so (§8.2.7).
    */
   relayed: string[];
+  /** A workflow's phases and agents. Only a workflow has them. */
+  workflow?: WorkflowProgress;
 }
 
 /**
@@ -900,6 +903,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
                 calls: e.finalUsage ? Math.max(a.calls, e.calls) : a.calls,
                 model: a.model || e.model || null,
                 effort: a.effort || e.effort || null,
+                ...(e.workflow ? { workflow: e.workflow } : {}),
               }
             : {
                 ...a,
@@ -912,6 +916,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
                 model: e.model || a.model,
                 effort: e.effort || a.effort,
                 state: e.state ?? a.state,
+                ...(e.workflow ? { workflow: e.workflow } : {}),
               }
           : a,
       );
@@ -982,6 +987,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               calls: e.calls || a.calls,
               model: e.model ?? a.model,
               effort: e.effort ?? a.effort,
+              ...(e.workflow ? { workflow: e.workflow } : {}),
             }
           : a,
       );
@@ -1451,6 +1457,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         const at = agentAt.get(e.agentId);
         if (at !== undefined) {
           const row = agents[at]!;
+          if (e.workflow) row.workflow = e.workflow;
           // Over is over here too. Only monotonic totals and model identity
           // may enrich a terminal row; its state and last word stay final.
           if (isOver(row.state)) {
@@ -1525,6 +1532,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           row.calls = e.calls || row.calls;
           row.model = e.model ?? row.model;
           row.effort = e.effort ?? row.effort;
+          if (e.workflow) row.workflow = e.workflow;
           if (!stopped) row.result = e.result;
           if (row.toolCallId) {
             const tool = toolAt.get(row.toolCallId);

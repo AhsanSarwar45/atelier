@@ -13,6 +13,7 @@ import { patchClaudeResumedSubagents } from './claude-resumed-subagents.mjs';
 import { patchClaudeStopMain } from './claude-stop-main.mjs';
 import { patchClaudeTurnPhase } from './claude-turn-phase.mjs';
 import { patchClaudeUltracode } from './claude-ultracode.mjs';
+import { patchClaudeWorkflowMessages, patchClaudeWorkflowTasks } from './claude-workflows.mjs';
 import { patchCodexModelCatalog } from './codex-model-catalog.mjs';
 
 const CLAUDE = Object.freeze({
@@ -721,6 +722,8 @@ const builderFingerprint = createHash('sha256')
   .update(readFileSync(new URL('./claude-stop-main.mjs', import.meta.url)))
   .update(readFileSync(new URL('./claude-model-identity.mjs', import.meta.url)))
   .update(readFileSync(new URL('./claude-ultracode.mjs', import.meta.url)))
+  .update(readFileSync(new URL('./claude-resumed-subagents.mjs', import.meta.url)))
+  .update(readFileSync(new URL('./claude-workflows.mjs', import.meta.url)))
   .update(readFileSync(new URL('./codex-model-catalog.mjs', import.meta.url)))
   .digest('hex');
 const gooseTarget = join(cacheRoot(), 'goose', target, GOOSE.commit);
@@ -774,11 +777,13 @@ try {
   writeFileSync(modelFile, catalog.model);
   writeFileSync(serverFile, catalog.server);
   const claudeAgentFile = join(claudeSource, 'src', 'acp-agent.ts');
-  writeFileSync(claudeAgentFile, patchClaudeModelIdentity(patchClaudeStopMain(patchClaudeLiveWindow(patchClaudeTurnPhase(patchClaudeUltracode(readFileSync(claudeAgentFile, 'utf8')))))));
+  writeFileSync(claudeAgentFile, patchClaudeModelIdentity(patchClaudeWorkflowMessages(patchClaudeStopMain(patchClaudeLiveWindow(patchClaudeTurnPhase(patchClaudeUltracode(readFileSync(claudeAgentFile, 'utf8'))))))));
   patchClaudeWindowNow(claudeSource);
   patchClaudeAccounting(claudeSource);
   const claudeSubagentsFile = join(claudeSource, 'src', 'native-subagents.ts');
   writeFileSync(claudeSubagentsFile, patchClaudeResumedSubagents(readFileSync(claudeSubagentsFile, 'utf8')));
+  const claudeTasksFile = join(claudeSource, 'src', 'async-tasks.ts');
+  writeFileSync(claudeTasksFile, patchClaudeWorkflowTasks(readFileSync(claudeTasksFile, 'utf8')));
   patchNativeQuestionNotes(claudeSource, codexSource);
 
   // Bun deliberately transpiles without type-checking. These adapters are
@@ -823,7 +828,7 @@ try {
     adapters: {
       claude: {
         version: CLAUDE.version, commit: CLAUDE.commit, wireProtocol: 1,
-        compatibilityPatches: ['atelier-context-window', 'atelier-live-window', 'atelier-stop-main', 'atelier-ultracode', 'atelier-native-subagent-control', 'atelier-child-accounting', 'atelier-native-question-notes'],
+        compatibilityPatches: ['atelier-context-window', 'atelier-live-window', 'atelier-stop-main', 'atelier-ultracode', 'atelier-workflows', 'atelier-native-subagent-control', 'atelier-child-accounting', 'atelier-native-question-notes'],
         verifiedCapabilities: ['native-mcp-config', 'session-resume'],
       },
       codex: {

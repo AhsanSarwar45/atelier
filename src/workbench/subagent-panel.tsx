@@ -40,7 +40,7 @@ import { subagentState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { modelName } from '@/workbench/model-mode-chips';
-import type { AgentControl, AgentKind, AgentState } from '@/workbench/protocol';
+import type { AgentControl, AgentKind, AgentState, WorkflowAgent } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
 import { effortInWords } from '@/workbench/sdk-message-text';
 import { sendCommand } from '@/workbench/use-session';
@@ -76,6 +76,20 @@ export const STATES: Record<AgentState, { label: string; variant: 'secondary' | 
   stopped: { label: 'stopped', variant: 'secondary' },
 };
 
+/** Whether this row is a workflow: phases of agents run by one script (Claude's `Workflow` tool). */
+export function isWorkflow(row: Pick<SubagentRow, 'kind' | 'agentType' | 'workflow'>): boolean {
+  return row.kind === 'run' && (row.workflow !== undefined || row.agentType === 'workflow');
+}
+
+/** What a row is called: its kind, or `workflow` for the run that is one. */
+export function kindNamed(row: SubagentRow): string {
+  return isWorkflow(row) ? 'workflow' : KINDS[row.kind].label;
+}
+
+/** The agent definition a row runs, or null when its kind already says it. */
+export function typeNamed(row: SubagentRow): string | null {
+  return isWorkflow(row) || row.agentType === kindNamed(row) ? null : row.agentType;
+}
 
 /**
  * Seconds, rounded to the unit a glance needs.
@@ -97,6 +111,12 @@ export function spend(tokens: number): string {
   if (tokens < 1000) return `${Math.max(0, Math.round(tokens))}`;
   if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
   return `${(tokens / 1_000_000).toFixed(1)}M`;
+}
+
+/** How many of a workflow's agents are done, such as `3/8 agents`. */
+export function agentsDone(agents: readonly WorkflowAgent[]): string {
+  const done = agents.filter((agent) => agent.state === 'done').length;
+  return `${done}/${agents.length} agent${agents.length === 1 ? '' : 's'}`;
 }
 
 /** The reasoning effort a subagent runs at, in the words the effort picker uses. */
@@ -163,7 +183,12 @@ export function useNow(live: boolean): number {
 /** Whether {@link AgentSteering} draws anything for this agent: it is still going, and one of its controls applies. */
 export function steerable(row: SubagentRow, controls: AgentControl[]): boolean {
   if (isOver(row.state)) return false;
-  return controls.includes('stop') || (controls.includes('park') && row.state !== 'parked');
+  return controls.includes('stop') || canPark(row, controls);
+}
+
+/** A workflow already runs in the background, so there is nowhere to send it. */
+function canPark(row: SubagentRow, controls: AgentControl[]): boolean {
+  return controls.includes('park') && row.state !== 'parked' && !isWorkflow(row);
 }
 
 /**
@@ -204,7 +229,8 @@ export function AgentSteering({
   const [busy, setBusy] = useState<AgentControl | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const canStop = controls.includes('stop');
-  const canBackground = controls.includes('park') && row.state !== 'parked';
+  const canBackground = canPark(row, controls);
+  const stopLabel = isWorkflow(row) ? 'Stop workflow' : 'Stop subagent';
   if (!steerable(row, controls)) return null;
 
   const act = (what: 'stop' | 'park'): void => {
@@ -229,7 +255,7 @@ export function AgentSteering({
           <CardAction label="Run in background" icon={SendToBack} testId="subagent-park" disabled={busy !== null} onClick={() => act('park')} />
         )}
         {canStop && (
-          <CardAction label="Stop subagent" icon={Square} testId="subagent-stop" disabled={busy !== null} onClick={() => act('stop')} />
+          <CardAction label={stopLabel} icon={Square} testId="subagent-stop" disabled={busy !== null} onClick={() => act('stop')} />
         )}
       </CardActions>
     );
@@ -246,7 +272,7 @@ export function AgentSteering({
           </Tooltip>
         )}
         {canStop && (
-          <Tooltip label="Stop subagent">
+          <Tooltip label={stopLabel}>
             <Button size="sm" variant="outline" data-testid="subagent-stop" disabled={busy !== null} onClick={() => act('stop')}>
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
               Stop
@@ -278,7 +304,10 @@ function AgentRow({
   controls: AgentControl[];
   onOpen?: (id: string, row?: SubagentRow) => void;
 }) {
-  const { label: kind, Icon } = KINDS[row.kind];
+  const { Icon } = KINDS[row.kind];
+  const kind = kindNamed(row);
+  const agentType = typeNamed(row);
+  const agents = row.workflow?.agents ?? [];
   const model = modelName(row.model);
   const effort = effortNamed(row.effort);
   const over = isOver(row.state);
@@ -296,13 +325,13 @@ function AgentRow({
         kindLabel={kind}
         kindTestId="subagent-kind"
         icon={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
-        // Which agent definition the SDK was asked for, when it said one. Capped
-        // and truncated, its full name on the tooltip: this column is narrow.
+        // Which agent definition the SDK was asked for, when it said one. Cut
+        // short only where the card ends, its full name on the tooltip.
         badge={
-          row.agentType && (
-            <Tooltip label={row.agentType}>
-              <span data-testid="subagent-agent-type" className="max-w-16 shrink-0 truncate text-[10px] font-medium text-foreground/80">
-                {row.agentType}
+          agentType && (
+            <Tooltip label={agentType}>
+              <span data-testid="subagent-agent-type" className="min-w-0 truncate text-[10px] font-medium text-foreground/80">
+                {agentType}
               </span>
             </Tooltip>
           )
@@ -340,6 +369,7 @@ function AgentRow({
                 {spend(row.tokens)}
               </CardStat>
             )}
+            {agents.length > 0 && <CardStat testId="subagent-agents">{agentsDone(agents)}</CardStat>}
             {row.calls > 0 && (
               <CardStat testId="subagent-calls">
                 {row.calls} call{row.calls === 1 ? '' : 's'}
