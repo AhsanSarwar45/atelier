@@ -328,13 +328,12 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
     });
 }
 
-/// Push each new thing waiting on the user besides a chat's question — a
-/// task in review, a proposal, a plan change, a grid draft, an N/A request
-/// (`workbench::waiting`) — once, as a permission question is pushed.
+/// Push each new thing that needs the user (`workbench::waiting`) once, as a
+/// chat's own question is pushed (`watch`).
 ///
-/// Those change only by writes to tasks and grids, which the change log names
-/// (`workbench::changes`); each revision that names a task or grid asks which
-/// items no device has heard of yet. The revision is a watch, so a burst of
+/// The change log (`workbench::changes`) names every change that can start a
+/// wait (`waiting::TOPICS`); each revision that names one asks which items no
+/// device has heard of yet. The revision is a watch, so a burst of
 /// changes is one read, never a lost one.
 /// What was already waiting when the watcher starts is written down as told
 /// without a push, so a restart, or the first start of a copy that never
@@ -355,7 +354,7 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
                 // A failed read of what changed still reads below: that sees everything.
                 let changed = workbench.database().changes_since(heard).await.unwrap_or_default();
                 heard = changed.iter().map(|change| change.rev).max().unwrap_or(now).max(now);
-                if !changed.is_empty() && !changed.iter().any(|change| change.kind == "tasks" || change.kind == "grids") {
+                if !changed.is_empty() && !changed.iter().any(|change| crate::workbench::waiting::TOPICS.contains(&change.kind.as_str())) {
                     continue;
                 }
             }

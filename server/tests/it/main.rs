@@ -67,3 +67,5 @@ mod app_controls;
 mod mcp_login;
 mod queued_message_migration;
 mod claude_workflows;
+mod live_names_the_version;
+mod pins_by_importance;

@@ -46,7 +46,7 @@ The agent first finds the cause without root. Then it asks for a **grant**:
 - exactly what it may do: packages to install, reinstall or remove; service
   actions (start, stop, restart, reload, enable, disable); and files to write
 
-The chat shows the grant as a card. You can:
+The grant is pinned above the message box, and stays there until it ends. You can:
 
 - **Approve** it with your computer password, or with a passkey from another
   device.

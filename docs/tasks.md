@@ -243,7 +243,7 @@ propose ──▶ pending ──Create task──────▶ created (a todo
   changes to proposal "T": <note>` and to propose again. The others only
   record the answer.
 - A chat that proposes while one of its proposals still waits replaces it:
-  the older one becomes `superseded`, leaves the waiting bar, and its card
+  the older one becomes `superseded`, leaves the pins, and its card
   folds to one line, "Replaced by a newer proposal".
 - Whichever is chosen, the chat's agent is told as a prompt, e.g. `Owner
   chose Create task for proposal "T": task #N created. Start it with …`. If
@@ -626,6 +626,28 @@ It is null otherwise.
   taskNumber, createdAt, decidedAt, note}`.
 - Every change is named on the change feed (below). Clients read again.
 
+### What needs the user
+
+`GET /api/workbench/waiting` is the one list of everything that needs the
+user (`server/src/workbench/waiting.rs`): a task to review, a merge
+permission request, a proposal, a plan change, a tool permission, a question,
+a proposed plan, root access. An item says only how important it is, and one rule
+(`Importance::shows`) turns that into where it is shown:
+
+| Importance | Means | Pinned | Counted | Announced |
+|---|---|---|---|---|
+| `blocking` | an agent is stopped until the user answers | yes | yes | yes |
+| `important` | finished work the user has to decide on | yes | yes | yes |
+| `ongoing` | live now, and the user can end it | yes | no | no |
+| `low` | worth listing | no | no | no |
+
+Pinned items are the bar above the composer (`waiting-bar.tsx`), blocking
+ones first. Counted ones make the badges. Announced ones are sent as
+notifications. A new kind of request is added to the list with its importance and
+to `PINS` in `decisions.tsx` with its answers; nothing else decides
+whether it shows. `server/tests/fixtures/pins.json` holds the rule and one
+item of every kind, and both sides are tested against it.
+
 ### The change feed
 
 Every write the app's screens copy is recorded in `workbench.db` by
@@ -633,8 +655,10 @@ triggers (`server/src/workbench/changes.rs`): a single revision counter and
 one `change_topic` row per thing changed, at the revision of its last
 change. Writes kept in files (task types, the tasks switch) record theirs
 the same way. Kinds: `tasks` (key: project, also proposals), `grids` (key:
-project, detail: slug), `runs` (key: project folder), `taskTypes` and
-`tasksSwitch` (key: project, or `*` for the install).
+project, detail: slug), `runs` (key: project folder), `asks` (key: project,
+a chat started or stopped asking the user something), `rootAccess` (key: the
+chat whose root grant changed), `taskTypes` and `tasksSwitch` (key: project,
+or `*` for the install).
 
 A window asks the live feed for `changes=1&changes_from=REV`, where REV is
 the last revision it heard. The feed answers `{rev, changed: [...]}` with
@@ -642,6 +666,10 @@ everything since REV, each thing once, then again after each write. With no
 REV, or one the server never reached, it answers `{rev, reset: true}` and
 the window reads every copy again. Nothing is lost to a slow or closed
 connection: it is caught up from its revision when it reads again.
+
+The feed also names the server's version each time it connects. A window that
+hears a different one than it started with reloads itself once, so an old
+front end never keeps reading a newer server.
 
 The window keeps each copy in `src/workbench/synced.ts`, which reads it
 again when the feed names it, retries a failed read with backoff, and reads
@@ -869,6 +897,12 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
   behind a toggle (with the reference for `render_change` and
   `render_feature`), so they take no room until opened. An item with no
   before (a new screen or scene) shows its after alone.
+- **Pins above the composer**: everything in the chat that needs the user
+  (see "What needs the user"), with the same answers as its card. Every pin
+  has the same layout (`pin-row.tsx`): what it says on the left, its answers
+  on the right with the main one first, or underneath when the bar is
+  narrow. Two or more fold to a count. Longer ones, a question or root
+  access, open to their answers.
 - **Checklist panel**: the current session's tasks with live statuses and,
   for a task with plan items, how many are met (`3/7`); an active task lists
   its plan items ticked, missed or open. A task's row opens its detail on

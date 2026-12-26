@@ -90,9 +90,9 @@ impl SessionFactory for Provider {
     }
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     _directory: tempfile::TempDir,
-    state: WorkbenchState,
+    pub(crate) state: WorkbenchState,
     seen: Seen,
     folder: String,
 }
@@ -120,7 +120,7 @@ fn choice() -> Value {
 
 /// Two orchestrators (`orch-a`, `orch-b`) with the user's choice, and a plain
 /// chat (`plain`) without it, all in one folder.
-async fn fixture() -> Fixture {
+pub(crate) async fn fixture() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("project").display().to_string();
     std::fs::create_dir_all(&folder).unwrap();
@@ -159,7 +159,7 @@ async fn start(fixture: &Fixture, session: &str, title: &str, brief: &str) -> (u
 }
 
 /// Start a worker that must start; its chat ID.
-async fn started(fixture: &Fixture, session: &str, title: &str) -> String {
+pub(crate) async fn started(fixture: &Fixture, session: &str, title: &str) -> String {
     let (status, answer) = start(fixture, session, title, "Fix the login form.").await;
     assert_eq!(status, 200, "the worker route answered {status}: {answer}");
     answer["workerId"].as_str().unwrap_or_else(|| panic!("no workerId in {answer}")).to_string()
@@ -347,7 +347,7 @@ async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
 
 /// Moves chat `id` through `states`, as its provider reports them: one
 /// `session.state` event each.
-async fn goes(fixture: &Fixture, id: &str, states: &[&str]) {
+pub(crate) async fn goes(fixture: &Fixture, id: &str, states: &[&str]) {
     for state in states {
         let event = json!({"type": "session.state", "sessionId": id, "seq": 0, "at": "2026-11-14T00:00:01.000Z", "state": state});
         let event: atelier::workbench::protocol::Event = serde_json::from_value(event).unwrap();

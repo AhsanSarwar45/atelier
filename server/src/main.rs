@@ -589,6 +589,10 @@ async fn serve(open_browser: bool) {
     // operating system freezing it (push.rs).
     atelier::push::watch(database.clone(), workbench_state.clone());
 
+    // What tells the windows and the push that a root grant was approved,
+    // asked for more or ended (`workbench::waiting`).
+    workbench::waiting::watch_root_grants(workbench_state.database().clone());
+
     // What reruns a coverage grid's row search when the project's HEAD moves
     // across what it watches (docs/grids.md, "Row search").
     routes::workbench::watch_grids(workbench_state.clone());

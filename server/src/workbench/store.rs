@@ -1251,7 +1251,25 @@ fn belongs_to_its_project(
         Ok(found)
     }
 
+    /// Run once as the app starts, when no provider is attached to any chat.
+    /// A permission, question or plan still open in a transcript was asked by
+    /// a process that is gone, so each is closed as one nobody answered;
+    /// otherwise it would wait again beside the chat's next question.
     pub fn mark_all_dormant(&self) -> rusqlite::Result<usize> {
+        for (prefix, open, closed) in [
+            ("ask", "json_extract(json, '$.chosen') IS NULL", format!("json_set(json, '$.chosen', '{}')", super::lifecycle::NOBODY_ANSWERED)),
+            ("question", "json_extract(json, '$.answers') IS NULL AND json_extract(json, '$.unanswered') IS NULL", "json_set(json, '$.unanswered', json('true'))".into()),
+            ("plan", "json_extract(json, '$.status') = 'proposed' AND json_array_length(json, '$.actions') > 0",
+             format!("json_set(json, '$.status', 'dismissed', '$.actionId', '{}')", super::lifecycle::NOBODY_ANSWERED)),
+        ] {
+            self.connection.execute(
+                &format!(
+                    "UPDATE transcript_item SET json = {closed}
+                      WHERE session_id IN (SELECT id FROM session) AND item_key >= '{prefix}:' AND item_key < '{prefix};' AND {open}"
+                ),
+                [],
+            )?;
+        }
         self.connection.execute(
             "UPDATE session SET state = 'dormant' WHERE state NOT IN ('dormant','stopped','errored')",
             [],
@@ -2952,6 +2970,7 @@ fn belongs_to_its_project(
             }
             for item in projection.items() {
                 let Some(key) = item_key(item) else { continue };
+                super::waiting::note_root_grants(transaction, session_id, item)?;
                 let position = positions.get(&key).copied().unwrap_or_else(|| {
                     let position = next_position;
                     next_position += 1;

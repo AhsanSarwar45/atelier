@@ -13,7 +13,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-const CHAT: &str = "chat-merge-1";
+pub(crate) const CHAT: &str = "chat-merge-1";
 
 struct App {
     running: Child,
@@ -50,7 +50,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-fn chat(folder: &Path, project: &Path, id: &str) -> Session {
+pub(crate) fn chat(folder: &Path, project: &Path, id: &str) -> Session {
     serde_json::from_value(json!({
         "id": CHAT, "provider": "claude", "externalId": null, "projectId": id,
         "projectPath": project.display().to_string(), "cwd": folder.display().to_string(),
@@ -64,6 +64,11 @@ fn chat(folder: &Path, project: &Path, id: &str) -> Session {
 
 /// The app started on `data`, once it says it is ready.
 fn start(data: &Path, home: &Path) -> (Child, u16) {
+    start_with(data, home, &[])
+}
+
+/// `start`, with more environment for the app, such as a stub root helper's socket.
+pub(crate) fn start_with(data: &Path, home: &Path, environment: &[(&str, &Path)]) -> (Child, u16) {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut running = clean(&mut Command::new(env!("CARGO_BIN_EXE_atelier")))
         .args(["run", "--no-browser"])
@@ -75,6 +80,7 @@ fn start(data: &Path, home: &Path) -> (Child, u16) {
         .env("BEADS_WEB_HOST", "127.0.0.1")
         .env("BEADS_WEB_PORT", port.to_string())
         .env("ATELIER_PORT", port.to_string())
+        .envs(environment.iter().copied())
         .stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().unwrap();
     let out = running.stdout.take().unwrap();
@@ -386,6 +392,43 @@ async fn review_approval_with_uncommitted_changes_requests_separate_merge_permis
     assert!(app.done(number, &sha).status.success());
     assert_eq!(app.task(number).await["status"], "done");
     assert_eq!(std::fs::read_to_string(&draft).unwrap(), "unrelated draft\n");
+}
+
+/// What the waiting bar, the sidebar, the Tasks tab and the tray all read.
+async fn waiting(app: &App) -> Vec<Value> {
+    reqwest::get(app.url(&format!("/api/workbench/waiting?project={}", app.project)))
+        .await.unwrap().json().await.unwrap()
+}
+
+/// A merge permission stops the agent until the user answers, like a review
+/// does, so it is on the same list from the request until the answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_permission_request_waits_on_the_user_until_it_is_answered() {
+    let app = app(json!({"merge": true, "mergeBranch": "main"})).await;
+    let number = app.started("feature");
+    let sha = app.commit_work();
+    app.check(number);
+    std::fs::write(app.repo.join("notes.txt"), "untracked draft\n").unwrap();
+    assert_eq!(waiting(&app).await, Vec::<Value>::new(), "nothing waits before the request");
+
+    assert!(!app.done(number, &sha).status.success());
+    let items = waiting(&app).await;
+    assert_eq!(items.len(), 1, "the merge permission request is not on the waiting list: {items:?}");
+    assert_eq!(items[0]["kind"], "merge");
+    assert_eq!(items[0]["task"], number);
+    assert_eq!(items[0]["sessionId"], CHAT);
+    assert_eq!(items[0]["says"], format!("#{number} needs permission to merge"));
+    assert_eq!(items[0]["short"], format!("#{number} needs permission to merge"));
+    crate::pins_by_importance::declares(&items[0], "blocking");
+    let first = items[0]["key"].as_str().unwrap().to_string();
+
+    // Asking again for the same merge is the same request, not a new one.
+    assert!(!app.done(number, &sha).status.success());
+    assert_eq!(waiting(&app).await[0]["key"], first.as_str());
+
+    let pending = app.task(number).await["mergePermission"].clone();
+    assert!(merge_permission(&app, number, "owner", &pending).await.status().is_success());
+    assert_eq!(waiting(&app).await, Vec::<Value>::new(), "an answered request still waits");
 }
 
 #[tokio::test(flavor = "multi_thread")]

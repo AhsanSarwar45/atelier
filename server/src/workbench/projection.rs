@@ -756,6 +756,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             EventKind::QuestionResolved => {
                 if let Some(at) = find(&items, "question", &string(event, "requestId")) {
                     items[at]["answers"] = value(event, "answers");
+                    if items[at]["answers"].is_null() {
+                        // Closed without an answer, as the page's own fold marks it.
+                        items[at]["unanswered"] = json!(true);
+                    }
                 }
             }
             EventKind::PlanProposed => {

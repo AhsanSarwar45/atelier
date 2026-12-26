@@ -19,12 +19,14 @@
 //!
 //! | tag              | what it carries                                    |
 //! |------------------|----------------------------------------------------|
+//! | `server`         | the server's version, first on every connection    |
 //! | `workbench`      | one frame of the server's all-sessions stream      |
 //! | `chat`           | one event in the open chat                         |
 //! | `chat.snapshot`  | the open chat's conversation as it stands          |
 //! | `chat.error`     | a readable snapshot failure while retrying          |
 //! | `bootstrap`      | dependency installation progress                   |
 //! | `update`         | how far the running update has got                 |
+//! | `changes`        | what changed among the things a window has copied  |
 //! | `git`            | this repository's git directory moved              |
 //! | `fs`             | files moved in the folder a file tree draws        |
 //!
@@ -653,6 +655,10 @@ pub async fn live(
     upgrade: Option<WebSocketUpgrade>,
 ) -> Response {
     let (tx, rx) = mpsc::channel::<Tagged>(100);
+    // First, so a window still running an older front end reloads before it
+    // is told anything that front end may not understand.
+    let version = serde_json::json!({"version": env!("CARGO_PKG_VERSION")});
+    let _ = tx.send(Tagged::new(Some("server"), version.to_string())).await;
 
     // Reserve and construct the selected chat before starting lower-priority
     // board and sidebar snapshots. All of those reads share one SQLite actor;

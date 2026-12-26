@@ -27,9 +27,11 @@ use serde::Serialize;
 pub struct Change {
     #[serde(skip)]
     pub rev: i64,
-    /// `tasks`, `grids`, `runs`, `taskTypes` or `tasksSwitch`.
+    /// `tasks`, `grids`, `runs`, `asks`, `rootAccess`, `taskTypes` or
+    /// `tasksSwitch`.
     pub kind: String,
-    /// The project id; for `runs`, the project folder.
+    /// The project id; for `runs`, the project folder; for `rootAccess`, the
+    /// chat.
     pub key: String,
     /// The grid slug, for a change to one grid.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,6 +53,7 @@ const WATCHED: &[(&str, &str, &str, Option<&str>)] = &[
     // A template is shared by every grid of the project.
     ("grid_template", "grids", "project_id", None),
     ("workflow_run", "runs", "project_path", None),
+    ("root_grant_chat", "rootAccess", "session_id", None),
 ];
 
 const SCHEMA: &str = r#"
@@ -80,6 +83,24 @@ fn stamp(kind: &str, key: &str, detail: &str) -> String {
     )
 }
 
+/// A chat stopping on a permission, question or plan, being released, and
+/// asking or settling one while stopped: when what the chat asks the user
+/// changes (`waiting.rs`), and at no other write to these busy tables.
+/// (trigger, when it fires, the project it belongs to.)
+const ASKS: &[(&str, &str, &str)] = &[
+    (
+        "change_asks_state",
+        "UPDATE OF state ON session WHEN (OLD.state = 'waiting_permission') <> (NEW.state = 'waiting_permission')",
+        "NEW.project_id",
+    ),
+    ("change_asks_deleted", "DELETE ON session WHEN OLD.state = 'waiting_permission'", "OLD.project_id"),
+    ("change_asks_insert", "INSERT ON transcript_item WHEN", ASKING_PROJECT),
+    ("change_asks_update", "UPDATE ON transcript_item WHEN", ASKING_PROJECT),
+];
+const ASKING_PROJECT: &str = "(SELECT project_id FROM session WHERE id = NEW.session_id)";
+const ASKING_ITEM: &str = "substr(NEW.item_key, 1, instr(NEW.item_key, ':')) IN ('ask:', 'question:', 'plan:')
+    AND EXISTS (SELECT 1 FROM session WHERE id = NEW.session_id AND state = 'waiting_permission')";
+
 /// Create the log and (re)create its triggers, so a changed definition
 /// applies to a database made before it. Runs after every watched table
 /// exists (store.rs, `reconcile_capabilities`).
@@ -97,6 +118,13 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
                 stamp(kind, &key, &detail)
             ));
         }
+    }
+    for (name, fires, project) in ASKS {
+        let when = if fires.ends_with("WHEN") { ASKING_ITEM } else { "" };
+        batch.push_str(&format!(
+            "DROP TRIGGER IF EXISTS {name}; CREATE TRIGGER {name} AFTER {fires} {when} BEGIN {} END;\n",
+            stamp("asks", project, "''")
+        ));
     }
     connection.execute_batch(&batch)
 }

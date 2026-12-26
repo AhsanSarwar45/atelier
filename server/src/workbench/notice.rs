@@ -241,19 +241,14 @@ async fn waiting_rows(
     sessions: &[crate::workbench::store::Session],
     keep: impl Fn(&crate::workbench::waiting::Noticed) -> bool,
 ) -> Result<Vec<Row>, String> {
-    let (items, noticed) = chats
-        .read_tasks(|store| {
-            let connection = store.connection();
-            Ok((
-                crate::workbench::waiting::list(connection, None)?,
-                crate::workbench::waiting::noticed(connection)?,
-            ))
-        })
-        .await?;
+    let items = crate::workbench::waiting::all(chats, None).await?;
+    let noticed = chats.read_tasks(|store| crate::workbench::waiting::noticed(store.connection())).await?;
     let sessions: HashMap<&str, &crate::workbench::store::Session> =
         sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     Ok(items
         .into_iter()
+        // What a chat itself asks is said by the chat's own row, once.
+        .filter(|item| item.shows.announced && item.ask.is_none())
         .filter(|item| keep(&noticed.get(&item.key).cloned().unwrap_or_default()))
         .filter_map(|item| {
             let project_name = names.get(&item.project_id)?.clone();
@@ -679,6 +674,30 @@ mod tests {
         assert_eq!(row.href, chat_href(&project, "chat-1"));
     }
 
+    /// A chat stopped on a tool permission is one thing that needs the user:
+    /// one row in the tray and one push, not one for the chat and one for the
+    /// permission.
+    #[tokio::test]
+    async fn a_tool_permission_is_said_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
+        let asked = serde_json::json!({
+            "type": "ask.permission", "sessionId": "chat-1", "seq": 0, "at": WHEN, "askId": "ask-1",
+            "toolName": "Bash", "title": "rm -rf build", "input": {}, "options": [],
+        });
+        board.append(serde_json::from_value(asked).unwrap()).await.unwrap();
+
+        let rows = worth_saying(&board, &projects, false).await.unwrap();
+        assert_eq!(rows.len(), 1, "the tray says one permission more than once: {rows:?}");
+        assert!(rows[0].needs_action);
+        let pushed = waiting_worth_pushing(&board, &projects).await.unwrap().len()
+            + usize::from(worth_pushing(&board, &projects, "chat-1", "waiting_permission").await.unwrap().is_some());
+        assert_eq!(pushed, 1, "one permission is pushed more than once");
+    }
+
     /// Put one of each thing that waits on the user into the board's task
     /// and grid tables, as the task and grid commands leave them, all assigned to
     /// `chat-1`: #1 in review, #2 with a plan change, and proposal 1. Grids
@@ -702,6 +721,27 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    /// A review and a proposal declare how important they are, and show where
+    /// that importance says (`tests/fixtures/pins.json`).
+    #[tokio::test]
+    async fn a_review_and_a_proposal_declare_their_importance() {
+        let contract: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/pins.json")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        one_of_each_waiting(&board, &project).await;
+        let items = board
+            .read_tasks(|store| crate::workbench::waiting::list(store.connection(), None))
+            .await
+            .unwrap();
+        for (kind, importance) in [("review", "important"), ("proposal", "blocking")] {
+            let item = serde_json::to_value(items.iter().find(|item| item.kind == kind).unwrap()).unwrap();
+            assert_eq!(item["importance"], importance, "a {kind} does not declare its importance: {item}");
+            assert_eq!(item["shows"], contract["importance"][importance], "{importance} is not shown by the one rule");
+        }
     }
 
     /// Each kind of thing waiting on the user is a needs-action row in the

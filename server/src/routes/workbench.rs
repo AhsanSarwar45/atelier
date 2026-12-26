@@ -1716,24 +1716,20 @@ struct WaitingQuery {
     project: Option<String>,
 }
 
-/// Everything waiting on the user besides a chat's own question, in one
-/// project or all of them (`workbench::waiting`): what the composer bar, the
+/// Everything that needs the user, in one project or all of them (`workbench::waiting`): what the composer bar, the
 /// rail, the Tasks tab and the project list draw.
 async fn waiting(
     State(state): State<WorkbenchState>,
     Query(query): Query<WaitingQuery>,
 ) -> Result<Json<Vec<crate::workbench::waiting::Waiting>>, ApiError> {
-    let items = state
-        .database()
-        .read_tasks(move |store| crate::workbench::waiting::list(store.connection(), query.project.as_deref()))
-        .await?;
-    // A project with tasks disabled has nothing waiting on the user here.
+    let items = crate::workbench::waiting::all(state.database(), query.project).await?;
+    // A project with tasks disabled has no task waiting on the user here.
     let data = crate::workbench::library::data_dir()?;
     let mut on = HashMap::new();
     let items = items
         .into_iter()
         .filter(|item| {
-            *on.entry(item.project_id.clone()).or_insert_with(|| {
+            !item.of_tasks() || *on.entry(item.project_id.clone()).or_insert_with(|| {
                 let folder = tasks::project_folder(&state, &item.project_id);
                 crate::workbench::tasks::switch::enabled(&data, folder.as_deref().map(std::path::Path::new))
             })
