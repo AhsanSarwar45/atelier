@@ -125,6 +125,8 @@ async function openChat(page: Page, chat: string, size = DESKTOP) {
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
+  // This computer's own provider CLIs may be out of date, and that notice covers a phone's composer.
+  await page.route(/\/api\/providers\/updates/, (route) => route.fulfill({ json: [] }));
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${chat}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 60_000 });
 }
