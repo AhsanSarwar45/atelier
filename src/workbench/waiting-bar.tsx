@@ -1,32 +1,38 @@
+/**
+ * What in this chat needs the user, pinned above the composer. Each item is
+ * also on its own card, which by the time the user looks has usually scrolled
+ * away, so the chat looked finished while its agent sat waiting for an answer.
+ *
+ * The bar pins what the item's importance pins (`shows.pinned`) and nothing
+ * else decides it. What stops an agent comes first. The answers are the card's
+ * own (`decisions.tsx`), so an answer here is the answer there, and a pin goes
+ * when the list is read again after it.
+ *
+ * More than two that wait for an answer collapse to a count. One that asks for
+ * nothing, such as live root access, stays in view beside it.
+ */
 'use client';
 
-/**
- * What in this chat is waiting on the user, pinned above the composer: a task
- * in review, a proposal, a plan change, a grid draft, an N/A request
- * (`waiting.ts`). Each was only on its own card, which by the time the user
- * looks has usually scrolled away, so the chat looked finished while its agent
- * sat waiting for an answer.
- *
- * One line per item, with the same buttons its card has — the card's own
- * components, so an answer here is the answer there. A line goes when the list
- * is read again after the answer. More than two collapse to a count.
- */
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import { ChevronDown, ChevronRight, Hand } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
+import { Pin } from '@/workbench/decisions';
+import { PIN_CONTAINER } from '@/workbench/pin-row';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
-import { ProposalActions, TaskOwnerActions } from '@/workbench/tasks/task-card';
 import type { Task } from '@/workbench/tasks/types';
-import { refreshWaiting, type Waiting } from '@/workbench/waiting';
+import { counted, type Importance, type Waiting } from '@/workbench/waiting';
 
 /** More than this many fold into "N waiting for you". */
 const OPEN_UP_TO = 2;
 
-export function WaitingBar({ items, tasks, onOpenTask }: {
+const ORDER: Record<Importance, number> = { blocking: 0, important: 1, ongoing: 2, low: 3 };
+
+export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
+  /** What can need the user in this chat, pinned or not, oldest first. */
   items: Waiting[];
   /** The project's tasks as the chat knows them, for the task buttons. */
   tasks: ReadonlyMap<number, Task>;
@@ -34,12 +40,18 @@ export function WaitingBar({ items, tasks, onOpenTask }: {
   onOpenTask?: (number: number) => void;
 }) {
   const [open, setOpen] = useState(false);
-  if (items.length === 0) return null;
-  const folds = items.length > OPEN_UP_TO;
-  const shown = !folds || open;
+  const pinned = items.filter((item) => item.shows.pinned).sort((a, b) => ORDER[a.importance] - ORDER[b.importance]);
+  if (pinned.length === 0) return null;
+  const waits = counted(pinned).length;
+  const folds = waits > OPEN_UP_TO;
+  const shown = !folds || open ? pinned : pinned.filter((item) => !item.shows.counted);
   return (
-    <div data-testid="waiting-bar" data-count={items.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
-      <Panel tone="attention" inset="none" className="divide-y divide-amber-500/30">
+    <div data-testid="waiting-bar" data-count={pinned.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
+      <Panel
+        tone={waits > 0 ? 'attention' : 'default'}
+        inset="none"
+        className={cn(PIN_CONTAINER, 'max-h-[50dvh] divide-y overflow-y-auto', waits > 0 ? 'divide-amber-500/30' : 'divide-border/60')}
+      >
         {folds && (
           <Button
             type="button"
@@ -51,58 +63,16 @@ export function WaitingBar({ items, tasks, onOpenTask }: {
             className="flex w-full justify-start gap-2 rounded-none px-3 text-left font-medium hover:bg-amber-500/10"
           >
             <Hand className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span className="flex-1">{`${items.length} waiting for you`}</span>
+            <span className="flex-1">{`${waits} waiting for you`}</span>
             {open ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
           </Button>
         )}
-        {shown && items.map((item) => (
-          <WaitingLine key={item.key} item={item} task={item.task !== null ? tasks.get(item.task) : undefined} onOpenTask={onOpenTask ?? openTaskDetail} />
+        {shown.map((item) => (
+          <div key={item.key} data-testid="waiting-line" data-kind={item.kind} data-key={item.key} data-importance={item.importance}>
+            <Pin item={item} task={item.task !== null ? tasks.get(item.task) : undefined} onOpenTask={onOpenTask} />
+          </div>
         ))}
       </Panel>
-    </div>
-  );
-}
-
-function OpenButton({ onClick }: { onClick: () => void }) {
-  return <Button type="button" size="sm" variant="ghost" data-testid="waiting-open" onClick={onClick}>Open</Button>;
-}
-
-function WaitingLine({ item, task, onOpenTask }: { item: Waiting; task: Task | undefined; onOpenTask: (number: number) => void }) {
-  const openTask = item.task !== null ? <OpenButton onClick={() => onOpenTask(item.task!)} /> : null;
-  let actions: ReactNode = null;
-  switch (item.kind) {
-    case 'review':
-      actions = (
-        <div className="flex flex-wrap items-start gap-2">
-          {task && <TaskOwnerActions task={task} only={['approve', 'reopen']} onChanged={refreshWaiting} />}
-          {openTask}
-        </div>
-      );
-      break;
-    case 'amend':
-      actions = (
-        <div className="flex flex-wrap items-start gap-2">
-          {openTask}
-        </div>
-      );
-      break;
-    case 'proposal':
-      actions = item.proposal !== null && (
-        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
-      );
-      break;
-  }
-  return (
-    <div
-      data-testid="waiting-line"
-      data-kind={item.kind}
-      data-key={item.key}
-      className={cn('flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2')}
-    >
-      <p data-testid="waiting-line-says" className="min-w-0 flex-1 basis-48 truncate text-sm">
-        {item.says}
-      </p>
-      <div className="shrink-0">{actions}</div>
     </div>
   );
 }

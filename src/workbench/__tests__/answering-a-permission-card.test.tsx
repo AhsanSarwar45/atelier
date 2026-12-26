@@ -17,8 +17,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PermissionCard } from '@/workbench/ask-cards';
 import { NOBODY_ANSWERED, type AskOption } from '@/workbench/protocol';
-import { PermissionCard } from '@/workbench/transcript-rows';
 
 vi.mock('@/workbench/commands', () => ({ sendCommand: vi.fn(async () => ({})) }));
 

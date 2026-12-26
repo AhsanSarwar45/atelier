@@ -1,6 +1,6 @@
 /**
- * What waits on the user besides a chat's permission question — a task in
- * review, a proposal, a plan change; nothing in a grid — said where
+ * What waits on the user — a task in review, a proposal, a plan change, what a
+ * chat asks; nothing in a grid — said where
  * they look: a bar above the composer with the card's own buttons, a badge on
  * the chat's row, a count on the project and the Tasks tab, and a section at
  * the head of the Tasks list.
@@ -63,7 +63,7 @@ vi.mock('next/navigation', () => ({
 
 function anItem(over: Partial<Waiting>): Waiting {
   return {
-    key: 'review:p1:11:3', kind: 'review', projectId: 'p1', sessionId: 's1',
+    key: 'review:p1:11:3', kind: 'review', importance: 'important', shows: { pinned: true, counted: true, announced: true }, projectId: 'p1', sessionId: 's1',
     task: 11, proposal: null, grid: null, row: null, col: null,
     title: 'Tidy settings', says: '#11 is ready for review', short: '#11 ready for review', since: 1,
     ...over,
@@ -71,7 +71,7 @@ function anItem(over: Partial<Waiting>): Waiting {
 }
 
 const REVIEW = anItem({});
-const PROPOSAL = anItem({ key: 'proposal:p1:4', kind: 'proposal', task: null, proposal: 4, title: 'Search filters', says: 'Proposal: Search filters', short: 'Proposal waiting' });
+const PROPOSAL = anItem({ key: 'proposal:p1:4', kind: 'proposal', importance: 'blocking', task: null, proposal: 4, title: 'Search filters', says: 'Proposal: Search filters', short: 'Proposal waiting' });
 const AMEND = anItem({ key: 'amend:p1:12:5', kind: 'amend', task: 12, says: 'Plan change for #12', short: 'Plan change for #12' });
 
 const TASKS = new Map([
@@ -149,7 +149,7 @@ describe('the bar above the composer', () => {
     expect(toggle).toHaveTextContent('3 waiting for you');
     expect(screen.queryAllByTestId('waiting-line')).toHaveLength(0);
     fireEvent.click(toggle);
-    expect(screen.getAllByTestId('waiting-line').map((l) => l.getAttribute('data-kind'))).toEqual(['review', 'proposal', 'amend']);
+    expect(screen.getAllByTestId('waiting-line').map((l) => l.getAttribute('data-kind'))).toEqual(['proposal', 'review', 'amend']);
   });
 
   it('keeps two open', async () => {

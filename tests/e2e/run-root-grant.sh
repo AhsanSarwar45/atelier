@@ -35,6 +35,8 @@ STUB
 chmod +x "$WORKBENCH_E2E_RUN/elevate"
 export ATELIER_SUDO_ELEVATE="$WORKBENCH_E2E_RUN/elevate"
 export ATELIER_SUDO_PROGRAM="${ATELIER_BINARY:-$ROOT/server/target/debug/atelier}"
+# The agent is scripted: it runs `atelier sudo request` when asked to.
+export BEADS_E2E_ACP_ADAPTERS="$ROOT/tests/fixtures/acp-adapters"
 # A failed run keeps its server log, so a failure can be read afterwards.
 keep_log() {
   local status=$?

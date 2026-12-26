@@ -101,7 +101,6 @@ import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
 import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
-import { grantIdsIn, RootAccessBar } from '@/workbench/root-access/root-access-bar';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { inWords, PERMISSION_MODE } from '@/workbench/sdk-message-text';
 import { SearchPanel } from '@/workbench/search-panel';
@@ -1498,11 +1497,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   const liveTasks = useMemo(() => byNumber(projectTasks.tasks), [projectTasks.tasks]);
   const allWaiting = useWaiting();
   const waitingHere = useMemo(() => waitingInChat(allWaiting, sessionId), [allWaiting, sessionId]);
-  // The root access the agent asked for, pinned under the top bar while it is live.
-  const grantIdList = grantIdsIn(view.items);
-  const grantKey = grantIdList.join(' ');
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the same ids keep the same list
-  const grantIds = useMemo(() => grantIdList, [grantKey]);
   const checklist = useMemo(
     () => checklistForTasks(projectTasks.tasks, reading, view.state),
     [projectTasks.tasks, reading, view.state],
@@ -3091,10 +3085,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           <TodoPanel items={checklist} onOpen={openTask} />
         </div>
       )}
-      <RootAccessBar ids={grantIds} />
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
-  ), [checklist, grantIds, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
+  ), [checklist, facts, plan, projectPath, sessionProvider, sessionId, sessionProfileName, view.context, view.menu.sharedLibrary, workflowStage]);
 
   const queuedList = useMemo(() => (
     <>
@@ -3815,10 +3808,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             answer it is waiting on. Drawn even while another program holds the
             chat: those messages are still the user's, and dropping one is
             something they can still do. */}
-        {/* What in this chat waits on the user's answer — a review, a
-            proposal, a plan change, a grid draft, an N/A request — above
-            everything else here, because the agent is stopped until they give
-            it (waiting-bar.tsx). */}
+        {/* Whatever in this chat needs the user, pinned by its importance
+            above everything else here (waiting-bar.tsx). */}
         <WaitingBar items={waitingHere} tasks={liveTasks} />
         {queuedList}
         {/* Nothing can run in a folder that has been removed: the way to bring it back

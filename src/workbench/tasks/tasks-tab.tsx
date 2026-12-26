@@ -27,6 +27,7 @@ import { cellFrom } from '@/lib/address';
 import { tasks as tasksApi } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
+import { ProposalAnswers } from '@/workbench/decisions';
 import { useProjectChats } from '@/workbench/grids/create-task';
 import GridsView from '@/workbench/grids/grids-view';
 import { claimShapeLabel } from '@/workbench/grids/task-cells';
@@ -35,11 +36,12 @@ import { ComposerPrefillContext, prefillChat } from '@/workbench/tasks/composer-
 import { lineForNewChat, NEW_TASK_LINE, startTaskIn } from '@/workbench/tasks/new-task';
 import { itemProgress } from '@/workbench/tasks/progress';
 import { isStale, STALE_REASON } from '@/workbench/tasks/stale';
-import { MergeBadge, ProposalActions, TaskCard, TaskStatusChip, ownerActions, shownStatus, type ShownStatus } from '@/workbench/tasks/task-card';
+import { ownerActions } from '@/workbench/tasks/task-actions';
+import { MergeBadge, TaskCard, TaskStatusChip, shownStatus, type ShownStatus } from '@/workbench/tasks/task-card';
 import { eventText } from '@/workbench/tasks/task-event-row';
 import { STATUS_LABEL, typeLabel, type Task, type TaskEvent, type TaskStatus } from '@/workbench/tasks/types';
 import { byNumber, LiveTasksContext, useTasks } from '@/workbench/tasks/use-tasks';
-import { refreshWaiting, useWaiting, waitingInProject, type Waiting } from '@/workbench/waiting';
+import { onTasksTab, refreshWaiting, useWaiting, waitingInProject, type Waiting } from '@/workbench/waiting';
 
 /** The order the groups are drawn in. */
 export const GROUP_ORDER: TaskStatus[] = ['in_progress', 'review', 'blocked', 'todo', 'done', 'cancelled'];
@@ -500,7 +502,7 @@ export default function TasksTab(props: Omit<Parameters<typeof TaskList>[0], 'sw
   );
 }
 
-/** A proposal, grid draft or N/A request in the Needs input section. */
+/** A task proposal in the Needs input section. */
 function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSession; onShowGrid?: (where: GridPlace) => void }) {
   return (
     <div
@@ -511,7 +513,7 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
       <span className="min-w-0 flex-1 basis-48 truncate text-sm">{item.says}</span>
       {chat && <span className="hidden max-w-48 shrink-0 truncate text-xs text-muted-foreground sm:inline">{chat.name || chat.title}</span>}
       {item.kind === 'proposal' && item.proposal !== null ? (
-        <ProposalActions projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
+        <ProposalAnswers projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} onAnswered={refreshWaiting} />
       ) : item.grid && onShowGrid ? (
         <Button
           type="button"
@@ -529,11 +531,13 @@ function WaitingRow({ item, chat, onShowGrid }: { item: Waiting; chat?: LiveSess
 
 /**
  * What in the project waits on the user, split the way the list draws it: the
- * tasks (in review, or with a plan change) by number, and the rest as lines.
+ * tasks (in review, with a plan change, or asking to merge) by number, and the
+ * proposals as lines. What a chat asks is answered in the chat, so it is not
+ * listed here.
  */
 export function waitingSection(items: Waiting[], filter: SessionFilter): { tasks: Set<number>; others: Waiting[] } {
-  const kept = items.filter((item) =>
-    filter === 'all' ? true : filter === 'unassigned' ? !item.sessionId : item.sessionId === filter.session);
+  const kept = items.filter((item) => onTasksTab(item) && (
+    filter === 'all' ? true : filter === 'unassigned' ? !item.sessionId : item.sessionId === filter.session));
   return {
     tasks: new Set(kept.flatMap((item) => (item.task !== null ? [item.task] : []))),
     others: kept.filter((item) => item.task === null),

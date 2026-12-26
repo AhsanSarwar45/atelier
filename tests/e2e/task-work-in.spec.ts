@@ -104,6 +104,7 @@ async function open(page: Page) {
   await page.route(/\/api\/workbench\/waiting/, (route) => route.fulfill({ json: [{
     key: 'proposal:7', kind: 'proposal', projectId: project!.id, sessionId: CHAT, task: null, proposal: 7,
     grid: null, row: null, col: null, title: p.title, says: `Proposal: ${p.title}`, short: 'Proposal', since: Date.now(),
+    importance: 'blocking', shows: { pinned: true, counted: true, announced: true },
   }] }));
   const trees = [
     { path: folder!, name: 'shop', branch: 'main', isMain: true, dirty: false, bytes: 0, chats: [{ sessionId: CHAT, title: 'Export order', state: 'idle' }] },

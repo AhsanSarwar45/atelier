@@ -2,14 +2,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 
 import { expect, test, type Page } from '@playwright/test';
-
-import { foldAll } from '../../src/workbench/fold';
-
-import type { ChatWidget } from '../../src/workbench/chat-widgets';
-import type { WbpEvent } from '../../src/workbench/protocol';
 
 /**
  * Root access for a chat, end to end, on the computer Atelier runs on. Settings
@@ -22,11 +16,10 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  * The root helper is the real program in test mode, run as this user on a scratch
  * root with stub tools. The passkey is Chrome's virtual authenticator.
  *
- * Run: ATELIER_SUDO_SOCKET="$WORKBENCH_E2E_RUN/sudo.sock" scripts/workbench-e2e.sh tests/e2e/root-grant.spec.ts
+ * Run: tests/e2e/run-root-grant.sh
  */
 
 const results = 'tests/results/root-grant';
-const CHAT = 'root-grant';
 const CODE = '424242';
 const socket = process.env.ATELIER_SUDO_SOCKET!;
 const binary = process.env.ATELIER_BINARY ?? join(process.cwd(), 'server/target/debug/atelier');
@@ -86,38 +79,23 @@ test.afterEach(async ({ request }) => {
   folder = null;
 });
 
-/** The chat as the agent left it: it ran `atelier sudo request`, which printed the card. */
-async function chatWith(page: Page, widget: ChatWidget) {
-  const common = { sessionId: CHAT, at: new Date(0).toISOString() };
-  const command = 'atelier sudo request';
-  const events: WbpEvent[] = [
-    { ...common, seq: 1, type: 'session.started', provider: 'claude', externalId: CHAT, model: 'opus', cwd: folder!, permissionMode: 'default' },
-    { ...common, seq: 2, type: 'tool.started', toolCallId: 'run', name: 'Bash', title: command, input: { command }, parentToolCallId: null },
-    { ...common, seq: 3, type: 'tool.completed', toolCallId: 'run', ok: true, output: `\`\`\`atelier-widget\n${JSON.stringify(widget)}\n\`\`\``, presented: [widget] },
-    { ...common, seq: 4, type: 'session.state', state: 'idle', label: 'Ready' },
-  ];
-  const view = foldAll(events);
-  await page.routeWebSocket(/\/api\/live/, (ws) => {
-    const server = ws.connectToServer();
-    server.onMessage((message) => {
-      const text = typeof message === 'string' ? message : gunzipSync(message).toString();
-      const frame = JSON.parse(text) as { scope?: string };
-      if (frame.scope !== CHAT) ws.send(message);
-    });
-    if (new URL(ws.url()).searchParams.get('chat') === CHAT) {
-      setTimeout(() => ws.send(JSON.stringify({ tag: 'chat.snapshot', scope: CHAT, data: JSON.stringify(view) })), 200);
-    }
-  });
-  const row = { sessionId: CHAT, externalId: CHAT, provider: 'claude', title: 'Root access', name: 'Root access', state: 'idle', lastActiveAt: new Date(0).toISOString(), cwdHint: folder!, runningElsewhere: false, externalSession: null };
+/** A chat whose agent has just run `atelier sudo request`, which printed the grant's card. */
+async function chatWith(page: Page, grant: { id: string }) {
+  const command = async (data: Record<string, unknown>) => {
+    const answer = await page.request.post('/api/workbench/command', { data });
+    expect(answer.ok(), await answer.text()).toBe(true);
+    return (await answer.json()) as { id: string };
+  };
+  const { id } = await command({ type: 'session.start', projectId: project!.id, projectPath: folder!, provider: 'claude', permissionMode: 'default' });
+  await command({ type: 'prompt.send', sessionId: id, text: `ask for root access ${grant.id}` });
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());
     url.searchParams.set('include_test', 'true');
     await route.continue({ url: url.toString() });
   });
-  await page.route(/\/api\/workbench\/restore(?:\?.*)?$/, (route) => route.fulfill({ json: [row] }));
-  await page.route(new RegExp(`/api/workbench/session/${CHAT}$`), (route) => route.fulfill({ json: { ...row, origin: 'terminal', cwd: folder! } }));
-  await page.goto(`${origin}/project?id=${project!.id}&tab=chat&chat=${CHAT}`);
+  await page.goto(`${origin}/project?id=${project!.id}&tab=chat&chat=${id}`);
+  await expect(bar(page)).toBeVisible({ timeout: 30_000 });
 }
 
 const card = (page: Page) => page.locator('[data-testid="chat-widget"][data-widget="root-grant"]');
@@ -142,12 +120,12 @@ test('an agent\'s grant is approved in the chat with the computer password, and 
     packages: { install: ['pipewire'], reinstall: [], remove: [] }, services: [{ name: 'wireplumber', actions: ['restart'] }],
     files: ['/etc/pipewire/pipewire.conf'],
   }))) as { id: string };
-  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
-  await expect(page.getByTestId('root-access-bar').getByText('Fix audio after the kernel update')).toBeVisible();
+  await chatWith(page, grant);
+  await expect(bar(page).getByText('Fix audio after the kernel update')).toBeVisible();
 
   expect(() => sudo(['package', 'install', grant.id, 'pipewire'])).toThrow();
-  await page.getByTestId('root-access-bar').getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByTestId('root-access-bar').getByText('Approved')).toBeVisible();
+  await bar(page).getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(bar(page).getByText('Approved')).toBeVisible();
 
   sudo(['package', 'install', grant.id, 'pipewire']);
   expect(() => sudo(['package', 'install', grant.id, 'openssh-server'])).toThrow();
@@ -172,17 +150,17 @@ test('a slow password still approves, says what it is waiting for, and opens one
       title: 'Restart audio', why: 'wireplumber is stuck', minutes: 30, scope: 'listed',
       services: [{ name: 'wireplumber', actions: ['restart'] }],
     }))) as { id: string };
-    await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
-    const bar = page.getByTestId('root-access-bar');
-    await bar.getByRole('button', { name: 'Approve', exact: true }).click();
-    await expect(bar.getByText('Waiting for your password in the system window')).toBeVisible({ timeout: 5_000 });
-    await expect(bar.getByRole('button', { name: /Approve/ })).toBeDisabled();
+    await chatWith(page, grant);
+    const pin = bar(page);
+    await pin.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(pin.getByText('Waiting for your password in the system window')).toBeVisible({ timeout: 5_000 });
+    await expect(pin.getByRole('button', { name: /Approve/ })).toBeDisabled();
     await page.screenshot({ path: join(results, 'waiting-for-password.png') });
     // Past the ten seconds an ordinary request gets.
     await page.waitForTimeout(11_000);
-    await expect(bar.getByRole('alert')).toHaveCount(0);
-    await expect(bar.getByText('Approved')).toBeVisible({ timeout: 30_000 });
-    await expect(bar.getByRole('alert')).toHaveCount(0);
+    await expect(pin.getByRole('alert')).toHaveCount(0);
+    await expect(pin.getByText('Approved')).toBeVisible({ timeout: 30_000 });
+    await expect(pin.getByRole('alert')).toHaveCount(0);
     const opened = readFileSync(join(run, 'elevate.log'), 'utf8').trim().split('\n').filter(Boolean);
     expect(opened, 'the password window was opened once').toHaveLength(1);
   } finally {
@@ -198,7 +176,7 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
       packages: { install: [], reinstall: ['akmod-nvidia', 'xorg-x11-drv-nvidia', 'xorg-x11-drv-nvidia-cuda-libs'], remove: [] },
       services: [], files: ['/etc/modprobe.d/nvidia-installer-disable-nouveau.conf'],
     }))) as { id: string };
-    await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+    await chatWith(page, grant);
     const box = page.getByTestId('root-grant-line');
     await expect(box).toContainText('Reinstall the graphics driver');
     const overflow = await box.evaluate((el) => [...el.querySelectorAll('*')].some((child) => child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'visible'));
@@ -208,12 +186,12 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
 }
 
 /*
- * The grant pinned above the transcript. A chat's live grant (waiting or
- * approved) sits in a bar under the chat's top bar, beside the Tasks bar, so it
- * stays in view while the agent works and its changed commands pile up. The
- * transcript keeps one line where the agent asked.
+ * The grant pinned above the composer, with everything else that needs the
+ * user (waiting-bar.tsx). It is there while the grant waits or runs, so it
+ * stays in view while the agent works. The transcript keeps one line where the
+ * agent asked.
  */
-const bar = (page: Page) => page.getByTestId('root-access-bar');
+const bar = (page: Page) => page.locator('[data-testid="waiting-line"][data-kind="root-access"]');
 const barToggle = (page: Page) => bar(page).getByRole('button', { name: /^Root access/ });
 
 function ask(title: string, scope: 'listed' | 'anything' = 'listed'): { id: string } {
@@ -223,10 +201,10 @@ function ask(title: string, scope: 'listed' | 'anything' = 'listed'): { id: stri
   }))) as { id: string };
 }
 
-test('a waiting grant is pinned above the transcript, which shows one line for it', async ({ page }) => {
+test('a waiting grant is pinned above the composer, and the transcript shows one line for it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: fix audio');
-  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await chatWith(page, grant);
   await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByTestId('root-grant-line')).toContainText('Pinned: fix audio');
@@ -236,7 +214,7 @@ test('a waiting grant is pinned above the transcript, which shows one line for i
 test('once approved, the bar folds to one line with the time left and stays in view', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: fold once answered');
-  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await chatWith(page, grant);
   await bar(page).getByRole('button', { name: 'Approve' }).click();
   await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(barToggle(page)).toContainText(/\d+ (h|min)( \d+ min)? left/);
@@ -249,7 +227,7 @@ test('the bar opens and shuts from the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: keyboard');
   sudo(['approve', grant.id, '--challenge', (JSON.parse(sudo(['status', grant.id, '--json'])) as { challenge: string }).challenge]);
-  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await chatWith(page, grant);
   await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await barToggle(page).focus();
   await page.keyboard.press('Enter');
@@ -262,20 +240,20 @@ test('the bar opens and shuts from the keyboard', async ({ page }) => {
 test('a grant for any command shows its warning with no box inside the bar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: any command', 'anything');
-  await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+  await chatWith(page, grant);
   await expect(bar(page).getByText('Any command as root')).toBeVisible();
   const boxes = await bar(page).evaluate((root) => [...root.querySelectorAll('*')].filter((el) => {
     const s = getComputedStyle(el);
     return ['Top', 'Right', 'Bottom', 'Left'].every((side) => parseFloat(s.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0);
   }).filter((el) => !el.matches('button, input, [role="checkbox"], [data-slot="badge"]')).length);
-  expect(boxes, 'boxes drawn inside the root access bar').toBe(0);
+  expect(boxes, 'boxes drawn inside the root access pin').toBe(0);
 });
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
   test(`the bar fits on a ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
     const grant = ask('Reinstall the graphics driver and rebuild the initramfs after a failed kernel update that left the NVIDIA module unbuilt');
-    await chatWith(page, { type: 'root-grant', id: grant.id } as unknown as ChatWidget);
+    await chatWith(page, grant);
     await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
     const overflow = await bar(page).evaluate((el) => [...el.querySelectorAll('*')].some((child) => child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'visible'));
     expect(overflow).toBe(false);

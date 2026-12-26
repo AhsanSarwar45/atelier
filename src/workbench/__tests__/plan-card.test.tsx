@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PlanProposalCard } from '@/workbench/transcript-rows';
+
+import { PlanProposalCard } from '@/workbench/ask-cards';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 const { sendCommand } = vi.hoisted(() => ({ sendCommand: vi.fn().mockResolvedValue({}) }));

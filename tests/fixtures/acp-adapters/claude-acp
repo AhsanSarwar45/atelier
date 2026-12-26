@@ -435,6 +435,8 @@ async function longCommand(id, params) {
  * this state is what its orchestrator must be told about.
  */
 const ASK_PERMISSION = 'ask permission';
+/** Runs `atelier sudo request`, whose output is the card of the root grant named here. */
+const ASK_ROOT_ACCESS = /ask for root access ([\w-]+)/;
 /** A worker's report to its orchestrator, which the orchestrator only notes. */
 const WORKER_REPORT = /Worker "[^"]+" (finished|is waiting for an answer|was stopped|stopped with an error)/;
 /** How every watcher's check asks for its answer (routes/workbench/watchers.rs). */
@@ -676,6 +678,17 @@ async function turn(id, params) {
   }
   if (asked.includes(LONG_COMMAND)) {
     await longCommand(id, params);
+    return;
+  }
+  const rootGrant = asked.match(ASK_ROOT_ACCESS);
+  if (rootGrant) {
+    const send = (update) => say({ method: 'session/update', params: { sessionId: params?.sessionId, update } });
+    const toolCallId = `root-access-${id}`;
+    const command = 'atelier sudo request';
+    send({ sessionUpdate: 'tool_call', toolCallId, title: command, kind: 'execute', status: 'in_progress', rawInput: { command } });
+    const card = JSON.stringify({ type: 'root-grant', id: rootGrant[1] });
+    send({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', rawOutput: `\`\`\`atelier-widget\n${card}\n\`\`\`\n` });
+    endTurn(id, params?.sessionId, 'end_turn');
     return;
   }
   if (asked.includes(ASK_PERMISSION)) {

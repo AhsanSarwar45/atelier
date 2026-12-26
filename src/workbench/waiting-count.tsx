@@ -8,10 +8,10 @@
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { useWaiting, waitingInProject } from '@/workbench/waiting';
+import { counted, onTasksTab, useWaiting, waitingInProject } from '@/workbench/waiting';
 
 export function WaitingCount({ projectId, className }: { projectId: string; className?: string }) {
-  const count = waitingInProject(useWaiting(), projectId).length;
+  const count = counted(waitingInProject(useWaiting(), projectId)).length;
   if (count === 0) return null;
   const label = `${count} waiting for you`;
   return (
@@ -33,11 +33,12 @@ export function WaitingCount({ projectId, className }: { projectId: string; clas
 }
 
 /**
- * The same count on the Tasks tab's label, which lists these first. Smaller,
+ * How many of them are tasks and proposals, on the label of the Tasks tab,
+ * which lists those first. Smaller,
  * and with no hover label: the tab is one of three in a row of words.
  */
 export function TasksTabCount({ projectId }: { projectId: string }) {
-  const count = waitingInProject(useWaiting(), projectId).length;
+  const count = counted(waitingInProject(useWaiting(), projectId)).filter(onTasksTab).length;
   if (count === 0) return null;
   return (
     <Badge

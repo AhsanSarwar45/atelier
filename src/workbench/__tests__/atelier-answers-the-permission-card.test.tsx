@@ -18,11 +18,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PermissionCard } from '@/workbench/ask-cards';
 import { AutoApprovePicker } from '@/workbench/chat-tab';
 import { asView, foldAll, reduce, EMPTY, type TranscriptAsk } from '@/workbench/fold';
 import { type AskOption, type WbpEvent } from '@/workbench/protocol';
 import { PERMISSION_MODE } from '@/workbench/sdk-message-text';
-import { PermissionCard } from '@/workbench/transcript-rows';
 
 const sendCommand = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock('@/workbench/use-session', async (real) => ({

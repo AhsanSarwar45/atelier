@@ -22,7 +22,7 @@ import { ImageComparisonView } from '@/workbench/image-comparison';
 import { ImageViewer } from '@/workbench/image-viewer';
 import { useOpenPath } from '@/workbench/open-path';
 import type { LookableImage } from '@/workbench/protocol';
-import { RootGrantLine } from '@/workbench/root-access/root-access-bar';
+import { RootGrantLine } from '@/workbench/root-access/root-grant-line';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
 import { TaskEventRow } from '@/workbench/tasks/task-event-row';
 import { TaskTypesCard } from '@/workbench/tasks/task-types-card';

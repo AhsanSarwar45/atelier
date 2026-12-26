@@ -58,7 +58,7 @@ interface WorkbenchListener {
 
 /** One thing that changed on the server (server/src/workbench/changes.rs). */
 export interface Change {
-  /** `tasks`, `grids`, `runs`, `taskTypes` or `tasksSwitch`. */
+  /** `tasks`, `grids`, `asks`, `rootAccess`, `runs`, `taskTypes` or `tasksSwitch`. */
   kind: string;
   /** The project id; for `runs`, the project folder; `*` for every project. */
   key: string;
@@ -105,6 +105,27 @@ const changers = new Set<(said: ChangesFrame) => void>();
  * tells it exactly what changed in between and nothing is lost.
  */
 let changesRev: number | null = null;
+
+/**
+ * The version of the server this window's front end came with: the first one a
+ * connection named. A later connection that names another one means Atelier was
+ * updated while the window was away, and a front end of the old version may not
+ * understand the new server, so the window reloads.
+ */
+let serverVersion: string | null = null;
+
+function heardVersion(said: string): void {
+  let version: unknown;
+  try {
+    version = (JSON.parse(said) as { version?: unknown } | null)?.version;
+  } catch {
+    return;
+  }
+  if (typeof version !== 'string' || version === '') return;
+  const before = serverVersion;
+  serverVersion = version;
+  if (before !== null && before !== version) window.location.reload();
+}
 
 let source: WebSocket | null = null;
 /** Nothing is waiting to be unpacked. */
@@ -327,6 +348,9 @@ function heard(raw: string): void {
       changers.forEach((tell) => tell(told));
       return;
     }
+    case 'server':
+      heardVersion(said);
+      return;
     case 'bootstrap':
       bootstrappers.forEach((tell) => tell(said));
       return;
@@ -638,6 +662,7 @@ export function forgetEverything(): void {
   updaters.clear();
   changers.clear();
   changesRev = null;
+  serverVersion = null;
   missed = false;
   close();
   if (again !== null) {

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
+import { PinActions } from '@/workbench/pin-row';
 import type { RootGrantPackages, RootGrantService } from '@/workbench/protocol';
 import { onTheComputer, signChallenge } from '@/workbench/root-access/passkey';
 import { sendCommand } from '@/workbench/use-session';
@@ -187,14 +188,13 @@ export function GrantIcon({ grant }: { grant: RootGrant }) {
  * deny it; later revoke it, or undo what it changed. The root helper holds
  * the grant; this only reads it and passes the user's answers on.
  *
- * `titled` draws the title, reason and state at the top; the bar leaves them
- * out because its own row shows them.
+ * The title and state are on the line it opens from. Drawn only through
+ * `decisions.tsx`.
  */
-export function RootGrantDetails({ id, grant, read, titled = true }: {
+export function RootGrantDetails({ id, grant, read }: {
   id: string;
   grant: RootGrant;
   read: () => void;
-  titled?: boolean;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -211,7 +211,7 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
   };
 
   const adding = grant.state === 'approved' && grant.added ? grant.added : null;
-  // Kept on the grant, not here, so the bar, the transcript line and a reload
+  // Kept on the grant, not here, so the pin, the transcript line and a reload
   // all show the same approval, and none can start a second one.
   const approving = grant.state === 'waiting' ? grant.approval ?? null : null;
   const shownProblem = problem ?? (approving ? null : grant.problem ?? null);
@@ -245,17 +245,7 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-state={grant.state}>
-      {titled && (
-        <div className="flex min-w-0 items-start gap-2">
-          <GrantIcon grant={grant} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-foreground">{grant.title}</p>
-            <p className="text-sm text-t-secondary">{grant.why}</p>
-          </div>
-          <GrantBadge grant={grant} />
-        </div>
-      )}
-      {!titled && <p className="text-sm text-t-secondary">{grant.why}</p>}
+      <p className="text-sm text-t-secondary">{grant.why}</p>
 
       <p className="text-xs text-t-tertiary">
         Root access for {grant.minutes} min{left ? ` · ${left}` : ''}
@@ -303,9 +293,9 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
 
       {shownProblem && <p role="alert" className="text-sm text-danger">{shownProblem}</p>}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <PinActions>
         {asking && (
-          <Button variant="success" size="sm" disabled={busy || !!approving} onClick={approve}>
+          <Button size="sm" disabled={busy || !!approving} onClick={approve}>
             {(busy || approving) && <Spinner />} Approve
           </Button>
         )}
@@ -330,18 +320,7 @@ export function RootGrantDetails({ id, grant, read, titled = true }: {
             Undo all
           </Button>
         )}
-      </div>
+      </PinActions>
     </div>
   );
-}
-
-/** Root access an agent asked for, drawn as a card of its own. */
-export function RootGrantCard({ id }: { id: string }) {
-  const { grant, problem, read } = useRootGrant(id);
-  if (!grant) {
-    return problem
-      ? <p role="alert" className="text-sm text-danger">{problem}</p>
-      : <p className="flex items-center gap-2 text-sm text-t-tertiary"><Spinner /> Loading…</p>;
-  }
-  return <RootGrantDetails id={id} grant={grant} read={read} />;
 }

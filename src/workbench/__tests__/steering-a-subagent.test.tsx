@@ -18,10 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
 import { AgentView } from '@/workbench/agent-view';
+import { PermissionCard } from '@/workbench/ask-cards';
 import { asView, foldAll, type SubagentRow } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
 import { SubagentPanel } from '@/workbench/subagent-panel';
-import { PermissionCard } from '@/workbench/transcript-rows';
 
 /** When all of this happened. */
 const OFF = '2026-08-20T09:00:00.000Z';

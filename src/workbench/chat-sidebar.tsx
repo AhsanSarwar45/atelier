@@ -364,8 +364,9 @@ interface ChatRowProps {
   onEnd: (row: RestoreRow) => void;
   onMenu: (row: RestoreRow, at: PointerAt) => void;
   /**
-   * What in this chat waits on the user besides its own question: "Review"
-   * for one review, "Needs input" for anything else (`waiting.ts`).
+   * What in this chat waits on the user: "Review" for one review, "Needs
+   * input" for anything else (`waiting.ts`). Not drawn beside a chip that
+   * already says the chat needs input.
    */
   waiting?: string | null;
 }
@@ -389,7 +390,7 @@ function sameRow(a: RestoreRow, b: RestoreRow): boolean {
  * whenever any chat says anything: an agent answering in one chat redrew every
  * row of forty, chips, tooltips and all, on every word (bw-4slk).
  */
-const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd, onMenu, waiting = null }: ChatRowProps) {
+const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd, onMenu, waiting: waits = null }: ChatRowProps) {
   const key = rowKey(row);
   const closable = canClose(row);
   const stage = useWorkflowStage(row.sessionId);
@@ -424,6 +425,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
   // nothing for a session that reports neither a state nor a verb, and
   // that clause would otherwise open a line under the name saying
   // nothing anybody can read.
+  const waiting = state.waiting ? null : waits;
   const says =
     busy ||
     ending ||
@@ -708,8 +710,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
               says && <ChatStateChip state={rowState} testId="row-pill" className="h-5 min-w-0 max-w-full shrink" />
             )}
             {/*
-              A review, proposal, plan change, grid draft or N/A request in this
-              chat, drawn the way a permission question is: the agent is as
+              A review, merge request, proposal or plan change in this chat, drawn the way a permission question is: the agent is as
               stopped, and the user as needed, whatever the chat's own state
               says. A sleeping chat's chip draws nothing, so this can be alone.
             */}

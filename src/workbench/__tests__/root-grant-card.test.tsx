@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
 import { onTheComputer } from '@/workbench/root-access/passkey';
-import { RootAccessBar } from '@/workbench/root-access/root-access-bar';
+import { useWaiting, type Waiting } from '@/workbench/waiting';
+import { WaitingBar } from '@/workbench/waiting-bar';
 
 // Whether the page is open on the computer Atelier runs on: there the user
 // approves with their password, elsewhere with a passkey.
@@ -14,7 +15,7 @@ vi.mock('@/workbench/root-access/passkey', async (original) => ({
 }));
 
 /**
- * Root access asked for by an agent is pinned in the chat's Root access bar,
+ * Root access asked for by an agent is pinned above the chat's composer,
  * and the transcript keeps one line for it. It lists
  * exactly what the agent may do as root, and the user approves it once, with
  * a passkey from another device or with their password on the computer
@@ -71,10 +72,19 @@ afterEach(() => {
 });
 
 const widget = { type: 'root-grant', id: 'g1' } as unknown as ChatWidget;
-/** The chat's bar with this one grant in it. */
-const pinned = () => render(<RootAccessBar ids={['g1']} />);
+const PIN: Waiting = {
+  key: 'root-access:g1:waiting', kind: 'root-access', importance: 'blocking', shows: { pinned: true, counted: true, announced: true },
+  projectId: 'p1', sessionId: 's1', task: null, proposal: null, grid: null, row: null, col: null, grant: 'g1',
+  title: 'Fix audio after the kernel update', says: 'Root access: Fix audio after the kernel update', short: 'Root access', since: 1,
+};
+/** The chat's pins with this one grant in them. */
+function Pins() {
+  useWaiting();
+  return <WaitingBar items={[PIN]} tasks={new Map()} />;
+}
+const pinned = () => render(<Pins />);
 
-describe('the root access bar', () => {
+describe('the pinned root access', () => {
   it('opens a waiting grant itself, and folds it to one line once approved', async () => {
     pinned();
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeVisible();
@@ -86,11 +96,12 @@ describe('the root access bar', () => {
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
   });
 
-  it('draws nothing once the grant has ended', async () => {
+  it('asks what is pinned again once the grant has ended, so its pin goes', async () => {
     grant = { ...waiting(), state: 'ended' };
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/workbench/waiting')).length;
     pinned();
-    await waitFor(() => expect(sent.some((body) => body.type === 'sudo.status')).toBe(true));
-    expect(screen.getByTestId('root-access-bar').closest('[hidden]')).not.toBeNull();
+    // Once on opening, and again because the grant is over.
+    await waitFor(() => expect(reads()).toBeGreaterThan(1));
   });
 });
 
@@ -106,8 +117,8 @@ describe('the root access line in the transcript', () => {
 describe('root access card', () => {
   it('lists what the agent asked for and why', async () => {
     pinned();
-    const card = await screen.findByTestId('root-access-bar');
-    expect(await screen.findByText('Fix audio after the kernel update')).toBeVisible();
+    const card = await screen.findByTestId('waiting-bar');
+    expect(await screen.findByText('Root access: Fix audio after the kernel update')).toBeVisible();
     expect(screen.getByText('wireplumber crashes on the new kernel')).toBeVisible();
     for (const item of ['pipewire', '/etc/pipewire/pipewire.conf', '/etc/modprobe.d/alsa-base.conf']) {
       expect(within(card).getAllByText(item, { exact: false }).length).toBeGreaterThan(0);
@@ -240,7 +251,7 @@ describe('a grant that names commands', () => {
       commands: [['grub2-mkconfig', '-o', '/boot/grub2/grub.cfg']] };
     vi.mocked(onTheComputer).mockReturnValue(true);
     pinned();
-    const bar = await screen.findByTestId('root-access-bar');
+    const bar = await screen.findByTestId('waiting-bar');
     expect(await within(bar).findByText('grub2-mkconfig -o /boot/grub2/grub.cfg')).toBeVisible();
     expect(within(bar).getByText('Run')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

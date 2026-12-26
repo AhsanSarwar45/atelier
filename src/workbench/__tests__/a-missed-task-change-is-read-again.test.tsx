@@ -60,7 +60,7 @@ class FakeStream {
 }
 
 const REVIEW: Waiting = {
-  key: 'review:p1:64:6', kind: 'review', projectId: 'p1', sessionId: 's1',
+  key: 'review:p1:64:6', kind: 'review', importance: 'important', shows: { pinned: true, counted: true, announced: true }, projectId: 'p1', sessionId: 's1',
   task: 64, proposal: null, grid: null, row: null, col: null,
   title: 'Focus returns to + New', says: '#64 is ready for review', short: '#64 ready for review', since: 1,
 };

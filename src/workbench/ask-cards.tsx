@@ -1,0 +1,542 @@
+/**
+ * The cards a chat's agent asks with: a tool permission, a question and a
+ * proposed plan. Each is drawn where the agent asked, in the transcript, and,
+ * for its pin above the composer, with the same answers in the pins' layout
+ * (`pin-row.tsx`).
+ *
+ * Drawn only through `decisions.tsx`.
+ */
+'use client';
+
+import { memo, useState, type ReactNode } from 'react';
+
+import { MarkdownBody } from '@/components/markdown-body';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
+import { Input } from '@/components/ui/input';
+import { Panel } from '@/components/ui/panel';
+import { RadioGroup, RadioGroupItem, RadioGroupOption } from '@/components/ui/radio-group';
+import { Textarea } from '@/components/ui/textarea';
+import { Tooltip } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+import { PinActions, PinRow } from '@/workbench/pin-row';
+import type { AskOption } from '@/workbench/protocol';
+import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
+import { sendCommand, type TranscriptItem } from '@/workbench/use-session';
+
+/** An open card's frame. A pin has its own, and has already said the title. */
+function OpenCard({ pinned, children, ...card }: { pinned: boolean; children: ReactNode; 'data-testid': string } & Record<`data-${string}`, string | undefined>) {
+  if (pinned) return <div data-testid="pin-answers">{children}</div>;
+  return <Panel tone="attention" inset="md" {...card}>{children}</Panel>;
+}
+
+/** What sends an answer, where every pin has its answers when it is in one. */
+function Footer({ pinned, children }: { pinned: boolean; children: ReactNode }) {
+  return <div className="mt-3">{pinned ? <PinActions>{children}</PinActions> : <div className="flex justify-end">{children}</div>}</div>;
+}
+
+/**
+ * One permission card. Collapses to its answer once the human has clicked.
+ *
+ * `sentBy` and `askedBy` are set when a SUBAGENT raised the question. The
+ * card then says whose question it is, because a card that reads as the chat's
+ * own when a subagent raised it is asking the user to allow something nobody in
+ * front of them chose to do (docs/agent-workbench.md §8.2.7).
+ */
+export const PermissionCard = memo(function PermissionCard({
+  sessionId,
+  askId,
+  title,
+  toolName,
+  options,
+  question,
+  allowText,
+  secret,
+  href,
+  chosen,
+  chosenBy,
+  sentBy,
+  askedBy,
+  says,
+}: {
+  sessionId: string;
+  askId: string;
+  title: string;
+  toolName: string;
+  options: AskOption[];
+  question?: boolean;
+  allowText?: boolean;
+  secret?: boolean;
+  href?: string;
+  chosen: string | null;
+  chosenBy?: typeof ANSWERED_BY_APP;
+  sentBy?: string | null;
+  askedBy?: string | null;
+  /** Drawn as a pin that says this. */
+  says?: string;
+}) {
+  const [pending, setPending] = useState<string | null>(null);
+  const [answer, setAnswer] = useState('');
+  // What it says about who is asking. A brief where the row had one, and the
+  // plain fact where it did not: either way the user is told this is not the
+  // agent they are talking to.
+  const raisedBy = sentBy ? askedBy || 'a subagent of this chat' : null;
+
+  if (chosen) {
+    // What was chosen is an option id in the agent's own vocabulary — Claude
+    // refuses with "reject", another agent with something else — so the id is
+    // no use for telling a refusal from a permission. Its kind is the
+    // protocol's word and is the same everywhere, and the option it belongs to
+    // is right here. Comparing the id against "deny" instead meant that
+    // pressing No on a real ACP card left the card reading "Denied · Edit
+    // notes.txt" only in a test: live, it said "Allowed" for a tool the user
+    // had just refused (bw-t26l.20).
+    // A card can also be settled by nobody. Stopping a turn, or losing the
+    // provider under it, closes every card still open and marks it with
+    // NOBODY_ANSWERED — a word no agent offers as an option, so it matched
+    // nothing here and fell through the `?? 'allow_once'` below to be drawn as
+    // ALLOWED. A card saying the user allowed a tool they never answered is the
+    // one thing a permission card exists to prevent (bw-t26l.20).
+    // A card the app responded to says so. "Allowed" is a sentence about the
+    // owner — it is what every other resolved card on this screen means — and
+    // in the app's own permission mode they were never asked. A record of
+    // approvals they cannot tell apart from their own is the thing that would make
+    // the mode untrustworthy (bw-0z25.1).
+    const answered =
+      chosen === NOBODY_ANSWERED
+        ? 'Stopped'
+        : question
+          ? 'Answered'
+          : refuses(options.find((o) => o.id === chosen)?.kind ?? 'allow_once')
+            ? 'Denied'
+            : chosenBy === ANSWERED_BY_APP
+              ? 'Approved automatically'
+              : 'Allowed';
+    return (
+      <Panel
+        data-testid="permission-card"
+        data-ask-state="resolved"
+        data-ask-id={askId}
+        data-answered-by={chosenBy ?? undefined}
+        data-tool-name={toolName}
+        data-sent-by={sentBy ?? undefined}
+        className="text-sm text-muted-foreground"
+      >
+        <span data-testid="permission-resolved" className="font-medium text-foreground">
+          {answered}
+        </span>
+        {' · '}
+        {title}
+      </Panel>
+    );
+  }
+
+  const from = raisedBy && (
+    <Tooltip label={raisedBy}>
+      <div data-testid="permission-asked-by" className="mb-1 truncate text-xs text-muted-foreground">
+        Asked by {raisedBy}
+      </div>
+    </Tooltip>
+  );
+  // Only when it says something the title did not. An ACP permission
+  // request carries one human sentence for the call — "Edit notes.txt" —
+  // and it arrives as both the name and the detail, so the card asked
+  // "Allow Edit notes.txt?" and then repeated "Edit notes.txt" underneath
+  // it in mono, as though the second line were the file it was about
+  // (bw-t26l.20). Agents that do send a bare tool name still get both.
+  const detail = title !== toolName && <div className="break-all font-mono text-xs text-muted-foreground">{title}</div>;
+  const link = href && (
+    <p className="mt-2 break-all text-xs">
+      <Button mode="link" underlined="solid" size="inherit" asChild>
+        <a href={href} target="_blank" rel="noreferrer">Open {href}</a>
+      </Button>
+    </p>
+  );
+  const buttons = options.map((o) => (
+    <Button
+      key={o.id}
+      size="sm"
+      // The refusal is drawn as the quiet one. Asking whether the kind
+      // was "deny" was asking about a word ACP does not use, so on every
+      // real card the No button came out styled exactly like the Yes
+      // beside it — the two answers to the question offered with equal
+      // weight (bw-t26l.20).
+      variant={refuses(o.kind) ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'primary'}
+      disabled={pending !== null}
+      data-testid={`permission-${o.id}`}
+      // The option's id is the agent's own word — Claude says
+      // "allow-once", another agent says something else — while its ACP
+      // kind is the protocol's, and the same for every agent. Both are on
+      // the button so anything looking for "the one that allows" can ask
+      // for the kind rather than guess at a vocabulary (bw-t26l.20).
+      data-ask-kind={o.kind}
+      onClick={() => {
+        setPending(o.id);
+        void sendCommand({ type: 'ask.answer', sessionId, askId, optionId: o.id }).catch(() =>
+          setPending(null),
+        );
+      }}
+    >
+      {o.label}
+    </Button>
+  ));
+  const typed = allowText && (
+    <form
+      className="flex min-w-64 flex-1 gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!answer.trim() || pending !== null) return;
+        setPending('text');
+        void sendCommand({ type: 'ask.answer', sessionId, askId, optionId: 'text', value: answer }).catch(() =>
+          setPending(null),
+        );
+      }}
+    >
+      <Input
+        type={secret ? 'password' : 'text'}
+        value={answer}
+        onChange={(event) => setAnswer(event.target.value)}
+        disabled={pending !== null}
+        aria-label="Answer"
+        className="min-w-0 flex-1"
+      />
+      <Button type="submit" size="sm" disabled={!answer.trim() || pending !== null}>Answer</Button>
+    </form>
+  );
+
+  if (says !== undefined) {
+    return (
+      <PinRow says={says} detail={(from || detail || link) && <>{from}{detail}{link}</>} actions={buttons.length > 0 && buttons}>
+        {typed && <div className="flex">{typed}</div>}
+      </PinRow>
+    );
+  }
+  return (
+    <Panel
+      tone="attention"
+      inset="md"
+      data-testid="permission-card"
+      data-ask-state="open"
+      data-ask-id={askId}
+      data-tool-name={toolName}
+      data-sent-by={sentBy ?? undefined}
+    >
+      {from}
+      <div className="text-sm font-medium text-foreground">{question ? toolName : `Allow ${toolName}?`}</div>
+      {detail && <div className="mt-0.5">{detail}</div>}
+      {link}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {buttons}
+        {typed}
+      </div>
+    </Panel>
+  );
+});
+
+export const PlanProposalCard = memo(function PlanProposalCard({
+  item,
+  sessionId,
+  pinned = false,
+}: {
+  item: Extract<TranscriptItem, { kind: 'plan' }>;
+  sessionId: string;
+  pinned?: boolean;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const [pending, setPending] = useState(false);
+  const action = item.actions.find((candidate) => candidate.id === selected) ?? null;
+
+  if (item.status === 'proposed' && item.actions.length === 0) {
+    return (
+      <Panel data-testid="plan-card" data-plan-state="published" className="space-y-3">
+        <div className="text-sm font-medium text-foreground">Plan</div>
+        <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
+      </Panel>
+    );
+  }
+
+  if (item.status !== 'proposed') {
+    const resolved = item.actions.find((candidate) => candidate.id === item.actionId);
+    return (
+      <Panel data-testid="plan-card" data-plan-state={item.status} className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium text-foreground">Proposed plan</span>
+          <Badge variant="secondary">{item.status === 'changes_requested' ? 'Changes requested' : item.status}</Badge>
+        </div>
+        <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
+        {/* The badge already says changes were asked for; the text is what is left to show. */}
+        {item.feedback ? (
+          <Panel tone="nested" inset="md" data-testid="plan-feedback" role="group" aria-label="Requested changes">
+            <p className="whitespace-pre-wrap text-sm text-foreground">{item.feedback}</p>
+          </Panel>
+        ) : (
+          <div className="text-xs text-muted-foreground">{resolved?.label ?? item.actionId}</div>
+        )}
+      </Panel>
+    );
+  }
+
+  return (
+    <OpenCard pinned={pinned} data-testid="plan-card" data-plan-state="proposed">
+      {!pinned && <div className="text-sm font-medium text-foreground">Proposed plan</div>}
+      <Panel tone="nested" inset="md" className={cn(!pinned && 'mt-3')}>
+        <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
+      </Panel>
+      <RadioGroup
+        className="mt-3"
+        aria-label="What to do with the plan"
+        value={selected ?? ''}
+        onValueChange={setSelected}
+      >
+        {item.actions.map((candidate) => (
+          <RadioGroupOption key={candidate.id} value={candidate.id} means={candidate.description}>
+            <span className="font-medium">{candidate.label}</span>
+          </RadioGroupOption>
+        ))}
+      </RadioGroup>
+      {action?.acceptsFeedback && (
+        <Textarea
+          className="mt-3 min-h-24"
+          aria-label="Requested plan changes"
+          placeholder="Describe what should change"
+          value={feedback}
+          onChange={(event) => setFeedback(event.target.value)}
+        />
+      )}
+      <Footer pinned={pinned}>
+        <Button
+          size="sm"
+          disabled={!action || pending || (action.acceptsFeedback === true && !feedback.trim())}
+          onClick={() => {
+            if (!action) return;
+            setPending(true);
+            void sendCommand({
+              type: 'plan.respond', sessionId, proposalId: item.id,
+              response: { actionId: action.id, ...(feedback.trim() ? { feedback: feedback.trim() } : {}) },
+            }).catch(() => setPending(false));
+          }}
+        >
+          {pending ? 'Sending…' : 'Continue'}
+        </Button>
+      </Footer>
+    </OpenCard>
+  );
+});
+
+/** The custom answer's place in a single-answer question's radio group. */
+const CUSTOM_ANSWER = '\u0000custom';
+
+interface DraftQuestionAnswer {
+  optionIds: string[];
+  custom: boolean;
+  customText: string;
+  note: string;
+  noteOpen: boolean;
+}
+
+export const QuestionCard = memo(function QuestionCard({
+  item,
+  sessionId,
+  pinned = false,
+}: {
+  item: Extract<TranscriptItem, { kind: 'question' }>;
+  sessionId: string;
+  pinned?: boolean;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, DraftQuestionAnswer>>(() => Object.fromEntries(
+    item.questions.map((question) => [question.id, {
+      optionIds: [], custom: question.selection === 'text', customText: '', note: '', noteOpen: false,
+    }]),
+  ));
+  const [pending, setPending] = useState(false);
+  const change = (questionId: string, update: (draft: DraftQuestionAnswer) => DraftQuestionAnswer) => {
+    setDrafts((current) => ({ ...current, [questionId]: update(current[questionId]!) }));
+  };
+  const complete = item.questions.every((question) => {
+    const draft = drafts[question.id]!;
+    if (question.selection === 'text') return Boolean(draft.customText.trim());
+    if (draft.custom && !draft.customText.trim()) return false;
+    return draft.optionIds.length > 0 || (draft.custom && Boolean(draft.customText.trim()));
+  });
+
+  if (item.unanswered && !item.answers) {
+    return (
+      <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
+        <div className="text-sm font-medium text-foreground">Not answered</div>
+        {item.questions.map((question) => (
+          <div key={question.id} className="text-sm font-medium text-muted-foreground">{question.header}</div>
+        ))}
+      </Panel>
+    );
+  }
+
+  if (item.answers) {
+    return (
+      <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
+        <div className="text-sm font-medium text-foreground">Answered</div>
+        {item.questions.map((question) => {
+          const answer = item.answers!.find((candidate) => candidate.questionId === question.id);
+          const labels = answer?.optionIds.map((id) => question.options.find((option) => option.id === id)?.label ?? id) ?? [];
+          if (answer?.customText) labels.push(question.secret ? '••••••••' : answer.customText);
+          return (
+            <div key={question.id} className="text-sm">
+              <span className="font-medium text-foreground">{question.header}</span>
+              <span className="text-muted-foreground"> · {labels.join(', ')}</span>
+              {answer?.note && (
+                <p data-testid="question-note" className="mt-1 whitespace-pre-wrap text-muted-foreground">
+                  Note: {answer.note}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </Panel>
+    );
+  }
+
+  return (
+    <OpenCard pinned={pinned} data-testid="question-card" data-question-state="open">
+      <div className="space-y-6">
+        {item.questions.map((question) => {
+          const draft = drafts[question.id]!;
+          // One answer of several is a radio group, the custom answer one of
+          // its choices; several answers are a row of checkboxes. The rows are
+          // drawn the same either way: the whole of each is the target.
+          const single = question.selection === 'single';
+          const choose = (optionId: string) => change(question.id, (current) => {
+            const selected = current.optionIds.includes(optionId);
+            return { ...current, optionIds: selected ? current.optionIds.filter((id) => id !== optionId) : [...current.optionIds, optionId] };
+          });
+          const pickOne = (value: string) => change(question.id, (current) => (
+            value === CUSTOM_ANSWER ? { ...current, custom: true, optionIds: [] } : { ...current, custom: false, optionIds: [value] }
+          ));
+          const options = question.options.map((option) => {
+            const selected = draft.optionIds.includes(option.id);
+            return (
+              <Panel asChild key={option.id} tone={selected ? 'accent' : 'frame'} className={cn(
+                'flex cursor-pointer items-start gap-3',
+                !selected && 'hover:bg-muted/50',
+              )}>
+                <label>
+                  {single ? (
+                    <RadioGroupItem className="mt-0.5" value={option.id} aria-label={option.label} />
+                  ) : (
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={selected}
+                      onCheckedChange={() => choose(option.id)}
+                      aria-label={option.label}
+                    />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">{option.label}</span>
+                    {option.description && <span className="mt-0.5 block text-xs text-muted-foreground">{option.description}</span>}
+                    {option.preview && (
+                      // Opening the preview is not choosing the option.
+                      <Collapsible className="mt-2 text-xs" onClick={(event) => event.stopPropagation()}>
+                        <CollapsibleTriggerRow size="sm">Preview</CollapsibleTriggerRow>
+                        <CollapsibleContent>
+                          <MarkdownBody className="mt-2 text-xs">{option.preview}</MarkdownBody>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    )}
+                  </span>
+                </label>
+              </Panel>
+            );
+          });
+          const custom = (question.allowCustom || question.selection === 'text') && (
+            <Panel tone={draft.custom ? 'accent' : 'default'} className={cn('flex items-start gap-3', !single && 'mt-2')}>
+              {single ? (
+                <RadioGroupItem className="mt-0.5" value={CUSTOM_ANSWER} aria-label="Custom answer" />
+              ) : question.selection !== 'text' && (
+                <Checkbox
+                  className="mt-0.5"
+                  checked={draft.custom}
+                  aria-label="Custom answer"
+                  onCheckedChange={(checked) => change(question.id, (current) => ({ ...current, custom: checked === true }))}
+                />
+              )}
+              <Input
+                type={question.secret ? 'password' : 'text'}
+                aria-label={question.selection === 'text' ? 'Answer' : 'Custom answer text'}
+                placeholder={question.selection === 'text' ? 'Type your answer' : 'Something else…'}
+                value={draft.customText}
+                onChange={(event) => change(question.id, (current) => ({
+                  ...current, custom: true, customText: event.target.value,
+                  ...(single ? { optionIds: [] } : {}),
+                }))}
+              />
+            </Panel>
+          );
+          return (
+            <fieldset key={question.id} className="min-w-0">
+              {/* The pin has said the only question's heading already. */}
+              <legend className={cn('text-sm font-semibold text-foreground', pinned && item.questions.length === 1 && 'sr-only')}>{question.header}</legend>
+              <div className="mt-1 text-sm text-muted-foreground">{question.prompt}</div>
+              {single ? (
+                <RadioGroup
+                  className="mt-3"
+                  aria-label={question.header}
+                  value={draft.custom ? CUSTOM_ANSWER : draft.optionIds[0] ?? ''}
+                  onValueChange={pickOne}
+                >
+                  {options}
+                  {custom}
+                </RadioGroup>
+              ) : (
+                <>
+                  {question.selection !== 'text' && <div className="mt-3 grid gap-2">{options}</div>}
+                  {custom}
+                </>
+              )}
+              <Button
+                type="button"
+                variant="dim"
+                size="xs"
+                className="mt-1 px-1"
+                onClick={() => change(question.id, (current) => ({ ...current, noteOpen: !current.noteOpen }))}
+              >
+                {draft.noteOpen ? 'Hide note' : 'Add note'}
+              </Button>
+              {draft.noteOpen && (
+                <Textarea
+                  className="mt-2 min-h-20"
+                  aria-label={`Note for ${question.header}`}
+                  placeholder="Optional context for this answer"
+                  value={draft.note}
+                  onChange={(event) => change(question.id, (current) => ({ ...current, note: event.target.value }))}
+                />
+              )}
+            </fieldset>
+          );
+        })}
+      </div>
+      <Footer pinned={pinned}>
+        <Button
+          size="sm"
+          disabled={!complete || pending}
+          onClick={() => {
+            setPending(true);
+            void sendCommand({
+              type: 'question.answer', sessionId, requestId: item.id,
+              response: { answers: item.questions.map((question) => {
+                const draft = drafts[question.id]!;
+                return {
+                  questionId: question.id, optionIds: draft.optionIds,
+                  ...(draft.custom && draft.customText.trim() ? { customText: draft.customText.trim() } : {}),
+                  ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+                };
+              }) },
+            }).catch(() => setPending(false));
+          }}
+        >
+          {pending ? 'Sending…' : 'Answer'}
+        </Button>
+      </Footer>
+    </OpenCard>
+  );
+});

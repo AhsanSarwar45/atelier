@@ -29,7 +29,8 @@ import { tallyLine } from '@/workbench/tasks/checks';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
 import { diffLine, planDiff, same, type PlanDiff } from '@/workbench/tasks/plan-diff';
 import { ITEM_LISTS, VISUAL_TYPES, entryOutcome, itemProgress, itemText, recordedEntries, shapeOf } from '@/workbench/tasks/progress';
-import { AmendDiff, CARD_ACTIONS, DoneSummary, ShotPair, TaskOwnerActions, countsLine } from '@/workbench/tasks/task-card';
+import { CARD_ACTIONS, TaskOwnerActions } from '@/workbench/tasks/task-actions';
+import { AmendDiff, DoneSummary, ShotPair, countsLine } from '@/workbench/tasks/task-card';
 import type { OwnerAction, Task, TaskEventDetail } from '@/workbench/tasks/types';
 import { useLiveTask } from '@/workbench/tasks/use-tasks';
 
