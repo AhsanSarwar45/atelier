@@ -3,6 +3,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
+import { ON_BLACK_TONE } from '@/components/ui/media-controls';
 import { cn } from '@/lib/utils';
 
 /** The moment of playback, which changes far more often than a page is drawn. */
@@ -19,12 +20,19 @@ export interface SeekRange {
   tone: 'skipped' | 'shown';
 }
 
+/** A single moment worth finding. */
+export interface SeekPoint {
+  at: number;
+  tone: keyof typeof ON_BLACK_TONE;
+}
+
 interface SeekBarProps {
   clock: PlaybackClock;
   total: number;
   /** Where sections begin. */
   marks?: number[];
   ranges?: SeekRange[];
+  points?: SeekPoint[];
   /** A moment as a screen reader says it. */
   valueText: (at: number) => string;
   /** What the tooltip says about a moment. */
@@ -55,9 +63,20 @@ const Track = memo(function Track({ total, marks, ranges }: { total: number; mar
   );
 });
 
+const Points = memo(function Points({ total, points }: { total: number; points: SeekPoint[] }) {
+  return points.map(({ at, tone }, index) => (
+    <span
+      key={index}
+      data-testid="seek-point"
+      className={cn('pointer-events-none absolute size-2 -translate-x-1/2 rounded-full bg-current ring-2 ring-black', ON_BLACK_TONE[tone])}
+      style={{ left: percent(at, total) }}
+    />
+  ));
+});
+
 const NONE: never[] = [];
 
-export function SeekBar({ clock, total, marks = NONE, ranges = NONE, valueText, describe, onSeek, onDrag, className }: SeekBarProps) {
+export function SeekBar({ clock, total, marks = NONE, ranges = NONE, points = NONE, valueText, describe, onSeek, onDrag, className }: SeekBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const played = useRef<HTMLSpanElement>(null);
   const loaded = useRef<HTMLSpanElement>(null);
@@ -148,6 +167,7 @@ export function SeekBar({ clock, total, marks = NONE, ranges = NONE, valueText, 
         <span ref={played} className="absolute inset-y-0 left-0 bg-white" />
         <Track total={total} marks={marks} ranges={ranges} />
       </span>
+      {total > 0 && <Points total={total} points={points} />}
       <span ref={knob} className="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full bg-white shadow" />
       {pointed !== null && (
         <span ref={label} role="tooltip" className="pointer-events-none absolute bottom-full z-10 max-w-[min(20rem,90%)] -translate-x-1/2 truncate rounded-md bg-black/85 px-2 py-1 text-xs text-white">

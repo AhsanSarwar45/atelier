@@ -161,11 +161,33 @@ Closed (default)                      Open
 |                              |     |                   |          |
 +------------------------------+     +-------------------+          |
 | title, creator, actions      |     | title, actions    |          |
-+------------------+-----------+     +---------+---------+          |
-| verdict, summary | score     |     | verdict | score   |          |
-| sections, claims | Up next   |     | claims  | Up next | message  |
+| score, verdict   |           |     | verdict |         |          |
++------------------+  Up next  |     +---------+ Up next |          |
+| Overview  Claims |           |     | tabs    |         | message  |
+| Sources  Score   |           |     |         |         |          |
 +------------------+-----------+     +---------+---------+----------+
 ```
+
+Below the video come the score and the verdict: whether the video is worth the
+time. Four tabs hold the rest, one question each:
+
+| Tab | Content |
+|---|---|
+| Overview | Summary, speaker, viewpoint, sections |
+| Claims | How many are confirmed, partly true, disputed or false, then each claim in the order in which it is made |
+| Sources | Each source, with how far it can be trusted |
+| Score | What raised and lowered the score, the signs of an AI-written script, the sound |
+
+A row shows one line and opens for the rest; its time plays the video from
+there, and the row of what is playing is marked. "Why this score" and the claim
+counts beside the verdict open their tab. The address keeps the open tab. On a
+phone the tabs stay below the player while the page scrolls.
+
+**Claims in the video.** When a claim is made, a box in the top right corner
+shows it with its verdict for 12 seconds of the user's time. Pressing it shows
+what the web check found and its links, and keeps it open until it is closed.
+The seek bar marks every claim in the colour of its verdict. The Claims button,
+"Show claims" on a phone, turns the box off for all videos.
 
 The side panel is closed until the user presses Chat or Transcript, so the
 video keeps its full width by default. On a phone the player stays at the top
@@ -215,10 +237,10 @@ to find it and the detailed list of its behaviour.
 | Like, dislike, save, watched, open on the site | Keep | Same; dislike still removes the video from For you |
 | Score now | Keep | Same; it also works after the daily limit is reached |
 | Creator reputation badge | Keep | Same |
-| Score breakdown by criterion, with reasons | Keep | Also names the model and date |
+| Score breakdown by criterion, with reasons | Keep | In the Score tab. Also names the model and date |
 | Verdict and summary | Keep | Same |
 | Sections with relevance, or the uploader's chapters | Keep | Same |
-| Claims with web check, verdict and links | Keep | Same, for every scored video |
+| Claims with web check, verdict and links | Change | For every scored video, in the Claims tab, and in the corner of the video when the claim is made |
 | Who speaks in the video and who funds them | Keep | Same, from the web check |
 | Viewpoint note, marked as not part of the score | Keep | Same |
 | Source list with trust and use | Keep | Same |

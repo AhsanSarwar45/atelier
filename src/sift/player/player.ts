@@ -556,6 +556,10 @@ export class Player {
     this.set({ spokenCaptions });
     choose({ spokenCaptions });
   };
+  readonly setClaims = (claims: boolean): void => {
+    this.set({ claims });
+    choose({ claims });
+  };
   readonly setTheater = (theater: boolean): void => {
     this.set({ theater });
     choose({ theater });

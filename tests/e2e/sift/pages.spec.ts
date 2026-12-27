@@ -1,5 +1,5 @@
 /** Sift's pages and settings: scripts/sift-e2e.sh pages */
-import { alert, analysis, asked, button, card, cards, expect, fits, sift, SHOT, test, world, type Old } from './helpers';
+import { alert, analysis, asked, at, button, card, cards, expect, fits, hold, playing, sift, SHOT, test, watch, world, type Old } from './helpers';
 
 const many = (count: number, more: (at: number) => Old): Record<string, Old> =>
   Object.fromEntries(Array.from({ length: count }, (_, at) => [`many${String(at).padStart(6, '0')}`, { title: `Number ${at}`, ...more(at) }]));
@@ -255,7 +255,7 @@ test('a failure has a reason and a next step', async ({ page, request }) => {
 });
 
 /// given: a scored video with claims, sources, a viewpoint, loud music and signs of an AI-written script
-/// when: its page is opened
+/// when: its page is opened, and its tabs and their rows are opened from the verdict and from the list of tabs
 /// then: the page shows the verdict, summary, each criterion with its points and reason, the claims with verdict and link, the speaker, the viewpoint as not scored, the sources, the places with music, the quotes, the model and date, and six videos under Up next
 test('the video page explains the score', async ({ page, request }) => {
   await sift(request, {
@@ -263,25 +263,65 @@ test('the video page explains the score', async ({ page, request }) => {
     ...many(8, (at) => ({ level: 50 + at })),
   });
   await page.goto('/sift/video?id=yt:explained1');
-  const score = page.getByRole('region', { name: 'Score', exact: true });
+  const [score, claims] = [page.getByRole('tabpanel', { name: 'Score' }), page.getByRole('tabpanel', { name: /^Claims/ })];
   await expect(page.getByText('Worth it for the data.')).toBeVisible();
   await expect(page.getByText('Prices rose and fell.')).toBeVisible();
+  await expect(page.getByText('An economist, paid by a university')).toBeVisible();
+  await expect(page.getByText(/Favours rent limits/)).toBeVisible();
+  await expect(page.getByText(/not part of the score/i)).toBeVisible();
+  await page.screenshot({ path: SHOT('video-page'), fullPage: true });
+  await button(page, 'Why this score').click();
+  await expect(page.getByRole('tab', { name: 'Score' })).toBeFocused();
   await expect(score.getByRole('row', { name: /Reasoning/ })).toContainText(/[+−]\d+/);
   await expect(score.getByRole('row', { name: /Reasoning/ })).toContainText('Shows each step');
   const scored = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(Date.now() - 3_600_000);
   await expect(score).toContainText(new RegExp(`Scored (by .+ )?on ${scored}`));
-  const claims = page.getByRole('region', { name: 'Claims' });
+  await button(score, /^Sound/).click();
+  await expect(button(score, '0:09')).toBeVisible();
+  await expect(score.getByText('In the ever-changing landscape')).toBeHidden();
+  await button(score, /60% confidence/).click();
+  await expect(score.getByText('In the ever-changing landscape')).toBeVisible();
+  await button(page, /^Claims: 1 confirmed/).click();
   await expect(claims).toContainText('Confirmed');
+  await expect(claims.getByRole('link', { name: 'Report' })).toBeHidden();
+  await button(claims, /Prices rose in spring/).click();
   await expect(claims.getByRole('link', { name: 'Report' })).toHaveAttribute('href', 'https://example.com/found');
-  await expect(page.getByText('An economist, paid by a university')).toBeVisible();
-  await expect(page.getByText(/Favours rent limits/)).toBeVisible();
-  await expect(page.getByText(/not part of the score/i)).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Sources' })).toContainText('Statistics office');
-  await expect(page.getByRole('region', { name: 'Sound' }).getByRole('button', { name: '0:09' })).toBeVisible();
-  await expect(page.getByText('In the ever-changing landscape')).toBeVisible();
+  await expect(claims).toContainText('The report says so');
+  await page.getByRole('tab', { name: /^Sources/ }).click();
+  await expect(page.getByRole('tabpanel', { name: /^Sources/ })).toContainText('Statistics office');
   await expect(page.getByRole('region', { name: 'Up next' }).getByTestId('video-card')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Open on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=explained1');
-  await page.screenshot({ path: SHOT('video-page'), fullPage: true });
+});
+
+/// given: a scored video with two sections and two claims, and another video
+/// when: sections are opened and played, a tab is chosen, the page is loaded again and the other video is opened
+/// then: rows open one by one or all at once, a time plays from there and its row is marked, the tab is kept for this video, and the other one begins with its overview
+test('the details of a video are organised in tabs', async ({ page, request }) => {
+  const claims = [{ claim: 'Bread got cheaper', at: 20, kind: 'fact', support: 'wrong', note: 'Not shown' }, { claim: 'Prices rose in spring', at: 1, kind: 'fact', support: 'partial', note: null, check: { verdict: 'confirmed', finding: 'The report says so', links: [] } }];
+  await sift(request, { organised1: { analysis: analysis(80, { claims }) }, organised2: { level: 60 } });
+  await watch(page, 'organised1');
+  await hold(page);
+  const [overview, claimed] = [page.getByRole('tabpanel', { name: 'Overview' }), page.getByRole('tabpanel', { name: /^Claims/ })];
+  await expect(overview.getByText('Prices go up')).toBeHidden();
+  await button(overview, 'The fall').click();
+  await expect(overview.getByText('Prices go down')).toBeVisible();
+  await expect(overview.getByText('Prices go up')).toBeHidden();
+  await button(overview, 'Expand all').click();
+  await expect(overview.getByText('Prices go up')).toBeVisible();
+  await button(overview, 'Collapse all').click();
+  await expect(overview.getByText('Prices go down')).toBeHidden();
+  await button(overview, '0:09').click();
+  await playing(page);
+  await at(page, 10, 2.5);
+  await expect(overview.locator('[aria-current]')).toHaveText(/The fall/);
+  await hold(page);
+  await page.getByRole('tab', { name: 'Claims 2' }).click();
+  await expect(claimed.getByRole('listitem')).toHaveText([/Prices rose in spring.*Confirmed/s, /Bread got cheaper.*Incorrect/s]);
+  await page.reload();
+  await expect(claimed).toBeVisible();
+  await page.getByRole('region', { name: 'Up next' }).getByRole('link').first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Video organised2');
+  await expect(overview).toBeVisible();
 });
 
 /// given: Settings > Sift with a scored video

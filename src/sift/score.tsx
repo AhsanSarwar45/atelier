@@ -29,16 +29,6 @@ export function changesOf(card: Card): Change[] {
   return all.filter((one) => Math.round(one.points) !== 0);
 }
 
-/** The score as a bar, with the points it lost shown behind it. */
-export function ScoreBar({ score, lost = 0, label, className }: { score: number; lost?: number; label: string; className?: string }) {
-  return (
-    <div role="img" aria-label={label} className={cn('flex h-1.5 overflow-hidden rounded-full bg-surface-overlay', className)}>
-      <span className="bg-primary" style={{ width: `${score}%` }} />
-      <span className="bg-danger/50" style={{ width: `${Math.min(100 - score, lost)}%` }} />
-    </div>
-  );
-}
-
 const WAITS: Record<Card['status'], { text: string; icon: LucideIcon }> = {
   scored: { text: 'Not scored', icon: Minus },
   queued: { text: 'Queued', icon: Clock },
@@ -49,13 +39,13 @@ const WAITS: Record<Card['status'], { text: string; icon: LucideIcon }> = {
 /** Good, middling and poor, in the theme's own colours. */
 const level = (score: number): string => (score >= 70 ? 'text-success' : score >= 40 ? 'text-warning' : 'text-danger');
 
-const SIZE = { md: 'size-11 text-sm', sm: 'size-9 text-xs' };
+const SIZE = { lg: 'size-14 text-lg', md: 'size-11 text-sm', sm: 'size-9 text-xs' };
 const RADIUS = 20;
 /** A whole ring is a little longer than itself, so that no gap shows where it closes. */
 const arc = (from: number, length: number) => ({ strokeDasharray: `${length >= 100 ? 101 : length} 101`, strokeDashoffset: -from });
 
 /**
- * The score of a video in a list: always a ring of the same size, so that two
+ * The score of a video: in a list always a ring of the same size, so that two
  * scores can be compared at a glance. The faint arc after it is what the score
  * lost. A video without a score has the same ring, with its state inside.
  */

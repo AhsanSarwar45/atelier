@@ -10,9 +10,10 @@ import { ON_BLACK } from '@/components/ui/media-controls';
 import { useFillsWindow } from '@/hooks/use-fills-window';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { cn } from '@/lib/utils';
-import { api, type Video } from '@/sift/api';
+import { api, type Claim, type Video } from '@/sift/api';
 import type { Spoken } from '@/sift/captions';
 import { thumbnail } from '@/sift/card';
+import { ClaimNote } from '@/sift/player/claim-note';
 import { Controls, type MenuName } from '@/sift/player/controls';
 import { usePlayer, type Player, type Segment } from '@/sift/player/player';
 import { useMediaSession } from '@/sift/player/session';
@@ -23,6 +24,7 @@ import { Captions, Failed, hasSubstitute, Said, SegmentNote, Substitute, Substit
 const NARROW = 640;
 /** In full screen the controls go away after this long without a movement. */
 const IDLE = 2600;
+const NO_CLAIMS: Claim[] = [];
 
 /** Whether an element is narrower than `width`. */
 function useNarrow(element: HTMLElement | null, width: number): boolean {
@@ -78,6 +80,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
   const id = video?.id ?? null;
   const foreign = video !== null && video.subtitleStatus !== null;
   const chapters = video?.chapters ?? [];
+  const claims = video?.claims ?? NO_CLAIMS;
   const substitute = video !== null && hasSubstitute(video, failure);
   const noCaptions = spoken.lines !== null && spoken.lines.length === 0;
 
@@ -180,6 +183,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
               <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
               <Waiting player={player} card={video} />
               <SegmentNote player={player} raised={full && !idle} />
+              {!failure && <ClaimNote key={video.id} player={player} claims={claims} />}
               {failure && !substitute && <Failed player={player} card={video} failure={failure} />}
               {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}
             </>
@@ -196,6 +200,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
                 card={video}
                 chapters={chapters}
                 segments={segments}
+                claims={claims}
                 noCaptions={noCaptions}
                 narrow={narrow}
                 full={full}

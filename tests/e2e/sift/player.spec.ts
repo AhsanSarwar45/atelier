@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 
 import { restartInstance } from '../restart';
-import { alert, asked, at, button, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
+import { alert, analysis, asked, at, button, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
 
 const slider = (page: Parameters<typeof player>[0], name: string) => player(page).getByRole('slider', { name });
 
@@ -258,6 +258,49 @@ test('the seek bar names the time and the section', async ({ page, request }) =>
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
   await expect(player(page).getByRole('tooltip')).toContainText(/0:1[45].*The fall/);
   await page.screenshot({ path: SHOT('player') });
+});
+
+/// given: a video with a claim that is made after 6 seconds, checked on the web
+/// when: the video plays to it, the claim is opened, closed and made again, and claims are turned off
+/// then: a box in the corner shows the claim and its verdict when it is made, stays while it is open, goes away when it is closed, and does not come back once claims are off, also after a reload; the seek bar marks the claim
+test('a claim is shown when it is made', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const claim = { claim: 'Prices rose in spring', at: 6, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'false', finding: 'The report says they fell', links: [{ title: 'Report', url: 'https://example.com/found' }] } };
+  await sift(request, { claiming01: { analysis: analysis(70, { claims: [claim] }), duration: 60 } });
+  await watch(page, 'claiming01');
+  const box = page.getByRole('complementary', { name: 'Claim', exact: true });
+  await expect(box).toBeHidden();
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  expect(await time(page)).toBeGreaterThanOrEqual(5.9);
+  expect(await time(page)).toBeLessThan(8);
+  await expect(box).toContainText(/False.*Prices rose in spring/s);
+  await page.screenshot({ path: SHOT('claim-box') });
+  await button(box, /Prices rose in spring/).click();
+  await expect(box).toContainText('The report says they fell');
+  await expect(box.getByRole('link', { name: 'Report' })).toHaveAttribute('href', 'https://example.com/found');
+  await expect.poll(() => time(page), { timeout: 25_000, message: 'the claim is long over' }).toBeGreaterThan(20);
+  await expect(box).toBeVisible();
+  await button(box, 'Close claim').click();
+  await expect(box).toBeHidden();
+  await hold(page);
+
+  const bar = (await slider(page, 'Seek').boundingBox())!;
+  const mark = (await page.getByTestId('seek-point').boundingBox())!;
+  expect(Math.abs(mark.x + mark.width / 2 - (bar.x + bar.width * 0.1)), 'the mark is where the claim is made').toBeLessThan(bar.width * 0.02);
+  await page.mouse.move(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await expect(player(page).getByText(/False: Prices rose in spring/)).toBeVisible();
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await page.mouse.move(5, 5);
+  if ((await time(page)) < 6) await page.keyboard.press('ArrowRight');
+  await expect(box).toBeVisible();
+  await button(player(page), 'Claims').click();
+  await expect(box).toBeHidden();
+  await page.goto('/sift/video?id=yt:claiming01&t=7');
+  await playing(page);
+  await expect(button(player(page), 'Claims')).toHaveAttribute('aria-pressed', 'false');
+  await expect(box).toBeHidden();
+  await button(player(page), 'Claims').click();
+  await expect(box).toBeVisible();
 });
 
 /// given: a video whose lookups YouTube refuses

@@ -16,6 +16,9 @@ export const ON_BLACK = {
   quiet: 'text-white/75',
 } as const;
 
+/** What a mark on a video says, in colours that read on black in every theme. */
+export const ON_BLACK_TONE = { good: 'text-emerald-400', doubt: 'text-amber-400', bad: 'text-red-400', plain: 'text-white' } as const;
+
 interface MediaButtonProps extends Omit<ComponentPropsWithoutRef<typeof Button>, 'variant' | 'size' | 'aria-label'> {
   label: string;
   /** The key that does the same. */

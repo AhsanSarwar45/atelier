@@ -10,6 +10,8 @@ export interface Choices {
   foreignCaptions: boolean;
   /** Such captions as they were spoken, not translated. */
   spokenCaptions: boolean;
+  /** Each claim is shown on the video when it is made. */
+  claims: boolean;
   theater: boolean;
   /** The language of the transcript of a translated video. */
   transcript: 'english' | 'original' | 'both';
@@ -18,7 +20,7 @@ export interface Choices {
 }
 
 const KEY = 'sift.player';
-const FIRST: Choices = { speed: 1, volume: 1, quality: 0, voice: 'english', captions: false, foreignCaptions: true, spokenCaptions: false, theater: false, transcript: 'english', bandwidth: 8e6 };
+const FIRST: Choices = { speed: 1, volume: 1, quality: 0, voice: 'english', captions: false, foreignCaptions: true, spokenCaptions: false, claims: true, theater: false, transcript: 'english', bandwidth: 8e6 };
 
 export function choices(): Choices {
   try {

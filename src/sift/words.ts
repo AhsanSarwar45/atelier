@@ -133,6 +133,15 @@ export function pauseReason(status: SiftStatus): string | null {
   }
 }
 
+/** The site of a link without a title. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
 /** The page of a video on the site it comes from. */
 export function siteAddress(id: string, at = 0): string {
   const own = id.slice(3);

@@ -4,7 +4,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import {
-  AudioLines, Captions as CaptionsIcon, CaptionsOff, Headphones, Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Settings2, SkipForward,
+  AudioLines, BadgeCheck, Captions as CaptionsIcon, CaptionsOff, Headphones, Maximize, Minimize, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Settings2, SkipForward,
   Tv, Volume1, Volume2, VolumeX,
 } from 'lucide-react';
 
@@ -12,11 +12,12 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MediaButton, ON_BLACK } from '@/components/ui/media-controls';
-import { SeekBar, type SeekRange } from '@/components/ui/seek-bar';
+import { MediaButton, ON_BLACK, ON_BLACK_TONE } from '@/components/ui/media-controls';
+import { SeekBar, type SeekPoint, type SeekRange } from '@/components/ui/seek-bar';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
-import type { Card, Chapter } from '@/sift/api';
+import type { Card, Chapter, Claim } from '@/sift/api';
+import { standingOf } from '@/sift/claims';
 import { SPEEDS, useMoment, usePlayer, type Player, type Segment } from '@/sift/player/player';
 import { clock, language, named, SEGMENT } from '@/sift/words';
 
@@ -26,20 +27,38 @@ interface Common {
   player: Player;
 }
 
-/** Where a video is, with its sections and segments. */
-export const Timeline = memo(function Timeline({ player, chapters, segments, className }: Common & { chapters: Chapter[]; segments: Segment[]; className?: string }) {
+/** The pointer is at a claim within this share of the whole. */
+const NEAR = 0.006;
+const NO_POINTS: SeekPoint[] = [];
+
+/** Where a video is, with its sections, segments and claims. */
+export const Timeline = memo(function Timeline({ player, chapters, segments, claims, className }: Common & { chapters: Chapter[]; segments: Segment[]; claims: Claim[]; className?: string }) {
   const total = usePlayer(player, (state) => state.total);
+  const claimsShown = usePlayer(player, (state) => state.claims);
+  const points = useMemo(() => (claimsShown ? claims.flatMap((claim) => (claim.at === null ? [] : [{ at: claim.at, tone: standingOf(claim).tone }])) : NO_POINTS), [claims, claimsShown]);
   const marks = useMemo(() => chapters.map((chapter) => chapter.at), [chapters]);
   const ranges = useMemo(() => segments.map(({ start, end, action }): SeekRange => ({ start, end, tone: action === 'skip' ? 'skipped' : 'shown' })), [segments]);
   const valueText = useCallback((at: number) => `${clock(at)} of ${clock(total)}`, [total]);
   const describe = useCallback(
     (at: number): ReactNode => {
       const segment = segments.find((one) => at >= one.start && at < one.end);
-      return [clock(at), chapters.findLast((one) => one.at <= at)?.name, segment && named(SEGMENT, segment.category)].filter(Boolean).join(' · ');
+      const place = [clock(at), chapters.findLast((one) => one.at <= at)?.name, segment && named(SEGMENT, segment.category)].filter(Boolean).join(' · ');
+      const distance = (claim: Claim) => (claim.at === null ? Infinity : Math.abs(claim.at - at));
+      const claim = claimsShown ? claims.reduce<Claim | null>((best, one) => (distance(one) < (best ? distance(best) : Infinity) ? one : best), null) : null;
+      if (!claim || distance(claim) > total * NEAR) return place;
+      const { label, tone } = standingOf(claim);
+      return (
+        <>
+          {place}
+          <span className="line-clamp-2 whitespace-normal">
+            <span className={cn('font-medium', ON_BLACK_TONE[tone])}>{label}:</span> {claim.claim}
+          </span>
+        </>
+      );
     },
-    [chapters, segments],
+    [chapters, segments, claims, claimsShown, total],
   );
-  return <SeekBar clock={player.clock} total={total} marks={marks} ranges={ranges} valueText={valueText} describe={describe} onSeek={player.seek} onDrag={player.drag} className={className} />;
+  return <SeekBar clock={player.clock} total={total} marks={marks} ranges={ranges} points={points} valueText={valueText} describe={describe} onSeek={player.seek} onDrag={player.drag} className={className} />;
 });
 
 function Time({ player, chapters }: Common & { chapters: Chapter[] }) {
@@ -191,6 +210,15 @@ function CaptionsButton({ player, card, none }: Common & { card: Card; none: boo
   );
 }
 
+function ClaimsButton({ player }: Common) {
+  const shown = usePlayer(player, (state) => state.claims);
+  return (
+    <MediaButton label="Claims" aria-pressed={shown} onClick={() => player.setClaims(!shown)}>
+      <BadgeCheck />
+    </MediaButton>
+  );
+}
+
 function ListenButton({ player }: Common) {
   const listening = usePlayer(player, (state) => state.listening);
   return (
@@ -201,7 +229,8 @@ function ListenButton({ player }: Common) {
 }
 
 /** Speed and quality on a small screen, one level down in a single menu. */
-function SettingsMenu({ player, menus }: Common & { menus: Menus }) {
+function SettingsMenu({ player, menus, claims }: Common & { menus: Menus; claims: boolean }) {
+  const claimsShown = usePlayer(player, (state) => state.claims);
   const [level, setLevel] = useState<'speed' | 'quality' | null>(null);
   const speed = usePlayer(player, (state) => state.speed);
   const quality = usePlayer(player, (state) => state.quality);
@@ -236,6 +265,11 @@ function SettingsMenu({ player, menus }: Common & { menus: Menus }) {
                 Quality<span className="ml-auto pl-4 text-t-tertiary">{quality ? nameOfHeight(quality) : 'Auto'}</span>
               </DropdownMenuItem>
             )}
+            {claims && (
+              <DropdownMenuCheckboxItem checked={claimsShown} onCheckedChange={player.setClaims}>
+                Show claims
+              </DropdownMenuCheckboxItem>
+            )}
             {player.canFloat() && heights.length > 0 && <DropdownMenuItem onSelect={player.float}>Picture-in-picture</DropdownMenuItem>}
           </>
         ) : (
@@ -253,6 +287,7 @@ export interface ControlsProps extends Common {
   card: Card;
   chapters: Chapter[];
   segments: Segment[];
+  claims: Claim[];
   /** The video has nothing to show as captions. */
   noCaptions: boolean;
   /** Too narrow for a button for everything. */
@@ -263,9 +298,10 @@ export interface ControlsProps extends Common {
   onNext: (() => void) | null;
 }
 
-export const Controls = memo(function Controls({ player, card, chapters, segments, noCaptions, narrow, full, menus, onFull, onNext }: ControlsProps) {
+export const Controls = memo(function Controls({ player, card, chapters, segments, claims, noCaptions, narrow, full, menus, onFull, onNext }: ControlsProps) {
   const theater = usePlayer(player, (state) => state.theater);
   const listening = usePlayer(player, (state) => state.listening);
+  const timed = claims.some((claim) => claim.at !== null);
   const fullButton = (
     <MediaButton label={full ? 'Exit full screen' : 'Full screen'} keys="F" onClick={onFull}>
       {full ? <Minimize /> : <Maximize />}
@@ -273,7 +309,7 @@ export const Controls = memo(function Controls({ player, card, chapters, segment
   );
   return (
     <div className="px-2 pb-1 sm:px-3">
-      <Timeline player={player} chapters={chapters} segments={segments} />
+      <Timeline player={player} chapters={chapters} segments={segments} claims={claims} />
       {narrow && (
         <div className="flex min-w-0 items-center gap-2 px-1">
           <Time player={player} chapters={chapters} />
@@ -306,10 +342,11 @@ export const Controls = memo(function Controls({ player, card, chapters, segment
         <span className="min-w-0 flex-1" />
         <CaptionsButton player={player} card={card} none={noCaptions} />
         <AudioMenu player={player} card={card} menus={menus} />
+        {timed && !narrow && <ClaimsButton player={player} />}
         {narrow ? (
           <>
             <ListenButton player={player} />
-            <SettingsMenu player={player} menus={menus} />
+            <SettingsMenu player={player} menus={menus} claims={timed} />
           </>
         ) : (
           <>
