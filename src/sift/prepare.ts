@@ -14,6 +14,7 @@ let resting: ReturnType<typeof setTimeout> | undefined;
 export function prepare(id: string): void {
   if (Date.now() - (done.get(id) ?? -AGAIN) < AGAIN) return;
   done.set(id, Date.now());
+  void import('@/sift/video-page').catch(() => {});
   // The video says why when it is opened.
   void api.prepare(id).catch(() => done.delete(id));
 }
