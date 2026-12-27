@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::provider_cli::releases::{self, Refused, Standing};
-use crate::provider_cli::{self, CliAdapter};
+use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::routes::projects::AppState;
 
 /// A refusal in the words the user should see, rather than a code alone.
@@ -35,11 +35,12 @@ struct Skipping {
 }
 
 fn adapter(provider: &str) -> Result<&'static dyn CliAdapter, Refusal> {
-    provider_cli::find(provider).ok_or_else(|| (StatusCode::NOT_FOUND, format!("Unknown provider: {provider}.")))
+    provider_cli::find(&ProviderId::stored(provider)).map_err(|unknown| (StatusCode::NOT_FOUND, unknown.to_string()))
 }
 
 async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result<Json<Vec<Standing>>, Refusal> {
-    let mut rows = futures::future::join_all(provider_cli::all().iter().map(|cli| releases::standing(*cli, asked.refresh))).await;
+    let updated = provider_cli::all().iter().filter_map(|cli| Some((*cli, cli.releases().yes()?)));
+    let mut rows = futures::future::join_all(updated.map(|(cli, of)| releases::standing(cli, of, asked.refresh))).await;
     for row in &mut rows {
         row.skipped_version = db
             .setting(&skipped_key(row.provider))
@@ -50,10 +51,11 @@ async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result
 
 async fn start(Path(provider): Path<String>) -> Result<StatusCode, Refusal> {
     let cli = adapter(&provider)?;
-    match releases::start_update(cli) {
+    let of = cli.releases().or_refuse().map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
+    match releases::start_update(cli, of) {
         Ok(()) => Ok(StatusCode::ACCEPTED),
-        Err(Refused::AlreadyRunning) => Err((StatusCode::CONFLICT, format!("{} is already updating.", cli.name()))),
-        Err(Refused::NotInstalled) => Err((StatusCode::CONFLICT, format!("{} isn't installed.", cli.name()))),
+        Err(Refused::AlreadyRunning) => Err((StatusCode::CONFLICT, format!("{} is already updating.", cli.about().cli_name))),
+        Err(Refused::NotInstalled) => Err((StatusCode::CONFLICT, format!("{} isn't installed.", cli.about().cli_name))),
     }
 }
 
@@ -64,7 +66,7 @@ async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(ask
     if let Some(version) = version.filter(|version| !releases::is_version(version)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("Enter a version like 1.2.3, not {version:?}.")));
     }
-    db.set_setting(&skipped_key(cli.provider()), version)
+    db.set_setting(&skipped_key(cli.about().id), version)
         .map_err(|why| (StatusCode::INTERNAL_SERVER_ERROR, format!("The update settings could not be saved: {why}")))?;
     Ok(StatusCode::OK)
 }

@@ -3,17 +3,11 @@
 use agent_client_protocol::AcpAgentConfig;
 use std::path::{Path, PathBuf};
 
+use crate::provider_cli::{installed_at, Availability, CliAdapter, ProviderId};
+
 pub const CLAUDE_ADAPTER_VERSION: &str = "0.73.0";
 pub const CODEX_ADAPTER_VERSION: &str = "1.8.0";
 pub const GOOSE_ADAPTER_VERSION: &str = "1.41.0";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Availability {
-    pub available: bool,
-    pub adapter: Option<PathBuf>,
-    pub runtime: Option<PathBuf>,
-    pub reason: Option<String>,
-}
 
 /// The user-owned program an ACP adapter drives.
 ///
@@ -105,6 +99,12 @@ pub fn find(provider: &str) -> Option<PathBuf> {
         })
 }
 
+/// The folder the adapters are in, which an update of Atelier replaces.
+pub fn folder() -> Option<PathBuf> {
+    let adapter = crate::provider_cli::all().iter().find_map(|cli| find(cli.about().id))?;
+    adapter.parent().map(Path::to_path_buf)
+}
+
 fn launch_config_at(
     executable: PathBuf,
     provider: &str,
@@ -178,8 +178,7 @@ pub fn launch_config(
     profile: Option<&str>,
 ) -> Option<AcpAgentConfig> {
     let adapter = find(provider)?;
-    let program =
-        external_runtime(provider).and_then(|runtime| crate::routes::find_tool(runtime.provider, &[]));
+    let program = crate::provider_cli::find(&ProviderId::stored(provider)).ok().and_then(installed_at);
     // A profile the registry no longer knows must not silently fall back to
     // the user's own account: a chat pinned to a work login would quietly
     // start spending the personal one.
@@ -200,51 +199,20 @@ pub fn launch_config(
     )
 }
 
-/// Whether this installation contains the complete pinned ACP runtime.
+/// Whether a chat can start on a provider that needs both halves: the ACP
+/// adapter Atelier ships, and the program the user installed for it to drive.
 ///
-/// Provider support is an ACP bundle fact. It must not depend on whether a
-/// separately installed legacy CLI happens to be on PATH, and a missing
-/// companion executable must not be reported to the client as the same thing
-/// as an unsupported provider.
-pub fn availability(provider: &str) -> Availability {
-    let Some(adapter) = find(provider) else {
-        return Availability {
-            available: false,
-            adapter: None,
-            runtime: None,
-            reason: Some(format!("the bundled {provider} ACP adapter was not found")),
-        };
+/// They are missing for different reasons, so each has a sentence of its own.
+pub fn with_the_users_program(cli: &dyn CliAdapter) -> Availability {
+    let name = cli.about().name;
+    let adapter = find(cli.about().id);
+    let path = adapter.as_ref().and_then(|_| installed_at(cli));
+    let reason = match (&adapter, &path) {
+        (None, _) => Some(format!("the bundled {name} ACP adapter was not found")),
+        (_, None) => Some(format!("the user-installed {name} provider was not found")),
+        _ => None,
     };
-    if provider == crate::provider_cli::adapters::local::PROVIDER {
-        return Availability {
-            available: true,
-            adapter: Some(adapter),
-            runtime: None,
-            reason: None,
-        };
-    }
-    let Some(runtime) = external_runtime(provider) else {
-        return Availability {
-            available: false,
-            adapter: Some(adapter),
-            runtime: None,
-            reason: Some(format!("{provider} is not a registered external provider")),
-        };
-    };
-    let Some(program) = crate::routes::find_tool(runtime.provider, &[]) else {
-        return Availability {
-            available: false,
-            adapter: Some(adapter),
-            runtime: None,
-            reason: Some(format!("the user-installed {provider} provider was not found")),
-        };
-    };
-    Availability {
-        available: true,
-        adapter: Some(adapter),
-        runtime: Some(program),
-        reason: None,
-    }
+    Availability { available: reason.is_none(), path, adapter, reason, models: Vec::new() }
 }
 
 #[cfg(test)]

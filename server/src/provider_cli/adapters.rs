@@ -10,4 +10,5 @@ pub(crate) mod local;
 pub static ADAPTERS: &[&dyn CliAdapter] = &[
     &claude::Claude,
     &codex::Codex,
+    &local::Local,
 ];

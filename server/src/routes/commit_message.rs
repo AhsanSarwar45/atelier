@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai_run::{self, FailureKind, Request};
 use crate::db::Database;
-use crate::provider_cli::one_shot_providers;
+use crate::provider_cli::{self, ProviderId};
 use crate::routes::git::{checked_repo, run_git, spoke_or_refused, GitJson, Refused};
 use crate::routes::projects::AppState;
 
@@ -90,12 +90,7 @@ async fn write(
 ) -> Result<Json<CommitMessageSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !can_write(named) {
-            return Err((
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("Commit messages cannot be generated with {named}."),
-            ));
-        }
+        can_write(named).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
     }
     for (key, value) in [
         (PROVIDER, provider),
@@ -109,8 +104,8 @@ async fn write(
     read(State(db)).await
 }
 
-fn can_write(provider: &str) -> bool {
-    one_shot_providers().any(|name| name == provider)
+fn can_write(provider: &str) -> Result<(), String> {
+    provider_cli::find(&ProviderId::stored(provider))?.one_shot().or_refuse().map(drop)
 }
 
 fn trimmed(value: Option<&str>) -> Option<&str> {
@@ -223,8 +218,8 @@ pub async fn generate(
 
     let settings = commit_message_settings(&db)
         .map_err(|why| Refused::new(StatusCode::INTERNAL_SERVER_ERROR, why))?;
-    if settings.provider.as_deref().is_some_and(|provider| !can_write(provider)) {
-        let able: Vec<String> = one_shot_providers().map(capitalised).collect();
+    if settings.provider.as_deref().is_some_and(|provider| can_write(provider).is_err()) {
+        let able: Vec<_> = provider_cli::all().iter().filter(|cli| cli.one_shot().yes().is_some()).map(|cli| cli.about().name).collect();
         return Err(Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("Commit messages are generated with {}. Choose one in Settings.", able.join(" or ")),
@@ -242,11 +237,6 @@ pub async fn generate(
         return Err(Refused::new(StatusCode::BAD_GATEWAY, format!("{} returned an empty message.", reply.provider)));
     }
     Ok(Json(serde_json::json!({ "message": message })).into_response())
-}
-
-fn capitalised(name: &str) -> String {
-    let mut letters = name.chars();
-    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 

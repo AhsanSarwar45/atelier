@@ -19,6 +19,7 @@ use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
+use crate::provider_cli::{self, ProviderId};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
@@ -1378,8 +1379,9 @@ impl WorkbenchRegistry {
                 return Ok(None);
             }
         }
-        let provider = Self::maybe(command, "provider").unwrap_or("claude");
-        let Some(level) = super::usage_stop::stopped_level(provider, Self::maybe(command, "profileId")) else {
+        let stopped = Self::maybe(command, "provider")
+            .and_then(|provider| super::usage_stop::stopped_level(provider, Self::maybe(command, "profileId")));
+        let Some(level) = stopped else {
             return Ok(None);
         };
         let launched = self
@@ -1557,7 +1559,7 @@ impl WorkbenchRegistry {
         let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
         match (provider.as_str(), &scope) {
             ("codex", provider_settings::Scope::Account { .. }) => {
-                let program = Self::codex_program()?;
+                let program = Self::provider_program(command)?;
                 let listed = codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?;
                 Ok(json!({"kinds": listed.kinds, "refreshing": listed.refreshing}))
             }
@@ -1570,8 +1572,9 @@ impl WorkbenchRegistry {
         }
     }
 
-    fn codex_program() -> Result<PathBuf, String> {
-        crate::routes::find_tool("codex", &[]).ok_or_else(|| "codex is not installed on this machine".into())
+    /// The program of the provider a command names.
+    fn provider_program(command: &Command) -> Result<PathBuf, String> {
+        provider_cli::program(provider_cli::find(&ProviderId::stored(Self::field(command, "provider")?))?)
     }
 
     /// The account behind a Codex plugin command. Codex plugins belong to an
@@ -1595,7 +1598,7 @@ impl WorkbenchRegistry {
         words: &[&str],
         within: Duration,
     ) -> Result<Value, String> {
-        let program = Self::codex_program()?;
+        let program = Self::provider_program(command)?;
         let (dir, spawn_dir) = self
             .codex_plugin_account(command)?
             .ok_or("not a Codex account")?;
@@ -1627,8 +1630,7 @@ impl WorkbenchRegistry {
         if provider != "claude" {
             return Err("plugins and marketplaces are a Claude Code feature".into());
         }
-        let program = crate::routes::find_tool("claude", &[])
-            .ok_or("claude is not installed on this machine")?;
+        let program = Self::provider_program(command)?;
         let (cwd, scope_word) = match &scope {
             provider_settings::Scope::Project { path } => (Some(path.clone()), "project"),
             provider_settings::Scope::Account { .. } => (None, "user"),
@@ -1913,9 +1915,6 @@ impl WorkbenchRegistry {
     /// keeps no list of its own (`workbench::provider_models`).
     async fn provider_models(&self, command: &Command) -> Result<Value, String> {
         let provider = Self::field(command, "provider")?;
-        if crate::provider_cli::find(provider).is_none() {
-            return Err(format!("{provider} has no model list to read"));
-        }
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default();
@@ -1935,9 +1934,6 @@ impl WorkbenchRegistry {
             value => {
                 let choice: crate::workbench::store::WorkersChoice = serde_json::from_value(value.clone())
                     .map_err(|error| format!("workers must be a provider and account: {error}"))?;
-                if crate::provider_cli::find(&choice.provider).is_none() {
-                    return Err(format!("workers cannot run on {}: no such provider", choice.provider));
-                }
                 serde_json::to_value(choice).map_err(|error| error.to_string())?
             }
         };
@@ -2561,6 +2557,7 @@ impl WorkbenchRegistry {
     }
 
     pub async fn execute(&self, command: &Command) -> Result<Value, String> {
+        Self::able(command)?;
         let id = command.fields.get("sessionId").and_then(Value::as_str);
         if let Some(refused) = self.stopped_at_limit(command, id).await? {
             return Err(refused);
@@ -2615,6 +2612,49 @@ impl WorkbenchRegistry {
         result
     }
 
+    /// Refuse a command that names a provider Atelier does not have, whatever
+    /// it asks, and one that asks a provider for what it cannot do.
+    fn able(command: &Command) -> Result<(), String> {
+        let named = |provider: &Value| match provider.as_str().map(str::trim).filter(|id| !id.is_empty()) {
+            Some(id) => provider_cli::find(&ProviderId::stored(id)).map(Some),
+            None => Ok(None),
+        };
+        named(&command.at("workers")["provider"])?;
+        let Some(cli) = named(command.at("provider"))? else {
+            return Ok(());
+        };
+        match command.kind {
+            CommandKind::ProfileCreate => cli.accounts().and(|accounts| accounts.several()).or_refuse().map(drop),
+            CommandKind::ProfileRename
+            | CommandKind::ProfileDelete
+            | CommandKind::ProfileSignInStart
+            | CommandKind::ProfileSignInRead
+            | CommandKind::ProfileSignInPaste
+            | CommandKind::ProfileSignInCancel
+            | CommandKind::ProviderAuthenticate
+            | CommandKind::ProviderLogout => cli.accounts().or_refuse().map(drop),
+            CommandKind::ProviderDefaultsRead | CommandKind::ProviderDefaultsWrite => cli.defaults().or_refuse().map(drop),
+            CommandKind::ProviderSettingsRead | CommandKind::ProviderSettingsWrite => cli.settings().or_refuse().map(drop),
+            CommandKind::McpList
+            | CommandKind::McpAdd
+            | CommandKind::McpAddFromCatalogue
+            | CommandKind::McpRemove
+            | CommandKind::McpSetEnabled => cli.mcp().or_refuse().map(drop),
+            CommandKind::McpLogin | CommandKind::McpLogout => cli.mcp().and(|mcp| mcp.sign_in()).or_refuse().map(drop),
+            CommandKind::ExtensionsList
+            | CommandKind::PluginSetEnabled
+            | CommandKind::PluginInstall
+            | CommandKind::PluginUninstall
+            | CommandKind::PluginCatalogue
+            | CommandKind::PluginDetail
+            | CommandKind::PluginInstallFromCatalogue => cli.plugins().or_refuse().map(drop),
+            CommandKind::MarketplaceAdd | CommandKind::MarketplaceRemove => {
+                cli.plugins().and(|plugins| plugins.marketplaces()).or_refuse().map(drop)
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Why a command that would spend an account's usage is refused, when
     /// that account is stopped at its stop level (`usage_stop`). Messages,
     /// resumes and starts of an existing chat are; stopping, closing, reading,
@@ -2636,13 +2676,10 @@ impl WorkbenchRegistry {
             return Ok(None);
         }
         let (provider, profile) = match &kept {
-            Some(session) => (session.provider.clone(), session.profile.clone()),
-            None => (
-                Self::maybe(command, "provider").unwrap_or("claude").to_string(),
-                Self::maybe(command, "profileId").map(str::to_string),
-            ),
+            Some(session) => (Some(session.provider.as_str()), session.profile.as_deref()),
+            None => (Self::maybe(command, "provider"), Self::maybe(command, "profileId")),
         };
-        Ok(super::usage_stop::refusal(&provider, profile.as_deref()))
+        Ok(provider.and_then(|provider| super::usage_stop::refusal(provider, profile)))
     }
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
@@ -2806,7 +2843,7 @@ impl WorkbenchRegistry {
             }
             CommandKind::PluginCatalogue => {
                 if let Some((dir, spawn_dir)) = self.codex_plugin_account(command)? {
-                    let program = Self::codex_program()?;
+                    let program = Self::provider_program(command)?;
                     let (listing, refreshing) = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
                     let mut answer = serde_json::to_value(listing).map_err(|e| e.to_string())?;
                     answer["refreshing"] = json!(refreshing);
@@ -2897,7 +2934,7 @@ impl WorkbenchRegistry {
             CommandKind::PluginDetail => {
                 let id = Self::field(command, "id")?.to_string();
                 if let Some((dir, spawn_dir)) = self.codex_plugin_account(command)? {
-                    let program = Self::codex_program()?;
+                    let program = Self::provider_program(command)?;
                     let detail = codex_plugins::detail(&program, spawn_dir.as_deref(), &dir, &id).await;
                     return serde_json::to_value(detail).map_err(|e| e.to_string());
                 }
@@ -3206,30 +3243,7 @@ impl WorkbenchRegistry {
                 Ok(json!({"ok":true,"title":title}))
             }
             CommandKind::ProvidersList => {
-                let mut providers = [
-                    (
-                        "claude",
-                        "Claude",
-                        "https://docs.anthropic.com/en/docs/claude-code",
-                    ),
-                    ("codex", "Codex", "https://developers.openai.com/codex/cli"),
-                ]
-                .into_iter()
-                .map(|(provider, name, install_url)| {
-                    let runtime = super::acp::adapter::availability(provider);
-                    json!({
-                        "provider":provider,
-                        "name":name,
-                        "available":runtime.available,
-                        "path":runtime.runtime,
-                        "adapterPath":runtime.adapter,
-                        "availabilityReason":runtime.reason,
-                        "installUrl":install_url,
-                        "models":[]
-                    })
-                })
-                .collect::<Vec<_>>();
-                providers.extend(crate::provider_cli::adapters::local::providers().await);
+                let providers = futures::future::join_all(provider_cli::all().iter().map(|cli| provider_cli::describe::described(*cli))).await;
                 Ok(json!({"providers":providers}))
             }
             CommandKind::SessionDelete => {

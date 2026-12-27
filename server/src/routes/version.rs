@@ -435,8 +435,7 @@ async fn run_standalone(
         .parent()
         .ok_or("Cannot determine executable directory")?
         .to_path_buf();
-    let current_adapters = crate::workbench::acp::adapter::find("claude")
-        .and_then(|path| path.parent().map(Path::to_path_buf))
+    let current_adapters = crate::workbench::acp::adapter::folder()
         .unwrap_or_else(|| current_dir.join("atelier-adapters"));
 
     let archive_name = current_platform_asset().ok_or("No binary available for this platform")?;

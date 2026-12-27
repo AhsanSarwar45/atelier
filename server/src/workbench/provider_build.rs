@@ -7,13 +7,15 @@
 
 use std::path::Path;
 
+use crate::provider_cli::ProviderId;
+
 /// The installed CLI's build, as its resolved path, size and modification
 /// time. An update installs a new file, so any of the three changing means
 /// the catalogue was told by a different build. None when the CLI is not
 /// installed.
 pub fn current(provider: &str) -> Option<String> {
-    let found = crate::routes::find_tool(crate::provider_cli::find(provider)?.tool(), &[])?;
-    of(&found)
+    let cli = crate::provider_cli::find(&ProviderId::stored(provider)).ok()?;
+    of(&crate::provider_cli::installed_at(cli)?)
 }
 
 pub(crate) fn of(path: &Path) -> Option<String> {

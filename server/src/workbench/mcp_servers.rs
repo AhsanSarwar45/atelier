@@ -57,6 +57,7 @@ use std::io::Read;
 use super::provider_settings::{
     self, item_to_json, load_json, load_toml, rewrite_json, rewrite_toml, set_toml, Scope,
 };
+use crate::provider_cli::{self, ProviderId};
 
 /// How long a login is watched for the address it prints before the browser
 /// is answered. The flow itself keeps running after that. Long enough that a
@@ -445,7 +446,7 @@ fn claude_loaded(_: &Account, _: Option<&Path>) -> Option<std::collections::Hash
 /// would load its servers, and answers the names it printed.
 #[cfg(not(test))]
 fn claude_list_names(account: &Account, project: Option<&Path>) -> Option<std::collections::HashSet<String>> {
-    let program = crate::routes::find_tool("claude", &[])?;
+    let program = crate::provider_cli::installed_at(&crate::provider_cli::adapters::claude::Claude)?;
     let mut command = std::process::Command::new(program);
     command.args(["mcp", "list"]);
     match project {
@@ -815,8 +816,7 @@ pub(super) async fn login_tracked(
     id: &str,
     out: bool,
 ) -> Result<Login, String> {
-    let program = crate::routes::find_tool(provider, &[])
-        .ok_or_else(|| format!("the {provider} program was not found on this computer"))?;
+    let program = provider_cli::program(provider_cli::find(&ProviderId::stored(provider))?)?;
     login_program(&program, provider, scope, account, id, out).await
 }
 
@@ -1512,7 +1512,7 @@ fn codex_auth(store: &[Value], id: &str) -> Option<Auth> {
 /// named, as server name to `auth_status`. `None` when the program is
 /// missing, fails, or is not done within `CODEX_LIST_WITHIN`.
 fn codex_status_by_cli(account: &Account, scope: &Scope) -> Option<HashMap<String, String>> {
-    let program = crate::routes::find_tool("codex", &[])?;
+    let program = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex)?;
     let mut command = std::process::Command::new(program);
     command.args(["mcp", "list", "--json"]);
     match scope {
@@ -2769,7 +2769,7 @@ mod tests {
         assert_eq!(auth_of(&listing, "fresh"), Some(Auth::SignedIn));
         assert_eq!(asked.get(), 0);
         // The real program, when it is here, answers or is skipped in time.
-        if crate::routes::find_tool("codex", &[]).is_some() {
+        if crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex).is_some() {
             let answer = codex_status_by_cli(&account_files, &account());
             assert!(answer.is_none() || answer.is_some_and(|by_id| by_id.len() <= 1));
         }
@@ -2782,7 +2782,7 @@ mod tests {
         // `codex mcp login` for a server nobody configured ends at once with an
         // error; the answer names it rather than claiming a login started.
         // Skipped when the program is not on this machine.
-        if crate::routes::find_tool("codex", &[]).is_none() {
+        if crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex).is_none() {
             return;
         }
         fs::create_dir_all(&account_files.dir).unwrap();

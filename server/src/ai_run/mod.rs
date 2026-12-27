@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::db::Database;
 use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
-use crate::provider_cli::{self, CliAdapter};
+use crate::provider_cli::{self, CliAdapter, ProviderId, Support};
 use crate::workbench::{profiles, sdk_error_text, usage_stop};
 
 mod places;
@@ -169,7 +169,7 @@ pub struct Record {
 /// place on its account. A run that never starts leaves no record.
 pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Reply, Failure> {
     let chosen = chosen(&request)?;
-    let provider = chosen.cli.provider();
+    let provider = chosen.cli.about().id;
     let profile = request.profile.as_deref();
     let stopped = || match usage_stop::refusal(provider, profile) {
         Some(refused) => Err(Failure::new(FailureKind::StopLevel, refused)),
@@ -218,19 +218,23 @@ struct Chosen {
 /// The provider named, or else the first installed one that can do what is asked.
 fn chosen(request: &Request) -> Result<Chosen, Failure> {
     let unavailable = |message: String| Failure::new(FailureKind::Unavailable, message);
-    let found = |cli: &'static dyn CliAdapter, once| Some(Chosen { cli, once, program: crate::routes::find_tool(cli.provider(), &[])? });
     let Some(named) = request.provider.as_deref() else {
-        return provider_cli::ADAPTERS.iter().copied()
-            .find_map(|cli| cli.one_shot().filter(|once| once.supports().missing(request).is_none()).and_then(|once| found(cli, once)))
+        return provider_cli::all().iter().copied()
+            .find_map(|cli| {
+                let once = cli.one_shot().yes().filter(|once| once.supports().missing(request).is_none())?;
+                Some(Chosen { cli, once, program: provider_cli::installed_at(cli)? })
+            })
             .ok_or_else(|| unavailable("No agent that can do this is installed.".into()));
     };
-    let Some((cli, once)) = provider_cli::find(named).and_then(|cli| Some((cli, cli.one_shot()?))) else {
-        return Err(unavailable(format!("{named} cannot answer without a chat. Choose another agent.")));
+    let cli = provider_cli::find(&ProviderId::stored(named)).map_err(|unknown| unavailable(unknown.to_string()))?;
+    let once = match cli.one_shot() {
+        Support::Yes(once) => once,
+        Support::No(why) => return Err(unavailable(format!("{why} Choose another agent."))),
     };
     if let Some(what) = once.supports().missing(request) {
-        return Err(unavailable(format!("{named} cannot {what} without a chat. Choose another agent.")));
+        return Err(unavailable(format!("{} cannot {what} without a chat. Choose another agent.", cli.about().name)));
     }
-    found(cli, once).ok_or_else(|| unavailable(format!("{named} is not installed.")))
+    Ok(Chosen { cli, once, program: provider_cli::program(cli).map_err(unavailable)? })
 }
 
 /// What the run answered, or why it did not.

@@ -6,6 +6,7 @@ use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
 use super::store::{Session, SessionPatch};
+use crate::provider_cli::ProviderId;
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -335,9 +336,7 @@ pub(super) fn new_session(
     accounts: &super::profiles::Profiles,
 ) -> Result<Session, String> {
     let provider = required(command, "provider")?.to_string();
-    if provider != "claude" && provider != "codex" && provider != crate::provider_cli::adapters::local::PROVIDER {
-        return Err(format!("unknown provider {provider}"));
-    }
+    let cli = crate::provider_cli::find(&ProviderId::stored(&provider))?;
     let project_path = required(command, "projectPath")?.to_string();
     let profile = field(command, "profileId").filter(|id| *id != super::profiles::SYSTEM);
     let at = field(command, "lastActiveAt")
@@ -346,8 +345,10 @@ pub(super) fn new_session(
     // What was starred on the account the chat runs on, read from the same
     // files the star writes (`Profiles::default_files`). A saved model is
     // resolved against the account's model list when the chat connects.
-    let adapter = crate::provider_cli::find(&provider);
-    let owner = adapter.map(|adapter| adapter.settings_for_chat(&accounts.chat_dir(&provider, profile), Path::new(&project_path)));
+    let owner = cli
+        .defaults()
+        .yes()
+        .map(|defaults| defaults.for_chat(&accounts.chat_dir(&provider, profile), Path::new(&project_path)));
     Ok(Session {
         id,
         provider: provider.clone(),
@@ -378,7 +379,7 @@ pub(super) fn new_session(
                     .as_ref()
                     .and_then(|settings| settings.permission_mode.clone())
             })
-            .unwrap_or_else(|| adapter.map_or("on-request", |adapter| adapter.permission_mode()).to_string()),
+            .unwrap_or_else(|| cli.modes().start.to_string()),
         effort: field(command, "effort")
             .map(str::to_string)
             .or_else(|| owner.as_ref().and_then(|settings| settings.effort.clone())),
@@ -746,7 +747,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
     let choice =
         super::provider_reconciliation::complete_history_choice(database, &session.id).await?;
     let mut config = CodexTransportConfig::app_server(Path::new(&session.cwd));
-    if let Some(executable) = crate::routes::find_tool("codex", &[]) {
+    if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex) {
         config.executable = executable;
     }
     let transport = super::codex::transport::CodexTransport::start(config)
@@ -954,7 +955,6 @@ impl SessionFactory for NativeProviderFactory {
             } else {
                 None
             };
-            let provider = session.provider.clone();
             if let Some(models) = offered.filter(|_| session.model.is_none()) {
                 database.create_session(session.clone()).await?;
                 append_started(&database, &session, false).await?;
@@ -979,17 +979,8 @@ impl SessionFactory for NativeProviderFactory {
                     driver: None,
                 });
             }
-            let mut driver: Box<dyn ProviderDriver> = match provider.as_str() {
-                "claude" | "codex" | crate::provider_cli::adapters::local::PROVIDER => Box::new(
-                    super::acp::client::AcpDriver::connect(
-                        database.clone(),
-                        session.clone(),
-                        create,
-                    )
-                    .await?,
-                ),
-                _ => return Err(format!("unknown provider {provider}")),
-            };
+            let mut driver: Box<dyn ProviderDriver> =
+                Box::new(super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create).await?);
             if !create && command.at("reload") != true {
                 append_notice(&database, &session.id, "Continuing this chat.").await?;
             }

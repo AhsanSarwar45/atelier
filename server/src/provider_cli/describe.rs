@@ -1,0 +1,66 @@
+//! A provider as the screens read it: a row of `providers.list`.
+
+use serde_json::{json, Map, Value};
+
+use super::capabilities::Controls;
+use super::support::Support;
+use super::CliAdapter;
+
+pub async fn described(cli: &'static dyn CliAdapter) -> Value {
+    let about = cli.about();
+    let now = cli.availability().await;
+    json!({
+        "provider": about.id,
+        "name": about.name,
+        "cliName": about.cli_name,
+        "available": now.available,
+        "path": now.path,
+        "adapterPath": now.adapter,
+        "availabilityReason": now.reason,
+        "installUrl": about.install_page,
+        "icon": about.icon,
+        "hue": about.hue,
+        "badge": about.badge,
+        "aliases": about.aliases,
+        "startMode": cli.modes().start,
+        "modes": cli.modes().known,
+        "can": can(cli),
+        "models": now.models,
+    })
+}
+
+/// Every ability of a provider: `true`, or the sentence that says why not.
+pub fn can(cli: &dyn CliAdapter) -> Value {
+    // Taken apart, so that a new control does not compile until it is here.
+    let Controls { steer, stop_subagent, context_breakdown, always_allow } = cli.controls();
+    let answers = [
+        ("accounts", said(cli.accounts())),
+        ("severalAccounts", said(cli.accounts().and(|accounts| accounts.several()))),
+        ("usage", said(cli.usage())),
+        ("usageBreakdown", said(cli.usage().and(|usage| usage.breakdown()))),
+        ("usageReset", said(cli.usage().and(|usage| usage.reset()))),
+        ("defaults", said(cli.defaults())),
+        ("settings", said(cli.settings())),
+        ("mcp", said(cli.mcp())),
+        ("mcpSignIn", said(cli.mcp().and(|mcp| mcp.sign_in()))),
+        ("plugins", said(cli.plugins())),
+        ("marketplaces", said(cli.plugins().and(|plugins| plugins.marketplaces()))),
+        ("agentFiles", said(cli.agent_files())),
+        ("importChats", said(cli.records())),
+        ("openInTerminal", said(cli.terminal_chats())),
+        ("steer", said(steer)),
+        ("stopSubagent", said(stop_subagent)),
+        ("contextBreakdown", said(context_breakdown)),
+        ("alwaysAllow", said(always_allow)),
+        ("shortRuns", said(cli.one_shot())),
+        ("updates", said(cli.releases())),
+    ];
+    Value::Object(answers.into_iter().map(|(ability, answer)| (ability.to_string(), answer)).collect::<Map<_, _>>())
+}
+
+fn said<T: ?Sized>(answer: Support<T>) -> Value {
+    match answer {
+        Support::Yes(_) => Value::Bool(true),
+        Support::No(why) => why.into(),
+    }
+}

@@ -41,6 +41,8 @@ use std::time::{Duration, Instant};
 use portable_pty::{native_pty_system, MasterPty, PtySize};
 use serde::Serialize;
 
+use crate::provider_cli::{self, ProviderId};
+
 /// How long to wait on a program that answers a question, before deciding it
 /// is not going to. Generous: `claude` is a node program and a cold start on a
 /// loaded machine is not a failure.
@@ -104,10 +106,7 @@ pub struct Progress {
 
 /// Where a provider keeps its identity, and what it is called on the command line.
 fn program(provider: &str) -> Option<PathBuf> {
-    match provider {
-        "claude" | "codex" => crate::routes::find_tool(provider, &[]),
-        _ => None,
-    }
+    provider_cli::find(&ProviderId::stored(provider)).ok().and_then(provider_cli::installed_at)
 }
 
 /// The command that signs `provider` in, after the program itself.

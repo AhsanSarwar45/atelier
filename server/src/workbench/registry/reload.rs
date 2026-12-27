@@ -29,7 +29,7 @@ pub(super) struct Reload {
 pub(super) fn installed_builds() -> HashMap<&'static str, Option<String>> {
     crate::provider_cli::all()
         .iter()
-        .map(|cli| (cli.provider(), crate::workbench::provider_build::current(cli.provider())))
+        .map(|cli| (cli.about().id, crate::workbench::provider_build::current(cli.about().id)))
         .collect()
 }
 

@@ -21,7 +21,7 @@ pub fn watch(state: WorkbenchState) {
     tokio::spawn(async move {
         let mut watched = HashMap::new();
         for cli in provider_cli::all() {
-            watched.insert(cli.provider(), Watched::new(provider_build::current(cli.provider())));
+            watched.insert(cli.about().id, Watched::new(provider_build::current(cli.about().id)));
         }
         loop {
             tokio::select! {
@@ -30,15 +30,15 @@ pub fn watch(state: WorkbenchState) {
             }
             for cli in provider_cli::all() {
                 // The program is being replaced; its end is told above.
-                if provider_cli::releases::is_updating(cli.provider()) {
+                if provider_cli::releases::is_updating(cli.about().id) {
                     continue;
                 }
-                let found = provider_build::current(cli.provider());
+                let found = provider_build::current(cli.about().id);
                 if found.is_none() {
                     // It may have moved, so look for it again next time.
-                    crate::routes::forget_tool(cli.tool());
+                    provider_cli::look_again(*cli);
                 }
-                let Some(build) = watched.get_mut(cli.provider()).and_then(|seen| seen.look(found)) else { continue };
+                let Some(build) = watched.get_mut(cli.about().id).and_then(|seen| seen.look(found)) else { continue };
                 follow(&state, *cli, &build).await;
             }
         }
@@ -83,7 +83,7 @@ impl Watched {
 }
 
 async fn follow(state: &WorkbenchState, cli: &'static dyn CliAdapter, installed: &Installed) {
-    let (provider, registry) = (cli.provider(), &state.registry);
+    let (provider, registry) = (cli.about().id, &state.registry);
     let database = registry.database();
     let on_screen = database.watched_sessions();
     if installed.changed {

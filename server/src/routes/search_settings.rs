@@ -12,6 +12,7 @@
 use axum::{extract::State, http::StatusCode, middleware, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 
+use crate::provider_cli::{self, ProviderId};
 use crate::routes::projects::AppState;
 
 /// A refusal in the words the user should see, rather than a code alone.
@@ -22,9 +23,6 @@ const PROFILE: &str = "workbench.search.profile";
 const MODEL: &str = "workbench.search.model";
 const EFFORT: &str = "workbench.search.effort";
 const TIME_LIMIT: &str = "workbench.search.time-limit";
-
-/// The agents a search can run on.
-const PROVIDERS: &[&str] = &["claude", "codex", "local"];
 
 /// How long a search may run when nobody has said.
 pub const DEFAULT_TIME_LIMIT: u32 = 120;
@@ -86,12 +84,8 @@ async fn write(
 ) -> Result<Json<SearchSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !PROVIDERS.contains(&named) {
-            return Err((
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("There is no agent called {named} to search with."),
-            ));
-        }
+        provider_cli::find(&ProviderId::stored(named))
+            .map_err(|unknown| (StatusCode::UNPROCESSABLE_ENTITY, unknown.to_string()))?;
     }
     let seconds = asked.time_limit_seconds.unwrap_or(DEFAULT_TIME_LIMIT);
     if !(SHORTEST..=LONGEST).contains(&seconds) {

@@ -5,44 +5,119 @@ mod once;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
+use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
+use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
 use crate::provider_cli::one_shot::OneShot;
-use crate::provider_cli::CliAdapter;
+use crate::provider_cli::support::Support;
+use crate::provider_cli::{plain, Availability, CliAdapter};
 use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
 
 pub struct Claude;
 
+static ABOUT: About = About {
+    id: "claude",
+    name: "Claude",
+    cli_name: "Claude Code",
+    program: Some(Program { name: "claude", variable: "CLAUDE_PATH" }),
+    install_page: "https://docs.anthropic.com/en/docs/claude-code",
+    icon: include_str!("icon.svg"),
+    hue: 25,
+    aliases: &[],
+    badge: Badge::Name,
+};
+
+static MODES: Modes = Modes {
+    start: "default",
+    known: &[
+        Mode { id: "default", label: "Default", asks: Asks::Always },
+        Mode { id: "acceptEdits", label: "Accept edits", asks: Asks::Some },
+        Mode { id: "plan", label: "Plan mode", asks: Asks::Always },
+        Mode { id: "auto", label: "Auto", asks: Asks::Some },
+        // It denies what was not approved before, so nothing new runs unasked.
+        Mode { id: "dontAsk", label: "Don't ask", asks: Asks::Some },
+        Mode { id: "bypassPermissions", label: "Bypass permissions", asks: Asks::Never },
+    ],
+};
+
+/// The settings file, in an account's folder, that holds its defaults.
+const SETTINGS: &str = "settings.json";
+
 impl CliAdapter for Claude {
-    fn one_shot(&self) -> Option<&'static dyn OneShot> {
-        Some(&once::ClaudeOnce)
+    fn about(&self) -> &'static About {
+        &ABOUT
     }
 
-    fn provider(&self) -> &'static str {
-        "claude"
+    fn availability(&self) -> BoxFuture<'_, Availability> {
+        Box::pin(async { crate::workbench::acp::adapter::with_the_users_program(self) })
     }
 
-    fn name(&self) -> &'static str {
-        "Claude Code"
+    fn modes(&self) -> &'static Modes {
+        &MODES
     }
 
-    fn tool(&self) -> &'static str {
-        "claude"
+    fn controls(&self) -> Controls {
+        Controls {
+            steer: Support::Yes(&()),
+            stop_subagent: Support::Yes(&()),
+            context_breakdown: Support::Yes(&()),
+            always_allow: Support::Yes(&()),
+        }
     }
 
-    fn path_variable(&self) -> &'static str {
-        "CLAUDE_PATH"
+    fn releases(&self) -> Support<dyn Releases> {
+        Support::Yes(&Claude)
     }
 
-    fn package(&self) -> &'static str {
-        "@anthropic-ai/claude-code"
+    fn accounts(&self) -> Support<dyn Accounts> {
+        Support::Yes(&Claude)
     }
 
+    fn usage(&self) -> Support<dyn Usage> {
+        Support::Yes(&Claude)
+    }
+
+    fn defaults(&self) -> Support<dyn Defaults> {
+        Support::Yes(&Claude)
+    }
+
+    fn settings(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn mcp(&self) -> Support<dyn Mcp> {
+        Support::Yes(&Claude)
+    }
+
+    fn plugins(&self) -> Support<dyn Plugins> {
+        Support::Yes(&Claude)
+    }
+
+    fn agent_files(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn records(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn terminal_chats(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn one_shot(&self) -> Support<dyn OneShot> {
+        Support::Yes(&once::ClaudeOnce)
+    }
+}
+
+impl Releases for Claude {
     /// `claude update` installs the newest release of the channel in the
     /// user's settings, so that channel's release is the latest here.
     fn channel(&self) -> String {
-        let account = crate::workbench::profiles::ambient().map(|accounts| accounts.chat_dir(self.provider(), None));
-        [Some(managed_settings()), account.map(|folder| folder.join(self.defaults_file()))]
+        let account = crate::workbench::profiles::ambient().map(|accounts| accounts.chat_dir(ABOUT.id, None));
+        [Some(managed_settings()), account.map(|folder| folder.join(SETTINGS))]
             .into_iter()
             .flatten()
             .filter_map(|file| json_settings(&file).ok())
@@ -51,12 +126,50 @@ impl CliAdapter for Claude {
             .unwrap_or_else(|| "latest".into())
     }
 
-    fn defaults_file(&self) -> &'static str {
-        "settings.json"
+    fn latest(&self, channel: String) -> BoxFuture<'static, Result<String, String>> {
+        Box::pin(async move { plain::npm_release("@anthropic-ai/claude-code", &channel).await })
     }
 
-    fn read_defaults(&self, file: &Path) -> Result<ProviderDefaults, String> {
-        let settings = json_settings(file)?;
+    fn update(&self) -> &'static [&'static str] {
+        &["update"]
+    }
+
+    fn version(&self, printed: &str) -> Option<String> {
+        plain::first_version(printed)
+    }
+}
+
+impl Accounts for Claude {
+    fn several(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Usage for Claude {
+    fn breakdown(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn reset(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Mcp for Claude {
+    fn sign_in(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Plugins for Claude {
+    fn marketplaces(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Defaults for Claude {
+    fn read(&self, account: &Path) -> Result<ProviderDefaults, String> {
+        let settings = json_settings(&account.join(SETTINGS))?;
         let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_string);
         Ok(ProviderDefaults {
             model: text(settings.get("model")),
@@ -65,7 +178,8 @@ impl CliAdapter for Claude {
         })
     }
 
-    fn write_default(&self, file: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+        let file = &account.join(SETTINGS);
         let mut settings = json_settings(file)?;
         let (section, key) = match kind {
             "permission" => (
@@ -88,7 +202,7 @@ impl CliAdapter for Claude {
         atomic_write(file, &bytes)
     }
 
-    fn refuses_default(&self, kind: &str, value: &str) -> Option<&'static str> {
+    fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
         match (kind, value) {
             ("effort", "max") => Some("Claude does not allow Max as a persisted default"),
             // Ultracode is a session switch, not a level `effortLevel` holds.
@@ -97,12 +211,8 @@ impl CliAdapter for Claude {
         }
     }
 
-    fn settings_for_chat(&self, account: &Path, project: &Path) -> OwnerSettings {
+    fn for_chat(&self, account: &Path, project: &Path) -> OwnerSettings {
         read_owner_settings(account, project)
-    }
-
-    fn permission_mode(&self) -> &'static str {
-        "default"
     }
 
     /// Settings hold a model as an alias (`opus`), an exact id, or either with
@@ -180,7 +290,7 @@ pub(crate) fn managed_settings() -> PathBuf {
 /// owner's config.
 fn read_owner_settings(account: &Path, project: &Path) -> OwnerSettings {
     let layers = [
-        account.join("settings.json"),
+        account.join(SETTINGS),
         project.join(".claude/settings.json"),
         project.join(".claude/settings.local.json"),
         managed_settings(),

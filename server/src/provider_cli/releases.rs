@@ -11,10 +11,10 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::Value;
 use tokio::sync::Notify;
 
-use super::{installed_at, CliAdapter};
+use super::capabilities::Releases;
+use super::{installed_at, look_again, CliAdapter};
 use crate::root_grant::elevate;
 
 /// Versions already read, each with the build it was read from.
@@ -25,7 +25,6 @@ static RUNS: LazyLock<Mutex<HashMap<&'static str, Run>>> = LazyLock::new(Default
 static FINISHED: Notify = Notify::const_new();
 
 const VERSION_WAIT: Duration = Duration::from_secs(10);
-const RELEASE_WAIT: Duration = Duration::from_secs(10);
 const UPDATE_WAIT: Duration = Duration::from_secs(15 * 60);
 /// How often a running update is looked at for the password window.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
@@ -68,7 +67,7 @@ pub struct Run {
 pub struct Standing {
     pub provider: &'static str,
     pub name: &'static str,
-    pub tool: &'static str,
+    pub tool: Option<&'static str>,
     pub found: bool,
     pub installed: Option<String>,
     pub latest: Option<String>,
@@ -81,14 +80,14 @@ pub struct Standing {
 }
 
 /// Where a CLI stands: what is installed, what is released, and its last run.
-pub async fn standing(cli: &'static dyn CliAdapter, refresh: bool) -> Standing {
+pub async fn standing(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, refresh: bool) -> Standing {
     let path = installed_at(cli);
     let run = run_of(cli);
     let (installed, release) = match &path {
         // A CLI that is not here has nothing to update to.
         None => (None, None),
         Some(path) => {
-            let (installed, release) = tokio::join!(installed_version(cli, path, refresh), latest(cli, refresh));
+            let (installed, release) = tokio::join!(installed_version(cli, releases, path, refresh), latest(cli, releases, refresh));
             (installed, Some(release))
         }
     };
@@ -99,9 +98,9 @@ pub async fn standing(cli: &'static dyn CliAdapter, refresh: bool) -> Standing {
     };
     let update_available = matches!((&latest, &installed), (Some(latest), Some(installed)) if is_newer(latest, installed));
     Standing {
-        provider: cli.provider(),
-        name: cli.name(),
-        tool: cli.tool(),
+        provider: cli.about().id,
+        name: cli.about().cli_name,
+        tool: cli.about().program.as_ref().map(|program| program.name),
         found: path.is_some(),
         installed,
         latest,
@@ -113,7 +112,7 @@ pub async fn standing(cli: &'static dyn CliAdapter, refresh: bool) -> Standing {
 }
 
 fn run_of(cli: &dyn CliAdapter) -> Run {
-    RUNS.lock().map(|runs| runs.get(cli.provider()).cloned().unwrap_or_default()).unwrap_or_default()
+    RUNS.lock().map(|runs| runs.get(cli.about().id).cloned().unwrap_or_default()).unwrap_or_default()
 }
 
 pub fn is_updating(provider: &str) -> bool {
@@ -128,72 +127,49 @@ pub async fn an_update_finished() {
 /// The version `path` prints. Starting a CLI is slow, so an answer is kept
 /// until its build changes. While an update runs the program may be half
 /// replaced, so the last answer stands.
-async fn installed_version(cli: &'static dyn CliAdapter, path: &Path, refresh: bool) -> Option<String> {
+async fn installed_version(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path, refresh: bool) -> Option<String> {
     let build = crate::workbench::provider_build::of(path).unwrap_or_default();
-    let kept = VERSIONS.lock().ok().and_then(|kept| kept.get(cli.provider()).cloned());
+    let kept = VERSIONS.lock().ok().and_then(|kept| kept.get(cli.about().id).cloned());
     if let Some((from, version)) = kept {
-        if is_updating(cli.provider()) || (!refresh && from == build) {
+        if is_updating(cli.about().id) || (!refresh && from == build) {
             return Some(version);
         }
     }
-    let version = read_version(cli, path).await?;
+    let version = read_version(releases, path).await?;
     if let Ok(mut kept) = VERSIONS.lock() {
-        kept.insert(cli.provider(), (build, version.clone()));
+        kept.insert(cli.about().id, (build, version.clone()));
     }
     Some(version)
 }
 
-async fn read_version(cli: &dyn CliAdapter, path: &Path) -> Option<String> {
+async fn read_version(releases: &dyn Releases, path: &Path) -> Option<String> {
     let asked = crate::launch::command(crate::launch::Purpose::Probe, path)
         .arg("--version")
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
     let said = tokio::time::timeout(VERSION_WAIT, asked).await.ok()?.ok()?;
-    cli.version(&String::from_utf8_lossy(&said.stdout))
-        .or_else(|| cli.version(&String::from_utf8_lossy(&said.stderr)))
+    releases.version(&String::from_utf8_lossy(&said.stdout))
+        .or_else(|| releases.version(&String::from_utf8_lossy(&said.stderr)))
 }
 
-async fn latest(cli: &'static dyn CliAdapter, refresh: bool) -> Result<String, String> {
-    let channel = cli.channel();
-    let kept = RELEASES.lock().ok().and_then(|kept| kept.get(cli.provider()).cloned());
+async fn latest(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, refresh: bool) -> Result<String, String> {
+    let channel = releases.channel();
+    let kept = RELEASES.lock().ok().and_then(|kept| kept.get(cli.about().id).cloned());
     if let Some(kept) = kept.filter(|kept| !refresh && kept.channel == channel) {
         let fresh = if kept.latest.is_ok() { RELEASE_KEPT } else { FAILURE_KEPT };
         if kept.at.elapsed() < fresh {
             return kept.latest;
         }
     }
-    let latest = published(cli.package(), &channel).await;
+    let latest = releases.latest(channel.clone()).await;
     if let Err(error) = &latest {
-        tracing::info!(provider = cli.provider(), %error, "could not check for a newer CLI");
+        tracing::info!(provider = cli.about().id, %error, "could not check for a newer CLI");
     }
     if let Ok(mut kept) = RELEASES.lock() {
-        kept.insert(cli.provider(), Release { channel, latest: latest.clone(), at: Instant::now() });
+        kept.insert(cli.about().id, Release { channel, latest: latest.clone(), at: Instant::now() });
     }
     latest
-}
-
-/// The version an npm distribution tag points at.
-async fn published(package: &str, channel: &str) -> Result<String, String> {
-    let registry = std::env::var("ATELIER_NPM_REGISTRY").unwrap_or_else(|_| "https://registry.npmjs.org".into());
-    let url = format!("{}/-/package/{package}/dist-tags", registry.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .user_agent(crate::identity::NAME)
-        .timeout(RELEASE_WAIT)
-        .build()
-        .map_err(|error| error.to_string())?;
-    let response = client.get(url).send().await.map_err(|error| {
-        if error.is_timeout() { "The npm registry didn't respond in time.".to_string() } else { "Can't reach the npm registry.".to_string() }
-    })?;
-    if !response.status().is_success() {
-        return Err(format!("The npm registry returned {}.", response.status()));
-    }
-    let tags: Value = response.json().await.map_err(|_| "The npm registry returned an unreadable response.".to_string())?;
-    tags[channel]
-        .as_str()
-        .filter(|version| is_version(version))
-        .map(str::to_string)
-        .ok_or_else(|| format!("The npm registry lists no {channel} release."))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -204,39 +180,39 @@ pub enum Refused {
 
 /// Start the CLI's own update in the background. The result is read from
 /// [`standing`].
-pub fn start_update(cli: &'static dyn CliAdapter) -> Result<(), Refused> {
+pub fn start_update(cli: &'static dyn CliAdapter, releases: &'static dyn Releases) -> Result<(), Refused> {
     let path = installed_at(cli).ok_or(Refused::NotInstalled)?;
     {
         let mut runs = RUNS.lock().map_err(|_| Refused::AlreadyRunning)?;
-        let run = runs.entry(cli.provider()).or_default();
+        let run = runs.entry(cli.about().id).or_default();
         if run.phase == Phase::Running {
             return Err(Refused::AlreadyRunning);
         }
         *run = Run { phase: Phase::Running, ..Run::default() };
     }
     tokio::spawn(async move {
-        let result = update(cli, &path).await;
+        let result = update(cli, releases, &path).await;
         match &result {
-            Ok(version) => tracing::info!(provider = cli.provider(), %version, "updated the CLI"),
-            Err(error) => tracing::warn!(provider = cli.provider(), %error, "could not update the CLI"),
+            Ok(version) => tracing::info!(provider = cli.about().id, %version, "updated the CLI"),
+            Err(error) => tracing::warn!(provider = cli.about().id, %error, "could not update the CLI"),
         }
         // An update may have moved the program, not only replaced it.
-        crate::routes::forget_tool(cli.tool());
+        look_again(cli);
         let version = match installed_at(cli) {
-            Some(path) => read_version(cli, &path).await.map(|version| (path, version)),
+            Some(path) => read_version(releases, &path).await.map(|version| (path, version)),
             None => None,
         };
         if let Ok(mut kept) = VERSIONS.lock() {
             match &version {
                 Some((path, version)) => {
                     let build = crate::workbench::provider_build::of(path).unwrap_or_default();
-                    kept.insert(cli.provider(), (build, version.clone()));
+                    kept.insert(cli.about().id, (build, version.clone()));
                 }
-                None => { kept.remove(cli.provider()); }
+                None => { kept.remove(cli.about().id); }
             }
         }
         if let Ok(mut runs) = RUNS.lock() {
-            runs.insert(cli.provider(), Run {
+            runs.insert(cli.about().id, Run {
                 phase: if result.is_ok() { Phase::Done } else { Phase::Failed },
                 waiting_for_password: false,
                 version: version.map(|(_, version)| version),
@@ -249,14 +225,14 @@ pub fn start_update(cli: &'static dyn CliAdapter) -> Result<(), Refused> {
 }
 
 /// Run the update, and return the version it installed.
-async fn update(cli: &'static dyn CliAdapter, path: &Path) -> Result<String, String> {
-    let before = read_version(cli, path).await;
+async fn update(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path) -> Result<String, String> {
+    let before = read_version(releases, path).await;
     let mut command = crate::launch::command(crate::launch::Purpose::Update, path);
-    command.args(cli.update_arguments()).env("NO_COLOR", "1").current_dir(crate::workbench::profiles::account_folder());
+    command.args(releases.update()).env("NO_COLOR", "1").current_dir(crate::workbench::profiles::account_folder());
     let started = spawned(command).map_err(|error| format!("{} couldn't be started: {error}", path.display()))?;
     let mut ended = finished(started, |_| {}).await?;
     if !ended.status.success() && was_not_permitted(&ended) {
-        if let Some(as_root) = update_as_root(cli, path).await? {
+        if let Some(as_root) = update_as_root(cli, releases, path).await? {
             ended = as_root;
         }
     }
@@ -264,21 +240,21 @@ async fn update(cli: &'static dyn CliAdapter, path: &Path) -> Result<String, Str
     if !ended.status.success() {
         return Err(reason(&errors, &said).unwrap_or_else(|| format!("The update ended with {}.", ended.status)));
     }
-    crate::routes::forget_tool(cli.tool());
+    look_again(cli);
     let after = match installed_at(cli) {
-        Some(path) => read_version(cli, &path).await,
+        Some(path) => read_version(releases, &path).await,
         None => None,
     };
     let Some(after) = after else {
-        return Err(format!("{} isn't responding after the update.", cli.name()));
+        return Err(format!("{} isn't responding after the update.", cli.about().cli_name));
     };
     // The CLI can end well having changed nothing: an install it leaves to a
     // package manager only prints the command to run.
     if before.as_deref() == Some(after.as_str()) {
-        let newest = latest(cli, false).await;
+        let newest = latest(cli, releases, false).await;
         if newest.map_or(true, |newest| is_newer(&newest, &after)) {
             let hint = last_line(&said).or_else(|| last_line(&errors)).map(|line| format!(" {line}")).unwrap_or_default();
-            return Err(format!("{} is still version {after}.{hint}", cli.name()));
+            return Err(format!("{} is still version {after}.{hint}", cli.about().cli_name));
         }
     }
     Ok(after)
@@ -315,7 +291,7 @@ fn was_not_permitted(ended: &std::process::Output) -> bool {
 /// Run the update again as root, once the user enters their password in the
 /// system's window. `None` when the install is not root's own, or this
 /// computer has no such window: then the CLI's own error stands.
-async fn update_as_root(cli: &'static dyn CliAdapter, path: &Path) -> Result<Option<std::process::Output>, String> {
+async fn update_as_root(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path) -> Result<Option<std::process::Output>, String> {
     let Some(program) = elevate::root_only(path) else { return Ok(None) };
     // Root starts with a bare PATH, and the CLI may need a program installed
     // next to it, such as the package manager that updates it.
@@ -324,18 +300,18 @@ async fn update_as_root(cli: &'static dyn CliAdapter, path: &Path) -> Result<Opt
     let mut search = OsString::from("PATH=");
     search.push(std::env::join_paths(beside.chain(system)).map_err(|error| error.to_string())?);
     let mut arguments: Vec<OsString> = vec!["/usr/bin/env".into(), "NO_COLOR=1".into(), search, program.into()];
-    arguments.extend(cli.update_arguments().iter().map(OsString::from));
+    arguments.extend(releases.update().iter().map(OsString::from));
 
     let window = match spawned(elevate::command(arguments).into()) {
         Ok(window) => window,
         Err(error) => {
-            tracing::info!(provider = cli.provider(), %error, "no password window to update the CLI with");
+            tracing::info!(provider = cli.about().id, %error, "no password window to update the CLI with");
             return Ok(None);
         }
     };
     let waiting = |yes: bool| {
         if let Ok(mut runs) = RUNS.lock() {
-            runs.entry(cli.provider()).or_default().waiting_for_password = yes;
+            runs.entry(cli.about().id).or_default().waiting_for_password = yes;
         }
     };
     let ended = finished(window, |id| waiting(elevate::is_waiting(id))).await?;
@@ -379,10 +355,6 @@ fn clean(line: &str) -> String {
     }
     let out = out.trim();
     if out.chars().count() > 300 { format!("{}…", out.chars().take(300).collect::<String>()) } else { out.to_string() }
-}
-
-pub(super) fn first_version(printed: &str) -> Option<String> {
-    printed.split_whitespace().map(|word| word.strip_prefix('v').unwrap_or(word)).find(|word| is_version(word)).map(str::to_string)
 }
 
 /// Whether text is a version as npm writes one: three numbers, and perhaps a
@@ -433,6 +405,7 @@ fn pre_release_order(one: &[&str], other: &[&str]) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider_cli::plain::first_version;
 
     #[test]
     fn a_newer_version_is_told_by_semantic_versioning() {

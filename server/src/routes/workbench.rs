@@ -37,6 +37,7 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
+use crate::provider_cli::ProviderId;
 use crate::workbench::{
     actor::ChatDb,
     projection::fold_all,
@@ -58,7 +59,7 @@ async fn start_codex_app_server(
             .environment
             .push(("CODEX_HOME".into(), home.to_string_lossy().into_owned()));
     }
-    if let Some(executable) = crate::routes::find_tool("codex", &[]) {
+    if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex) {
         config.executable = executable;
     }
     let reader = crate::workbench::codex::transport::CodexTransport::start(config)
@@ -469,7 +470,7 @@ impl WorkbenchState {
                 directory.to_string_lossy().into_owned(),
             ));
         }
-        if let Some(executable) = crate::routes::find_tool("claude", &[]) {
+        if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::claude::Claude) {
             config.executable = executable;
         }
         #[cfg(test)]
@@ -3483,7 +3484,9 @@ fn with_library(menu: &mut Value, mut native: Vec<Value>, shared: Vec<Value>) {
 /// True while the provider is being asked for this chat.
 fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::Session) -> bool {
     static ASKS: std::sync::LazyLock<std::sync::Mutex<CommandAsks>> = std::sync::LazyLock::new(Default::default);
-    if crate::provider_cli::find(&session.provider).is_none() {
+    // What Atelier ships changes only with Atelier, so there is no newer
+    // answer than the one the chat had.
+    if !crate::provider_cli::find(&ProviderId::stored(&session.provider)).is_ok_and(|cli| cli.about().program.is_some()) {
         return false;
     }
     // A question asked of the CLI before it changed does not answer for the

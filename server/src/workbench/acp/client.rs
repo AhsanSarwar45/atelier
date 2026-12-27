@@ -4,6 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::AcpNormalizer;
+use crate::provider_cli::{self, ProviderId};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -2667,12 +2668,7 @@ impl AcpDriver {
     }
 
     pub async fn connect(database: ChatDb, session: Session, create: bool) -> Result<Self, String> {
-        let provider: &'static str = match session.provider.as_str() {
-            "claude" => "claude",
-            "codex" => "codex",
-            crate::provider_cli::adapters::local::PROVIDER => crate::provider_cli::adapters::local::PROVIDER,
-            other => return Err(format!("ACP adapter is not configured for {other}")),
-        };
+        let provider = provider_cli::find(&ProviderId::stored(&session.provider))?.about().id;
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.

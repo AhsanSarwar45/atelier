@@ -1,101 +1,126 @@
-//! The command-line tools the providers ship, and what the app does with
-//! every one of them alike: read the installed version, find the latest
-//! release, and run the tool's own update, as root when only root can change
-//! the install.
+//! The providers: what each one is, and what it can do.
 //!
-//! Nothing here names a provider. What differs between them, from how a
-//! version is printed to where a default is saved, is a [`CliAdapter`], one
-//! file for each provider beside this one. A new provider is a new adapter
-//! and a line in [`ADAPTERS`].
+//! Shared code never asks which provider it has. It asks the provider's
+//! [`CliAdapter`], and an adapter that cannot do something says why in a
+//! sentence for the user. Everything that differs lives in the adapter's own
+//! folder beside this file. A new provider is a new folder and a line in each
+//! half of `adapters.rs`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
+use futures::future::BoxFuture;
 use serde_json::Value;
 
-use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
-
+pub mod about;
 // Read as part of this folder, so each `mod` line in it is a folder here.
 #[path = "adapters.rs"]
 pub(crate) mod adapters;
+pub mod capabilities;
+pub mod describe;
+pub mod id;
 pub mod one_shot;
+pub mod plain;
 pub mod releases;
+pub mod support;
+
+pub use about::About;
 pub use adapters::ADAPTERS;
+pub use id::{ProviderId, UnknownProvider};
+pub use support::Support;
 
-/// What one provider's command-line tool needs that the others do not.
+/// Everything shared code asks about one provider. Nothing here answers for an
+/// adapter, so one that leaves a question out does not compile.
 pub trait CliAdapter: Send + Sync {
-    /// The provider's id, as chats and settings store it.
-    fn provider(&self) -> &'static str;
-    /// The tool's name as its maker writes it.
-    fn name(&self) -> &'static str;
-    /// The program, as it is typed.
-    fn tool(&self) -> &'static str;
-    /// The environment variable that names the program to use.
-    fn path_variable(&self) -> &'static str;
-    /// The package its releases are published under on npm.
-    fn package(&self) -> &'static str;
-    /// The release channel this computer follows: an npm distribution tag.
-    fn channel(&self) -> String {
-        "latest".into()
-    }
-    /// The arguments that make the tool update itself.
-    fn update_arguments(&self) -> &'static [&'static str] {
-        &["update"]
-    }
-    /// The version in what `--version` prints.
-    fn version(&self, printed: &str) -> Option<String> {
-        releases::first_version(printed)
-    }
+    fn about(&self) -> &'static About;
+    /// Whether a chat can start on this computer now.
+    fn availability(&self) -> BoxFuture<'_, Availability>;
+    fn modes(&self) -> &'static about::Modes;
+    fn controls(&self) -> capabilities::Controls;
 
-    /// The settings file, in an account's folder, that holds its defaults.
-    fn defaults_file(&self) -> &'static str;
-    fn read_defaults(&self, file: &Path) -> Result<ProviderDefaults, String>;
-    /// Save one default. `None` removes it, so the provider's own applies.
-    fn write_default(&self, file: &Path, kind: &str, value: Option<&str>) -> Result<(), String>;
-    /// Why the provider would not keep this value as a default, if it wouldn't.
-    fn refuses_default(&self, _kind: &str, _value: &str) -> Option<&'static str> {
-        None
-    }
-    /// The defaults a new chat starts with in a project: the account's, and
-    /// any settings the provider lets the project or the computer add.
-    fn settings_for_chat(&self, account: &Path, _project: &Path) -> OwnerSettings {
-        match self.read_defaults(&account.join(self.defaults_file())) {
-            Ok(defaults) => defaults.into(),
-            Err(_) => OwnerSettings::default(),
-        }
-    }
-    /// The permission mode of a chat nobody chose one for.
-    fn permission_mode(&self) -> &'static str;
-    /// The row of the model list that a saved model means, when it is
-    /// spelled in a way only this provider uses. An exact spelling has been
-    /// looked for already.
-    fn row_for<'a>(&self, _models: &'a [Value], _saved: &str) -> Option<&'a Value> {
-        None
-    }
-    /// How it answers one prompt with no chat (`crate::ai_run`), if it can.
-    fn one_shot(&self) -> Option<&'static dyn one_shot::OneShot> {
-        None
-    }
+    fn releases(&self) -> Support<dyn capabilities::Releases>;
+    fn accounts(&self) -> Support<dyn capabilities::Accounts>;
+    fn usage(&self) -> Support<dyn capabilities::Usage>;
+    fn defaults(&self) -> Support<dyn capabilities::Defaults>;
+    /// Its settings files, shown and changed in Atelier.
+    fn settings(&self) -> Support<()>;
+    fn mcp(&self) -> Support<dyn capabilities::Mcp>;
+    fn plugins(&self) -> Support<dyn capabilities::Plugins>;
+    /// The files that instruct its agents.
+    fn agent_files(&self) -> Support<()>;
+    /// The records it keeps of its chats, which Atelier can import.
+    fn records(&self) -> Support<()>;
+    /// Opening a chat with its program in a terminal.
+    fn terminal_chats(&self) -> Support<()>;
+    /// Answering one prompt with no chat (`crate::ai_run`).
+    fn one_shot(&self) -> Support<dyn one_shot::OneShot>;
 }
+
+/// What a provider needs on this computer to run a chat, and what is missing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Availability {
+    pub available: bool,
+    /// The user's own program, where the provider has one.
+    pub path: Option<PathBuf>,
+    /// The program Atelier ships that speaks ACP for it, where it needs one.
+    pub adapter: Option<PathBuf>,
+    /// Why a chat cannot start.
+    pub reason: Option<String>,
+    /// The models it serves, where that is known without a chat.
+    pub models: Vec<Value>,
+}
+
+/// The providers of this process.
+static REGISTERED: OnceLock<Vec<&'static dyn CliAdapter>> = OnceLock::new();
 
 pub fn all() -> &'static [&'static dyn CliAdapter] {
-    ADAPTERS
+    REGISTERED.get_or_init(|| ADAPTERS.to_vec())
 }
 
-/// The providers that can answer one prompt with no chat.
-pub fn one_shot_providers() -> impl Iterator<Item = &'static str> {
-    ADAPTERS.iter().filter(|adapter| adapter.one_shot().is_some()).map(|adapter| adapter.provider())
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("The providers were already read and cannot change now.")]
+pub struct AlreadyInstalled;
+
+/// Use these providers instead of [`ADAPTERS`]. Only a test does this, before
+/// anything has asked for [`all`].
+pub fn install(adapters: Vec<&'static dyn CliAdapter>) -> Result<(), AlreadyInstalled> {
+    REGISTERED.set(adapters).map_err(|_| AlreadyInstalled)
 }
 
-pub fn find(provider: &str) -> Option<&'static dyn CliAdapter> {
-    ADAPTERS.iter().copied().find(|adapter| adapter.provider() == provider)
+pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider> {
+    let named = id.to_string();
+    all().iter().copied().find(|cli| cli.about().id == named).ok_or_else(|| UnknownProvider(id.clone()))
 }
 
-/// The installed program, or none. A path named in the environment is the
-/// only one looked at: updating some other copy because that one is missing
-/// would change a program the user did not point the app at.
-fn installed_at(cli: &dyn CliAdapter) -> Option<PathBuf> {
-    if let Some(named) = std::env::var_os(cli.path_variable()).filter(|path| !path.is_empty()) {
+/// The first provider a chat can start on, for a choice nobody made.
+pub async fn first_available() -> Option<&'static dyn CliAdapter> {
+    for cli in all() {
+        if cli.availability().await.available {
+            return Some(*cli);
+        }
+    }
+    None
+}
+
+/// The provider's program, or none. A file named in the environment is the
+/// only one looked at: starting or updating some other copy because that one
+/// is missing would use a program the user did not point the app at.
+pub fn installed_at(cli: &dyn CliAdapter) -> Option<PathBuf> {
+    let program = cli.about().program.as_ref()?;
+    if let Some(named) = std::env::var_os(program.variable).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(named)).filter(|path| crate::routes::runnable(path));
     }
-    crate::routes::find_tool(cli.tool(), &[]).filter(|path| crate::routes::runnable(path))
+    crate::routes::find_tool(program.name, &[]).filter(|path| crate::routes::runnable(path))
+}
+
+/// [`installed_at`], or a sentence that says the program is missing.
+pub fn program(cli: &dyn CliAdapter) -> Result<PathBuf, String> {
+    installed_at(cli).ok_or_else(|| format!("{} is not installed.", cli.about().name))
+}
+
+/// Forget where the provider's program was found, because it may have moved.
+pub fn look_again(cli: &dyn CliAdapter) {
+    if let Some(program) = &cli.about().program {
+        crate::routes::forget_tool(program.name);
+    }
 }

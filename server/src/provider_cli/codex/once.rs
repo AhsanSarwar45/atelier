@@ -4,7 +4,7 @@ use serde_json::Value;
 use tokio::process::Command;
 
 use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
-use crate::provider_cli::CliAdapter;
+use crate::provider_cli::capabilities::Defaults;
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct CodexOnce;
@@ -57,8 +57,7 @@ impl OneShot for CodexOnce {
             command.arg("--ignore-user-config");
             setting(command, "project_doc_max_bytes", 0);
             setting(command, "skills.include_instructions", false);
-            let codex = super::Codex;
-            if let Ok(defaults) = codex.read_defaults(&asked.account.join(codex.defaults_file())) {
+            if let Ok(defaults) = super::Codex.read(asked.account) {
                 model = model.or(defaults.model);
                 effort = effort.or(defaults.effort);
             }

@@ -7,6 +7,8 @@
 
 use serde_json::{json, Value};
 
+use crate::provider_cli::ProviderId;
+
 /// The provider's own row for "whatever you recommend".
 pub const RECOMMENDED: &str = "default";
 
@@ -16,7 +18,7 @@ pub fn find<'a>(provider: &str, rows: &'a [Value], saved: &str) -> Option<&'a Va
         .find(|row| row["value"] == saved)
         .or_else(|| rows.iter().find(|row| row["value"] != RECOMMENDED && row["resolvedModel"] == saved))
         .or_else(|| rows.iter().find(|row| row["resolvedModel"] == saved))
-        .or_else(|| crate::provider_cli::find(provider)?.row_for(rows, saved))
+        .or_else(|| crate::provider_cli::find(&ProviderId::stored(provider)).ok()?.defaults().yes()?.row_for(rows, saved))
 }
 
 /// The row used when nothing is saved, or what was saved is gone.

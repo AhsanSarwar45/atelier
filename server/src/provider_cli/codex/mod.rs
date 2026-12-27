@@ -5,43 +5,160 @@ mod once;
 use std::fs;
 use std::path::Path;
 
+use futures::future::BoxFuture;
+use serde_json::Value;
+
+use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
+use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
 use crate::provider_cli::one_shot::OneShot;
-use crate::provider_cli::CliAdapter;
-use crate::workbench::provider_defaults::{atomic_write, ProviderDefaults};
+use crate::provider_cli::support::Support;
+use crate::provider_cli::{plain, Availability, CliAdapter};
+use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
 
 pub struct Codex;
 
+static ABOUT: About = About {
+    id: "codex",
+    name: "Codex",
+    cli_name: "Codex CLI",
+    program: Some(Program { name: "codex", variable: "CODEX_PATH" }),
+    install_page: "https://developers.openai.com/codex/cli",
+    icon: include_str!("icon.svg"),
+    hue: 160,
+    aliases: &[],
+    badge: Badge::Name,
+};
+
+/// Its approval policies. Its ACP program calls the same modes by the sandbox
+/// each one runs in.
+static MODES: Modes = Modes {
+    start: "on-request",
+    known: &[
+        Mode { id: "untrusted", label: "Untrusted", asks: Asks::Always },
+        Mode { id: "on-request", label: "On request", asks: Asks::Some },
+        Mode { id: "never", label: "Never", asks: Asks::Never },
+    ],
+};
+
+/// The settings file, in an account's folder, that holds its defaults.
+const CONFIG: &str = "config.toml";
+
 impl CliAdapter for Codex {
-    fn one_shot(&self) -> Option<&'static dyn OneShot> {
-        Some(&once::CodexOnce)
+    fn about(&self) -> &'static About {
+        &ABOUT
     }
 
-    fn provider(&self) -> &'static str {
-        "codex"
+    fn availability(&self) -> BoxFuture<'_, Availability> {
+        Box::pin(async { crate::workbench::acp::adapter::with_the_users_program(self) })
     }
 
-    fn name(&self) -> &'static str {
-        "Codex CLI"
+    fn modes(&self) -> &'static Modes {
+        &MODES
     }
 
-    fn tool(&self) -> &'static str {
-        "codex"
+    fn controls(&self) -> Controls {
+        Controls {
+            steer: Support::Yes(&()),
+            stop_subagent: Support::Yes(&()),
+            context_breakdown: Support::No("Codex does not say what fills the context window."),
+            always_allow: Support::Yes(&()),
+        }
     }
 
-    fn path_variable(&self) -> &'static str {
-        "CODEX_PATH"
+    fn releases(&self) -> Support<dyn Releases> {
+        Support::Yes(&Codex)
     }
 
-    fn package(&self) -> &'static str {
-        "@openai/codex"
+    fn accounts(&self) -> Support<dyn Accounts> {
+        Support::Yes(&Codex)
     }
 
-    fn defaults_file(&self) -> &'static str {
-        "config.toml"
+    fn usage(&self) -> Support<dyn Usage> {
+        Support::Yes(&Codex)
     }
 
-    fn read_defaults(&self, file: &Path) -> Result<ProviderDefaults, String> {
-        let text = fs::read_to_string(file).unwrap_or_default();
+    fn defaults(&self) -> Support<dyn Defaults> {
+        Support::Yes(&Codex)
+    }
+
+    fn settings(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn mcp(&self) -> Support<dyn Mcp> {
+        Support::Yes(&Codex)
+    }
+
+    fn plugins(&self) -> Support<dyn Plugins> {
+        Support::Yes(&Codex)
+    }
+
+    fn agent_files(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn records(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn terminal_chats(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
+    fn one_shot(&self) -> Support<dyn OneShot> {
+        Support::Yes(&once::CodexOnce)
+    }
+}
+
+impl Releases for Codex {
+    fn channel(&self) -> String {
+        "latest".into()
+    }
+
+    fn latest(&self, channel: String) -> BoxFuture<'static, Result<String, String>> {
+        Box::pin(async move { plain::npm_release("@openai/codex", &channel).await })
+    }
+
+    fn update(&self) -> &'static [&'static str] {
+        &["update"]
+    }
+
+    fn version(&self, printed: &str) -> Option<String> {
+        plain::first_version(printed)
+    }
+}
+
+impl Accounts for Codex {
+    fn several(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Usage for Codex {
+    fn breakdown(&self) -> Support<()> {
+        Support::No("Codex does not say what the usage was spent on.")
+    }
+
+    fn reset(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Mcp for Codex {
+    fn sign_in(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Plugins for Codex {
+    fn marketplaces(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+}
+
+impl Defaults for Codex {
+    fn read(&self, account: &Path) -> Result<ProviderDefaults, String> {
+        let text = fs::read_to_string(account.join(CONFIG)).unwrap_or_default();
         Ok(ProviderDefaults {
             model: top_level_toml(&text, "model"),
             effort: top_level_toml(&text, "model_reasoning_effort"),
@@ -49,7 +166,8 @@ impl CliAdapter for Codex {
         })
     }
 
-    fn write_default(&self, file: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+        let file = &account.join(CONFIG);
         let text = fs::read_to_string(file).unwrap_or_default();
         let key = match kind {
             "model" => "model",
@@ -59,8 +177,16 @@ impl CliAdapter for Codex {
         atomic_write(file, set_top_level_toml(&text, key, value).as_bytes())
     }
 
-    fn permission_mode(&self) -> &'static str {
-        "on-request"
+    fn refuses(&self, _kind: &str, _value: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn for_chat(&self, account: &Path, _project: &Path) -> OwnerSettings {
+        self.read(account).map(OwnerSettings::from).unwrap_or_default()
+    }
+
+    fn row_for<'a>(&self, _models: &'a [Value], _saved: &str) -> Option<&'a Value> {
+        None
     }
 }
 

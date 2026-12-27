@@ -4,12 +4,120 @@
 //! provider picker. The model ids returned by the runtime are the only catalog
 //! Atelier exposes; there is deliberately no compiled-in model list.
 
+use futures::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
+use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
+use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::support::Support;
+use crate::provider_cli::{Availability, CliAdapter};
+
 pub const PROVIDER: &str = "local";
+
+pub struct Local;
+
+static ABOUT: About = About {
+    id: PROVIDER,
+    name: "Local models",
+    cli_name: "Goose",
+    program: None,
+    install_page: "https://block.github.io/goose/docs/getting-started/providers",
+    icon: include_str!("icon.svg"),
+    hue: 262,
+    aliases: &["goose", "ollama"],
+    badge: Badge::Model,
+};
+
+/// The modes a new chat is offered before its agent has named its own.
+static MODES: Modes = Modes {
+    start: "on-request",
+    known: &[
+        Mode { id: "on-request", label: "On request", asks: Asks::NotKnown },
+        Mode { id: "never", label: "Never", asks: Asks::NotKnown },
+    ],
+};
+
+impl CliAdapter for Local {
+    fn about(&self) -> &'static About {
+        &ABOUT
+    }
+
+    fn availability(&self) -> BoxFuture<'_, Availability> {
+        Box::pin(async {
+            let models = catalog().await;
+            let adapter = crate::workbench::acp::adapter::find(PROVIDER);
+            let reason = unavailable_reason(&models, adapter.as_ref());
+            Availability {
+                available: reason.is_none(),
+                path: None,
+                adapter,
+                reason,
+                models: models.iter().map(|model| serde_json::json!(model)).collect(),
+            }
+        })
+    }
+
+    fn modes(&self) -> &'static Modes {
+        &MODES
+    }
+
+    fn controls(&self) -> Controls {
+        Controls {
+            steer: Support::No("Local models take one message at a time."),
+            stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
+            context_breakdown: Support::No("Local models do not say what fills the context window."),
+            always_allow: Support::Yes(&()),
+        }
+    }
+
+    fn releases(&self) -> Support<dyn Releases> {
+        Support::No("Goose comes with Atelier and is updated with it.")
+    }
+
+    fn accounts(&self) -> Support<dyn Accounts> {
+        Support::No("Local models have no accounts.")
+    }
+
+    fn usage(&self) -> Support<dyn Usage> {
+        Support::No("Local models have no usage limits.")
+    }
+
+    fn defaults(&self) -> Support<dyn Defaults> {
+        Support::No("Local models keep no defaults.")
+    }
+
+    fn settings(&self) -> Support<()> {
+        Support::No("Local models have no settings files.")
+    }
+
+    fn mcp(&self) -> Support<dyn Mcp> {
+        Support::No("Local models have no MCP servers of their own.")
+    }
+
+    fn plugins(&self) -> Support<dyn Plugins> {
+        Support::No("Local models have no plugins.")
+    }
+
+    fn agent_files(&self) -> Support<()> {
+        Support::No("Local models have no instruction files of their own.")
+    }
+
+    fn records(&self) -> Support<()> {
+        Support::No("Chats with local models are kept only in Atelier.")
+    }
+
+    fn terminal_chats(&self) -> Support<()> {
+        Support::No("Chats with local models cannot be opened in a terminal.")
+    }
+
+    fn one_shot(&self) -> Support<dyn OneShot> {
+        Support::No("Local models cannot answer without a chat.")
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -357,21 +465,6 @@ fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf
         ));
     }
     None
-}
-
-pub async fn providers() -> Vec<Value> {
-    let models = catalog().await;
-    let adapter = crate::workbench::acp::adapter::find(PROVIDER);
-    let reason = unavailable_reason(&models, adapter.as_ref());
-    let providers = vec![serde_json::json!({
-        "provider":PROVIDER, "name":"Local models",
-        "available":reason.is_none(),
-        "path":Value::Null, "adapterPath":adapter,
-        "availabilityReason":reason,
-        "installUrl":"https://block.github.io/goose/docs/getting-started/providers",
-        "models":models,
-    })];
-    providers
 }
 
 #[cfg(test)]

@@ -6,7 +6,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::provider_cli::CliAdapter;
+use crate::provider_cli::capabilities::Defaults;
+use crate::provider_cli::ProviderId;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ProviderDefaults {
@@ -84,8 +85,8 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result
 }
 
-/// The settings file of one account that a provider's defaults are kept in.
-/// Which file, and how it is written, is the provider's adapter's to know.
+/// The folder of one account that a provider's defaults are kept in. Which
+/// file in it, and how it is written, is the provider's adapter's to know.
 #[derive(Clone, Debug)]
 pub struct ProviderDefaultFiles {
     directory: PathBuf,
@@ -97,13 +98,12 @@ impl ProviderDefaultFiles {
         Self { directory: directory.to_path_buf() }
     }
 
-    fn adapter(provider: &str) -> Result<&'static dyn CliAdapter, String> {
-        crate::provider_cli::find(provider).ok_or_else(|| format!("{provider} keeps no defaults"))
+    fn of(provider: &str) -> Result<&'static dyn Defaults, String> {
+        crate::provider_cli::find(&ProviderId::stored(provider))?.defaults().or_refuse()
     }
 
     pub fn read(&self, provider: &str) -> Result<ProviderDefaults, String> {
-        let adapter = Self::adapter(provider)?;
-        adapter.read_defaults(&self.directory.join(adapter.defaults_file()))
+        Self::of(provider)?.read(&self.directory)
     }
 
     pub fn write(&self, provider: &str, kind: &str, value: &str) -> Result<ProviderDefaults, String> {
@@ -116,13 +116,13 @@ impl ProviderDefaultFiles {
         if kind == "permission" && value == super::answering::ATELIER_AUTO {
             return Err("auto-approve is its own setting, not a permission mode".into());
         }
-        let adapter = Self::adapter(provider)?;
-        if let Some(why) = adapter.refuses_default(kind, value) {
+        let defaults = Self::of(provider)?;
+        if let Some(why) = defaults.refuses(kind, value) {
             return Err(why.into());
         }
         // The provider's own default model is what applies with none saved.
         let value = (kind != "model" || value != "default").then_some(value);
-        adapter.write_default(&self.directory.join(adapter.defaults_file()), kind, value)?;
+        defaults.write(&self.directory, kind, value)?;
         self.read(provider)
     }
 }
