@@ -10,12 +10,14 @@ test('every page fits the screen', async ({ page, request }) => {
   test.setTimeout(150_000);
   await sift(request, { fitting001: { level: 80, title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
   const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
-  for (const [name, width, height, colorScheme] of [['phone', 390, 844, 'dark'], ['phone-light', 390, 844, 'light'], ['tablet', 820, 1180, 'dark'], ['wide', 1920, 1080, 'dark']] as const) {
+  for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['phone-light', 390, 844, 'github-clean'], ['tablet', 820, 1180, 'default'], ['wide', 1920, 1080, 'default']] as const) {
     await page.setViewportSize({ width, height });
-    await page.emulateMedia({ colorScheme });
+    await page.goto('/sift');
+    await page.evaluate((chosen) => localStorage.setItem('beads-theme', chosen), theme);
     for (const address of pages) {
       await page.goto(address);
       await page.waitForLoadState('networkidle').catch(() => undefined);
+      expect(await page.evaluate(() => document.documentElement.classList.contains('light')), name).toBe(name === 'phone-light');
       await fits(page, `${address} at ${width}`);
       await page.screenshot({ path: SHOT(`${name}-${address.replace(/\W+/g, '-').replace(/^-/, '')}`) });
     }

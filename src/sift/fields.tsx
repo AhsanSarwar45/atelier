@@ -75,7 +75,8 @@ export function NumberField({ label, caption, value, min, max, unit, whole, onCh
         min={min}
         max={max}
         value={typed}
-        className="w-20 tabular-nums"
+        containerClassName="w-20"
+        className="tabular-nums"
         onChange={(event) => setTyped(event.target.value)}
         onBlur={use}
         onKeyDown={(event) => event.key === 'Enter' && use()}

@@ -220,7 +220,7 @@ export function settingsOfDraft(draft: SettingsDraft): { settings: WatcherSettin
 function NumberField({ id, value, unit, onChange, step }: { id: string; value: string; unit: string; onChange: (value: string) => void; step?: string }) {
   return (
     <div className="flex items-center gap-2">
-      <Input id={id} type="number" min={0} step={step} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} className="w-24" />
+      <Input id={id} type="number" min={0} step={step} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} containerClassName="w-24" />
       <span className="text-sm text-t-muted">{unit}</span>
     </div>
   );

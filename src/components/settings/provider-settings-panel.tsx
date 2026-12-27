@@ -24,6 +24,7 @@ import {
   type SettingsView,
 } from '@/components/settings/provider-settings-api';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,7 +34,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useProviderModels } from '@/components/settings/use-provider-models';
 import { cn } from '@/lib/utils';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -236,6 +236,7 @@ function TextControl({
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      containerClassName="w-56"
       className={cn('w-56', (control.kind === 'number' || (control.kind === 'text' && control.mono)) && 'font-mono text-xs')}
     />
   );
