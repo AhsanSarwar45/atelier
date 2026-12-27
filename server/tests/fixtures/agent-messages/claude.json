@@ -1,0 +1,1206 @@
+[
+{"chat":"a call announced before its arguments starts with none rather than null","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Read file '/w/a.rs'","kind":"read"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Read file '/w/a.rs'","title":"Read file '/w/a.rs'","parentToolCallId":null,"input":{},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Read file '/w/a.rs'","call":{"name":"Read file '/w/a.rs'","input":{}}}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","rawInput":{"file_path":"/w/a.rs"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Read","title":"Read file '/w/a.rs'","parentToolCallId":null,"input":{"file_path":"/w/a.rs"},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Read file '/w/a.rs'","call":{"name":"Read","input":{"file_path":"/w/a.rs"}}}]}
+]},
+{"chat":"a call is only renamed when acp and the arguments both say what it is","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","kind":"execute","title":"Bash","rawInput":{"command":"cargo test"},"_meta":{"claudeCode":{"toolName":"KillShell"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"KillShell","title":"Bash","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test","call":{"name":"KillShell","input":{"command":"cargo test"}}}]}
+]},
+{"chat":"a command told in pieces is one terminal by the end","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Terminal","status":"pending","kind":"execute","rawInput":{},"content":[{"type":"terminal","terminalId":"call-1"}],"_meta":{"claudeCode":{"toolName":"Bash"},"terminal_info":{"terminal_id":"call-1"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"Terminal","parentToolCallId":null,"input":{},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Terminal","call":{"name":"Bash","input":{}}},
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"pending","terminal":{"type":"terminal","terminalId":"call-1","command":"Terminal","cwd":"","output":"","truncated":false,"exitCode":null,"signal":null,"seconds":0.0,"running":true},"acp":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","title":"Terminal","status":"pending","kind":"execute","rawInput":null,"content":[{"type":"terminal","terminalId":"call-1"}],"_meta":{"claudeCode":{"toolName":"Bash"},"terminal_info":{"terminal_id":"call-1"}}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","title":"printf 'FAIL\\n'; exit 3","kind":"execute","rawInput":{"command":"printf 'FAIL\\n'; exit 3","description":"Fail on purpose"},"_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"printf 'FAIL\\n'; exit 3","parentToolCallId":null,"input":{"command":"printf 'FAIL\\n'; exit 3","description":"Fail on purpose"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":{"type":"terminal","terminalId":"call-1","command":"Terminal","cwd":"","output":"","truncated":false,"exitCode":null,"signal":null,"seconds":0.0,"running":true},"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"printf 'FAIL\\n'; exit 3","call":{"name":"Bash","input":{"command":"printf 'FAIL\\n'; exit 3","description":"Fail on purpose"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","_meta":{"terminal_output":{"terminal_id":"call-1","data":"\u001b[31mFAIL\u001b[0m"}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":{"type":"terminal","terminalId":"call-1","command":"printf 'FAIL\\n'; exit 3","cwd":"","output":"\u001b[31mFAIL\u001b[0m","truncated":false,"exitCode":null,"signal":null,"seconds":0.0,"running":true},"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"failed","content":[{"type":"terminal","terminalId":"call-1"}],"_meta":{"claudeCode":{"toolName":"Bash"},"terminal_exit":{"terminal_id":"call-1","exit_code":3,"signal":null}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"call-1","ok":false,"output":"\u001b[31mFAIL\u001b[0m","summary":"","terminal":{"type":"terminal","terminalId":"call-1","command":"printf 'FAIL\\n'; exit 3","cwd":"","output":"\u001b[31mFAIL\u001b[0m","truncated":false,"exitCode":3,"signal":null,"seconds":0.0,"running":false},"acp":"the update"}]}
+]},
+{"chat":"a cycle inside our prompt is the prompts","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[]}
+]},
+{"chat":"a cycle inside our prompt is the prompts (2)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[]}
+]},
+{"chat":"a failed turn never clears the condition first","said":[
+ {"do":"fail_turn","message":{"code":-32000,"message":"Authentication required"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:authentication","kind":"authentication","phase":"active","severity":"blocking","scope":"session","detail":"Authentication required","retryAt":null,"action":null}},
+    {"type":"session.state","state":"stopped","label":"Sign-in required"}]},
+ {"do":"fail_turn","message":{"code":-32000,"message":"Authentication required"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:authentication","kind":"authentication","phase":"active","severity":"blocking","scope":"session","detail":"Authentication required","retryAt":null,"action":null}},
+    {"type":"session.state","state":"stopped","label":"Sign-in required"}]},
+ {"do":"fail_turn","message":{"code":-32603,"message":"boom"},
+  "gives":[
+    {"type":"error","message":"boom","fatal":false,"source":"acp"},
+    {"type":"session.state","state":"errored","label":"Failed"}]}
+]},
+{"chat":"a failure never names a message for removal","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here is the audit so far."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Here is the audit so far."}]},
+ {"do":"fail_turn","message":{"code":-32603,"message":"You've hit your session limit"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit","retryAt":null,"action":null,"resets":null}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]}
+]},
+{"chat":"a fold that failed carries the reason and still ends","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting failed: the summary would not fit"}}},
+  "gives":[]}
+]},
+{"chat":"a linked file and a file carried whole are both readable","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"resource_link","name":"notes.md","uri":"file:///work/notes.md"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"[notes.md](file:///work/notes.md)"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"resource","resource":{"uri":"file:///work/one.rs","mimeType":"text/x-rust","text":"fn one() {}"}}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":"file:///work/one.rs\n\n```\nfn one() {}\n```"}]}
+]},
+{"chat":"a message replaced in its own place is finished rather than left open","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"First."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m-1","text":"First."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-2","content":{"type":"text","text":"Second."}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m-2","role":"assistant","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-m-2","text":"Second."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a native subagents work is filed under the agent the reader opens","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Read the docs","task":"Read wheels.md","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Read the docs","description":"Read wheels.md"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Read wheels.md","agentType":"Read the docs","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"call-read","title":"Read wheels.md","kind":"read","_meta":{"claudeCode":{"toolName":"Read","parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-read","name":"Read","title":"Read wheels.md","parentToolCallId":"agent-1","input":{},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"Read wheels.md","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"Read wheels.md"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"They are round."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-1","text":"They are round."},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"They are round.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"They are round."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"agent-1","state":"completed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"They are round.","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"agent-1","ok":true,"output":"They are round.","summary":"They are round.","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-2","content":{"type":"text","text":"Done."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m-2","text":"Done."}]}
+]},
+{"chat":"a parent answer waiting for agents keeps subagent activity until followup or completion","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Finished."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"session.state","state":"waiting_for_agents","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."},"_meta":{"claudeCode":{"parentToolUseId":"subagent"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":"subagent"},
+    {"type":"text.delta","messageId":"acp-message-2","text":"Finished."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-3","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-3","text":"Finished."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-3","stopReason":null},
+    {"type":"session.state","state":"waiting_for_agents","label":null,"detail":null,"call":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-4","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"atelier\":{\"turnPhase\":\"waiting_for_agents\"}}}","audience":"machine"}]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Finished."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-5","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-5","text":"Finished."}]}
+]},
+{"chat":"a question names the subagent that raised it","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Count","task":"Count the rows","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Count","description":"Count the rows"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Count the rows","agentType":"Count","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"call-read","title":"Read wheels.md","kind":"read","_meta":{"claudeCode":{"toolName":"Read","parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-read","name":"Read","title":"Read wheels.md","parentToolCallId":"agent-1","input":{},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"Read wheels.md","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"Read wheels.md"}]}
+]},
+{"chat":"a rebuilt menu keeps the commands the agent has already announced","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"context","description":"Show context usage"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"context","description":"Show context usage"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]}
+]},
+{"chat":"a running call is published as what it is and not only as what it says","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Run some Python","kind":"execute","rawInput":{"command":"python3 -c 'import time; time.sleep(45)'"},"_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"Run some Python","parentToolCallId":null,"input":{"command":"python3 -c 'import time; time.sleep(45)'"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"python3 -c 'import time; time.sleep(45)'","call":{"name":"Bash","input":{"command":"python3 -c 'import time; time.sleep(45)'"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-2","title":"Write a file","kind":"edit","rawInput":{"file_path":"/w/a.rs","content":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"_meta":{"claudeCode":{"toolName":"Write"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-2","name":"Write","title":"Write a file","parentToolCallId":null,"input":{"file_path":"/w/a.rs","content":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Write a file","call":{"name":"Write","input":{"file_path":"/w/a.rs","content":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"}}}]}
+]},
+{"chat":"a subagent launched asynchronously keeps the one row it has","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-task","title":"Task","status":"in_progress","rawInput":{"description":"Audit the tests"},"_meta":{"claudeCode":{"toolName":"Task"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-task","name":"Task","title":"Task","parentToolCallId":null,"input":{"description":"Audit the tests"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Task","call":{"name":"Task","input":{"description":"Audit the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-task","status":"in_progress","_meta":{"claudeCode":{"toolName":"Task","toolResponse":{"status":"async_launched","taskId":"task-9","taskType":"agent","isAsync":true}}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-task","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]}
+]},
+{"chat":"a subagent restarted by send message runs again in its own row","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"a1","name":"Explore","task":"Audit login","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"a1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Explore","description":"Audit login"},"acp":"the update"},
+    {"type":"agent.started","agentId":"a1","toolCallId":"a1","kind":"subagent","what":"Audit login","agentType":"Explore","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"a1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Login is fine."},"_meta":{"claudeCode":{"parentToolUseId":"toolu_agent"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m1","role":"assistant","parentToolCallId":"a1"},
+    {"type":"text.delta","messageId":"acp-m1","text":"Login is fine."},
+    {"type":"tool.progress","toolCallId":"a1","seconds":0,"summary":"Login is fine.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"a1","seconds":0,"tokens":0,"calls":0,"doing":"Login is fine."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"a1","state":"completed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"a1","state":"done","result":"Login is fine.","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"a1","ok":true,"output":"Login is fine.","summary":"Login is fine.","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"a1","name":"Explore","task":"Audit login","capabilities":{},"_meta":{"atelier.dev/resumed":true}}},
+  "gives":[
+    {"type":"agent.resumed","agentId":"a1","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"a1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m2","content":{"type":"text","text":"Logout is fine too."},"_meta":{"claudeCode":{"parentToolUseId":"toolu_agent"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m2","role":"assistant","parentToolCallId":"a1"},
+    {"type":"text.delta","messageId":"acp-m2","text":"Logout is fine too."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"a1","state":"completed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"a1","state":"done","result":"Logout is fine too.","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"}]}
+]},
+{"chat":"a subagent restarted by send message runs again in its own row (2)","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"a1","name":"Explore","task":"Audit login","capabilities":{},"_meta":{"atelier.dev/resumed":true}}},
+  "gives":[
+    {"type":"agent.resumed","agentId":"a1","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"a1","update":{"sessionUpdate":"agent_message_chunk","messageId":"m3","content":{"type":"text","text":"Logout is fine too."},"_meta":{"claudeCode":{"parentToolUseId":"toolu_agent"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m3","role":"assistant","parentToolCallId":"a1"},
+    {"type":"text.delta","messageId":"acp-m3","text":"Logout is fine too."}]}
+]},
+{"chat":"a subagent still running is not declared over because the chat spoke","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Read the docs","task":"Read wheels.md","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Read the docs","description":"Read wheels.md"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Read wheels.md","agentType":"Read the docs","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"I'll read both files."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-1","text":"I'll read both files."},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"I'll read both files.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"I'll read both files."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-root","content":{"type":"text","text":"The subagent is still going."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-root","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m-root","text":"The subagent is still going."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-2","content":{"type":"text","text":"They are round and hot."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m-2","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-2","text":"They are round and hot."},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"They are round and hot.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"They are round and hot."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"I'll read both files.\n\nThey are round and hot.","seconds":0,"tokens":0,"calls":0,"model":null},
+    {"type":"message.completed","messageId":"acp-m-2","stopReason":"end_turn"},
+    {"type":"message.completed","messageId":"acp-m-root","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-3","content":{"type":"text","text":"And both are two lines long."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-3","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-3","text":"And both are two lines long."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"I'll read both files.\n\nThey are round and hot.\n\nAnd both are two lines long.","seconds":0,"tokens":0,"calls":0,"model":null},
+    {"type":"message.completed","messageId":"acp-m-3","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a subagent that finished before it stopped speaking still reports what it said","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Read the docs","task":"Read wheels.md","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Read the docs","description":"Read wheels.md"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Read wheels.md","agentType":"Read the docs","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"I'll read both files."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-1","text":"I'll read both files."},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"I'll read both files.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"I'll read both files."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"agent-1","state":"completed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"I'll read both files.","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"agent-1","ok":true,"output":"I'll read both files.","summary":"I'll read both files.","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-root","content":{"type":"text","text":"All four steps are done."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-root","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m-root","text":"All four steps are done."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-2","content":{"type":"text","text":"They are round and hot."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m-2","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-2","text":"They are round and hot."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"I'll read both files.\n\nThey are round and hot.","seconds":0,"tokens":0,"calls":0,"model":null},
+    {"type":"message.completed","messageId":"acp-m-2","stopReason":"end_turn"},
+    {"type":"message.completed","messageId":"acp-m-root","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a thought that links to a file is still a thought","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"resource_link","uri":"file:///work/notes.txt","name":"notes.txt"}}},
+  "gives":[
+    {"type":"thinking.delta","messageId":"acp-thinking-1","text":"[notes.txt](file:///work/notes.txt)","parentToolCallId":null},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]}
+]},
+{"chat":"a tool call that arrives already finished closes and shows what it did","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Edit notes.txt","kind":"edit","status":"completed","rawInput":{"file_path":"/work/notes.txt"},"content":[{"type":"diff","path":"/work/notes.txt","oldText":"a line\n","newText":"a line\nHELLO\n"},{"type":"content","content":{"type":"text","text":"Applied one edit."}}]}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Edit","title":"Edit notes.txt","parentToolCallId":null,"input":{"file_path":"/work/notes.txt"},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Edit notes.txt","call":{"name":"Edit","input":{"file_path":"/work/notes.txt"}}},
+    {"type":"diff","toolCallId":"call-1","path":"/work/notes.txt","before":"a line\n","after":"a line\nHELLO\n"},
+    {"type":"tool.completed","toolCallId":"call-1","ok":true,"output":"Applied one edit.","summary":"Applied one edit.","terminal":null,"acp":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","title":"Edit notes.txt","kind":"edit","status":"completed","rawInput":null,"content":[{"type":"diff","path":"/work/notes.txt","oldText":"a line\n","newText":"a line\nHELLO\n"},{"type":"content","content":{"type":"text","text":"Applied one edit."}}]}}]}
+]},
+{"chat":"a turn refused for want of signing in is read from its code","said":[
+ {"do":"fail_turn","message":{"code":-32000,"message":"Authentication required"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:authentication","kind":"authentication","phase":"active","severity":"blocking","scope":"session","detail":"Authentication required","retryAt":null,"action":null}},
+    {"type":"session.state","state":"stopped","label":"Sign-in required"}]}
+]},
+{"chat":"a turn refused for want of signing in is read from its code (2)","said":[
+ {"do":"fail_turn","message":{"code":-32000,"message":""},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:authentication","kind":"authentication","phase":"active","severity":"blocking","scope":"session","detail":"This provider needs you to sign in.","retryAt":null,"action":null}},
+    {"type":"session.state","state":"stopped","label":"Sign-in required"}]}
+]},
+{"chat":"a turn that failed unrecognisably still prints what the provider said","said":[
+ {"do":"fail_turn","message":{"code":-32603,"message":"the pipe closed"},
+  "gives":[
+    {"type":"error","message":"the pipe closed","fatal":false,"source":"acp"},
+    {"type":"session.state","state":"errored","label":"Failed"}]}
+]},
+{"chat":"a turn that says only its limit keeps the limit standing","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You've hit your session limit · resets 2:10am (Asia/Karachi)"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"You've hit your session limit · resets 2:10am (Asia/Karachi)"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 2:10am (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 2:10am (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Picked up where I left off."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"Picked up where I left off."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"resolved","severity":"info","scope":"turn"}},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"Finding it."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m1","text":"Finding it."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m2","content":{"type":"text","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m2","role":"assistant","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-m2","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m2","stopReason":"end_turn"},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 3:20pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 3:20pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m3","content":{"type":"text","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m3","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m3","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m4","content":{"type":"text","text":"Picked up where I left off."}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m3","stopReason":null},
+    {"type":"message.started","messageId":"acp-m4","role":"assistant","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-m4","text":"Picked up where I left off."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m4","stopReason":"end_turn"},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"resolved","severity":"info","scope":"turn"}},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a turn that stopped short says so","said":[
+ {"do":"finish_turn","message":{"stopReason":"refusal"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:refusal","kind":"refusal","phase":"active","severity":"error","scope":"turn","detail":"The agent declined to continue. This prompt and everything after it will not be part of the next one.","retryAt":null,"action":null}},
+    {"type":"session.state","state":"errored","label":"Declined"}]}
+]},
+{"chat":"a turn that stopped short says so (2)","said":[
+ {"do":"finish_turn","message":{"stopReason":"max_tokens"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:turn_limit","kind":"turn_limit","phase":"active","severity":"error","scope":"turn","detail":"The turn stopped at the model's token limit before it was finished.","retryAt":null,"action":null}},
+    {"type":"session.state","state":"errored","label":"Max turns reached"}]}
+]},
+{"chat":"a turn that stopped short says so (3)","said":[
+ {"do":"finish_turn","message":{"stopReason":"max_turn_requests"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"condition:turn_limit","kind":"turn_limit","phase":"active","severity":"error","scope":"turn","detail":"The turn stopped at the provider's limit on requests in one turn.","retryAt":null,"action":null}},
+    {"type":"session.state","state":"errored","label":"Max turns reached"}]}
+]},
+{"chat":"a turn the agent starts itself is open until its idle","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"woken-call","title":"Run tests","kind":"execute","status":"pending","rawInput":{"command":"cargo test"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"woken-call","name":"Bash","title":"Run tests","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test","call":{"name":"Bash","input":{"command":"cargo test"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"woken-call","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a turn the provider refused names the time it lifts and says it once","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You've hit your session limit · resets 9pm (Asia/Karachi)"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"You've hit your session limit · resets 9pm (Asia/Karachi)"}]},
+ {"do":"fail_turn","message":{"code":-32603,"message":"Internal error: You've hit your session limit · resets 9pm (Asia/Karachi)","data":{"errorKind":"rate_limit"}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"Internal error: You've hit your session limit · resets 9pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 9pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]}
+]},
+{"chat":"a working chat says which of its calls is running","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Which build is it"}}},
+  "gives":[
+    {"type":"thinking.delta","messageId":"acp-thinking-1","text":"Which build is it","parentToolCallId":null},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Run the tests","kind":"execute","rawInput":{"command":"cargo test --lib"},"_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"Run the tests","parentToolCallId":null,"input":{"command":"cargo test --lib"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test --lib","call":{"name":"Bash","input":{"command":"cargo test --lib"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"in_progress"}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"ok"}}]}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"call-1","ok":true,"output":"ok","summary":"ok","terminal":null,"acp":"the update"},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"They pass."}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-thinking-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-m-1","text":"They pass."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"accounting quota extends saved usage without counting the root twice","said":[
+ {"do":"finish_turn","message":{"stopReason":"end_turn","usage":{"inputTokens":40,"outputTokens":20,"totalTokens":60},"_meta":{"quota":{"token_count":{"inputTokens":40,"outputTokens":20,"totalTokens":60},"model_usage":[{"model":"claude-opus","token_count":{"inputTokens":50,"outputTokens":20,"cachedInputTokens":10,"totalTokens":80}},{"model":"claude-haiku","token_count":{"inputTokens":15,"outputTokens":5,"totalTokens":20}}]}}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":65,"output":25,"total":100,"thinking":0,"cacheRead":10,"cacheWrite":0,"delegated":0},"source":"acp-accounting-quota"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an image a tool answered with reaches the row that asked for it","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Screenshot","status":"pending"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Screenshot","title":"Screenshot","parentToolCallId":null,"input":{},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Screenshot","call":{"name":"Screenshot","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"in_progress","content":[{"type":"content","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo=","alt":"the board"}}]}},
+  "gives":[
+    {"type":"image","messageId":null,"toolCallId":"call-1","image":{"mime":"image/png","dataUrl":"data:image/png;base64,iVBORw0KGgo=","alt":"the board"}},
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed","content":[{"type":"content","content":{"type":"image","mimeType":"image/png","data":"iVBORw0KGgo=","alt":"the board"}}]}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"call-1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]}
+]},
+{"chat":"an ordinary answer that mentions a condition is not filed as one","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The sidebar reads the condition's own word — \"Limit reached\", \"Sign-in required\" — instead of a blanket \"Failed\"."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"The sidebar reads the condition's own word — \"Limit reached\", \"Sign-in required\" — instead of a blanket \"Failed\"."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an ordinary answer that mentions a condition is not filed as one (2)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Nothing is listening on 8080, so the model list comes back unavailable and the model is never resident."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Nothing is listening on 8080, so the model list comes back unavailable and the model is never resident."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an ordinary answer that mentions a condition is not filed as one (3)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"TinySearch lets a small model search the web without burning the whole context window."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"TinySearch lets a small model search the web without burning the whole context window."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an ordinary ending and a cancelled one raise no notice","said":[
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an ordinary ending and a cancelled one raise no notice (2)","said":[
+ {"do":"finish_turn","message":{"stopReason":"cancelled"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"asynchronous child finishes after its attributed answer not after launch","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"agent-1","title":"Task","rawInput":{},"_meta":{"claudeCode":{"toolName":"Agent","subagent":true}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Task","parentToolCallId":null,"input":{},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Task","call":{"name":"Agent","input":{}}},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Task","agentType":null,"model":null,"effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"agent-1","status":"completed","rawOutput":"launched","_meta":{"claudeCode":{"toolName":"Agent","toolResponse":{"isAsync":true}}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"agent-1","ok":true,"output":"launched","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"child-message","content":{"type":"text","text":"CHILD DONE"},"_meta":{"claudeCode":{"parentToolUseId":"agent-1"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-child-message","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-child-message","text":"CHILD DONE"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"parent-message","content":{"type":"text","text":"PARENT DONE"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-parent-message","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-parent-message","text":"PARENT DONE"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"CHILD DONE","seconds":0,"tokens":0,"calls":0,"model":null},
+    {"type":"message.completed","messageId":"acp-child-message","stopReason":"end_turn"},
+    {"type":"message.completed","messageId":"acp-parent-message","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"child cycle metadata cannot end an unprompted parent turn","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"Researcher"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"child","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Researcher","description":null},"acp":"the update"},
+    {"type":"agent.started","agentId":"child","toolCallId":"child","kind":"subagent","what":null,"agentType":"Researcher","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"The parent is still working."}}},
+  "gives":[
+    {"type":"thinking.delta","messageId":"acp-thinking-1","text":"The parent is still working.","parentToolCallId":null},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-thinking-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"child cycle metadata cannot end an unprompted parent turn (2)","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"Researcher"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"child","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Researcher","description":null},"acp":"the update"},
+    {"type":"agent.started","agentId":"child","toolCallId":"child","kind":"subagent","what":null,"agentType":"Researcher","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"The parent is still working."}}},
+  "gives":[
+    {"type":"thinking.delta","messageId":"acp-thinking-1","text":"The parent is still working.","parentToolCallId":null},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"},"claudeCode":{"parentToolUseId":"child"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-thinking-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"claude structured child accounting reaches the shared terminal row","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"agent-1","title":"Audit","rawInput":{"prompt":"Review it"},"_meta":{"claudeCode":{"toolName":"Agent","subagent":true}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Audit","parentToolCallId":null,"input":{"prompt":"Review it"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Audit","call":{"name":"Agent","input":{"prompt":"Review it"}}},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Audit","agentType":null,"model":null,"effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"agent-1","status":"completed","rawOutput":"Complete","_meta":{"claudeCode":{"toolName":"Agent"},"atelier.dev/usage":{"seconds":21,"tokens":11735,"calls":2,"includedInPromptUsage":true}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"agent-1","ok":true,"output":"Complete","summary":"","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"agent-1","state":"done","result":"","seconds":21,"tokens":11735,"calls":2,"model":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5,"totalTokens":15},"_meta":{"quota":{"model_usage":[{"model":"claude-opus","token_count":{"inputTokens":10000,"outputTokens":1735,"totalTokens":11735}}]}}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":10000,"output":1735,"total":11735,"thinking":0,"cacheRead":0,"cacheWrite":0,"delegated":11735},"source":"acp-accounting-quota"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"claude subagent metadata preserves parent attribution","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"sub-message","content":{"type":"text","text":"Child answer"},"_meta":{"claudeCode":{"parentToolUseId":"agent-tool-1"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-sub-message","role":"assistant","parentToolCallId":"agent-tool-1"},
+    {"type":"text.delta","messageId":"acp-sub-message","text":"Child answer"}]}
+]},
+{"chat":"context occupancy is not mislabeled as additive token cost","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"usage_update","used":1200,"size":200000,"cost":{"amount":1.5,"currency":"USD"}}},
+  "gives":[
+    {"type":"context","used":1200,"window":200000,"source":"acp"},
+    {"type":"cost","cost":{"kind":"usd","usd":1.5},"source":"acp"}]}
+]},
+{"chat":"every provider uses the same message mapping","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"hello"}]}
+]},
+{"chat":"finishing a turn closes the open message","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"hello"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"late tool input and subagent type refine the existing rows","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"agent-1","title":"Task","rawInput":{},"_meta":{"claudeCode":{"toolName":"Agent","subagent":true}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Task","parentToolCallId":null,"input":{},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Task","call":{"name":"Agent","input":{}}},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Task","agentType":null,"model":null,"effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"agent-1","status":"in_progress","rawInput":{"subagent_type":"general-purpose","description":"Check the port"},"_meta":{"claudeCode":{"toolName":"Agent","subagent":true}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Task","parentToolCallId":null,"input":{"subagent_type":"general-purpose","description":"Check the port"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"agent.identified","agentId":"agent-1","agentType":"general-purpose"},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Task","call":{"name":"Agent","input":{"subagent_type":"general-purpose","description":"Check the port"}}}]}
+]},
+{"chat":"locally recorded user prompt is not echoed twice","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hello"}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"hi"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hello"}}},
+  "gives":[]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"from elsewhere"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-2","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"from elsewhere"}]}
+]},
+{"chat":"native async tasks use the same provider neutral agent rows","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_spawned","asyncTaskId":"task-1","name":"Build release","taskType":"shell","description":"cargo build --release","showInTranscript":true,"canStop":true}},
+  "gives":[
+    {"type":"agent.started","agentId":"task-1","toolCallId":null,"kind":"command","what":"cargo build --release","agentType":"shell","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_progress","asyncTaskId":"task-1","summary":"Linking","lastToolName":"Bash","usage":{"totalTokens":500,"toolUses":3,"durationMs":2499}}},
+  "gives":[
+    {"type":"agent.progress","agentId":"task-1","seconds":2,"tokens":500,"calls":3,"doing":"Linking","state":"running","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_state_update","asyncTaskId":"task-1","state":"completed","summary":"Built"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"task-1","state":"done","result":"Built","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"}]}
+]},
+{"chat":"plan entries are translated to the canonical todo contract","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"plan","entries":[{"content":"Inspect the adapter","priority":"high","status":"in_progress"},{"content":"Verify the UI","priority":"medium","status":"completed","_meta":{"id":"screen-check"}}]}},
+  "gives":[
+    {"type":"todo","items":[{"id":"acp-plan-0-r11:history-bae02c795cedb7cb8096ca08dc446f33bfaa38af67c5f508e6eaae3bd3444377","text":"Inspect the adapter","status":"in_progress"},{"id":"screen-check","text":"Verify the UI","status":"completed"}],"acp":"the update"}]}
+]},
+{"chat":"prompt usage becomes one cumulative token snapshot","said":[
+ {"do":"finish_turn","message":{"stopReason":"end_turn","usage":{"totalTokens":60,"inputTokens":40,"outputTokens":20,"thoughtTokens":5,"cachedReadTokens":10,"cachedWriteTokens":2}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":40,"output":20,"total":60,"thinking":5,"cacheRead":10,"cacheWrite":2,"delegated":0},"source":"acp-prompt"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"repeated identical chunks keep distinct provider event ids","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" "}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":" "}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" "}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":" "}]}
+]},
+{"chat":"shared skills survive provider catalog replacements without duplicates","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]}
+]},
+{"chat":"structured images and diffs keep the frontend contract","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"image","mimeType":"image/png","data":"aGVsbG8="}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"image","messageId":"acp-message-1","image":{"mime":"image/png","dataUrl":"data:image/png;base64,aGVsbG8=","alt":"Agent image"}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"edit-1","status":"completed","content":[{"type":"diff","path":"/tmp/a","oldText":"before","newText":"after"}],"rawOutput":[{"type":"text","text":"changed"}]}},
+  "gives":[
+    {"type":"diff","toolCallId":"edit-1","path":"/tmp/a","before":"before","after":"after"},
+    {"type":"tool.completed","toolCallId":"edit-1","ok":true,"output":"changed","summary":"","terminal":null,"acp":"the update"}]}
+]},
+{"chat":"the claude adapters stand in words are read as the update it meant","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Let me follow the existing spec's shape."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Let me follow the existing spec's shape."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting completed."}}},
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null}]}
+]},
+{"chat":"the row that started a subagent says what the subagent is doing","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Wait twice","task":"Sleep, speak, sleep","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Wait twice","description":"Sleep, speak, sleep"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Sleep, speak, sleep","agentType":"Wait twice","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"call-sleep","title":"python3 -c 'time.sleep(5)'","kind":"execute","_meta":{"claudeCode":{"toolName":"Bash","parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-sleep","name":"Bash","title":"python3 -c 'time.sleep(5)'","parentToolCallId":"agent-1","input":{},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"python3 -c 'time.sleep(5)'","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"python3 -c 'time.sleep(5)'"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"That wait is done.\nStarting the longer one."},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-1","text":"That wait is done.\nStarting the longer one."},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"Starting the longer one.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"Starting the longer one."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":""},"_meta":{"claudeCode":{"parentToolUseId":"task-call"}}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-m-1","text":""}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"call-mine","title":"Read notes.md","kind":"read","_meta":{"claudeCode":{"toolName":"Read"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-mine","name":"Read","title":"Read notes.md","parentToolCallId":null,"input":{},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Read notes.md","call":{"name":"Read","input":{}}}]}
+]},
+{"chat":"two subagents at once are not guessed between","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-1","name":"Subagent","task":"Work","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Subagent","description":"Work"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Work","agentType":"Subagent","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"agent-2","name":"Subagent","task":"Work","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"agent-2","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Subagent","description":"Work"},"acp":"the update"},
+    {"type":"agent.started","agentId":"agent-2","toolCallId":"agent-2","kind":"subagent","what":"Work","agentType":"Subagent","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-1","content":{"type":"text","text":"Working"},"_meta":{"claudeCode":{"parentToolUseId":"call-b"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-1","role":"assistant","parentToolCallId":"call-b"},
+    {"type":"text.delta","messageId":"acp-m-1","text":"Working"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-b","status":"in_progress","_meta":{"claudeCode":{"toolName":"Agent","toolResponse":{"agentId":"agent-2"}}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-b","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-2","content":{"type":"text","text":"Still working"},"_meta":{"claudeCode":{"parentToolUseId":"call-b"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-2","role":"assistant","parentToolCallId":"agent-2"},
+    {"type":"text.delta","messageId":"acp-m-2","text":"Still working"},
+    {"type":"tool.progress","toolCallId":"agent-2","seconds":0,"summary":"Still working","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-2","seconds":0,"tokens":0,"calls":0,"doing":"Still working"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"agent_message_chunk","messageId":"m-3","content":{"type":"text","text":"Me too"},"_meta":{"claudeCode":{"parentToolUseId":"call-a"}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-m-3","role":"assistant","parentToolCallId":"agent-1"},
+    {"type":"text.delta","messageId":"acp-m-3","text":"Me too"},
+    {"type":"tool.progress","toolCallId":"agent-1","seconds":0,"summary":"Me too","status":"in_progress"},
+    {"type":"agent.progress","agentId":"agent-1","seconds":0,"tokens":0,"calls":0,"doing":"Me too"}]}
+]},
+{"chat":"what acp said the call was and where it touched reaches the row","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"cargo test","kind":"execute","rawInput":{"command":"cargo test"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"cargo test","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test","call":{"name":"Bash","input":{"command":"cargo test"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"in_progress","locations":[{"path":"/work/src/lib.rs","line":42},{"path":"","line":1}]}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"cargo test","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":[{"path":"/work/src/lib.rs","line":42}],"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"in_progress","locations":[{"path":"/work/src/lib.rs","line":42}]}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]}
+]},
+{"chat":"work the chat left running gets a row the call alone would not","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-bash","title":"python3 -c 'import time; time.sleep(240)'","status":"in_progress","_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-bash","name":"Bash","title":"python3 -c 'import time; time.sleep(240)'","parentToolCallId":null,"input":{},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"python3 -c 'import time; time.sleep(240)'","call":{"name":"Bash","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-bash","status":"in_progress","_meta":{"claudeCode":{"toolName":"Bash","toolResponse":{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"bvah8rxvt"}}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-bash","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"agent.started","agentId":"bvah8rxvt","toolCallId":"call-bash","kind":"command","what":"python3 -c 'import time; time.sleep(240)'","model":null,"agentType":"shell"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-bash","status":"completed","rawOutput":"Command running in background with ID: bvah8rxvt.","_meta":{"claudeCode":{"toolName":"Bash","toolResponse":{"backgroundTaskId":"bvah8rxvt"}}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"call-bash","ok":true,"output":"Command running in background with ID: bvah8rxvt.","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-wf","status":"in_progress","_meta":{"claudeCode":{"toolName":"Workflow","toolResponse":{"status":"async_launched","taskId":"wepek3i68","taskType":"local_workflow","workflowName":"two-ones","summary":"Two agents each reply with the single word ONE","runId":"wf_20f2d55b-250"}}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"call-wf","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"agent.started","agentId":"wepek3i68","toolCallId":"call-wf","kind":"run","what":"Two agents each reply with the single word ONE","model":null,"agentType":"workflow"}]}
+]},
+{"chat":"calls of its own tools and of a server","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Search mail","kind":"other","status":"pending","rawInput":{"query":"invoice"},"_meta":{"claudeCode":{"toolName":"mcp__claude_ai_Gmail__search_threads"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t1","name":"mcp__claude_ai_Gmail__search_threads","title":"Search mail","parentToolCallId":null,"input":{"query":"invoice"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Search mail","call":{"name":"mcp__claude_ai_Gmail__search_threads","input":{"query":"invoice"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","content":[{"type":"content","content":{"type":"text","text":"2 threads"}}],"_meta":{"claudeCode":{"toolName":"mcp__claude_ai_Gmail__search_threads"}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t1","ok":true,"output":"2 threads","summary":"2 threads","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t2","title":"Take a screenshot","kind":"other","status":"pending","rawInput":{},"_meta":{"claudeCode":{"toolName":"mcp__plugin_design_browser__screenshot"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t2","name":"mcp__plugin_design_browser__screenshot","title":"Take a screenshot","parentToolCallId":null,"input":{},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Take a screenshot","call":{"name":"mcp__plugin_design_browser__screenshot","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t2","content":[{"type":"content","content":{"type":"text","text":"No page is open"}}],"status":"failed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t2","ok":false,"output":"No page is open","summary":"No page is open","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t3","title":"Read src/main.rs","kind":"read","status":"pending","locations":[{"path":"/w/src/main.rs","line":3}],"rawInput":{"file_path":"/w/src/main.rs"},"_meta":{"claudeCode":{"toolName":"Read"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t3","name":"Read","title":"Read src/main.rs","parentToolCallId":null,"input":{"file_path":"/w/src/main.rs"},"acpKind":"read","locations":[{"path":"/w/src/main.rs","line":3}],"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Read src/main.rs","call":{"name":"Read","input":{"file_path":"/w/src/main.rs"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t3","rawOutput":"fn main() {}","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t3","ok":true,"output":"fn main() {}","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t4","title":"Edit src/main.rs","kind":"edit","status":"pending","content":[{"type":"diff","path":"/w/src/main.rs","oldText":"a","newText":"b"}],"rawInput":{"file_path":"/w/src/main.rs","old_string":"a","new_string":"b"},"_meta":{"claudeCode":{"toolName":"Edit"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t4","name":"Edit","title":"Edit src/main.rs","parentToolCallId":null,"input":{"file_path":"/w/src/main.rs","old_string":"a","new_string":"b"},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Edit src/main.rs","call":{"name":"Edit","input":{"file_path":"/w/src/main.rs","old_string":"a","new_string":"b"}}},
+    {"type":"diff","toolCallId":"t4","path":"/w/src/main.rs","before":"a","after":"b"},
+    {"type":"tool.progress","toolCallId":"t4","seconds":0,"summary":"","status":"pending","terminal":null,"acp":{"sessionUpdate":"tool_call_update","toolCallId":"t4","title":"Edit src/main.rs","kind":"edit","status":"pending","content":[{"type":"diff","path":"/w/src/main.rs","oldText":"a","newText":"b"}],"rawInput":null,"_meta":{"claudeCode":{"toolName":"Edit"}}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t4","content":[{"type":"diff","path":"/w/src/main.rs","oldText":"a","newText":"b"}],"status":"completed"}},
+  "gives":[
+    {"type":"diff","toolCallId":"t4","path":"/w/src/main.rs","before":"a","after":"b"},
+    {"type":"tool.completed","toolCallId":"t4","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t5","title":"Find files","kind":"search","status":"pending","rawInput":{"pattern":"**/*.rs"},"_meta":{"claudeCode":{"toolName":"Glob"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t5","name":"Glob","title":"Find files","parentToolCallId":null,"input":{"pattern":"**/*.rs"},"acpKind":"search","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Find files","call":{"name":"Glob","input":{"pattern":"**/*.rs"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t5","content":[{"type":"content","content":{"type":"text","text":"src/main.rs"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t5","ok":true,"output":"src/main.rs","summary":"src/main.rs","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t6","title":"Load a skill","kind":"other","status":"pending","rawInput":{"skill":"tap:tdd"},"_meta":{"claudeCode":{"toolName":"Skill"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t6","name":"Skill","title":"Load a skill","parentToolCallId":null,"input":{"skill":"tap:tdd"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Load a skill","call":{"name":"Skill","input":{"skill":"tap:tdd"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t6","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t6","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"t7","title":"Ready to code?","kind":"switch_mode","status":"pending","rawInput":{"plan":"# Plan\n1. Do it"},"_meta":{"claudeCode":{"toolName":"ExitPlanMode"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"t7","name":"ExitPlanMode","title":"Ready to code?","parentToolCallId":null,"input":{"plan":"# Plan\n1. Do it"},"acpKind":"switch_mode","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Ready to code?","call":{"name":"ExitPlanMode","input":{"plan":"# Plan\n1. Do it"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"t7","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"t7","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Done."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a command left running and a workflow","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"b1","title":"Terminal","kind":"execute","status":"pending","rawInput":{},"_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"b1","name":"Bash","title":"Terminal","parentToolCallId":null,"input":{},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Terminal","call":{"name":"Bash","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"b1","rawInput":{"command":"cargo build","run_in_background":true},"title":"`cargo build`","_meta":{"claudeCode":{"toolName":"Bash"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"b1","name":"Bash","title":"`cargo build`","parentToolCallId":null,"input":{"command":"cargo build","run_in_background":true},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"tool.progress","toolCallId":"b1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo build","call":{"name":"Bash","input":{"command":"cargo build","run_in_background":true}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"b1","_meta":{"claudeCode":{"toolName":"Bash","toolResponse":{"stdout":"","stderr":"","backgroundTaskId":"bash_1"}}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"b1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"},
+    {"type":"agent.started","agentId":"bash_1","toolCallId":"b1","kind":"command","what":"`cargo build`","model":null,"agentType":"shell"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"b1","content":[{"type":"content","content":{"type":"text","text":"Command running in background with ID: bash_1. Output is being written to: /tmp/claude/tasks/bash_1.output"}}],"_meta":{"claudeCode":{"toolName":"Bash"}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"b1","ok":true,"output":"Command running in background with ID: bash_1. Output is being written to: /tmp/claude/tasks/bash_1.output","summary":"Command running in background with ID: bash_1. Output is being written to: /tmp/claude/tasks/bash_1.output","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_spawned","asyncTaskId":"bash_1","taskType":"shell","description":"cargo build","toolCallId":"b1"}},
+  "gives":[
+    {"type":"agent.started","agentId":"bash_1","toolCallId":"b1","kind":"command","what":"cargo build","agentType":"shell","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_state_update","asyncTaskId":"bash_1","state":"completed","summary":"Built"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"bash_1","state":"done","result":"Built","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"w1","title":"Run a workflow","kind":"other","status":"pending","rawInput":{"script":"x"},"_meta":{"claudeCode":{"toolName":"Workflow"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"w1","name":"Workflow","title":"Run a workflow","parentToolCallId":null,"input":{"script":"x"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Run a workflow","call":{"name":"Workflow","input":{"script":"x"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"w1","_meta":{"claudeCode":{"toolName":"Workflow","toolResponse":{"status":"async_launched","taskId":"wf1","taskType":"local_workflow","workflowName":"review","runId":"wf_1","summary":"Review the change"}}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"w1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"},
+    {"type":"agent.started","agentId":"wf1","toolCallId":"w1","kind":"run","what":"Review the change","model":null,"agentType":"workflow"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_spawned","asyncTaskId":"wf1","taskType":"local_workflow","description":"Review the change","toolCallId":"w1"}},
+  "gives":[
+    {"type":"agent.started","agentId":"wf1","toolCallId":"w1","kind":"run","what":"Review the change","agentType":"workflow","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_progress","asyncTaskId":"wf1","description":"Read the diff","summary":"Review the change","usage":{"totalTokens":1200,"toolUses":3,"durationMs":4200},"_meta":{"atelier.dev/workflow":[{"type":"workflow_phase","index":1,"title":"Read"},{"type":"workflow_agent","index":1,"label":"Read the diff","phaseIndex":1,"phaseTitle":"Read","agentId":"a1","model":"claude-opus-5","state":"progress","tokens":900,"toolCalls":2,"lastToolName":"Read"}]}}},
+  "gives":[
+    {"type":"agent.progress","agentId":"wf1","seconds":4,"tokens":1200,"calls":3,"doing":"Read the diff","state":"running","acp":{"sessionUpdate":"async_task_progress","asyncTaskId":"wf1","description":"Read the diff","summary":"Review the change","usage":{"totalTokens":1200,"toolUses":3,"durationMs":4200},"_meta":{}},"workflow":{"phases":[{"index":1,"title":"Read"}],"agents":[{"id":"a1","label":"Read the diff","phase":1,"model":"claude-opus-5","state":"running","startedAt":null,"seconds":0,"tokens":900,"calls":2,"doing":"Read","result":null}]}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"async_task_state_update","asyncTaskId":"wf1","state":"failed","summary":"One agent failed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"wf1","state":"failed","result":"One agent failed","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"the files it says it changed","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"jetbrains":{"air":{"agentFileChangeReport":{"status":"reported","paths":["/w/a.rs","/w/b.rs"]}}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider reported 2 changed files","body":"{\"status\":\"reported\",\"paths\":[\"/w/a.rs\",\"/w/b.rs\"]}","audience":"machine"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"jetbrains":{"air":{"agentFileChangeReport":{"status":"unavailable"}}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider file-change report was unavailable","body":"{\"status\":\"unavailable\"}","audience":"machine"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a compaction told in words","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Let me look."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Let me look."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting completed."}}},
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n\nCompacting failed: prompt is too long"}}},
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting is what I will explain next."}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":"Compacting is what I will explain next."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"what stands in the place of an answer","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"You've hit your session limit · resets 9pm (Asia/Karachi)"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"You've hit your session limit · resets 9pm (Asia/Karachi)"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 9pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 9pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]}
+]},
+{"chat":"words of the program in place of an answer 1","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"No response requested."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"No response requested."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"words of the program in place of an answer 2","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"[Request interrupted by user]"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"[Request interrupted by user]"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"words of the program in place of an answer 3","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"[Request interrupted by user for tool use]"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"[Request interrupted by user for tool use]"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"words of the program in place of an answer 4","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Please run /login · API Error: 401 authentication_error"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Please run /login · API Error: 401 authentication_error"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"words of the program in place of an answer 5","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Your organization has disabled Claude subscription access for Claude Code"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Your organization has disabled Claude subscription access for Claude Code"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 1","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 2","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<local-command-stdout>Compacted</local-command-stdout>"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"<local-command-stdout>Compacted</local-command-stdout>"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 3","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<task-notification>\n<task-id>bash_1</task-id>\n<status>completed</status>\n<summary>Background command \"cargo build\" completed (exit code 0)</summary>\n</task-notification>"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"<task-notification>\n<task-id>bash_1</task-id>\n<status>completed</status>\n<summary>Background command \"cargo build\" completed (exit code 0)</summary>\n</task-notification>"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 4","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<system-reminder>The date is now 2026-12-28.</system-reminder>"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"<system-reminder>The date is now 2026-12-28.</system-reminder>"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 5","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"The user sent a new message while you were working:\nAlso run the tests"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"The user sent a new message while you were working:\nAlso run the tests"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a message sent in the user's name 6","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary:\n1. x"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nSummary:\n1. x"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-2","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a subagent launched in the background","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"a1","title":"Look around","kind":"think","status":"pending","rawInput":{"description":"Look around","prompt":"Look","subagent_type":"Explore","run_in_background":true},"_meta":{"claudeCode":{"toolName":"Agent","subagent":true,"subagentType":"Explore"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"a1","name":"Agent","title":"Look around","parentToolCallId":null,"input":{"description":"Look around","prompt":"Look","subagent_type":"Explore","run_in_background":true},"acpKind":"think","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Look around","call":{"name":"Agent","input":{"description":"Look around","prompt":"Look","subagent_type":"Explore","run_in_background":true}}},
+    {"type":"agent.started","agentId":"a1","toolCallId":"a1","kind":"subagent","what":"Look around","agentType":"Explore","model":null,"effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"a1","content":[{"type":"content","content":{"type":"text","text":"Launched"}}],"_meta":{"claudeCode":{"toolName":"Agent","toolResponse":{"isAsync":true,"status":"async_launched","agentId":"child-9"}}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"a1","ok":true,"output":"Launched","summary":"Launched","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Meanwhile I go on."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Meanwhile I go on."}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]}
+]

@@ -1,0 +1,162 @@
+[
+{"chat":"an answer cut off by a dead runtime says so and keeps every word","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working on it and still going"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Working on it and still going"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an answer whose runtime is still there is taken at its word","said":[
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"goose async delegate finishes when its load returns","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"delegate-1","title":"Delegate","rawInput":{"instructions":"Review the patch","async":true},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"delegate-1","name":"delegate","title":"Delegate","parentToolCallId":null,"input":{"instructions":"Review the patch","async":true},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Delegate","call":{"name":"delegate","input":{"instructions":"Review the patch","async":true}}},
+    {"type":"agent.started","agentId":"delegate-1","toolCallId":"delegate-1","kind":"subagent","what":"Review the patch","agentType":null,"model":null,"effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"delegate-1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Task 20260901_1 started in background: \"Review the patch\"\nContinue with other work."}}]}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"delegate-1","ok":true,"output":"Task 20260901_1 started in background: \"Review the patch\"\nContinue with other work.","summary":"Task 20260901_1 started in background: \"Review the patch\"\nContinue with other work.","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"load-1","title":"Load","rawInput":{"source":"20260901_1"},"_meta":{"goose":{"toolCall":{"toolName":"load"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"load-1","name":"load","title":"Load","parentToolCallId":null,"input":{"source":"20260901_1"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Load","call":{"name":"load","input":{"source":"20260901_1"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"load-1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"# Background Task Result: 20260901_1\n\n**Status:** ✓ Completed\n\n## Output\n\nLooks good"}}]}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"load-1","ok":true,"output":"# Background Task Result: 20260901_1\n\n**Status:** ✓ Completed\n\n## Output\n\nLooks good","summary":"# Background Task Result: 20260901_1\n\n**Status:** ✓ Completed\n\n## Output\n\nLooks good","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"delegate-1","state":"done","result":"# Background Task Result: 20260901_1\n\n**Status:** ✓ Completed\n\n## Output\n\nLooks good","seconds":0,"tokens":0,"calls":0,"model":null}]}
+]},
+{"chat":"goose delegate uses the shared subagent lifecycle","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"delegate-1","title":"Delegate","rawInput":{"source":"reviewer","instructions":"Review the patch","model":"qwen3"},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"delegate-1","name":"delegate","title":"Delegate","parentToolCallId":null,"input":{"source":"reviewer","instructions":"Review the patch","model":"qwen3"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Delegate","call":{"name":"delegate","input":{"source":"reviewer","instructions":"Review the patch","model":"qwen3"}}},
+    {"type":"agent.started","agentId":"delegate-1","toolCallId":"delegate-1","kind":"subagent","what":"Review the patch","agentType":"reviewer","model":"qwen3","effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"delegate-1","status":"completed","rawInput":{"source":"reviewer","instructions":"Review the patch"},"content":[{"type":"content","content":{"type":"text","text":"Looks good"}}]}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"delegate-1","name":"delegate","title":"Delegate","parentToolCallId":null,"input":{"source":"reviewer","instructions":"Review the patch","model":"qwen3"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"delegate-1","ok":true,"output":"Looks good","summary":"Looks good","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"delegate-1","state":"done","result":"Looks good","seconds":0,"tokens":0,"calls":0,"model":null}]}
+]},
+{"chat":"shared skills survive provider catalog replacements without duplicates","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]}
+]},
+{"chat":"calls named by its tools","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"l1","title":"running cargo test","kind":"execute","status":"pending","rawInput":{"command":"cargo test"},"_meta":{"goose":{"toolCall":{"toolName":"developer__shell"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"l1","name":"developer__shell","title":"running cargo test","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test","call":{"name":"developer__shell","input":{"command":"cargo test"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"l1","content":[{"type":"content","content":{"type":"text","text":"ok"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"l1","ok":true,"output":"ok","summary":"ok","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"l2","title":"writing a.rs","kind":"edit","status":"pending","rawInput":{"path":"/w/a.rs","content":"x"},"_meta":{"goose":{"toolCall":{"toolName":"write"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"l2","name":"write","title":"writing a.rs","parentToolCallId":null,"input":{"path":"/w/a.rs","content":"x"},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"writing a.rs","call":{"name":"write","input":{"path":"/w/a.rs","content":"x"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"l2","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"l2","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"l3","title":"load","kind":"other","status":"pending","rawInput":{"source":"notes"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"l3","name":"load","title":"load","parentToolCallId":null,"input":{"source":"notes"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"load","call":{"name":"load","input":{"source":"notes"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"l3","content":[{"type":"content","content":{"type":"text","text":"Loaded notes"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"l3","ok":true,"output":"Loaded notes","summary":"Loaded notes","terminal":null,"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"background tasks looked at, cancelled and failed","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"p1","title":"delegate","kind":"other","status":"pending","rawInput":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"p1","name":"delegate","title":"delegate","parentToolCallId":null,"input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"delegate","call":{"name":"delegate","input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"}}},
+    {"type":"agent.started","agentId":"p1","toolCallId":"p1","kind":"subagent","what":"Look","agentType":"explorer","model":"qwen","effort":"low"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"p1","content":[{"type":"content","content":{"type":"text","text":"Task 20261228_1 started in background: Look"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"p1","ok":true,"output":"Task 20261228_1 started in background: Look","summary":"Task 20261228_1 started in background: Look","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"q1","title":"load","kind":"other","status":"pending","rawInput":{"source":"20261228_1","peek":true},"_meta":{"goose":{"toolCall":{"toolName":"load"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"q1","name":"load","title":"load","parentToolCallId":null,"input":{"source":"20261228_1","peek":true},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"load","call":{"name":"load","input":{"source":"20261228_1","peek":true}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"q1","content":[{"type":"content","content":{"type":"text","text":"Still going"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"q1","ok":true,"output":"Still going","summary":"Still going","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"p2","title":"delegate","kind":"other","status":"pending","rawInput":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"p2","name":"delegate","title":"delegate","parentToolCallId":null,"input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"delegate","call":{"name":"delegate","input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"}}},
+    {"type":"agent.started","agentId":"p2","toolCallId":"p2","kind":"subagent","what":"Look","agentType":"explorer","model":"qwen","effort":"low"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"p2","content":[{"type":"content","content":{"type":"text","text":"Task 20261228_2 started in background: Look"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"p2","ok":true,"output":"Task 20261228_2 started in background: Look","summary":"Task 20261228_2 started in background: Look","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"q2","title":"load","kind":"other","status":"pending","rawInput":{"source":"20261228_2","cancel":true},"_meta":{"goose":{"toolCall":{"toolName":"load"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"q2","name":"load","title":"load","parentToolCallId":null,"input":{"source":"20261228_2","cancel":true},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"load","call":{"name":"load","input":{"source":"20261228_2","cancel":true}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"q2","content":[{"type":"content","content":{"type":"text","text":"Cancelled"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"q2","ok":true,"output":"Cancelled","summary":"Cancelled","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"p2","state":"stopped","result":"Cancelled","seconds":0,"tokens":0,"calls":0,"model":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"p3","title":"delegate","kind":"other","status":"pending","rawInput":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"p3","name":"delegate","title":"delegate","parentToolCallId":null,"input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"delegate","call":{"name":"delegate","input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"}}},
+    {"type":"agent.started","agentId":"p3","toolCallId":"p3","kind":"subagent","what":"Look","agentType":"explorer","model":"qwen","effort":"low"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"p3","content":[{"type":"content","content":{"type":"text","text":"Task 20261228_3 started in background: Look"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"p3","ok":true,"output":"Task 20261228_3 started in background: Look","summary":"Task 20261228_3 started in background: Look","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"q3","title":"load","kind":"other","status":"pending","rawInput":{"source":"20261228_3"},"_meta":{"goose":{"toolCall":{"toolName":"load"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"q3","name":"load","title":"load","parentToolCallId":null,"input":{"source":"20261228_3"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"load","call":{"name":"load","input":{"source":"20261228_3"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"q3","content":[{"type":"content","content":{"type":"text","text":"**Status:** ✗ failed"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"q3","ok":true,"output":"**Status:** ✗ failed","summary":"**Status:** ✗ failed","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"p3","state":"failed","result":"**Status:** ✗ failed","seconds":0,"tokens":0,"calls":0,"model":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"p4","title":"delegate","kind":"other","status":"pending","rawInput":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"_meta":{"goose":{"toolCall":{"toolName":"delegate"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"p4","name":"delegate","title":"delegate","parentToolCallId":null,"input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"delegate","call":{"name":"delegate","input":{"instructions":"Look","async":true,"source":"explorer","model":"qwen","effort":"low"}}},
+    {"type":"agent.started","agentId":"p4","toolCallId":"p4","kind":"subagent","what":"Look","agentType":"explorer","model":"qwen","effort":"low"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"p4","content":[{"type":"content","content":{"type":"text","text":"Task 20261228_4 started in background: Look"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"p4","ok":true,"output":"Task 20261228_4 started in background: Look","summary":"Task 20261228_4 started in background: Look","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"q4","title":"load","kind":"other","status":"pending","rawInput":{"source":"20261228_4"},"_meta":{"goose":{"toolCall":{"toolName":"load"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"q4","name":"load","title":"load","parentToolCallId":null,"input":{"source":"20261228_4"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"load","call":{"name":"load","input":{"source":"20261228_4"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"q4","content":[{"type":"content","content":{"type":"text","text":"No such task"}}],"status":"failed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"q4","ok":false,"output":"No such task","summary":"No such task","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"p4","state":"failed","result":"No such task","seconds":0,"tokens":0,"calls":0,"model":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a failure with no condition","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"fail_turn","message":{"code":-32603,"message":"Internal error","data":"boom"},
+  "gives":[
+    {"type":"error","message":"Internal error: boom","fatal":false,"source":"acp"},
+    {"type":"session.state","state":"errored","label":"Failed"}]}
+]}
+]

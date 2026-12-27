@@ -1,0 +1,602 @@
+[
+{"chat":"a call an agent did not name is read as the call it is","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"exec-1","kind":"execute","title":"rg -n needle src","status":"in_progress","rawInput":{"command":"rg -n needle src","cwd":"/work"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"exec-1","name":"Bash","title":"rg -n needle src","parentToolCallId":null,"input":{"command":"rg -n needle src","cwd":"/work"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"rg -n needle src","call":{"name":"Bash","input":{"command":"rg -n needle src","cwd":"/work"}}}]}
+]},
+{"chat":"a call an agent did not name is read as the call it is (2)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"read-1","kind":"read","title":"Read file '/work/src/lib.rs'","status":"completed","rawInput":{"path":"/work/src/lib.rs"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"read-1","name":"Read","title":"Read file '/work/src/lib.rs'","parentToolCallId":null,"input":{"path":"/work/src/lib.rs","file_path":"/work/src/lib.rs"},"acpKind":"read","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Read file '/work/src/lib.rs'","call":{"name":"Read","input":{"path":"/work/src/lib.rs","file_path":"/work/src/lib.rs"}}},
+    {"type":"tool.completed","toolCallId":"read-1","ok":true,"output":"","summary":"","terminal":null,"acp":{"sessionUpdate":"tool_call_update","toolCallId":"read-1","kind":"read","title":"Read file '/work/src/lib.rs'","status":"completed","rawInput":null}}]}
+]},
+{"chat":"a call an agent did not name is read as the call it is (3)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"web-1","kind":"search","title":"Web search: rust pin api","rawInput":{"type":"webSearch","query":"rust pin api"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"web-1","name":"WebSearch","title":"Web search: rust pin api","parentToolCallId":null,"input":{"type":"webSearch","query":"rust pin api"},"acpKind":"search","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Web search: rust pin api","call":{"name":"WebSearch","input":{"type":"webSearch","query":"rust pin api"}}}]}
+]},
+{"chat":"a call an agent did not name is read as the call it is (4)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"web-2","kind":"fetch","title":"Open page","rawInput":{"url":"https://example.test/a"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"web-2","name":"WebFetch","title":"Open page","parentToolCallId":null,"input":{"url":"https://example.test/a"},"acpKind":"fetch","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Open page","call":{"name":"WebFetch","input":{"url":"https://example.test/a"}}}]}
+]},
+{"chat":"a call is only renamed when acp and the arguments both say what it is","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"edit-1","kind":"edit","title":"Editing files","status":"in_progress"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"edit-1","name":"Editing files","title":"Editing files","parentToolCallId":null,"input":{},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Editing files","call":{"name":"Editing files","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"edit-1","status":"completed","locations":[{"path":"/work/src/lib.rs","line":12}]}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"edit-1","name":"Edit","title":"Editing files","parentToolCallId":null,"input":{"file_path":"/work/src/lib.rs"},"acpKind":"edit","locations":[{"path":"/work/src/lib.rs","line":12}],"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"edit-1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]}
+]},
+{"chat":"a compaction does not outlive the turn it began in","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a compaction is a standing and not a word in the conversation","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Reading the spec."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Reading the spec."}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"c1","status":"in_progress"}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_summary_chunk","compactionId":"c1","content":{"type":"text","text":"They were working on the board."}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"c1","status":"completed"}},
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null}]}
+]},
+{"chat":"a compaction status nobody has seen yet is still a compaction","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"c1","status":"_vendor_pausing"}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]}
+]},
+{"chat":"a turn in flight is never written ready over the top of","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"archived":false}}}},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"quiescing"}}}}},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready","acp":"the update"}]}
+]},
+{"chat":"a turn in flight is never written ready over the top of (2)","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Run the tests","kind":"execute","rawInput":{"command":"cargo test --lib"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"call-1","name":"Bash","title":"Run the tests","parentToolCallId":null,"input":{"command":"cargo test --lib"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test --lib","call":{"name":"Bash","input":{"command":"cargo test --lib"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"archived":false}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"archived\":false}}}","audience":"machine"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"quiescing"}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"quiescing\"}}}}","audience":"machine"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"call-1","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a widget is drawn when its block closes not when the turn does","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Here it is.\n\n```atelier-widget\n{\"type\":\"table\",\"columns\":[\"a\"],"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Here it is.\n\n```atelier-widget\n{\"type\":\"table\",\"columns\":[\"a\"],"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\"rows\":[[\"1\"]]}\n```\n"}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":"\"rows\":[[\"1\"]]}\n```\n"},
+    {"type":"widget","messageId":"acp-message-1","widget":{"type":"table","columns":["a"],"rows":[["1"]]}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" And now the second one.\n"}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":" And now the second one.\n"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"```atelier-widget\n{\"type\":\"metrics\",\"items\":[{\"label\":\"Checks\",\"value\":\"1\"}]}\n```\n"}}},
+  "gives":[
+    {"type":"text.delta","messageId":"acp-message-1","text":"```atelier-widget\n{\"type\":\"metrics\",\"items\":[{\"label\":\"Checks\",\"value\":\"1\"}]}\n```\n"},
+    {"type":"widget","messageId":"acp-message-1","widget":{"type":"metrics","items":[{"label":"Checks","value":"1"}]}}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"an embedded image is drawn and sound stays a note","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"resource","resource":{"uri":"file:///work/shot.png","mimeType":"image/png","blob":"aGVsbG8="}}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"image","messageId":"acp-message-1","image":{"mime":"image/png","dataUrl":"data:image/png;base64,aGVsbG8=","alt":"Agent image"}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"audio","mimeType":"audio/wav","data":"aGVsbG8="}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/content/audio","text":"ACP sent audio content","body":"{\"type\":\"audio\",\"mimeType\":\"audio/wav\",\"data\":\"aGVsbG8=\"}","audience":"machine"}]}
+]},
+{"chat":"an ended turn cannot lend its running call to the next turn","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"old-call","title":"Check the tree","kind":"execute","rawInput":{"command":"git status"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"old-call","name":"Bash","title":"Check the tree","parentToolCallId":null,"input":{"command":"git status"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"git status","call":{"name":"Bash","input":{"command":"git status"}}}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"old-call","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"active\",\"activeFlags\":[]}}}}","audience":"machine"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"old-call","status":"in_progress","title":"Check the tree","rawInput":{"command":"git status"}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"old-call","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The next answer"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"The next answer"}]}
+]},
+{"chat":"an ended turn cannot lend its running call to the next turn (2)","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"old-call","title":"Check the tree","kind":"execute","rawInput":{"command":"git status"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"old-call","name":"Bash","title":"Check the tree","parentToolCallId":null,"input":{"command":"git status"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"git status","call":{"name":"Bash","input":{"command":"git status"}}}]},
+ {"do":"finish_turn","message":{"stopReason":"cancelled"},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"old-call","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"active\",\"activeFlags\":[]}}}}","audience":"machine"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"old-call","status":"in_progress","title":"Check the tree","rawInput":{"command":"git status"}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"old-call","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":"the update"}]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The next answer"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"The next answer"}]}
+]},
+{"chat":"child session metadata cannot change the parent turn","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"parent-call","title":"Parent working","kind":"execute","rawInput":{"command":"cargo test"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"parent-call","name":"Bash","title":"Parent working","parentToolCallId":null,"input":{"command":"cargo test"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"cargo test","call":{"name":"Bash","input":{"command":"cargo test"}}}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"Researcher","task":"Check the protocol"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"child","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Researcher","description":"Check the protocol"},"acp":"the update"},
+    {"type":"agent.started","agentId":"child","toolCallId":"child","kind":"subagent","what":"Check the protocol","agentType":"Researcher","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Checked it."}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":"child"},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Checked it."},
+    {"type":"tool.progress","toolCallId":"child","seconds":0,"summary":"Checked it.","status":"in_progress"},
+    {"type":"agent.progress","agentId":"child","seconds":0,"tokens":0,"calls":0,"doing":"Checked it."}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"child","state":"completed"}},
+  "gives":[
+    {"type":"agent.finished","agentId":"child","state":"done","result":"Checked it.","seconds":0,"tokens":0,"calls":0,"model":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"child","ok":true,"output":"Checked it.","summary":"Checked it.","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"threadStatus":{"type":"systemError"}}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"threadStatus":{"type":"notLoaded"}}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"closed":true}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"codex":{"archived":true}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"atelier":{"turnPhase":"waiting_for_agents"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"atelier":{"cycle":"running"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"atelier":{"cycle":"idle"}}}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"child","update":{"sessionUpdate":"session_info_update","title":"Child title","updatedAt":"2026-10-29T18:41:55Z","_meta":{"jetbrains":{"air":{"sessionFailure":{"id":"child-error","category":"connection","severity":"error","title":"Connection lost"}}}}}},
+  "gives":[]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"parent-call","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"codex lifecycle metadata becomes the shared rich session state","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":["waitingOnApproval"]}}}}},
+  "gives":[
+    {"type":"session.state","state":"waiting_permission","label":"Needs input","acp":"the update"}]}
+]},
+{"chat":"command updates preserve the negotiated model and mode catalogs","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review changes"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"review","description":"Review changes"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]}
+]},
+{"chat":"config updates refresh the catalog and the selected settings","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","category":"model","currentValue":"gpt-5.6-sol","options":[{"value":"gpt-5.6-sol","name":"GPT-5.6-Sol"}]},{"id":"reasoning_effort","category":"thought_level","currentValue":"high","options":[{"value":"high","name":"High"}]}]}},
+  "gives":[
+    {"type":"session.menu","commands":[],"skills":[],"models":[{"value":"gpt-5.6-sol","id":"gpt-5.6-sol","displayName":"GPT-5.6-Sol","label":"GPT-5.6-Sol","description":null,"resolvedModel":"gpt-5.6-sol"}],"efforts":[{"value":"high","id":"high","displayName":"High","label":"High","description":null}],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]},
+    {"type":"session.pinned","permissionMode":null,"model":"gpt-5.6-sol","effort":"high","collaborationMode":null}]}
+]},
+{"chat":"every provider uses the same message mapping","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"hello"}]}
+]},
+{"chat":"explicit idle ends a pending prompt and old responses do not own the next","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"first","title":"Run first","kind":"execute"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"first","name":"Run first","title":"Run first","parentToolCallId":null,"input":{},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Run first","call":{"name":"Run first","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","title":"Saved title","_meta":{"codex":{"threadStatus":{"type":"idle","activeFlags":[]}}}}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"first","ok":false,"output":"The turn ended before this tool returned."},
+    {"type":"session.state","state":"idle","label":"Ready"},
+    {"type":"session.pinned","permissionMode":null,"model":null,"effort":null,"collaborationMode":null,"title":"Saved title","updatedAt":null,"acp":"the update"}]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"prompt_usage","message":{"stopReason":"end_turn"},
+  "gives":[]}
+]},
+{"chat":"final root text keeps atelier widget post processing","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done\n```atelier-widget\n{\"type\":\"metrics\",\"items\":[{\"label\":\"Checks\",\"value\":\"1\"}]}\n```"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"done\n```atelier-widget\n{\"type\":\"metrics\",\"items\":[{\"label\":\"Checks\",\"value\":\"1\"}]}\n```"},
+    {"type":"widget","messageId":"acp-message-1","widget":{"type":"metrics","items":[{"label":"Checks","value":"1"}]}}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"native subagent sessions map to the shared agent lifecycle","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"child-1","name":"Researcher","task":"Check the protocol","capabilities":{}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"child-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Researcher","description":"Check the protocol"},"acp":"the update"},
+    {"type":"agent.started","agentId":"child-1","toolCallId":"child-1","kind":"subagent","what":"Check the protocol","agentType":"Researcher","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"child-1","update":{"sessionUpdate":"agent_message_chunk","messageId":"child-message","content":{"type":"text","text":"Done"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-child-message","role":"assistant","parentToolCallId":"child-1"},
+    {"type":"text.delta","messageId":"acp-child-message","text":"Done"},
+    {"type":"tool.progress","toolCallId":"child-1","seconds":0,"summary":"Done","status":"in_progress"},
+    {"type":"agent.progress","agentId":"child-1","seconds":0,"tokens":0,"calls":0,"doing":"Done"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_usage_update","subagentSessionId":"child-1","usage":{"seconds":0,"tokens":850,"calls":0}}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":0,"output":0,"total":850,"thinking":0,"cacheRead":0,"cacheWrite":0,"delegated":850},"source":"acp-subagent"},
+    {"type":"agent.progress","agentId":"child-1","seconds":0,"tokens":850,"calls":0,"finalUsage":true,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"child-1","state":"completed","_meta":{"atelier.dev/usage":{"seconds":12,"tokens":900,"calls":4,"model":"gpt-5.6-sol"}}}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":0,"output":0,"total":900,"thinking":0,"cacheRead":0,"cacheWrite":0,"delegated":900},"source":"acp-subagent"},
+    {"type":"agent.finished","agentId":"child-1","state":"done","result":"Done","seconds":12,"tokens":900,"calls":4,"model":"gpt-5.6-sol","acp":"the update"},
+    {"type":"tool.completed","toolCallId":"child-1","ok":true,"output":"Done","summary":"Done","acp":"the update"}]}
+]},
+{"chat":"newer codex markdown plans keep stable identity and visible content","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"plan_update","plan":{"type":"markdown","planId":"plan-1","content":"# Verify\n\nRun the screen check."}}},
+  "gives":[
+    {"type":"plan.proposed","proposalId":"plan-1","markdown":"# Verify\n\nRun the screen check.","actions":[],"acp":"the update"}]}
+]},
+{"chat":"one compaction ending does not end another","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"a","status":"in_progress"}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"b","status":"in_progress"}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"a","status":"completed"}},
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"compaction_update","compactionId":"b","status":"cancelled"}},
+  "gives":[]}
+]},
+{"chat":"partial pinned updates explicitly leave other settings untouched","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"current_mode_update","currentModeId":"read-only"}},
+  "gives":[
+    {"type":"session.pinned","permissionMode":"untrusted","model":null,"effort":null,"collaborationMode":null}]}
+]},
+{"chat":"prompt level typed failures do not end with a false ready state","said":[
+ {"do":"finish_turn","message":{"stopReason":"end_turn","_meta":{"jetbrains":{"air":{"sessionFailure":{"id":"turn-2:error","category":"connection","severity":"error","title":"Connection to Codex was lost."}}}}},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"turn-2:error","kind":"network","phase":"active","severity":"error","scope":"turn","detail":"Connection to Codex was lost.","retryAt":null,"action":null,"resets":null}},
+    {"type":"session.state","state":"errored","label":"Connection lost"}]}
+]},
+{"chat":"provider collaboration wait uses the shared tool name and child name","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_spawned","subagentSessionId":"child-1","name":"Researcher","task":"Check the protocol"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"child-1","name":"spawn_agent","title":"Spawn child agent","parentToolCallId":null,"input":{"task_name":"Researcher","description":"Check the protocol"},"acp":"the update"},
+    {"type":"agent.started","agentId":"child-1","toolCallId":"child-1","kind":"subagent","what":"Check the protocol","agentType":"Researcher","model":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"wait-1","title":"wait","rawInput":{"receiverThreadIds":[]},"_meta":{"codex":{"collaboration":{"tool":"wait"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"wait-1","name":"wait_agent","title":"wait_agent","parentToolCallId":null,"input":{"receiverThreadIds":[],"target":"Researcher"},"acpKind":null,"locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"wait_agent","call":{"name":"wait_agent","input":{"receiverThreadIds":[],"target":"Researcher"}}}]}
+]},
+{"chat":"running subagent state is progress not a false finish","said":[
+ {"do":"update","message":{"sessionId":"root","update":{"sessionUpdate":"subagent_state_update","subagentSessionId":"child","state":"running","detail":"Searching"}},
+  "gives":[
+    {"type":"agent.progress","agentId":"child","seconds":0,"tokens":0,"calls":0,"doing":"Searching","state":"running","acp":"the update"}]}
+]},
+{"chat":"shared skills survive provider catalog replacements without duplicates","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}},
+  "gives":[
+    {"type":"session.menu","commands":[{"name":"compact","description":"Compact"}],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}]}
+]},
+{"chat":"thought blocks have stable identity and finish before the answer","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_thought_chunk","messageId":"thought-1","content":{"type":"text","text":"considering"}}},
+  "gives":[
+    {"type":"thinking.delta","messageId":"acp-thought-1","text":"considering","parentToolCallId":null},
+    {"type":"session.state","state":"thinking","label":null,"detail":null,"call":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"answer-1","content":{"type":"text","text":"done"}}},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-thought-1","stopReason":null},
+    {"type":"message.started","messageId":"acp-answer-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-answer-1","text":"done"}]}
+]},
+{"chat":"typed provider failures are semantic and resolve after a successful turn","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"jetbrains":{"air":{"sessionFailure":{"id":"turn-1:error","revision":1,"category":"service","severity":"error","title":"Codex is temporarily overloaded.","actions":["retry"]}}}}}},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"turn-1:error","kind":"service_unavailable","phase":"active","severity":"error","scope":"turn","detail":"Codex is temporarily overloaded.","retryAt":null,"action":null,"resets":null}},
+    {"type":"session.state","state":"errored","label":"Provider unavailable"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"provider.message","signal":{"id":"turn-1:error","kind":"service_unavailable","phase":"resolved","severity":"info","scope":"turn"}},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"every collaboration tool","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c0","kind":"other","title":"spawn","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"spawn","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c0","name":"spawn_agent","title":"spawn_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"spawn_agent","call":{"name":"spawn_agent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c0","title":"spawn","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"spawn"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c0","name":"spawn_agent","title":"spawn_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c0","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c1","kind":"other","title":"spawnAgent","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"spawnAgent","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c1","name":"spawnAgent","title":"spawnAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"spawnAgent","call":{"name":"spawnAgent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","title":"spawnAgent","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"spawnAgent"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c1","name":"spawnAgent","title":"spawnAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c2","kind":"other","title":"wait","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"wait","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c2","name":"wait_agent","title":"wait_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"wait_agent","call":{"name":"wait_agent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c2","title":"wait","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"wait"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c2","name":"wait_agent","title":"wait_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c2","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c3","kind":"other","title":"sendMessage","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"sendMessage","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c3","name":"send_message","title":"send_message","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"send_message","call":{"name":"send_message","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c3","title":"sendMessage","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"sendMessage"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c3","name":"send_message","title":"send_message","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c3","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c4","kind":"other","title":"send_message","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"send_message","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c4","name":"send_message","title":"send_message","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c4","title":"send_message","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"send_message"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c4","name":"send_message","title":"send_message","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c4","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c5","kind":"other","title":"sendInput","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"sendInput","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c5","name":"sendInput","title":"sendInput","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"sendInput","call":{"name":"sendInput","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c5","title":"sendInput","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"sendInput"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c5","name":"sendInput","title":"sendInput","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c5","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c6","kind":"other","title":"resumeAgent","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"resumeAgent","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c6","name":"resumeAgent","title":"resumeAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"resumeAgent","call":{"name":"resumeAgent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c6","title":"resumeAgent","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"resumeAgent"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c6","name":"resumeAgent","title":"resumeAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c6","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c7","kind":"other","title":"closeAgent","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"closeAgent","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c7","name":"closeAgent","title":"closeAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"closeAgent","call":{"name":"closeAgent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c7","title":"closeAgent","status":"failed","rawInput":{"receiverThreadIds":["child-1"],"status":"failed"},"_meta":{"codex":{"collaboration":{"tool":"closeAgent"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c7","name":"closeAgent","title":"closeAgent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"failed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c7","ok":false,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c8","kind":"other","title":"followup_task","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"followup_task","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c8","name":"followup_task","title":"followup_task","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"followup_task","call":{"name":"followup_task","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c8","title":"followup_task","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"followup_task"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c8","name":"followup_task","title":"followup_task","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c8","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c9","kind":"other","title":"interrupt_agent","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"interrupt_agent","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c9","name":"interrupt_agent","title":"interrupt_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"interrupt_agent","call":{"name":"interrupt_agent","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c9","title":"interrupt_agent","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"interrupt_agent"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c9","name":"interrupt_agent","title":"interrupt_agent","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c9","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"c10","kind":"other","title":"list_agents","status":"in_progress","rawInput":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"_meta":{"codex":{"collaboration":{"tool":"list_agents","senderThreadId":"root","receiverThreadIds":["child-1"]}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c10","name":"list_agents","title":"list_agents","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"list_agents","call":{"name":"list_agents","input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests"}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"c10","title":"list_agents","status":"completed","rawInput":{"receiverThreadIds":["child-1"],"status":"completed"},"_meta":{"codex":{"collaboration":{"tool":"list_agents"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"c10","name":"list_agents","title":"list_agents","parentToolCallId":null,"input":{"senderThreadId":"root","receiverThreadIds":["child-1"],"agentsStates":{},"prompt":"Check the tests","status":"completed"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"c10","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"calls to a server, to a tool of its own and to the web","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"m1","kind":"execute","title":"mcp.linear.get_issue","status":"in_progress","rawInput":{"server":"linear","tool":"get_issue","arguments":{"id":"KEY-1"}},"_meta":{"is_mcp_tool_call":true}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"m1","name":"mcp.linear.get_issue","title":"mcp.linear.get_issue","parentToolCallId":null,"input":{"server":"linear","tool":"get_issue","arguments":{"id":"KEY-1"}},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"mcp.linear.get_issue","call":{"name":"mcp.linear.get_issue","input":{"server":"linear","tool":"get_issue","arguments":{"id":"KEY-1"}}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"m1","rawInput":{"server":"linear","tool":"get_issue","arguments":{"id":"KEY-1"}},"rawOutput":{"result":{"content":[{"type":"text","text":"An issue"}]},"error":null},"status":"completed"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"m1","name":"mcp.linear.get_issue","title":"mcp.linear.get_issue","parentToolCallId":null,"input":{"server":"linear","tool":"get_issue","arguments":{"id":"KEY-1"}},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"m1","ok":true,"output":"{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An issue\"}]},\"error\":null}","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"d1","kind":"execute","title":"open_page","status":"in_progress","rawInput":{"arguments":{"page":3}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"d1","name":"open_page","title":"open_page","parentToolCallId":null,"input":{"arguments":{"page":3}},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"open_page","call":{"name":"open_page","input":{"arguments":{"page":3}}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"d1","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"d1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"s1","kind":"search","title":"Searching the web","status":"in_progress","rawInput":{"type":"webSearch","id":"s1","query":"","action":null}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"s1","name":"Searching the web","title":"Searching the web","parentToolCallId":null,"input":{"type":"webSearch","id":"s1","query":"","action":null},"acpKind":"search","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Searching the web","call":{"name":"Searching the web","input":{"type":"webSearch","id":"s1","query":"","action":null}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"s1","title":"Search: rust traits","rawInput":{"type":"webSearch","id":"s1","query":"rust traits","action":{"type":"search","query":"rust traits"}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"s1","name":"WebSearch","title":"Search: rust traits","parentToolCallId":null,"input":{"type":"webSearch","id":"s1","query":"rust traits","action":{"type":"search","query":"rust traits"}},"acpKind":"search","locations":null,"acp":"the update"},
+    {"type":"tool.completed","toolCallId":"s1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"i1","kind":"read","title":"View Image /w/a.png","status":"completed","content":[{"type":"content","content":{"type":"resource_link","name":"/w/a.png","uri":"/w/a.png"}}],"locations":[{"path":"/w/a.png"}],"rawInput":{"path":"/w/a.png"}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"i1","name":"Read","title":"View Image /w/a.png","parentToolCallId":null,"input":{"path":"/w/a.png","file_path":"/w/a.png"},"acpKind":"read","locations":[{"path":"/w/a.png","line":null}],"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"View Image /w/a.png","call":{"name":"Read","input":{"path":"/w/a.png","file_path":"/w/a.png"}}},
+    {"type":"tool.completed","toolCallId":"i1","ok":true,"output":"[/w/a.png](/w/a.png)","summary":"[/w/a.png](/w/a.png)","terminal":null,"acp":{"sessionUpdate":"tool_call_update","toolCallId":"i1","kind":"read","title":"View Image /w/a.png","status":"completed","content":[{"type":"content","content":{"type":"resource_link","name":"/w/a.png","uri":"/w/a.png"}}],"locations":[{"path":"/w/a.png"}],"rawInput":null}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"f1","title":"Editing files","kind":"edit","status":"in_progress","content":[{"type":"diff","path":"/w/a.rs","oldText":"a","newText":"b"}]}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"f1","name":"Editing files","title":"Editing files","parentToolCallId":null,"input":{},"acpKind":"edit","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Editing files","call":{"name":"Editing files","input":{}}},
+    {"type":"diff","toolCallId":"f1","path":"/w/a.rs","before":"a","after":"b"},
+    {"type":"tool.progress","toolCallId":"f1","seconds":0,"summary":"","status":"in_progress","terminal":null,"acp":{"sessionUpdate":"tool_call_update","toolCallId":"f1","title":"Editing files","kind":"edit","status":"in_progress","content":[{"type":"diff","path":"/w/a.rs","oldText":"a","newText":"b"}],"rawInput":null}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"f1","status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"f1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a command that runs in its own terminal","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"x1","kind":"execute","title":"cargo test","status":"in_progress","rawInput":{"command":"/bin/bash -lc \"cargo test\"","cwd":"/w"},"content":[{"type":"terminal","terminalId":"x1"}],"_meta":{"terminal_info":{"cwd":"/w","terminal_id":"x1"}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"x1","name":"Bash","title":"cargo test","parentToolCallId":null,"input":{"command":"/bin/bash -lc \"cargo test\"","cwd":"/w"},"acpKind":"execute","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"/bin/bash -lc \"cargo test\"","call":{"name":"Bash","input":{"command":"/bin/bash -lc \"cargo test\"","cwd":"/w"}}},
+    {"type":"tool.progress","toolCallId":"x1","seconds":0,"summary":"","status":"in_progress","terminal":{"type":"terminal","terminalId":"x1","command":"/bin/bash -lc \"cargo test\"","cwd":"/w","output":"","truncated":false,"exitCode":null,"signal":null,"seconds":0.0,"running":true},"acp":{"sessionUpdate":"tool_call_update","toolCallId":"x1","kind":"execute","title":"cargo test","status":"in_progress","rawInput":null,"content":[{"type":"terminal","terminalId":"x1"}],"_meta":{"terminal_info":{"cwd":"/w","terminal_id":"x1"}}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"x1","_meta":{"terminal_output":{"data":"running 3 tests\n","terminal_id":"x1"}}}},
+  "gives":[
+    {"type":"tool.progress","toolCallId":"x1","seconds":0,"summary":"","status":"in_progress","terminal":{"type":"terminal","terminalId":"x1","command":"/bin/bash -lc \"cargo test\"","cwd":"/w","output":"running 3 tests\n","truncated":false,"exitCode":null,"signal":null,"seconds":0.0,"running":true},"acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"x1","rawOutput":{"formatted_output":"running 3 tests\nok","exit_code":0},"_meta":{"terminal_output":{"data":"running 3 tests\nok","terminal_id":"x1"},"terminal_exit":{"exit_code":0,"signal":null,"terminal_id":"x1"}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"x1","ok":true,"output":"{\"formatted_output\":\"running 3 tests\\nok\",\"exit_code\":0}","summary":"","terminal":{"type":"terminal","terminalId":"x1","command":"/bin/bash -lc \"cargo test\"","cwd":"/w","output":"running 3 tests\nok","truncated":false,"exitCode":0,"signal":null,"seconds":0.0,"running":false},"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn","_meta":{"quota":{"token_count":{"totalTokens":30,"inputTokens":20,"cachedInputTokens":5,"outputTokens":10,"reasoningOutputTokens":4},"model_usage":[{"model":"gpt-5.5","token_count":{"totalTokens":30,"inputTokens":20,"cachedInputTokens":5,"outputTokens":10,"reasoningOutputTokens":4}}]}}},
+  "gives":[
+    {"type":"cost","cost":{"kind":"tokens","input":20,"output":10,"total":30,"thinking":4,"cacheRead":5,"cacheWrite":0,"delegated":0},"source":"acp-accounting-quota"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a compaction drawn as a call","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"k1","kind":"think","title":"Compact conversation","status":"in_progress","_meta":{"contextCompaction":{"version":1}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"k1","name":"Compact conversation","title":"Compact conversation","parentToolCallId":null,"input":{},"acpKind":"think","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Compact conversation","call":{"name":"Compact conversation","input":{}}}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"k1","title":"Compact conversation","_meta":{"contextCompaction":{"version":1}},"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"k1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a subagent told as a call","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call","toolCallId":"g1","kind":"other","title":"Start subagent reviewer","status":"in_progress","rawInput":{"agentThreadId":"th-2","agentPath":"root/reviewer","activityKind":"started"},"_meta":{"codex":{"subagent":{"threadId":"th-2","path":"root/reviewer","activity":"started","name":"reviewer","model":"gpt-5.5"}}}}},
+  "gives":[
+    {"type":"tool.started","toolCallId":"g1","name":"Start subagent reviewer","title":"Start subagent reviewer","parentToolCallId":null,"input":{"agentThreadId":"th-2","agentPath":"root/reviewer","activityKind":"started"},"acpKind":"other","locations":null,"acp":"the update"},
+    {"type":"session.state","state":"running_tool","label":null,"detail":"Start subagent reviewer","call":{"name":"Start subagent reviewer","input":{"agentThreadId":"th-2","agentPath":"root/reviewer","activityKind":"started"}}},
+    {"type":"agent.started","agentId":"g1","toolCallId":"g1","kind":"subagent","what":"Start subagent reviewer","agentType":"reviewer","model":"gpt-5.5","effort":null}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"tool_call_update","toolCallId":"g1","content":[{"type":"content","content":{"type":"text","text":"Reviewed"}}],"status":"completed"}},
+  "gives":[
+    {"type":"tool.completed","toolCallId":"g1","ok":true,"output":"Reviewed","summary":"Reviewed","terminal":null,"acp":"the update"},
+    {"type":"agent.finished","agentId":"g1","state":"done","result":"Reviewed","seconds":0,"tokens":0,"calls":0,"model":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a plan written in the answer","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"<proposed_plan>\n# Plan\n1. Do it\n</proposed_plan>"}}},
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"<proposed_plan>\n# Plan\n1. Do it\n</proposed_plan>"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"the word Compacting said by the agent","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}},
+  "gives":[
+    {"type":"session.state","state":"compacting","label":null,"detail":null,"call":null}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"the files it says it changed","said":[
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"jetbrains":{"air":{"agentFileChangeReport":{"status":"reported","paths":["/w/a.rs"]}}}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider reported 1 changed file","body":"{\"status\":\"reported\",\"paths\":[\"/w/a.rs\"]}","audience":"machine"}]},
+ {"do":"finish_turn","message":{"stopReason":"end_turn"},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready"}]}
+]},
+{"chat":"a closed and an archived thread","said":[
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"closed":true}}}},
+  "gives":[
+    {"type":"session.state","state":"dormant","label":"Asleep","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"archived":true}}}},
+  "gives":[
+    {"type":"session.state","state":"dormant","label":"Asleep","acp":"the update"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"archived":false}}}},
+  "gives":[
+    {"type":"session.state","state":"idle","label":"Ready","acp":"the update"}]},
+ {"do":"begin_local_prompt",
+  "gives":[]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"archived":false}}}},
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"archived\":false}}}","audience":"machine"}]},
+ {"do":"update","message":{"sessionId":"remote","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"systemError"}}}}},
+  "gives":[
+    {"type":"session.state","state":"errored","label":"Failed"}]}
+]}
+]
