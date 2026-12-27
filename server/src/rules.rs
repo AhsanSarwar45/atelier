@@ -388,6 +388,9 @@ pub async fn tool(name: &str, rest: &[String]) -> Result<i32, String> {
     if name == "plugin" {
         return crate::workbench::app_cli::plugin(rest).await;
     }
+    if name == "sift" {
+        return crate::sift::cli::run(rest).await;
+    }
     if name == "worker" {
         return crate::workbench::cli::worker(rest).await;
     }

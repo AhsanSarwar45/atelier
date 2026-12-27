@@ -1,8 +1,10 @@
 //! Notifications for very high first scores.
 
-use rusqlite::params;
+use rusqlite::{params, Row};
 use serde_json::{json, Value};
 
+use super::library::title_for;
+use super::settings::Settings;
 use super::Sift;
 use crate::push::{self, Note};
 
@@ -11,12 +13,13 @@ const DAY: f64 = 86_400.0;
 /// Whether a scored video is announced is decided once: when it gets its first
 /// score here, or, for a foreign one, when its translation has ended.
 pub fn look(sift: &Sift) -> Result<(), String> {
-    let (now, limits) = (sift.clock.now(), sift.settings.now().notifications.clone());
+    let (now, settings) = (sift.clock.now(), sift.settings.now());
+    let limits = &settings.notifications;
     let notes = sift.store.write(|db| {
         let mut query = db.prepare(
-            "SELECT id, ifnull(title_en, title), ifnull(channel, ''), ifnull(score, 0) FROM video
+            "SELECT id, title, title_en, language, ifnull(channel, ''), ifnull(score, 0) FROM video
              WHERE first_scored IS NOT NULL AND announced IS NULL AND ifnull(subtitle_status, 'done') IN ('done', 'failed') ORDER BY first_scored")?;
-        let new = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, f64>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let new = query.query_map([], |row| Ok((row.get::<_, String>(0)?, title(&settings, row)?, row.get::<_, String>(4)?, row.get::<_, f64>(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut left = i64::from(limits.per_day) - db.query_row("SELECT count(*) FROM video WHERE announced > ?1", [now - DAY], |row| row.get::<_, i64>(0))?;
         let mut notes = Vec::new();
         for (id, title, channel, score) in new {
@@ -44,15 +47,21 @@ pub fn look(sift: &Sift) -> Result<(), String> {
     Ok(())
 }
 
+/// The title in the columns 1 to 3: the original, the English one and the language.
+fn title(settings: &Settings, row: &Row) -> rusqlite::Result<String> {
+    Ok(title_for(settings, row.get(1)?, row.get(2)?, row.get::<_, Option<String>>(3)?.as_deref()))
+}
+
 fn titled(score: f64, title: &str) -> String {
     format!("{score:.0} points: {title}")
 }
 
 /// The notifications that were sent, the latest first.
 pub fn sent(sift: &Sift) -> Result<Vec<Value>, String> {
+    let settings = sift.settings.now();
     sift.store.read(|db| {
-        let mut query = db.prepare("SELECT id, ifnull(title_en, title), ifnull(score, 0) FROM video WHERE announced > 0 ORDER BY announced DESC, first_scored DESC LIMIT 50")?;
-        let rows = query.query_map([], |row| Ok(json!({"video": row.get::<_, String>(0)?, "title": titled(row.get(2)?, &row.get::<_, String>(1)?)})))?;
+        let mut query = db.prepare("SELECT id, title, title_en, language, ifnull(score, 0) FROM video WHERE announced > 0 ORDER BY announced DESC, first_scored DESC LIMIT 50")?;
+        let rows = query.query_map([], |row| Ok(json!({"video": row.get::<_, String>(0)?, "title": titled(row.get(4)?, &title(&settings, row)?)})))?;
         rows.collect()
     })
 }

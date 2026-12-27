@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::gate::Ask;
 use super::{chapters, day, ytdlp, Captions, Found, Kind, Part, Row, Sheet, Site, Track, Trouble};
+use crate::sift::accounts::{Account, Copy};
 use crate::sift::{clock, Sift};
 
 /// The apps yt-dlp can look like that need no token from a browser. YouTube
@@ -80,9 +81,9 @@ fn row(entry: &Value) -> Option<Row> {
 
 /// Look a video up. The identities are tried one after another until one
 /// gives its streams.
-pub async fn lookup(sift: &Sift, own: &str, cookies: Option<&Path>) -> Result<Found, Trouble> {
+pub async fn lookup(sift: &Sift, own: &str, account: Option<Account>) -> Result<Found, Trouble> {
     let last: Option<String> = sift.store.kept(LAST).ok().flatten();
-    let mut order: Vec<&str> = if cookies.is_some() { WITH_ACCOUNT.to_vec() } else { Vec::new() };
+    let mut order: Vec<&str> = if account.is_some() { WITH_ACCOUNT.to_vec() } else { Vec::new() };
     order.extend(IDENTITIES.iter().filter(|name| Some(**name) == last.as_deref()));
     order.extend(IDENTITIES.iter().filter(|name| Some(**name) != last.as_deref()));
     let mut worst = None;
@@ -91,10 +92,10 @@ pub async fn lookup(sift: &Sift, own: &str, cookies: Option<&Path>) -> Result<Fo
         if at > 0 {
             sift.gate(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
         }
-        let account = cookies.filter(|_| WITH_ACCOUNT.contains(identity));
-        match ask(sift, None, own, identity, account).await {
+        let cookies = account.as_ref().filter(|_| WITH_ACCOUNT.contains(identity)).map(Account::copy).transpose().map_err(Trouble::Offline)?;
+        match ask(sift, None, own, identity, cookies.as_ref().map(Copy::file)).await {
             Ok(found) if found.parts[0].tracks.iter().any(|track| track.kind == Kind::Video) => {
-                if account.is_none() && last.as_deref() != Some(identity) {
+                if cookies.is_none() && last.as_deref() != Some(identity) {
                     let _ = sift.store.keep(LAST, identity);
                 }
                 return Ok(found);

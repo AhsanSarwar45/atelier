@@ -73,11 +73,12 @@ impl Sift {
             return Ok(found);
         }
         let request = async {
-            let account = if turn == Turn::Opened { self.account(site) } else { None };
+            let account = self.account(site);
+            let opened = turn == Turn::Opened;
             match site {
-                Site::YouTube => youtube::lookup(self, own, account.as_ref().map(|account| account.file.as_path())).await,
+                Site::YouTube => youtube::lookup(self, own, account.filter(|_| opened)).await,
                 // Bilibili gives its captions only to somebody who is signed in.
-                Site::Bilibili => bilibili::lookup(self, own, self.account(site).as_ref().map(|account| account.header.as_str())).await,
+                Site::Bilibili => bilibili::lookup(self, own, account.as_ref().map(|account| account.header.as_str()), opened).await,
             }
         };
         let found = match turn {

@@ -17,7 +17,7 @@ USE = re.compile(r"""\b(?:crate|atelier)::sift\b|/api/(?:settings/)?sift\b|@/sif
 ALLOWED = {
     "the routes": ("server/src/main.rs", r"atelier::sift::routes\("),
     "the start with Atelier": ("server/src/main.rs", r"atelier::sift::Switch::new\("),
-    "the command": ("server/src/commands/mod.rs", r"crate::sift::cli::"),
+    "the command": ("server/src/rules.rs", r"crate::sift::cli::"),
     "the settings section": ("src/app/settings/page.tsx", r"@/sift/"),
     "the menu entry": ("src/components/shell.tsx", r"""@/sift/"""),
 }

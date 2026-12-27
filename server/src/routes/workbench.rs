@@ -251,6 +251,10 @@ impl WorkbenchState {
     pub fn database(&self) -> &ChatDb {
         self.registry.database()
     }
+    /// Whether the agent of chat `session_id` is answering.
+    pub(crate) async fn mid_turn(&self, session_id: &str) -> Result<bool, String> {
+        self.registry.mid_turn(session_id).await
+    }
     fn team(&self) -> &std::sync::Mutex<team::Board> {
         &self.team
     }
@@ -2937,6 +2941,7 @@ async fn session(
             .unwrap_or(Value::Null),
         "projectPath": found.project_path,
         "folderMissing": folder_missing, "restoreBranch": restore_branch,
+        "page": state.database().session_page(id).await?,
     })))
 }
 
@@ -3732,8 +3737,13 @@ async fn execute_for_owner(state: &WorkbenchState, command: &Command) -> Result<
 
 async fn command(
     State(state): State<WorkbenchState>,
-    Json(mut command): Json<Command>,
+    Json(command): Json<Command>,
 ) -> Result<Json<Value>, ApiError> {
+    Ok(Json(owner_command(&state, command).await?))
+}
+
+/// Carry out a command of the user, sent by any of this app's pages.
+pub(crate) async fn owner_command(state: &WorkbenchState, mut command: Command) -> Result<Value, String> {
     use crate::workbench::protocol::CommandKind;
     // A chat with no topic gets one before it works on the message, and
     // reads what it was filed under in that same message.
@@ -3741,7 +3751,7 @@ async fn command(
         if let Some(id) = command.fields.get("sessionId").and_then(Value::as_str).map(str::to_string) {
             if let Some(session) = state.database().get_session(id).await? {
                 let text = command.fields.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-                if let Some(filed) = ledger::give_topic(&state, &session, &text, false).await {
+                if let Some(filed) = ledger::give_topic(state, &session, &text, false).await {
                     // Sent after the message as a block of its own, so the
                     // message the person typed stays as they typed it.
                     command.fields.insert("ledgerFiling".into(), json!(filed));
@@ -3768,11 +3778,11 @@ async fn command(
             .await
             .map_err(|error| error.to_string())??
     } else {
-        execute_for_owner(&state, &command).await?
+        execute_for_owner(state, &command).await?
     };
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
-            workflow_runs::stopped_by_owner(&state, session).await;
+            workflow_runs::stopped_by_owner(state, session).await;
         }
     }
     // The one moment a login changes under the app's feet. Whatever was read
@@ -3806,7 +3816,23 @@ async fn command(
         // hold set it opens it against must already say the chat is ours.
         state.publish_external_sessions().await;
     }
-    Ok(Json(reply))
+    Ok(reply)
+}
+
+/// Remove a chat that was started for something that then failed: close it if
+/// it is running, then delete it as the user's own delete does, or, where that
+/// is refused, the app's copy of it.
+pub(crate) async fn discard_chat(state: &WorkbenchState, id: &str) {
+    use crate::workbench::protocol::CommandKind;
+    let named = || serde_json::Map::from_iter([("sessionId".into(), json!(id))]);
+    if state.registry.has_driver(id).await {
+        let _ = state.registry.execute(&Command { kind: CommandKind::SessionClose, fields: named() }).await;
+    }
+    let deleted = state.registry.execute(&Command { kind: CommandKind::SessionDelete, fields: named() }).await;
+    if deleted.is_err() {
+        let _ = state.database().delete_session(id.to_string()).await;
+    }
+    state.publish_external_sessions().await;
 }
 
 #[derive(Deserialize)]

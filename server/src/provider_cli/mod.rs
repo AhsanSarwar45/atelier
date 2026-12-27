@@ -71,6 +71,11 @@ pub trait CliAdapter: Send + Sync {
     }
     /// The permission mode of a chat nobody chose one for.
     fn permission_mode(&self) -> &'static str;
+    /// The permission mode in which a chat never asks. `None` when the
+    /// provider has no such mode.
+    fn full_access_mode(&self) -> Option<&'static str> {
+        None
+    }
     /// The row of the model list that a saved model means, when it is
     /// spelled in a way only this provider uses. An exact spelling has been
     /// looked for already.

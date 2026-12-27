@@ -29,6 +29,7 @@ const VALUED = new Set([
   '--for', '--title', '--brief', '--message', '--file', '--alt', '--before', '--after',
   '--before-alt', '--after-alt', '--url', '--recipe', '--window', '--image', '--cwd', '--project', '--window-id', '--target', '--expect',
   '--name', '--new', '--summary', '--evidence', '--explanation', '--despite', '--interval', '--tool-calls', '--events',
+  '--search', '--list', '--topic', '--limit', '--notes',
 ]);
 const REDIRECTS = new Set(['<', '>', '>>', '2>', '2>&1', '&>']);
 
@@ -211,6 +212,18 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'project show': fixed('Read this project'),
   'worktree list': fixed('Listed worktrees'),
   'worktree delete': { say: (a) => `Deleted worktree ${nth(a, 0)}` },
+  'sift videos': { say: (a) => a.flag('--search') ? `Searched videos for ${brief(a.flag('--search')!)}` : 'Listed videos' },
+  'sift show': { say: (a) => `Read the score of video ${nth(a, 0)}` },
+  'sift transcript': { say: (a) => `Read the transcript of video ${nth(a, 0)}` },
+  'sift rate': { say: (a) => `${{ like: 'Liked', dislike: 'Disliked' }[nth(a, 1)] ?? 'Removed the rating of'} video ${nth(a, 0)}` },
+  'sift save': { say: (a) => `Changed whether video ${nth(a, 0)} is saved` },
+  'sift score': { say: (a) => `Requested a score for video ${nth(a, 0)}` },
+  'sift topic list': fixed('Listed video topics'),
+  'sift topic add': { say: (a) => `Added video topic ${brief(a.words.join(' '))}` },
+  'sift topic edit': { say: (a) => `Changed video topic ${brief(a.words.join(' '))}` },
+  'sift topic delete': { say: (a) => `Deleted video topic ${brief(a.words.join(' '))}` },
+  'sift settings show': fixed('Read the Sift settings'),
+  'sift settings set': fixed('Changed the Sift settings'),
   'library list': fixed('Listed library items'),
   'library show': { say: (a) => `Read library item ${nth(a, 0)}` },
   'library save': fixed('Saved a library item'),

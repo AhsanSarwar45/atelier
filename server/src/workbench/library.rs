@@ -704,7 +704,7 @@ fn with_merge(rules: &str, branch: Option<&str>) -> String {
     rules.replace(DONE, &done).replace(APPROVED, &approved)
 }
 
-fn builtins() -> Vec<Item> {
+fn builtins(data: &Path) -> Vec<Item> {
     [
         (
             "atelier-presentation",
@@ -771,8 +771,15 @@ fn builtins() -> Vec<Item> {
             ("atelier-settings", "Atelier settings", include_str!("../../../machinery/skills/atelier-settings/SKILL.md"), vec![]),
             ("atelier-grids", "Atelier grids", include_str!("../../../machinery/skills/atelier-grids/SKILL.md"), vec![]),
             ("atelier-sudo", "Atelier root access", include_str!("../../../machinery/skills/atelier-sudo/SKILL.md"), vec![]),
+            ("atelier-sift", "Sift", include_str!("../../../machinery/skills/atelier-sift/SKILL.md"), vec![]),
         ]
         .into_iter()
+        // The guide of an optional part of Atelier names, as `while`, the file
+        // in the data folder that exists while that part is enabled.
+        .filter(|(_, _, text, _)| match front_matter(text, "while") {
+            "" => true,
+            file => data.join(file).exists(),
+        })
         .map(|(id, name, text, resources)| Item {
             id: id.into(),
             name: name.into(),
@@ -837,7 +844,7 @@ pub fn resolve(data: &Path, root: Option<&Path>) -> Result<Snapshot, String> {
     let tasks_off = !super::tasks::switch::enabled(data, root);
     let ask_first = super::tasks::switch::approval(data, root);
     let merge = super::tasks::switch::merge_rule(data, root);
-    let mut items: BTreeMap<String, (Item, &str)> = builtins()
+    let mut items: BTreeMap<String, (Item, &str)> = builtins(data)
         .into_iter()
         // Grids are part of tasks: with tasks off, neither is taught.
         .filter(|i| !(tasks_off && matches!(i.id.as_str(), "atelier-tasks" | "atelier-grids")))

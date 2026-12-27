@@ -1,13 +1,13 @@
 //! The lists of videos.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use std::time::Instant;
 
 use axum::extract::Query;
 use axum::http::HeaderMap;
 use axum::{Extension, Json};
-use regex::Regex;
 use rusqlite::types::Value as Sql;
 use rusqlite::{params_from_iter, Connection, Row};
 use serde::Deserialize;
@@ -234,47 +234,83 @@ fn for_you(sift: &Sift, wanted: &Wanted, limit: usize) -> Result<Page, Refused> 
 /// Words that say nothing about what a video is about.
 const COMMON: &str = "the and for with from that this what why how who are was were its into about does not you your his her their our has have will can all new full part episode version interview documentary explained lecture professor history analysis";
 
+fn key(of: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    of.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|letter: char| !letter.is_ascii_alphanumeric()).filter(|word| word.len() >= 3).map(str::to_string).collect()
+}
+
 /// The pairs of neighbouring words that tell what a title is about.
-fn pairs(title: &str, topic: &str) -> BTreeSet<(String, String)> {
-    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new("[a-z0-9]+").expect("a valid pattern"));
-    let words = |text: &str| WORD.find_iter(&text.to_lowercase()).map(|word| word.as_str().to_string()).collect::<Vec<_>>();
-    let topic = words(topic);
-    let telling: Vec<String> = words(title).into_iter().filter(|word| word.len() >= 3 && !topic.contains(word) && !COMMON.split(' ').any(|common| common == word)).collect();
-    telling.windows(2).map(|two| (two[0].clone(), two[1].clone())).collect()
+fn pairs(title: &str, topic: &[String]) -> Vec<u64> {
+    static LEFT_OUT: LazyLock<HashSet<&str>> = LazyLock::new(|| COMMON.split(' ').collect());
+    let telling: Vec<String> = words(title).into_iter().filter(|word| !topic.contains(word) && !LEFT_OUT.contains(word.as_str())).collect();
+    let pairs: BTreeSet<u64> = telling.windows(2).map(key).collect();
+    pairs.into_iter().collect()
 }
 
 /// The best first, but not one after the other of the same creator, subject,
 /// story or standpoint.
 fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
     struct Left {
-        good: Good,
-        pairs: BTreeSet<(String, String)>,
-        cost: f64,
+        worth: f64,
+        channel: Option<u64>,
+        /// The subject and the standpoint, each within its topic.
+        subject: Option<u64>,
+        side: Option<u64>,
+        pairs: Vec<u64>,
     }
-    let mut left: Vec<Left> = best.into_iter().map(|good| {
-        let topic = good.topic.and_then(|topic| topics.get(&topic)).map_or("", String::as_str);
-        Left { pairs: pairs(&good.title, topic), good, cost: 0.0 }
+    let topics: BTreeMap<i64, Vec<String>> = topics.iter().map(|(id, name)| (*id, words(name))).collect();
+    let mut left: Vec<Left> = best.iter().map(|good| Left {
+        worth: good.score,
+        channel: good.channel.as_ref().map(key),
+        subject: good.topic.zip(good.subject.as_ref()).map(key),
+        side: good.topic.zip(good.stance.as_ref().filter(|stance| matches!(stance.as_str(), "favourable" | "critical"))).map(key),
+        pairs: pairs(&good.title, good.topic.and_then(|topic| topics.get(&topic)).map_or(&[], Vec::as_slice)),
     }).collect();
-    let mut order = Vec::new();
-    while order.len() < CHOICE && !left.is_empty() {
-        let mut first = 0;
-        for at in 1..left.len() {
-            if left[at].good.score - left[at].cost > left[first].good.score - left[first].cost {
-                first = at;
+    let mut telling: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (at, one) in left.iter().enumerate() {
+        for pair in &one.pairs {
+            telling.entry(*pair).or_default().push(at);
+        }
+    }
+    let mut waiting: Vec<usize> = (0..left.len()).collect();
+    let better = |left: &[Left], one: usize, other: usize| left[one].worth > left[other].worth;
+    let mut order = Vec::with_capacity(left.len());
+    let mut first = (0..waiting.len()).reduce(|first, at| if better(&left, at, first) { at } else { first });
+    // Nobody sees what comes after the shown ones, so that stays in order.
+    while let Some(at) = first.filter(|_| order.len() < SHOWN) {
+        let next = waiting.remove(at);
+        order.push(next);
+        let same_story: BTreeSet<usize> = left[next].pairs.iter().flat_map(|pair| &telling[pair]).copied().collect();
+        for other in same_story {
+            left[other].worth -= 12.0;
+        }
+        let (channel, subject, side) = (left[next].channel, left[next].subject, left[next].side);
+        first = None;
+        for (at, &index) in waiting.iter().enumerate() {
+            let other = &mut left[index];
+            if channel.is_some() && other.channel == channel {
+                other.worth -= 5.0;
+            }
+            if subject.is_some() && other.subject == subject {
+                other.worth -= 8.0;
+            }
+            if side.is_some() && other.side == side {
+                other.worth -= 2.0;
+            }
+            if first.is_none_or(|first| better(&left, index, waiting[first])) {
+                first = Some(at);
             }
         }
-        let next = left.remove(first);
-        for other in &mut left {
-            let same_topic = next.good.topic.is_some() && other.good.topic == next.good.topic;
-            let sided = matches!(next.good.stance.as_deref(), Some("favourable" | "critical"));
-            other.cost += 5.0 * f64::from(next.good.channel.is_some() && other.good.channel == next.good.channel)
-                + 2.0 * f64::from(same_topic && sided && other.good.stance == next.good.stance)
-                + 8.0 * f64::from(same_topic && next.good.subject.is_some() && other.good.subject == next.good.subject)
-                + 12.0 * f64::from(!next.pairs.is_disjoint(&other.pairs));
-        }
-        order.push(next.good);
     }
-    order
+    waiting.sort_by(|one, other| left[*other].worth.total_cmp(&left[*one].worth));
+    order.extend(waiting);
+    let mut best: Vec<Option<Good>> = best.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|at| best[at].take()).collect()
 }
 
 /// Give one place in five to a video that disagrees with the common view, as
@@ -299,6 +335,11 @@ fn with_different_views(order: Vec<Good>) -> (Vec<Good>, BTreeMap<String, String
         shown.extend(five);
     }
     (shown, reasons)
+}
+
+/// The title as the user reads it: in English unless they can read the original.
+pub fn title_for(settings: &Settings, title: String, english: Option<String>, language: Option<&str>) -> String {
+    title_en(settings, &title, english, language).unwrap_or(title)
 }
 
 /// The title in English, unless the user can read the title as it is.

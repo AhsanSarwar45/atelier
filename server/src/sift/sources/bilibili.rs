@@ -150,10 +150,11 @@ async fn api(sift: &Sift, path: &str, query: &[(&str, &str)], account: Option<&s
     }
 }
 
-/// Look a video up: its details, and the streams of each part.
-pub async fn lookup(sift: &Sift, own: &str, account: Option<&str>) -> Result<Found, Trouble> {
+/// Look a video up: its details, and the streams of each part. An account
+/// gives its captions, and for a video the user opened also its qualities.
+pub async fn lookup(sift: &Sift, own: &str, account: Option<&str>, opened: bool) -> Result<Found, Trouble> {
     let looked = match details(sift, own).await {
-        Ok(found) => streams(sift, own, found).await,
+        Ok(found) => streams(sift, own, found, account.filter(|_| opened)).await,
         Err(trouble) => Err(trouble),
     };
     match looked {
@@ -227,11 +228,11 @@ fn chosen(pages: Vec<(i64, f64, String)>) -> Vec<(i64, f64, String)> {
     pages
 }
 
-async fn streams(sift: &Sift, own: &str, mut found: Found) -> Result<Found, Trouble> {
+async fn streams(sift: &Sift, own: &str, mut found: Found, account: Option<&str>) -> Result<Found, Trouble> {
     let numbers: Vec<String> = found.parts.iter().map(|part| part.number.to_string()).collect();
     let mut answers = futures::stream::iter(numbers.iter().map(|number| async move {
         let query = [("bvid", own), ("cid", number.as_str()), ("qn", "80"), ("fnval", "4048"), ("fourk", "1"), ("try_look", "1")];
-        api(sift, "player/playurl", &query, None).await
+        api(sift, "player/playurl", &query, account).await
     })).buffered(TOGETHER).boxed();
     let mut at = 0;
     while let Some(answer) = answers.next().await {

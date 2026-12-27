@@ -569,12 +569,12 @@ mod tests {
     }
 
     #[test]
-    fn a_caption_goes_before_the_next_one() {
+    fn a_caption_ends_with_its_words_or_where_the_next_begins() {
         let line = |start: f64, seconds: f64| (start, seconds, "words".to_string());
-        assert_eq!(end(&line(0.0, 5.0), Some(&line(5.0, 5.0))), 5.0);
-        assert_eq!(end(&line(0.0, 5.0), Some(&line(9.0, 5.0))), 5.4);
+        assert_eq!(end(&line(0.0, 5.0), Some(&line(4.0, 5.0))), 4.0);
+        assert_eq!(end(&line(0.0, 5.0), Some(&line(9.0, 5.0))), 5.0);
         assert_eq!(end(&line(3.0, 5.0), Some(&line(3.0, 5.0))), 3.3);
-        assert_eq!(end(&line(3.0, 0.2), None), 4.4);
+        assert_eq!(end(&line(3.0, 0.2), None), 3.2);
     }
 
     #[test]

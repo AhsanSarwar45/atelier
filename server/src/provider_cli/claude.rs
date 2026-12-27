@@ -103,6 +103,10 @@ impl CliAdapter for Claude {
         "default"
     }
 
+    fn full_access_mode(&self) -> Option<&'static str> {
+        Some("bypassPermissions")
+    }
+
     /// Settings hold a model as an alias (`opus`), an exact id, or either with
     /// a context window written `[1m]` or `-1m`. An exact id may end in its
     /// release date. A version that no row has is no match: a saved Opus 4.6

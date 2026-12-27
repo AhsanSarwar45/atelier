@@ -23,11 +23,11 @@ async fn answered(request: reqwest::RequestBuilder) -> Result<Value, String> {
     Ok(value)
 }
 
-async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
+pub(crate) async fn get(path: &str, query: &[(&str, String)]) -> Result<Value, String> {
     answered(reqwest::Client::new().get(server_url(path)).query(query)).await
 }
 
-async fn send(method: reqwest::Method, path: &str, query: &[(&str, String)], body: &Value) -> Result<Value, String> {
+pub(crate) async fn send(method: reqwest::Method, path: &str, query: &[(&str, String)], body: &Value) -> Result<Value, String> {
     answered(reqwest::Client::new().request(method, server_url(path)).query(query).json(body)).await
 }
 
@@ -36,12 +36,12 @@ async fn command(body: Value) -> Result<Value, String> {
 }
 
 /// The value after `flag`.
-fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
+pub(crate) fn flag<'a>(rest: &'a [String], name: &str) -> Option<&'a str> {
     rest.iter().position(|word| word == name).and_then(|at| rest.get(at + 1)).map(String::as_str)
 }
 
 /// The words that are not flags or flag values.
-fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
+pub(crate) fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
     let mut out = Vec::new();
     let mut words = rest.iter();
     while let Some(word) = words.next() {
@@ -55,7 +55,7 @@ fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
 }
 
 /// JSON from `--input FILE`, or standard input.
-fn input(rest: &[String]) -> Result<Value, String> {
+pub(crate) fn input(rest: &[String]) -> Result<Value, String> {
     let text = match flag(rest, "--input") {
         Some(path) => std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?,
         None => {

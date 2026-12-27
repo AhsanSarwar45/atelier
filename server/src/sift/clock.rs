@@ -66,6 +66,15 @@ pub fn stamp(moment: f64) -> String {
     chrono::DateTime::from_timestamp(moment as i64, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// `seconds` into a video as a person writes it: `0:07`, `1:02:03`.
+pub fn position(seconds: f64) -> String {
+    let whole = seconds.max(0.0) as u64;
+    match whole / 3600 {
+        0 => format!("{}:{:02}", whole / 60, whole % 60),
+        hours => format!("{hours}:{:02}:{:02}", whole / 60 % 60, whole % 60),
+    }
+}
+
 /// How many days lie between the date `published` and `now`; `None` when it
 /// is not a date.
 pub fn days_since(published: &str, now: f64) -> Option<f64> {

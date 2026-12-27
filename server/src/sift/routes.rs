@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::store::CLOSED;
 use super::sources::{Site, Trouble};
-use super::{english, import, library, pages, player, topics, translation, Sift, Switch, What};
+use super::{accounts, chats, english, import, library, pages, player, topics, translation, Sift, Switch, What};
 
 /// Why a request was not answered.
 #[derive(Debug)]
@@ -95,8 +95,12 @@ pub fn routes(switch: Arc<Switch>) -> Router {
         .route("/videos/:id/captions", get(player::captions))
         .route("/videos/:id/segments", get(player::segments))
         .route("/videos/:id/translate", post(translation::again))
+        .route("/videos/:id/chats", get(chats::list).post(chats::start))
+        .route("/videos/:id/chats/:chat", post(chats::send))
         .route("/creators", get(pages::creators))
         .route("/creators/:key", get(pages::creator))
+        .route("/accounts", get(accounts::list))
+        .route("/accounts/:site", put(accounts::add).delete(accounts::remove))
         .route("/criteria", post(pages::add_criterion))
         .route("/criteria/:id", put(pages::change_criterion).delete(pages::delete_criterion))
         .route("/notifications", get(pages::notifications))
@@ -164,15 +168,16 @@ async fn try_again(State(switch): State<Arc<Switch>>) -> Answer {
 async fn status(Extension(sift): On) -> Answer {
     let now = sift.clock.now();
     let count = |status: &str| sift.store.read(|db| db.query_row("SELECT ifnull(sum(count), 0) FROM tally WHERE status = ?1", [status], |row| row.get::<_, i64>(0)));
+    let settings = sift.settings.now();
     let working = sift.store.read(|db| {
-        db.prepare_cached("SELECT video.id, ifnull(title_en, title) FROM job JOIN video ON video.id = job.subject WHERE kind = 'score' AND state = 'running' ORDER BY job.subject")?
-            .query_map([], |row| Ok(json!({"id": row.get::<_, String>(0)?, "title": row.get::<_, String>(1)?})))?.collect::<rusqlite::Result<Vec<Value>>>()
+        db.prepare_cached("SELECT video.id, title, title_en, language FROM job JOIN video ON video.id = job.subject WHERE kind = 'score' AND state = 'running' ORDER BY job.subject")?
+            .query_map([], |row| Ok(json!({"id": row.get::<_, String>(0)?, "title": library::title_for(&settings, row.get(1)?, row.get(2)?, row.get::<_, Option<String>>(3)?.as_deref())})))?.collect::<rusqlite::Result<Vec<Value>>>()
     })?;
     let sources: serde_json::Map<String, Value> = Site::ALL.iter().map(|site| (site.name().to_string(), sift.gate(*site).status(now))).collect();
     Ok(Json(json!({
         "install": sift.downloads.status(), "ytDlp": sift.downloads.yt_dlp_version(), "sources": sources, "notice": sift.notice(),
         "scoring": working, "queued": count("queued")?, "scored": count("scored")?, "failed": count("failed")?,
-        "ready": sift.settings.now().agent(super::settings::Part::Scoring).is_some(), "paused": sift.settings.now().paused,
+        "ready": settings.agent(super::settings::Part::Scoring).is_some(), "paused": settings.paused,
     })))
 }
 

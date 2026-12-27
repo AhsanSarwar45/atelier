@@ -8,7 +8,7 @@ use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
 use crate::workbench::session_policy;
-use crate::workbench::metadata::{added_by_atelier, GUIDANCE, HANDOFF};
+use crate::workbench::metadata::{added_by_atelier, GUIDANCE, HANDOFF, PAGE};
 use crate::workbench::store::{Session, SessionPatch};
 use agent_client_protocol::schema::v1::{
     AudioContent, CancelNotification, CloseSessionRequest, ContentBlock,
@@ -3795,6 +3795,13 @@ impl AcpDriver {
                     }
                     if let Some(block) = team_notes_block(command) {
                         content.push(ContentBlock::Text(TextContent::new(block)));
+                    }
+                    // The page the user wrote the message on. A part of the
+                    // message, so it waits in the queue together with it.
+                    for page in command.at("parts").as_array().into_iter().flatten().filter(|part| part["type"] == "page") {
+                        if let Some(text) = page["text"].as_str() {
+                            content.push(ContentBlock::Text(TextContent::new(added_by_atelier(PAGE, text))));
+                        }
                     }
                     // The topic the chat was filed under before its first
                     // turn (`ledger::give_topic`), already one ledger block.

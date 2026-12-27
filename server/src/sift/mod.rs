@@ -6,6 +6,8 @@
 
 mod accounts;
 mod ai;
+mod chats;
+pub mod cli;
 mod clock;
 mod creators;
 mod downloads;

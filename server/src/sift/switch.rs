@@ -20,7 +20,9 @@ use crate::db::Database;
 use crate::routes::workbench::WorkbenchState;
 use crate::workbench::tasks;
 
-const ENABLED: &str = "workbench.sift.enabled";
+/// This file exists in Sift's folder while it is enabled. The guide of
+/// `atelier sift` is offered to chats for as long.
+const ENABLED: &str = "enabled";
 /// How long disabling waits for what is still running.
 const ENDING: Duration = Duration::from_secs(4);
 
@@ -60,7 +62,19 @@ impl Switch {
     }
 
     fn enabled(&self) -> bool {
-        self.database.setting(ENABLED).ok().flatten().as_deref() == Some("on")
+        self.folder().join(ENABLED).exists()
+    }
+
+    fn remember(&self, enabled: bool) -> std::io::Result<()> {
+        let file = self.folder().join(ENABLED);
+        if enabled {
+            std::fs::create_dir_all(self.folder())?;
+            return std::fs::write(file, "");
+        }
+        match std::fs::remove_file(file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn running(&self) -> Option<Arc<Sift>> {
@@ -116,6 +130,7 @@ impl Switch {
             changes: AtomicU8::new(0), changed: Notify::new(),
             folder,
         });
+        sift.forget_account_copies();
         sift.begin();
         *self.running.write().unwrap_or_else(PoisonError::into_inner) = Some(sift);
         Ok(())
@@ -153,7 +168,7 @@ impl Switch {
             }
         }
         let _changing = self.changing.lock().await;
-        self.database.set_setting(ENABLED, enabled.then_some("on")).map_err(|error| error.to_string())?;
+        self.remember(enabled).map_err(|error| format!("The switch could not be saved: {error}"))?;
         if enabled {
             self.start()?;
         } else {

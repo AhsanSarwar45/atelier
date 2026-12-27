@@ -60,6 +60,10 @@ impl CliAdapter for Codex {
     fn permission_mode(&self) -> &'static str {
         "on-request"
     }
+
+    fn full_access_mode(&self) -> Option<&'static str> {
+        Some("never")
+    }
 }
 
 fn top_level_toml(text: &str, key: &str) -> Option<String> {

@@ -352,6 +352,13 @@ pub struct Notice {
     pub since_state: Option<String>,
 }
 
+/// The page of this app that a chat is about, to go back to from the chat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SessionPage {
+    pub title: String,
+    pub href: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -754,6 +761,7 @@ impl Store {
         }
         transaction.execute("DELETE FROM bead_link WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session_handoff WHERE session_id = ?1", [id])?;
+        transaction.execute("DELETE FROM session_page WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session_notice WHERE session_id = ?1", [id])?;
         transaction.execute("DELETE FROM session_external_alias WHERE session_id = ?1", [id])?;
         // Its open tasks stay, unassigned, for any other chat to take.
@@ -2764,6 +2772,23 @@ fn belongs_to_its_project(
         Ok(())
     }
 
+    /// Remember the page of this app that a chat is about.
+    pub fn set_session_page(&self, session_id: &str, page: &SessionPage) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "INSERT INTO session_page(session_id, title, href) VALUES (?1,?2,?3) ON CONFLICT(session_id) DO UPDATE SET title=excluded.title, href=excluded.href",
+            params![session_id, page.title, page.href],
+        )?;
+        Ok(())
+    }
+
+    pub fn session_page(&self, session_id: &str) -> rusqlite::Result<Option<SessionPage>> {
+        self.connection
+            .query_row("SELECT title, href FROM session_page WHERE session_id=?1", [session_id], |row| {
+                Ok(SessionPage { title: row.get(0)?, href: row.get(1)? })
+            })
+            .optional()
+    }
+
     /// The sentence a match fell in, and the words as they were actually
     /// written there.
     ///
@@ -3983,6 +4008,11 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
         "CREATE TABLE IF NOT EXISTS session_handoff (
            session_id TEXT PRIMARY KEY,
            context TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS session_page (
+           session_id TEXT PRIMARY KEY,
+           title TEXT NOT NULL,
+           href TEXT NOT NULL
          );",
     )?;
     /*
