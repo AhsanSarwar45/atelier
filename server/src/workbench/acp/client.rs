@@ -686,7 +686,8 @@ pub async fn load_history(
 /// later (bw-zldt.2).
 pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
     if adapter_refused_recently(&session.provider).await {
-        return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
+        let name = provider_cli::find(&ProviderId::stored(&session.provider))?.about().name;
+        return Err(format!("{name} rejected the connection. Try again in a moment."));
     }
     let cli_build = super::super::provider_build::current(&session.provider);
     let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())

@@ -15,7 +15,22 @@
 
 use serde_json::{json, Map, Value};
 
-const PROVIDERS: &[&str] = &["claude", "codex"];
+use crate::provider_cli::{self, CliAdapter};
+
+/// The ids of the providers that can do what a control needs.
+fn providers(able: impl Fn(&dyn CliAdapter) -> bool) -> Vec<&'static str> {
+    provider_cli::all().iter().filter(|cli| able(**cli)).map(|cli| cli.about().id).collect()
+}
+
+/// The ids `provider` takes for MCP servers.
+pub fn with_mcp() -> Vec<&'static str> {
+    providers(|cli| cli.mcp().yes().is_some())
+}
+
+/// The ids `provider` takes for plugins.
+pub fn with_plugins() -> Vec<&'static str> {
+    providers(|cli| cli.plugins().yes().is_some())
+}
 
 /// The settings groups an agent may read and change (`atelier settings`),
 /// and the settings page that shows each.
@@ -28,16 +43,14 @@ pub const SETTING_GROUPS: &[(&str, &str)] = &[
     ("limits", "limits"),
 ];
 
-/// Every settings page: its id, its name, what is on it, and words a
-/// person might use for it.
+/// Every settings page but the providers' ([`with_providers`]): its id, its
+/// name, what is on it, and words a person might use for it.
 const SECTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"]),
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"]),
     ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"]),
     ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"]),
-    ("claude", "Claude Code", "Claude Code's defaults, MCP servers and plugins for each account", &["claude", "claude code", "mcp servers", "plugins", "hooks", "permissions"]),
-    ("codex", "Codex", "Codex's defaults, MCP servers and plugins for each account", &["codex", "openai", "mcp servers", "plugins", "permissions"]),
-    ("files", "Agent files", "each account's agent files", &["agent files", "claude md", "agents md", "files"]),
+    (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "agents md", "files"]),
     ("search", "Search", "the agent that answers AI chat search", &["search", "ai search", "chat search"]),
     ("git", "Git", "the agent that writes commit messages", &["git", "commit message", "commit messages"]),
     ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"]),
@@ -58,13 +71,97 @@ const PROJECT_SECTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("chat-names", "Chat names", "chat naming template", &["chat names", "chat name template"]),
     ("task-types", "Project tasks", "enabling tasks in the project, and task types", &["project task types"]),
     ("workflows", "Workflows", "the project's workflows", &["workflow", "workflows", "triggers", "stages"]),
-    ("claude", "Project Claude Code", "the project's Claude Code defaults, MCP servers and plugins", &["project mcp servers", "project plugins"]),
-    ("codex", "Project Codex", "the project's Codex defaults, MCP servers and plugins", &["project codex"]),
-    ("files", "Project agent files", "the project's agent files", &["project agent files"]),
+    (AGENT_FILES, "Project agent files", "the project's agent files", &["project agent files"]),
 ];
+
+/// The page the providers' own pages come before.
+const AGENT_FILES: &str = "files";
+
+/// One settings page as a control names it.
+struct Section {
+    id: &'static str,
+    title: String,
+    what: String,
+    words: Vec<String>,
+}
+
+/// `fixed` with a page for each provider whose settings can be changed here,
+/// as `page` describes it.
+fn with_providers(fixed: &[(&'static str, &str, &str, &[&str])], page: impl Fn(&dyn CliAdapter) -> Section) -> Vec<Section> {
+    let mut all = Vec::new();
+    for (id, title, what, words) in fixed {
+        if *id == AGENT_FILES {
+            all.extend(provider_cli::all().iter().filter(|cli| cli.settings().yes().is_some()).map(|cli| page(*cli)));
+        }
+        all.push(Section {
+            id,
+            title: (*title).into(),
+            what: (*what).into(),
+            words: words.iter().map(|word| word.to_string()).collect(),
+        });
+    }
+    all
+}
+
+/// What a provider's page changes: settings, or the parts of them that have a
+/// place of their own on it.
+fn on_the_page(cli: &dyn CliAdapter) -> Vec<&'static str> {
+    let parts: Vec<&str> = [
+        (cli.defaults().yes().is_some(), "defaults"),
+        (cli.mcp().yes().is_some(), "MCP servers"),
+        (cli.plugins().yes().is_some(), "plugins"),
+    ]
+    .into_iter()
+    .filter_map(|(there, what)| there.then_some(what))
+    .collect();
+    if parts.is_empty() { vec!["settings"] } else { parts }
+}
 
 fn action(id: &str, label: &str, actor: &str, command: &str) -> Value {
     json!({ "id": id, "label": label, "actor": actor, "command": command })
+}
+
+fn sections() -> Vec<Section> {
+    let mut all = with_providers(SECTIONS, |cli| {
+        let about = cli.about();
+        let mut words: Vec<String> = [about.id, about.name, about.cli_name].iter().chain(about.aliases).map(|word| word.to_lowercase()).collect();
+        words.dedup();
+        words.extend(on_the_page(cli).iter().map(|what| what.to_lowercase()));
+        words.extend(["hooks", "permissions"].map(str::to_string));
+        Section {
+            id: about.id,
+            title: about.name.into(),
+            what: format!("{}'s {} for each account", about.name, joined(&on_the_page(cli))),
+            words,
+        }
+    });
+    for page in all.iter_mut().filter(|page| page.id == AGENT_FILES) {
+        page.words.extend(provider_cli::all().iter().filter(|cli| cli.agent_files().yes().is_some()).map(|cli| format!("{} md", cli.about().name.to_lowercase())));
+    }
+    all
+}
+
+fn project_sections() -> Vec<Section> {
+    with_providers(PROJECT_SECTIONS, |cli| {
+        let name = cli.about().name;
+        let mut words = vec![format!("project {}", name.to_lowercase())];
+        words.extend(on_the_page(cli).iter().map(|what| format!("project {}", what.to_lowercase())));
+        Section {
+            id: cli.about().id,
+            title: format!("Project {name}"),
+            what: format!("the project's {name} {}", joined(&on_the_page(cli))),
+            words,
+        }
+    })
+}
+
+/// `a, b and c`.
+fn joined(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
 }
 
 fn param(name: &str, values: Option<&[&str]>) -> Value {
@@ -83,15 +180,19 @@ fn optional_param(name: &str) -> Value {
 /// Every control, as `atelier app controls --json` prints it.
 pub fn list() -> Vec<Value> {
     let groups: Vec<&str> = SETTING_GROUPS.iter().map(|(group, _)| *group).collect();
+    let (with_mcp, with_plugins) = (with_mcp(), with_plugins());
+    let with_accounts = providers(|cli| cli.accounts().yes().is_some());
+    let mut account_words: Vec<String> = ["account", "accounts", "provider account", "signed out", "default account", "add account"].map(str::to_string).into();
+    account_words.extend(provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()).map(|cli| format!("sign in to {}", cli.about().name.to_lowercase())));
     let mut all = vec![
         json!({
             "id": "mcp.server",
             "title": "MCP server",
             "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
             "keywords": ["mcp", "mcp server", "sign in", "sign out", "login", "log in", "oauth", "connector", "authenticate", "auth", "not signed in"],
-            "params": [param("provider", Some(PROVIDERS)), param("id", None), optional_param("account")],
+            "params": [param("provider", Some(&with_mcp)), param("id", None), optional_param("account")],
             "link": "/settings?section={provider}&account={account}&tab=mcp&item={id}",
-            "example": { "provider": "claude", "id": "linear", "account": "system" },
+            "example": { "provider": with_mcp.first(), "id": "linear", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier mcp list --provider PROVIDER"),
                 action("login", "Sign in", "user", "atelier mcp login ID --provider PROVIDER"),
@@ -103,9 +204,9 @@ pub fn list() -> Vec<Value> {
             "title": "Plugin",
             "summary": "Enable or disable a plugin",
             "keywords": ["plugin", "plugins", "enable", "disable", "enable", "disable", "extension"],
-            "params": [param("provider", Some(PROVIDERS)), param("id", None), optional_param("account")],
+            "params": [param("provider", Some(&with_plugins)), param("id", None), optional_param("account")],
             "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
-            "example": { "provider": "claude", "id": "skilltap@market", "account": "system" },
+            "example": { "provider": with_plugins.first(), "id": "skilltap@market", "account": "system" },
             "actions": [
                 action("list", "List", "agent", "atelier plugin list --provider PROVIDER"),
                 action("enable", "Enable", "agent", "atelier plugin enable ID --provider PROVIDER"),
@@ -116,10 +217,10 @@ pub fn list() -> Vec<Value> {
             "id": "account",
             "title": "Accounts",
             "summary": "Sign in to a provider account, add one or pick the default",
-            "keywords": ["account", "accounts", "provider account", "sign in to claude", "sign in to codex", "signed out", "default account", "add account"],
-            "params": [param("provider", Some(PROVIDERS))],
+            "keywords": account_words,
+            "params": [param("provider", Some(&with_accounts))],
             "link": "/settings?section=accounts",
-            "example": { "provider": "claude" },
+            "example": { "provider": with_accounts.first() },
             "actions": [action("signin", "Sign in", "user", "atelier app show account provider=PROVIDER")],
         }),
         json!({
@@ -136,7 +237,7 @@ pub fn list() -> Vec<Value> {
             ],
         }),
     ];
-    for (id, title, what, words) in SECTIONS {
+    for Section { id, title, what, words } in sections() {
         all.push(json!({
             "id": format!("section.{id}"),
             "title": title,
@@ -148,7 +249,7 @@ pub fn list() -> Vec<Value> {
             "actions": [action("open", "Open", "user", &format!("atelier app show section.{id}"))],
         }));
     }
-    for (id, title, what, words) in PROJECT_SECTIONS {
+    for Section { id, title, what, words } in project_sections() {
         all.push(json!({
             "id": format!("project-section.{id}"),
             "title": title,

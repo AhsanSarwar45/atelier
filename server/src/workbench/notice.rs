@@ -14,6 +14,7 @@
 //! given.
 
 use crate::db::Database;
+use crate::provider_cli::{self, ProviderId};
 use crate::workbench::actor::ChatDb;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -85,19 +86,16 @@ pub fn naming(title: Option<&str>, folder: Option<&str>, provider: &str) -> Stri
     };
     said(title)
         .or_else(|| said(folder))
-        .or_else(|| said(Some(provider)).map(|provider| format!("{} chat", capitalised(&provider))))
+        .or_else(|| said(Some(provider)).map(|provider| {
+            match provider_cli::find(&ProviderId::stored(&provider)) {
+                Ok(cli) => format!("{} chat", cli.about().name),
+                Err(_) => format!("{provider} chat"),
+            }
+        }))
         // Not reachable through any row the app builds: a chat always has a
         // provider. Still spelled, because "" in the rail would be worse than a
         // word that at least says what the row is.
         .unwrap_or_else(|| "Chat".to_string())
-}
-
-fn capitalised(word: &str) -> String {
-    let mut letters = word.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + letters.as_str(),
-        None => String::new(),
-    }
 }
 
 pub fn chat_href(project_id: &str, session_id: &str) -> String {

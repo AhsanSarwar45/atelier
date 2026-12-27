@@ -41,6 +41,7 @@
 
 use std::collections::HashSet;
 
+use crate::provider_cli::{self, ProviderId};
 use crate::routes::git::DiffFile;
 
 use super::library::Snapshot;
@@ -430,12 +431,11 @@ fn clipped(text: &str, limit: usize) -> String {
     format!("{cut}… (truncated)")
 }
 
+/// What a sentence calls the provider of a chat.
 pub(super) fn provider_name(provider: &str) -> &str {
-    match provider {
-        "claude" => "Claude",
-        "codex" => "Codex",
-        "local" => "a local model",
-        other => other,
+    match provider_cli::find(&ProviderId::stored(provider)) {
+        Ok(cli) => cli.about().spoken,
+        Err(_) => provider,
     }
 }
 

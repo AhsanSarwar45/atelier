@@ -20,12 +20,13 @@ pub struct Claude;
 static ABOUT: About = About {
     id: "claude",
     name: "Claude",
+    spoken: "Claude",
     cli_name: "Claude Code",
     program: Some(Program { name: "claude", variable: "CLAUDE_PATH" }),
     install_page: "https://docs.anthropic.com/en/docs/claude-code",
     icon: include_str!("icon.svg"),
     hue: 25,
-    aliases: &[],
+    aliases: &["anthropic"],
     badge: Badge::Name,
 };
 

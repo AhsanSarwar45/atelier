@@ -6,7 +6,7 @@ use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
 use super::store::{Session, SessionPatch};
-use crate::provider_cli::ProviderId;
+use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -126,7 +126,8 @@ async fn ask_provider_to_load(
     external_session: bool,
 ) -> Result<(), String> {
     if super::acp::client::adapter_refused_recently(&session.provider).await {
-        return Err(format!("{} rejected the connection. Try again in a moment.", session.provider));
+        let name = provider_cli::find(&ProviderId::stored(&session.provider))?.about().name;
+        return Err(format!("{name} rejected the connection. Try again in a moment."));
     }
     let loaded = super::acp::client::load_history(database, session, times, external_session).await;
     super::acp::client::note_adapter_answer(&session.provider, super::acp::client::is_refusal(&loaded)).await;

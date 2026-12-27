@@ -20,12 +20,13 @@ pub struct Codex;
 static ABOUT: About = About {
     id: "codex",
     name: "Codex",
+    spoken: "Codex",
     cli_name: "Codex CLI",
     program: Some(Program { name: "codex", variable: "CODEX_PATH" }),
     install_page: "https://developers.openai.com/codex/cli",
     icon: include_str!("icon.svg"),
     hue: 160,
-    aliases: &[],
+    aliases: &["openai"],
     badge: Badge::Name,
 };
 

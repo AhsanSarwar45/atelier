@@ -23,6 +23,7 @@ pub struct Local;
 static ABOUT: About = About {
     id: PROVIDER,
     name: "Local models",
+    spoken: "a local model",
     cli_name: "Goose",
     program: None,
     install_page: "https://block.github.io/goose/docs/getting-started/providers",

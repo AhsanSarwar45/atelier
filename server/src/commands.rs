@@ -9,6 +9,8 @@
 
 use serde_json::{json, Value};
 
+use crate::workbench::controls;
+
 /// One command: the words after `atelier`, and what it is.
 pub struct Spec {
     /// The words after `atelier`, separated by single spaces.
@@ -207,13 +209,13 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "settings set", "NAME [--input FILE]", "Replace one group of settings from JSON on stdin", "atelier settings set search < search.json", "write"),
     agent(SETTINGS, "app controls", "[--json]", "List the app's settings: what each changes, where it is and who can change it", "atelier app controls --json", "read"),
     agent(SETTINGS, "app find", "TEXT [--json]", "Search settings by description", "atelier app find sign in to an mcp server", "read"),
-    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show mcp.server provider=claude id=linear", "read"),
-    agent(SETTINGS, "mcp list", "[--provider claude|codex] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list --provider claude", "read"),
-    agent(SETTINGS, "mcp login", "ID [--provider claude|codex]", "Show the user the sign-in for an MCP server", "atelier mcp login linear --provider claude", "read"),
-    agent(SETTINGS, "mcp logout", "ID [--provider claude|codex]", "Show the user the sign-out for an MCP server", "atelier mcp logout linear --provider claude", "read"),
-    agent(SETTINGS, "plugin list", "[--provider claude|codex] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list --provider claude", "read"),
-    agent(SETTINGS, "plugin enable", "ID [--provider claude|codex]", "Enable a plugin", "atelier plugin enable skilltap@market --provider claude", "write"),
-    agent(SETTINGS, "plugin disable", "ID [--provider claude|codex]", "Disable a plugin", "atelier plugin disable skilltap@market --provider claude", "write"),
+    agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show setting group=new-chat", "read"),
+    agent(SETTINGS, "mcp list", "[--provider PROVIDER] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list", "read"),
+    agent(SETTINGS, "mcp login", "ID [--provider PROVIDER]", "Show the user the sign-in for an MCP server", "atelier mcp login linear", "read"),
+    agent(SETTINGS, "mcp logout", "ID [--provider PROVIDER]", "Show the user the sign-out for an MCP server", "atelier mcp logout linear", "read"),
+    agent(SETTINGS, "plugin list", "[--provider PROVIDER] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list", "read"),
+    agent(SETTINGS, "plugin enable", "ID [--provider PROVIDER]", "Enable a plugin", "atelier plugin enable skilltap@market", "write"),
+    agent(SETTINGS, "plugin disable", "ID [--provider PROVIDER]", "Disable a plugin", "atelier plugin disable skilltap@market", "write"),
 ];
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.
@@ -244,7 +246,18 @@ fn usage_line(spec: &Spec) -> String {
 
 /// The help one command prints: its usage line and summary.
 pub fn help_for(spec: &Spec) -> String {
-    format!("usage: {}\n  {}\n{}", usage_line(spec), spec.summary, more(spec.guide))
+    format!("usage: {}\n  {}\n{}{}", usage_line(spec), spec.summary, providers(spec.path), more(spec.guide))
+}
+
+/// What `PROVIDER` may be in the commands of the area `path` is in, or nothing
+/// for an area without it.
+fn providers(path: &str) -> String {
+    let ids = match path.split(' ').next() {
+        Some("mcp") => controls::with_mcp(),
+        Some("plugin") => controls::with_plugins(),
+        _ => return String::new(),
+    };
+    format!("PROVIDER: {}. Without it, the provider of the chat this runs in.\n", ids.join(", "))
 }
 
 /// Where the detail behind a command is: the library skill that teaches it.
@@ -264,7 +277,7 @@ pub fn area_help(prefix: &str) -> String {
         out.push_str(&format!("  {}\n      {}\n", usage_line(spec), spec.summary));
     }
     let guide = COMMANDS.iter().find(|c| c.path.starts_with(&format!("{prefix} "))).and_then(|c| c.guide);
-    out + &more(guide)
+    out + &providers(prefix) + &more(guide)
 }
 
 fn is_help(word: Option<&String>) -> bool {

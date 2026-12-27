@@ -27,7 +27,7 @@ toml = "0.8"
 # (`workbench::chat_name`). Already built for `ignore`; linear-time matching,
 # so a pattern cannot hang the list of chats.
 regex = "1"
-# Edits one Codex account's `config.toml` key by key while every comment, blank
+# Edits one account's `config.toml` key by key while every comment, blank
 # line and unrelated table survives (`provider_settings.rs`). 0.22 is the line
 # `toml 0.8` already pulls in, so no second copy of the parser is built.
 toml_edit = "0.22"

@@ -6,6 +6,7 @@
 //! endpoints the screens use, so a change made here is checked, stored and
 //! shown exactly as one made on a screen.
 
+use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::workbench::cli::server_url;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -709,17 +710,23 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
 
 // ── app controls ────────────────────────────────────────────────────────
 
-/// `--provider claude|codex`, Claude when not given.
-fn provider(rest: &[String]) -> Result<&str, String> {
-    match flag(rest, "--provider").unwrap_or("claude") {
-        provider @ ("claude" | "codex") => Ok(provider),
-        other => Err(format!("--provider is claude or codex, not {other}")),
+/// The provider a command is about: `--provider ID`, else the one of the chat
+/// it runs in, else the one new chats start with.
+async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
+    let id = match (flag(rest, "--provider"), std::env::var(super::memory::CHAT_ENV)) {
+        (Some(id), _) => Some(id.to_string()),
+        (None, Ok(chat)) => get(&format!("/api/workbench/session/{chat}"), &[]).await?["provider"].as_str().map(str::to_string),
+        (None, Err(_)) => get("/api/settings/new-chat", &[]).await?["provider"].as_str().map(str::to_string),
+    };
+    match id {
+        Some(id) => Ok(provider_cli::find(&ProviderId::stored(&id))?),
+        None => provider_cli::first_available().await.ok_or_else(|| "No provider is installed.".to_string()),
     }
 }
 
 /// The account a command is about: `--account ID`, else the account of the
 /// chat it runs in, which the chat's provider variable points at
-/// (`…/profiles/claude/ID`), else the system one. A chat on a named account
+/// (`…/profiles/PROVIDER/ID`), else the system one. A chat on a named account
 /// must not read or change the system account's servers and plugins.
 fn account(rest: &[String], provider: &str) -> String {
     if let Some(id) = flag(rest, "--account") {
@@ -804,9 +811,9 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
             // A control about one account is about the chat's own unless named.
             let takes_account = controls::control(id)
                 .is_some_and(|one| one["params"].as_array().into_iter().flatten().any(|p| p["name"] == "account"));
-            if takes_account && !params.contains_key("account") {
-                let provider = params.get("provider").and_then(Value::as_str).unwrap_or("claude").to_string();
-                params.insert("account".into(), json!(account(&[], &provider)));
+            if let (true, None, Some(provider)) = (takes_account, params.get("account"), params.get("provider").and_then(Value::as_str)) {
+                let account = account(&[], provider);
+                params.insert("account".into(), json!(account));
             }
             print!("{}", controls::handed_over(id, &params, "Shown in the chat.")?);
             Ok(0)
@@ -818,11 +825,10 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
 /// `atelier mcp list|login|logout`. Signing in and out are the user's:
 /// both hand them the server's control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
-    let provider = provider(rest)?;
-    let account = account(rest, provider);
     let words = positional(rest, &["--provider", "--account"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
+            let (provider, account) = mcp_account(rest).await?;
             let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account", "profileId": account })).await?;
             if rest.iter().any(|word| word == "--json") {
                 println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
@@ -840,6 +846,7 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         (Some(action @ ("login" | "logout")), Some(id)) => {
+            let (provider, account) = mcp_account(rest).await?;
             let mut params = serde_json::Map::new();
             params.insert("provider".into(), json!(provider));
             params.insert("id".into(), json!(id));
@@ -852,18 +859,25 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
             print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
             Ok(0)
         }
-        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider claude|codex]")),
+        (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider PROVIDER]")),
         _ => Err(crate::commands::area_help("mcp")),
     }
 }
 
+/// The provider and account an `atelier mcp` command is about, refused for a
+/// provider without MCP servers.
+async fn mcp_account(rest: &[String]) -> Result<(&'static str, String), String> {
+    let cli = provider(rest).await?;
+    cli.mcp().or_refuse()?;
+    Ok((cli.about().id, account(rest, cli.about().id)))
+}
+
 /// `atelier plugin list|enable|disable`.
 pub async fn plugin(rest: &[String]) -> Result<i32, String> {
-    let provider = provider(rest)?;
-    let account = account(rest, provider);
     let words = positional(rest, &["--provider", "--account"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
+            let (provider, account) = plugin_account(rest).await?;
             let listed = command(json!({ "type": "extensions.list", "provider": provider, "scope": "account", "profileId": account })).await?;
             let plugins: Vec<Value> = listed["kinds"].as_array().into_iter().flatten()
                 .filter(|kind| kind["kind"] == "plugins")
@@ -880,14 +894,23 @@ pub async fn plugin(rest: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         (Some(action @ ("enable" | "disable")), Some(id)) => {
+            let (provider, account) = plugin_account(rest).await?;
             let enabled = action == "enable";
             command(json!({ "type": "plugin.set-enabled", "provider": provider, "scope": "account", "profileId": account, "id": id, "enabled": enabled })).await?;
             println!("{id} is {}", if enabled { "on" } else { "off" });
             Ok(0)
         }
-        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider claude|codex]")),
+        (Some(action @ ("enable" | "disable")), None) => Err(format!("usage: atelier plugin {action} ID [--provider PROVIDER]")),
         _ => Err(crate::commands::area_help("plugin")),
     }
+}
+
+/// The provider and account an `atelier plugin` command is about, refused for
+/// a provider without plugins.
+async fn plugin_account(rest: &[String]) -> Result<(&'static str, String), String> {
+    let cli = provider(rest).await?;
+    cli.plugins().or_refuse()?;
+    Ok((cli.about().id, account(rest, cli.about().id)))
 }
 
 #[cfg(test)]

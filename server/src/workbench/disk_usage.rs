@@ -86,7 +86,18 @@ fn part_of(name: &str) -> &'static str {
     }
 }
 
-const ORDER: [&str; 10] = ["chats", "archive", "media", "claude", "codex", "search", "skills", "browser", "backups", "other"];
+/// The providers whose accounts are kept in the data folder.
+fn with_accounts() -> impl Iterator<Item = &'static str> {
+    crate::provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()).map(|cli| cli.about().id)
+}
+
+/// Every part, in the order the screen lists them.
+fn order() -> impl Iterator<Item = &'static str> {
+    ["chats", "archive", "media"]
+        .into_iter()
+        .chain(with_accounts())
+        .chain(["search", "skills", "browser", "backups", "other"])
+}
 
 /// Measure the data folder, the shared media folder when it lives elsewhere,
 /// and the browser profiles the app keeps.
@@ -97,11 +108,8 @@ pub fn measure(data: &Path, media: Option<&Path>, browser: Option<&Path>) -> (u6
         let name = entry.file_name().to_string_lossy().to_string();
         if name == "profiles" {
             for provider in std::fs::read_dir(entry.path()).into_iter().flatten().flatten() {
-                let part = match provider.file_name().to_string_lossy().as_ref() {
-                    "claude" => "claude",
-                    "codex" => "codex",
-                    _ => "other",
-                };
+                let folder = provider.file_name();
+                let part = with_accounts().find(|id| folder == *id).unwrap_or("other");
                 *sizes.entry(part).or_default() += size_of(&provider.path());
             }
             continue;
@@ -120,8 +128,7 @@ pub fn measure(data: &Path, media: Option<&Path>, browser: Option<&Path>) -> (u6
     if let Some(browser) = browser {
         *sizes.entry("browser").or_default() += size_of(browser);
     }
-    let parts: Vec<Part> = ORDER
-        .iter()
+    let parts: Vec<Part> = order()
         .map(|id| Part {
             id,
             bytes: sizes.get(id).copied().unwrap_or(0),

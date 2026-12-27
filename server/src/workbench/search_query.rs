@@ -15,6 +15,7 @@
 //! what was written rather than refusing it; a date it cannot read is
 //! reported beside the results and otherwise ignored.
 
+use crate::provider_cli;
 use crate::search::words::{self, Dates, Key};
 use chrono::{DateTime, Local};
 use serde::Serialize;
@@ -109,12 +110,9 @@ pub fn parse(input: &str, now: DateTime<Local>) -> Query {
         match key {
             "project" | "proj" | "repo" => query.projects.push(piece.value.clone()),
             "provider" | "with" => {
-                query
-                    .providers
-                    .push(match piece.value.to_ascii_lowercase().as_str() {
-                        "goose" | "ollama" => "local".to_string(),
-                        other => other.to_string(),
-                    })
+                let named = piece.value.to_ascii_lowercase();
+                let known = provider_cli::all().iter().find(|cli| cli.about().aliases.contains(&named.as_str()));
+                query.providers.push(known.map_or(named, |cli| cli.about().id.to_string()));
             }
             "from" | "origin" | "started" => match piece.value.to_ascii_lowercase().as_str() {
                 "app" | "atelier" | "here" => query.origins.push("app".to_string()),

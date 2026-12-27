@@ -128,11 +128,11 @@ export const APP_CONTROLS: AppControls = [
       "account",
       "accounts",
       "provider account",
-      "sign in to claude",
-      "sign in to codex",
       "signed out",
       "default account",
-      "add account"
+      "add account",
+      "sign in to claude",
+      "sign in to codex"
     ],
     "params": [
       {
@@ -306,11 +306,13 @@ export const APP_CONTROLS: AppControls = [
   },
   {
     "id": "section.claude",
-    "title": "Claude Code",
-    "summary": "Settings for Claude Code's defaults, MCP servers and plugins for each account",
+    "title": "Claude",
+    "summary": "Settings for Claude's defaults, MCP servers and plugins for each account",
     "keywords": [
       "claude",
       "claude code",
+      "anthropic",
+      "defaults",
       "mcp servers",
       "plugins",
       "hooks",
@@ -334,9 +336,12 @@ export const APP_CONTROLS: AppControls = [
     "summary": "Settings for Codex's defaults, MCP servers and plugins for each account",
     "keywords": [
       "codex",
+      "codex cli",
       "openai",
+      "defaults",
       "mcp servers",
       "plugins",
+      "hooks",
       "permissions"
     ],
     "params": [],
@@ -357,9 +362,10 @@ export const APP_CONTROLS: AppControls = [
     "summary": "Settings for each account's agent files",
     "keywords": [
       "agent files",
-      "claude md",
       "agents md",
-      "files"
+      "files",
+      "claude md",
+      "codex md"
     ],
     "params": [],
     "link": "/settings?section=files",
@@ -767,9 +773,11 @@ export const APP_CONTROLS: AppControls = [
   },
   {
     "id": "project-section.claude",
-    "title": "Project Claude Code",
-    "summary": "Settings for the project's Claude Code defaults, MCP servers and plugins",
+    "title": "Project Claude",
+    "summary": "Settings for the project's Claude defaults, MCP servers and plugins",
     "keywords": [
+      "project claude",
+      "project defaults",
       "project mcp servers",
       "project plugins"
     ],
@@ -796,7 +804,10 @@ export const APP_CONTROLS: AppControls = [
     "title": "Project Codex",
     "summary": "Settings for the project's Codex defaults, MCP servers and plugins",
     "keywords": [
-      "project codex"
+      "project codex",
+      "project defaults",
+      "project mcp servers",
+      "project plugins"
     ],
     "params": [
       {
