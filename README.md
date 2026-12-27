@@ -18,7 +18,7 @@
 
 ## Why
 
-Claude Code and Codex are good at the work and poor at everything around it.
+Coding agents are good at the work and poor at everything around it.
 Run three of them in three terminals and you cannot see which one is waiting on
 you, what any of them changed, or whether the one that says it is done was ever
 checked.
@@ -33,9 +33,10 @@ add, and no model charge from us.
 
 ## Features
 
-- **Chat with agents** — Claude Code, Codex CLI, and local models through Goose.
-  Chats survive a closed browser, and ones you began in a terminal are picked up
-  too
+- **Chat with agents** — Claude Code, Codex CLI, or Antigravity CLI with Gemini
+  models. Local models run through Goose. Chats survive a closed browser, and
+  ones you began in a terminal are picked up too. See
+  [docs/providers.md](docs/providers.md)
 - **Tasks** — each project has a Tasks tab, and each chat holds its own
   tasks. A task has a type (bug, feature, UI change, optimization, and more), a
   plan given when it is created, and a result given when it is done. The result
@@ -48,8 +49,8 @@ add, and no model charge from us.
 - **Files and terminal** — an editor and a real shell that outlive the page
 - **Accounts** — more than one provider login signed in at once, each with its
   own plan usage and spend
-- **MCP and plugins** — browse a catalogue, add servers, manage Claude
-  extensions, and edit skills, hooks and agent files from Settings
+- **MCP and plugins** — browse a catalogue, add servers, manage plugins, and
+  edit skills, hooks and agent files from Settings
 - **11 themes**, and an app that opens on your phone
 
 ## Themes
@@ -62,7 +63,8 @@ Macchiato, Mocha) are available from the theme switcher.
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Radix UI, dnd-kit
 - **Backend**: Rust (Axum), SQLite
-- **Agents**: Claude Code, Codex CLI and Goose, driven over the Agent Client Protocol
+- **Agents**: Claude Code, Codex CLI, Antigravity CLI, and Goose for Local models,
+  driven over the Agent Client Protocol
 - **Build**: Static export embedded into Rust binary via rust-embed
 
 ## Installation
@@ -81,7 +83,8 @@ The first two are once per computer. The third is once per project.
 
 - [Git](https://git-scm.com/) — Atelier reads and writes your project
   through it
-- Claude Code or Codex CLI, installed and signed in, for chat
+- One [provider](docs/providers.md), installed and signed in, for chat: Claude
+  Code, Codex CLI or Antigravity CLI. A server with local models works too
 
 Chat, provider protocols, tasks, hooks and project setup all run in
 the Atelier binary. Python, Node.js and npm are not runtime dependencies and
@@ -330,8 +333,8 @@ Run the binary and open **http://localhost:3008**:
 ## FAQ
 
 **Q: Do I need an API key?**
-A: No. Atelier starts the `claude` or `codex` you already installed and signed
-in, so the work goes through your own plan. Atelier adds no charge of its own.
+A: No. Atelier starts the agent you already installed and signed in to, so the
+work goes through your own plan. Atelier adds no charge of its own.
 
 **Q: How do I add a project?**
 A: Run `atelier init` in the folder, or click "Add Project" on the dashboard and

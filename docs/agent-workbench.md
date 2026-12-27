@@ -2,17 +2,19 @@
 
 > Runtime note (August 2026): the Node sidecar described in the historical
 > design below has been replaced by `server/src/workbench/`. Atelier drives
-> Claude Code and Codex directly from its Rust binary; no Node/npm runtime or
-> sidecar server process is shipped or started. The wire contract and UI behavior below
+> every provider from its Rust binary; no Node/npm runtime or
+> sidecar server process is shipped or started. What a provider can do is
+> answered by its adapter ([providers](providers.md)): where this design names
+> two providers, a driver or a capability table, that page is right. The wire contract and UI behavior below
 > remain authoritative, while sidecar-specific sections are implementation
 > history. The current runtime, packaging, transcript paging and performance
 > contract is [ACP transport](architecture/acp-transport.md).
 
 The app becomes the place the user talks to coding agents. Per project, two
 tabs: **Chat** and **Tasks** (beside **Files**). A task knows the chat that
-holds it ([tasks](tasks.md)), and a report links to its chat. Claude Code and OpenAI
-Codex are supported from day one behind one internal protocol; a third provider is
-one new driver file.
+holds it ([tasks](tasks.md)), and a report links to its chat. Every provider is
+behind one internal protocol; a new one is one new folder
+([providers](providers.md#adding-a-provider)).
 
 This document is the design. Card: `bw-7ks`.
 

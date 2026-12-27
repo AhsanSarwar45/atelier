@@ -1,0 +1,149 @@
+# Providers
+
+A provider is an agent Atelier can chat with. Atelier starts the program you
+installed and signed in to, and talks to it over the
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP). It needs no API
+key and adds no charge of its own.
+
+Everything Atelier knows about a provider is in one folder,
+`server/src/provider_cli/<id>/`. The rest of the app asks that folder what the
+provider can do. Where a provider cannot do something, the screen says why, in
+the adapter's words.
+
+| | Claude Code | Codex CLI | Antigravity CLI | Local models |
+|---|---|---|---|---|
+| Program | `claude` | `codex` | `agy` | none, Goose is included |
+| Models | Anthropic | OpenAI | Gemini | what your local server offers |
+| Several accounts | yes | yes | yes | no accounts |
+| Usage limits and stop levels | yes | yes | yes | no limits |
+| Settings pages | yes | yes | yes | no |
+| MCP servers and plugins | yes | yes | yes | no |
+| Marketplaces | yes | yes | no | no |
+| Instruction files, skills, hooks | yes | yes | yes | no |
+| Continue a chat begun in a terminal | yes | yes | yes | no |
+| Send a message during a turn | yes | yes | yes | no |
+| Stop one subagent | yes | yes | no | no |
+| Commit messages, AI search, workers | yes | yes | yes | chats only |
+| Update from Settings → Dependencies | yes | yes | yes | updated with Atelier |
+
+`POST /api/workbench/command` with `{"type": "providers.list"}` returns these
+answers for the version you run. Each value in `can` is `true` or the reason
+why not.
+
+## Claude Code (`claude`)
+
+- **Install:** follow [Claude Code's setup](https://docs.anthropic.com/en/docs/claude-code),
+  then sign in from Settings → Accounts or with `claude auth login`.
+- **Account folder:** `~/.claude`, or the folder in `CLAUDE_CONFIG_DIR`. Each
+  account you add gets a folder of its own.
+- **Program:** Atelier looks for `claude` on your `PATH` and in the usual
+  install folders. `CLAUDE_PATH` names another file.
+- **Repository code:** Claude Code runs the hooks and MCP servers of a
+  repository without asking when it is started over ACP.
+
+## Codex CLI (`codex`)
+
+- **Install:** follow [Codex CLI's setup](https://developers.openai.com/codex/cli),
+  then sign in from Settings → Accounts or with `codex login`.
+- **Account folder:** `~/.codex`, or the folder in `CODEX_HOME`.
+- **Program:** `codex`, or the file in `CODEX_PATH`.
+- **Repository code:** Codex asks before it runs a repository's hooks. It starts
+  a repository's MCP servers without asking when it is started over ACP.
+- **Not available:** what the usage was spent on, and what fills the context
+  window. Codex does not report them.
+
+## Antigravity CLI (`antigravity`)
+
+Antigravity is Google's agent. It runs on the usage limits of your Google AI
+plan.
+
+- **Install:** on Linux and macOS run
+  `curl -fsSL https://antigravity.google/cli/install.sh | bash`. On Windows run
+  `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell. Then
+  sign in from Settings → Accounts, or run `agy login`.
+- **Models:** Gemini only. Antigravity also offers models of other makers on
+  some plans. Atelier leaves them out of every list, and leaves their usage
+  limits out too.
+- **Account folder:** `~/.gemini`. Antigravity keeps one sign-in in the system
+  keyring, so Atelier gives each account you add its own folder and keeps the
+  keyring out of it. Before each start Atelier checks who is signed in to that
+  folder. If it is not the person who signed in to that account, the chat does
+  not start and offers Sign in.
+- **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
+- **Permission modes:** the last one, which never asks, needs a restart of the
+  agent. Atelier restarts it and continues the same chat.
+- **Repository code:** Antigravity runs a repository's hooks and MCP servers
+  without asking. Atelier asks you once for each repository before the first
+  chat in it starts, and lists the files and commands. Worktrees of a repository
+  you trust are trusted too.
+- **Not available:** stopping one subagent, cost, what the usage was spent on,
+  and signing in to an MCP server. Use `/mcp` in Antigravity's terminal for
+  that.
+
+## Local models (`local`)
+
+- **Set up:** run a server with an OpenAI-compatible or Ollama API, and add its
+  address in Settings → Local models.
+- **Program:** none to install. Atelier includes [Goose](https://block.github.io/goose/)
+  and updates it.
+- **Not available:** accounts, usage limits, settings files, MCP servers of its
+  own, plugins, and chats begun outside Atelier.
+
+## Adding a provider
+
+You write one folder and one line. No screen, route or script changes, and no
+other file may name the provider.
+
+1. Make the folder `server/src/provider_cli/<id>/`:
+
+   | File | Contents |
+   |---|---|
+   | `mod.rs` | the adapter, an `impl CliAdapter` |
+   | `terms.txt` | the words only this adapter may use, one on each line: its id, its program, its names |
+   | `icon.svg` | its icon in one colour, with `currentColor` |
+   | `settings.json` | the pages of its settings, when it has a settings file |
+
+2. Add the folder to both halves of `server/src/provider_cli/adapters.rs`.
+3. Answer every method of `trait CliAdapter`. The trait has no default bodies,
+   so a missing answer does not compile. Where the provider cannot do something,
+   answer `Support::No` with a sentence for the user.
+4. Add the developer files the scripts read, in `scripts/providers/<id>/`:
+
+   | File | Contents |
+   |---|---|
+   | `home.json` | the variable that moves its account folder, and the login files a live test copies |
+   | `adapter/` | the source and patches of the ACP program Atelier ships for it, when its own program does not speak ACP |
+   | `fresh-machine.json` | the fake program and the test `scripts/fresh-machine.sh` runs |
+
+5. Add a section to this file, and the name to the two lists in the README.
+6. Run `scripts/check-provider-names.py`. It fails when shared code
+   names a provider, compares with one, or counts the list. The commit hook and
+   CI run it too.
+
+What the methods answer:
+
+| Method | Question |
+|---|---|
+| `about` | What is it called, what program does it use, and what is its icon and colour? |
+| `availability` | Can a chat start on this computer now, and if not, why? |
+| `modes` | Which permission modes does it have, and how often does each one ask? |
+| `controls` | Can a turn be steered, can a subagent be stopped, can a permission be given for always? |
+| `bundled` | Which program does Atelier ship that speaks ACP for it, if any? |
+| `launch` | How is its agent started for a chat? |
+| `releases` | What is the newest version, and how is it updated? |
+| `accounts` | Where does an account live, how is a command pointed at it, how does a person sign in and out, and who is signed in? |
+| `apis` | Which other addresses can its agent use instead of an account? |
+| `usage` | What are its usage windows, and how full is each? |
+| `defaults` | Which model, effort and mode does a new chat get? |
+| `settings` | Which settings files does it read, in which order, and what is on their pages? |
+| `mcp` | How are its MCP servers listed, added, removed and signed in to? |
+| `plugins` | How are its plugins listed, installed and removed? |
+| `agent_files` | Where does it read instructions, skills, commands and hooks? |
+| `records` | Where does it keep its chats, and how are they read? |
+| `terminal_chats` | Which chats are open in a terminal, and which command opens one? |
+| `one_shot` | How does it answer one prompt with no chat? |
+
+The tests in `server/tests/it/made_up_provider.rs` add two made-up providers
+that only the tests know, and use the whole app with them. If a new provider
+needs a change in shared code, the shared code is what is wrong: extend the
+trait, and answer the new question in every adapter.

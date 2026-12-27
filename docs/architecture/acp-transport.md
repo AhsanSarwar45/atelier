@@ -1,8 +1,9 @@
 # ACP transport
 
-Atelier uses Agent Client Protocol as the live control transport for Claude Code,
-Codex and local models through a pinned Goose server. ACP is an adapter boundary, not the transcript store or the browser
-wire protocol. Provider-specific ACP messages are translated once into the
+Atelier uses Agent Client Protocol as the live control transport for every
+[provider](../providers.md). ACP is an adapter boundary, not the transcript store or the browser
+wire protocol. Provider-specific ACP messages are translated once, by the provider's
+adapter in `server/src/provider_cli/<id>/`, into the
 canonical Workbench Protocol (WBP); every screen, history page, search index,
 status line and sidebar consumes that same provider-neutral representation.
 
@@ -17,8 +18,9 @@ The Homebrew and release archives contain four executable files:
 
 The adapters are compiled into standalone executables with Bun at release build
 time. Bun, Node, npm, npx and Python are not invoked, downloaded or required by
-the adapters on the user's computer. Each adapter launches the provider executable
-from the user's installed-tool registry, so upgrading Claude Code or Codex changes
+the adapters on the user's computer. Antigravity CLI speaks ACP itself, so it has no
+bundled adapter: Atelier starts `agy acp`. Each adapter launches the provider executable
+from the user's installed-tool registry, so upgrading a provider's program changes
 its live model and capability catalogue without rebuilding Atelier. Those native
 provider executables use the user's existing authentication and subscription. Atelier does not add an
 API charge; any provider usage has the same account and billing consequences as
@@ -91,8 +93,7 @@ changes, permissions, MCP tools, web search, image generation and viewing,
 reviews, slash commands, current model/effort/Fast-mode controls, native
 subagent identity and activity, token usage and typed provider failures. These
 all cross the same canonical events as equivalent features from other agents;
-Codex names appear only in the ACP extension normalizer where the standard has
-no equivalent yet.
+a provider's own names appear only in its adapter.
 
 User prompts are persisted before transport and their ACP echo is suppressed,
 so one prompt produces one visible user message. Every provider event receives
@@ -107,8 +108,9 @@ work at all.
 The Atelier session policy is rebuilt from the current project on every
 connection. A provider-neutral copy travels in `_meta.atelier.sessionPolicy`.
 Claude receives the same text through its supported preset-system-prompt append
-field, Codex through the pinned fail-closed adapter bridge, and Goose through
-its keyed system-prompt extension. The policy is never inserted as a visible
+field, Codex through the pinned fail-closed adapter bridge, Goose through
+its keyed system-prompt extension, and Antigravity through
+`_meta.antigravity.systemPrompt.append`. The policy is never inserted as a visible
 user message and is refreshed for new, resumed and loaded sessions.
 
 ACP session requests keep their MCP server arrays on creation, resume and load.
@@ -160,8 +162,7 @@ invented by Atelier.
 
 ## Local models
 
-The New Chat dialog keeps its existing provider-level choice: Claude, Codex or
-Local Models. Ollama and OpenAI-compatible llama.cpp servers are execution
+The New Chat dialog offers Local models beside the other providers. Ollama and OpenAI-compatible llama.cpp servers are execution
 runtimes, not model providers. A new local chat is created without launching a
 model; its ordinary composer model picker is filled from bounded, read-only
 `/api/tags` and `/v1/models` discovery. Choosing a model pins an opaque runtime

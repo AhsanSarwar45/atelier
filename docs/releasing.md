@@ -9,8 +9,10 @@ sidecar.
 Before publishing, build the frontend and release binary, run the Rust and UI
 contract suites, run `scripts/release-runs-anywhere.sh`, and run
 `scripts/fresh-machine.sh`. The fresh-machine check starts only isolated
-containers and proves native Claude and Codex start, resume, stream, approval,
-stop, environment reporting, project access, and absence of Node/npm/Python.
+containers. It proves that a chat with each provider that has a fixture starts,
+streams, asks for permission, stops and resumes. It also checks what
+`/api/environment` reports, access to a project, and that the container has no
+Node, npm or Python.
 Archive jobs pass their produced files through `ATELIER_ARCHIVES` so contents
 are inspected byte-for-byte on every supported platform.
 

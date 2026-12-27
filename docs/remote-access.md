@@ -18,10 +18,10 @@ What a caller who reaches it can do, with no credential of any kind:
 - Read and write any file under your home folder — `/api/fs/write`,
   `/api/fs/delete`, `/api/fs/rename` (`server/src/routes/fs.rs`). Your keys,
   your shell startup files, everything.
-- Start and prompt Claude or Codex under your own signed-in accounts, and read
+- Start and prompt any provider under your own signed-in accounts, and read
   every chat you have ever had — `/api/workbench/*`.
 - Commit, push and pull with your own git credentials — `/api/git/*`.
-- Repoint the path this program uses for `git`, `claude` or `codex` at
+- Repoint the path this program uses for `git` or a provider at
   any binary on the machine — `/api/environment/:tool`. That one is arbitrary
   code execution wearing a settings screen.
 
