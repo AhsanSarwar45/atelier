@@ -22,6 +22,10 @@ impl OneShot for ClaudeOnce {
         })
     }
 
+    fn without_effort(&self) -> &'static [&'static str] {
+        &["haiku"]
+    }
+
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
         let request = asked.request;
         // No record of the run, so it is never listed as a chat, and no MCP

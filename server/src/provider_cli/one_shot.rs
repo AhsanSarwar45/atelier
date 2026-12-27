@@ -102,6 +102,10 @@ pub trait OneShot: Send + Sync {
     fn model(&self, _size: ModelSize) -> Option<&'static str> {
         None
     }
+    /// Names in the IDs of its models that have no effort levels.
+    fn without_effort(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Give `command` what was asked, and return what it reads on stdin.
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>>;
     /// Read one line of what it prints.
