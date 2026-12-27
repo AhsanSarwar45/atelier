@@ -10,16 +10,19 @@
 
 import { useEffect, useState } from 'react';
 
-import type { Provider } from '@/components/settings/provider-schema';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
-import { SYSTEM_PROFILE, type ProfileChoice } from '@/workbench/protocol';
+import { SYSTEM_PROFILE, type ProfileChoice, type Provider } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
-export function useProfiles(provider: Provider): { profiles: ProfileChoice[] | null; unread: string | null } {
+/** The accounts of a provider. With no provider, or one that has no accounts, nothing is asked. */
+export function useProfiles(provider: Provider | null | undefined): { profiles: ProfileChoice[] | null; unread: string | null } {
   const [profiles, setProfiles] = useState<ProfileChoice[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   useEffect(() => {
+    setProfiles(null);
+    setUnread(null);
+    if (!provider) return;
     let live = true;
     sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', provider })
       .then((r) => live && setProfiles(r.profiles))

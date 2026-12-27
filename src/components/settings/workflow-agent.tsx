@@ -8,9 +8,10 @@
 import { useEffect, useState } from 'react';
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
-import { ProviderIcon, providerName } from '@/workbench/provider-icon';
-import { providerIsAvailable, useProviders } from '@/workbench/providers';
+import { useAccounts } from '@/workbench/agent-choice';
+import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
+import { ProviderIcon } from '@/workbench/provider-icon';
+import { providerName, providersThatCan, useProviders } from '@/workbench/providers';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -23,8 +24,6 @@ export interface WorkflowAgent {
   effort?: string;
 }
 
-/** Providers whose chats run on an account. */
-const PROVIDERS: readonly Provider[] = ['claude', 'codex'];
 const DEFAULT = 'default';
 const NONE = 'none';
 
@@ -32,26 +31,10 @@ function accountKey(agent: WorkflowAgent): string {
   return `${agent.provider}:${agent.profile_id || SYSTEM_PROFILE}`;
 }
 
-/** The accounts of every provider, read once per mount. */
-function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
-  const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
-  useEffect(() => {
-    let gone = false;
-    void Promise.all(PROVIDERS.map(async (provider) => {
-      const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({ type: 'profiles.list', provider });
-      return [provider, profiles] as const;
-    }))
-      .then((pairs) => { if (!gone) setAccounts(Object.fromEntries(pairs)); })
-      .catch(() => {});
-    return () => { gone = true; };
-  }, []);
-  return accounts;
-}
-
 /** The models and efforts the chosen account offers. */
 function useModels(agent: WorkflowAgent | undefined, projectId: string, projectPath: string) {
   const [offer, setOffer] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
-  const provider = agent?.provider as Provider | undefined;
+  const provider = agent?.provider;
   const profileId = agent?.profile_id;
   const revision = useModelsRevision(provider);
   useEffect(() => {
@@ -78,21 +61,20 @@ export function AgentFields({ agent, onChange, projectId, projectPath, idPrefix 
   const { models, efforts } = useModels(agent, projectId, projectPath);
 
   const options: { value: string; label: string; provider: Provider }[] = [];
-  for (const provider of PROVIDERS) {
-    const current = agent?.provider === provider;
-    if (!providerIsAvailable(providers, provider) && !current) continue;
-    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name: providerName(provider), system: true }];
+  for (const { provider, name, available } of providersThatCan(providers, 'accounts')) {
+    if (!available && agent?.provider !== provider) continue;
+    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name, system: true }];
     for (const profile of listed) {
       options.push({
         value: `${provider}:${profile.id}`,
-        label: listed.length > 1 ? `${providerName(provider)} · ${profile.name}` : providerName(provider),
+        label: listed.length > 1 ? `${name} · ${profile.name}` : name,
         provider,
       });
     }
   }
   // An account no longer listed still shows, so the choice is never hidden.
   if (agent && !options.some((o) => o.value === accountKey(agent))) {
-    options.push({ value: accountKey(agent), label: `${providerName(agent.provider as Provider)} · ${agent.profile_id}`, provider: agent.provider as Provider });
+    options.push({ value: accountKey(agent), label: agent.profile_id ? `${providerName(providers, agent.provider)} · ${agent.profile_id}` : providerName(providers, agent.provider), provider: agent.provider });
   }
   // A model or effort the account no longer offers still shows by its name.
   const modelOptions = agent?.model && !models.some((m) => m.value === agent.model)

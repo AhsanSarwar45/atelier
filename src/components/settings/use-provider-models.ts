@@ -8,8 +8,8 @@
 
 import { useEffect, useState } from 'react';
 
-import type { Choice, Provider } from '@/components/settings/provider-schema';
-import type { EffortChoice, ModelChoice } from '@/workbench/protocol';
+import type { Choice } from '@/components/settings/provider-schema';
+import type { EffortChoice, ModelChoice, Provider } from '@/workbench/protocol';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
 

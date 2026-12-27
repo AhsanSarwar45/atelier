@@ -1,14 +1,13 @@
 /**
  * Plan usage details, behind the chip on the chat's top line.
  *
- * The chip answers one question — how much of the five-hour window has been used —
- * because that is the one that decides whether to start another agent in the
- * next minute. Everything else a reader eventually wants (the week, the model
- * the week is scoped to, credits, and what the spending is going ON) lives
- * here, one click away, rather than crowding a line that also has to carry the
- * agent, the folder and the cards (bw-malh).
+ * The chips answer one question, how much of the plan has been used, because
+ * that decides whether to start another agent in the next minute. Everything
+ * else a reader eventually wants (the limits of one model, credits, and what
+ * the spending is going ON) lives here, one click away, rather than crowding a
+ * line that also has to carry the agent, the folder and the cards (bw-malh).
  *
- * The figure is the ACCOUNT'S, so no screen here reads it: the sidecar keeps it
+ * The figure is the ACCOUNT'S, so no screen here reads it: the server keeps it
  * fresh on a beat of its own and pushes it to every open page, which is what
  * makes a chat sitting silent show the same number as the one being worked in
  * (live.ts `usePlanUsage`, bw-dmoe).
@@ -31,12 +30,14 @@ import { cn } from '@/lib/utils';
 import { usePlanUsage } from '@/workbench/live';
 import { CHIP_GAP } from '@/workbench/model-mode-chips';
 import {
+  chipReads,
+  chipWindows,
   clearsReads,
   clockReads,
   expiryReads,
+  inSentence,
   moneyReads,
   percentReads,
-  sessionChipReads,
   type Driving,
   type PlanUsage,
   type PlanReset,
@@ -45,11 +46,10 @@ import {
   type ResetOutcome,
   type Severity,
   untilReads,
-  weekChipReads,
   windowReads,
 } from '@/workbench/plan-usage';
 import { newId, type Provider } from '@/workbench/protocol';
-
+import { useProvider } from '@/workbench/providers';
 
 /* ------------------------------------------------------------------ *
  * Drawing it.
@@ -118,29 +118,6 @@ function Names({ title, rows }: { title: string; rows: { name: string; pct: numb
   );
 }
 
-const TRAIT_HELP: Record<string, { label: string; detail: string }> = {
-  cache_miss: {
-    label: 'Requests without cached context',
-    detail: 'Requests that could not reuse cached conversation context.',
-  },
-  long_context: {
-    label: 'Long context requests',
-    detail: 'Requests from conversations with a large amount of prior context.',
-  },
-  subagent_heavy: {
-    label: 'Requests using subagents',
-    detail: 'Requests from sessions that delegated work to subagents.',
-  },
-  high_parallel: {
-    label: 'Parallel agent tasks',
-    detail: 'Requests from sessions that ran several agent tasks at the same time.',
-  },
-  cron: {
-    label: 'Scheduled task requests',
-    detail: 'Requests started by scheduled tasks.',
-  },
-};
-
 /** Turn identifiers such as `general-purpose` into labels meant for people. */
 export function readableName(name: string): string {
   return name
@@ -152,9 +129,9 @@ export function readableName(name: string): string {
 }
 
 function Trait({ trait }: { trait: Driving['traits'][number] }) {
-  const copy = TRAIT_HELP[trait.key] ?? {
+  const copy = {
     label: trait.label || readableName(trait.key),
-    detail: 'Requests with this usage pattern.',
+    detail: trait.detail ?? 'Requests with this usage pattern.',
   };
   const explanation = `${copy.detail} ${trait.pct}% of requests matched this pattern. Percentages can overlap.`;
   return (
@@ -224,17 +201,19 @@ function spentReads(reset: PlanReset, windows: PlanWindow[]): string | null {
   const spent = reset.clears
     .map((key) => windows.find((w) => w.key === key))
     .filter((w): w is PlanWindow => !!w && w.percent !== null)
-    .map((w) => `${percentReads(w.percent)} of your ${w.key === 'session' ? 'session' : 'weekly'} limit`);
+    .map((w) => `${percentReads(w.percent)} of ${inSentence(w.label)}`);
   return spent.length ? `You have used ${spent.join(' and ')}.` : null;
 }
 
 function ResetRow({
   reset,
+  windows,
   now,
   busy,
   onAsk,
 }: {
   reset: PlanReset;
+  windows: PlanWindow[];
   now: Date;
   busy: boolean;
   onAsk: () => void;
@@ -242,7 +221,7 @@ function ResetRow({
   const expires = expiryReads(reset.expiresAt);
   const until = untilReads(reset.expiresAt, now);
   const granted = expiryReads(reset.grantedAt);
-  const resets = clearsReads(reset.clears);
+  const resets = clearsReads(reset.clears, windows);
   return (
     <Panel
       asChild
@@ -326,7 +305,7 @@ function ConfirmReset({
             <AlertDialogHeader>
               <AlertDialogTitle>Use this reset now?</AlertDialogTitle>
               <AlertDialogDescription>
-                {reset.title} resets your {clearsReads(reset.clears)} straight away. This cannot be undone.
+                {reset.title} resets your {clearsReads(reset.clears, windows)} straight away. This cannot be undone.
                 {spent ? ` ${spent}` : ''}
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -426,6 +405,7 @@ export function Resets({
             <ResetRow
               key={reset.id}
               reset={reset}
+              windows={windows}
               now={now}
               busy={busy}
               onAsk={() => {
@@ -467,19 +447,21 @@ export function Resets({
   );
 }
 
-export function UsageView({ provider = 'claude', profile, onClose }: { provider?: Provider; profile?: string | null; onClose: () => void }) {
+export function UsageView({ provider, profile, onClose }: { provider: Provider; profile?: string | null; onClose: () => void }) {
   const usage = usePlanUsage(provider, profile);
-  // What is driving the usage costs Claude a read of every transcript of the
-  // last seven days, so the chip's beats go without it and only this view asks
-  // for it; the answer comes back on the stream (bw-xeeqg.17).
+  const can = useProvider(provider)?.can;
+  const hasBreakdown = can?.usageBreakdown === true;
+  // What is driving the usage can cost a read of every transcript of the last
+  // seven days, so the chip's beats go without it and only this view asks for
+  // it; the answer comes back on the stream (bw-xeeqg.17).
   useEffect(() => {
-    if (provider !== 'claude') return;
+    if (!hasBreakdown) return;
     const params = new URLSearchParams({ provider, breakdown: 'true' });
     if (profile) params.set('profile', profile);
     request(`/api/workbench/usage?${params}`).catch(() => {});
-  }, [provider, profile]);
+  }, [hasBreakdown, provider, profile]);
   const now = new Date();
-  const windows = [usage.session, usage.week, ...usage.perModel].filter((w): w is PlanWindow => w !== null);
+  const { windows } = usage;
 
   return (
     <Overlay testId="usage-view" label="Plan usage" onClose={onClose}>
@@ -519,7 +501,7 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
           </Panel>
         ) : (
           <Panel inset="md" className="text-sm text-muted-foreground">
-            Plan usage unavailable
+            {typeof can?.usage === 'string' ? can.usage : 'Plan usage unavailable'}
           </Panel>
         )}
 
@@ -546,6 +528,12 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
           <Spending key={d.span} driving={d} />
         ))}
 
+        {can?.usage === true && typeof can.usageBreakdown === 'string' && (
+          <p className="text-xs text-muted-foreground" data-testid="usage-no-breakdown">
+            {can.usageBreakdown}
+          </p>
+        )}
+
         </div>
       </div>
     </Overlay>
@@ -553,17 +541,15 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
 }
 
 /**
- * The two figures themselves, so the top line holds one component and not six.
+ * The figures themselves, so the top line holds one component and not six.
  *
- * Both of them, not just the five-hour one: the week is what a run of long days
- * actually hits first, and a figure only a mouse-hover reveals is a figure the
- * reader does not have (bw-malh.5). They are separate chips rather than one
- * string because each carries its OWN colour — a calm session beside a week at
- * 96% is exactly the case a single colour hides.
+ * One chip for each window the provider names for the line, rather than one
+ * string, because each carries its OWN colour: a calm session beside a week at
+ * 96% is exactly the case a single colour hides (bw-malh.5).
  *
  * Each is a real Button inside the badge, which is the pattern the report
  * chip already uses: a Badge renders a <span>, and a click handler on a span is
- * reachable by mouse and by nothing else — no tab stop, no Enter, and nothing
+ * reachable by mouse and by nothing else: no tab stop, no Enter, and nothing
  * for a screen reader to announce or press. This chip is the only way into the
  * usage view in the whole app, so mouse-only would be the only way in
  * (bw-malh.7). The label it announces is the whole sentence, because "wk 22%"
@@ -573,55 +559,31 @@ export function UsageView({ provider = 'claude', profile, onClose }: { provider?
  * reading "—%" beside the cost would be a limit the user does not have.
  */
 export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => void }) {
-  const five = usage.session;
-  const week = usage.week;
-  if (!usage.available || (!five && !week)) return null;
+  const windows = usage.available ? chipWindows(usage.windows) : [];
+  if (windows.length === 0) return null;
   const now = new Date();
-  const title = [
-    five ? `This session: ${windowReads(five, now)}` : null,
-    week ? `This week: ${windowReads(week, now)}` : null,
-    'View plan usage',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const title = [...windows.map((w) => `${w.label}: ${windowReads(w, now)}`), 'View plan usage'].join('\n');
   return (
     <span className={cn('flex items-center', CHIP_GAP)} data-testid="plan-chips">
-      {five && (
-        <Tooltip label={title}>
-          <Badge variant={severityVariant(five.severity)} appearance="light" size="sm">
+      {windows.map((w) => (
+        <Tooltip key={w.key} label={title}>
+          <Badge variant={severityVariant(w.severity)} appearance="light" size="sm">
             <Button
               type="button"
               variant="foreground"
               size="inherit"
               data-testid="plan-chip"
-              data-percent={five.percent ?? ''}
-              data-severity={five.severity}
-              aria-label={`Session usage: ${windowReads(five, now)}`}
+              data-window={w.key}
+              data-percent={w.percent ?? ''}
+              data-severity={w.severity}
+              aria-label={`${w.label}: ${windowReads(w, now)}`}
               onClick={onOpen}
             >
-              {sessionChipReads(five)}
+              {chipReads(w)}
             </Button>
           </Badge>
         </Tooltip>
-      )}
-      {week && (
-        <Tooltip label={title}>
-          <Badge variant={severityVariant(week.severity)} appearance="light" size="sm">
-            <Button
-              type="button"
-              variant="foreground"
-              size="inherit"
-              data-testid="plan-chip-week"
-              data-percent={week.percent ?? ''}
-              data-severity={week.severity}
-              aria-label={`Weekly usage: ${windowReads(week, now)}`}
-              onClick={onOpen}
-            >
-              {weekChipReads(week)}
-            </Button>
-          </Badge>
-        </Tooltip>
-      )}
+      ))}
     </span>
   );
 }

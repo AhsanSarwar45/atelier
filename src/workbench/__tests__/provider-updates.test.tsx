@@ -10,7 +10,7 @@ const skip = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ request: requestMock, providerUpdates: { list, start, skip } }));
 
 const tools = ['git', 'claude', 'codex', 'browser'].map((tool) => ({
-  tool, requiredFor: `${tool} work`, found: true, ok: true, path: `/tools/${tool}`, version: `${tool} 1`, hint: `Install ${tool}`,
+  tool, name: tool === 'browser' ? 'Browser' : tool, installUrl: `https://example.test/${tool}`, requiredFor: `${tool} work`, found: true, ok: true, path: `/tools/${tool}`, version: `${tool} 1`, hint: `Install ${tool}`,
 }));
 
 type Row = Record<string, unknown>;
@@ -91,7 +91,7 @@ describe('Provider CLI updates in Dependencies settings', () => {
   it('leaves the rest of the section working when the update check fails', async () => {
     list.mockRejectedValue(new Error('offline'));
     render(<DependenciesSettings />);
-    expect(await screen.findByText('browser')).toBeVisible();
+    expect(await screen.findByText('Browser')).toBeVisible();
     expect(screen.queryByTestId('provider-update-claude')).toBeNull();
   });
 

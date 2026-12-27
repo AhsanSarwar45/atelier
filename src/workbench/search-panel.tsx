@@ -1,7 +1,7 @@
 /**
  * One search across the conversations, starting in the project you are in.
  *
- * The box is the query: `title:loader me:"why does" -codex after:7d`. The
+ * The box is the query: `title:loader me:"why does" -draft after:7d`. The
  * controls under it write those same words, and are drawn from them, so the
  * owner can type, click, or both. Each chat is listed once with the places in
  * it that matched, the words themselves marked, and opening one of those
@@ -22,7 +22,8 @@ import * as api from '@/lib/api';
 import { Excerpt, Heading, PLACE, TITLE } from '@/search/parts';
 import { Marked, Search } from '@/search/search';
 import type { FilterSpec, Found, SearchSource, Segment } from '@/search/source';
-import { CHAT_GRAMMAR, controlsOf, SCOPES, withFilter } from '@/workbench/search-syntax';
+import { useProviderName, useProviders } from '@/workbench/providers';
+import { chatGrammar, controlsOf, SCOPES, withFilter } from '@/workbench/search-syntax';
 
 export type { Segment } from '@/search/source';
 
@@ -64,15 +65,6 @@ const SAID_BY: Record<Snippet['field'], string> = { me: 'You', agent: 'Agent', t
 
 const FILTERS: FilterSpec[] = [
   {
-    key: 'provider',
-    label: 'Provider',
-    choices: [
-      { value: 'claude', label: 'Claude' },
-      { value: 'codex', label: 'Codex' },
-      { value: 'local', label: 'Local' },
-    ],
-  },
-  {
     key: 'after',
     label: 'When',
     choices: [
@@ -97,11 +89,12 @@ const TIPS = [{ example: 'after:2026-09-01', meaning: 'Active after date' }];
 const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || path;
 
 function Meta({ project, provider, at, matches }: { project: string; provider: string; at: string; matches?: number }) {
+  const providerName = useProviderName(provider);
   return (
     <>
       <span data-testid="search-project" className="max-w-40 truncate">{project}</span>
       <span>·</span>
-      <span className="capitalize">{provider}</span>
+      <span>{providerName}</span>
       <span>·</span>
       <span className="font-mono">{new Date(at).toLocaleDateString()}</span>
       {!!matches && (
@@ -127,6 +120,7 @@ export interface Here {
  */
 export function useChatSearch(here: Here | null): { source: SearchSource<ChatMatch, FoundChat>; listed: boolean } {
   const router = useRouter();
+  const providers = useProviders();
   const [projects, setProjects] = useState<{ id: string; name: string }[] | null>(null);
 
   useEffect(() => {
@@ -154,11 +148,12 @@ export function useChatSearch(here: Here | null): { source: SearchSource<ChatMat
         label: 'Search chats',
         placeholder: 'Search chats…',
         nothing: 'No chats.',
-        grammar: { ...CHAT_GRAMMAR, values: { ...CHAT_GRAMMAR.values, project: named.map((p) => p.name) } },
+        grammar: chatGrammar({ project: named.map((p) => p.name), provider: providers.map((p) => p.provider) }),
         seed: mine ? withFilter('', 'project', mine) : undefined,
         scopes: SCOPES,
         filters: [
           { key: 'project', label: 'Project', choices: named.map((p) => ({ value: p.name, label: p.name })) },
+          { key: 'provider', label: 'Provider', choices: providers.map((p) => ({ value: p.provider, label: p.name })) },
           ...FILTERS,
         ],
         tips: TIPS,
@@ -241,7 +236,7 @@ export function useChatSearch(here: Here | null): { source: SearchSource<ChatMat
         }),
       },
     };
-  }, [projects, router, here]);
+  }, [projects, providers, router, here]);
 
   return { source, listed: projects !== null };
 }

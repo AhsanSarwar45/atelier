@@ -42,8 +42,10 @@ describe('a chat keeps its shape while an answer streams in', () => {
     expect(onlyWordsGrew(view([answer('')]), view([answer('Hi')]))).toBe(false);
   });
 
-  it('moves when the words become the SDK speaking', () => {
-    expect(onlyWordsGrew(view([answer('You')]), view([answer("You've hit your limit")]))).toBe(false);
+  it('moves when the words turn out to be the program speaking', () => {
+    const text = "You've hit your limit";
+    const machine = { kind: 'kit/limit_reached', family: 'stopped', audience: 'you', rank: 'note', text, body: null } as const;
+    expect(onlyWordsGrew(view([answer(text)]), view([answer(text, { machine } as Partial<TranscriptItem>)]))).toBe(false);
   });
 
   it('holds when only the withheld-thinking count moved, which the working line reads itself', () => {

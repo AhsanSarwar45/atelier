@@ -24,8 +24,8 @@ describe('the composer effort picker', () => {
 describe('the composer effort pickers share one default rule', () => {
   const source = readFileSync(resolve(__dirname, '../chat-tab.tsx'), 'utf8');
 
-  it('asks the shared rule on desktop and on mobile, so Ultracode cannot be starred on either', () => {
-    const asked = source.split('cannotDefault={(effort) => whyEffortCannotBeDefault(sessionProvider, effort)}').length - 1;
+  it('asks the effort level itself on desktop and on mobile, so one that lasts a session cannot be starred on either', () => {
+    const asked = source.split('cannotDefault={(value) => composer.efforts.find((effort) => effort.value === value)?.cannotBeDefault ?? null}').length - 1;
     expect(asked).toBe(2);
   });
 });

@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { LogIn, LogOut } from 'lucide-react';
 
-import { McpAuthBadge, shownName, Subtitle } from '@/components/settings/mcp-servers-panel';
+import { McpAuthBadge, Subtitle } from '@/components/settings/mcp-servers-panel';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import type { Provider, McpServer } from '@/workbench/protocol';
+import type { Provider, McpServer, McpServerList } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -26,7 +26,7 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
   const [confirming, setConfirming] = useState(false);
 
   const read = useCallback(() => {
-    sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account', profileId: account })
+    sendCommand<McpServerList>({ type: 'mcp.list', provider, scope: 'account', profileId: account })
       .then((r) => {
         setServers(r.servers);
         setProblem(null);
@@ -67,19 +67,19 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
   const server = servers.find((s) => s.id === id);
   if (!server) return <p className="text-sm text-t-tertiary">Not found</p>;
 
-  const remote = server.transport !== 'stdio' && !(server.source === 'connector' && server.auth === 'signedIn');
-  const signedIn = server.auth === 'signedIn';
+  const signedIn = server.actions.includes('signOut');
+  const signs = signedIn || server.actions.includes('signIn');
   return (
     <div className="flex flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-medium text-t-primary">{shownName(server)}</span>
+            <span className="truncate text-sm font-medium text-t-primary">{server.name}</span>
             <McpAuthBadge server={server} />
           </div>
           <Subtitle server={server} />
         </div>
-        {remote && !confirming && (signedIn ? (
+        {signs && !confirming && (signedIn ? (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
             <LogOut /> Sign out
           </Button>
@@ -102,7 +102,7 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
             disabled={busy}
             onClick={() => void act(() => sendCommand({ type: 'mcp.logout', provider, scope: 'account', profileId: account, id }), 'Signed out')}
           >
-            Sign out of {shownName(server)}
+            Sign out of {server.name}
           </Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
             Cancel

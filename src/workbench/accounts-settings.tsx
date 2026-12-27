@@ -9,8 +9,8 @@
  *
  * ## Why signing in happens here and not in a terminal
  *
- * It can still happen in a terminal — `CLAUDE_CONFIG_DIR=… claude auth login`
- * is exactly what this runs. But the directory is one this app made and named,
+ * It can still happen in a terminal: the provider's own sign-in command, with
+ * its directory named, is exactly what this runs. But the directory is one this app made and named,
  * so a person who had to find it first would be reading a path out of a
  * settings screen and typing it back into a shell. The app knows the path, so
  * it runs the command.
@@ -39,12 +39,10 @@ import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { NO_DEFAULTS, readNewChatDefaults, saveNewChatProfile, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider, ProfileChoice, ProfileStanding } from '@/workbench/protocol';
-import { ProviderIcon, providerName } from '@/workbench/provider-icon';
+import { ProviderIcon } from '@/workbench/provider-icon';
+import { providersThatCan, useProviderList, useProviderName } from '@/workbench/providers';
 import { useSignIn } from '@/workbench/sign-in-dialog';
 import { sendCommand } from '@/workbench/use-session';
-
-/** The providers that sign in. `local` runs on this computer and has no account. */
-const ACCOUNTED: readonly Provider[] = ['claude', 'codex'];
 
 /** Everything known about one provider's accounts. */
 interface ProviderAccounts {
@@ -62,6 +60,7 @@ export function AccountsSettings() {
   const [attempt, setAttempt] = useState(0);
   /** The provider an account is being named for, if one is. */
   const [naming, setNaming] = useState<Provider | null>(null);
+  const namingName = useProviderName(naming);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -82,9 +81,14 @@ export function AccountsSettings() {
     }
   }, []);
 
+  const list = useProviderList();
+  const accounted = providersThatCan(list.providers, 'accounts');
+  const asked = accounted.map((entry) => entry.provider).join(' ');
+  const listed = list.read === 'ready';
+
   const read = useCallback(async () => {
     const next: Record<string, ProviderAccounts> = {};
-    for (const provider of ACCOUNTED) {
+    for (const provider of asked.split(' ').filter(Boolean)) {
       const { profiles } = await sendCommand<{ profiles: ProfileChoice[] }>({
         type: 'profiles.list',
         provider,
@@ -96,9 +100,10 @@ export function AccountsSettings() {
       next[provider] = { profiles, standing };
     }
     return next;
-  }, []);
+  }, [asked]);
 
   useEffect(() => {
+    if (!listed) return;
     let gone = false;
     setUnread(null);
     read()
@@ -107,7 +112,7 @@ export function AccountsSettings() {
     return () => {
       gone = true;
     };
-  }, [read, attempt]);
+  }, [read, listed, attempt]);
 
   const refresh = useCallback(() => {
     read()
@@ -197,14 +202,14 @@ export function AccountsSettings() {
 
   return (
     <div data-testid="accounts-settings">
-      {ACCOUNTED.map((provider) => {
+      {accounted.map(({ provider, name, can }) => {
         const group = accounts[provider];
         if (!group) return null;
         return (
           <div key={provider} className="mb-6 last:mb-0" data-testid={`accounts-${provider}`}>
             <div className="mb-2 flex items-center gap-2">
               <ProviderIcon provider={provider} className="h-4 w-4" />
-              <h3 className="text-sm font-medium text-t-primary">{providerName(provider)}</h3>
+              <h3 className="text-sm font-medium text-t-primary">{name}</h3>
               {/* Beside the name it belongs to, rather than under the list:
                   the name it needs is asked for when it is clicked, so the
                   resting screen is the accounts and nothing else. */}
@@ -212,7 +217,8 @@ export function AccountsSettings() {
                 variant="outline"
                 size="sm"
                 className="ml-auto"
-                disabled={busy !== null}
+                title={typeof can.severalAccounts === 'string' ? can.severalAccounts : undefined}
+                disabled={busy !== null || can.severalAccounts !== true}
                 onClick={() => {
                   setName('');
                   setNaming(provider);
@@ -322,7 +328,7 @@ export function AccountsSettings() {
       <Dialog open={naming !== null} onOpenChange={(open) => !open && setNaming(null)}>
         <DialogContent data-testid="account-new-dialog">
           <DialogHeader>
-            <DialogTitle>{naming ? `Add a ${providerName(naming)} account` : 'Add an account'}</DialogTitle>
+            <DialogTitle>{naming ? `Add ${namingName} account` : 'Add an account'}</DialogTitle>
             <DialogDescription className="sr-only">
               Enter a name for this account. You&apos;ll sign in next.
             </DialogDescription>
@@ -363,8 +369,8 @@ function standingWords(standing: ProfileStanding | undefined): string {
   if (!standing) return 'Not checked.';
   if (standing.unknown) return standing.unknown;
   if (!standing.signedIn) return 'Not signed in.';
-  // Claude names the account; Codex will only say what it was signed in with,
-  // which is a method and not a person (server/src/workbench/signin.rs).
+  // Some providers name the account. Others only say what it was signed in
+  // with, which is a method and not a person (server/src/workbench/signin.rs).
   const who = standing.account
     ? `Signed in as ${standing.account}`
     : standing.how

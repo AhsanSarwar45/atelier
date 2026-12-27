@@ -56,6 +56,14 @@ describe('provider message normalization', () => {
     expect(providerMessageReads({ ...prose, resets: null })).toBe("You've hit your session limit");
   });
 
+  it('names the limit that was hit, when the provider said which', () => {
+    const weekly: ProviderMessageSignal = {
+      id: 'usage:weekly', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
+      window: 'weekly', resets: 'resets Aug 23, 1pm (Asia/Karachi)',
+    };
+    expect(providerMessageReads(weekly)).toBe("You've hit your weekly limit · resets Aug 23, 1pm (Asia/Karachi)");
+  });
+
   /**
    * The second screenshot, exactly: the notice AND the sentence it stands for,
    * one above the other, saying the same thing in two wordings.
@@ -70,9 +78,14 @@ describe('provider message normalization', () => {
       id: 'usage:session', kind: 'usage_limit', phase: 'active', severity: 'blocking', scope: 'session',
       retryAt: null, resets: 'resets 9pm (Asia/Karachi)',
     };
+    const said = "You've hit your session limit · resets 9pm (Asia/Karachi)";
     const spoken: WbpEvent[] = [
       { type: 'message.started', messageId: 'said', role: 'assistant', seq: 1, sessionId: 'chat', at: '2026-09-03T16:00:00Z' },
-      { type: 'text.delta', messageId: 'said', text: "You've hit your session limit · resets 9pm (Asia/Karachi)", seq: 2, sessionId: 'chat', at: '2026-09-03T16:00:01Z' },
+      { type: 'text.delta', messageId: 'said', text: said, seq: 2, sessionId: 'chat', at: '2026-09-03T16:00:01Z' },
+      {
+        type: 'message.completed', messageId: 'said', seq: 3, sessionId: 'chat', at: '2026-09-03T16:00:02Z',
+        machine: { kind: 'kit/limit_reached', family: 'stopped', audience: 'you', rank: 'note', text: said, body: null, signal: 'usage_limit' },
+      },
     ] as WbpEvent[];
 
     // On its own the sentence is the only account there is, so it is drawn.
@@ -80,7 +93,7 @@ describe('provider message normalization', () => {
     expect(alone.map((row) => row.row === 'machine' && row.kind)).toEqual(['kit/limit_reached']);
 
     // Beside the condition it means, it is not.
-    const both = drawnRows(foldAll([...spoken, event(signal, 3)]).items);
+    const both = drawnRows(foldAll([...spoken, event(signal, 4)]).items);
     expect(both.map((row) => row.row === 'machine' && row.kind)).toEqual(['provider/usage_limit']);
     expect(both[0]!.row === 'machine' && both[0]!.lines[0]!.text)
       .toBe("You've hit your session limit · resets 9pm (Asia/Karachi)");

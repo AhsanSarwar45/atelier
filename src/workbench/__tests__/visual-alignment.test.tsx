@@ -21,7 +21,7 @@ describe('compact workbench vertical alignment', () => {
   it('uses the same icon scale and gap on status badges', () => {
     render(<>
       <ProviderBadge provider="codex" />
-      <ModelModeChips model="gpt-5.6-sol" permissionMode="default" models={[]} />
+      <ModelModeChips provider="codex" model="gpt-5.6-sol" permissionMode="default" models={[]} />
     </>);
 
     const provider = screen.getByTestId('session-provider');
@@ -42,7 +42,7 @@ describe('compact workbench vertical alignment', () => {
   it('centers chip labels from the shared badge rather than caller by caller', () => {
     render(<>
       <ProviderBadge provider="codex" />
-      <ModelModeChips model="gpt-5.6-sol" permissionMode="default" effort="high" models={[]} />
+      <ModelModeChips provider="codex" model="gpt-5.6-sol" permissionMode="default" effort="high" models={[]} />
     </>);
 
     for (const id of ['session-provider', 'chat-model-chip', 'chat-mode-chip', 'chat-effort-chip']) {

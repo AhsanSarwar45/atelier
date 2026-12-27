@@ -54,10 +54,9 @@ import { ChoiceSubmenu, PickedMark, accountOptions, modelAndEffortOptions, useAc
 import { chatState, type ChatState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import { ModelIcon } from '@/workbench/model-icon';
-import { modelName } from '@/workbench/model-mode-chips';
 import { SYSTEM_PROFILE, type Provider, type ProfileChoice } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
-import { useProviders, type ProviderAvailability } from '@/workbench/providers';
+import { useModelName, useProviderList, useProviders, type ProviderInfo } from '@/workbench/providers';
 import { useNow } from '@/workbench/subagent-panel';
 import { WatcherHistory } from '@/workbench/watcher-history';
 
@@ -133,7 +132,7 @@ function watcherState(row: WatcherRow): ChatState {
 /** What changing a watcher's account and model saves. */
 export type RunsOn = { provider: Provider; profileId: string | null; model: string | null; effort: string | null };
 
-type Choices = { accounts: Partial<Record<Provider, ProfileChoice[]>>; providers: ProviderAvailability[] };
+type Choices = { accounts: Partial<Record<Provider, ProfileChoice[]>>; providers: ProviderInfo[] };
 
 /** The account's own name, when the provider has more than one. */
 function accountName(row: WatcherRow, accounts: Choices['accounts']): string | null {
@@ -150,18 +149,20 @@ function accountName(row: WatcherRow, accounts: Choices['accounts']): string | n
  */
 function RunsOnMenu({
   row,
+  provider,
   sessionId,
   choices,
   onConfigure,
 }: {
   row: WatcherRow;
+  provider: Provider;
   sessionId: string;
   choices: Choices;
   onConfigure: (id: string, runsOn: RunsOn) => void;
 }) {
   const [open, setOpen] = useState(false);
   const current: RunsOn = {
-    provider: (row.provider ?? 'claude') as Provider,
+    provider,
     profileId: row.profile ?? null,
     model: row.model ?? null,
     effort: row.effort ?? null,
@@ -213,7 +214,8 @@ function RunsOnMenu({
 /** Model and Effort, from what the watcher's account offers; read while the menu is open. */
 function ModelRows({ sessionId, current, save }: { sessionId: string; current: RunsOn; save: (change: Partial<RunsOn>) => void }) {
   const offered = useOffered(sessionId, current.provider, current.profileId);
-  const { models, efforts } = modelAndEffortOptions(offered, current.model, current.effort);
+  const { makers } = useProviderList();
+  const { models, efforts } = modelAndEffortOptions(makers, offered, current.model, current.effort);
   return (
     <>
       <ChoiceSubmenu
@@ -338,7 +340,7 @@ function WatcherCard({
 }: WatcherActions & { row: WatcherRow; now: number; sessionId: string; choices: Choices }) {
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
-  const model = modelName(row.model ?? null);
+  const model = useModelName()(row.model);
   const account = accountName(row, choices.accounts);
   const checking = row.status === 'checking';
   const started = row.current?.since ? Date.parse(row.current.since) : null;
@@ -433,7 +435,7 @@ function WatcherCard({
             )}
             <CardAction label="Run now" icon={Zap} disabled={checking} onClick={() => onRun(row.id)} />
             {checking && <CardAction label="Stop" icon={Square} onClick={() => onStop(row.id)} />}
-            <RunsOnMenu row={row} sessionId={sessionId} choices={choices} onConfigure={onConfigure} />
+            {row.provider && <RunsOnMenu row={row} provider={row.provider} sessionId={sessionId} choices={choices} onConfigure={onConfigure} />}
             {onSettings && <CardAction label="Settings" icon={Settings2} onClick={() => setEditing(true)} />}
             <span className="ml-auto" />
             <CardAction label="Delete watcher" icon={Trash2} onClick={() => setDeleting(true)} />
@@ -475,7 +477,7 @@ export function WatchersList({
   /** The watched chat, asked which models a watcher's account offers. */
   sessionId?: string;
   accounts?: Choices['accounts'];
-  providers?: ProviderAvailability[];
+  providers?: ProviderInfo[];
   onAdd?: () => void;
 }) {
   const now = useNow(watchers.some((row) => row.status === 'checking'));

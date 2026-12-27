@@ -370,7 +370,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
   const list = <>
     <ListHeader query={query} onQuery={setQuery} placeholder={`Search ${names[category].toLowerCase()}`}>
       {!projectRules && <>
-        <Button variant="ghost" size="icon" className="max-sm:hidden" aria-label="Import" title="Import CLAUDE.md, AGENTS.md or skill files" onClick={() => void importNative()}><FileDown className="size-4" /></Button>
+        <Button variant="ghost" size="icon" className="max-sm:hidden" aria-label="Import" title="Import instructions or skill files" onClick={() => void importNative()}><FileDown className="size-4" /></Button>
         <Button size="sm" aria-label={`Add ${itemLabel}`} onClick={() => create()}><Plus className="size-3.5" /><Label>New</Label></Button>
       </>}
     </ListHeader>

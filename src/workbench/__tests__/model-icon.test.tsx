@@ -1,25 +1,30 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ModelIcon, modelFamily } from '@/workbench/model-icon';
 
-describe('local model identity', () => {
+import { ModelIcon } from '@/workbench/model-icon';
+import { makerOf } from '@/workbench/model-names';
+import { providerList } from '@/workbench/provider-list';
+
+const { makers } = providerList();
+
+describe('who made a model', () => {
   it.each([
     ['ollama::Qwen3.8 IQ3', 'qwen'],
     ['openai-compatible::Qwen3.8 Q3_K_XL', 'qwen'],
     ['ollama::gemma-26B', 'google'],
     ['ollama::DeepSeek-9B', 'deepseek'],
     ['openai-compatible::gpt-oss-20b', 'openai'],
-  ] as const)('maps %s to its model family', (model, family) => {
-    expect(modelFamily(model)).toBe(family);
+  ] as const)('reads the maker of %s from its id', (model, maker) => {
+    expect(makerOf(makers, model)?.id).toBe(maker);
   });
 
   it('does not invent a publisher for an unknown alias', () => {
-    expect(modelFamily('my-finetune')).toBe('unknown');
+    expect(makerOf(makers, 'my-finetune')).toBeUndefined();
     render(<ModelIcon model="my-finetune" />);
-    expect(screen.getByLabelText('Local model')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Model' })).toBeInTheDocument();
   });
 
-  it('prefers authoritative family metadata', () => {
+  it('prefers what the provider says of the model', () => {
     render(<ModelIcon model="private-alias" identity="qwen" />);
     expect(screen.getByRole('img', { name: 'Qwen' })).toBeInTheDocument();
   });

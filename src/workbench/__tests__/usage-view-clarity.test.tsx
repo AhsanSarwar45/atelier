@@ -7,16 +7,19 @@ import { UsageView, readableName } from '@/workbench/usage-view';
 const usage: PlanUsage = {
   available: true,
   plan: 'max',
-  session: null,
-  week: null,
-  perModel: [],
+  windows: [],
   credits: null,
   driving: [{
     span: 'day',
     requests: 3064,
     sessions: 17,
     traits: [
-      { key: 'high_parallel', label: 'Parallel agent tasks', pct: 49 },
+      {
+        key: 'high_parallel',
+        label: 'Parallel agent tasks',
+        detail: 'Requests from sessions that ran several agent tasks at the same time.',
+        pct: 49,
+      },
       { key: 'subagent_heavy', label: 'Requests using subagents', pct: 45 },
     ],
     agents: [{ name: 'general-purpose', pct: 5 }],
@@ -42,11 +45,12 @@ describe('usage explanations', () => {
     expect(readableName('chrome-devtools')).toBe('Chrome DevTools');
   });
 
-  // The breakdown costs Claude a read of every transcript of the last week,
-  // so the chip's beats skip it and only the open view asks (bw-xeeqg.17).
+  // The breakdown can cost a read of every transcript of the last week, so the
+  // chip's beats skip it and only the open view asks, and only for a provider
+  // that says what the usage was spent on (bw-xeeqg.17).
   it('asks for what is driving the usage only when the view opens', async () => {
     expect(request).not.toHaveBeenCalled();
-    render(<UsageView profile="work" onClose={() => {}} />);
+    render(<UsageView provider="claude" profile="work" onClose={() => {}} />);
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?provider=claude&breakdown=true&profile=work'));
     request.mockClear();
     render(<UsageView provider="codex" onClose={() => {}} />);
@@ -54,7 +58,7 @@ describe('usage explanations', () => {
   });
 
   it('states what every percentage measures', () => {
-    render(<UsageView onClose={() => {}} />);
+    render(<UsageView provider="claude" onClose={() => {}} />);
 
     expect(screen.getByText('Request patterns')).toBeInTheDocument();
     expect(screen.getByText('Percentages can overlap')).toBeInTheDocument();
@@ -69,7 +73,7 @@ describe('usage explanations', () => {
   });
 
   it('explains a request pattern on hover', async () => {
-    render(<UsageView onClose={() => {}} />);
+    render(<UsageView provider="claude" onClose={() => {}} />);
 
     fireEvent.pointerMove(screen.getByLabelText(/Parallel agent tasks: 49% of requests/), {
       pointerType: 'mouse',

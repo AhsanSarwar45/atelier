@@ -34,11 +34,17 @@ afterEach(() => {
 
 const mcp: ChatWidget = { type: 'control', control: 'mcp.server', params: { provider: 'claude', id: 'linear' } };
 const server = (auth: 'signedIn' | 'notSignedIn' | 'expired') =>
-  ({ servers: [{ id: 'linear', source: 'user', transport: 'http', url: 'https://mcp.linear.app/mcp', auth }] });
+  ({
+    servers: [{
+      id: 'linear', name: 'linear', source: 'user', from: 'Account', transport: 'http', url: 'https://mcp.linear.app/mcp', auth,
+      actions: [auth === 'signedIn' ? 'signOut' : 'signIn', 'remove'],
+    }],
+    places: [{ source: 'user', label: 'Account' }],
+  });
 
 describe('control widgets', () => {
   it.each(APP_CONTROLS.map((c) => [c.id, c] as const))('%s draws with an Open in settings link to its page', async (_id, control) => {
-    answer = () => ({ servers: [], kinds: [], profiles: [] });
+    answer = () => ({ servers: [], places: [], kinds: [], profiles: [] });
     const params = control.example as Record<string, string>;
     render(<ChatWidgetView widget={{ type: 'control', control: control.id, params }} />);
     const frame = screen.getByTestId('chat-widget');
@@ -78,7 +84,7 @@ describe('control widgets', () => {
 
   it('turns a plugin on from the chat', async () => {
     answer = (body) => body.type === 'extensions.list'
-      ? { kinds: [{ kind: 'plugins', items: [{ id: 'skilltap@market', name: 'skilltap', path: '/p', enabled: false }] }] }
+      ? { kinds: [{ kind: 'plugins', label: 'Plugins', items: [{ id: 'skilltap@market', name: 'skilltap', path: '/p', enabled: false }] }] }
       : {};
     render(<ChatWidgetView widget={{ type: 'control', control: 'plugin', params: { provider: 'claude', id: 'skilltap@market' } }} />);
     fireEvent.click(await screen.findByRole('switch', { name: 'skilltap' }));
@@ -112,7 +118,7 @@ describe('control widgets', () => {
   });
 
   it('says when the item has been removed, and keeps the link', async () => {
-    answer = () => ({ servers: [] });
+    answer = () => ({ servers: [], places: [] });
     render(<ChatWidgetView widget={mcp} />);
     expect(await screen.findByText('Not found')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open in settings' })).toBeVisible();
@@ -121,7 +127,7 @@ describe('control widgets', () => {
 
   it('keeps a long server name inside the widget', async () => {
     const id = 'a-very-long-mcp-server-name-that-goes-on-and-on-and-on-without-a-break';
-    answer = () => ({ servers: [{ ...server('notSignedIn').servers[0], id }] });
+    answer = () => ({ servers: [{ ...server('notSignedIn').servers[0], id, name: id }] });
     render(<ChatWidgetView widget={{ type: 'control', control: 'mcp.server', params: { provider: 'claude', id } }} />);
     const name = await screen.findByText(id);
     expect(name.className).toMatch(/\b(truncate|break-all|break-words)\b/);

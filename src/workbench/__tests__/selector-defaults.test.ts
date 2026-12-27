@@ -16,7 +16,7 @@ describe('model and reasoning defaults', () => {
 
   it('puts a default action beside every model and effort selector row', () => {
     expect(source).toContain('testid={`${testid}-default-${o.value}`}');
-    expect(source).toContain("defaultValue={sessionProvider === 'local' ? null : modelDefaults[sessionProvider] ?? null}");
+    expect(source).toContain('defaultValue={keepsDefaults ? modelDefaults[sessionProvider] ?? null : null}');
     expect(source).toContain('defaultValue={effortDefaults[sessionProvider] ?? null}');
   });
 });
@@ -39,14 +39,14 @@ describe('new-chat provider default', () => {
   it('opens the dialog even when a provider is starred', () => {
     // A default is what the dialog opens with selected. Skipping the dialog would
     // answer which account and where to work without asking (bw-5ihw.6).
-    expect(source).toContain("setShowing('new-chat');\n  }, [availableProvider, newProvider, newChatDefault, providers]);");
+    expect(source).toContain("setShowing('new-chat');\n  }, [newProvider, newChatDefault]);");
     expect(source).not.toContain('void start(newChatDefault)');
   });
 
-  it('offers each provider its accounts, and the local provider none', () => {
-    expect(source).toContain("newProvider !== 'local' && (newAccounts.length > 1 || newAccountsUnread)");
+  it('offers accounts only for a provider that has them', () => {
+    expect(source).toContain('newProviderHasAccounts && (newAccounts.length > 1 || newAccountsUnread)');
     expect(source).toContain('testid: `new-chat-profile-default-${profile.id}`,');
-    expect(source).toContain("start(newProvider, newWhere, newProvider === 'local' ? undefined : newAccount)");
+    expect(source).toContain('start(newProvider, newWhere, newProviderHasAccounts ? newAccount : undefined)');
   });
 
   it('attaches each star to the choice it belongs to, as one split control', () => {

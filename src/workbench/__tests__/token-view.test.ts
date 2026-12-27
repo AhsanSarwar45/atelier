@@ -10,8 +10,14 @@
 import { describe, expect, it } from 'vitest';
 
 import type { WindowNow } from '@/workbench/context-breakdown';
-import { SPENT_NOTHING, type TaskSpend } from '@/workbench/task-spend';
+import type { Split, TaskSpend } from '@/workbench/task-spend';
 import { big, pct, resetLine, splitRows, stripesOf } from '@/workbench/token-view';
+
+const NOTHING: Split = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, thinking: 0, total: 0 };
+const SPENT_NOTHING: TaskSpend = {
+  own: NOTHING, subagents: NOTHING, total: NOTHING,
+  turns: 0, toolCalls: 0, forgettings: 0, subagentCount: 0, models: [],
+};
 
 const window = (over: Partial<WindowNow> = {}): WindowNow => ({
   model: 'claude-opus-5',

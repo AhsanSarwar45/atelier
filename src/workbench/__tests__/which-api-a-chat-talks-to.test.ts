@@ -25,26 +25,28 @@ describe('the endpoint a chat says it is on', () => {
   });
 
   it('says nothing about the ordinary API, which is nearly every chat', () => {
-    expect(endpointWords(provider({ apiType: 'anthropic', baseUrl: 'https://api.anthropic.com' }))).toBeNull();
+    expect(
+      endpointWords(provider({ apiType: 'anthropic', baseUrl: 'https://api.anthropic.com', ordinary: true, ownApi: true })),
+    ).toBeNull();
   });
 
-  it('does not draw the OpenAI endpoint badge', () => {
+  it('says nothing about an address nobody has judged', () => {
     expect(endpointWords(provider({ apiType: 'openai', baseUrl: 'https://api.openai.com/v1' }))).toBeNull();
   });
 
   it('names the service when the chat is on another one', () => {
-    const said = endpointWords(provider({ apiType: 'bedrock', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com' }));
+    const said = endpointWords(provider({ apiType: 'bedrock', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com', ordinary: false }));
     expect(said?.label).toBe('Bedrock');
     expect(said?.title).toContain('https://bedrock-runtime.us-east-1.amazonaws.com');
   });
 
-  it('names the host when the chat is on the Anthropic API somewhere else', () => {
-    expect(endpointWords(provider({ apiType: 'anthropic', baseUrl: 'https://proxy.internal:8443/v1' }))?.label).toBe(
+  it('names the host when the chat is on its maker’s API somewhere else', () => {
+    expect(endpointWords(provider({ apiType: 'anthropic', baseUrl: 'https://proxy.internal:8443/v1', ordinary: false, ownApi: true }))?.label).toBe(
       'proxy.internal:8443',
     );
   });
 
   it('says the address it was given when that address is not a URL', () => {
-    expect(endpointWords(provider({ apiType: 'anthropic', baseUrl: 'localhost-proxy' }))?.label).toBe('localhost-proxy');
+    expect(endpointWords(provider({ apiType: 'anthropic', baseUrl: 'localhost-proxy', ordinary: false, ownApi: true }))?.label).toBe('localhost-proxy');
   });
 });

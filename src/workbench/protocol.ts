@@ -3,7 +3,7 @@
  *
  * The one vocabulary every agent provider is translated into. Drivers emit these
  * events and accept these commands; nothing provider-specific crosses the seam,
- * which is what makes a third provider one new driver file.
+ * which is what makes another provider one new adapter on the server.
  *
  * Design and the full intended vocabulary: docs/agent-workbench.md §2.
  * This file carries the part that is built. Events for diffs, todos,
@@ -13,14 +13,18 @@
  * over a relative path, so the two can never drift apart.
  */
 
-/** Providers we can drive. One string per driver. */
 import type { ExternalSession } from './chat-state';
 import type { ChatWidget } from './chat-widgets';
 import type { EditChange } from './line-diff';
 import type { PlanUsage } from './plan-usage';
-import type { ProviderMessageSignal } from './provider-messages';
+import type { ProviderMessageKind, ProviderMessageSignal } from './provider-messages';
 
-export type Provider = 'claude' | 'codex' | 'local';
+/**
+ * The id of a provider the server runs. Which ones there are, and all that is
+ * known about them, is `providers.list` (provider-list.ts): no id is written in
+ * the screens.
+ */
+export type Provider = string;
 
 /**
  * What a session is doing. The three `waiting_*` values plus `ended` are
@@ -50,8 +54,8 @@ export type SessionState =
  * Whether no driver of ours is attached to this chat.
  *
  * The one test behind every "somebody else has it" on every screen. Every agent
- * this app drives is itself a Claude Code process and leaves the same trace on
- * the machine a terminal does, so the trace alone cannot tell our own chat from
+ * this app drives is itself a process of its provider and leaves the same trace
+ * on the machine a terminal does, so the trace alone cannot tell our own chat from
  * a stranger's — what tells them apart is that a chat we drive is idle between
  * turns and never asleep.
  *
@@ -128,7 +132,7 @@ export interface QuestionAnswer {
   questionId: string;
   optionIds: string[];
   customText?: string;
-  /** One annotation for the question, matching Claude's native note scope. */
+  /** One annotation for the whole question. */
   note?: string;
 }
 
@@ -154,9 +158,8 @@ export interface PlanResponse {
 }
 
 /**
- * Cost exactly as the provider reports it (design decision 12). Claude reports
- * dollars, Codex reports tokens; the two are never converted into each other
- * and never summed.
+ * Cost exactly as the provider reports it (design decision 12): dollars or
+ * tokens. The two are never converted into each other and never summed.
  */
 export type Cost =
   | { kind: 'usd'; usd: number }
@@ -343,6 +346,8 @@ export interface EffortChoice {
   value: string;
   displayName: string;
   description?: string;
+  /** Why the provider cannot keep it as an account's default. Without it, it can. */
+  cannotBeDefault?: string;
 }
 
 export interface SessionConfigOption {
@@ -555,7 +560,11 @@ export type WbpEvent = EventBase &
      * own estimate — approximate, and the only sign of life there is.
      */
     | { type: 'thinking.progress'; tokens: number }
-    | { type: 'message.completed'; messageId: string }
+    /**
+     * `machine` is set when the finished message turned out to be the
+     * program's words and not the model's or the user's (see {@link MachineWords}).
+     */
+    | { type: 'message.completed'; messageId: string; machine?: MachineWords }
     /** The user pulled an unanswered, locally echoed prompt back into the composer. */
     | { type: 'message.retracted'; messageId: string }
     | { type: 'prompt.queued'; message: QueuedMessage; first?: boolean }
@@ -563,6 +572,7 @@ export type WbpEvent = EventBase &
     | {
         type: 'tool.started';
         toolCallId: string;
+        /** The tool in Atelier's own vocabulary; the adapter translates the provider's name. */
         name: string;
         input: Record<string, unknown>;
         title: string;
@@ -575,6 +585,10 @@ export type WbpEvent = EventBase &
          * works for names it has heard of (bw-t26l.20).
          */
         acpKind?: string | null;
+        /** Set when the call goes to an MCP server. */
+        mcp?: McpCall;
+        /** Set when one call carried several: what each of them was, in order. */
+        carries?: CarriedCall[];
         /** The files this call says it touched, and where in them. Null when it named none. */
         locations?: { path: string; line?: number | null }[] | null;
         /** The name of the subagent this call addresses by id (`SendMessage` `to`), when the chat has it. */
@@ -621,8 +635,7 @@ export type WbpEvent = EventBase &
      * `model` is what the caller knew at the time, which for a subagent is
      * usually nothing: the model it actually ran arrives with its first words
      * (their `message.model`) or with its result, and `agent.progress` carries
-     * it up when it does. `effort` arrives the same way: Claude writes the
-     * level beside the model on every one of a subagent's replies.
+     * it up when it does. `effort` arrives the same way.
      */
     | {
         type: 'agent.started';
@@ -683,8 +696,8 @@ export type WbpEvent = EventBase &
         workflow?: WorkflowProgress;
       }
     /**
-     * A finished subagent runs again: Claude restarts one when the main agent
-     * sends it a message (`SendMessage`). Its row reopens; its answer will be
+     * A finished subagent runs again, because the main agent sent it a message
+     * (`SendMessage`). Its row reopens; its answer will be
      * only what it says this time, and a later `agent.finished` ends it again.
      */
     | { type: 'agent.resumed'; agentId: string }
@@ -737,6 +750,8 @@ export type WbpEvent = EventBase &
         type: 'ask.permission';
         askId: string;
         toolName: string;
+        /** Set when the tool belongs to an MCP server. */
+        mcp?: McpCall;
         input: Record<string, unknown>;
         title: string;
         options: AskOption[];
@@ -792,8 +807,8 @@ export type WbpEvent = EventBase &
      *
      * It carries the family it is drawn as, because the app's own asides are
      * the one kind of system message whose meaning is not written anywhere else:
-     * a note has the driver's name for it to sort on, and an aside has only its
-     * sentence. One written before there were families is drawn as the app
+     * a note arrives sorted by the provider's adapter, and an aside has only
+     * its sentence. One written before there were families is drawn as the app
      * speaking, which is what it is (bw-jkh2.5).
      */
     | { type: 'notice'; text: string; family?: MachineFamily; audience?: Audience }
@@ -815,17 +830,20 @@ export type WbpEvent = EventBase &
         kind: string;
         text: string;
         body: string | null;
+        /** What its switch is called in the message filter; its `kind` is read when absent. */
+        label?: string;
+        /** How the line is drawn. */
+        family: MachineFamily;
         /**
-         * Who this exact line is for, when the STATE decided it.
+         * Who this line is for.
          *
          * `rank` cannot carry the answer: it has two values, and a usage limit
-         * filling up and a usage limit that has stopped their work are two states
-         * of one kind that must land on different sides. The driver has the
-         * state and settles it there; a note without this is one whose whole
-         * kind has a single reader, and `system-messages.ts` says which
+         * filling up and a usage limit that has stopped their work are two
+         * states of one kind that must land on different sides. The provider's
+         * adapter has the state, so it settles both this and the family
          * (bw-iiv6, docs/agent-workbench.md §8.2.4).
          */
-        audience?: Audience;
+        audience: Audience;
       }
     /**
      * Drop everything drawn so far; what follows replaces it.
@@ -860,7 +878,14 @@ export interface ApiProvider {
   providerId: string;
   supported: string[];
   required?: boolean;
-  current: { apiType: string; baseUrl: string } | null;
+  current: {
+    apiType: string;
+    baseUrl: string;
+    /** The API the provider's own maker runs, at its own address. `false` is worth a chip. */
+    ordinary?: boolean;
+    /** That maker's API, at whichever address. */
+    ownApi?: boolean;
+  } | null;
 }
 
 export type AgentKind = 'subagent' | 'command' | 'watch' | 'run';
@@ -885,7 +910,7 @@ export interface WorkflowAgent {
   result: string | null;
 }
 
-/** The phases and agents of a workflow run (Claude's `Workflow` tool). */
+/** The phases and agents of a workflow run (the `Workflow` tool). */
 export interface WorkflowProgress {
   phases: { index: number; title: string | null }[];
   agents: WorkflowAgent[];
@@ -933,8 +958,8 @@ export type NoteRank = 'note' | 'detail';
 
 /**
  * Which of the six families a system message is drawn as — its colour and its
- * mark. What lands in each is `src/workbench/system-messages.ts`; the name is
- * here because the wire carries it (docs/agent-workbench.md §8.2.4).
+ * mark. The provider's adapter sorts every line it sends
+ * (docs/agent-workbench.md §8.2.4).
  */
 export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'background' | 'breathing';
 
@@ -949,11 +974,46 @@ export type MachineFamily = 'stopped' | 'failed' | 'waiting' | 'memory' | 'backg
  * docs/agent-workbench.md §8.2.4, written down once (bw-6jq5).
  *
  * `you` is a line they would act on, chase, or has just caused. `machine` is the
- * chat's own bookkeeping. Which one a kind is, is
- * `src/workbench/system-messages.ts`; the name is here because the wire carries
- * it on the app's own asides.
+ * chat's own bookkeeping. The provider's adapter says which one a line is.
  */
 export type Audience = 'you' | 'machine';
+
+/**
+ * Set on a message whose words the provider's program wrote itself.
+ *
+ * A program talks in both voices of a chat: a sentence such as "You've hit your
+ * limit" arrives as if the model had said it, and an interrupt or a command's
+ * output arrives as if the user had typed it. The adapter knows its program's
+ * sentences, so it marks them, and the message is drawn as a system message
+ * instead (bw-iiv6.12, bw-iiv6.18).
+ */
+export interface MachineWords {
+  kind: string;
+  /** What its switch is called in the message filter; `kind` is read when absent. */
+  label?: string;
+  family: MachineFamily;
+  audience: Audience;
+  rank: NoteRank;
+  text: string;
+  body: string | null;
+  /**
+   * The condition the sentence states. While a provider message of that kind
+   * is active the sentence is not drawn, so one fact is not said twice.
+   */
+  signal?: ProviderMessageKind;
+}
+
+/** The MCP server a call goes to, and the tool it calls there. */
+export interface McpCall {
+  server: string;
+  method: string;
+}
+
+/** One call inside a call that carried several. */
+export interface CarriedCall {
+  name: string;
+  input: Record<string, unknown>;
+}
 
 export type WbpEventType = WbpEvent['type'];
 
@@ -962,8 +1022,8 @@ export type WbpEventType = WbpEvent['type'];
  * One signed-in provider account.
  *
  * A profile is one directory containing one account's login, so a profile belongs
- * to exactly one provider: two Claude accounts and one Codex account need no
- * pairing between them. The `system` profile is the directory the server
+ * to exactly one provider: two accounts of one provider and one of another need
+ * no pairing between them. The `system` profile is the directory the server
  * itself booted with — the account already signed into from a terminal — and
  * is the reason a fresh install has a working profile without creating one.
  */
@@ -998,8 +1058,8 @@ export interface ProfileStanding {
 export interface SignInProgress {
   /**
    * `starting` while the program is still coming up, `open-the-link` once
-   * there is an address to open, `paste-the-code` while Claude waits for the
-   * code the browser handed back, then `signed-in` or `failed`.
+   * there is an address to open, `paste-the-code` while the provider waits for
+   * the code the browser handed back, then `signed-in` or `failed`.
    */
   state: 'starting' | 'open-the-link' | 'paste-the-code' | 'signed-in' | 'failed';
   url: string | null;
@@ -1013,24 +1073,47 @@ export interface SignInProgress {
 /** Whose provider settings a command is about: one account's directory or one checkout. */
 export type SettingsScope = { scope: 'account'; profileId?: string } | { scope: 'project'; projectPath: string; profileId?: string };
 
-/** The file inside a scope that holds a value. `managed` is read only. */
-export type SettingsLayer = 'managed' | 'user' | 'project' | 'local';
+/** The file inside a scope that holds a value, by the id the provider's settings schema gives it. */
+export type SettingsLayer = string;
 
-/** The file an MCP server is defined in: the account's, the project's shared one, or the account's entry for that project. */
-/** `plugin`: bundled with a Claude plugin. `connector`: a claude.ai connector. Neither is removed here. */
-export type McpSource = 'user' | 'project' | 'local' | 'plugin' | 'connector';
+/** Where an MCP server is defined, by the id the provider's adapter gives the place. */
+export type McpSource = string;
+
+/** A place a scope's MCP servers can be added to. */
+export interface McpPlace {
+  source: McpSource;
+  label: string;
+}
+
+/** What can be done to an MCP server from here. */
+export type McpAction = 'switch' | 'signIn' | 'signOut' | 'remove';
+
+/** What `mcp.list` and each change to a server answer with. */
+export interface McpServerList {
+  servers: McpServer[];
+  /** Where a new server can be added, the usual place first. */
+  places: McpPlace[];
+  elsewhere?: McpElsewhere[];
+}
 
 export interface McpServer {
   id: string;
+  /** What a list calls it: the id without what the provider puts before a bundled server's name. */
+  name: string;
   source: McpSource;
+  /** Where it comes from, as its badge says it: `Account`, `Project`, the plugin it is bundled with. */
+  from: string;
+  actions: McpAction[];
+  /** How the provider reaches it, for a server with no command or URL of its own. */
+  via?: string;
   /** For a plugin's server: the plugin it comes with. */
   plugin?: string;
   path: string;
   enabled: boolean;
-  /** Claude's answer on a project server: whether the user has approved it. */
+  /** Whether the user has approved a project's server, for a provider that asks. */
   approval?: 'approved' | 'pending' | 'rejected';
   transport: 'stdio' | 'http' | 'sse' | 'ws';
-  /** Whether the CLI holds a usable sign-in for a remote server. Absent for stdio. */
+  /** Whether the provider holds a usable sign-in for a remote server. Absent for stdio. */
   auth?: 'signedIn' | 'notSignedIn' | 'expired';
   command?: string;
   args?: string[];
@@ -1045,10 +1128,10 @@ export interface McpServer {
   icon?: string;
   /** Where its source lives, when the catalogue knows. */
   repository?: string;
-  /** A plugin's server Claude does not start because another entry starts the same one: that entry's name. */
+  /** A plugin's server the provider does not start because another entry starts the same one: that entry's name. */
   duplicateOf?: string;
-  /** A plugin's server Claude does not start at all: a claude.ai connector at the same address takes its place. */
-  notLoaded?: boolean;
+  /** Why the provider does not start this server at all. */
+  notLoaded?: string;
 }
 
 /**
@@ -1141,7 +1224,7 @@ export interface PluginCatalogue {
   marketplaces: PluginShelf[];
   /** A marketplace that could not be loaded, and why. */
   unreachable?: string[];
-  /** Codex is still fetching its remote catalogue: only local marketplaces are offered for now. */
+  /** The provider is still fetching its remote catalogue: only local marketplaces are offered for now. */
   refreshing?: boolean;
 }
 
@@ -1214,15 +1297,29 @@ export interface ExtensionItem {
   source?: 'user' | 'project';
   /** A marketplace's own address: the `owner/repo`, URL or path it was added from. */
   origin?: string;
-  /** False for what the provider puts there itself: a plugin claude.ai syncs, a marketplace Codex ships with. */
+  /** False for what the provider puts there itself, such as a marketplace it ships with. */
   removable?: boolean;
+  /** The word for how it got there, when it is not removable. Without one it is `Built in`. */
+  badge?: string;
 }
 
 export interface ExtensionKindList {
   kind: ExtensionKind;
+  label: string;
+  /** What to type to add one. Absent when they cannot be added by name. */
+  add?: { title: string; what: string; placeholder: string };
   /** The same for every account of this provider. */
   shared?: boolean;
   items: ExtensionItem[];
+}
+
+/** What `extensions.list` and each change to a plugin or marketplace answer with. */
+export interface ExtensionList {
+  kinds: ExtensionKindList[];
+  /** The provider is still fetching its remote plugin catalogue: the list is what it knows without it. */
+  refreshing?: boolean;
+  /** The plugins belong to the account, so this scope only shows them. */
+  fixed?: boolean;
 }
 
 /** Root access (`atelier sudo`): what a grant lists, as the root helper keeps it. */
@@ -1462,8 +1559,8 @@ export interface RestoreRow {
   folder: string | null;
   branch: string | null;
   /**
-   * This conversation is open in a live Claude Code process right now, in a
-   * terminal or another host.
+   * This conversation is open in another live process of its provider right
+   * now, in a terminal or another host.
    *
    * Separate from `state` on purpose. `state` is what this app's own driver
    * knows and it is what the click on a row acts on (§6.3.3); a chat running
@@ -1624,7 +1721,7 @@ export type WatchFrame =
    * and says it to every page at the same moment, so a chat sitting silent
    * shows the same number as the one being worked in (plan-usage.ts, bw-dmoe).
    */
-  | { kind: 'usage'; provider?: Provider; profile?: string | null; usage: PlanUsage }
+  | { kind: 'usage'; provider: Provider; profile?: string | null; usage: PlanUsage }
   /** The accounts stopped at their stop level, by `provider/profile`, with
    *  the level each stopped at. Sent on connect and on every change. */
   | { kind: 'usage-stop'; stopped: Record<string, number> }
@@ -1654,6 +1751,8 @@ export interface LinkedChat {
 export interface RanCall {
   name: string;
   input: Record<string, unknown>;
+  mcp?: McpCall;
+  carries?: CarriedCall[];
 }
 
 export interface SessionSummary {

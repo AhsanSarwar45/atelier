@@ -68,6 +68,8 @@ const noted = (): TranscriptItem => ({
   id: id(),
   rank: 'note',
   noteKind: 'hook',
+  family: 'background',
+  audience: 'machine',
   text: 'a hook ran',
   body: null,
 });
@@ -77,6 +79,8 @@ const filed = (): TranscriptItem => ({
   id: id(),
   rank: 'detail',
   noteKind: 'hook',
+  family: 'breathing',
+  audience: 'machine',
   text: 'a quiet line only Show everything ever draws',
   body: null,
 });
@@ -87,6 +91,8 @@ const stopped = (): TranscriptItem => ({
   id: id(),
   rank: 'note',
   noteKind: 'user/synthetic',
+  family: 'stopped',
+  audience: 'you',
   text: '[Request interrupted by user]',
   body: null,
 });
@@ -156,9 +162,12 @@ describe('which switch a row answers to', () => {
   it('reads a line the SDK wrote in their name as the machine talking, not as them', () => {
     // The complaint this job began with: stopping a turn put
     // "[Request interrupted by user]" on the page wearing their own colour.
-    expect(kindOf(said('user', '[Request interrupted by user]'))).toBe(
-      statusOf('you', 'stopped', 'user/synthetic'),
-    );
+    const text = '[Request interrupted by user]';
+    const interrupted = {
+      ...said('user', text),
+      machine: { kind: 'user/synthetic', family: 'stopped', audience: 'you', rank: 'note', text, body: null },
+    } as TranscriptItem;
+    expect(kindOf(interrupted)).toBe(statusOf('you', 'stopped', 'user/synthetic'));
     expect(kindOf(said('user', 'do the thing'))).toBe('you');
   });
 });

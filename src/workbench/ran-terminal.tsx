@@ -14,8 +14,8 @@
  * `terminal/wait_for_exit`), which every provider speaks and which this app
  * serves itself. The agent asks US to run the command, so this side owns the
  * process: the command line, the directory, the bytes and the exit status are
- * all first-hand rather than reported. Nothing here is Claude-shaped, and a
- * row cannot hang waiting for a provider to remember to say a command
+ * all first-hand rather than reported. Nothing here depends on the provider, and
+ * a row cannot hang waiting for a provider to remember to say a command
  * finished — the thing that finished it is us.
  *
  * ## Why xterm and not a `<pre>`

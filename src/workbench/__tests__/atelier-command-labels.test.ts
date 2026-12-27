@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ATELIER_COMMANDS } from '@/workbench/atelier-commands.generated';
-import { RAN_KINDS, toolTitle, whatACommandDid } from '@/workbench/tool-call-summary';
+import { RAN_KINDS, whatACommandDid, whatItRan } from '@/workbench/tool-call-summary';
 
 describe('every atelier command has a label', () => {
   it.each(ATELIER_COMMANDS.map((command) => [command.path, command] as const))('atelier %s', (_path, command) => {
@@ -17,7 +17,7 @@ describe('every atelier command has a label', () => {
     expect(ran!.said).not.toMatch(/^atelier\b/);
     expect(RAN_KINDS).toContain(ran!.kind);
     expect(ran!.grave).toBe(command.effect === 'delete');
-    expect(toolTitle('Bash', { command: command.example })).toBe(ran!.said);
+    expect(whatItRan('Bash', { command: command.example })?.said).toBe(ran!.said);
   });
 
   it('labels the same command the same way through the tool prefix', () => {

@@ -11,8 +11,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
-import { useProviderModels } from '@/components/settings/use-provider-models';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { ReadFailed } from '@/components/ui/read-failed';
 import {
   commitMessageSettings,
@@ -20,15 +20,11 @@ import {
   type CommitMessageSettings as Settings,
 } from '@/lib/api';
 import { SYSTEM_PROFILE } from '@/workbench/protocol';
-import { Choose } from '@/workbench/search-settings';
+import { providerCan, useProviders } from '@/workbench/providers';
+import { Choose, useShortRunChoices } from '@/workbench/search-settings';
 
 /** The chooser brings its own Default, so the catalogue's is left out. */
 const named = (choices: { value: string; label: string }[]) => choices.filter((c) => c.value !== 'default');
-
-const PROVIDERS = [
-  { value: 'claude', label: 'Claude' },
-  { value: 'codex', label: 'Codex' },
-];
 
 export function CommitMessageSettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -60,9 +56,11 @@ export function CommitMessageSettings() {
     [settings],
   );
 
-  const provider = settings?.provider === 'codex' ? 'codex' : 'claude';
-  const { profiles } = useProfiles(provider);
-  const offered = useProviderModels(settings?.provider === 'claude' || settings?.provider === 'codex' ? provider : null, settings?.profile);
+  const providers = useProviders();
+  const choices = useShortRunChoices(settings?.provider);
+  const provider = providerCan(providers, settings?.provider, 'shortRuns') ? settings?.provider : null;
+  const { profiles } = useProfiles(providerCan(providers, provider, 'accounts') ? provider : null);
+  const offered = useProviderModels(provider, settings?.profile);
 
   if (unread) {
     return (
@@ -86,10 +84,10 @@ export function CommitMessageSettings() {
         <Choose
           id="commit-message-provider"
           value={settings.provider}
-          choices={PROVIDERS}
+          choices={choices}
           onChange={(provider) =>
             void save({
-              provider: provider as Settings['provider'],
+              provider,
               profile: null,
               model: null,
               effort: null,
@@ -97,7 +95,7 @@ export function CommitMessageSettings() {
           }
         />
       </SettingRow>
-      {settings.provider && profiles && (
+      {provider && profiles && (
         <SettingRow label="Account" description="Provider account used to generate commit messages">
           <AccountPicker
             provider={provider}
@@ -107,7 +105,7 @@ export function CommitMessageSettings() {
           />
         </SettingRow>
       )}
-      {settings.provider && (
+      {provider && (
         <SettingRow
           label="Model"
           description="Model used to generate commit messages"
@@ -121,7 +119,7 @@ export function CommitMessageSettings() {
           />
         </SettingRow>
       )}
-      {settings.provider && (
+      {provider && (
         <SettingRow
           label="Effort"
           description="Reasoning used for each commit message"

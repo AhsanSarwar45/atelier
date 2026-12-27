@@ -24,9 +24,9 @@ import { chatState, workingAsOne } from '@/workbench/chat-state';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
 import { forHowLong } from '@/workbench/elapsed';
 import { useLiveSessions } from '@/workbench/live';
-import { modelName } from '@/workbench/model-mode-chips';
 import type { RestoreRow, SessionState } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
+import { useModelName } from '@/workbench/providers';
 import { useNow } from '@/workbench/subagent-panel';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -150,7 +150,7 @@ function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: numbe
   const id = row.sessionId!;
   const [stopping, setStopping] = useState(false);
   const since = row.busySince ? Date.parse(row.busySince) : null;
-  const model = modelName(row.model ?? null);
+  const model = useModelName()(row.model);
   const working = MID_TURN.includes(row.state);
   const state = chatState({
     state: row.state,

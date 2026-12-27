@@ -7,11 +7,11 @@ const requestMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ request: requestMock }));
 
 const tools = [
-  ['git', true], ['claude', true], ['codex', false], ['browser', true],
-].map(([tool, found]) => ({
-  tool, requiredFor: `${tool} work`, found, ok: found,
+  ['git', 'Git', true], ['claude', 'Claude', true], ['codex', 'Codex', false], ['browser', 'Browser', true],
+].map(([tool, name, found]) => ({
+  tool, name, installUrl: `https://example.test/${tool}`, requiredFor: `${tool} work`, found, ok: found,
   path: found ? `/tools/${tool}` : null, version: found ? `${tool} 1` : null,
-  hint: `Install ${tool}`,
+  hint: `Install ${name}`,
 }));
 
 describe('Dependencies settings', () => {
@@ -26,10 +26,10 @@ describe('Dependencies settings', () => {
   it('reports every dependency, and installs none itself', async () => {
     render(<DependenciesSettings />);
 
-    expect(await screen.findByText('browser')).toBeVisible();
-    expect(screen.getByText('claude')).toBeVisible();
-    expect(screen.getByText('codex')).toBeVisible();
-    expect(screen.getByText('Install codex')).toBeVisible();
+    expect(await screen.findByText('Browser')).toBeVisible();
+    expect(screen.getByText('Claude')).toBeVisible();
+    expect(screen.getByText('Codex')).toBeVisible();
+    expect(screen.getByText('Install Codex')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   });
 });

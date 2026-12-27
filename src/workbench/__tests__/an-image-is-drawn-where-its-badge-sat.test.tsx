@@ -132,13 +132,13 @@ describe('an attachment with no place', () => {
     expect(screen.queryAllByTestId('message-attachment-badge')).toHaveLength(0);
   });
 
-  it('keeps its image when the offset cannot be trusted', () => {
-    // A proposed plan is taken out of the drawn text, which moves everything
-    // after it. Going without the chip is fine; losing the image is not.
-    const text = '<proposed_plan>do the thing</proposed_plan>after the plan';
-    const { container } = draw(sent(text, [shot('shot.png', text.length)]));
+  it('keeps its image, and its chip at the end, when the offset lies past the words', () => {
+    // The words can come back shorter than they were sent: an adapter takes out
+    // of them what its program only wrapped them in.
+    const text = 'after the plan';
+    const { container } = draw(sent(text, [shot('shot.png', text.length + 41)]));
     const grid = container.querySelector('[data-testid="attachment-grid"]')!;
     expect(within(grid as HTMLElement).getByAltText('shot.png')).toBeTruthy();
-    expect(screen.queryAllByTestId('message-attachment-badge')).toHaveLength(0);
+    expect(inOrder(container)).toEqual(['after the plan', '<shot.png>']);
   });
 });

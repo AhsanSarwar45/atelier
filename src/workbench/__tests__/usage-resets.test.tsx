@@ -36,8 +36,8 @@ afterEach(() => request.mockReset());
 
 describe('usage resets', () => {
   it('says what a reset resets and when it expires', () => {
-    expect(clearsReads(['session', 'week'])).toBe('session and weekly limits');
-    expect(clearsReads([])).toBe('usage limits');
+    expect(clearsReads(['session', 'week'], windows)).toBe('limits for this session and this week');
+    expect(clearsReads([], windows)).toBe('usage limits');
     expect(expiryReads('2026-10-22T16:00:00.000Z', 'UTC')).toBe('22 Oct, 16:00');
     expect(expiryReads(null)).toBeNull();
 
@@ -45,7 +45,7 @@ describe('usage resets', () => {
     expect(screen.getByText('Launch reset')).toBeInTheDocument();
     expect(screen.getByText('1 available')).toBeInTheDocument();
     expect(screen.getByTestId('usage-reset-expiry').textContent).toMatch(/Expires .* · in 28d/);
-    expect(screen.getByText('Resets your session and weekly limits')).toBeInTheDocument();
+    expect(screen.getByText('Resets your limits for this session and this week')).toBeInTheDocument();
   });
 
   it('uses a reset only after the user confirms', async () => {
@@ -54,7 +54,7 @@ describe('usage resets', () => {
 
     fireEvent.click(screen.getByTestId('usage-reset-use'));
     expect(screen.getByTestId('usage-reset-confirmation').textContent).toContain(
-      'You have used 2% of your session limit and 18% of your weekly limit.',
+      'You have used 2% of this session and 18% of this week.',
     );
     expect(request).not.toHaveBeenCalled();
 

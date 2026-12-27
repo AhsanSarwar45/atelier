@@ -16,7 +16,6 @@ import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/
 import { imageShape } from '@/workbench/image-shape';
 import { onChat } from '@/workbench/live-wire';
 import type { ImagePayload, SessionFacts, SessionState, WbpCommand, WbpEvent } from '@/workbench/protocol';
-import { sdkMessageKind } from '@/workbench/sdk-message-text';
 
 export {
   EMPTY,
@@ -311,9 +310,8 @@ const QUIET_KEYS = new Set<keyof SessionView>(['items', 'lastSeq', 'thinkingToke
  * what a working chat sends. Every toolbar, rail and dialog of the chat screen
  * hung off the whole view, so each word ran all of them again (bw-j29w). A
  * change that could move anything but that row's own words — a row appearing,
- * one starting to show because it stopped being empty, a line that reads as
- * the SDK speaking, a user's own message the sent line is matched against —
- * is a change of shape.
+ * one starting to show because it stopped being empty, a user's own message
+ * the sent line is matched against — is a change of shape.
  */
 export function onlyWordsGrew(prev: SessionView, next: SessionView): boolean {
   if (prev === next) return true;
@@ -343,8 +341,7 @@ function wordsOnly(was: TranscriptItem, now: TranscriptItem): boolean {
   }
   const before = (was as { text: string }).text;
   const after = (now as { text: string }).text;
-  if (before.trim() === '' || after.trim() === '') return false;
-  return was.kind === 'thinking' || (sdkMessageKind(before) === null && sdkMessageKind(after) === null);
+  return before.trim() !== '' && after.trim() !== '';
 }
 
 const indexes = new WeakMap<readonly TranscriptItem[], Map<string, TranscriptItem>>();

@@ -1,7 +1,6 @@
 /**
- * A workflow's agents under their phases, drawn in the pane its row opens
- * (Claude's `Workflow` tool). Each agent is the card every subagent has, and
- * opens onto its own transcript.
+ * A workflow's agents under their phases, drawn in the pane its row opens.
+ * Each agent is the card every subagent has, and opens onto its own transcript.
  */
 'use client';
 
@@ -13,8 +12,8 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { AgentCard, CardList, CardStat } from '@/workbench/agent-card';
 import { chatState, subagentState } from '@/workbench/chat-state';
 import type { SubagentRow } from '@/workbench/fold';
-import { modelName } from '@/workbench/model-mode-chips';
 import type { WorkflowAgent } from '@/workbench/protocol';
+import { useModelName } from '@/workbench/providers';
 import { agentsDone, forHowLong, isOver, liveSeconds, spend } from '@/workbench/subagent-panel';
 
 const QUEUED = chatState({ state: 'dormant', label: 'Queued', since: null });
@@ -41,7 +40,7 @@ export function agentRow(agent: WorkflowAgent, run: SubagentRow): SubagentRow {
   };
 }
 
-/** Whether how long it ran is known: Claude gives no duration for an agent stopped midway. */
+/** Whether how long it ran is known: an agent stopped midway may come without a duration. */
 export function timed(row: SubagentRow): boolean {
   return row.startedAt > 0 && (row.state !== 'stopped' || row.seconds > 0);
 }
@@ -122,7 +121,7 @@ function WorkflowAgentCard({
 }) {
   const row = agentRow(agent, run);
   const over = isOver(row.state);
-  const model = modelName(row.model);
+  const model = useModelName()(row.model);
   const { id } = agent;
   // One still waiting for a free slot has no transcript to open.
   const started = agent.startedAt !== null;

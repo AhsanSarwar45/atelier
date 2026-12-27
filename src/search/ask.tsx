@@ -22,6 +22,7 @@ import * as api from '@/lib/api';
 import { QueryBox } from '@/search/parts';
 import type { AskSearch, Found } from '@/search/source';
 import { type Grammar, split } from '@/search/syntax';
+import { useModelName, useProviderName } from '@/workbench/providers';
 
 export type AskEvent =
   | { type: 'started'; provider: string; model: string | null }
@@ -88,7 +89,9 @@ export const Ask = forwardRef(function Ask<Thing extends Found>(
   ref: React.ForwardedRef<HTMLInputElement>,
 ) {
   const [running, setRunning] = useState(false);
-  const [by, setBy] = useState<string | null>(null);
+  const [by, setBy] = useState<{ provider: string; model?: string | null } | null>(null);
+  const providerName = useProviderName(by?.provider);
+  const modelName = useModelName();
   const [steps, setSteps] = useState<string[]>([]);
   const [found, setFound] = useState<Thing[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
@@ -125,7 +128,7 @@ export const Ask = forwardRef(function Ask<Thing extends Found>(
       });
       if (!answer.ok || !answer.body) throw new Error(refusal(await answer.text()) || `the app responded ${answer.status}`);
       for await (const event of events(answer.body)) {
-        if (event.type === 'started') setBy(event.model ? `${event.provider} · ${event.model}` : event.provider);
+        if (event.type === 'started') setBy(event);
         else if (event.type === 'step') setSteps((had) => [...had, event.text]);
         else if (event.type === 'found') setFound((had) => [...had, event.item as Thing]);
         else if (event.type === 'failed') setFailed(event.error);
@@ -215,7 +218,7 @@ export const Ask = forwardRef(function Ask<Thing extends Found>(
         {(running || by) && (
           <div data-testid="ai-search-by" className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {running && <Spinner size="2xs" />}
-            <span className="capitalize">{by ?? 'Starting'}</span>
+            <span>{by ? [providerName, modelName(by.model)].filter(Boolean).join(' · ') : 'Starting'}</span>
           </div>
         )}
       </div>

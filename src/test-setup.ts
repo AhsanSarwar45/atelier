@@ -1,6 +1,20 @@
 import '@testing-library/jest-dom/vitest';
 import { setTimeout as nextTimerTurn } from 'node:timers';
-import { afterAll } from 'vitest';
+
+import { afterAll, beforeEach } from 'vitest';
+
+import { setProviderList, type ProviderList } from '@/workbench/provider-list';
+
+import described from '../server/tests/fixtures/providers.json';
+
+// Every test starts with the providers the server describes, as a page does
+// once the server has answered. The server's own test holds that file to its
+// adapters (server/src/provider_cli/describe.rs). A test of the moment before
+// the answer resets the modules, which empties the list.
+const answered = () =>
+  setProviderList({ ...(described as unknown as Pick<ProviderList, 'providers' | 'makers' | 'programs'>), read: 'ready' });
+answered();
+beforeEach(answered);
 
 // Radix restores focus on a zero-delay timer after React unmounts. Let the
 // final testing-library cleanup finish in this file's jsdom realm before

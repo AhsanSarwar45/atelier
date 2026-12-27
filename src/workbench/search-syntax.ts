@@ -40,13 +40,16 @@ export const CHAT_GRAMMAR: words.Grammar = {
   offered: ['title', 'me', 'agent', 'tool', 'in', 'project', 'provider', 'from', 'after', 'before', 'on'],
   values: {
     in: SCOPES.map((s) => s.value),
-    provider: ['claude', 'codex', 'local'],
     from: ['app', 'terminal'],
     after: ['today', 'yesterday', '7d', '30d', '1y'],
     before: ['today', 'yesterday', '7d', '30d', '1y'],
     on: ['today', 'yesterday'],
   },
 };
+
+/** The keys with the values only this app knows: the names of its projects and the ids of its providers. */
+export const chatGrammar = (values: { project: string[]; provider: string[] }): words.Grammar =>
+  ({ ...CHAT_GRAMMAR, values: { ...CHAT_GRAMMAR.values, ...values } });
 
 /** What a key means, or null for a word that only looks like one. */
 export const keyOf = (written: string) => words.keyOf(CHAT_GRAMMAR, written);
@@ -78,7 +81,3 @@ export const withFilter = (text: string, key: Filter, value: string | null) =>
   words.withFilter(text, CHAT_GRAMMAR, key, value);
 
 export const withScopes = (text: string, scopes: Scope[]) => words.withScopes(text, CHAT_GRAMMAR, scopes);
-
-/** What the word being typed could become; `projects` are offered after `project:`. */
-export const suggestionsFor = (text: string, projects: string[]) =>
-  words.suggestionsFor(text, { ...CHAT_GRAMMAR, values: { ...CHAT_GRAMMAR.values, project: projects } });

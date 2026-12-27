@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { providerTabs } from '@/components/settings/provider-section';
+import { providerList } from '@/workbench/provider-list';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 
@@ -45,14 +46,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('every provider has a Plugins tab in a project', () => {
-  for (const provider of ['claude', 'codex'] as const) {
-    expect(providerTabs(provider, 'project').map((t) => t.id)).toContain('plugins');
-  }
+it('every provider with plugins has a Plugins tab in a project', () => {
+  const schema = { layers: [], writes: { account: [], project: [] }, pages: [] };
+  const { providers } = providerList();
+  const tabbed = providers.filter((one) => providerTabs(one, schema, 'project').some((t) => t.id === 'plugins'));
+  expect(tabbed.map((one) => one.provider)).toEqual(providers.filter((one) => one.can.plugins === true).map((one) => one.provider));
+  expect(tabbed.length).toBeGreaterThan(1);
 });
 
 it("a project's Codex plugins are the account's, shown fixed with the way to the account", async () => {
-  answers = [{ kinds: [{ kind: 'plugins', items: [plugin('notes@local', false), plugin('visualize@remote')] }] }];
+  answers = [{ kinds: [{ kind: 'plugins', label: 'Plugins', items: [plugin('notes@local', false), plugin('visualize@remote')] }], fixed: true }];
   render(<ExtensionsPanel provider="codex" scope={{ kind: 'project', projectPath: '/repo' }} />);
   await screen.findByTestId('extension-plugins-notes@local');
   expect(asks[0]).toMatchObject({ type: 'extensions.list', provider: 'codex', scope: 'project', projectPath: '/repo' });
@@ -65,8 +68,8 @@ it("a project's Codex plugins are the account's, shown fixed with the way to the
 it('a plugin list drawn while the catalogue is fetched says so and asks again until it is done', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   answers = [
-    { kinds: [{ kind: 'plugins', items: [plugin('notes@local')] }], refreshing: true },
-    { kinds: [{ kind: 'plugins', items: [plugin('notes@local'), plugin('visualize@remote')] }], refreshing: false },
+    { kinds: [{ kind: 'plugins', label: 'Plugins', items: [plugin('notes@local')] }], refreshing: true },
+    { kinds: [{ kind: 'plugins', label: 'Plugins', items: [plugin('notes@local'), plugin('visualize@remote')] }], refreshing: false },
   ];
   render(<ExtensionsPanel provider="codex" scope={{ kind: 'account' }} />);
   await screen.findByTestId('extension-plugins-notes@local');

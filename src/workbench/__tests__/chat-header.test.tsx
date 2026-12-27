@@ -25,8 +25,10 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { CHIP_GAP, modelKey, modelName, ModelModeChips } from '@/workbench/model-mode-chips';
+import { CHIP_GAP, ModelModeChips } from '@/workbench/model-mode-chips';
+import { modelKey, modelName } from '@/workbench/model-names';
 import type { ModelChoice } from '@/workbench/protocol';
+import { providerList } from '@/workbench/provider-list';
 
 import { hoverSays } from './hovering';
 
@@ -41,7 +43,10 @@ const MENU: ModelChoice[] = [
 const NO_MENU: ModelChoice[] = [];
 
 const draw = (model: string | null, mode: string | null, models = MENU) =>
-  render(<ModelModeChips model={model} permissionMode={mode} models={models} />);
+  render(<ModelModeChips provider="claude" model={model} permissionMode={mode} models={models} />);
+
+/** Every maker the server describes. */
+const { makers } = providerList();
 
 const modeChip = () => screen.queryByTestId('chat-mode-chip');
 const modelChip = () => screen.queryByTestId('chat-model-chip');
@@ -87,7 +92,7 @@ describe('what the chat is running, on its own line', () => {
 
   it('draws a mode invented after this release in English rather than in camel case', async () => {
     // The SDK adds modes between our releases. The choice is the wire word, or
-    // nothing, or the same word with its seams opened up (sdk-message-text.ts).
+    // nothing, or the same word with its seams opened up (in-words.ts).
     draw('opus', 'askAboutEverythingTwice');
 
     expect(modeChip()?.textContent).toBe('Ask about everything twice');
@@ -144,19 +149,19 @@ describe('what the chat is running, on its own line', () => {
       ['gpt-5-3-codex', 'GPT 5.3 Codex'],
       ['gpt-5-3-codex-spark', 'GPT 5.3 Codex spark'],
     ] as const) {
-      expect(modelName(wire), wire).toBe(said);
+      expect(modelName(makers, wire), wire).toBe(said);
     }
 
     // A bare family key carries no version, so the list's own word wins — and
     // an id this CAN read never defers to the list, which is the correction:
     // that list is where `claude-opus-5[1m]` came from.
-    expect(modelName('opus', 'Opus 5')).toBe('Opus 5');
-    expect(modelName('opus')).toBe('Opus');
-    expect(modelName('claude-opus-5[1m]', 'claude-opus-5[1m]')).toBe('Opus 5 (1M context)');
-    expect(modelName('opusplan', 'Opus, planning first')).toBe('Opus, planning first');
-    expect(modelName('gpt-5-3-codex', 'gpt-5-3-codex')).toBe('GPT 5.3 Codex');
-    expect(modelName('gpt-5.6-sol', 'gpt-5.6-sol')).toBe('GPT 5.6 Sol');
-    expect(modelName(null)).toBeNull();
+    expect(modelName(makers, 'opus', 'Opus 5')).toBe('Opus 5');
+    expect(modelName(makers, 'opus')).toBe('Opus');
+    expect(modelName(makers, 'claude-opus-5[1m]', 'claude-opus-5[1m]')).toBe('Opus 5 (1M context)');
+    expect(modelName(makers, 'opusplan', 'Opus, planning first')).toBe('Opus, planning first');
+    expect(modelName(makers, 'gpt-5-3-codex', 'gpt-5-3-codex')).toBe('GPT 5.3 Codex');
+    expect(modelName(makers, 'gpt-5.6-sol', 'gpt-5.6-sol')).toBe('GPT 5.6 Sol');
+    expect(modelName(makers, null)).toBeNull();
   });
 
   it('gives the picker under the message input the same name as the chip', () => {
@@ -167,7 +172,7 @@ describe('what the chat is running, on its own line', () => {
     const opening = picker.slice(0, picker.indexOf('/>'));
 
     expect(opening, 'the list is named by the shared function').toContain('modelName(m.value, m.displayName)');
-    expect(opening, 'and so is a model the list has no row for').toContain('currentLabel={sessionProvider === \'local\' && !view.model ? \'Choose model\' : modelWords(');
+    expect(opening, 'and so is a model the list has no row for').toContain("currentLabel={needsModel ? 'Choose model' : modelWords(");
   });
 
   it('says the provider’s default only where there is a picker to mean it', () => {
@@ -218,7 +223,7 @@ describe('what the chat is running, on its own line', () => {
       ['gpt-5-3-codex', 'codex'],
       ['gpt-5-3-codex-spark', 'codex'],
     ] as const) {
-      expect(modelKey(wire), wire).toBe(family);
+      expect(modelKey(makers, wire), wire).toBe(family);
     }
   });
 

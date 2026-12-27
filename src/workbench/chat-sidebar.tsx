@@ -1,5 +1,5 @@
 /**
- * The restore list: every chat in this project, and any Claude session the
+ * The restore list: every chat in this project, and any session the
  * owner began in a terminal, grouped by the day it was last touched.
  *
  * A row is an offer, never a wake-up. Nothing here starts an agent until the
@@ -61,8 +61,8 @@ import {
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
 import { ModelIcon } from '@/workbench/model-icon';
 import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type RestoreRow } from '@/workbench/protocol';
-import { ProviderIcon, providerName } from '@/workbench/provider-icon';
-import { useProviders, whyUnavailable } from '@/workbench/providers';
+import { ProviderIcon } from '@/workbench/provider-icon';
+import { useProvider, useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
 import { openElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
@@ -393,6 +393,7 @@ function sameRow(a: RestoreRow, b: RestoreRow): boolean {
 const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd, onMenu, waiting: waits = null }: ChatRowProps) {
   const key = rowKey(row);
   const closable = canClose(row);
+  const badge = useProvider(row.provider)?.badge;
   const stage = useWorkflowStage(row.sessionId);
   const ownership = sessionOwnership(row.state, row.externalId, row.runningElsewhere === true);
   const state = chatState({
@@ -480,7 +481,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           beside it — the two boxes are the same height, so centring
           them is what puts the clock on the name's own line. */}
       <div data-testid="row-line-name" className="flex items-center gap-2">
-        {row.provider === 'local'
+        {badge === 'model'
           ? <ModelIcon provider={row.provider} model={row.model} className="text-muted-foreground" />
           : <ProviderIcon provider={row.provider} className="text-muted-foreground" />}
         <Button
@@ -1150,7 +1151,7 @@ export const ChatSidebar = memo(function ChatSidebar({
                         disabled={!option.available}
                         onSelect={() => onNewChat(option.provider)}
                       >
-                        <ProviderIcon provider={option.provider} /> New {providerName(option.provider)} chat
+                        <ProviderIcon provider={option.provider} /> New {option.name} chat
                       </DropdownMenuItem>
                     </Tooltip>
                   ))}

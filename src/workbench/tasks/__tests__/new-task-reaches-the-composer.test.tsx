@@ -55,6 +55,7 @@ vi.mock('@/workbench/known-cards', () => ({
 }));
 
 const { default: ChatTab } = await import('@/workbench/chat-tab');
+const { providerList, setProviderList } = await import('@/workbench/provider-list');
 const { readUnsentLine, writeUnsentLine } = await import('@/workbench/drafts');
 const { startTaskIn, NEW_TASK_LINE } = await import('@/workbench/tasks/new-task');
 
@@ -62,10 +63,13 @@ const PROJECT = 'p1';
 const PATH = '/home/me/project';
 
 beforeEach(() => {
+  const known = providerList();
+  setProviderList({ ...known, providers: known.providers.map((one) => ({ ...one, available: true })) });
   answering.mockReset();
   answering.mockImplementation(async (cmd: { type: string }) => {
     if (cmd.type === 'providers.list') {
-      return { providers: [{ provider: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] }] };
+      const { providers, makers, programs } = providerList();
+      return { providers, makers, programs };
     }
     return { model: null, effort: null };
   });

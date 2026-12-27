@@ -1,14 +1,13 @@
 /**
- * The executable command inside provider and process transport.
+ * The executable command inside the programs that launch it.
  *
- * Providers do not agree on how they carry a command. Claude hands Bash a
- * string, Codex can wrap the same string in a code-mode tool call, and native
- * command execution may add `/bin/bash -lc`. Remote and container launchers
- * add another process boundary. None of those wrappers says what the work is.
+ * A command may be started through `/bin/bash -lc`, `sudo`, `ssh` or a
+ * container. None of those wrappers says what the work is. What a provider
+ * wraps around a command is removed by its adapter on the server.
  *
- * This module only removes syntax whose grammar it knows. It never evaluates
- * JavaScript, expands shell values, reads a script, or searches arbitrary tool
- * input for command-looking strings. An uncertain value stays opaque.
+ * This module only removes syntax whose grammar it knows. It never expands
+ * shell values, reads a script, or searches arbitrary tool input for
+ * command-looking strings. An uncertain value stays opaque.
  */
 
 export type CommandConfidence = 'schema' | 'parsed' | 'opaque';
@@ -41,7 +40,6 @@ interface Word {
 
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'fish']);
 const MOST_DEPTH = 8;
-const MOST_CALLS = 64;
 
 const basename = (value: string): string => value.replace(/\\/g, '/').split('/').pop() ?? value;
 
@@ -305,112 +303,8 @@ function peel(text: string, inherited: CommandBoundary[] = []): SemanticCommand 
   return { command, boundaries, confidence: 'opaque' };
 }
 
-/** Decode a static JavaScript string. Expressions in template strings are opaque. */
-function jsString(text: string, at: number): { value: string; end: number } | null {
-  const quote = text.charAt(at);
-  if (quote !== '"' && quote !== "'" && quote !== '`') return null;
-  let value = '';
-  for (let i = at + 1; i < text.length; i++) {
-    const char = text.charAt(i);
-    if (char === quote) return { value, end: i + 1 };
-    if (quote === '`' && char === '$' && text.charAt(i + 1) === '{') return null;
-    if (char !== '\\') { value += char; continue; }
-    const next = text.charAt(++i);
-    if (!next) return null;
-    if (next === 'n') value += '\n';
-    else if (next === 'r') value += '\r';
-    else if (next === 't') value += '\t';
-    else value += next;
-  }
-  return null;
-}
-
-/** End of a balanced call, skipping strings and comments. */
-function callEnd(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const char = text.charAt(i);
-    if (char === '"' || char === "'" || char === '`') {
-      const literal = jsString(text, i);
-      if (!literal) return -1;
-      i = literal.end - 1;
-      continue;
-    }
-    if (char === '/' && text.charAt(i + 1) === '/') {
-      i = text.indexOf('\n', i + 2);
-      if (i < 0) return -1;
-      continue;
-    }
-    if (char === '/' && text.charAt(i + 1) === '*') {
-      i = text.indexOf('*/', i + 2);
-      if (i < 0) return -1;
-      i++;
-      continue;
-    }
-    if (char === '(') depth++;
-    if (char === ')' && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-
-/** A static string property inside one already-bounded call. */
-function property(call: string, names: readonly string[]): string | null {
-  for (const name of names) {
-    const found = new RegExp(`(?:\\b${name}|["']${name}["'])\\s*:\\s*`, 'g').exec(call);
-    if (!found) continue;
-    const literal = jsString(call, found.index + found[0].length);
-    if (literal) return literal.value;
-  }
-  return null;
-}
-
-/**
- * Static command calls inside a Codex code-mode envelope.
- *
- * Matches are accepted only outside JavaScript strings/comments and only from
- * the declared command-call names. This prevents source text, regexes, and
- * arbitrary object properties from being promoted to executable commands.
- */
-export function commandsInCodeMode(text: string): string[] {
-  const names = ['tools.exec_command', 'tools.exec', 'functions.exec_command', 'exec_command'];
-  const commands: string[] = [];
-  for (let i = 0; i < text.length && commands.length < MOST_CALLS;) {
-    const char = text.charAt(i);
-    if (char === '"' || char === "'" || char === '`') {
-      const literal = jsString(text, i);
-      if (!literal) break;
-      i = literal.end;
-      continue;
-    }
-    if (char === '/' && text.charAt(i + 1) === '/') {
-      const end = text.indexOf('\n', i + 2);
-      i = end < 0 ? text.length : end + 1;
-      continue;
-    }
-    if (char === '/' && text.charAt(i + 1) === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 2;
-      continue;
-    }
-    const name = names.find((candidate) => text.startsWith(candidate, i));
-    if (!name) { i++; continue; }
-    const before = text.charAt(i - 1);
-    const after = text.charAt(i + name.length);
-    if ((before && /[\w$.]/.test(before)) || (after && /[\w$]/.test(after))) { i += name.length; continue; }
-    let open = i + name.length;
-    while (/\s/.test(text.charAt(open))) open++;
-    if (text.charAt(open) !== '(') { i += name.length; continue; }
-    const end = callEnd(text, open);
-    if (end < 0) break;
-    const command = property(text.slice(open + 1, end - 1), ['cmd', 'command']);
-    if (command !== null) commands.push(command);
-    i = end;
-  }
-  return commands;
-}
-
 /** Normalize one known command payload. Unknown/dynamic payloads stay opaque. */
-export function normalizeCommands(raw: string | readonly string[], source: 'direct' | 'code-mode' = 'direct'): NormalizedCommands {
+export function normalizeCommands(raw: string | readonly string[]): NormalizedCommands {
   if (Array.isArray(raw)) {
     if (!raw.length || raw.some((part) => typeof part !== 'string')) return { raw, commands: [], status: 'opaque' };
     const command = raw.map(shellArg).join(' ');
@@ -427,16 +321,6 @@ export function normalizeCommands(raw: string | readonly string[], source: 'dire
 
   const text = String(raw).trim();
   if (!text) return { raw, commands: [], status: 'opaque' };
-  const candidates = source === 'code-mode' ? commandsInCodeMode(text) : [text];
-  if (!candidates.length) return { raw, commands: [], status: 'opaque' };
-  const commands = candidates.map((command) => peel(command));
-  return {
-    raw,
-    commands,
-    status: commands.some((command) => command.confidence === 'opaque') ? 'partial' : 'complete',
-  };
+  const command = peel(text);
+  return { raw, commands: [command], status: command.confidence === 'opaque' ? 'partial' : 'complete' };
 }
-
-/** Whether a string is an observed, statically decodable provider envelope. */
-export const isCodeModeEnvelope = (text: string): boolean =>
-  /\b(?:tools\.(?:exec_command|exec)|functions\.exec_command|exec_command)\s*\(/.test(text);

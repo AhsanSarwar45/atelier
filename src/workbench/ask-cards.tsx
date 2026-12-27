@@ -111,9 +111,9 @@ export const PermissionCard = memo(function PermissionCard({
   const raisedBy = sentBy ? askedBy || 'a subagent of this chat' : null;
 
   if (chosen) {
-    // What was chosen is an option id in the agent's own vocabulary — Claude
-    // refuses with "reject", another agent with something else — so the id is
-    // no use for telling a refusal from a permission. Its kind is the
+    // What was chosen is an option id in the agent's own vocabulary — one
+    // refuses with "reject", another with something else — so the id is no
+    // use for telling a refusal from a permission. Its kind is the
     // protocol's word and is the same everywhere, and the option it belongs to
     // is right here. Comparing the id against "deny" instead meant that
     // pressing No on a real ACP card left the card reading "Denied · Edit
@@ -192,8 +192,8 @@ export const PermissionCard = memo(function PermissionCard({
       variant={refuses(o.kind) ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'primary'}
       disabled={sending}
       data-testid={`permission-${o.id}`}
-      // The option's id is the agent's own word — Claude says
-      // "allow-once", another agent says something else — while its ACP
+      // The option's id is the agent's own word — one says "allow-once",
+      // another says something else — while its ACP
       // kind is the protocol's, and the same for every agent. Both are on
       // the button so anything looking for "the one that allows" can ask
       // for the kind rather than guess at a vocabulary (bw-t26l.20).

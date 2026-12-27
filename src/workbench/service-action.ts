@@ -1,4 +1,6 @@
-/** Provider-neutral interpretation of an external-service tool call. */
+/** What a call to an MCP server did, read from the server's name and the method's. */
+
+import type { McpCall } from './protocol.ts';
 
 export type ServiceEffect = 'read' | 'search' | 'create' | 'update' | 'delete' | 'communicate' | 'authenticate' | 'execute';
 export type ServiceRisk = 'read-only' | 'mutating' | 'destructive' | 'unknown';
@@ -24,24 +26,11 @@ const EXECUTE = new Set(['execute', 'run', 'invoke', 'trigger']);
 
 const words = (value: string): string[] => value.split(/[_\-\s]+/).filter(Boolean);
 const displayServer = (value: string): string => value
-  .replace(/^(?:claude_ai_|plugin_)/i, '')
   .split(/[_-]+/)
   .filter(Boolean)
   .filter((part, at, all) => at === 0 || part.toLowerCase() !== all[at - 1]!.toLowerCase())
   .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
   .join(' ');
-
-/** Claude `mcp__s__m` and Codex `s/m` become the same identity. */
-export function serviceIdentity(name: string): { server: string; method: string } | null {
-  if (name.startsWith('mcp__')) {
-    const [, server = '', ...method] = name.split('__');
-    return server && method.length ? { server, method: method.join('__') } : null;
-  }
-  const slash = name.indexOf('/');
-  return slash > 0 && slash < name.length - 1
-    ? { server: name.slice(0, slash), method: name.slice(slash + 1) }
-    : null;
-}
 
 function targetIn(input: Record<string, unknown>, includeName = true): string | undefined {
   const keys = ['id', 'issueId', 'issue_id', 'pageId', 'page_id', 'query', 'path', 'url'];
@@ -59,14 +48,12 @@ function objectIn(method: string, verb: string): string {
   return rest.join(' ').replace(/\bids\b/i, 'items');
 }
 
-/** Classify service capability from normalized identity, annotations, and input. */
+/** Says what a call does from its method, what its server declared about it, and its arguments. */
 export function normalizeServiceAction(
-  name: string,
+  identity: McpCall,
   input: Record<string, unknown> = {},
   annotations: { readOnlyHint?: boolean; destructiveHint?: boolean } = {},
-): ServiceAction | null {
-  const identity = serviceIdentity(name);
-  if (!identity) return null;
+): ServiceAction {
   const server = displayServer(identity.server) || 'Service';
   const delegated = identity.method === 'execute_sentry_tool' && typeof input.name === 'string' &&
     /^[A-Za-z0-9_.:-]+$/.test(input.name) ? input.name : '';

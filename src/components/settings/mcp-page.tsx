@@ -25,7 +25,7 @@ export interface McpInfo {
   transport: string;
   /** The command line, or the address it is reached at. */
   runs?: string;
-  /** Where it comes from: Account, Project, a plugin, claude.ai. */
+  /** Where it comes from: Account, Project, or the plugin it is bundled with. */
   from?: ReactNode;
   /** The plugin it comes with, which the page links to. */
   plugin?: string;
@@ -36,17 +36,17 @@ export interface McpInfo {
   container?: boolean;
 }
 
-export function infoOfServer(s: McpServer, name: string, from: string): McpInfo {
+export function infoOfServer(s: McpServer): McpInfo {
   const vars = Object.keys(s.env ?? {}).map((n) => ({ name: n }));
   return {
-    name,
+    name: s.name,
     title: s.title,
     description: s.description,
     icon: s.icon,
     repository: s.repository,
     transport: s.transport,
-    runs: s.source === 'connector' ? undefined : s.command ? [s.command, ...(s.args ?? [])].join(' ') : s.url,
-    from,
+    runs: s.via ? undefined : s.command ? [s.command, ...(s.args ?? [])].join(' ') : s.url,
+    from: s.from,
     plugin: s.plugin,
     auth: s.auth,
     approval: s.approval,

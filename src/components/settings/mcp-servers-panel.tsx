@@ -27,7 +27,8 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, McpElsewhere, McpServer, McpSource, SettingsScope } from '@/workbench/protocol';
+import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSource, SettingsScope } from '@/workbench/protocol';
+import { useProviderName } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -38,44 +39,14 @@ export function wireScope(scope: Scope): SettingsScope {
   return scope.kind === 'account' ? { scope: 'account', profileId: scope.profileId } : { scope: 'project', projectPath: scope.projectPath, profileId: scope.profileId };
 }
 
-const SOURCE_NAME: Record<McpSource, string> = {
-  user: 'Account',
-  project: 'Project',
-  local: 'Project, this computer',
-  plugin: 'Plugin',
-  connector: 'claude.ai',
-};
-
-/** Comes with a plugin or with claude.ai, so it is switched, never removed here. */
-function bundled(s: McpServer): boolean {
-  return s.source === 'plugin' || s.source === 'connector';
-}
-
-/** `plugin:design:slack` reads as `slack`; `claude.ai Gmail` as `Gmail`. */
-export function shownName(s: McpServer): string {
-  if (s.source === 'plugin') return s.id.split(':').slice(2).join(':') || s.id;
-  if (s.source === 'connector') return s.id.replace(/^claude\.ai /, '');
-  return s.id;
-}
-
-/** Where a server comes from, as its badge says it. */
-function sourceLabel(s: McpServer): string {
-  // A Codex plugin is named `name@marketplace`; the badge says the name.
-  return s.source === 'plugin' && s.plugin ? `${s.plugin.split('@')[0]} plugin` : SOURCE_NAME[s.source];
-}
-
-/** What `mcp.list` answers with: this account's servers, and the other accounts'. */
-type Listed = { servers: McpServer[]; elsewhere?: McpElsewhere[] };
-
-/** Where a new server goes, given the scope and the provider. */
-function sourcesFor(provider: Provider, scope: Scope): McpSource[] {
-  if (scope.kind === 'account') return ['user'];
-  return provider === 'claude' ? ['project', 'local'] : ['project'];
+/** Defined in a file of this scope, not bundled with something else. */
+function placed(s: McpServer, places: McpPlace[]): boolean {
+  return places.some((p) => p.source === s.source);
 }
 
 /** What a server is started by, as one line. */
 function launchOf(s: McpServer): string {
-  if (s.source === 'connector') return 'Connected through claude.ai';
+  if (s.via) return s.via;
   return s.command ? [s.command, ...(s.args ?? [])].join(' ') : s.url ?? '';
 }
 
@@ -122,12 +93,11 @@ export function McpAuthBadge({ server }: { server: McpServer }) {
   );
 }
 
-function AddServer({ provider, scope, onAdded }: { provider: Provider; scope: Scope; onAdded: (servers: McpServer[]) => void }) {
-  const sources = sourcesFor(provider, scope);
+function AddServer({ provider, scope, places, onAdded }: { provider: Provider; scope: Scope; places: McpPlace[]; onAdded: (servers: McpServer[]) => void }) {
   const [open, setOpen] = useState(false);
   const [id, setId] = useState('');
   const [how, setHow] = useState<'command' | 'url' | 'json'>('command');
-  const [source, setSource] = useState<McpSource>(sources[0]);
+  const [source, setSource] = useState<McpSource>(places[0].source);
   const [command, setCommand] = useState('');
   const [url, setUrl] = useState('');
   const [env, setEnv] = useState('');
@@ -151,10 +121,10 @@ function AddServer({ provider, scope, onAdded }: { provider: Provider; scope: Sc
         }
         config = parsed;
       } else if (how === 'url') {
-        config = provider === 'claude' ? { type: 'http', url } : { url };
+        config = { url };
       } else {
         const [cmd, ...args] = command.trim().split(/\s+/);
-        config = provider === 'claude' ? { type: 'stdio', command: cmd, args } : { command: cmd, args };
+        config = { command: cmd, args };
         const pairs = env
           .split('\n')
           .map((l) => l.trim())
@@ -171,7 +141,7 @@ function AddServer({ provider, scope, onAdded }: { provider: Provider; scope: Sc
   const add = async (name: string, config: Record<string, unknown>) => {
     setBusy(true);
     try {
-      const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.add', provider, ...wireScope(scope), source, id: name, config });
+      const { servers } = await sendCommand<McpServerList>({ type: 'mcp.add', provider, ...wireScope(scope), source, id: name, config });
       onAdded(servers);
       setOpen(false);
       setId('');
@@ -210,15 +180,15 @@ function AddServer({ provider, scope, onAdded }: { provider: Provider; scope: Sc
                   <SelectItem value="json">JSON</SelectItem>
                 </SelectContent>
               </Select>
-              {sources.length > 1 && (
-                <Select value={source} onValueChange={(v) => setSource(v as McpSource)}>
+              {places.length > 1 && (
+                <Select value={source} onValueChange={setSource}>
                   <SelectTrigger className="sm:w-52" aria-label="Where">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {sources.map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {SOURCE_NAME[s]}
+                    {places.map((p) => (
+                      <SelectItem key={p.source} value={p.source}>
+                        {p.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -268,8 +238,10 @@ export function McpServersPanel({
   /** Opens the plugin a server comes with on the Plugins tab. */
   onPlugin?: (plugin: string) => void;
 }) {
+  const name = useProviderName(provider);
   const [open, setOpen] = useOpenItem(item, onItem);
   const [servers, setServers] = useState<McpServer[] | null>(null);
+  const [places, setPlaces] = useState<McpPlace[]>([]);
   const [elsewhere, setElsewhere] = useState<McpElsewhere[]>([]);
   const [unread, setUnread] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -280,10 +252,11 @@ export function McpServersPanel({
   useEffect(() => {
     let live = true;
     setUnread(null);
-    sendCommand<Listed>({ type: 'mcp.list', provider, ...wireScope(scope) })
+    sendCommand<McpServerList>({ type: 'mcp.list', provider, ...wireScope(scope) })
       .then((r) => {
         if (!live) return;
         setServers(r.servers);
+        setPlaces(r.places);
         setElsewhere(r.elsewhere ?? []);
       })
       .catch((e: unknown) => live && setUnread(said(e)));
@@ -302,7 +275,7 @@ export function McpServersPanel({
   }, []);
 
   const act = useCallback(
-    async (key: string, run: () => Promise<Listed | { started: boolean; url?: string }>, done?: string) => {
+    async (key: string, run: () => Promise<McpServerList | { started: boolean; url?: string }>, done?: string) => {
       setBusy(key);
       try {
         const r = await run();
@@ -333,14 +306,12 @@ export function McpServersPanel({
     );
   }
 
-  const canToggle = provider === 'codex' || scope.kind === 'project';
+  // One place for the switch column: a list with no server that can be switched has none.
+  const switches = servers.some((s) => s.actions.includes('switch'));
 
-  /** Sign in or out, for a remote server; a connector signs in and out on claude.ai. */
+  /** Sign in or out, for a server whose sign-in the provider lets Atelier change. */
   const signButton = (s: McpServer, key: string) =>
-    s.transport !== 'stdio' &&
-    !s.notLoaded &&
-    !(s.source === 'connector' && s.auth === 'signedIn') &&
-    (s.auth === 'signedIn' ? (
+    s.actions.includes('signOut') ? (
       <Button
         variant="outline"
         size="sm"
@@ -351,7 +322,7 @@ export function McpServersPanel({
       >
         <LogOut /> <span className="hidden sm:inline">Sign out</span>
       </Button>
-    ) : (
+    ) : s.actions.includes('signIn') ? (
       <Button
         variant="outline"
         size="sm"
@@ -362,25 +333,25 @@ export function McpServersPanel({
       >
         <LogIn /> <span className="hidden sm:inline">Sign in</span>
       </Button>
-    ));
+    ) : null;
   const removeServer = (s: McpServer, key: string) =>
     act(key, () => sendCommand({ type: 'mcp.remove', provider, ...wireScope(scope), source: s.source, id: s.id }), 'Removed');
   const toggle = (s: McpServer, key: string, on: boolean) =>
     act(key, () => sendCommand({ type: 'mcp.set-enabled', provider, ...wireScope(scope), source: s.source, id: s.id, enabled: on }));
 
-  // A plugin's page names its server bare; Claude lists it as `plugin:<plugin>:<name>`.
-  const page = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.source === 'plugin' && s.id.endsWith(`:${open}`)) : undefined;
+  // A plugin's page names its server bare, which is not always the id it is listed under.
+  const page = open ? servers.find((s) => s.id === open) ?? servers.find((s) => s.plugin && s.name === open) : undefined;
   const key = page ? `${page.source}:${page.id}` : '';
   const dialog = (
-    <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page ? shownName(page) : 'MCP server'} testId="mcp-dialog">
+    <ItemDialog open={!!page} onClose={() => setOpen(null)} title={page ? page.name : 'MCP server'} testId="mcp-dialog">
       {page && (
         <McpPage
-          info={infoOfServer(page, shownName(page), sourceLabel(page))}
+          info={infoOfServer(page)}
           wide={false}
           onPlugin={onPlugin}
           actions={
             <>
-              {canToggle && (
+              {page.actions.includes('switch') && (
                 <label className="flex items-center gap-2 text-sm text-t-secondary">
                   {busy === key && <Spinner size="2xs" />}
                   On
@@ -394,7 +365,7 @@ export function McpServersPanel({
                 </label>
               )}
               {signButton(page, key)}
-              {!bundled(page) && (
+              {page.actions.includes('remove') && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -418,10 +389,12 @@ export function McpServersPanel({
       <SettingsGroup
         title="MCP servers"
         actions={
-          <div className="flex items-center gap-2">
-            <McpCatalogue provider={provider} scope={scope} source={sourcesFor(provider, scope)[0]} onAdded={setServers} />
-            <AddServer provider={provider} scope={scope} onAdded={setServers} />
-          </div>
+          places.length > 0 && (
+            <div className="flex items-center gap-2">
+              <McpCatalogue provider={provider} scope={scope} source={places[0].source} onAdded={setServers} />
+              <AddServer provider={provider} scope={scope} places={places} onAdded={setServers} />
+            </div>
+          )
         }
       >
         {servers.length === 0 && <p className="p-3 text-sm text-t-tertiary">None</p>}
@@ -431,7 +404,7 @@ export function McpServersPanel({
             // On a phone the row is the name and its state: the icon, the empty
             // place of a missing switch and Remove (on the server's own page) go.
             <div key={key} className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-surface-overlay/40 sm:gap-3" data-testid={`mcp-server-${s.id}`}>
-              {canToggle ? (
+              {s.actions.includes('switch') ? (
                 <Checkbox
                   aria-label={`${s.id} on`}
                   checked={s.enabled}
@@ -440,14 +413,14 @@ export function McpServersPanel({
                   data-testid={`mcp-enabled-${s.id}`}
                 />
               ) : (
-                <span className="hidden size-4 sm:block" />
+                <span className={switches ? 'size-4 shrink-0' : 'hidden size-4 sm:block'} />
               )}
               <KindIcon kind="server" src={s.icon} className="hidden sm:flex" />
               <div
                 className="min-w-0 flex-1 cursor-pointer"
                 role="button"
                 tabIndex={0}
-                aria-label={`Open ${shownName(s)}`}
+                aria-label={`Open ${s.name}`}
                 onClick={(e) => {
                   // The command toggle inside opens itself, not the page.
                   if ((e.target as HTMLElement).closest('[data-row-own]')) return;
@@ -464,15 +437,15 @@ export function McpServersPanel({
                 {/* Wraps: on a phone the badges go below the name, not over it. */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 [&>*]:shrink-0">
                   <Tooltip label={s.id}>
-                    <span className="max-w-full !shrink truncate text-sm font-medium text-t-primary">{shownName(s)}</span>
+                    <span className="max-w-full !shrink truncate text-sm font-medium text-t-primary">{s.name}</span>
                   </Tooltip>
                   {s.title && s.title.toLowerCase() !== s.id.toLowerCase() && <span className="max-w-full !shrink truncate text-xs text-t-tertiary">{s.title}</span>}
                   <Badge variant="outline" size="sm">
                     {s.transport}
                   </Badge>
-                  {(scope.kind === 'project' || bundled(s)) && (
+                  {(scope.kind === 'project' || !placed(s, places)) && (
                     <Badge variant="secondary" size="sm" data-testid={`mcp-source-${s.id}`}>
-                      {sourceLabel(s)}
+                      {s.from}
                     </Badge>
                   )}
                   {s.approval === 'pending' && (
@@ -481,14 +454,14 @@ export function McpServersPanel({
                     </Badge>
                   )}
                   {s.duplicateOf && (
-                    <Tooltip label={`Claude runs ${s.duplicateOf} in its place`}>
+                    <Tooltip label={`${name} runs ${s.duplicateOf} in its place`}>
                       <Badge variant="outline" size="sm" data-testid={`mcp-duplicate-${s.id}`}>
                         Duplicate
                       </Badge>
                     </Tooltip>
                   )}
                   {s.notLoaded && (
-                    <Tooltip label="A claude.ai connector at the same address takes its place">
+                    <Tooltip label={s.notLoaded}>
                       <Badge variant="outline" size="sm" data-testid={`mcp-not-loaded-${s.id}`}>
                         Not loaded
                       </Badge>
@@ -500,11 +473,11 @@ export function McpServersPanel({
                 <Subtitle server={s} />
               </div>
               {signButton(s, key)}
-              <Button variant="ghost" size="sm" className="hidden sm:inline-flex" aria-label={`Open ${shownName(s)}`} onClick={() => setOpen(s.id)} tabIndex={-1}>
+              <Button variant="ghost" size="sm" className="hidden sm:inline-flex" aria-label={`Open ${s.name}`} onClick={() => setOpen(s.id)} tabIndex={-1}>
                 <ChevronRight />
               </Button>
               <ChevronRight aria-hidden className="size-4 shrink-0 text-t-muted sm:hidden" />
-              {bundled(s) ? (
+              {!s.actions.includes('remove') ? (
                 <span className="hidden size-8 sm:block" />
               ) : (
                 <Button
@@ -551,16 +524,16 @@ export function McpServersPanel({
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={busy !== null}
+                  disabled={busy !== null || places.length === 0}
                   onClick={() =>
                     void act(
                       key,
                       () =>
-                        sendCommand<Listed>({
+                        sendCommand<McpServerList>({
                           type: 'mcp.add',
                           provider,
                           ...wireScope(scope),
-                          source: 'user',
+                          source: places[0].source,
                           id: s.id,
                           config: s.config,
                         }),

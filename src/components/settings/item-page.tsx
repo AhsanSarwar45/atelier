@@ -3,8 +3,8 @@
  *
  * A row in a list can say a name and one line; this is where the rest goes:
  * what it is, who makes it, where its source lives, what it adds, and its
- * README. Plugins and servers, Claude and Codex, all open the same page, so
- * the two providers look and work alike.
+ * README. Plugins and servers of every provider open the same page, so all
+ * providers look and work alike.
  */
 'use client';
 

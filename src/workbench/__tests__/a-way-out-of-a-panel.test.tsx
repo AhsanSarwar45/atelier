@@ -34,9 +34,7 @@ vi.mock('@/workbench/live', () => ({
   usePlanUsage: () => ({
     available: false,
     plan: null,
-    session: null,
-    week: null,
-    perModel: [],
+    windows: [],
     credits: null,
     driving: [],
     at: '2026-08-22T09:00:00.000Z',
@@ -96,7 +94,7 @@ const escape = () =>
 const panels = [
   ['the search panel', 'search-panel', (onClose: () => void) => <SearchPanel projectId="p1" projectPath="/tmp/a-project" onClose={onClose} />],
   ['the tokens panel', 'token-view', (onClose: () => void) => <TokenView sessionId="chat-1" onClose={onClose} />],
-  ['the plan usage panel', 'usage-view', (onClose: () => void) => <UsageView onClose={onClose} />],
+  ['the plan usage panel', 'usage-view', (onClose: () => void) => <UsageView provider="claude" onClose={onClose} />],
   // Wears the same shell as the three above and was the one left out of this
   // list, so a break in the shell's way out would have taken it in silence
   // (bw-81wt.26).

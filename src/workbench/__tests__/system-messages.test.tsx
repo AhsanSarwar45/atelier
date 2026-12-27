@@ -16,13 +16,11 @@ import postcss from 'postcss';
 import tailwind from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import type { NoteRank } from '@/workbench/protocol';
+import type { Audience, NoteRank } from '@/workbench/protocol';
 import { lookOf, markOf } from '@/workbench/system-message-style';
 import {
   drawnRows,
-  familyOf,
   FAMILIES,
-  forWhom,
   saidBy,
   type MachineFamily,
 } from '@/workbench/system-messages';
@@ -31,12 +29,22 @@ import type { TranscriptItem } from '@/workbench/use-session';
 
 import config from '../../../tailwind.config';
 
+/** What a provider's adapter says of the kinds these cases use. */
+const SORTED: Record<string, { family: MachineFamily; audience: Audience }> = {
+  'system/api_retry': { family: 'waiting', audience: 'you' },
+  'system/compact_boundary': { family: 'memory', audience: 'you' },
+  'system/status': { family: 'breathing', audience: 'machine' },
+  'user/synthetic': { family: 'stopped', audience: 'you' },
+  conversation_reset: { family: 'memory', audience: 'you' },
+};
+
 /** One note as the reducer stores it. */
 const note = (kind: string, text: string, rank: NoteRank = 'note'): TranscriptItem => ({
   kind: 'note',
   id: `note-${kind}-${text}`,
   rank,
   noteKind: kind,
+  ...SORTED[kind]!,
   text,
   body: null,
 });
@@ -66,48 +74,6 @@ describe('every kind has a family', () => {
     const chips = new Set(FAMILIES.map((f) => lookOf(f).row));
     expect(marks.size).toBe(FAMILIES.length);
     expect(chips.size).toBe(FAMILIES.length);
-  });
-
-  it('reads the loudness, not the wording, where one kind means two things', () => {
-    // A hook that failed is theirs to see; one that worked is the machine breathing.
-    expect(familyOf('system/hook_response', 'note')).toBe('failed');
-    expect(familyOf('system/hook_response', 'detail')).toBe('breathing');
-    // The answer to /compact against the status ping on every request.
-    expect(familyOf('system/status', 'note')).toBe('memory');
-    expect(familyOf('system/status', 'detail')).toBe('breathing');
-  });
-
-  it('keeps an unfamiliar kind at the loudness the driver gave it', () => {
-    expect(familyOf('system/something_new', 'note')).toBe('background');
-    expect(familyOf('system/something_new', 'detail')).toBe('breathing');
-  });
-
-  it('separates who a line is for from how bad it is', () => {
-    // The two axes disagree on purpose, in both directions. A hook that refused
-    // the turn is loud and is still the machine's own business; an agent coming
-    // home fine is quiet news and so is the machine's; an agent that FAILED is
-    // their (the manager's ruling of 2026-08-20).
-    expect(familyOf('system/hook_response', 'note')).toBe('failed');
-    expect(forWhom('system/hook_response', 'note')).toBe('machine');
-    expect(forWhom('system/task_started', 'detail')).toBe('machine');
-    expect(forWhom('system/task_notification', 'detail')).toBe('machine');
-    expect(forWhom('system/task_notification', 'note')).toBe('you');
-    // Their usage limit: nothing to do while the window is open, everything to do
-    // once it has closed.
-    expect(forWhom('rate_limit_event', 'detail')).toBe('machine');
-    expect(forWhom('rate_limit_event', 'note')).toBe('you');
-  });
-
-  it('keeps a kind nobody has ruled on off their screen, not out of the record', () => {
-    expect(forWhom('system/something_new', 'note')).toBe('machine');
-    expect(forWhom('system/something_new', 'detail')).toBe('machine');
-  });
-
-  it('puts a stop, a retry and a compaction in three different families', () => {
-    // The whole point: these were one grey line each and read as the same event.
-    expect(familyOf('user/synthetic', 'note')).toBe('stopped');
-    expect(familyOf('system/api_retry', 'note')).toBe('waiting');
-    expect(familyOf('system/compact_boundary', 'note')).toBe('memory');
   });
 });
 
@@ -148,10 +114,8 @@ describe('their words are theirs, whatever they open with', () => {
     expect(rows[0]!.row).toBe('other');
   });
 
-  it('still reads the shapes for a chat it only follows', () => {
-    // Nothing recorded who wrote this one, so the words are all there is to go
-    // on and the image shape is still worth asking.
-    const rows = drawnRows([typed('[Image: shot.png] what is wrong with this?')]);
+  it('draws one its provider says the program wrote as the machine talking', () => {
+    const rows = drawnRows([inTheirName('[Image: shot.png] what is wrong with this?', 'user/pasted_image')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ row: 'machine', kind: 'user/pasted_image' });
   });
@@ -222,9 +186,16 @@ const typed = (text: string): TranscriptItem => ({
   done: true,
 });
 
-describe('a line the SDK wrote in their name', () => {
+/** A message the program wrote as the user, which its adapter says so of. */
+const inTheirName = (text: string, kind = 'user/synthetic'): TranscriptItem =>
+  ({
+    ...typed(text),
+    machine: { kind, family: 'stopped', audience: 'you', rank: 'note', text, body: null },
+  }) as TranscriptItem;
+
+describe('a line the program wrote in their name', () => {
   it('is the machine talking, and never their own message', () => {
-    const rows = drawnRows([typed('[Request interrupted by user]')]);
+    const rows = drawnRows([inTheirName('[Request interrupted by user]')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ row: 'machine', family: 'stopped', kind: 'user/synthetic' });
     expect(rows.some((r) => r.row === 'other')).toBe(false);
@@ -236,7 +207,10 @@ describe('a line the SDK wrote in their name', () => {
   });
 
   it('folds a run of them the way it folds any other kind', () => {
-    const rows = drawnRows([typed('[Request interrupted by user]'), typed('[Request interrupted by user for tool use]')]);
+    const rows = drawnRows([
+      inTheirName('[Request interrupted by user]'),
+      inTheirName('[Request interrupted by user for tool use]'),
+    ]);
     expect(rows).toHaveLength(1);
     const row = rows[0] as Extract<(typeof rows)[number], { row: 'machine' }>;
     expect(row.lines).toHaveLength(2);

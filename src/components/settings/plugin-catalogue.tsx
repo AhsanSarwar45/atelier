@@ -4,7 +4,7 @@
  * Installing one meant knowing both halves of `plugin@marketplace` and having
  * added the marketplace first, which is a thing you can only do if you already
  * know what is in it. This is the other way in: the marketplaces the account
- * has and the ones Anthropic publishes, read for what they offer, shelved by
+ * has and the ones the provider publishes, read for what they offer, shelved by
  * the category each entry declares, with Install on every row. Installing from
  * a marketplace the account has never added adds it first.
  */
@@ -131,7 +131,7 @@ export function PluginCatalogue({ provider, scope, onInstalled }: { provider: Pr
       .then((r) => {
         if (!live) return;
         setCatalogue(r);
-        // Asked again until Codex has its remote catalogue.
+        // Asked again until the provider has its remote catalogue.
         if (r.refreshing) again = setTimeout(() => setAttempt((n) => n + 1), 5_000);
       })
       .catch((e: unknown) => live && setUnread(said(e)));

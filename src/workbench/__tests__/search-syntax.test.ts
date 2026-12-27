@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { controlsOf, suggestionsFor, taking, tokens, withFilter, withScopes } from '@/workbench/search-syntax';
+import { suggestionsFor } from '@/search/syntax';
+import { chatGrammar, controlsOf, taking, tokens, withFilter, withScopes } from '@/workbench/search-syntax';
 
 describe('the search box and the controls beside it', () => {
   it('reads the words a control owns, and only those', () => {
@@ -32,13 +33,14 @@ describe('the search box and the controls beside it', () => {
   });
 
   it('offers the keys a word starts, and the values a key takes', () => {
-    expect(suggestionsFor('loader ti', [])?.items.map((s) => s.label)).toEqual(['title:']);
-    expect(suggestionsFor('provider:c', [])?.items.map((s) => s.label)).toEqual(['claude', 'codex']);
-    expect(suggestionsFor('project:my', ['my app', 'aspen'])?.items.map((s) => s.insert)).toEqual([
+    const grammar = chatGrammar({ project: ['my app', 'aspen'], provider: ['claude', 'codex', 'made-up'] });
+    expect(suggestionsFor('loader ti', grammar)?.items.map((s) => s.label)).toEqual(['title:']);
+    expect(suggestionsFor('provider:c', grammar)?.items.map((s) => s.label)).toEqual(['claude', 'codex']);
+    expect(suggestionsFor('project:my', grammar)?.items.map((s) => s.insert)).toEqual([
       'project:"my app"',
     ]);
-    expect(suggestionsFor('loader ', [])).toBeNull();
-    const at = suggestionsFor('-from:t', [])!;
+    expect(suggestionsFor('loader ', grammar)).toBeNull();
+    const at = suggestionsFor('-from:t', grammar)!;
     expect(taking('-from:t', at, at.items[0]!)).toBe('-from:terminal ');
   });
 });

@@ -15,8 +15,8 @@
  * sentence rather than as markup.
  *
  * We READ more than we write, because the user's other tools write other
- * things. Claude Code's IDE plugins insert `@file#L12-L40` (JetBrains) and
- * `@file#5-10` (VS Code); Codex inserts the bare path. Pasting any of those in
+ * things. Plugins of JetBrains editors insert `@file#L12-L40`, those of VS Code
+ * `@file#5-10`, and some tools insert the bare path. Pasting any of those in
  * must give the same badge as our own form, so all of them parse and only ours
  * is ever produced (`formatReference`).
  *
@@ -86,9 +86,9 @@ export function canBeginReference(charBefore: string): boolean {
 /** The first character of a path. Excludes the punctuation a sentence uses. */
 const PATH_STARTS = /[A-Za-z0-9_.~/\\@$%+-]/;
 
-/** `#L12-L40` and `#L12`, as Claude Code's JetBrains plugin writes them. */
+/** `#L12-L40` and `#L12`, as the plugins of JetBrains editors write them. */
 const HASH_LINES = /#L(\d+)(?:-L?(\d+))?$/;
-/** `#12-40` and `#12`, as its VS Code plugin writes them. */
+/** `#12-40` and `#12`, as the plugins of VS Code write them. */
 const HASH_NUMBERS = /#(\d+)(?:-(\d+))?$/;
 /** `:12-40`, `:12`, and `:12:7` — the column nobody opens on. */
 const COLON_LINES = /:(\d+)(?:-(\d+)|:\d+)?$/;

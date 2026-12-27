@@ -1,10 +1,10 @@
 /**
  * What a tool call DID, in the words the manager would use for it.
  *
- * The complaint this answers is theirs, 2026-08-24: "whenever claude runs
- * commands, it shows as those raw commands and its difficult for reader to know
- * what it is… it will say that in plain language, for example 'Closed bead
- * efd-dfd'". Seven of every ten calls a chat makes is a shell command, and
+ * The complaint this answers is theirs, 2026-08-24: commands were drawn as raw
+ * commands, "and its difficult for reader to know what it is… it will say that
+ * in plain language, for example 'Closed bead efd-dfd'". Seven of every ten
+ * calls a chat makes is a shell command, and
  * every one of them drew as its own shell, cut at sixty characters — so the row
  * a reader most wants to skim was the one they had to parse.
  *
@@ -29,18 +29,19 @@
  * than the raw shell it replaced, because a reader cannot tell a wrong sentence
  * from a right one. So a grave stage always takes one of the three shown slots.
  *
- * Nothing is imported here at run time — the same reason `sdk-message-text.ts`
- * imports nothing — so `scripts/chat-says-what-it-ran.mjs` can replay the real
- * table over the real record instead of keeping a copy of it that goes stale.
- * What each kind LOOKS like is next door in `ran-look.ts`, and that split is
- * load-bearing rather than tidy: no icon and no Tailwind class is named here.
+ * What each kind LOOKS like is next door in `ran-look.ts`: no icon and no
+ * Tailwind class is named here. A provider's own program is described by its
+ * adapter on the server and read from the provider list.
  */
 
 import { ATELIER_COMMANDS } from './atelier-commands.generated.ts';
 import { ATELIER_LABELS, atelierArgs, BY_EFFECT, canonicalAtelier } from './atelier-labels.ts';
-import { isCodeModeEnvelope, normalizeCommands } from './command-normalization.ts';
+import { normalizeCommands } from './command-normalization.ts';
 import { hereDocumentOpeners, maskHereDocuments, type HereDocument } from './command-structure.ts';
+import { providerList, type ProviderProgram } from './provider-list.ts';
 import { normalizeServiceAction } from './service-action.ts';
+
+import type { CarriedCall, McpCall } from './protocol.ts';
 
 /**
  * The kinds a call can be. The kind decides the mark and the colour, so these
@@ -137,7 +138,6 @@ function visibleStages<T extends { grave: boolean; kind: RanKind }>(all: T[]): T
 /** Heads whose transport grammar command-normalization knows how to peel. */
 const COMMAND_ENVELOPE = /^\s*(?:\/\S*\/)?(?:bash|sh|zsh|dash|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh|env|sudo|doas|command|exec|nohup|setsid|nice|timeout|ssh|docker|podman|kubectl|npx|bunx|pnpm|yarn|rtk)\b/i;
 const SETTING_ENVELOPE = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+(?:\/\S*\/)?(?:bash|sh|zsh|dash|env|sudo|doas|command|exec|nohup|setsid|nice|timeout|ssh|docker|podman|kubectl|npx|bunx|pnpm|yarn|rtk)\b/i;
-const CODE_MODE_START = /^\s*(?:\/\/\s*@exec\b|const\b|let\b|var\b|await\b)/;
 
 /** How long a quoted pattern or a URL may run inside a sentence. */
 const OBJECT = 44;
@@ -1016,21 +1016,6 @@ const HEADS: Record<string, Rule> = {
     say: (a) => has(a, '--help') ? 'Read the project check options' : 'Ran the project checks',
   },
 
-  // Coding-agent CLIs. These are ordinary commands whichever provider issued
-  // them; keeping them here gives Claude and Codex the same sentence.
-  codex: {
-    kind: 'run',
-    say: (a) => {
-      if (has(a, '--version')) return 'Checked the Codex version';
-      if (a[1] !== 'app-server') return `Ran Codex ${brief(a[1] ?? '')}`.trim();
-      if (a.includes('generate-json-schema')) return 'Generated the Codex protocol schema';
-      if (a.includes('generate-ts')) return 'Generated the Codex protocol types';
-      if (has(a, '--help')) return 'Read the Codex app-server options';
-      if (has(a, '--stdio')) return 'Started the Codex app server';
-      return 'Ran the Codex app server';
-    },
-  },
-
   // Version control.
   git: {
     kind: 'vcs',
@@ -1246,7 +1231,6 @@ const HEADS: Record<string, Rule> = {
   poetry: { kind: 'build', say: dependencySaid },
   brew: { kind: 'build', say: dependencySaid },
   'beads-web': { kind: 'run', say: () => 'Ran the workbench' },
-  claude: { kind: 'agent', say: () => 'Ran Claude' },
   'git-branch': { kind: 'run', say: () => 'Ran git-branch' },
   'git-worktree': { kind: 'vcs', say: () => 'Ran git-worktree' },
   check: { kind: 'test', say: () => 'Ran a check' },
@@ -1419,7 +1403,6 @@ function runSaid(argv: string[], tongue: string): string | null {
   const script = object(argv, 1);
   if (!script || script === '-') return `Ran a ${tongue} script`;
   const file = leaf(script);
-  if (/codex-ownership-smoke\.mjs$/.test(file)) return 'Checked Codex ownership in the browser';
   if (/chat-(?:open-cost|opens-fast|typing-cost)\.mjs$/.test(file)) return 'Measured chat performance in the browser';
   if (/\.mjs$/.test(file) && /(?:smoke|browser|chat)/.test(file)) return `Ran the ${brief(file.replace(/\.mjs$/, '').replaceAll('-', ' '))} browser check`;
   return `Ran ${brief(file)}`;
@@ -1537,7 +1520,7 @@ function headOf(argv: string[]): string[] {
 }
 
 const SHORT_HELP = new Set([
-  'cargo', 'codex', 'docker', 'gh', 'git', 'go', 'kubectl',
+  'cargo', 'docker', 'gh', 'git', 'go', 'kubectl',
   'make', 'npm', 'npx', 'pnpm', 'report', 'yarn', 'check',
 ]);
 
@@ -1546,7 +1529,19 @@ const COMMAND_NAME: Record<string, string> = {
   git: 'Git',
 };
 
-const commandName = (head: string): string => COMMAND_NAME[head] ?? head
+/** The program of a provider that `head` runs, as the provider's adapter describes it. */
+const providerProgram = (head: string): ProviderProgram | undefined =>
+  providerList().programs.find((entry) => entry.program === head);
+
+/** What running a provider's own program did: the first of its rules whose words are all there. */
+function providerProgramDid(program: ProviderProgram, argv: string[]): Stage {
+  const rule = program.says.find((entry) => entry.with.every((word) => argv.includes(word)));
+  const text = (rule?.said ?? `Ran ${program.name}`).replace('{1}', brief(argv[1] ?? '')).trim();
+  const kind = rule?.kind ?? program.kind;
+  return { text, kind, grave: kind === 'grave' };
+}
+
+const commandName = (head: string): string => COMMAND_NAME[head] ?? providerProgram(head)?.name ?? head
   .replace(/\.(?:py|mjs|cjs|js|ts|tsx|sh)$/, '')
   .replaceAll('-', ' ');
 
@@ -1578,7 +1573,7 @@ function intentOnlyStage(head: string, argv: string[]): Stage | null {
   const args = modeArgs(argv);
   const called = commandName(head);
   const help = args.includes('--help') || args[0] === 'help' ||
-    (args.length === 1 && args[0] === '-h' && (SHORT_HELP.has(head) || argv[0]!.includes('machinery/')));
+    (args.length === 1 && args[0] === '-h' && (SHORT_HELP.has(head) || providerProgram(head) || argv[0]!.includes('machinery/')));
   if (help) return { text: `Read the ${brief(called)} options`, kind: 'read', grave: false, intentOnly: true };
 
   const version = args.includes('--version') || args[0] === 'version' || (args.length === 1 && args[0] === '-V');
@@ -1698,6 +1693,9 @@ function linkStage(argv: string[], alreadyReal: boolean): Stage | typeof DROPPED
     return { text: directTool.said, kind: directTool.kind, grave: false };
   }
 
+  const program = providerProgram(head);
+  if (program) return providerProgramDid(program, argv);
+
   const rule = HEADS[head];
   if (!rule) {
     // Executable scripts are common in project tooling. Their filename is a
@@ -1723,89 +1721,19 @@ function linkStage(argv: string[], alreadyReal: boolean): Stage | typeof DROPPED
   if (head === 'sed' && !has(argv, '-i')) kind = 'read';
   if (head === 'next' || head === 'vite') kind = startsOrBuilds(object(argv, 1)).kind;
   if (head === 'node' && (text.startsWith('Checked ') || text.startsWith('Measured '))) kind = 'test';
-  if (head === 'codex' && text.startsWith('Generated ')) kind = 'build';
   if (head === 'pdftotext' && text.startsWith('Extracted ')) kind = 'edit';
   if (['pip', 'pip3', 'uv', 'poetry', 'brew'].includes(head) && text.startsWith('Read ')) kind = 'read';
   if (['pip', 'pip3', 'uv', 'poetry', 'brew'].includes(head) && text.startsWith('Removed ')) kind = 'grave';
   return { text, kind, grave: kind === 'grave' };
 }
 
-/** A JavaScript string literal passed as an object property. */
-function jsStringAfter(text: string, property: string): string | null {
-  const at = new RegExp(`(?:\\b${property}|["']${property}["'])\\s*:\\s*`).exec(text);
-  if (!at) return null;
-  const from = at.index + at[0].length;
-  const quote = text.charAt(from);
-  if (quote !== '"' && quote !== "'" && quote !== '`') return null;
-  let out = '';
-  for (let i = from + 1; i < text.length; i++) {
-    const char = text.charAt(i);
-    if (char === quote) return out;
-    if (char !== '\\') { out += char; continue; }
-    const next = text.charAt(++i);
-    if (!next) break;
-    if (next === 'n') out += '\n';
-    else if (next === 'r') out += '\r';
-    else if (next === 't') out += '\t';
-    else out += next;
-  }
-  // Older stored rows may end at the payload limit halfway through a very
-  // large programmatic call. The useful command prefix is still better than
-  // throwing the entire row back to raw JavaScript.
-  return out || null;
-}
-
-/**
- * Older Codex rollouts stored their programmatic orchestration call as Bash.
- * Recognising the envelope here repairs those rows on read and protects
- * imports from any provider version that emits the same shape.
- */
-function agentEnvelopeDid(text: string, shellDepth: number): Ran | null {
-  const code = CODE_MODE_START.test(text);
-  if (code && /\btools\.(?:exec_command|exec)\s*\(/.test(text)) {
-    const command = jsStringAfter(text, 'cmd');
-    if (command) return whatACommandDid(command, shellDepth + 1);
-  }
-  if (code && /\btools\.(?:write_stdin|wait)\s*\(/.test(text)) {
-    return { said: 'Waited for a running command', kind: 'wait', grave: false };
-  }
-  // A patch envelope must itself be the payload. Merely printing or searching
-  // JSON which contains a patch marker is ordinary command data.
-  const directPatch = /^\s*\*\*\* Begin Patch\b/.test(text);
-  if ((code && /\btools\.apply_patch\s*\(/.test(text)) || directPatch) {
-    const paths: string[] = [];
-    const pattern = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
-    const patch = text.replaceAll('\\n', '\n');
-    let hit: RegExpExecArray | null;
-    while ((hit = pattern.exec(patch))) if (hit[1]) paths.push(hit[1]);
-    const target = paths[0] ? brief(place(paths[0])) : '';
-    return {
-      said: paths.length > 1 ? `Changed ${paths.length} files` : target ? `Changed ${target}` : 'Changed files',
-      kind: 'edit', grave: false,
-    };
-  }
-  if (code && /\btools\.view_image\s*\(/.test(text)) {
-    const path = jsStringAfter(text, 'path');
-    return { said: path ? `Looked at ${brief(place(path))}` : 'Looked at an image', kind: 'read', grave: false };
-  }
-  if (code && /\btools\.web__run\s*\(/.test(text)) {
-    return { said: /(?:\bsearch_query|["']search_query["'])\s*:/.test(text) ? 'Searched the web' : 'Used the browser', kind: 'web', grave: false };
-  }
-  if (code && /^(?:const|let|var)\s/.test(text)) {
-    return { said: 'Ran an agent script', kind: 'script', grave: false };
-  }
-  return null;
-}
-
-/** Several semantic commands carried by one provider call, as one result. */
-function commandsDid(commands: string[], shellDepth: number): Ran | null {
-  const ran = commands
-    .map((command) => whatACommandDid(command, shellDepth + 1))
-    .filter((result): result is Ran => result !== null);
+/** Several calls carried by one, as one result. */
+function inOrder(results: (Ran | null)[]): Ran | null {
+  const ran = results.filter((result): result is Ran => result !== null);
   if (!ran.length) return null;
   if (ran.length === 1) return ran[0]!;
 
-  // The provider made these calls in this order. Grave work takes one of the
+  // The agent made these calls in this order. Grave work takes one of the
   // visible slots even when several harmless calls came before it, exactly as
   // it does for a shell chain below.
   const grave = ran.some((result) => result.grave);
@@ -1821,17 +1749,11 @@ export function whatACommandDid(command: string, shellDepth = 0): Ran | null {
   const text = command.trim();
   if (!text) return null;
 
-  // Decode provider code mode and peel process/shell/remote/container wrappers
-  // before any semantic rule sees the command. `Bash`, `exec`, JavaScript and
-  // `/bin/bash -lc` are transport; the executable beneath them is the work.
-  // Dynamic code and unrecognised wrappers stay on the old raw/fallback path.
-  // Do not search an arbitrary (sometimes 20KB) shell script for JavaScript
-  // call names. Observed code-mode envelopes have a declared pragma or start
-  // as orchestration statements.
-  const codeMode = CODE_MODE_START.test(text) && isCodeModeEnvelope(text);
-  if (shellDepth < 8 && (codeMode || COMMAND_ENVELOPE.test(text) || SETTING_ENVELOPE.test(text))) {
-    const source = codeMode ? 'code-mode' : 'direct';
-    const normalized = normalizeCommands(text, source);
+  // Peel process, shell, remote and container wrappers before any rule sees
+  // the command: `/bin/bash -lc` is transport, the executable beneath it is
+  // the work. An unrecognised wrapper draws as the command it was typed as.
+  if (shellDepth < 8 && (COMMAND_ENVELOPE.test(text) || SETTING_ENVELOPE.test(text))) {
+    const normalized = normalizeCommands(text);
     const semantic = normalized.commands.map((item) => item.command);
     const changed = semantic.length > 1 || (semantic.length === 1 && semantic[0]!.trim() !== text);
     if (changed) {
@@ -1839,12 +1761,9 @@ export function whatACommandDid(command: string, shellDepth = 0): Ran | null {
       // supply the label. Calling an opaque child "Read the environment" or
       // "Ran Docker" merely because its launcher is known is the same category
       // error as calling a presentation "Ran Atelier".
-      return commandsDid(semantic, shellDepth);
+      return inOrder(semantic.map((inner) => whatACommandDid(inner, shellDepth + 1)));
     }
   }
-
-  const envelope = shellDepth < 4 ? agentEnvelopeDid(text, shellDepth) : null;
-  if (envelope) return envelope;
 
   const stages: Stage[] = [];
   let missed = 0;
@@ -1895,7 +1814,7 @@ export function whatACommandDid(command: string, shellDepth = 0): Ran | null {
       // A wrapper can sit inside one link of a larger chain. Normalizing only
       // the whole command misses `prepare && docker exec app pytest` and calls
       // the second stage Docker. Peel this link with the same declared wrapper
-      // grammars used at the provider boundary, then classify its real command.
+      // grammars used for the whole command, then classify its real command.
       const assignmentOnly = substitutions.length > 0 && /^\s*[A-Za-z_][A-Za-z0-9_]*=\$\(/.test(link.text);
       if (assignmentOnly) continue;
       if (shellDepth < 8) {
@@ -2014,11 +1933,8 @@ const BROWSER: Record<string, string> = {
   emulate: 'Emulated a device',
 };
 
-/** `mcp__chrome-devtools__take_screenshot` → what that actually is. */
-function mcpSaid(name: string, input: Record<string, unknown>): Ran | null {
-  const identity = name.startsWith('mcp__')
-    ? { server: name.split('__')[1] ?? '', method: name.split('__').slice(2).join('__') }
-    : { server: name.slice(0, name.indexOf('/')), method: name.slice(name.indexOf('/') + 1) };
+/** `take_screenshot` of `chrome-devtools` → what that actually is. */
+function mcpSaid(identity: McpCall, input: Record<string, unknown>): Ran {
   if (identity.server === 'chrome-devtools') {
     const saved = arg(input, 'filePath', 'requestFilePath', 'responseFilePath');
     if (saved && identity.method === 'take_screenshot') return { said: `Saved a screenshot to ${brief(place(saved))}`, kind: 'edit', grave: false };
@@ -2027,19 +1943,19 @@ function mcpSaid(name: string, input: Record<string, unknown>): Ran | null {
     const did = BROWSER[identity.method];
     if (did) return { said: did, kind: 'web', grave: false };
   }
-  const action = normalizeServiceAction(name, input, {
+  const action = normalizeServiceAction(identity, input, {
     readOnlyHint: input.readOnlyHint === true,
     destructiveHint: input.destructiveHint === true,
   });
-  return action ? { said: action.summary, kind: action.risk === 'destructive' ? 'grave' : 'net', grave: action.risk === 'destructive' } : null;
+  return { said: action.summary, kind: action.risk === 'destructive' ? 'grave' : 'net', grave: action.risk === 'destructive' };
 }
 
 /**
  * Every tool the chat can call that is not a shell command.
  *
- * `Grep`, `Glob` and `WebFetch` are the SDK's own names for these, and a row
- * that prints one is showing the user the machine's word rather than their —
- * the same fault `sdk-message-text.ts` answers for the machine's states.
+ * These are Atelier's own names for them. An adapter on the server translates
+ * the names its provider uses, so a tool has one entry here whichever provider
+ * called it.
  */
 const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   Read: (i) => ({ said: `Read ${file(i, 'file_path', 'notebook_path')}`, kind: 'read', grave: false }),
@@ -2082,29 +1998,21 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   },
   BashOutput: () => ({ said: 'Checked a background command', kind: 'system', grave: false }),
   Wait: () => ({ said: 'Waited for a running command', kind: 'wait', grave: false }),
-  wait: () => ({ said: 'Waited for a running command', kind: 'wait', grave: false }),
   KillShell: () => ({ said: 'Stopped a background command', kind: 'grave', grave: true }),
   Agent: (i) => {
-    const what = arg(i, 'description', 'prompt', 'message');
-    const who = arg(i, 'subagent_type', 'task_name');
+    const what = arg(i, 'description', 'prompt');
+    const who = arg(i, 'subagent_type');
     const article = who && /^[aeiou]/i.test(who) ? 'an' : 'a';
     return { said: `Started ${who ? `${article} ${who} subagent` : 'a subagent'}${what ? ` to ${brief(what, 48)}` : ''}`, kind: 'agent', grave: false };
   },
   Task: (i) => CALLS.Agent!(i),
   SendMessage: (i) => ({ said: `Messaged ${brief(arg(i, 'to')) || 'a subagent'}`, kind: 'agent', grave: false }),
   ListAgents: () => ({ said: 'Listed the subagents', kind: 'agent', grave: false }),
-  spawn_agent: (i) => CALLS.Agent!(i),
-  followup_task: (i) => ({ said: `Gave ${brief(arg(i, 'target')) || 'a subagent'} more work`, kind: 'agent', grave: false }),
-  send_message: (i) => ({ said: `Messaged ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'agent', grave: false }),
-  interrupt_agent: (i) => ({ said: `Stopped ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'grave', grave: true }),
-  close_agent: (i) => ({ said: `Closed ${brief(arg(i, 'target')) || 'a subagent'}`, kind: 'grave', grave: true }),
-  resume_agent: (i) => ({ said: `Started ${brief(arg(i, 'id')) || 'a subagent'} again`, kind: 'agent', grave: false }),
-  list_agents: () => ({ said: 'Listed the subagents', kind: 'agent', grave: false }),
-  wait_agent: (i) => ({
-    said: `Waited for ${brief(arg(i, 'target', 'id')) || 'a subagent'}`,
-    kind: 'agent',
-    grave: false,
-  }),
+  FollowUpAgent: (i) => ({ said: `Gave ${brief(arg(i, 'to')) || 'a subagent'} more work`, kind: 'agent', grave: false }),
+  StopAgent: (i) => ({ said: `Stopped ${brief(arg(i, 'to')) || 'a subagent'}`, kind: 'grave', grave: true }),
+  CloseAgent: (i) => ({ said: `Closed ${brief(arg(i, 'to')) || 'a subagent'}`, kind: 'grave', grave: true }),
+  ResumeAgent: (i) => ({ said: `Started ${brief(arg(i, 'to')) || 'a subagent'} again`, kind: 'agent', grave: false }),
+  WaitForAgent: (i) => ({ said: `Waited for ${brief(arg(i, 'to')) || 'a subagent'}`, kind: 'agent', grave: false }),
   TaskCreate: (i) => {
     const what = arg(i, 'description', 'title');
     return { said: what ? `Started work on ${brief(what, 48)}` : 'Started a task', kind: 'agent', grave: false };
@@ -2135,7 +2043,6 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   },
   SendUserFile: () => ({ said: 'Sent you a file', kind: 'agent', grave: false }),
   AskUserQuestion: () => ({ said: 'Asked you a question', kind: 'agent', grave: false }),
-  request_user_input: () => ({ said: 'Asked you a question', kind: 'agent', grave: false }),
   SendFeedback: () => ({ said: 'Sent feedback', kind: 'net', grave: false }),
   ExitPlanMode: () => ({ said: 'Proposed a plan', kind: 'agent', grave: false }),
   EnterPlanMode: () => ({ said: 'Started planning', kind: 'agent', grave: false }),
@@ -2149,13 +2056,7 @@ const CALLS: Record<string, (input: Record<string, unknown>) => Ran | null> = {
   CronDelete: () => ({ said: 'Removed a scheduled job', kind: 'grave', grave: true }),
 };
 
-/**
- * Every command word the table has a sentence for, and every tool that is not
- * a command. Handed out so the check that replays their whole record
- * (scripts/chat-says-what-it-ran.mjs) can report what is covered against the
- * real table rather than against a second copy of it that goes stale.
- */
-export const KNOWN_HEADS: string[] = Object.keys(HEADS);
+/** Every tool the table has a sentence for, for the test that reads them all. */
 export const KNOWN_TOOLS: string[] = Object.keys(CALLS);
 
 /**
@@ -2197,54 +2098,23 @@ export function ranOfAcp(kind: string | null | undefined): RanKind | null {
  *
  * Null is not a failure: it is the manager's own ruling that a command no rule
  * recognises draws as itself, so the caller keeps whatever it drew before.
+ *
+ * `call` says what the name and the arguments do not: the MCP server that was
+ * asked, and the calls this one carried.
  */
-export function whatItRan(name: string, input: Record<string, unknown>): Ran | null {
+export function whatItRan(
+  name: string,
+  input: Record<string, unknown>,
+  call: { mcp?: McpCall; carries?: CarriedCall[] } = {},
+): Ran | null {
+  if (call.carries?.length) return inOrder(call.carries.map((inner) => whatItRan(inner.name, inner.input)));
+  if (call.mcp) return mcpSaid(call.mcp, input ?? {});
   if (name === 'Bash') {
     const command = input.command;
     return typeof command === 'string' ? whatACommandDid(command) : null;
   }
-  if (name.indexOf('mcp__') === 0 || name.includes('/')) return mcpSaid(name, input);
   const known = CALLS[name];
   return known ? known(input ?? {}) : null;
-}
-
-/**
- * One line naming what a tool call is about to do, for the feed and the card.
- *
- * The sentence when a rule knows the call, and the raw form when none does —
- * which is the manager's own ruling, that a command nothing recognises stays
- * exactly as it reads today. It lives here rather than beside the driver so
- * that the sidecar and the browser run one copy of the choice between them: a
- * chat says "Ran the tests" while it is running them, asks permission in the
- * same words, and settles onto the very same row (bw-7ks.24.6).
- *
- * Hand it the arguments AFTER they are cut down, the ones that go on the wire.
- * Reading the whole command here and the cut one in the browser would let a
- * delete past the cut be named by one side and not the other.
- */
-export function toolTitle(name: string, input: Record<string, unknown>): string {
-  return whatItRan(name, input)?.said ?? rawTitle(name, input);
-}
-
-/**
- * The raw form a row's title had before any of this: the tool's own name and
- * whatever argument it carried, cut to sixty characters.
- *
- * Kept as its own function because two places want it whatever the rules say.
- * `toolTitle` falls back to it for a command no rule knows — the manager's own
- * ruling — and the permission card uses it and nothing else, on purpose: a
- * reader being asked whether to allow something is entitled to the literal text
- * that will run. `rm -rf dist` and `rm -rf /` are the same sentence and very
- * different commands (bw-7ks.24.6).
- */
-export function rawTitle(name: string, input: Record<string, unknown>): string {
-  const p = (input.file_path ?? input.path ?? input.notebook_path) as string | undefined;
-  if (p) return `${name} ${p.split('/').slice(-2).join('/')}`;
-  const cmd = input.command as string | undefined;
-  if (cmd) return `${name} ${cmd.slice(0, 60)}`;
-  const pattern = (input.pattern ?? input.query) as string | undefined;
-  if (pattern) return `${name} ${pattern.slice(0, 60)}`;
-  return name;
 }
 
 /**

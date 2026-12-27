@@ -1,85 +1,96 @@
-"use client";
+'use client';
 
-import { useSyncExternalStore } from 'react';
+/** The list of providers on a screen: read once, kept, and drawn again when it changes. */
 
-import { sendCommand } from './use-session';
+import { useCallback, useSyncExternalStore } from 'react';
 
-import type { Provider, ModelChoice } from './protocol';
+import { modelName, modelWords } from '@/workbench/model-names';
+import type { ModelChoice, Provider } from '@/workbench/protocol';
+import {
+  emptyProviderList,
+  onProviderList,
+  providerInfo,
+  providerList,
+  providerListAge,
+  providerListIsShown,
+  providerName,
+  setProviderList,
+  type ModelMaker,
+  type ProviderInfo,
+  type ProviderList,
+  type ProviderProgram,
+} from '@/workbench/provider-list';
+import { sendCommand } from '@/workbench/use-session';
 
-export interface ProviderAvailability {
-  provider: Provider;
-  name: string;
-  available: boolean;
-  path: string | null;
-  installUrl: string;
-  models: ModelChoice[];
-  availabilityReason?: string | null;
-}
+export * from '@/workbench/provider-list';
 
-const fallback: ProviderAvailability[] = [
-  { provider: 'claude', name: 'Claude', available: false, path: null, installUrl: 'https://docs.anthropic.com/en/docs/claude-code', models: [] },
-  { provider: 'codex', name: 'Codex', available: false, path: null, installUrl: 'https://developers.openai.com/codex/cli', models: [] },
-  { provider: 'local', name: 'Local models', available: false, path: null, installUrl: 'https://block.github.io/goose/docs/getting-started/providers', models: [] },
-];
+/** How long an answer is good for. Every icon asks for the list, so a screen of chats asks once. */
+const FRESH_MS = 10_000;
 
-let snapshot = fallback;
 let request: Promise<void> | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 100;
-const listeners = new Set<() => void>();
 
 function loadProviders(): void {
-  if (request) return;
-  request = sendCommand<{ providers: ProviderAvailability[] }>({ type: 'providers.list' })
+  if (request || providerListAge() < FRESH_MS) return;
+  request = sendCommand<{ providers: ProviderInfo[]; makers?: ModelMaker[]; programs?: ProviderProgram[] }>({ type: 'providers.list' })
     .then((answer) => {
       if (!Array.isArray(answer.providers)) throw new Error('providers.list returned no providers');
-      snapshot = answer.providers;
+      setProviderList({
+        providers: answer.providers,
+        makers: answer.makers ?? [],
+        programs: answer.programs ?? [],
+        read: 'ready',
+      });
       retryDelay = 100;
-      listeners.forEach((listener) => listener());
     })
     .catch(() => {
-      if (listeners.size === 0) return;
+      if (!providerListIsShown()) return;
+      if (providerList().read === 'loading') setProviderList({ read: 'failed' });
       retry = setTimeout(loadProviders, retryDelay);
       retryDelay = Math.min(retryDelay * 2, 2_000);
     })
-    .finally(() => { request = null; });
+    .finally(() => {
+      request = null;
+    });
 }
 
 function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
+  const stop = onProviderList(listener);
   loadProviders();
   return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && retry) {
+    stop();
+    if (!providerListIsShown() && retry) {
       clearTimeout(retry);
       retry = undefined;
     }
   };
 }
 
-export function useProviders() {
-  return useSyncExternalStore(subscribe, () => snapshot, () => fallback);
+export function useProviderList(): ProviderList {
+  return useSyncExternalStore(subscribe, providerList, emptyProviderList);
 }
 
-/** Availability is a server fact; no caller may infer it from a CLI or model name. */
-export function providerIsAvailable(providers: ProviderAvailability[], provider: Provider): boolean {
-  return providers.some((entry) => entry.provider === provider && entry.available);
+export function useProviders(): ProviderInfo[] {
+  return useProviderList().providers;
 }
 
-export function firstAvailableProvider(providers: ProviderAvailability[]): Provider | null {
-  return providers.find((entry) => entry.available)?.provider ?? null;
+export function useProvider(provider: Provider | null | undefined): ProviderInfo | undefined {
+  return providerInfo(useProviders(), provider);
 }
 
-/**
- * Why a provider cannot be started, in one line the user can act on.
- *
- * "Install Local models: <url>" is the wrong sentence for the commonest way
- * local is unavailable — the adapter is installed and the runtime simply is
- * not running — and it sends the user to a download page for software they
- * already have. When the server said what is actually missing, that is what is
- * shown; the install line is the fallback for a provider that has none
- * (bw-u6cl.9).
- */
-export function whyUnavailable(provider: Pick<ProviderAvailability, 'name' | 'installUrl' | 'availabilityReason'>): string {
-  return provider.availabilityReason ?? `Install ${provider.name}: ${provider.installUrl}`;
+export function useProviderName(provider: Provider | null | undefined): string {
+  return providerName(useProviders(), provider);
+}
+
+/** What to call a model on this screen, from its id and the name it was announced with. */
+export function useModelName(): (wire: string | null | undefined, announced?: string | null) => string | null {
+  const { makers } = useProviderList();
+  return useCallback((wire, announced) => modelName(makers, wire ?? null, announced), [makers]);
+}
+
+/** The same, for a chat whose model picker's list is at hand. */
+export function useModelWords(): (model: string | null, models: ModelChoice[]) => string | null {
+  const { makers } = useProviderList();
+  return useCallback((model, models) => modelWords(makers, model, models), [makers]);
 }

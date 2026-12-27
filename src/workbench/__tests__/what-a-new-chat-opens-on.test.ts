@@ -21,6 +21,8 @@ const asked: { path: string; method: string; body: unknown }[] = [];
 /** What the fake app answers next, or an error to throw instead. */
 let answers: unknown = { provider: null, profiles: {}, migrated: false };
 let refuse: Error | null = null;
+/** The providers the fake app knows; it refuses a migration that names another. */
+const KNOWN = ['claude', 'codex', 'ask'];
 
 vi.mock('@/lib/api', () => ({
   request: async (path: string, options?: RequestInit) => {
@@ -30,6 +32,8 @@ vi.mock('@/lib/api', () => ({
       method: options?.method ?? 'GET',
       body: options?.body ? JSON.parse(String(options.body)) : undefined,
     });
+    const named = path.endsWith('/migration') ? (JSON.parse(String(options?.body)) as { provider: string }).provider : null;
+    if (named && !KNOWN.includes(named)) return new Response(`${named} is not a provider`, { status: 422 });
     return new Response(JSON.stringify(answers), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -93,12 +97,17 @@ describe('what a new chat opens on', () => {
     expect(localStorage.getItem(NEW_CHAT_DEFAULT)).toBe('claude');
   });
 
-  it('drops a value this app never wrote without asking the app about it', async () => {
-    localStorage.setItem(NEW_CHAT_DEFAULT, 'gemini');
+  it('drops a value the app does not know, and opens on what the app holds', async () => {
+    localStorage.setItem(NEW_CHAT_DEFAULT, 'retired');
+    answers = { provider: 'claude', profiles: {}, migrated: false };
 
-    await loadNewChatDefaults();
+    const now = await loadNewChatDefaults();
 
-    expect(asked).toEqual([{ path: '/api/settings/new-chat', method: 'GET', body: undefined }]);
+    expect(asked.map((one) => [one.method, one.path])).toEqual([
+      ['POST', '/api/settings/new-chat/migration'],
+      ['GET', '/api/settings/new-chat'],
+    ]);
+    expect(now.provider).toBe('claude');
     expect(localStorage.getItem(NEW_CHAT_DEFAULT)).toBeNull();
   });
 

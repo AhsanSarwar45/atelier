@@ -11,8 +11,7 @@ import {
   saveNewChatProvider,
   type NewChatDefaults,
 } from '@/workbench/new-chat-defaults';
-import type { Provider } from '@/workbench/protocol';
-import { providerName } from '@/workbench/provider-icon';
+import { useProviders } from '@/workbench/providers';
 
 const NONE = 'none';
 
@@ -23,6 +22,7 @@ const NONE = 'none';
 export function NewChatSettings() {
   const [defaults, setDefaults] = useState<NewChatDefaults | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const providers = useProviders();
 
   useEffect(() => {
     let live = true;
@@ -45,15 +45,18 @@ export function NewChatSettings() {
         <Select
           value={defaults?.provider ?? NONE}
           disabled={!defaults}
-          onValueChange={(value) => save(() => saveNewChatProvider(value === NONE ? null : (value as Provider)))}
+          onValueChange={(value) => save(() => saveNewChatProvider(value === NONE ? null : value))}
         >
           <SelectTrigger className="w-44" aria-label="Agent for new chats" data-testid="new-chat-provider">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>Not set</SelectItem>
-            <SelectItem value="claude">{providerName('claude')}</SelectItem>
-            <SelectItem value="codex">{providerName('codex')}</SelectItem>
+            {providers.map(({ provider, name }) => (
+              <SelectItem key={provider} value={provider}>
+                {name}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </SettingRow>

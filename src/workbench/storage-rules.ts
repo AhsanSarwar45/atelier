@@ -9,6 +9,7 @@
  */
 import type { CleanupConditions, StorageAgeId, StoragePartId, StorageRule } from '@/lib/api';
 import { newId } from '@/workbench/protocol';
+import { providerInfo, type ProviderInfo } from '@/workbench/provider-list';
 
 export const UNIT_DAYS: Record<StorageRule['unit'], number> = { days: 1, weeks: 7, months: 30 };
 
@@ -27,18 +28,21 @@ export const UNITS: { id: StorageRule['unit']; label: string; one: string }[] = 
   { id: 'months', label: 'Months', one: 'month' },
 ];
 
-export const PART_LABELS: Record<StoragePartId, string> = {
+const PART_LABELS: Record<StoragePartId, string> = {
   chats: 'Chats',
   archive: 'Archived chats',
   media: 'Images and files',
-  claude: 'Claude Code',
-  codex: 'Codex',
   search: 'Search index',
   skills: 'Skills',
   browser: 'Browser',
   backups: 'Backups',
   other: 'Other',
 };
+
+/** What a part is called. The files of a provider are called after its program. */
+export function partLabel(part: StoragePartId, providers: ProviderInfo[]): string {
+  return PART_LABELS[part] ?? providerInfo(providers, part)?.cliName ?? part;
+}
 
 export const AGE_LABELS: Record<StorageAgeId, string> = {
   week: 'Last 7 days',

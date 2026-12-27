@@ -22,7 +22,7 @@ import { PermissionCard } from '@/workbench/ask-cards';
 import { AutoApprovePicker } from '@/workbench/chat-tab';
 import { asView, foldAll, reduce, EMPTY, type TranscriptAsk } from '@/workbench/fold';
 import { type AskOption, type WbpEvent } from '@/workbench/protocol';
-import { PERMISSION_MODE } from '@/workbench/sdk-message-text';
+import { providerList } from '@/workbench/provider-list';
 
 const sendCommand = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock('@/workbench/use-session', async (real) => ({
@@ -76,7 +76,9 @@ describe('auto-approve is its own setting, beside the permission mode', () => {
   } as WbpEvent;
 
   it('is no longer one of the modes', () => {
-    expect(PERMISSION_MODE.atelierAuto).toBeUndefined();
+    const { providers } = providerList();
+    expect(providers.length).toBeGreaterThan(0);
+    expect(providers.flatMap((one) => (one.modes ?? []).map((mode) => mode.id))).not.toContain('atelierAuto');
   });
 
   it('is on in plan mode, and changing one leaves the other alone, down both paths', () => {

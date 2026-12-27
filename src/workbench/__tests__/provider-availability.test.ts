@@ -2,22 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   firstAvailableProvider,
+  providerInfo,
   providerIsAvailable,
+  providerList,
   whyUnavailable,
-  type ProviderAvailability,
+  type ProviderInfo,
 } from '@/workbench/providers';
 
 const providers = (
-  ...states: Array<['claude' | 'codex' | 'local', boolean]>
-): ProviderAvailability[] =>
-  states.map(([provider, available]) => ({
-    provider,
-    available,
-    name: provider,
-    path: null,
-    installUrl: '',
-    models: [],
-  }));
+  ...states: Array<[provider: string, available: boolean]>
+): ProviderInfo[] =>
+  states.map(([provider, available]) => ({ ...providerInfo(providerList().providers, provider)!, available }));
 
 describe('provider availability', () => {
   it('selects the first provider the backend says can really launch', () => {

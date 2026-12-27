@@ -1,7 +1,7 @@
 /**
- * A provider's settings, drawn from the schema: one row per key, the control
- * that edits it, and a word on where the value in force comes from when that
- * is not the file being edited.
+ * A provider's settings, drawn from its adapter's schema: one row per key, the
+ * control that edits it, and a word on where the value in force comes from when
+ * that is not the file being edited.
  *
  * Every change is written at once, to one file — the account's own, or the
  * project's shared or local file — and the screen redraws from what the server
@@ -9,14 +9,12 @@
  */
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 
-
-import { pagesFor, type Provider, type Control, type SettingDef } from '@/components/settings/provider-schema';
+import type { Control, ProviderPageDef, ProviderSchema, SettingDef } from '@/components/settings/provider-schema';
 import {
   effective,
   getPath,
-  layerName,
   readSettings,
   writeSettings,
   type Layer,
@@ -24,6 +22,7 @@ import {
   type SettingsView,
 } from '@/components/settings/provider-settings-api';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { useProviderModels } from '@/components/settings/use-provider-models';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,9 +32,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useProviderModels } from '@/components/settings/use-provider-models';
 import { cn } from '@/lib/utils';
-import { sendCommand } from '@/workbench/use-session';
+import type { Provider } from '@/workbench/protocol';
 
 const UNSET = '__unset__';
 
@@ -62,28 +60,6 @@ function pairsOf(value: unknown): string {
     .join('\n');
 }
 
-/** The names of the scope's own output styles, without `.md`. */
-function useOutputStyles(scope: Scope, wanted: boolean): string[] {
-  const [names, setNames] = useState<string[]>([]);
-  const scopeKey = JSON.stringify(scope);
-  useEffect(() => {
-    if (!wanted) return;
-    let live = true;
-    const where = scope.kind === 'account' ? { profileId: scope.profileId } : { projectPath: scope.projectPath };
-    sendCommand<{ files: { provider: string; category: string; name: string }[] }>({ type: 'agent-files.list', ...where })
-      .then(({ files }) => {
-        if (!live) return;
-        setNames(files.filter((f) => f.provider === 'claude' && f.category === 'output-styles').map((f) => f.name.replace(/\.md$/, '')));
-      })
-      .catch(() => live && setNames([]));
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, wanted]);
-  return names;
-}
-
 function ChoiceControl({
   control,
   value,
@@ -100,15 +76,14 @@ function ChoiceControl({
   provider: Provider;
 }) {
   const text = asText(value);
-  const styles = useOutputStyles(scope, control.plus === 'outputStyles');
-  const listed = control.plus === 'models' || control.plus === 'efforts';
+  const listed = control.plus !== undefined;
   const offered = useProviderModels(listed ? provider : null, scope.profileId, scope.kind === 'project' ? scope.projectPath : undefined);
   const own =
     control.plus === 'models'
       ? offered.models.filter((c) => c.value !== 'default')
       : control.plus === 'efforts'
         ? offered.efforts
-        : styles.map((name) => ({ value: name, label: name, hint: 'Yours' }));
+        : [];
   // A value the provider ignores from this kind of file is not offered here,
   // so the user is never handed a choice that does nothing (bw-6ecp.10).
   const honoured = control.choices.filter((c) => !c.scopes || c.scopes.includes(scope.kind));
@@ -335,13 +310,41 @@ function SettingControl({
   }
 }
 
+/** A page's own note, and the section of this app it leads to: this project's, on a project's screen. */
+function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>; scope: Scope }) {
+  const link = note.link;
+  const parts: Record<string, string> = link?.guidance ? { guidance: link.guidance } : {};
+  const open = (event: MouseEvent) => {
+    if (!link || scope.kind !== 'project') return;
+    event.preventDefault();
+    const destination = new URL(window.location.href);
+    destination.searchParams.set('settings', link.section);
+    for (const [key, value] of Object.entries(parts)) destination.searchParams.set(key, value);
+    window.location.assign(destination);
+  };
+  return (
+    <p className="mb-4 text-sm text-t-secondary" data-testid="settings-page-note">
+      {note.text}{' '}
+      {link && (
+        <Button mode="link" underlined="solid" size="inherit" asChild>
+          <a href={`/settings?${new URLSearchParams({ section: link.section, ...parts })}`} onClick={open}>
+            {link.label}
+          </a>
+        </Button>
+      )}
+    </p>
+  );
+}
+
 export function ProviderSettingsPanel({
   provider,
+  schema,
   scope,
   page,
   layer,
 }: {
   provider: Provider;
+  schema: ProviderSchema;
   scope: Scope;
   /** Which of the schema's pages to draw. */
   page: string;
@@ -383,7 +386,7 @@ export function ProviderSettingsPanel({
     [provider, scopeKey, layer],
   );
 
-  const drawn = useMemo(() => pagesFor(provider).find((p) => p.id === page), [provider, page]);
+  const drawn = useMemo(() => schema.pages.find((p) => p.id === page), [schema, page]);
   const target = view?.files.find((f) => f.layer === layer);
 
   if (unread) {
@@ -399,11 +402,7 @@ export function ProviderSettingsPanel({
 
   return (
     <div data-testid={`provider-settings-${provider}-${page}`}>
-      {provider === 'claude' && page === 'defaults' && <p className="mb-4 text-sm text-t-secondary" data-testid="shared-output-style-link">Output styles are managed in Agent guidance for all providers. Claude’s native output-style setting does not apply to Atelier chats. <Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&guidance=output_style" onClick={event => {
-        if (scope.kind !== 'project') return;
-        event.preventDefault();
-        const destination = new URL(window.location.href); destination.searchParams.set('settings', 'library'); destination.searchParams.set('guidance', 'output_style'); window.location.assign(destination);
-      }}>Manage output styles</a></Button></p>}
+      {drawn.note && <PageNote note={drawn.note} scope={scope} />}
       {refused && (
         <Panel tone="danger" role="alert" className="mb-4 text-sm text-danger">
           {refused}
@@ -416,8 +415,8 @@ export function ProviderSettingsPanel({
           <SettingsGroup key={group.id} title={group.title} description={group.description} data-testid={`settings-group-${group.id}`}>
             {rows.map((def) => {
               const own = target ? getPath(target.value, def.key) : undefined;
-              const inForce = effective(view, def.key);
-              const elsewhere = inForce.layer && inForce.layer !== layer && inForce.value !== undefined;
+              const inForce = effective(view, schema.layers, def.key);
+              const elsewhere = inForce.layer !== null && inForce.layer.id !== layer;
               const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;
               const wide = def.control.kind === 'list' || def.control.kind === 'map';
               return (
@@ -438,7 +437,7 @@ export function ProviderSettingsPanel({
                       {elsewhere && (
                         <span className="mt-1 block">
                           <Badge variant="secondary" size="sm" >
-                            {layerName(inForce.layer!)}: {asText(inForce.value)}
+                            {inForce.layer!.name}: {asText(inForce.value)}
                           </Badge>
                         </span>
                       )}

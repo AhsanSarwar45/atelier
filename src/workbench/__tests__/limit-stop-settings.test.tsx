@@ -41,7 +41,7 @@ function reading(session: number, week: number): PlanUsage {
     resetsAt: null,
     severity: 'normal' as const,
   });
-  return { ...NOTHING_KNOWN, available: true, session: window('session', '5-hour', session), week: window('week', 'Week', week) };
+  return { ...NOTHING_KNOWN, available: true, windows: [window('session', '5-hour', session), window('week', 'Week', week)] };
 }
 
 afterEach(() => {

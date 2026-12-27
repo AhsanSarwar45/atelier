@@ -218,10 +218,7 @@ const NO_CHECKOUTS: readonly string[] = [];
  * from the one being worked in (bw-dmoe). Nothing known until the stream
  * speaks, which the chip draws as no chip at all rather than as a zero.
  */
-const usage = new Map<string, PlanUsage>([
-  [usageKey('claude', null), NOTHING_KNOWN],
-  [usageKey('codex', null), NOTHING_KNOWN],
-]);
+const usage = new Map<string, PlanUsage>();
 
 /** The accounts stopped at their stop level, by `usageKey`, with the level. */
 let stoppedAccounts: Record<string, number> = {};
@@ -272,7 +269,7 @@ function figureSaid(key: string): void {
 
 /** Back to nothing known, which the chip draws as no chip rather than a zero. */
 function letFigureGo(key: string): void {
-  if (usage.get(key) === NOTHING_KNOWN) return;
+  if ((usage.get(key) ?? NOTHING_KNOWN) === NOTHING_KNOWN) return;
   usage.set(key, NOTHING_KNOWN);
   announce();
 }
@@ -438,8 +435,10 @@ function absorb(frame: WatchFrame): void {
     return;
   }
   if (frame.kind === 'usage') {
-    const key = usageKey(frame.provider ?? 'claude', frame.profile);
-    usage.set(key, frame.usage);
+    const key = usageKey(frame.provider, frame.profile);
+    // An older server sends the windows under other names. No chip is drawn
+    // for it, as for an account with no plan.
+    usage.set(key, { ...NOTHING_KNOWN, ...frame.usage });
     figureSaid(key);
     listeners.forEach((fn) => fn());
     return;
@@ -741,7 +740,7 @@ export function useLiveSessionWhere(which: (s: LiveSession) => boolean): LiveSes
  * the same number, and the silent one moves while the other spends. No screen
  * asks for it and no chat's traffic decides how fresh it is (bw-dmoe).
  */
-export function usePlanUsage(provider: Provider = 'claude', profile?: string | null): PlanUsage {
+export function usePlanUsage(provider: Provider, profile?: string | null): PlanUsage {
   const key = usageKey(provider, profile);
   return useSyncExternalStore(
     subscribe,

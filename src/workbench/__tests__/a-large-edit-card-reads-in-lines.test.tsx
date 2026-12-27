@@ -10,9 +10,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { changeOf } from '@/workbench/line-diff';
 import { ToolRow } from '@/workbench/transcript-rows';
 import type { TranscriptItem } from '@/workbench/use-session';
+
+import { changeOf } from './edit-change';
 
 const path = '/home/me/project/src/git-view.tsx';
 const big = (n: number) => Array.from({ length: n }, (_, at) => `const line${at + 1} = ${at + 1};`).join('\n') + '\n';

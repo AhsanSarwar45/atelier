@@ -6,8 +6,8 @@
  * which one answers for a key (the effective value) and which one a change is
  * written to. A JSON `null` in a patch deletes the key.
  */
-import type { Provider } from '@/components/settings/provider-schema';
-import type { SettingsLayer } from '@/workbench/protocol';
+import type { ProviderSchema } from '@/components/settings/provider-schema';
+import type { Provider, SettingsLayer } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 export type Layer = SettingsLayer;
@@ -26,13 +26,10 @@ export interface SettingsView {
 
 /**
  * Whose settings. A project's MCP servers also need the account a chat there
- * runs on: that account's `.claude.json` holds the folder's trust and local
- * servers, and its credentials hold the sign-ins.
+ * runs on: an account may hold the folder's trust and servers of its own for
+ * it, and it holds the sign-ins.
  */
 export type Scope = { kind: 'account'; profileId?: string } | { kind: 'project'; projectPath: string; profileId?: string };
-
-/** Highest precedence first, as the provider itself reads them. */
-const ORDER: Layer[] = ['managed', 'local', 'project', 'user'];
 
 function wire(scope: Scope) {
   return scope.kind === 'account'
@@ -68,26 +65,20 @@ export function getPath(value: unknown, key: string): unknown {
   return at;
 }
 
-/** The value a key resolves to across the files, and the file it came from. */
-export function effective(view: SettingsView, key: string): { value: unknown; layer: Layer | null } {
-  for (const layer of ORDER) {
-    const file = view.files.find((f) => f.layer === layer);
+/**
+ * The value a key resolves to across the files, and the file it came from.
+ * `layers` is the provider's own order, the one that wins first.
+ */
+export function effective(
+  view: SettingsView,
+  layers: ProviderSchema['layers'],
+  key: string,
+): { value: unknown; layer: ProviderSchema['layers'][number] | null } {
+  for (const layer of layers) {
+    const file = view.files.find((f) => f.layer === layer.id);
     if (!file) continue;
     const value = getPath(file.value, key);
     if (value !== undefined) return { value, layer };
   }
   return { value: undefined, layer: null };
-}
-
-export function layerName(layer: Layer): string {
-  switch (layer) {
-    case 'managed':
-      return 'Managed';
-    case 'user':
-      return 'Account';
-    case 'project':
-      return 'Project';
-    case 'local':
-      return 'Local';
-  }
 }

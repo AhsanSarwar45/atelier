@@ -18,7 +18,7 @@ import { useMemo, useState } from 'react';
 
 import { Copy } from 'lucide-react';
 
-import { pagesFor, type Provider } from '@/components/settings/provider-schema';
+import type { ProviderSchema } from '@/components/settings/provider-schema';
 import { getPath, readSettings, writeSettings } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +28,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
-import type { ExtensionItem, ExtensionKind, McpServer, ProfileChoice } from '@/workbench/protocol';
+import type { ExtensionKind, ExtensionList, McpServerList, ProfileChoice, Provider } from '@/workbench/protocol';
+import type { ProviderInfo } from '@/workbench/provider-list';
+import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -46,20 +48,21 @@ interface SectionDef {
 }
 
 /** Everything of an account that can be copied, in the order the tabs have them. */
-export function copyableSections(provider: Provider): SectionDef[] {
+export function copyableSections(provider: ProviderInfo | undefined, schema: ProviderSchema): SectionDef[] {
   return [
-    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings not set here are removed from the target' })),
-    { id: 'mcp', label: 'MCP servers', effect: 'Merges' as const, hint: 'Added; nothing is removed' },
-    { id: 'plugins', label: 'Plugins', effect: 'Merges' as const, hint: 'Marketplaces and plugins added; nothing is removed' },
+    ...schema.pages.map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings not set here are removed from the target' })),
+    ...(provider?.can.mcp === true ? [{ id: 'mcp', label: 'MCP servers', effect: 'Merges' as const, hint: 'Added; nothing is removed' }] : []),
+    ...(provider?.can.plugins === true ? [{ id: 'plugins', label: 'Plugins', effect: 'Merges' as const, hint: provider.can.marketplaces === true ? 'Marketplaces and plugins added; nothing is removed' : 'Added; nothing is removed' }] : []),
   ];
 }
 
-export function CopyToAccounts({ provider, from, profiles, page }: { provider: Provider; from: string; profiles: ProfileChoice[]; page: string }) {
+export function CopyToAccounts({ provider, schema, from, profiles, page }: { provider: Provider; schema: ProviderSchema; from: string; profiles: ProfileChoice[]; page?: string }) {
+  const info = useProvider(provider);
   const [open, setOpen] = useState(false);
   const [accounts, setAccounts] = useState<Set<string>>(new Set());
-  const sections = useMemo(() => copyableSections(provider), [provider]);
+  const sections = useMemo(() => copyableSections(info, schema), [info, schema]);
   // The section being looked at is the one most likely meant, so it starts ticked.
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set(sections.some((s) => s.id === page) ? [page] : []));
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(page && sections.some((s) => s.id === page) ? [page] : []));
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
   const others = profiles.filter((p) => p.id !== from);
@@ -76,10 +79,11 @@ export function CopyToAccounts({ provider, from, profiles, page }: { provider: P
 
   /** The settings pages, as one patch per target so each account is written once. */
   const copyPages = async (targets: string[]) => {
-    const pages = pagesFor(provider).filter((p) => ticked.has(p.id));
+    const pages = schema.pages.filter((p) => ticked.has(p.id));
     if (pages.length === 0) return;
     const view = await readSettings(provider, { kind: 'account', profileId: from });
-    const mine = view.files.find((f) => f.layer === 'user')?.value ?? {};
+    const { layer } = schema.writes.account[0];
+    const mine = view.files.find((f) => f.layer === layer)?.value ?? {};
     const patch: Record<string, unknown> = {};
     for (const pageDef of pages) {
       for (const group of pageDef.groups) {
@@ -89,17 +93,18 @@ export function CopyToAccounts({ provider, from, profiles, page }: { provider: P
         }
       }
     }
-    for (const id of targets) await writeSettings(provider, { kind: 'account', profileId: id }, 'user', patch);
+    for (const id of targets) await writeSettings(provider, { kind: 'account', profileId: id }, layer, patch);
   };
 
   /** This account's own servers, put on each target under the same names. */
   const copyServers = async (targets: string[]) => {
     if (!ticked.has('mcp')) return;
-    const { servers } = await sendCommand<{ servers: McpServer[] }>({ type: 'mcp.list', provider, scope: 'account', profileId: from });
-    const mine = servers.filter((s) => s.source === 'user');
+    const { servers, places } = await sendCommand<McpServerList>({ type: 'mcp.list', provider, scope: 'account', profileId: from });
+    // A server bundled with something else is not in the account's own file, so it is not copied.
+    const mine = servers.filter((s) => places.some((p) => p.source === s.source));
     for (const id of targets) {
       for (const server of mine) {
-        await sendCommand({ type: 'mcp.add', provider, scope: 'account', profileId: id, source: 'user', id: server.id, config: server.config });
+        await sendCommand({ type: 'mcp.add', provider, scope: 'account', profileId: id, source: server.source, id: server.id, config: server.config });
       }
     }
   };
@@ -107,7 +112,7 @@ export function CopyToAccounts({ provider, from, profiles, page }: { provider: P
   /** The marketplaces first — a plugin cannot be installed before the one it comes from. */
   const copyPlugins = async (targets: string[]) => {
     if (!ticked.has('plugins')) return;
-    const { kinds } = await sendCommand<{ kinds: { kind: ExtensionKind; items: ExtensionItem[] }[] }>({
+    const { kinds } = await sendCommand<ExtensionList>({
       type: 'extensions.list',
       provider,
       scope: 'account',

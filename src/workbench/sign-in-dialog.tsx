@@ -33,7 +33,7 @@ import { toast } from '@/hooks/use-toast';
 import { COPY_REFUSED, copyText } from '@/lib/clipboard';
 import { forgetStanding } from '@/workbench/account-standing';
 import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
-import { providerName } from '@/workbench/provider-icon';
+import { useProviderName } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 /** How often a running sign-in is asked how it is getting on. */
@@ -60,6 +60,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const [signing, setSigning] = useState<Signing | null>(null);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const provider = useProviderName(signing?.provider);
   const [code, setCode] = useState('');
   /** Whether the user said their page handed them a code. */
   const [typing, setTyping] = useState(false);
@@ -173,14 +174,14 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               material on a screen that is meant to be used. */}
           <DialogDescription className="sr-only">
             {signing
-              ? `You'll sign in with ${providerName(signing.provider)}. Atelier never sees your password.`
+              ? `You'll sign in with ${provider}. Atelier never sees your password.`
               : ''}
           </DialogDescription>
         </DialogHeader>
         {signing && <SignInSteps progress={signing.progress} />}
-        {/* Claude prints "Paste code here if prompted" the moment it starts,
-            and the words that matter are "if prompted": the page signs the
-            person in by itself and hands nothing back. Drawing a box for a
+        {/* A program that can take a code asks for one the moment it starts,
+            though most sign-in pages sign the person in by themselves and
+            hand nothing back. Drawing a box for a
             code they will never be shown sends them looking for one. So the
             box is behind a sentence, for the flows that do hand one over —
             an SSO sign-in, or a browser on another machine. */}
@@ -335,15 +336,16 @@ export const ChatAccount = createContext<ChatAccountSignIn | null>(null);
  */
 export function ChatSignIn(): ReactNode {
   const account = useContext(ChatAccount);
+  const name = useProviderName(account?.provider);
   if (!account) return null;
-  const { provider, profile, start, busy, refused, outcome } = account;
+  const { profile, start, busy, refused, outcome } = account;
   return (
     <div className="mt-1.5 pb-1 font-sans" data-testid="chat-signin">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
             ? `Signed in to ${profile.name}. Send your message again to continue.`
-            : `The ${providerName(provider)} account “${profile.name}” is signed out. Sign in again to continue.`}
+            : `The ${name} account “${profile.name}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (
           <Button

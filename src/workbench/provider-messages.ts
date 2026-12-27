@@ -64,6 +64,11 @@ export interface ProviderMessageSignal {
    * zone name without inventing the date it belongs to.
    */
   resets?: string | null;
+  /**
+   * Which of the account's limits was hit, in the word the sentence takes:
+   * `session`, `weekly`, a model's name. Only a usage limit carries one.
+   */
+  window?: string | null;
   action?: ProviderMessageAction | null;
   /**
    * Kept only because records already hold it, and read by nothing.
@@ -95,6 +100,10 @@ const TITLES: Record<ProviderMessageKind, string> = {
   unknown: 'The provider reported a problem',
 };
 
+/** The session limit is the one a signal means when it names none. */
+const titleOf = (signal: ProviderMessageSignal): string =>
+  signal.kind === 'usage_limit' && signal.window ? `You've hit your ${signal.window} limit` : TITLES[signal.kind];
+
 function clockReads(iso: string, timeZone?: string): string | null {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return null;
@@ -113,7 +122,7 @@ export function providerMessageReads(signal: ProviderMessageSignal, timeZone?: s
   const reset = signal.retryAt ? clockReads(signal.retryAt, timeZone) : null;
   const zone = reset && timeZone ? ` (${timeZone})` : '';
   const when = reset ? `resets ${reset}${zone}` : signal.resets?.trim() || null;
-  return `${TITLES[signal.kind]}${when ? ` · ${when}` : ''}`;
+  return `${titleOf(signal)}${when ? ` · ${when}` : ''}`;
 }
 
 export function isProviderMessageKind(value: string): value is ProviderMessageKind {

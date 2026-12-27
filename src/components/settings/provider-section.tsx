@@ -15,29 +15,40 @@ import { AccountPicker, useProfiles } from '@/components/settings/account-picker
 import { CopyToAccounts } from '@/components/settings/copy-to-accounts';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
-import { pagesFor, type Provider } from '@/components/settings/provider-schema';
+import { useProviderSchema, type ProviderSchema, type ScopeKind } from '@/components/settings/provider-schema';
 import type { Scope } from '@/components/settings/provider-settings-api';
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
+import type { SettingsSectionDef } from '@/components/settings/settings-screen';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SYSTEM_PROFILE } from '@/workbench/protocol';
-import { providerName } from '@/workbench/provider-icon';
+import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
+import { ProviderIcon } from '@/workbench/provider-icon';
+import { providersThatCan, useProvider, useProviderName, type ProviderInfo } from '@/workbench/providers';
 
 export interface ProviderTabDef {
   id: string;
   label: string;
 }
 
-/**
- * The pages every provider has, in reading order. Codex plugins belong to an
- * account; a project's Plugins page shows the account's.
- */
-export function providerTabs(provider: Provider, _where: 'account' | 'project' = 'account'): ProviderTabDef[] {
+/** A section of a settings screen for each provider whose settings Atelier can show. */
+export function providerSections(providers: ProviderInfo[], hint: string): SettingsSectionDef[] {
+  return providersThatCan(providers, 'settings').map(({ provider, name, cliName }) => ({
+    id: provider,
+    label: cliName ?? name,
+    hint,
+    icon: <ProviderIcon provider={provider} />,
+  }));
+}
+
+/** What a provider has to set in one scope, in reading order: a tab each. */
+export function providerTabs(provider: ProviderInfo | undefined, schema: ProviderSchema, where: ScopeKind = 'account'): ProviderTabDef[] {
   return [
-    ...pagesFor(provider).map((p) => ({ id: p.id, label: p.label })),
-    { id: 'mcp', label: 'MCP servers' },
-    { id: 'plugins', label: 'Plugins' },
+    // A provider without a settings file for a project has nothing to write its pages to.
+    ...(schema.writes[where].length ? schema.pages.map((p) => ({ id: p.id, label: p.label })) : []),
+    ...(provider?.can.mcp === true ? [{ id: 'mcp', label: 'MCP servers' }] : []),
+    ...(provider?.can.plugins === true ? [{ id: 'plugins', label: 'Plugins' }] : []),
   ];
 }
 
@@ -46,14 +57,13 @@ export function ProviderTabs({
   tab,
   onOpen,
   children,
-  tabs = providerTabs(provider),
+  tabs,
 }: {
   provider: Provider;
   tab: string;
   onOpen: (tab: string) => void;
   children?: ReactNode;
-  /** A narrower set of tabs than the provider's full list. */
-  tabs?: ProviderTabDef[];
+  tabs: ProviderTabDef[];
 }) {
   return (
     <Tabs value={tab} onValueChange={onOpen}>
@@ -86,13 +96,18 @@ export function ProviderTabs({
   );
 }
 
-/**
- * The account-scoped section on the settings screen.
- *
- * `pages` draws the tabs that are not plain settings pages (MCP, extensions,
- * files), given the chosen scope, so those screens live next to their own
- * server commands rather than here.
- */
+/** What stands in place of a provider's pages until its adapter has said what they are. */
+export function SchemaState({ schema, unread, onRetry }: { schema: ProviderSchema | null; unread: string | null; onRetry: () => void }) {
+  if (schema) return null;
+  if (unread) return <ReadFailed what="Couldn’t load settings." why={unread} onRetry={onRetry} />;
+  return (
+    <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary">
+      <Spinner /> Loading…
+    </p>
+  );
+}
+
+/** The account-scoped section on the settings screen. */
 export function ProviderSection({
   provider,
   account,
@@ -101,7 +116,6 @@ export function ProviderSection({
   onTab,
   item,
   onItem,
-  pages,
 }: {
   provider: Provider;
   account: string | null;
@@ -112,38 +126,41 @@ export function ProviderSection({
   /** The plugin or server whose page is open on the current tab. */
   item?: string | null;
   onItem?: (item: string | null) => void;
-  pages?: (scope: Scope, tab: string) => ReactNode;
 }) {
+  const info = useProvider(provider);
+  const name = useProviderName(provider);
   const { profiles, unread } = useProfiles(provider);
+  const { schema, unread: noSchema, retry } = useProviderSchema(provider);
   const scope: Scope = { kind: 'account', profileId: account ?? undefined };
-  const known = providerTabs(provider).some((t) => t.id === tab) ? tab : providerTabs(provider)[0].id;
-  const isPage = pagesFor(provider).some((p) => p.id === known);
+  const tabs = schema ? providerTabs(info, schema) : [];
+  const known = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   return (
     <div className="space-y-4" data-testid={`provider-section-${provider}`}>
       <div className="flex flex-col gap-1">
         <span className="text-xs font-medium text-t-tertiary">Account</span>
         {unread ? (
-          <ReadFailed what={`Couldn’t load ${providerName(provider)} accounts.`} why={unread} />
+          <ReadFailed what={`Couldn’t load ${name} accounts.`} why={unread} />
         ) : profiles ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <AccountPicker provider={provider} profiles={profiles} value={account} onChange={onAccount} />
-            <CopyToAccounts provider={provider} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />
+            {schema && <CopyToAccounts provider={provider} schema={schema} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />}
           </div>
         ) : (
           <span className="text-sm text-t-tertiary">Loading accounts…</span>
         )}
       </div>
-      <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)}>
-        {isPage ? (
-          <ProviderSettingsPanel provider={provider} scope={scope} page={known} layer="user" />
-        ) : known === 'mcp' ? (
-          <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={(p) => onTab('plugins', p)} />
-        ) : known === 'plugins' ? (
-          <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} onServer={(s) => onTab('mcp', s)} />
-        ) : (
-          pages?.(scope, known)
-        )}
-      </ProviderTabs>
+      <SchemaState schema={schema} unread={noSchema} onRetry={retry} />
+      {schema && known && (
+        <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
+          {known === 'mcp' ? (
+            <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={tabs.some((t) => t.id === 'plugins') ? (p) => onTab('plugins', p) : undefined} />
+          ) : known === 'plugins' ? (
+            <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} onServer={tabs.some((t) => t.id === 'mcp') ? (s) => onTab('mcp', s) : undefined} />
+          ) : (
+            <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} page={known} layer={schema.writes.account[0].layer} />
+          )}
+        </ProviderTabs>
+      )}
     </div>
   );
 }

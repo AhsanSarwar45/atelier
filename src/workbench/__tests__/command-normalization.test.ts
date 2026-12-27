@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  commandsInCodeMode,
-  normalizeCommands,
-} from '@/workbench/command-normalization';
+import { normalizeCommands } from '@/workbench/command-normalization';
 
-const one = (value: string | readonly string[], source: 'direct' | 'code-mode' = 'direct') => {
-  const normalized = normalizeCommands(value, source);
+const one = (value: string | readonly string[]) => {
+  const normalized = normalizeCommands(value);
   expect(normalized.commands).toHaveLength(1);
   return normalized.commands[0]!;
 };
 
 describe('provider command envelopes', () => {
-  it('keeps a direct Claude command as the semantic command', () => {
+  it('keeps a plain command as the semantic command', () => {
     expect(one('npm test')).toMatchObject({ command: 'npm test', boundaries: [], confidence: 'schema' });
   });
 
-  it('preserves argv and unwraps a native Codex shell launcher without reparsing its payload', () => {
+  it('preserves argv and unwraps a shell launcher without reparsing its payload', () => {
     expect(one(['/bin/bash', '-lc', 'rg "a b" src && npm test'])).toMatchObject({
       command: 'rg "a b" src && npm test',
       boundaries: [{ kind: 'shell', via: 'bash' }],
@@ -29,32 +26,6 @@ describe('provider command envelopes', () => {
       boundaries: [],
       confidence: 'schema',
     });
-  });
-
-  it('extracts every static command call from one Codex code-mode envelope in source order', () => {
-    const code = `
-      const first = await tools.exec_command({"cmd":"npm test","workdir":"/repo"});
-      text(first.output);
-      const second = await functions.exec_command({ command: 'cargo test' });
-    `;
-    expect(normalizeCommands(code, 'code-mode').commands.map((command) => command.command)).toEqual([
-      'npm test',
-      'cargo test',
-    ]);
-  });
-
-  it('does not execute or guess a dynamically constructed command', () => {
-    const code = 'await tools.exec_command({ cmd: makeCommand() })';
-    expect(normalizeCommands(code, 'code-mode')).toMatchObject({ commands: [], status: 'opaque' });
-  });
-
-  it('does not promote command-looking strings in JavaScript data or comments', () => {
-    const code = `
-      const example = "tools.exec_command({cmd: 'rm -rf /'})";
-      // tools.exec_command({cmd: 'rm -rf /tmp/comment'})
-      await tools.exec_command({cmd: 'printf "%s" "rm -rf /"'});
-    `;
-    expect(commandsInCodeMode(code)).toEqual(['printf "%s" "rm -rf /"']);
   });
 });
 

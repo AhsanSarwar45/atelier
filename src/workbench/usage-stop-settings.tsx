@@ -18,11 +18,12 @@ import { Progress } from '@/components/ui/progress';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { request, type LimitSettings } from '@/lib/api';
-import { ACCOUNTED_PROVIDERS, useAccounts } from '@/workbench/agent-choice';
+import { useAccounts } from '@/workbench/agent-choice';
 import { usePlanUsage } from '@/workbench/live';
 import { percentReads, untilReads, type PlanUsage, type PlanWindow } from '@/workbench/plan-usage';
 import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
-import { ProviderIcon, providerName } from '@/workbench/provider-icon';
+import { ProviderIcon } from '@/workbench/provider-icon';
+import { providersThatCan, useProviders } from '@/workbench/providers';
 
 /** The lowest level the server takes. */
 export const LOWEST_STOP = 10;
@@ -40,8 +41,7 @@ function fullest(windows: PlanWindow[]): number | null {
 }
 
 function windowsOf(usage: PlanUsage): PlanWindow[] {
-  if (!usage.available) return [];
-  return [usage.session, usage.week, ...usage.perModel].filter((w): w is PlanWindow => w !== null && w.percent !== null);
+  return usage.available ? usage.windows.filter((w) => w.percent !== null) : [];
 }
 
 function tone(percent: number, level: number): 'default' | 'warning' | 'danger' {
@@ -60,15 +60,16 @@ export function UsageStopSettings({
   onSave: (stopAt: Record<string, number>) => void;
 }) {
   const accounts = useAccounts();
-  const listed: Account[] = ACCOUNTED_PROVIDERS.flatMap((provider) => {
+  // An account can be stopped only at usage the provider tells.
+  const listed: Account[] = providersThatCan(useProviders(), 'usage').flatMap(({ provider, name }) => {
     const profiles = accounts[provider]?.length
       ? accounts[provider]!
-      : [{ id: SYSTEM_PROFILE, provider, name: providerName(provider), system: true }];
+      : [{ id: SYSTEM_PROFILE, provider, name, system: true }];
     return profiles.map((profile) => ({
       key: `${provider}/${profile.id}`,
       provider,
       profile: profile.id === SYSTEM_PROFILE ? null : profile.id,
-      label: profiles.length > 1 ? `${providerName(provider)} · ${profile.name}` : providerName(provider),
+      label: profiles.length > 1 ? `${name} · ${profile.name}` : name,
     }));
   });
   const setLevel = (key: string, level: number | null) => {

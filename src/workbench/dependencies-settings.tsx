@@ -12,7 +12,11 @@ import { useProviderUpdates } from '@/lib/provider-updates';
 import { CheckForUpdates, ProviderUpdateRow } from '@/workbench/provider-updates';
 
 interface ToolStatus {
-  tool: 'git' | 'claude' | 'codex' | 'browser';
+  /** The program's name. */
+  tool: string;
+  /** What to call it on the screen. */
+  name: string;
+  installUrl: string;
   requiredFor: string;
   found: boolean;
   path: string | null;
@@ -20,13 +24,6 @@ interface ToolStatus {
   ok: boolean;
   hint: string;
 }
-
-const docs: Record<ToolStatus['tool'], string> = {
-  git: 'https://git-scm.com/downloads',
-  claude: 'https://docs.anthropic.com/en/docs/claude-code',
-  codex: 'https://developers.openai.com/codex/cli',
-  browser: 'https://www.chromium.org/getting-involved/download-chromium/',
-};
 
 export function DependenciesSettings() {
   const [tools, setTools] = useState<ToolStatus[]>([]);
@@ -70,11 +67,11 @@ export function DependenciesSettings() {
     <CheckForUpdates checking={updates.checking} failed={updates.failed} onCheck={() => void updates.check()} />
     {tools.map((tool, index) => { const update = updateOf(tool.tool); return <Fragment key={tool.tool}>{index > 0 && <Separator />}<div>
       <div className="flex items-start justify-between gap-3">
-        <div><p className="font-medium capitalize text-t-secondary">{tool.tool}</p><p className="text-xs text-t-muted">For {tool.requiredFor} · {tool.version ?? (tool.found ? 'Found' : 'Not found')}</p></div>
-        <Button variant="primary" mode="link" underline="solid" size="sm" asChild><a href={docs[tool.tool]} target="_blank" rel="noreferrer">Install guide <ExternalLink className="size-3" /></a></Button>
+        <div><p className="font-medium text-t-secondary">{tool.name}</p><p className="text-xs text-t-muted">For {tool.requiredFor} · {tool.version ?? (tool.found ? 'Found' : 'Not found')}</p></div>
+        <Button variant="primary" mode="link" underline="solid" size="sm" asChild><a href={tool.installUrl} target="_blank" rel="noreferrer">Install guide <ExternalLink className="size-3" /></a></Button>
       </div>
       <div className="mt-2 flex gap-2">
-        <Input tail className="flex-1 font-mono text-xs placeholder:font-sans" aria-label={`${tool.tool} path`} value={paths[tool.tool] ?? ''} placeholder="Search PATH automatically" onChange={(e) => setPaths((old) => ({ ...old, [tool.tool]: e.target.value }))} />
+        <Input tail className="flex-1 font-mono text-xs placeholder:font-sans" aria-label={`${tool.name} path`} value={paths[tool.tool] ?? ''} placeholder="Search PATH automatically" onChange={(e) => setPaths((old) => ({ ...old, [tool.tool]: e.target.value }))} />
         <Button size="sm" variant="outline" disabled={busy === tool.tool} onClick={() => void save(tool.tool)}>Save</Button>
       </div>
       {!tool.found && <p className="mt-1 text-xs text-danger">{tool.hint}</p>}

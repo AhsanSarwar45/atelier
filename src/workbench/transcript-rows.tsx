@@ -47,8 +47,8 @@ import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
 import { useMessageActions } from '@/workbench/message-menu';
 import { ownerAnswers } from '@/workbench/owner-answer';
 import { ChipsInAControl, PathChip } from '@/workbench/path-chip';
-import { withoutProposedPlans } from '@/workbench/proposed-plan';
 import type { ImagePayload, OnLook } from '@/workbench/protocol';
+import { useProviderList } from '@/workbench/providers';
 import { colourOfBand, lookOfRan, markOfRan } from '@/workbench/ran-look';
 import { ChatSignIn } from '@/workbench/sign-in-dialog';
 import { Chipped, Line, SplitPaths, withChips } from '@/workbench/split-paths';
@@ -409,6 +409,9 @@ export const ToolRow = memo(function ToolRow({
   sessionId?: string;
   onLook?: OnLook;
 }) {
+  // The row's words name a provider's own program from this list, so a row
+  // drawn before the list arrived is drawn again when it does.
+  useProviderList();
   const rail = useRail();
   // What the row IS, asked of the row itself rather than of what a click has
   // fetched: a paged transcript keeps the kind and drops the diff, so this is
@@ -458,7 +461,7 @@ export const ToolRow = memo(function ToolRow({
   // to a generic one ("Waited for a subagent") after reload.
   const ran = item.detailsDeferred && !detail && item.ranKind
     ? { said: item.title, kind: item.ranKind, grave: item.ranGrave ?? false }
-    : whatItRan(shown.name, shown.input);
+    : whatItRan(shown.name, shown.input, shown);
   // What ACP said it is, when no rule here recognises the name. A floor, not a
   // limit: a rule that knows the tool says what the call DID, and `execute`
   // says only that something ran (bw-t26l.20).
@@ -1136,17 +1139,12 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
  * (bw-oamr.4). The images keep the grid above regardless; the chip is an
  * addition to the message, never a replacement for the image.
  *
- * The offsets only mean anything against the text they were taken from, and
- * the drawn text is not always it: `withoutProposedPlans` takes a plan out and
- * trims the ends, either of which moves everything after. Trimming is a fixed
- * shift and is worked around; a plan actually taken out is not, and those
- * attachments simply go without a chip. Nothing is lost either way, because the
- * image itself is in the grid above and never depended on this.
+ * The offsets are into the text as it was typed, and the drawn text has its
+ * ends trimmed, so they are moved by what was trimmed from the front.
  */
 function chipsInPlace(item: Extract<TranscriptItem, { kind: 'message' }>): { at: number; image: ImagePayload }[] {
-  const drawn = withoutProposedPlans(item.text);
-  const lead = item.text.length - item.text.replace(/^\s+/, '').length;
-  if (drawn !== item.text.trim()) return [];
+  const drawn = item.text.trim();
+  const lead = item.text.length - item.text.trimStart().length;
   return item.images
     .filter((image) => image.at !== undefined)
     .map((image) => ({ at: Math.max(0, Math.min(drawn.length, image.at! - lead)), image }))
@@ -1249,7 +1247,7 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
   // The markers ride inside the words, so every offset below — the fenced
   // blocks the regex finds, the slices handed to `words` — is measured against
   // the same string the markers are in.
-  const visibleText = withChipMarkers(withoutProposedPlans(item.text), chips);
+  const visibleText = withChipMarkers(item.text.trim(), chips);
   // The same mentions from one frame to the next while the words stream in, so
   // the paragraphs already written are not parsed again (MarkdownBody). The
   // chips are read at the moment a marker is drawn; which images they are is

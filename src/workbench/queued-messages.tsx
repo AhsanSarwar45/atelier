@@ -9,8 +9,7 @@
  * (bw-r54j.5).
  *
  * Nothing in here knows which provider the chat runs on. The queue is the
- * app's, and the same row is drawn for Claude, for Codex and for a local
- * model.
+ * app's, and the same row is drawn for every provider.
  */
 'use client';
 

@@ -20,18 +20,12 @@
  *    of the chain it sits in. A reader cannot tell a wrong sentence from a
  *    right one, so a friendly line that hid an `rm` would be worse than the raw
  *    shell it replaced.
- *
- * What this cannot see is whether the table still covers their real record, and
- * that is the replay check's job (scripts/chat-says-what-it-ran.mjs).
  */
 import { describe, expect, it } from 'vitest';
 
-import { COMMAND_KEPT, cut, KEPT, trimInput } from '@/workbench/imported-history';
 import {
   KNOWN_TOOLS,
   RAN_KINDS,
-  rawTitle,
-  toolTitle,
   whatACommandDid,
   whatItRan,
   whileItRuns,
@@ -61,12 +55,6 @@ const said = (command: string) => whatACommandDid(command)?.said ?? null;
 
 /** One command per rule, and the sentence that rule owes the user. */
 const RULES: Array<[string, string]> = [
-  ['const r = await tools.exec_command({"cmd":"git status --short"}); text(r.output)', 'Checked the working tree'],
-  ['const a = await tools.exec_command({"cmd":"npm test"}); const b = await tools.exec_command({"cmd":"git status --short"})', 'Ran the tests, then checked the working tree'],
-  ['const r = await tools.write_stdin({"session_id":12,"chars":""}); text(r.output)', 'Waited for a running command'],
-  ['const patch = "*** Begin Patch\\n*** Update File: /repo/src/a.ts\\n*** End Patch"; await tools.apply_patch(patch)', 'Changed src/a.ts'],
-  ['const r = await tools.view_image({"path":"/tmp/screen.png"})', 'Looked at tmp/screen.png'],
-  ['const r = await tools.web__run({"search_query":[{"q":"Codex docs"}]})', 'Searched the web'],
   ["/bin/bash -lc 'git status'", 'Checked the working tree'],
   ["/bin/bash -lc 'sed -n \"1,240p\" .agents/skills/tasks/SKILL.md && git status'", 'Read part of tasks/SKILL.md, then checked the working tree'],
   ['/bin/bash -lc "printf \'%s\' \'{\\"tool_name\\":\\"Bash\\"}\' | python3 machinery/hooks/workflow-check.py"', 'Ran workflow-check.py'],
@@ -145,7 +133,6 @@ const RULES: Array<[string, string]> = [
   ['cargo fmt --check', 'Checked Rust formatting'],
   ['rg -n "providerHoldsNow" workbench/src | head -20', 'Searched for providerHoldsNow in workbench/src'],
   ["sed -n '1,80p' src/workbench/live.ts", 'Read part of workbench/live.ts'],
-  ['BEADS_E2E_URL=http://127.0.0.1:3008 node scripts/codex-ownership-smoke.mjs p s', 'Checked Codex ownership in the browser'],
   ['go test ./...', 'Ran the Go tests'],
   ['go build', 'Built the Go project'],
   ['make all', 'Built all'],
@@ -277,8 +264,7 @@ describe('one command, one sentence', () => {
     }
   });
 
-  it('files browser checks and generated protocol artifacts by their work, not their launcher', () => {
-    expect(whatACommandDid('node scripts/codex-ownership-smoke.mjs')).toMatchObject({ kind: 'test' });
+  it('files generated protocol artifacts by the work done, not by the launcher', () => {
     expect(whatACommandDid('codex app-server generate-ts')).toMatchObject({ kind: 'build' });
   });
 });
@@ -343,8 +329,7 @@ describe('a chain of commands', () => {
 
   it('leaves unknown Atelier commands raw instead of inventing a generic action', () => {
     expect(whatACommandDid('atelier tool unknown --anything')).toBeNull();
-    expect(toolTitle('Bash', { command: 'atelier tool unknown --anything' }))
-      .toBe('Bash atelier tool unknown --anything');
+    expect(whatItRan('Bash', { command: 'atelier tool unknown --anything' })).toBeNull();
   });
 
   it('does not label an opaque child as the launcher around it', () => {
@@ -449,18 +434,6 @@ describe('a delete is never hidden', () => {
       expect(ran?.grave, command).toBe(true);
       expect(ran?.kind, command).toBe('grave');
     }
-  });
-
-  it('ignores command-looking JavaScript data but keeps a real code-mode delete grave', () => {
-    const code = [
-      `const example = "tools.exec_command({cmd: 'npm test'})";`,
-      `const result = await tools.exec_command({cmd: 'rm -rf cache'});`,
-      'text(result.output);',
-    ].join('\n');
-    const ran = whatACommandDid(code);
-    expect(ran?.said).toBe('Deleted cache');
-    expect(ran?.grave).toBe(true);
-    expect(ran?.kind).toBe('grave');
   });
 
   it('says so from behind an xargs', () => {
@@ -693,7 +666,11 @@ describe('the tools that are not commands', () => {
     ['Glob', { pattern: '**/*.test.ts' }, 'Listed the files matching **/*.test.ts'],
     ['Agent', { subagent_type: 'scout', description: 'find the call sites' }, 'Started a scout subagent to find the call sites'],
     ['SendMessage', { to: 'builder-1' }, 'Messaged builder-1'],
-    ['resume_agent', { id: 'scout' }, 'Started scout again'],
+    ['ResumeAgent', { to: 'scout' }, 'Started scout again'],
+    ['FollowUpAgent', { to: 'scout' }, 'Gave scout more work'],
+    ['WaitForAgent', { to: 'scout' }, 'Waited for scout'],
+    ['StopAgent', { to: 'scout' }, 'Stopped scout'],
+    ['CloseAgent', { to: 'scout' }, 'Closed scout'],
     ['Skill', { skill: 'report' }, 'Ran the report skill'],
     ['WebFetch', { url: 'https://docs.anthropic.com/en/api' }, 'Fetched docs.anthropic.com/en/api'],
     ['WebSearch', { query: 'vitest jsdom' }, 'Searched the web for vitest jsdom'],
@@ -701,13 +678,8 @@ describe('the tools that are not commands', () => {
     ['Wait', {}, 'Waited for a running command'],
     ['ToolSearch', { query: 'select:Read' }, 'Searched for tools'],
     ['LSP', { operation: 'goToDefinition', filePath: '/repo/src/app.ts' }, 'Looked up goToDefinition in src/app.ts'],
-    ['request_user_input', {}, 'Asked you a question'],
+    ['AskUserQuestion', {}, 'Asked you a question'],
     ['SendFeedback', {}, 'Sent feedback'],
-    ['mcp__chrome-devtools__take_screenshot', {}, 'Took a screenshot'],
-    ['mcp__chrome-devtools__take_screenshot', { filePath: '/tmp/proof.png' }, 'Saved a screenshot to tmp/proof.png'],
-    ['mcp__chrome-devtools__navigate_page', {}, 'Opened a page'],
-    ['mcp__chrome-devtools__upload_file', {}, 'Uploaded a file to the page'],
-    ['mcp__codegraph__codegraph_explore', {}, 'Searched Codegraph'],
   ];
 
   for (const [name, input, sentence] of CALLS) {
@@ -716,17 +688,37 @@ describe('the tools that are not commands', () => {
     });
   }
 
-  it('gives equivalent Claude and Codex service calls the same action', () => {
-    const input = { id: 'KEY-1309' };
-    expect(whatItRan('mcp__claude_ai_Linear__get_issue', input)).toEqual(
-      whatItRan('linear/get_issue', input),
+  it.each([
+    ['chrome-devtools', 'take_screenshot', {}, 'Took a screenshot'],
+    ['chrome-devtools', 'take_screenshot', { filePath: '/tmp/proof.png' }, 'Saved a screenshot to tmp/proof.png'],
+    ['chrome-devtools', 'navigate_page', {}, 'Opened a page'],
+    ['chrome-devtools', 'upload_file', {}, 'Uploaded a file to the page'],
+    ['codegraph', 'codegraph_explore', {}, 'Searched Codegraph'],
+  ] as const)('reads a call to %s/%s from the server and the method', (server, method, input, sentence) => {
+    expect(whatItRan(method, input, { mcp: { server, method } })?.said).toBe(sentence);
+  });
+
+  it('says what a call to an MCP server did, whatever the provider called the tool', () => {
+    const update = { mcp: { server: 'linear', method: 'update_issue' } };
+    expect(whatItRan('mcp__linear__update_issue', { id: 'KEY-1309' }, update)).toEqual(
+      whatItRan('linear/update_issue', { id: 'KEY-1309' }, update),
     );
-    expect(whatItRan('linear/update_issue', input)).toMatchObject({
+    expect(whatItRan('update_issue', { id: 'KEY-1309' }, update)).toMatchObject({
       said: 'Updated Linear issue KEY-1309', kind: 'net', grave: false,
     });
-    expect(whatItRan('gmail/delete_label', { id: 'old' })).toMatchObject({
+    expect(whatItRan('delete_label', { id: 'old' }, { mcp: { server: 'gmail', method: 'delete_label' } })).toMatchObject({
       said: 'Deleted Gmail label old', kind: 'grave', grave: true,
     });
+  });
+
+  it('says every call that one carried, in order, and keeps a delete among them grave', () => {
+    const ran = whatItRan('Script', { code: 'text(1)' }, { carries: [
+      { name: 'Bash', input: { command: 'npm test' } },
+      { name: 'Edit', input: { file_path: '/repo/src/a.ts' } },
+      { name: 'Bash', input: { command: 'rm -rf cache' } },
+    ] });
+    expect(ran?.said).toBe('Ran the tests, then changed src/a.ts, then deleted cache');
+    expect(ran).toMatchObject({ kind: 'grave', grave: true });
   });
 
   it('never prints the SDK\'s own name for a tool at them', () => {
@@ -749,82 +741,19 @@ describe('the tools that are not commands', () => {
     expect(whatItRan('TaskStop', {})?.grave).toBe(true);
   });
 
-  it('puts every Claude and Codex agent operation in the agent category', () => {
-    const claude = [
-      'Agent', 'Task', 'SendMessage', 'ListAgents', 'TaskCreate', 'TaskGet',
-      'TaskUpdate', 'TaskOutput', 'TaskList', 'TeamCreate',
-    ];
-    const codex = [
-      'spawn_agent', 'followup_task', 'send_message', 'resume_agent',
-      'list_agents', 'wait_agent',
-    ];
-
-    for (const name of [...claude, ...codex]) {
+  it('puts every agent operation in the agent category', () => {
+    for (const name of [
+      'Agent', 'Task', 'SendMessage', 'ListAgents', 'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskOutput', 'TaskList',
+      'TeamCreate', 'FollowUpAgent', 'ResumeAgent', 'WaitForAgent',
+    ]) {
       expect(whatItRan(name, {})?.kind, name).toBe('agent');
     }
   });
 
   it('keeps agent operations that stop or delete work in the grave category', () => {
-    for (const name of ['TaskStop', 'TeamDelete', 'interrupt_agent', 'close_agent']) {
+    for (const name of ['TaskStop', 'TeamDelete', 'StopAgent', 'CloseAgent']) {
       expect(whatItRan(name, {}), name).toMatchObject({ kind: 'grave', grave: true });
     }
-  });
-});
-
-describe('both sides say it the same way', () => {
-  /** What the sidecar puts on the wire, off the arguments it puts there too. */
-  const bothSides = (name: string, input: Record<string, unknown>) => {
-    const shown = trimInput(input);
-    return { sidecar: toolTitle(name, shown), browser: whatItRan(name, shown)?.said ?? null };
-  };
-
-  it('gives the row the sentence and the feed the same one', () => {
-    // The chat says "Ran the tests" while it is running them, asks permission
-    // in those words, and settles onto a row that reads the same. Before this
-    // the first two said `Bash npm test` and only the row spoke English.
-    const both = bothSides('Bash', { command: 'npm test' });
-    expect(both.sidecar).toBe('Ran the tests');
-    expect(both.browser).toBe('Ran the tests');
-  });
-
-  it('leaves a command no rule knows in the raw form it has today', () => {
-    const both = bothSides('Bash', { command: 'xyzzy --frobnicate' });
-    expect(both.browser).toBeNull();
-    expect(both.sidecar).toBe('Bash xyzzy --frobnicate');
-  });
-
-  it('agrees about a delete four thousand characters into a command', () => {
-    // The one that is about safety. Every body on a row was cut at KEPT, and
-    // the sentence is made of the same cut text — so a delete past it was
-    // invisible to the row while the whole command sat in the record. 7 of the
-    // 497 commands in their own log that run past KEPT are exactly this
-    // (bw-7ks.24.6).
-    const long = ['npm test', `echo ${'a'.repeat(5000)}`, 'rm -rf dist'].join(' && ');
-    expect(long.length).toBeGreaterThan(KEPT);
-    expect(long.length).toBeLessThan(COMMAND_KEPT);
-
-    // What the old cap did to it: the delete is cut clean off the end.
-    expect(whatACommandDid(cut(long, KEPT))?.grave).toBe(false);
-
-    const both = bothSides('Bash', { command: long });
-    expect(both.sidecar).toContain('deleted dist');
-    expect(both.sidecar).toBe(both.browser);
-  });
-
-  it('still agrees about one longer than even a command is allowed', () => {
-    // Past COMMAND_KEPT the cut bites again, and one command in 69,017 of theirs
-    // is that long. Both sides then read the SAME cut text, so they say the
-    // same thing about it — which is all that can be promised there.
-    const huge = ['npm test', `echo ${'a'.repeat(COMMAND_KEPT)}`, 'rm -rf dist'].join(' && ');
-    const both = bothSides('Bash', { command: huge });
-    expect(both.sidecar).toBe(both.browser);
-    expect(both.sidecar).toBe('Ran the tests, and 1 more');
-  });
-
-  it('cuts a command further than it cuts anything else on the same row', () => {
-    const shown = trimInput({ command: 'a'.repeat(9000), content: 'b'.repeat(9000) });
-    expect(String(shown.command)).toContain('a'.repeat(9000));
-    expect(String(shown.content)).toContain('more characters');
   });
 });
 
@@ -890,16 +819,4 @@ describe('recurring utilities keep their semantic family', () => {
   for (const [command, kind, sentence] of cases) {
     it(command, () => expect(whatACommandDid(command)).toMatchObject({ said: sentence, kind, grave: false }));
   }
-});
-
-describe('the card that asks permission', () => {
-  it('shows the literal command and never the sentence', () => {
-    // `rm -rf dist` and `rm -rf /` are one sentence and two very different
-    // commands. On the one screen where the detail decides the answer, the
-    // detail is what is drawn (bw-7ks.24.6).
-    expect(rawTitle('Bash', { command: 'rm -rf dist' })).toBe('Bash rm -rf dist');
-    expect(rawTitle('Read', { file_path: '/a/src/workbench/fold.ts' })).toBe('Read workbench/fold.ts');
-    expect(rawTitle('Grep', { pattern: 'toolTitle' })).toBe('Grep toolTitle');
-    expect(rawTitle('SomeTool', {})).toBe('SomeTool');
-  });
 });

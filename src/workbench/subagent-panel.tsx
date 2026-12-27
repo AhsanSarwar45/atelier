@@ -39,10 +39,10 @@ import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList, groupLab
 import { subagentState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
-import { modelName } from '@/workbench/model-mode-chips';
+import { effortInWords } from '@/workbench/in-words';
 import type { AgentControl, AgentKind, AgentState, WorkflowAgent } from '@/workbench/protocol';
 import { isOver } from '@/workbench/protocol';
-import { effortInWords } from '@/workbench/sdk-message-text';
+import { useModelName } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 export { isOver };
@@ -76,7 +76,7 @@ export const STATES: Record<AgentState, { label: string; variant: 'secondary' | 
   stopped: { label: 'stopped', variant: 'secondary' },
 };
 
-/** Whether this row is a workflow: phases of agents run by one script (Claude's `Workflow` tool). */
+/** Whether this row is a workflow: phases of agents run by one script. */
 export function isWorkflow(row: Pick<SubagentRow, 'kind' | 'agentType' | 'workflow'>): boolean {
   return row.kind === 'run' && (row.workflow !== undefined || row.agentType === 'workflow');
 }
@@ -308,7 +308,7 @@ function AgentRow({
   const kind = kindNamed(row);
   const agentType = typeNamed(row);
   const agents = row.workflow?.agents ?? [];
-  const model = modelName(row.model);
+  const model = useModelName()(row.model);
   const effort = effortNamed(row.effort);
   const over = isOver(row.state);
   // A shell is not a subagent, and the row says less about it because there is

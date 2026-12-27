@@ -3,6 +3,7 @@
  * Replaces Tauri invoke() calls with HTTP fetch to backend
  */
 
+import type { ProviderSchema } from '@/components/settings/provider-schema';
 import { apiUrl } from '@/lib/api-base';
 import { CellDetailSchema, GridDetailSchema, GridsResponseSchema, ProposalAnswerSchema, ProposalResponseSchema, TaskActionResponseSchema, TaskCreateResponseSchema, TaskDetailSchema, TasksResponseSchema } from '@/lib/api-schemas';
 import type { Project, Tag } from '@/types';
@@ -1318,6 +1319,13 @@ export const providerUpdates = {
     }),
 };
 
+/** What an adapter on the server says about its provider, beyond its row of `providers.list`. */
+export const providers = {
+  /** The settings its files can hold, or a refusal for a provider with none. */
+  settingsSchema: (provider: string) =>
+    fetchApi<ProviderSchema>(`/api/providers/${encodeURIComponent(provider)}/settings-schema`),
+};
+
 /** Neither write has a body to read; a refusal is a sentence for the user. */
 async function providerUpdateRequest(path: string, init: RequestInit): Promise<void> {
   const answer = await request(path, init);
@@ -1514,7 +1522,7 @@ export async function restartApp(): Promise<void> {
 }
 
 export interface SearchSettings {
-  provider: 'claude' | 'codex' | 'local' | null;
+  provider: string | null;
   profile: string | null;
   model: string | null;
   effort: string | null;
@@ -1530,7 +1538,7 @@ export async function searchSettings(): Promise<SearchSettings> {
 
 /** Which agent writes commit messages; every field null leaves it to the app. */
 export interface CommitMessageSettings {
-  provider: 'claude' | 'codex' | null;
+  provider: string | null;
   profile: string | null;
   model: string | null;
   effort: string | null;
@@ -1576,7 +1584,7 @@ export interface MemorySettings {
 export interface LimitSettings {
   autoResume: boolean;
   /** Each account's stop level in percent (10–100), by `provider/profile`
-   * key such as `claude/work` or `codex/system`. An account without one never stops. */
+   * key. An account without one never stops. */
   stopAt: Record<string, number>;
   /** The accounts stopped at their level right now. Answered, never saved. */
   stopped: string[];
@@ -1673,7 +1681,8 @@ export interface StorageEffect {
   bytes: number;
 }
 
-export type StoragePartId = 'chats' | 'archive' | 'media' | 'claude' | 'codex' | 'search' | 'skills' | 'browser' | 'backups' | 'other';
+/** One kind of thing Atelier stores. The files of a provider have the provider's id. */
+export type StoragePartId = string;
 export type StorageAgeId = 'week' | 'month' | 'quarter' | 'half' | 'year' | 'older';
 
 /** What the app takes on disk (server/src/workbench/disk_usage.rs). */

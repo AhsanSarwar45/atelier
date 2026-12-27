@@ -1,7 +1,7 @@
 /**
  * One scope's plugins and the marketplaces they come from (bw-2t1c.8,
- * bw-nin9.2), for Claude and for a Codex account (bw-anxb.3). Skills, agents,
- * hooks, output styles and rules are files, and live under Agent files.
+ * bw-nin9.2, bw-anxb.3). Skills, agents, hooks, output styles and rules are
+ * files, and live under Agent files.
  */
 'use client';
 
@@ -28,7 +28,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, ExtensionItem, ExtensionKind, ExtensionKindList } from '@/workbench/protocol';
+import type { Provider, ExtensionItem, ExtensionKind, ExtensionKindList, ExtensionList } from '@/workbench/protocol';
+import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -68,15 +69,6 @@ export function ExtensionSummary({ item, project = false, busy = false }: { item
     </>
   );
 }
-
-const KIND_NAME: Record<ExtensionKind, string> = {
-  plugins: 'Plugins',
-  marketplaces: 'Marketplaces',
-};
-
-/** `refreshing`: Codex is still fetching its remote plugin catalogue, so the
- * list is what it answered without it, and is asked for again shortly. */
-type Kinds = { kinds: ExtensionKindList[]; refreshing?: boolean };
 
 /** How often a list answered while the catalogue is fetched is asked for again. */
 const REFRESH_EVERY_MS = 5_000;
@@ -167,19 +159,21 @@ export function ExtensionsPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // Plugins that belong to the account: a project shows the account's, fixed.
+  const [fixed, setFixed] = useState(false);
+  const catalogued = useProvider(provider)?.can.marketplaces === true;
   const { toast } = useToast();
-  // Codex plugins belong to the account: a project shows the account's, fixed.
-  const fixed = provider === 'codex' && scope.kind === 'project';
   const scopeKey = JSON.stringify(scope);
   const wire = wireScope(scope);
 
   useEffect(() => {
     let live = true;
     setUnread(null);
-    sendCommand<Kinds>({ type: 'extensions.list', provider, ...wireScope(scope) })
+    sendCommand<ExtensionList>({ type: 'extensions.list', provider, ...wireScope(scope) })
       .then((r) => {
         if (!live) return;
         setKinds(r.kinds);
+        setFixed(r.fixed === true);
         setRefreshing(r.refreshing === true);
       })
       .catch((e: unknown) => live && setUnread(said(e)));
@@ -189,7 +183,7 @@ export function ExtensionsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, scopeKey, attempt]);
 
-  // Asked again until Codex has the catalogue; the list stays on screen meanwhile.
+  // Asked again until the provider has the catalogue; the list stays on screen meanwhile.
   useEffect(() => {
     if (!refreshing) return;
     const again = setTimeout(() => setAttempt((n) => n + 1), REFRESH_EVERY_MS);
@@ -197,7 +191,7 @@ export function ExtensionsPanel({
   }, [refreshing, kinds]);
 
   const act = useCallback(
-    async (key: string, run: () => Promise<Kinds & { ok?: boolean; output?: string }>, done?: string) => {
+    async (key: string, run: () => Promise<ExtensionList & { ok?: boolean; output?: string }>, done?: string) => {
       setBusy(key);
       try {
         const r = await run();
@@ -240,7 +234,7 @@ export function ExtensionsPanel({
       {page && (
         <PluginPage
           provider={provider}
-          // A project's Codex plugin is the account's, and read there.
+          // A plugin that belongs to the account is read there.
           scope={fixed ? { kind: 'account' } : scope}
           summary={page}
           wide={false}
@@ -285,36 +279,35 @@ export function ExtensionsPanel({
           <Spinner size="2xs" /> Updating the plugin catalogue
         </p>
       )}
-      {kinds.map(({ kind, items }) => {
+      {kinds.map(({ kind, label, add, items }) => {
         const actions = fixed ? (
           <Button asChild variant="outline" size="sm">
-            <Link href="/settings?section=codex&tab=plugins" data-testid="plugins-account-link">
+            <Link href={`/settings?section=${encodeURIComponent(provider)}&tab=plugins`} data-testid="plugins-account-link">
               Account plugins
             </Link>
           </Button>
-        ) :
-          kind === 'plugins' ? (
-            <div className="flex items-center gap-2">
-              <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />
+        ) : kind === 'plugins' ? (
+          <div className="flex items-center gap-2">
+            {catalogued && <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />}
+            {add && (
               <AddOne
-                title="Install plugin"
-                what="Install a plugin named plugin@marketplace"
-                placeholder="name@marketplace"
+                {...add}
                 testid="plugin-install"
                 onAdd={(id) => act(`plugins:${id}`, () => sendCommand({ type: 'plugin.install', provider, ...wire, id }), 'Installed')}
               />
-            </div>
-          ) : (
+            )}
+          </div>
+        ) : (
+          add && (
             <AddOne
-              title="Add marketplace"
-              what="Add a plugin marketplace by owner/repo, git URL, or local path"
-              placeholder="owner/repo, URL, or path"
+              {...add}
               testid="marketplace-add"
               onAdd={(source) => act(`marketplaces:${source}`, () => sendCommand({ type: 'marketplace.add', provider, ...wire, source }), 'Added')}
             />
-          );
+          )
+        );
         return (
-          <SettingsGroup key={kind} title={KIND_NAME[kind]} actions={actions} data-testid={`extensions-${kind}`}>
+          <SettingsGroup key={kind} title={label} actions={actions} data-testid={`extensions-${kind}`}>
             {items.length === 0 && <p className="p-3 text-sm text-t-tertiary">None</p>}
             {items.map((item) => {
               const key = `${kind}:${item.id}`;
@@ -368,7 +361,7 @@ export function ExtensionsPanel({
                     </Badge>
                   ) : item.removable === false ? (
                     <Badge variant="secondary" size="sm" data-testid={`extension-fixed-${item.id}`}>
-                      {item.marketplace === 'synced' ? 'Synced' : 'Built in'}
+                      {item.badge ?? 'Built in'}
                     </Badge>
                   ) : (
                     // A plugin is removed from its own page on a phone; a marketplace has no page.

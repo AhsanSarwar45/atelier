@@ -1,0 +1,102 @@
+{
+  "layers": [
+    { "id": "managed", "name": "Managed" },
+    { "id": "project", "name": "Project" },
+    { "id": "user", "name": "Account" }
+  ],
+  "writes": {
+    "account": [ { "layer": "user", "label": "Account" } ],
+    "project": [ { "layer": "project", "label": "Project" } ]
+  },
+  "pages": [
+    {
+      "id": "defaults",
+      "label": "Defaults",
+      "groups": [
+        {
+          "id": "model",
+          "title": "Model",
+          "settings": [
+            { "key": "model", "label": "Model", "description": "Used when a chat does not choose another model", "control": { "kind": "choice", "choices": [], "free": true, "plus": "models" } },
+            { "key": "model_reasoning_effort", "label": "Reasoning effort", "description": "How much reasoning the model uses by default", "control": { "kind": "choice", "choices": [], "plus": "efforts" } },
+            { "key": "plan_mode_reasoning_effort", "label": "Reasoning effort in plan mode", "description": "Reasoning used while creating or updating a plan", "control": { "kind": "choice", "choices": [ { "value": "none", "label": "None" } ], "plus": "efforts" } },
+            { "key": "model_reasoning_summary", "label": "Reasoning summary", "description": "Amount of reasoning shown with the answer", "control": { "kind": "choice", "choices": [ { "value": "auto", "label": "Auto" }, { "value": "concise", "label": "Concise" }, { "value": "detailed", "label": "Detailed" }, { "value": "none", "label": "None" } ] } },
+            { "key": "model_verbosity", "label": "Verbosity", "description": "Default level of detail in responses", "control": { "kind": "choice", "choices": [ { "value": "low", "label": "Low" }, { "value": "medium", "label": "Medium" }, { "value": "high", "label": "High" } ] } },
+            { "key": "personality", "label": "Personality", "description": "Default tone for responses", "control": { "kind": "choice", "choices": [ { "value": "none", "label": "None" }, { "value": "friendly", "label": "Friendly" }, { "value": "pragmatic", "label": "Pragmatic" } ] } },
+            { "key": "review_model", "label": "Review model", "description": "For /review", "control": { "kind": "choice", "choices": [], "free": true, "plus": "models" } },
+            { "key": "model_context_window", "label": "Context window", "description": "Tokens", "control": { "kind": "number", "min": 1000 } },
+            { "key": "model_auto_compact_token_limit", "label": "Compact at", "description": "Tokens", "control": { "kind": "number", "min": 1000 } }
+          ]
+        },
+        {
+          "id": "behaviour",
+          "title": "Behaviour",
+          "settings": [
+            { "key": "web_search", "label": "Web search", "description": "How Codex retrieves current web results", "control": { "kind": "choice", "choices": [ { "value": "disabled", "label": "Off" }, { "value": "cached", "label": "Cached" }, { "value": "indexed", "label": "Indexed" }, { "value": "live", "label": "Live" } ] } },
+            { "key": "hide_agent_reasoning", "label": "Hide reasoning", "description": "Hide reasoning details from the transcript", "control": { "kind": "toggle" } },
+            { "key": "show_raw_agent_reasoning", "label": "Show raw reasoning", "description": "Show experimental unprocessed reasoning output", "control": { "kind": "toggle" } },
+            { "key": "history.persistence", "label": "Keep history", "description": "Choose whether chats are saved on this computer", "control": { "kind": "choice", "choices": [ { "value": "save-all", "label": "Save everything" }, { "value": "none", "label": "Save nothing" } ] } },
+            { "key": "file_opener", "label": "Open files in", "description": "App used when Codex opens a local file", "control": { "kind": "choice", "choices": [ { "value": "vscode", "label": "VS Code" }, { "value": "vscode-insiders", "label": "VS Code Insiders" }, { "value": "cursor", "label": "Cursor" }, { "value": "windsurf", "label": "Windsurf" }, { "value": "none", "label": "Nowhere" } ] } },
+            { "key": "check_for_update_on_startup", "label": "Check for updates on start", "description": "Look for a newer Codex release when it starts", "control": { "kind": "toggle" } },
+            { "key": "project_doc_max_bytes", "label": "Instructions size limit", "description": "Bytes", "control": { "kind": "number", "min": 1024 } }
+          ]
+        },
+        {
+          "id": "features",
+          "title": "Features",
+          "settings": [
+            { "key": "features.hooks", "label": "Hooks", "description": "Run configured commands around Codex actions", "control": { "kind": "toggle" } },
+            { "key": "features.memories", "label": "Memories", "description": "Let Codex retain useful details between chats", "control": { "kind": "toggle" } },
+            { "key": "features.multi_agent", "label": "Multiple agents", "description": "Allow Codex to delegate work to subagents", "control": { "kind": "toggle" } },
+            { "key": "features.fast_mode", "label": "Fast mode", "description": "Use the faster response mode when available", "control": { "kind": "toggle" } },
+            { "key": "features.apps", "label": "Apps", "description": "Allow connected app tools", "control": { "kind": "toggle" } },
+            { "key": "features.shell_snapshot", "label": "Shell snapshot", "description": "Reuse captured shell state for commands", "control": { "kind": "toggle" } },
+            { "key": "features.unified_exec", "label": "Unified exec", "description": "Run shell commands through the unified executor", "control": { "kind": "toggle" } }
+          ]
+        },
+        {
+          "id": "env",
+          "title": "Environment",
+          "settings": [
+            { "key": "shell_environment_policy.inherit", "label": "Shell environment", "description": "Environment variables inherited by commands", "control": { "kind": "choice", "choices": [ { "value": "all", "label": "All" }, { "value": "core", "label": "Core variables" }, { "value": "none", "label": "None" } ] } },
+            { "key": "shell_environment_policy.set", "label": "Set variables", "description": "Variables added or replaced for every command", "control": { "kind": "map" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "permissions",
+      "label": "Approvals and sandbox",
+      "groups": [
+        {
+          "id": "approvals",
+          "title": "Approvals",
+          "settings": [
+            { "key": "approval_policy", "label": "When to ask", "description": "When commands require approval before they run", "control": { "kind": "choice", "choices": [ { "value": "on-request", "label": "On request" }, { "value": "never", "label": "Never" } ], "table": "granular" } },
+            { "key": "approvals_reviewer", "label": "Approval reviewer", "description": "Who decides whether approval requests are allowed", "control": { "kind": "choice", "choices": [ { "value": "user", "label": "You" }, { "value": "auto_review", "label": "Automatic review" } ] } }
+          ]
+        },
+        {
+          "id": "sandbox",
+          "title": "Sandbox",
+          "description": "Cannot be combined with a permission profile",
+          "settings": [
+            { "key": "sandbox_mode", "label": "Sandbox", "description": "Files and resources commands may access", "control": { "kind": "choice", "choices": [ { "value": "read-only", "label": "Read only" }, { "value": "workspace-write", "label": "Write in the workspace" }, { "value": "danger-full-access", "label": "Full access" } ] } },
+            { "key": "sandbox_workspace_write.network_access", "label": "Network access", "description": "While writing", "control": { "kind": "toggle" } },
+            { "key": "sandbox_workspace_write.writable_roots", "label": "Also writable", "description": "Outside the workspace", "control": { "kind": "list", "placeholder": "/tmp/scratch" } },
+            { "key": "sandbox_workspace_write.exclude_tmpdir_env_var", "label": "Keep $TMPDIR read-only", "description": "Prevent writes to the configured temporary directory", "control": { "kind": "toggle" } },
+            { "key": "sandbox_workspace_write.exclude_slash_tmp", "label": "Keep /tmp read-only", "description": "Prevent writes to /tmp", "control": { "kind": "toggle" } }
+          ]
+        },
+        {
+          "id": "profile",
+          "title": "Permission profile",
+          "description": "Cannot be combined with sandbox settings",
+          "settings": [
+            { "key": "default_permissions", "label": "Profile", "description": "Or :read-only, :workspace, :danger-full-access", "control": { "kind": "text", "placeholder": ":workspace", "mono": true } }
+          ]
+        }
+      ]
+    }
+  ]
+}

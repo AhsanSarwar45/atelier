@@ -25,6 +25,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { BackLink } from '@/components/back-link';
 import { ToolButton } from '@/components/shell';
 import { Row } from '@/components/ui/row';
+import { Spinner } from '@/components/ui/spinner';
 import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 
@@ -47,6 +48,7 @@ export function SettingsScreen({
   backSteps,
   wide,
   fill,
+  waiting = false,
 }: {
   title: string;
   /** How many history entries the arrow steps over; see BackLink. */
@@ -55,6 +57,8 @@ export function SettingsScreen({
   wide?: boolean;
   /** The open section fills the body edge to edge and scrolls itself (the file browser). */
   fill?: boolean;
+  /** The address names a section that is not in the list yet, because the list is still being read. */
+  waiting?: boolean;
   /** Where the bar's arrow goes when nothing of ours is behind this screen. */
   backHref: string;
   sections: SettingsSectionDef[];
@@ -69,7 +73,7 @@ export function SettingsScreen({
 }) {
   const phone = usePhoneScreen();
   // A wide screen always shows a section: the first one, when the address names none.
-  const shown = section ?? (phone ? null : (sections[0]?.id ?? null));
+  const shown = waiting ? null : (section ?? (phone ? null : (sections[0]?.id ?? null)));
   const open = sections.find((s) => s.id === shown) ?? null;
 
   return (
@@ -101,7 +105,7 @@ export function SettingsScreen({
           data-testid="settings-nav"
           className={cn(
             'w-full shrink-0 overflow-y-auto border-border/40 md:w-56 md:border-r',
-            phone && open && 'hidden',
+            phone && (open || waiting) && 'hidden',
           )}
         >
           <ul className="py-2 md:p-2">
@@ -130,11 +134,16 @@ export function SettingsScreen({
         </nav>
         <main
           data-testid="settings-body"
-          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto', phone && !open && 'hidden')}
+          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto', phone && !open && !waiting && 'hidden')}
         >
           {/* The one heading a section gets. A phone already names it in the
               bar, so there it is not drawn twice; a section never heads itself
               with its own name. */}
+          {waiting && (
+            <p className="flex items-center gap-2 p-6 text-sm text-t-tertiary">
+              <Spinner /> Loading…
+            </p>
+          )}
           {open && fill && (
             <div className="flex h-full min-h-0 flex-col">
               {!phone && <h2 className="shrink-0 px-4 pb-2 pt-6 text-lg font-semibold text-t-primary">{open.label}</h2>}

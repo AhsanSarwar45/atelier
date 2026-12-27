@@ -51,9 +51,9 @@ import {
 import { getProjects } from '@/lib/db';
 import { cn } from '@/lib/utils';
 import type { Project } from '@/types';
+import { providerInfo, useProviders, type ProviderInfo } from '@/workbench/providers';
 import {
   AGE_LABELS,
-  PART_LABELS,
   TARGETS,
   UNITS,
   UNIT_DAYS,
@@ -61,6 +61,7 @@ import {
   conflicts,
   count,
   newRuleId,
+  partLabel,
   ruleTitle,
 } from '@/workbench/storage-rules';
 
@@ -68,14 +69,18 @@ const PART_COLORS: Record<StoragePartId, string> = {
   chats: 'hsl(var(--chart-1))',
   archive: 'hsl(var(--chart-1) / 0.5)',
   media: 'hsl(var(--chart-2))',
-  claude: 'hsl(var(--chart-3))',
-  codex: 'hsl(var(--chart-4))',
   search: 'hsl(var(--chart-5))',
   skills: 'hsl(var(--info))',
   browser: 'hsl(var(--warning))',
   backups: 'hsl(var(--success))',
   other: 'hsl(var(--muted-foreground) / 0.45)',
 };
+
+/** The files of a provider have the provider's own colour. */
+function partColor(part: StoragePartId, providers: ProviderInfo[]): string {
+  const hue = providerInfo(providers, part)?.hue;
+  return PART_COLORS[part] ?? (hue === undefined ? PART_COLORS.other! : `hsl(${hue} 60% 50%)`);
+}
 
 const ALL_PROJECTS = '__all__';
 const LONGEST_DAYS = 3650;
@@ -179,6 +184,7 @@ function UsageSection({ ran, onChanged }: { ran: number; onChanged: () => void }
 }
 
 function UsageBreakdown({ usage }: { usage: StorageUsage }) {
+  const providers = useProviders();
   const parts = usage.parts.filter((p) => p.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   const total = Math.max(usage.total, 1);
   return (
@@ -199,10 +205,10 @@ function UsageBreakdown({ usage }: { usage: StorageUsage }) {
 
       <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label="Storage by type">
         {parts.map((part) => (
-          <Tooltip key={part.id} label={`${PART_LABELS[part.id]}: ${bytesWords(part.bytes)}`}>
+          <Tooltip key={part.id} label={`${partLabel(part.id, providers)}: ${bytesWords(part.bytes)}`}>
             <div
               className="h-full border-r border-background/60 last:border-r-0"
-              style={{ width: `${Math.max((part.bytes / total) * 100, 0.6)}%`, background: PART_COLORS[part.id] }}
+              style={{ width: `${Math.max((part.bytes / total) * 100, 0.6)}%`, background: partColor(part.id, providers) }}
             />
           </Tooltip>
         ))}
@@ -211,9 +217,9 @@ function UsageBreakdown({ usage }: { usage: StorageUsage }) {
       <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
         {parts.map((part) => (
           <li key={part.id} className="flex items-center gap-2 py-1 text-sm" data-testid={`storage-part-${part.id}`}>
-            <span className="size-2.5 shrink-0 rounded-full" style={{ background: PART_COLORS[part.id] }} aria-hidden />
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: partColor(part.id, providers) }} aria-hidden />
             <span className="min-w-0 flex-1 truncate text-t-secondary">
-              {PART_LABELS[part.id]}
+              {partLabel(part.id, providers)}
               {part.id === 'chats' && (usage.unusedChatBytes ?? 0) > 0 && (
                 <Tooltip label="Reclaimable space from deleted chats.">
                   <span className="ml-1.5 text-xs text-t-muted">({bytesWords(usage.unusedChatBytes!)} unused)</span>

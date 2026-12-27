@@ -123,7 +123,7 @@ export function commandRun(
     // launched it returned at once, and `sleep 300` did not. The code that
     // call exited with is the launcher's, so putting `exit 0` under a command
     // that is still running would be the screen telling the user two
-    // different things at once (measured against Claude, 2026-09-04: the pane
+    // different things at once (measured 2026-09-04: the pane
     // read `running` in its header and `✓ exit 0` on the same terminal).
     return { run: { ...ours, exitCode: null, signal: null, running: true }, outcome: null };
   }

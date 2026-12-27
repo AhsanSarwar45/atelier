@@ -18,29 +18,25 @@ import {
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { modelName } from '@/workbench/model-mode-chips';
+import { modelName } from '@/workbench/model-names';
 import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice, type ProfileChoice } from '@/workbench/protocol';
-import { providerName } from '@/workbench/provider-icon';
-import { providerIsAvailable, type ProviderAvailability } from '@/workbench/providers';
+import { providersThatCan, useProviders, type ModelMaker, type ProviderInfo } from '@/workbench/providers';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { sendCommand } from '@/workbench/use-session';
-
-/** The providers a chat can run on somebody's account. `local` has none. */
-export const ACCOUNTED_PROVIDERS: readonly Provider[] = ['claude', 'codex'];
 
 /** One account an agent can run on, as `provider:profile`. */
 export type AccountOption = { value: string; label: string; provider: Provider; profileId: string };
 
 /** Every account of every provider that can start, named as the Workers picker names them. */
-export function accountOptions(accounts: Partial<Record<Provider, ProfileChoice[]>>, providers: ProviderAvailability[]): AccountOption[] {
+export function accountOptions(accounts: Partial<Record<Provider, ProfileChoice[]>>, providers: ProviderInfo[]): AccountOption[] {
   const options: AccountOption[] = [];
-  for (const provider of ACCOUNTED_PROVIDERS) {
-    if (!providerIsAvailable(providers, provider)) continue;
-    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name: providerName(provider), system: true }];
+  for (const { provider, name, available } of providersThatCan(providers, 'accounts')) {
+    if (!available) continue;
+    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name, system: true }];
     for (const profile of listed) {
       options.push({
         value: `${provider}:${profile.id}`,
-        label: listed.length > 1 ? `${providerName(provider)} · ${profile.name}` : providerName(provider),
+        label: listed.length > 1 ? `${name} · ${profile.name}` : name,
         provider,
         profileId: profile.id,
       });
@@ -49,13 +45,16 @@ export function accountOptions(accounts: Partial<Record<Provider, ProfileChoice[
   return options;
 }
 
-/** The accounts of every provider, read once per mount. */
+/** The accounts of every provider that has them, read once per mount. */
 export function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
   const [accounts, setAccounts] = useState<Partial<Record<Provider, ProfileChoice[]>>>({});
+  const accounted = providersThatCan(useProviders(), 'accounts')
+    .map((entry) => entry.provider)
+    .join(' ');
   useEffect(() => {
     let gone = false;
     void Promise.all(
-      ACCOUNTED_PROVIDERS.map(async (provider) => {
+      accounted.split(' ').filter(Boolean).map(async (provider) => {
         const answer = await sendCommand<{ profiles?: ProfileChoice[] }>({ type: 'profiles.list', provider });
         return [provider, answer?.profiles ?? []] as const;
       }),
@@ -67,7 +66,7 @@ export function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
     return () => {
       gone = true;
     };
-  }, []);
+  }, [accounted]);
   return accounts;
 }
 
@@ -99,15 +98,16 @@ export function useOffered(sessionId: string, provider: Provider | undefined, pr
 
 /** The model and effort rows of a menu, with Default first and a choice no longer offered still named. */
 export function modelAndEffortOptions(
+  makers: ModelMaker[],
   offered: { models: ModelChoice[]; efforts: EffortChoice[] },
   model?: string | null,
   effort?: string | null,
 ) {
   const models = [
     { value: 'default', label: 'Default' },
-    ...offered.models.map((m) => ({ value: m.value, label: modelName(m.value, m.displayName) ?? m.displayName, hint: m.description })),
+    ...offered.models.map((m) => ({ value: m.value, label: modelName(makers, m.value, m.displayName) ?? m.displayName, hint: m.description })),
   ];
-  if (model && !models.some((m) => m.value === model)) models.push({ value: model, label: modelName(model) ?? model, hint: undefined });
+  if (model && !models.some((m) => m.value === model)) models.push({ value: model, label: modelName(makers, model) ?? model, hint: undefined });
   const efforts = [
     { value: 'default', label: 'Default' },
     ...offered.efforts.map((e) => ({ value: e.value, label: e.displayName, hint: e.description })),

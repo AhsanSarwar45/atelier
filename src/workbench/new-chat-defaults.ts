@@ -22,9 +22,6 @@ import type { Provider, WorkersChoice } from './protocol';
 /** Where the provider half used to be stored, before the server stored it. */
 export const NEW_CHAT_DEFAULT = 'workbench.new-chat-default';
 
-/** The agents this app starts chats with. */
-const PROVIDERS: readonly string[] = ['claude', 'codex', 'local'];
-
 /** What a new chat opens on, as the server holds it. */
 export interface NewChatDefaults {
   /** The agent to open on, or null for none chosen. */
@@ -111,19 +108,14 @@ export async function loadNewChatDefaults(): Promise<NewChatDefaults> {
   const carried = localStorage.getItem(NEW_CHAT_DEFAULT);
   if (carried === null) return readNewChatDefaults();
 
-  // A value this app never wrote is not worth a refusal from the server, and
-  // it is not worth keeping either. Any value other than the five that key ever
-  // stored is removed, and the defaults are read as though it had not been there.
-  if (carried !== 'ask' && !PROVIDERS.includes(carried)) {
-    localStorage.removeItem(NEW_CHAT_DEFAULT);
-    return readNewChatDefaults();
-  }
-
-  const now = await answered(`${WHERE}/migration`, {
+  const answer = await request(`${WHERE}/migration`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider: carried }),
   });
+  // The server does not know this provider, so the value is not worth keeping.
+  const unknown = answer.status === 422;
+  if (!answer.ok && !unknown) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   localStorage.removeItem(NEW_CHAT_DEFAULT);
-  return now;
+  return unknown ? readNewChatDefaults() : ((await answer.json()) as NewChatDefaults);
 }

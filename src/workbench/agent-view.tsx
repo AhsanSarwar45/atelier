@@ -36,9 +36,9 @@ import { cn } from '@/lib/utils';
 import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
-import { modelName } from '@/workbench/model-mode-chips';
 import { withPresented } from '@/workbench/presented';
 import type { AgentControl } from '@/workbench/protocol';
+import { useModelName } from '@/workbench/providers';
 import { AgentSteering, effortNamed, forHowLong, isOver, isWorkflow, kindNamed, KINDS, liveSeconds, spend, STATES, steerable, typeNamed, useNow } from '@/workbench/subagent-panel';
 import { InSubagentPane, TranscriptRow } from '@/workbench/transcript-rows';
 import { sendCommand } from '@/workbench/use-session';
@@ -133,8 +133,8 @@ function RelayBox({ row, sessionId, typing }: { row: SubagentRow; sessionId: str
 }
 
 /**
- * How long after an agent ends its transcript is read once more. Claude reports
- * a workflow's agent done before it writes the agent's last message to the file.
+ * How long after an agent ends its transcript is read once more. A workflow's
+ * agent may be reported done before its last message is in the file.
  */
 const LAST_MESSAGE_MS = 1000;
 
@@ -360,7 +360,7 @@ export function AgentView({ row: opened, items, sessionId, controls, mentions, o
   const kind = agent ? 'agent' : kindNamed(row);
   const agentType = typeNamed(row);
   const state = STATES[row.state];
-  const model = modelName(row.model);
+  const model = useModelName()(row.model);
   const effort = effortNamed(row.effort);
   // The row's own clock, not the SDK's raw count: the row that was clicked is
   // counting live between the SDK's reports, and a pane that answered `0s`

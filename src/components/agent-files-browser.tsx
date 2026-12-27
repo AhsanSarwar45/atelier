@@ -29,27 +29,30 @@ import { COPY_REFUSED, copyText } from '@/lib/clipboard';
 import { NOT_PHONE_SCREEN } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
+import type { Provider } from '@/workbench/protocol';
+import { providerName, useProviders } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 // CodeMirror is fetched when a file is opened for editing, not with the list (bw-fbzd.4).
 const CodeEditor = dynamic(() => import('@/workbench/code-editor').then((m) => m.CodeEditor), { ssr: false });
 
 export interface AgentFileRow {
   id: string;
-  provider: 'claude' | 'codex';
+  provider: Provider;
   scope: 'personal' | 'project' | 'project-local';
-  category: 'instructions' | 'settings' | 'agents' | 'commands' | 'skills' | 'output-styles' | 'rules';
+  category: string;
   name: string;
   path: string;
   relativePath: string;
   format: 'markdown' | 'json' | 'toml' | 'yaml' | 'text';
+  /** The provider still reads it, and has a newer kind of file in its place. */
   legacy?: boolean;
   /**
    * The directory is the same whichever account is chosen.
    *
-   * Codex keeps its personal skills under `$HOME/.agents`, which `CODEX_HOME`
-   * does not move, so every Codex account on the computer has the same ones.
-   * Every other personal row does follow the account, so without a word here
-   * this one read as the chosen account's own (bw-6ecp.15).
+   * A provider may keep some personal files outside the account's own folder,
+   * so every account on the computer has the same ones. Every other personal
+   * row does follow the account, so without a word here this one read as the
+   * chosen account's own (bw-6ecp.15).
    */
   shared?: boolean;
   size: number;
@@ -59,18 +62,31 @@ export interface AgentFileRow {
 
 /** A well-known file that is not there yet and can be made from here. */
 export interface CreatableFile {
-  provider: 'claude' | 'codex';
+  provider: Provider;
   scope: 'personal' | 'project' | 'project-local';
-  category: 'instructions' | 'settings';
+  category: string;
   name: string;
   path: string;
   format: 'markdown' | 'json' | 'toml';
 }
 
-const CATEGORY: Record<AgentFileRow['category'], string> = {
+const CATEGORY: Record<string, string> = {
   instructions: 'Instructions', settings: 'Settings', agents: 'Agents', commands: 'Commands',
-  skills: 'Skills', 'output-styles': 'Output styles', rules: 'Rules',
+  skills: 'Skills', 'output-styles': 'Output styles', rules: 'Rules', hooks: 'Hooks',
 };
+
+/** A kind of file by its name, also for one only the provider knows: `model-cards` reads as `Model cards`. */
+function categoryName(category: string): string {
+  const words = category.replace(/[-_]+/g, ' ');
+  return CATEGORY[category] ?? `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+/** The kinds the files are of, the known ones first and in one order. */
+function categoriesOf(files: AgentFileRow[]): string[] {
+  const known = Object.keys(CATEGORY);
+  const found = [...new Set(files.map((file) => file.category))];
+  return [...known.filter((category) => found.includes(category)), ...found.filter((category) => !known.includes(category))];
+}
 
 function scopeName(scope: AgentFileRow['scope']): string {
   return scope === 'project-local' ? 'Project local' : scope[0].toUpperCase() + scope.slice(1);
@@ -88,7 +104,7 @@ export function AgentFilesBrowser({
   /** Whose files. Nothing means the account the server booted with. */
   profileId?: string | null;
   /** Only this provider's files, when the browser is inside a provider's section. */
-  provider?: 'claude' | 'codex';
+  provider?: Provider;
   /** This project's files, and only those, when the browser is inside a project's settings. */
   projectPath?: string;
 }) {
@@ -109,6 +125,7 @@ export function AgentFilesBrowser({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const keepSelectionEmpty = useRef(false);
   const { toast } = useToast();
+  const providers = useProviders();
   const dirty = draft !== content;
   const scoped = useMemo(
     () => ({ ...(projectPath ? { projectPath } : {}), ...(profileId ? { profileId } : {}) }),
@@ -209,14 +226,20 @@ export function AgentFilesBrowser({
 
   const shown = useMemo(() => {
     const wanted = query.trim().toLowerCase();
-    return files.filter((file) => !wanted || `${file.name} ${file.relativePath} ${file.path} ${CATEGORY[file.category]}`.toLowerCase().includes(wanted));
+    return files.filter((file) => !wanted || `${file.name} ${file.relativePath} ${file.path} ${categoryName(file.category)}`.toLowerCase().includes(wanted));
   }, [files, query]);
 
-  const grouped = useMemo(() => ['claude', 'codex'].map((provider) => ({
-    provider: provider as AgentFileRow['provider'],
-    categories: Object.keys(CATEGORY).map((category) => ({ category: category as AgentFileRow['category'], files: shown.filter((file) => file.provider === provider && file.category === category) })).filter((group) => group.files.length),
-    missing: creatable.filter((file) => file.provider === provider),
-  })).filter((group) => group.categories.length || group.missing.length), [shown, creatable]);
+  const grouped = useMemo(() => {
+    const inAnswer = new Set([...shown, ...creatable].map((file) => file.provider));
+    // The order of the provider list, then one the list does not have.
+    const ids = [...new Set([...providers.map((entry) => entry.provider).filter((id) => inAnswer.has(id)), ...inAnswer])];
+    return ids.map((id) => ({
+      provider: id,
+      name: providerName(providers, id),
+      categories: categoriesOf(shown.filter((file) => file.provider === id)).map((category) => ({ category, files: shown.filter((file) => file.provider === id && file.category === category) })),
+      missing: creatable.filter((file) => file.provider === id),
+    }));
+  }, [shown, creatable, providers]);
 
   async function outside(path: string, target: 'finder' | 'vscode' | 'cursor', success: string) {
     try { await fs.openExternal(path, target); toast({ title: success }); }
@@ -239,7 +262,7 @@ export function AgentFilesBrowser({
           <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-t-muted" /><Input aria-label="Search agent files" placeholder="Search files…" value={query} onChange={(event) => setQuery(event.target.value)} className="pl-9" /></div>
         </div>
         {loading ? <p className="p-6 text-sm text-t-muted">Loading…</p> : error && files.length === 0 ? <ReadFailed className="m-4" what="Couldn’t load agent files." why={error} onRetry={() => setAttempt((n) => n + 1)} /> : grouped.length === 0 ? <div className="p-8 text-center"><FileCode2 className="mx-auto mb-3 size-7 text-t-muted" /><p className="text-sm text-t-secondary">No agent files</p></div> : (
-          <div className="p-2">{grouped.map((entry) => <section key={entry.provider} className="mb-4">{!provider && <h2 className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-t-muted">{entry.provider === 'claude' ? 'Claude' : 'Codex'}</h2>}{entry.categories.map((group) => <div key={group.category} className="mb-2"><div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-t-tertiary"><span>{CATEGORY[group.category]}</span>{group.category === 'commands' && <Badge variant="secondary" size="xs">Legacy</Badge>}{group.files.every((file) => file.shared) && <Tooltip label="Shared by all accounts"><Badge variant="secondary" size="xs" data-testid={`agent-files-shared-${group.category}`}>Shared</Badge></Tooltip>}<span className="ml-auto tabular-nums text-t-muted">{group.files.length}</span></div>{group.files.map((file) => <Row key={file.id} gap="lg" inset="sm" radius="md" selected={selected === file.id} data-testid={`agent-file-${file.name}`} data-file-path={file.path} onClick={() => setSelected(file.id)}><FileCode2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{file.name}</span>{(projectPath || file.relativePath !== file.name) && <span className="block truncate text-xs text-t-muted">{projectPath ? `${scopeName(file.scope)} · ` : ''}{file.relativePath}</span>}</span><ChevronRight className="size-4 shrink-0 text-t-muted" /></Row>)}</div>)}
+          <div className="p-2">{grouped.map((entry) => <section key={entry.provider} className="mb-4">{!provider && <h2 className="px-2 py-2 text-xs font-semibold uppercase tracking-wider text-t-muted">{entry.name}</h2>}{entry.categories.map((group) => <div key={group.category} className="mb-2"><div className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-t-tertiary"><span>{categoryName(group.category)}</span>{group.files.every((file) => file.legacy) && <Badge variant="secondary" size="xs">Legacy</Badge>}{group.files.every((file) => file.shared) && <Tooltip label="Shared by all accounts"><Badge variant="secondary" size="xs" data-testid={`agent-files-shared-${group.category}`}>Shared</Badge></Tooltip>}<span className="ml-auto tabular-nums text-t-muted">{group.files.length}</span></div>{group.files.map((file) => <Row key={file.id} gap="lg" inset="sm" radius="md" selected={selected === file.id} data-testid={`agent-file-${file.name}`} data-file-path={file.path} onClick={() => setSelected(file.id)}><FileCode2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{file.name}</span>{(projectPath || file.relativePath !== file.name) && <span className="block truncate text-xs text-t-muted">{projectPath ? `${scopeName(file.scope)} · ` : ''}{file.relativePath}</span>}</span><ChevronRight className="size-4 shrink-0 text-t-muted" /></Row>)}</div>)}
             {entry.missing.length > 0 && <div className="mb-2"><div className="px-2 py-1 text-xs font-medium text-t-tertiary">Not created yet</div>{entry.missing.map((file) => <Row key={file.path} gap="lg" inset="sm" radius="md" data-testid={`agent-file-create-${file.name}`} onClick={() => void create(file)} className="text-t-secondary"><FilePlus2 className="size-4 shrink-0 text-t-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{file.name}</span><span className="block truncate text-xs text-t-muted">{projectPath ? `Create · ${scopeName(file.scope)}` : 'Create'}</span></span></Row>)}</div>}
           </section>)}</div>
         )}
@@ -250,7 +273,7 @@ export function AgentFilesBrowser({
           {error && <Panel shape="strip" tone="danger" className="px-6 text-sm text-danger">{error}</Panel>}
           {truncated && <Panel shape="strip" tone="attention" className="px-6 text-xs text-t-secondary">First 2 MB, read only</Panel>}
           <div className="min-h-0 flex-1 overflow-auto" data-testid="agent-file-editor"><CodeEditor text={content} path={chosen.path} editable={!truncated} onChange={setDraft} onSave={() => void save()} className="min-h-full" /></div>
-          <footer className="flex items-center justify-between border-t border-border/50 px-4 py-2 text-xs text-t-muted"><span>{CATEGORY[chosen.category]} · {chosen.shared ? 'Shared' : scopeName(chosen.scope)}</span><span>{chosen.size.toLocaleString()} bytes · {new Date(chosen.modifiedAt).toLocaleString()}</span></footer>
+          <footer className="flex items-center justify-between border-t border-border/50 px-4 py-2 text-xs text-t-muted"><span>{categoryName(chosen.category)} · {chosen.shared ? 'Shared' : scopeName(chosen.scope)}</span><span>{chosen.size.toLocaleString()} bytes · {new Date(chosen.modifiedAt).toLocaleString()}</span></footer>
         </>}
       </main>
       <DropdownMenu open={menu !== null} onOpenChange={(open) => { if (!open) setMenu(null); }}>

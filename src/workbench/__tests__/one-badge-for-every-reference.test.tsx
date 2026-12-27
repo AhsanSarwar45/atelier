@@ -29,7 +29,12 @@ const MENTIONS: Mentions = {
 
 /** The badge's own box — its classes and what is inside it — without the control around it. */
 function face(el: Element): { classes: string[]; inside: string } {
-  return { classes: el.className.split(/\s+/).filter((c) => !c.startsWith('relative') && !c.startsWith('before:')).filter(Boolean), inside: el.innerHTML };
+  return {
+    classes: el.className.split(/\s+/).filter((c) => !c.startsWith('relative') && !c.startsWith('before:')).filter(Boolean),
+    // A style set through the DOM is written back with a space and a semicolon
+    // that one parsed from markup does not have: the same style either way.
+    inside: el.innerHTML.replace(/style="(--[\w-]+): ?([^"]*?);?"/g, 'style="$1:$2"'),
+  };
 }
 
 describe('a chat or a skill named in a message', () => {

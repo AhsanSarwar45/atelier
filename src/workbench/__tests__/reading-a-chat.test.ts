@@ -82,7 +82,7 @@ function aWholeChat(turns: number): WbpEvent[] {
     said({ type: 'session.started', provider: 'codex', externalId: null, model: 'opus', permissionMode: 'default', collaborationMode: 'default', cwd: '/w' }),
     said({ type: 'session.menu', commands: [], skills: ['x'], models: [], permissionModes: ['default'], collaborationModes: [{ value: 'default', displayName: 'Default' }, { value: 'plan', displayName: 'Plan' }], agentControls: ['stop', 'park', 'say'] }),
     ...turn(0),
-    said({ type: 'note', noteId: 'n1', rank: 'note', kind: 'compact', text: 'compacted', body: null }),
+    said({ type: 'note', noteId: 'n1', rank: 'note', kind: 'compact', family: 'memory', audience: 'you', text: 'compacted', body: null }),
     said({ type: 'link.bead', beadId: 'bw-uiyz', via: 'tool' }),
     said({ type: 'link.bead', beadId: 'bw-uiyz', via: 'tool' }),
     // Everything above is republished below: the record was read again.

@@ -140,47 +140,10 @@ const FAMILY_LABELS: Record<MachineFamily, string> = {
 };
 
 /**
- * What each kind of system message is called on screen.
- *
- * The driver's own names are for the wire — `system/hook_started` is not a
- * thing to offer a reader. A kind with no entry here is drawn from its own
- * name, so a kind the chat grows next month arrives with a readable switch
- * rather than none at all.
+ * What a kind of system message is called when its provider named no switch for
+ * it: its own name, said as well as that name allows. `system/hook_started` is
+ * not a thing to offer a reader.
  */
-const KIND_LABELS: Record<string, string> = {
-  'user/synthetic': 'Interrupts',
-  'user/pasted_image': 'Images you pasted',
-  'user/command_output': 'Command output',
-  'user/fork_brief': 'Fork briefs',
-  'user/note': 'System notes',
-  'system/worker_shutting_down': 'Worker shutdown',
-  conversation_reset: 'Conversation reset',
-  result: 'Turn results',
-  'system/permission_denied': 'Denied permissions',
-  'system/model_refusal_no_fallback': 'Model refusals',
-  'system/model_refusal_fallback': 'Model refusals',
-  'system/mirror_error': 'Mirror errors',
-  'system/hook_response': 'Hook responses',
-  auth_status: 'Signing in',
-  'system/plugin_install': 'Plugins',
-  'system/api_retry': 'Retries',
-  rate_limit_event: 'Your usage limit',
-  'system/compact_boundary': 'Compactions',
-  'system/memory_recall': 'Memory recalled',
-  'system/status': 'Status updates',
-  'system/task_started': 'Subagents started',
-  'system/task_notification': 'Subagent results',
-  'system/informational': 'Notices',
-  'system/notification': 'Notices',
-  mode: 'Mode changes',
-  model: 'Model changes',
-  'system/hook_started': 'Hooks starting',
-  'system/hook_progress': 'Hook progress',
-  tool_use_summary: 'Command summaries',
-  'app/notice': 'App notices',
-};
-
-/** A kind nobody has named, said as well as its own name allows. */
 const saidPlainly = (kind: string): string => {
   const tail = kind.includes('/') ? kind.slice(kind.indexOf('/') + 1) : kind;
   const words = tail.replace(/[_-]+/g, ' ');
@@ -215,7 +178,7 @@ export const labelOf = (id: KindId): string => {
   if (isTool(id)) return toolName(id);
   if (!isStatus(id)) return LABELS[id] ?? id;
   const kind = kindUnder(id);
-  if (kind !== null) return KIND_LABELS[kind] ?? saidPlainly(kind);
+  if (kind !== null) return saidPlainly(kind);
   const family = familyOfKind(id);
   return family === null ? AUDIENCE_LABELS[audienceOfKind(id)] : FAMILY_LABELS[family];
 };
@@ -297,11 +260,14 @@ export function treeOf(items: TranscriptItem[]): KindNode[] {
   // retries is one row with an 8 on it, and a count of 8 beside a switch that
   // removes one row would be a lie about what disabling it costs.
   const tally = new Map<KindId, number>();
+  /** The switches the lines here came with a name for. */
+  const named = new Map<KindId, string>();
   // Subagent work is not in the conversation at all (see `showing`),
   // so it is not in what turning a switch off would cost the user either.
   for (const row of drawnRows(items.filter((item) => !fromSubagent(item)))) {
     const id = row.row === 'machine' ? statusOf(row.audience, row.family, row.kind) : kindOf(row.item);
     tally.set(id, (tally.get(id) ?? 0) + 1);
+    if (row.row === 'machine' && row.label) named.set(id, row.label);
   }
 
   const tools = Array.from(tally.keys())
@@ -327,8 +293,8 @@ export function treeOf(items: TranscriptItem[]): KindNode[] {
             audienceOfKind(id) === who &&
             familyOfKind(id) === family,
         )
-        .sort((a, b) => labelOf(a).localeCompare(labelOf(b)))
-        .map((id) => leaf(id, tally));
+        .map((id) => ({ ...leaf(id, tally), label: named.get(id) ?? labelOf(id) }))
+        .sort((a, b) => a.label.localeCompare(b.label));
       return kinds.length === 0 ? null : group(statusKind(who, family), kinds);
     }).filter((node): node is KindNode => node !== null);
     return group(audienceKind(who), families);

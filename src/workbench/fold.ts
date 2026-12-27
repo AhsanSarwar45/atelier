@@ -38,6 +38,7 @@ import type {
   ApiProvider,
   AskOption,
   Audience,
+  CarriedCall,
   Provider,
   CommandInfo,
   CollaborationModeChoice,
@@ -48,6 +49,8 @@ import type {
   ImagePayload,
   ImageComparison,
   MachineFamily,
+  MachineWords,
+  McpCall,
   MessageFrom,
   ModelChoice,
   NoteRank,
@@ -91,6 +94,8 @@ export interface TranscriptMessage {
   from?: MessageFrom;
   /** Set on the row that draws a presenter call's widgets: that call's id (bw-yh4nu). */
   presentedBy?: string;
+  /** Set when the provider's program wrote these words, so they draw as a system message. */
+  machine?: MachineWords;
   execution?: ExecutionContext;
 }
 
@@ -155,6 +160,10 @@ export interface TranscriptTool {
   presented?: ChatWidget[];
   /** What ACP itself said this call is, when no rule here recognises its name. */
   acpKind?: string | null;
+  /** The MCP server this call goes to, and the tool it calls there. */
+  mcp?: McpCall;
+  /** What each call was, when this one carried several. */
+  carries?: CarriedCall[];
   /** The files this call says it touched, and where in them. */
   locations?: { path: string; line?: number | null }[];
   /**
@@ -184,22 +193,23 @@ export interface TranscriptNote {
   kind: 'note';
   id: string;
   rank: NoteRank;
-  /** The provider's own name for this kind of message, shown when everything is open. */
+  /** The provider's own name for this kind of message. */
   noteKind: string;
   text: string;
   body: string | null;
-  /**
-   * Who this line is for, when the driver settled it from the message's own
-   * state. Absent on a line whose whole kind has one reader, and on every line
-   * written before there were audiences (bw-iiv6).
-   */
-  audience?: Audience;
+  /** What its switch is called in the message filter; `noteKind` is read when absent. */
+  label?: string;
+  /** How it is drawn and who it is for, settled by the provider's adapter (bw-iiv6). */
+  family: MachineFamily;
+  audience: Audience;
 }
 
 export interface TranscriptAsk {
   kind: 'ask';
   id: string;
   toolName: string;
+  /** The MCP server the tool belongs to, when it belongs to one. */
+  mcp?: McpCall;
   title: string;
   options: AskOption[];
   question?: boolean;
@@ -622,6 +632,18 @@ function closeSignInRequests(items: TranscriptItem[]): TranscriptProviderMessage
   return closed;
 }
 
+const noteOf = (e: Extract<WbpEvent, { type: 'note' }>): TranscriptNote => ({
+  kind: 'note',
+  id: e.noteId,
+  rank: e.rank,
+  noteKind: e.kind,
+  text: e.text,
+  body: e.body,
+  family: e.family,
+  audience: e.audience,
+  ...(e.label ? { label: e.label } : {}),
+});
+
 /** Applies one event to the view. Pure, so replay and live tail agree by construction. */
 export function reduce(view: SessionView, e: WbpEvent): SessionView {
   const items = view.items;
@@ -752,7 +774,9 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
 
     case 'message.completed':
       next.items = items.map((it) =>
-        (it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId ? { ...it, done: true } : it,
+        (it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId
+          ? { ...it, done: true, ...(it.kind === 'message' && e.machine ? { machine: e.machine } : {}) }
+          : it,
       );
       return next;
 
@@ -777,6 +801,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         input: argumentsOf(e.input),
         output: null,
         ...(e.acpKind ? { acpKind: e.acpKind } : {}),
+        ...(e.mcp ? { mcp: e.mcp } : {}),
+        ...(e.carries ? { carries: e.carries } : {}),
         ...(e.locations ? { locations: e.locations } : {}),
         ...(e.addressee ? { addressee: e.addressee } : {}),
       };
@@ -834,7 +860,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
     case 'note':
       next.items = [
         ...items,
-        { kind: 'note', id: e.noteId, rank: e.rank, noteKind: e.kind, text: e.text, body: e.body, audience: e.audience },
+        noteOf(e),
       ];
       return next;
 
@@ -935,8 +961,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'agent.resumed': {
-      // A finished subagent restarted (Claude's `SendMessage`). Over is over
-      // for every other edge; only this one runs the row again.
+      // A finished subagent restarted. Over is over for every other edge; only
+      // this one runs the row again.
       const resumed = view.agents.find((a) => a.id === e.agentId);
       if (!resumed) return next;
       const actor = resumed.agentType || resumed.execution?.actorName || `subagent ${e.agentId.slice(0, 8)}`;
@@ -1017,6 +1043,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           kind: 'ask',
           id: e.askId,
           toolName: e.toolName,
+          ...(e.mcp ? { mcp: e.mcp } : {}),
           title: e.title,
           options: e.options,
           question: e.question,
@@ -1336,7 +1363,11 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
 
       case 'message.completed': {
         const said = messageAt.get(e.messageId);
-        if (said !== undefined) (items[said] as TranscriptMessage).done = true;
+        if (said !== undefined) {
+          const it = items[said] as TranscriptMessage;
+          it.done = true;
+          if (e.machine) it.machine = e.machine;
+        }
         const thought = thinkingAt.get(e.messageId);
         if (thought !== undefined) (items[thought] as TranscriptThinking).done = true;
         break;
@@ -1373,6 +1404,8 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           input: argumentsOf(e.input),
           output: null,
           ...(e.acpKind ? { acpKind: e.acpKind } : {}),
+          ...(e.mcp ? { mcp: e.mcp } : {}),
+          ...(e.carries ? { carries: e.carries } : {}),
           ...(e.locations ? { locations: e.locations } : {}),
           ...(e.addressee ? { addressee: e.addressee } : {}),
         };
@@ -1563,7 +1596,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
       }
 
       case 'note':
-        items.push({ kind: 'note', id: e.noteId, rank: e.rank, noteKind: e.kind, text: e.text, body: e.body, audience: e.audience });
+        items.push(noteOf(e));
         break;
 
       case 'todo':
@@ -1579,6 +1612,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           kind: 'ask',
           id: e.askId,
           toolName: e.toolName,
+          ...(e.mcp ? { mcp: e.mcp } : {}),
           title: e.title,
           options: e.options,
           question: e.question,

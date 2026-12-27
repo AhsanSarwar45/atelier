@@ -47,8 +47,8 @@ describe('the account a chat was started on', () => {
 });
 
 describe('the badge on the chat status line', () => {
-  it('draws nothing for the system account or a local model', () => {
-    expect(chatTab).toContain("!view.profile || sessionProvider === 'local'");
+  it('draws nothing for the system account or a provider without accounts', () => {
+    expect(chatTab).toContain('!view.profile || !hasAccounts(sessionProvider)');
     expect(chatTab).toContain('{sessionProfileName && <ProfileBadge');
   });
 

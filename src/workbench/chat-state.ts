@@ -451,7 +451,7 @@ export interface ChatStateInput {
 function saidOfCall(input: ChatStateInput): [string, string | null] | null {
   const call = input.call ?? null;
   if (!call) return null;
-  const said = whatItRan(call.name, call.input)?.said;
+  const said = whatItRan(call.name, call.input, call)?.said;
   if (!said) return null;
   const now = whileItRuns(said);
   // Where the card's own sentence already breaks: "Running Python: import

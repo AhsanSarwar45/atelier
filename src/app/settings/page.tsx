@@ -16,10 +16,9 @@ import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, Li
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
-import { useProfiles } from '@/components/settings/account-picker';
 import { AppearanceSettings } from '@/components/settings/appearance-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
-import { ProviderSection } from '@/components/settings/provider-section';
+import { ProviderSection, providerSections } from '@/components/settings/provider-section';
 import { RemoteAccessSettings } from '@/components/settings/remote-access-settings';
 import { RootAccessSettings } from '@/components/settings/root-access-settings';
 import { SettingsGroup } from '@/components/settings/section';
@@ -33,25 +32,28 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { stepsOut } from '@/lib/address';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { AccountsSettings } from '@/workbench/accounts-settings';
+import { useAccounts } from '@/workbench/agent-choice';
 import { CommitMessageSettings } from '@/workbench/commit-message-settings';
 import { GROUP_SECTION } from '@/workbench/controls/control-body';
 import { DependenciesSettings } from '@/workbench/dependencies-settings';
 import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
 import { NewChatSettings } from '@/workbench/new-chat-settings';
-import { SYSTEM_PROFILE } from '@/workbench/protocol';
-import { ProviderIcon, providerName } from '@/workbench/provider-icon';
+import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
+import { providersThatCan, useProviderList, useProviders } from '@/workbench/providers';
 import { SearchSettings } from '@/workbench/search-settings';
 import { StorageSettings } from '@/workbench/storage-settings';
 import { TerminalSettings } from '@/workbench/terminal-settings';
 
-const SECTIONS: SettingsSectionDef[] = [
+/** The sections above the providers' own. */
+const BEFORE_PROVIDERS: SettingsSectionDef[] = [
   { id: 'appearance', label: 'Appearance', hint: 'Theme, type', icon: <Palette /> },
   { id: 'notifications', label: 'Notifications', hint: 'Alerts, devices', icon: <Bell /> },
   { id: 'accounts', label: 'Accounts', hint: 'Sign-ins', icon: <Users /> },
   { id: 'library', label: 'Agent guidance', hint: 'Instructions, skills, commands', icon: <FileCode2 /> },
-  { id: 'claude', label: 'Claude Code', hint: 'Per account', icon: <ProviderIcon provider="claude" /> },
-  { id: 'codex', label: 'Codex', hint: 'Per account', icon: <ProviderIcon provider="codex" /> },
+];
+
+const AFTER_PROVIDERS: SettingsSectionDef[] = [
   { id: 'files', label: 'Agent files', hint: 'Per account', icon: <FileCode2 /> },
   { id: 'search', label: 'Search', hint: 'AI search', icon: <Search /> },
   { id: 'git', label: 'Git', hint: 'Commit messages', icon: <GitBranch /> },
@@ -67,6 +69,47 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'tags', label: 'Tags', hint: 'Projects', icon: <Tag /> },
   { id: 'about', label: 'About', hint: 'Version, updates', icon: <Info /> },
 ];
+
+/** Whether one account in the list is signed out. */
+function SignedOut({ provider, profileId }: { provider: Provider; profileId: string }) {
+  return <SignedOutMark standing={useStanding(provider)?.[profileId]} />;
+}
+
+/** The files of one account: the system one of every provider together, then each named account's own. */
+function AccountFiles({ account, onAccount }: { account: string | null; onAccount: (profileId: string | null) => void }) {
+  const providers = useProviders();
+  const listed = useAccounts();
+  const accounts: { id: string; label: string; provider?: Provider }[] = [
+    { id: SYSTEM_PROFILE, label: 'System' },
+    ...providersThatCan(providers, 'accounts').flatMap(({ provider, name }) =>
+      (listed[provider] ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${name} · ${p.name}`, provider })),
+    ),
+  ];
+  const chosen = accounts.find((a) => a.id === (account ?? SYSTEM_PROFILE)) ?? accounts[0];
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-3 px-4 py-2">
+        <span className="text-xs font-medium text-t-tertiary">Account</span>
+        <Select value={chosen.id} onValueChange={(id) => onAccount(id === SYSTEM_PROFILE ? null : id)}>
+          <SelectTrigger className="w-64" aria-label="Account" data-testid="files-account">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                <span className="flex items-center gap-2">
+                  {a.label}
+                  {a.provider && <SignedOut provider={a.provider} profileId={a.id} />}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <AgentFilesBrowser profileId={chosen.id === SYSTEM_PROFILE ? null : chosen.id} provider={chosen.provider} />
+    </div>
+  );
+}
 
 function Settings() {
   const router = useRouter();
@@ -90,23 +133,12 @@ function Settings() {
     [router, params],
   );
 
-  const known = SECTIONS.some((s) => s.id === section) ? section : null;
+  const { providers, read } = useProviderList();
+  const ofProviders = useMemo(() => providerSections(providers, 'Per account'), [providers]);
+  const sections = [...BEFORE_PROVIDERS, ...ofProviders, ...AFTER_PROVIDERS];
+  const known = sections.some((s) => s.id === section) ? section : null;
   const account = params.get('account');
   const tab = params.get('tab') ?? 'defaults';
-  const claude = useProfiles('claude');
-  const codex = useProfiles('codex');
-  /** Every account of either provider, for the files section: the system one once, then each named one. */
-  const accounts = useMemo(
-    () => [
-      { id: SYSTEM_PROFILE, label: 'System', provider: undefined },
-      ...(claude.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${providerName('claude')} · ${p.name}`, provider: 'claude' as const })),
-      ...(codex.profiles ?? []).filter((p) => !p.system).map((p) => ({ id: p.id, label: `${providerName('codex')} · ${p.name}`, provider: 'codex' as const })),
-    ],
-    [claude.profiles, codex.profiles],
-  );
-  const claudeStanding = useStanding('claude', known === 'files');
-  const codexStanding = useStanding('codex', known === 'files');
-  const filesAccount = accounts.find((a) => a.id === (account ?? SYSTEM_PROFILE)) ?? accounts[0];
 
   /** Changes some parts of the address, keeping the rest; pushed so Back undoes it. */
   const patch = useCallback(
@@ -129,13 +161,14 @@ function Settings() {
       // Every section and tab pushed an entry; the arrow steps over all of
       // them to the page the user opened settings from.
       backSteps={() => stepsOut((url) => url.pathname !== '/settings' && !url.pathname.startsWith('/settings/'), 1)}
-      sections={SECTIONS}
+      sections={sections}
       section={known}
+      waiting={Boolean(section) && !known && read !== 'ready'}
       onOpen={open}
       wide={known === 'library'}
       fill={known === 'files'}
     >
-      {(known ?? 'appearance') === 'appearance' && <AppearanceSettings />}
+      {(known ?? sections[0].id) === 'appearance' && <AppearanceSettings />}
       {known === 'notifications' && <NotificationSettings />}
       {known === 'library' && <SharedLibrary />}
       {known === 'task-types' && <><TasksSwitch /><TaskTypesSettings /></>}
@@ -148,7 +181,7 @@ function Settings() {
         </SettingsGroup>
       )}
       {known === 'accounts' && <NewChatSettings />}
-      {(known === 'claude' || known === 'codex') && (
+      {known && ofProviders.some((s) => s.id === known) && (
         <ProviderSection
           provider={known}
           account={account}
@@ -160,27 +193,7 @@ function Settings() {
         />
       )}
       {known === 'files' && (
-        <div className="flex h-full flex-col">
-          <div className="flex items-center gap-3 px-4 py-2">
-            <span className="text-xs font-medium text-t-tertiary">Account</span>
-            <Select value={filesAccount.id} onValueChange={(id) => set('account', id === SYSTEM_PROFILE ? null : id)}>
-              <SelectTrigger className="w-64" aria-label="Account" data-testid="files-account">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {accounts.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    <span className="flex items-center gap-2">
-                      {a.label}
-                      <SignedOutMark standing={(a.provider === 'claude' ? claudeStanding : a.provider === 'codex' ? codexStanding : null)?.[a.id]} />
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <AgentFilesBrowser profileId={filesAccount.id === SYSTEM_PROFILE ? null : filesAccount.id} provider={filesAccount.provider} />
-        </div>
+        <AccountFiles account={account} onAccount={(id) => set('account', id)} />
       )}
       {known === 'search' && <SearchSettings />}
       {known === 'git' && <CommitMessageSettings />}

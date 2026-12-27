@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ProfileChoice, RestoreRow } from '@/workbench/protocol';
-import type { ProviderAvailability } from '@/workbench/providers';
+import { providerList } from '@/workbench/providers';
 import { WatchersList, WatchersSection, type WatcherRow } from '@/workbench/watchers-section';
 import { WorkersList } from '@/workbench/workers-section';
 
@@ -54,9 +54,9 @@ const ACCOUNTS: Partial<Record<'claude', ProfileChoice[]>> = {
     { id: 'work', provider: 'claude', name: 'Work', system: false },
   ],
 };
-const PROVIDERS = [
-  { provider: 'claude', name: 'Claude', available: true, path: '/bin/claude', installUrl: '', models: [] },
-] as ProviderAvailability[];
+const PROVIDERS = providerList()
+  .providers.filter((entry) => entry.provider === 'claude')
+  .map((entry) => ({ ...entry, available: true }));
 
 function list(over: Partial<Parameters<typeof WatchersList>[0]> = {}) {
   const props = {
