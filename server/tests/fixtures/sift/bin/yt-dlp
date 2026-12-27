@@ -1,0 +1,12 @@
+#!/usr/bin/env -S python3 -I
+"""A stand-in for yt-dlp, which the test download server serves: world.py answers."""
+import json
+import os
+import sys
+import urllib.request
+
+request = urllib.request.Request(os.environ["ATELIER_SIFT_TEST_SERVER"] + "/yt-dlp", json.dumps({"args": sys.argv[1:], "version": "@VERSION@"}).encode())
+answer = json.load(urllib.request.urlopen(request, timeout=120))
+sys.stdout.write(answer.get("out", ""))
+sys.stderr.write(answer.get("err", ""))
+sys.exit(answer.get("code", 0))

@@ -14,6 +14,7 @@
 //! its own.
 
 mod a_push_reaches_a_real_device;
+mod ai_runs;
 mod atelier_commands;
 mod atelier_commands_live;
 mod atelier_command_guidance;
@@ -41,6 +42,7 @@ mod legacy_database_clone;
 mod native_machinery;
 mod no_node_runtime;
 mod one_version_for_the_whole_product;
+mod sift;
 mod skill_folders;
 mod skill_locations;
 mod task_type_skills;
