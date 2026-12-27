@@ -14,6 +14,15 @@
 //! its own.
 
 mod a_push_reaches_a_real_device;
+mod agy_app;
+mod agy_accounts;
+mod agy_chat;
+mod agy_models;
+mod agy_once;
+mod agy_records;
+mod agy_settings;
+mod agy_trust;
+mod agy_usage;
 mod atelier_commands;
 mod atelier_commands_live;
 mod atelier_command_guidance;
@@ -46,6 +55,7 @@ mod skill_locations;
 mod task_type_skills;
 mod task_types;
 mod tasks_switch;
+mod unknown_providers;
 mod done_needs_merge;
 mod task_types_card;
 mod task_types_defaults;
@@ -64,6 +74,7 @@ mod grid_without_approvals;
 mod grid_branches;
 mod ledger;
 mod app_controls;
+mod made_up_provider;
 mod mcp_login;
 mod queued_message_migration;
 mod claude_workflows;

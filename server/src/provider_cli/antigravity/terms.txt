@@ -1,0 +1,4 @@
+# Words only this adapter may use. scripts/check-provider-names.py reads them.
+antigravity
+agy
+gemini

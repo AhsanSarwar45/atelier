@@ -1,0 +1,13 @@
+# Words only this adapter may use. scripts/check-provider-names.py reads them.
+claude
+anthropic
+opus
+sonnet
+haiku
+fable
+Output is being written to
+ExitPlanMode
+AskUserQuestion
+TodoWrite
+bypassPermissions
+acceptEdits

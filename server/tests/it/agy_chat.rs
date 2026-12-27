@@ -1,0 +1,268 @@
+//! A chat with Antigravity: everything a turn can do arrives on the screen as
+//! it does for the other providers.
+use crate::agy_app::{app, eventually, of_type, text};
+use serde_json::{json, Value};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_shows_its_checklist_edit_command_and_answer() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORK").await;
+    chat.permit("allow_once").await;
+    let asked = chat.permit("allow_once").await;
+    assert_eq!(asked["input"]["command"], "cat hello.txt", "the request shows the command: {asked}");
+    let turn = chat.rest().await;
+    assert_eq!(text(&turn), "All done.");
+    let ran = of_type(&turn, "tool.completed").into_iter().find(|call| call["output"].as_str().unwrap_or_default().contains("hi")).expect("the command's output");
+    assert_eq!(ran["ok"], true);
+    assert_eq!(std::fs::read_to_string(app.work().join("hello.txt")).unwrap(), "hi\n");
+
+    let drawn = app.drawn(&chat.id).await;
+    let steps: Vec<_> = drawn["todos"].as_array().expect("the checklist").iter().map(|step| (step["text"].as_str().unwrap(), step["status"].as_str().unwrap())).collect();
+    assert_eq!(steps, [("Write hello.txt", "completed"), ("Read hello.txt", "completed")]);
+    let items = drawn["items"].to_string();
+    assert!(items.contains("hello.txt") && !items.contains("update_steps"), "the edit is a row, the checklist is not: {items}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_shows_its_diff() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORK").await;
+    chat.permit("allow_once").await;
+    let diff = chat.event("diff").await;
+    assert!(diff["path"].as_str().unwrap().ends_with("project/hello.txt"), "{diff}");
+    assert_eq!((diff["before"].as_str(), diff["after"].as_str()), (Some(""), Some("hi\n")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_denied_edit_is_not_made() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORK").await;
+    chat.permit("reject_once").await;
+    chat.permit("reject_once").await;
+    chat.rest().await;
+    assert!(!app.work().join("hello.txt").exists());
+    assert_eq!(app.events("answered").iter().filter(|answer| answer["chosen"] == "deny").count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_with_an_error_code_is_shown_as_failed() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-BADCOMMAND").await;
+    chat.permit("allow_once").await;
+    let ended = chat.event("tool.completed").await;
+    assert_eq!(ended["ok"], false, "it ended with code 2: {ended}");
+    assert!(ended["output"].as_str().unwrap().contains("it broke"), "{ended}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn always_allow_is_offered_and_kept() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-TWOCOMMANDS").await;
+    chat.permit("allow_always").await;
+    chat.permit("allow_always").await;
+    chat.rest().await;
+    chat.send("SCENE-TWOCOMMANDS").await;
+    let again = chat.rest().await;
+    assert!(of_type(&again, "ask.permission").is_empty(), "the same commands are not asked about again");
+    assert_eq!(text(&again), "Two commands ran.");
+    let kept = std::fs::read_to_string(app.gemini().join("antigravity-cli/settings.json")).unwrap_or_default();
+    assert!(kept.contains("git status") && kept.contains("git log"), "later chats have the rule: {kept}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mcp_call_names_its_server_and_tool() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-MCP").await;
+    let started = chat.event("tool.started").await;
+    assert_eq!((started["mcp"]["server"].as_str(), started["mcp"]["method"].as_str()), (Some("notes"), Some("look_up")), "{started}");
+    chat.permit("allow_once").await;
+    assert_eq!(chat.event("tool.completed").await["output"], "MARZIPAN");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_ends_the_turn_and_keeps_the_chat() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WAIT").await;
+    chat.answering().await;
+    chat.command("session.stop", json!({})).await;
+    chat.rest().await;
+    chat.send("SCENE-HELLO").await;
+    assert_eq!(text(&chat.rest().await), "Hello from Gemini.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_during_a_turn_steers_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WAIT").await;
+    chat.answering().await;
+    chat.send("SCENE-STEER").await;
+    let turn = chat.rest().await;
+    assert_eq!(text(&turn), "Changed direction.", "the turn went on until the new answer");
+    assert_eq!(app.events("prompt").last().unwrap()["steers"], true, "it reached the turn that was running");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_waits_for_approval_and_then_runs() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"permissionMode": "plan"})).await;
+    chat.send("SCENE-PLAN").await;
+    let plan = chat.event("plan.proposed").await;
+    assert!(plan["markdown"].as_str().unwrap().contains("Add a.txt"), "{plan}");
+    let approve = plan["actions"].as_array().unwrap().iter().find(|action| action["kind"] == "approve" || action["kind"] == "implement").expect("a way to approve");
+    chat.command("plan.respond", json!({"proposalId": plan["proposalId"], "response": {"actionId": approve["id"]}})).await;
+    eventually("the plan carried out", async || app.events("prompt").len() == 2).await;
+    assert_ne!(app.events("prompt")[1]["mode"], "plan", "it no longer only plans");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_to_a_plan_reach_the_agent_in_plan_mode() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"permissionMode": "plan"})).await;
+    chat.send("SCENE-PLAN").await;
+    let plan = chat.event("plan.proposed").await;
+    let change = plan["actions"].as_array().unwrap().iter().find(|action| action["acceptsFeedback"] == true).expect("a way to ask for changes");
+    chat.command("plan.respond", json!({"proposalId": plan["proposalId"], "response": {"actionId": change["id"], "feedback": "Call it b.txt"}})).await;
+    eventually("the changes sent", async || app.events("prompt").len() == 2).await;
+    let sent = &app.events("prompt")[1];
+    assert!(sent["text"].as_str().unwrap().contains("Call it b.txt") && sent["mode"] == "plan", "{sent}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_has_its_own_row_and_its_calls_under_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELPER").await;
+    let turn = chat.rest().await;
+    let started = of_type(&turn, "agent.started")[0];
+    assert_eq!((started["kind"].as_str(), started["agentType"].as_str()), (Some("subagent"), Some("research")), "{started}");
+    let read = of_type(&turn, "tool.started").into_iter().find(|call| call.to_string().contains("README.md")).expect("the subagent's call");
+    assert_eq!(read["parentToolCallId"], started["toolCallId"], "the call belongs to the subagent: {read}");
+    assert_eq!(of_type(&turn, "agent.finished").len(), 1, "its row does not run for ever");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_is_answered_with_a_choice_or_in_words() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    for (answer, said) in [(json!({"optionIds": ["2"]}), "You chose 2."), (json!({"optionIds": [], "customText": "Green"}), "You chose Green.")] {
+        chat.send("SCENE-QUESTION").await;
+        let asked = chat.event("question.requested").await;
+        let question = &asked["questions"][0];
+        assert_eq!((question["prompt"].as_str(), question["allowCustom"].as_bool()), (Some("Which color?"), Some(true)), "{question}");
+        assert_eq!(asked["questions"].as_array().unwrap().len(), 1, "its box for other words is no question of its own");
+        let mut given = answer;
+        given["questionId"] = question["id"].clone();
+        chat.command("question.answer", json!({"requestId": asked["requestId"], "response": {"answers": [given]}})).await;
+        assert_eq!(text(&chat.rest().await), said);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_after_the_turn_ended_is_a_turn_of_its_own() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-LATER").await;
+    assert_eq!(text(&chat.rest().await), "The server is running.");
+    assert_eq!(text(&chat.rest().await), "The server stopped on its own.");
+    assert_eq!(chat.answers().await, ["The server is running.", "The server stopped on its own."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_reaches_the_agent() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    let dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": [{"id": "dot", "mime": "image/png", "dataUrl": format!("data:image/png;base64,{dot}"), "alt": "dot.png"}]})).await;
+    chat.rest().await;
+    assert_eq!(app.events("prompt")[0]["images"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_gets_ateliers_guidance() {
+    let app = app().await;
+    app.chat().await;
+    let guidance = app.events("new")[0]["guidance"].as_str().unwrap_or_default().to_string();
+    assert!(guidance.contains("Atelier"), "it was told: {guidance:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reloaded_chat_goes_on_with_its_conversation_and_guidance() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    let conversation = app.events("new")[0]["sessionId"].clone();
+    chat.command("session.reload", json!({})).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    let log = app.log();
+    let again = log.iter().find(|entry| entry["event"] == "load" || entry["event"] == "resume").expect("the conversation opened again");
+    assert_eq!(again["sessionId"], conversation);
+    assert!(again["guidance"].as_str().unwrap_or_default().contains("Atelier"), "{again}");
+    assert_eq!(chat.answers().await.len(), 2, "nothing is drawn twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_conversation_is_gone_says_so_and_goes_on() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    let conversation = app.events("new")[0]["sessionId"].as_str().unwrap().to_string();
+    chat.command("session.close", json!({})).await;
+    std::fs::remove_file(app.gemini().join(format!("antigravity-cli/conversations/{conversation}.db"))).unwrap();
+    chat.send("SCENE-HELLO").await;
+    chat.until("word of the lost conversation", |event| {
+        (event["type"] == "notice" && event["text"].as_str().unwrap_or_default().contains("no longer")).then_some(())
+    }).await;
+    chat.rest().await;
+    assert_eq!(chat.answers().await.len(), 2, "what was said before is kept, and the new answer is there");
+}
+
+/// The failure a turn ended with, and what the window draws of the chat after.
+async fn failed(scene: &str) -> (Value, Vec<String>, Value) {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send(scene).await;
+    let turn = chat.rest().await;
+    let signal = of_type(&turn, "provider.message").first().map(|event| event["signal"].clone()).unwrap_or(Value::Null);
+    (signal, chat.answers().await, turn.last().unwrap()["state"].clone())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reached_limit_is_a_failed_turn_with_its_reset_time() {
+    let app = app().await;
+    let bucket = |id: &str, window: &str, left: f64, reset: &str| json!({"id": id, "window": window, "remaining_fraction": left, "reset_time": reset});
+    let usage = json!({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [{"name": "Gemini Models", "buckets": [
+        bucket("gemini-weekly", "weekly", 0.5, "2099-01-07T00:00:00Z"), bucket("gemini-5h", "5h", 0.0, "2099-01-01T05:00:00Z")]}]}}});
+    std::fs::write(app.root.join("agy/usage.json"), usage.to_string()).unwrap();
+    let mut chat = app.chat().await;
+    chat.send("SCENE-LIMIT").await;
+    let turn = chat.rest().await;
+    let signal = &of_type(&turn, "provider.message").first().expect("a failure, not an answer")["signal"];
+    assert_eq!(signal["kind"], "usage_limit", "{signal}");
+    assert!(signal["retryAt"].as_str().unwrap_or_default().starts_with("2099-01-01T05:00:00"), "the empty window's reset: {signal}");
+    assert_eq!(chat.answers().await, Vec::<String>::new(), "the failure is not also an answer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_sign_in_asks_to_sign_in() {
+    let (signal, answers, state) = failed("SCENE-SIGNEDOUT").await;
+    assert_eq!(signal["kind"], "authentication", "{signal}");
+    assert_eq!((answers.len(), state.as_str()), (0, Some("errored")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_opens_with_a_warning_sign_is_an_answer() {
+    let (signal, answers, state) = failed("SCENE-CAREFUL").await;
+    assert_eq!(signal, Value::Null);
+    assert_eq!((answers, state.as_str()), (vec!["⚠ Careful: this deletes the folder.".to_string()], Some("idle")));
+}

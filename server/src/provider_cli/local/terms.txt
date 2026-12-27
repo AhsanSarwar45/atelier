@@ -1,0 +1,7 @@
+# Words only this adapter may use. scripts/check-provider-names.py reads them.
+# A word in quotes is refused only where text is compared with it, or beside
+# the word "provider", because it has other meanings.
+"local"
+Local models
+goose
+ollama

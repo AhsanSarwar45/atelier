@@ -1,0 +1,4 @@
+# file	word	what it means there
+server/src/routes/fs.rs	opus	an audio format
+src/workbench/attachment-look.ts	opus	an audio format
+src/components/footer.tsx	claude	the address of the project this one began as

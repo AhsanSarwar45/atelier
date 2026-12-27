@@ -1,0 +1,7 @@
+# Words only this adapter may use. scripts/check-provider-names.py reads them.
+codex
+openai
+chatgpt
+gpt
+thread/compacted
+request_user_input

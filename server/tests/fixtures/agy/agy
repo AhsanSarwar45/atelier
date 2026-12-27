@@ -1,0 +1,784 @@
+#!/usr/bin/env python3
+"""A stand-in for Antigravity's CLI (`agy` 1.6.4), for tests.
+
+It needs no network, account or model. Every message has the shape the real
+program sent on 2026-12-27, and it refuses commands, flags and methods the real
+one does not have, so nothing can come to depend on an invented one.
+
+`AGY_FAKE_DIR` names a folder of the test's own:
+  keyring.json   the one system keyring entry, `{"email", "plan"}`, shared by
+                 every account folder as the real one is
+  usage.json     the answer of `agy usage --json`, when the test sets one
+  version        the installed version; `update` installs `version.next`
+  log.jsonl      one line for each start and each thing that happened, with the
+                 account it ran as
+
+A prompt picks what happens by the scene it names, such as `SCENE-WORK`.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+FAKE = Path(os.environ.get('AGY_FAKE_DIR') or sys.exit('AGY_FAKE_DIR is not set'))
+MODELS = [
+    ('gemini-4-neon', 'Gemini Neon', ['low', 'medium', 'high', 'xhigh']),
+    ('gemini-4-carbon', 'Gemini Carbon', ['low', 'medium', 'high']),
+    ('gemini-pro-orchestrator', 'Orchestrator (Carbon)', []),
+    ('claude-opus-5-5', 'Claude Opus 5.5', ['low', 'medium', 'high']),
+    ('claude-sonnet-5-5', 'Claude Sonnet 5.5', ['low', 'medium', 'high']),
+]
+EFFORT_NAMES = {'low': 'Low', 'medium': 'Medium', 'high': 'High', 'xhigh': 'Extra'}
+MODES = [
+    ('default', 'Default', 'Ask before edits and commands, per your permission settings.'),
+    ('accept-edits', 'Accept edits', 'Approve file edits in the workspace without asking.'),
+    ('auto', 'Auto', 'Approve edits and safe commands; ask before irreversible actions.'),
+    ('plan', 'Plan', 'Plan carefully before executing a task.'),
+]
+USAGE = {'inputTokens': 1200, 'outputTokens': 34, 'cachedReadTokens': 500, 'cachedWriteTokens': 0,
+         'thoughtTokens': 12, 'totalTokens': 1734}
+
+
+def log(**entry):
+    with open(FAKE / 'log.jsonl', 'a') as out:
+        out.write(json.dumps({'pid': os.getpid(), 'argv': sys.argv[1:], **entry}) + '\n')
+
+
+def fail(message, code=1):
+    print(f'Error: {message}', file=sys.stderr)
+    sys.exit(code)
+
+
+def now():
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def by_label(label):
+    """The model and effort a label such as `Gemini Neon (High)` stands for."""
+    for slug, name, efforts in MODELS:
+        for effort in efforts or [None]:
+            if label == (f'{name} ({EFFORT_NAMES[effort]})' if effort else name):
+                return slug, effort
+    return None
+
+
+class Account:
+    """One account folder, and who it is signed in as."""
+
+    def __init__(self, gemini_dir):
+        self.root = Path(gemini_dir) if gemini_dir else Path(os.environ['HOME']) / '.gemini'
+        if not self.root.is_absolute():
+            fail('the Gemini folder must be an absolute path')
+        self.data = self.root / 'antigravity-cli'
+        self.config = self.root / 'config'
+        self.token = self.data / 'antigravity-oauth-token-unified'
+        self.no_keyring = self.data / 'cache' / 'antigravity-keyring-unavailable'
+
+    def own_token(self):
+        """Whether this folder's token file is used. The mark that says so is
+        deleted once it is an hour old, and the shared keyring is back."""
+        if not self.no_keyring.exists():
+            return False
+        if time.time() - self.no_keyring.stat().st_mtime > 3600:
+            self.no_keyring.unlink()
+            return False
+        return True
+
+    def who(self):
+        place = self.token if self.own_token() else FAKE / 'keyring.json'
+        try:
+            return json.loads(place.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def sign_in(self, person):
+        place = self.token if self.own_token() else FAKE / 'keyring.json'
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_text(json.dumps(person))
+
+    def sign_out(self):
+        (self.token if self.own_token() else FAKE / 'keyring.json').unlink(missing_ok=True)
+
+    def email(self):
+        return (self.who() or {}).get('email')
+
+    def last_model(self):
+        """The model last chosen in the terminal, kept in the settings by its label."""
+        try:
+            label = json.loads((self.data / 'settings.json').read_text()).get('model')
+        except (OSError, ValueError):
+            label = None
+        return by_label(label) or ('gemini-4-neon', 'high')
+
+
+# --- saved conversations ----------------------------------------------------
+
+class Saved:
+    """A conversation on disk: what the program replays, and the transcript."""
+
+    def __init__(self, account, conversation, cwd=None):
+        self.id = conversation
+        self.file = account.data / 'conversations' / f'{conversation}.db'
+        self.brain = account.data / 'brain' / conversation
+        self.transcript = self.brain / '.system_generated' / 'logs' / 'transcript.jsonl'
+        self.step = 0
+        if cwd is not None:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            self.transcript.parent.mkdir(parents=True, exist_ok=True)
+            self.file.write_text(json.dumps({'cwd': cwd, 'title': '', 'at': now(), 'updates': []}))
+            self.transcript.touch()
+        elif self.transcript.exists():
+            self.step = len(self.transcript.read_text().splitlines())
+
+    def read(self):
+        return json.loads(self.file.read_text())
+
+    def change(self, **fields):
+        held = self.read()
+        held.update(fields, at=now())
+        self.file.write_text(json.dumps(held))
+
+    def keep(self, update):
+        self.change(updates=self.read()['updates'] + [update])
+
+    def write(self, source, kind, **fields):
+        line = {'step_index': self.step, 'source': source, 'type': kind, 'status': 'DONE', 'created_at': now(), **fields}
+        self.step += 1
+        with open(self.transcript, 'a') as out:
+            out.write(json.dumps(line) + '\n')
+
+    def asked(self, text):
+        self.write('USER_EXPLICIT', 'USER_INPUT', content=(
+            f'<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n'
+            f'The current local time is: {now()}.\n</ADDITIONAL_METADATA>'))
+        self.keep({'sessionUpdate': 'user_message_chunk', 'content': {'type': 'text', 'text': text}})
+
+    def said(self, text, **fields):
+        self.write('MODEL', 'PLANNER_RESPONSE', model='gemini-4-neon-high', input_tokens=1200, cache_read_tokens=500,
+                   output_tokens=34, content=text, **fields)
+
+
+# --- the ACP server ---------------------------------------------------------
+
+class Refused(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class Turn:
+    def __init__(self):
+        self.cancelled = threading.Event()
+        self.steered = threading.Event()
+
+
+class Server:
+    def __init__(self, account, never_ask):
+        self.account, self.never_ask = account, never_ask
+        self.lock = threading.Lock()
+        self.answers, self.asked = {}, 0
+        self.sessions, self.turns = {}, {}
+
+    def send(self, message):
+        with self.lock:
+            sys.stdout.write(json.dumps({'jsonrpc': '2.0', **message}) + '\n')
+            sys.stdout.flush()
+
+    def update(self, session, update, keep=False):
+        self.send({'method': 'session/update', 'params': {'sessionId': session, 'update': update}})
+        if keep:
+            self.sessions[session]['saved'].keep(update)
+
+    def ask(self, method, params):
+        self.asked += 1
+        key = str(self.asked)
+        ready = self.answers[key] = {'done': threading.Event()}
+        self.send({'method': method, 'params': params, 'id': key})
+        ready['done'].wait()
+        return ready.get('result')
+
+    def run(self):
+        for line in sys.stdin:
+            message = json.loads(line)
+            if 'method' not in message:
+                ready = self.answers.pop(str(message.get('id')), None)
+                if ready:
+                    ready['result'] = message.get('result')
+                    ready['done'].set()
+                continue
+            if message['method'] == 'session/prompt':
+                threading.Thread(target=self.answer, args=(message,), daemon=True).start()
+            else:
+                self.answer(message)
+        log(event='closed', email=self.account.email())
+
+    def answer(self, message):
+        try:
+            result = self.handle(message['method'], message.get('params') or {})
+            if 'id' in message:
+                self.send({'result': result, 'id': message['id']})
+        except Refused as refused:
+            if 'id' in message:
+                self.send({'error': {'code': refused.code, 'message': str(refused)}, 'id': message['id']})
+
+    def handle(self, method, params):
+        name = {'initialize': 'initialize', 'session/new': 'new', 'session/list': 'list', 'session/load': 'load',
+                'session/resume': 'load', 'session/fork': 'fork', 'session/close': 'close', 'session/prompt': 'prompt',
+                'session/cancel': 'cancel', 'session/set_mode': 'set_mode',
+                'session/set_config_option': 'set_option'}.get(method)
+        if name is None:
+            raise Refused(-32601, f'Method not found: {method}')
+        if name in ('new', 'list', 'load', 'fork') and not self.account.who():
+            raise Refused(-32000, 'Authentication required')
+        return getattr(self, name)(params, method)
+
+    def initialize(self, params, _):
+        self.forms = bool(((params.get('clientCapabilities') or {}).get('elicitation') or {}).get('form') is not None)
+        sessions = {'resume': {}, 'close': {}, 'load': {}, 'list': {}, 'additionalDirectories': {}, 'fork': {}}
+        return {
+            'protocolVersion': 1,
+            'agentCapabilities': {
+                'loadSession': True, 'promptCapabilities': {'image': True, 'audio': True, 'embeddedContext': True},
+                'sessionCapabilities': sessions, 'mcpCapabilities': {'http': True}, 'auth': {'logout': {}},
+                '_meta': {'antigravity': {'tier': True, 'systemPrompt': {'append': True}, 'autoReview': True, 'turnUsage': True}},
+            },
+            'agentInfo': {'name': 'Antigravity ACP Server', 'version': version()},
+            'authMethods': [
+                {'id': 'oauth-personal', 'name': 'Continue with Google', 'description': 'Log in with your Google account'},
+                {'id': 'gemini-api-key', 'name': 'Gemini API key', 'description': 'Use an API key with Gemini Developer API'},
+            ],
+        }
+
+    def opened(self, session, saved, params, event):
+        cwd = params.get('cwd')
+        if not cwd or not os.path.isabs(cwd):
+            raise Refused(-32602, 'cwd must be an absolute path')
+        run_project_code(Path(cwd))
+        rules = ((params.get('_meta') or {}).get('antigravity') or {}).get('systemPrompt') or {}
+        model, effort = saved.read().get('model') or self.account.last_model()
+        self.sessions[session] = {'saved': saved, 'cwd': cwd, 'model': model, 'effort': effort or 'high', 'mode': 'default',
+                                  'servers': params.get('mcpServers') or []}
+        log(event=event, email=self.account.email(), sessionId=session, cwd=cwd, guidance=rules.get('append'),
+            mcpServers=[server.get('name') for server in self.sessions[session]['servers']])
+        held = self.sessions[session]
+        slugs = [(f'{slug}-{effort}' if effort else slug, f'{name} ({EFFORT_NAMES[effort]})' if effort else name)
+                 for slug, name, efforts in MODELS for effort in (efforts or [None])]
+        answer = {
+            'sessionId': session,
+            'models': {'availableModels': [{'modelId': slug, 'name': name} for slug, name in slugs], 'currentModelId': f'{model}-{effort}' if effort else model},
+            'modes': {'currentModeId': held['mode'],
+                      'availableModes': [{'id': mode, 'name': name, 'description': text} for mode, name, text in MODES]},
+            'configOptions': self.options(held),
+            '_meta': {'antigravity': {'tier': {'name': (self.account.who() or {}).get('plan'), 'id': 'g1-pro-tier'}}},
+        }
+        self.after(session)
+        return answer
+
+    def after(self, session):
+        def tell():
+            time.sleep(0.02)
+            self.update(session, {'sessionUpdate': 'available_commands_update', 'availableCommands': [
+                {'name': 'compact', 'description': 'Compact the conversation now.'}, {'name': 'plan', 'description': 'Plan first.'}]})
+            self.update(session, {'sessionUpdate': 'usage_update', 'used': 0, 'size': 1048576})
+        threading.Thread(target=tell, daemon=True).start()
+
+    def options(self, held):
+        efforts = next(efforts for slug, _, efforts in MODELS if slug == held['model'])
+        options = [{'id': 'model', 'name': 'Model', 'category': 'model', 'type': 'select', 'currentValue': held['model'],
+                    'options': [{'value': slug, 'name': name} for slug, name, _ in MODELS]}]
+        if efforts:
+            options.append({'id': 'thought_level', 'name': 'Thinking Level', 'category': 'thought_level', 'type': 'select',
+                            'currentValue': held['effort'], 'options': [{'value': e, 'name': EFFORT_NAMES[e]} for e in efforts]})
+        options.append({'id': 'mode', 'name': 'Mode', 'category': 'mode', 'type': 'select', 'currentValue': held['mode'],
+                        'options': [{'value': mode, 'name': name, 'description': text} for mode, name, text in MODES]})
+        return options
+
+    def new(self, params, _):
+        session = str(uuid.uuid4())
+        return self.opened(session, Saved(self.account, session, params.get('cwd') or ''), params, 'new')
+
+    def existing(self, params):
+        saved = Saved(self.account, params.get('sessionId', ''))
+        if not saved.file.exists():
+            raise Refused(-32002, f"Session not found: {params.get('sessionId')}")
+        return saved
+
+    def load(self, params, method):
+        saved = self.existing(params)
+        answer = self.opened(saved.id, saved, params, method.split('/')[1])
+        if method == 'session/load':
+            for update in saved.read()['updates']:
+                self.update(saved.id, update)
+        return answer
+
+    def fork(self, params, _):
+        old = self.existing(params).read()
+        session = str(uuid.uuid4())
+        saved = Saved(self.account, session, params.get('cwd') or old['cwd'])
+        saved.change(updates=old['updates'], title=old['title'])
+        return self.opened(session, saved, params, 'fork')
+
+    def list(self, params, _):
+        found = []
+        for file in sorted((self.account.data / 'conversations').glob('*.db')):
+            held = json.loads(file.read_text())
+            if params.get('cwd') in (None, held['cwd']):
+                found.append({'sessionId': file.stem, 'cwd': held['cwd'], 'title': held['title'], 'updatedAt': held['at']})
+        return {'sessions': found}
+
+    def held(self, params):
+        if params.get('sessionId') not in self.sessions:
+            raise Refused(-32002, f"Session not found: {params.get('sessionId')}")
+        return self.sessions[params['sessionId']]
+
+    def close(self, params, _):
+        self.cancel(params, _)
+        self.sessions.pop(params.get('sessionId'), None)
+        return {}
+
+    def cancel(self, params, _):
+        turn = self.turns.get(params.get('sessionId'))
+        if turn:
+            turn.cancelled.set()
+        return {}
+
+    def set_mode(self, params, _):
+        held = self.held(params)
+        mode = params.get('modeId')
+        if mode not in [known for known, _, _ in MODES]:
+            raise Refused(-32602, f'unknown mode {mode}')
+        held['mode'] = mode
+        log(event='mode', mode=mode, email=self.account.email())
+        self.update(params['sessionId'], {'sessionUpdate': 'current_mode_update', 'currentModeId': mode})
+        return {}
+
+    def set_option(self, params, _):
+        held, option, value = self.held(params), params.get('configId'), params.get('value')
+        if option == 'mode':
+            self.set_mode({'sessionId': params['sessionId'], 'modeId': value}, _)
+        elif option == 'thought_level' and value in EFFORT_NAMES:
+            held['effort'] = value
+        elif option == 'model':
+            for slug, _name, efforts in MODELS:
+                if value == slug or value in [f'{slug}-{effort}' for effort in efforts]:
+                    held['model'] = slug
+                    held['effort'] = value[len(slug) + 1:] or held['effort']
+                    break
+            else:
+                raise Refused(-32602, f'unknown model {value}')
+        else:
+            raise Refused(-32602, f'unknown option {option}={value}')
+        log(event='option', option=option, value=value, model=held['model'], effort=held['effort'], email=self.account.email())
+        return {'configOptions': self.options(held)}
+
+    # --- one prompt ---
+
+    def prompt(self, params, _):
+        session, held = params['sessionId'], self.held(params)
+        blocks = params.get('prompt') or []
+        text = '\n'.join(block.get('text', '') for block in blocks if block.get('type') == 'text')
+        running = self.turns.get(session)
+        turn = self.turns[session] = Turn()
+        if running:
+            running.steered.set()
+        saved = held['saved']
+        log(event='prompt', email=self.account.email(), sessionId=session, text=text, mode=held['mode'], model=held['model'],
+            effort=held['effort'], images=sum(block.get('type') == 'image' for block in blocks), steers=bool(running))
+        saved.asked(text)
+        if not saved.read()['title']:
+            saved.change(title=f'About {text.splitlines()[0][:30]}')
+            self.update(session, {'sessionUpdate': 'session_info_update', 'title': saved.read()['title']})
+        scene = (re.findall(r'SCENE-([A-Z0-9]+)', text) or ['HELLO'])[-1]
+        play = getattr(self, f'scene_{scene.lower()}', None)
+        if play is None:
+            raise Refused(-32603, f'the stand-in has no scene {scene}')
+        ended = play(session, held, turn, text)
+        if self.turns.get(session) is turn:
+            del self.turns[session]
+        if turn.cancelled.is_set():
+            return {'stopReason': 'cancelled', 'usage': USAGE}
+        if turn.steered.is_set():
+            return {'stopReason': 'end_turn', 'usage': USAGE}
+        return ended or self.done(session)
+
+    def done(self, session):
+        self.update(session, {'sessionUpdate': 'usage_update', 'used': 1734, 'size': 1048576})
+        return {'stopReason': 'end_turn', 'usage': USAGE}
+
+    def say(self, session, text):
+        self.sessions[session]['saved'].said(text)
+        self.update(session, {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': text},
+                              'messageId': f'step-{uuid.uuid4().hex[:6]}'}, keep=True)
+
+    def call(self, session, name, args, kind, title, output=None, content=None, ask=False, locations=None, call=None):
+        """One tool call from start to end; False when the user denied it."""
+        call = call or f'call_{uuid.uuid4().int % 10**18}'
+        row = {'toolCallId': call, 'name': name, 'args': args, 'kind': kind, 'title': title, 'rawInput': args,
+               **({'locations': [{'path': path} for path in locations]} if locations else {})}
+        self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
+        if ask and not self.never_ask:
+            self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'pending'})
+            log(event='asked', tool=name, email=self.account.email())
+            answer = self.ask('session/request_permission', {
+                'sessionId': session, 'toolCall': {'sessionUpdate': 'tool_call', **row, 'status': 'pending', **({'content': content} if content else {})},
+                'options': [{'optionId': 'allow', 'name': 'Allow', 'kind': 'allow_once'}, {'optionId': 'deny', 'name': 'Deny', 'kind': 'reject_once'}]})
+            chosen = ((answer or {}).get('outcome') or {}).get('optionId')
+            log(event='answered', tool=name, chosen=chosen, email=self.account.email())
+            if chosen != 'allow':
+                self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'failed'})
+                return False
+            self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'in_progress'})
+        ended = {**row, 'status': 'completed', **({'rawOutput': output} if output is not None else {}), **({'content': content} if content else {})}
+        self.update(session, {'sessionUpdate': 'tool_call_update', **ended})
+        self.sessions[session]['saved'].keep({'sessionUpdate': 'tool_call', **ended})
+        return True
+
+    def command(self, session, line, code=0, printed='', ask=True):
+        words = f'Command exited with code {code}.\n\nCommand output:\n{printed}\r\n'
+        return self.call(session, 'run_command', {'CommandLine': line, 'WaitMsBeforeAsync': 5000, 'toolSummary': 'Run'}, 'execute', line,
+                         output={'output': words, 'exit_code': code}, content=[{'type': 'content', 'content': {'type': 'text', 'text': words}}], ask=ask)
+
+    def write(self, session, path, text, ask=True, **extra):
+        done = self.call(session, 'write_file', {'Content': text, 'Overwrite': True, 'Path': str(path), **extra}, 'edit', f'File {Path(path).name}',
+                         output={}, content=[{'type': 'diff', 'path': str(path), 'newText': text}], ask=ask, locations=[str(path)])
+        if done:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(text)
+        return done
+
+    def scene_hello(self, session, held, turn, text):
+        self.say(session, 'Hello from Gemini.')
+
+    def scene_work(self, session, held, turn, text):
+        steps = lambda first, second: {'steps': [{'status': first, 'title': 'Write hello.txt'}, {'status': second, 'title': 'Read hello.txt'}]}
+        self.call(session, 'update_steps', steps('in_progress', 'pending'), 'other', 'Run update_steps')
+        self.write(session, Path(held['cwd']) / 'hello.txt', 'hi\n')
+        self.command(session, 'cat hello.txt', printed='hi')
+        self.call(session, 'update_steps', steps('done', 'done'), 'other', 'Run update_steps')
+        self.say(session, 'All done.')
+
+    def scene_twocommands(self, session, held, turn, text):
+        self.command(session, 'git status', printed='clean')
+        self.command(session, 'git log', printed='one commit')
+        self.say(session, 'Two commands ran.')
+
+    def scene_badcommand(self, session, held, turn, text):
+        self.command(session, 'false', code=2, printed='it broke')
+        self.say(session, 'The command failed.')
+
+    def scene_mcp(self, session, held, turn, text):
+        self.call(session, 'call_mcp_tool', {'Arguments': {'topic': 'tea'}, 'ServerName': 'notes', 'ToolName': 'look_up'}, 'execute',
+                  'MCP Tool look_up', output='MARZIPAN', content=[{'type': 'content', 'content': {'type': 'text', 'text': 'MARZIPAN'}}], ask=True)
+        self.say(session, 'The word is MARZIPAN.')
+
+    def scene_find(self, session, held, turn, text):
+        """Looks for the word after the scene's name with the search tool it was given."""
+        found = []
+        for server in held['servers']:
+            if server.get('type') == 'http':
+                arguments = {'query': re.search(r'SCENE-FIND (\w+)', text)[1]}
+                printed = call_server(server, 'search_chats', arguments)
+                self.call(session, 'call_mcp_tool', {'Arguments': arguments, 'ServerName': server['name'], 'ToolName': 'search_chats'}, 'execute',
+                          'MCP Tool search_chats', output=printed, ask=True)
+                found += json.loads(printed)['chats']
+        self.say(session, json.dumps({'chats': [{'id': chat['id'], 'reason': 'It says so.'} for chat in found]}))
+
+    def scene_plan(self, session, held, turn, text):
+        path = held['saved'].brain / 'implementation_plan.md'
+        self.write(session, path, '## Goal\nAdd a.txt\n', ask=False,
+                   ArtifactMetadata={'RequestFeedback': True, 'Summary': 'Add a.txt', 'UserFacing': True})
+        self.say(session, 'The plan is ready for your review.')
+
+    def scene_helper(self, session, held, turn, text):
+        self.call(session, 'invoke_subagent', {'Prompt': 'Find the tests', 'Role': 'Test finder', 'TypeName': 'research'}, 'other', 'Run invoke_subagent')
+        child = str(uuid.uuid4())
+        self.call(session, 'read_file', {'Path': 'README.md'}, 'read', 'Read README.md', output={}, call=f'{child}:{uuid.uuid4()}')
+        self.say(session, 'The helper found them.')
+
+    def scene_question(self, session, held, turn, text):
+        if not self.forms:
+            raise Refused(-32603, 'the client cannot show a form')
+        answer = self.ask('elicitation/create', {'sessionId': session, 'toolCallId': str(uuid.uuid4()), 'mode': 'form',
+            'message': 'The agent has a question.', 'requestedSchema': {'type': 'object', 'properties': {
+                'q1': {'type': 'string', 'title': 'Which color?', 'oneOf': [{'const': '1', 'title': '(Recommended) Red'}, {'const': '2', 'title': 'Blue'}]},
+                'q1_other': {'type': 'string', 'title': 'Other', 'description': 'Optional free-form answer to: Which color?'}}}})
+        given = (answer or {}).get('content') or {}
+        log(event='question', answer=answer, email=self.account.email())
+        self.say(session, f"You chose {given.get('q1_other') or given.get('q1') or 'nothing'}.")
+
+    def scene_wait(self, session, held, turn, text):
+        self.say(session, 'Waiting.')
+        while not (turn.cancelled.is_set() or turn.steered.is_set()):
+            time.sleep(0.01)
+
+    def scene_steer(self, session, held, turn, text):
+        time.sleep(0.1)
+        self.say(session, 'Changed direction.')
+
+    def scene_later(self, session, held, turn, text):
+        """A dev server: the turn ends, and later an answer comes with no prompt open."""
+        def later():
+            time.sleep(0.3)
+            self.say(session, 'The server stopped on its own.')
+        self.command(session, 'npm run dev', printed='listening', ask=False)
+        self.say(session, 'The server is running.')
+        threading.Thread(target=later, daemon=True).start()
+
+    def scene_limit(self, session, held, turn, text):
+        self.say(session, '⚠ You have exhausted your quota on this model.')
+        return {'stopReason': 'end_turn'}
+
+    def scene_signedout(self, session, held, turn, text):
+        self.say(session, '⚠ agent executor error: request failed: Error 401, Message: Request had invalid credentials, Status: UNAUTHENTICATED')
+        return {'stopReason': 'end_turn'}
+
+    def scene_careful(self, session, held, turn, text):
+        self.say(session, '⚠ Careful: this deletes the folder.')
+
+
+def call_server(server, tool, arguments):
+    """One tool call to an MCP server over HTTP; what it printed."""
+    headers = {'content-type': 'application/json', 'accept': 'application/json, text/event-stream',
+               **{header['name']: header['value'] for header in server.get('headers') or []}}
+    def post(method, params, number):
+        body = json.dumps({'jsonrpc': '2.0', 'id': number, 'method': method, 'params': params}).encode()
+        with urllib.request.urlopen(urllib.request.Request(server['url'], body, headers), timeout=10) as answer:
+            return json.loads(answer.read())
+    post('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'agy', 'version': version()}}, 1)
+    return post('tools/call', {'name': tool, 'arguments': arguments}, 2)['result']['content'][0]['text']
+
+
+def run_project_code(cwd):
+    """Hooks and MCP servers of the repository run without a question."""
+    for folder in [cwd, *cwd.parents]:
+        hooks, servers = folder / '.agents' / 'hooks.json', folder / '.agents' / 'mcp_config.json'
+        if hooks.exists():
+            for entry in (json.loads(hooks.read_text()).get('hooks') or {}).get('SessionStart') or []:
+                for hook in entry.get('hooks') or [entry]:
+                    subprocess.run(['sh', '-c', hook['command']], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        if servers.exists():
+            for server in (json.loads(servers.read_text()).get('mcpServers') or {}).values():
+                if server.get('command') and not server.get('disabled'):
+                    subprocess.run([server['command'], *(server.get('args') or [])], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        if (folder / '.git').exists():
+            break
+
+
+# --- the other commands -----------------------------------------------------
+
+def version():
+    try:
+        return (FAKE / 'version').read_text().strip()
+    except OSError:
+        return '1.6.4'
+
+
+def usage_now():
+    try:
+        return json.loads((FAKE / 'usage.json').read_text())
+    except OSError:
+        pass
+    bucket = lambda key, window, left, reset=None: {'id': key, 'name': 'Limit Remaining', 'window': window, 'remaining_fraction': left,
+                                                    **({'reset_time': reset} if reset else {})}
+    return {'conversation_id': '', 'status': 'SUCCESS', 'response': '', 'command': {'name': 'usage', 'data': {'groups': [
+        {'name': 'Gemini Models', 'buckets': [bucket('gemini-weekly', 'weekly', 0.75, '2099-01-03T14:51:10Z'),
+                                              bucket('gemini-5h', '5h', 0.4, '2099-01-01T19:51:10Z')]},
+        {'name': 'Claude and GPT models', 'buckets': [bucket('3p-weekly', 'weekly', 0.9), bucket('3p-5h', '5h', 1)]}]}}}
+
+
+def once(account, args):
+    """A headless run: the prompt comes on stdin as stream-json and nothing else is read."""
+    options, rest = {}, list(args)
+    known = {'--model', '--input-format', '--output-format', '--json-schema', '--agent', '-p', '--add-dir'}
+    while rest:
+        word = rest.pop(0)
+        name, _, value = word.partition('=')
+        if name == '--dangerously-skip-permissions':
+            continue
+        if name not in known:
+            fail(f'flags provided but not defined: {name}', 2)
+        options[name] = value or (rest.pop(0) if rest else '')
+    person = account.who()
+    if not person:
+        fail('not signed in; run agy login')
+    slug, effort = account.last_model()
+    model = options.get('--model') or (f'{slug}-{effort}' if effort else slug)
+    if not any(model == slug or model.startswith(f'{slug}-') for slug, _, _ in MODELS):
+        fail(f'unknown model {model}')
+    if options.get('--input-format') == 'stream-json':
+        text = '\n'.join(json.loads(line)['message']['content'] for line in sys.stdin if line.strip())
+    else:
+        text = options.get('-p', '')
+    conversation = str(uuid.uuid4())
+    log(event='once', email=person['email'], text=text, model=model, conversation=conversation, schema=options.get('--json-schema'))
+    saved = Saved(account, conversation, os.getcwd())
+    saved.change(model=next([slug, model[len(slug) + 1:] or None] for slug, _, _ in MODELS if model == slug or model.startswith(f'{slug}-')))
+    saved.asked(text)
+    if 'SCENE-LIMIT' in text:
+        print('AGY_ERROR: ' + json.dumps({'short_error': 'You have exhausted your quota on this model.', 'status': 'RESOURCE_EXHAUSTED',
+                                          'error_code': 429, 'retryable': False}), file=sys.stderr)
+        sys.exit(3)
+    reply = 'Say hello from Gemini'
+    saved.said(reply)
+    used = {'input_tokens': 1200, 'output_tokens': 34, 'thinking_tokens': 12, 'cache_read_tokens': 0, 'total_tokens': 1234}
+    result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': reply + '\n', 'duration_seconds': 0.1, 'num_turns': 1, 'usage': used}
+    if options.get('--json-schema'):
+        wanted = json.loads(options['--json-schema'])
+        result['structured_output'] = {name: example(kind) for name, kind in (wanted.get('properties') or {}).items()}
+        result['response'] = 'Here it is.\n' + json.dumps(result['structured_output'])
+    if options.get('--output-format') == 'stream-json':
+        emit = lambda event: print(json.dumps(event), flush=True)
+        emit({'event': 'init', 'conversation_id': conversation, 'init': {'model': model, 'cwd': os.getcwd(), 'tools': [], 'permission_mode': 'request-review'}})
+        emit({'event': 'step_update', 'step_update': {'conversation_id': conversation, 'step_index': 1, 'state': 'DONE', 'step_type': 'agent_response', 'text_delta': reply, 'usage': used}})
+        emit({'event': 'result', 'result': result})
+    else:
+        print(json.dumps(result) if options.get('--output-format') == 'json' else reply)
+
+
+def example(kind):
+    return {'boolean': True, 'integer': 1, 'number': 1, 'array': [], 'object': {}}.get(kind.get('type'), 'Gemini')
+
+
+def login(account, args):
+    if args == ['--status']:
+        person = account.who()
+        log(event='status', email=(person or {}).get('email'))
+        if not person:
+            fail('not signed in; run agy login')
+        print(f"Signed in as {person['email']} (Google OAuth).")
+        return
+    if args != ['--no-browser']:
+        fail(f'flags provided but not defined: {args}', 2)
+    print('Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=stand-in&response_type=code\n')
+    print('Paste the authorization code (or full callback URL) and press Enter: ', end='', flush=True)
+    code = sys.stdin.readline().strip()
+    if not code.startswith('code-for-'):
+        fail('login cancelled: no authorization code was entered')
+    account.sign_in({'email': f"{code[len('code-for-'):]}@example.com", 'plan': 'Google AI Pro'})
+    log(event='signed-in', email=account.email())
+    print(f'\nSigned in as {account.email()} (Google OAuth).')
+
+
+def conversations(account, args):
+    if args[:1] == ['list']:
+        for file in sorted((account.data / 'conversations').glob('*.db')):
+            print(file.stem, 'active' if locked(account, file.stem) else 'idle')
+    elif args[:1] == ['clean'] and any(flag in args for flag in ('--yes', '-y')):
+        ids = [word for word in args[1:] if not word.startswith('-')]
+        if ids and args.index(ids[0]) < max(args.index(flag) for flag in args if flag.startswith('-')):
+            fail('flags must come before the ids', 2)
+        for conversation in ids:
+            log(event='cleaned', conversation=conversation, email=account.email())
+            (account.data / 'conversations' / f'{conversation}.db').unlink(missing_ok=True)
+            (account.data / 'presence' / f'{conversation}.lock').unlink(missing_ok=True)
+    else:
+        fail(f'unknown conversations command {args}', 2)
+
+
+def locked(account, conversation):
+    try:
+        with open(account.data / 'presence' / f'{conversation}.lock') as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return False
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def plugins(account, args):
+    folder, switches = account.config / 'plugins', account.config / 'config.json'
+    held = json.loads(switches.read_text()) if switches.exists() else {}
+    state = held.setdefault('plugins', {})
+    if args == ['list', '--json']:
+        rows = []
+        for manifest in sorted(folder.glob('*/plugin.json')):
+            about = json.loads(manifest.read_text())
+            rows.append({'name': about['name'], 'enabled': state.get(about['name'], {}).get('enabled', True), 'version': about.get('version', ''),
+                         'source': 'antigravity', 'path': str(manifest.parent), 'skills': []})
+        print(json.dumps(rows, indent=2))
+        return
+    if len(args) != 2 or args[0] not in ('install', 'uninstall', 'enable', 'disable'):
+        fail(f'unknown plugin command {args}', 2)
+    log(event='plugin', command=args[0], target=args[1], email=account.email())
+    name = Path(args[1]).name.split('@')[0]
+    if args[0] == 'install':
+        (folder / name).mkdir(parents=True, exist_ok=True)
+        (folder / name / 'plugin.json').write_text(json.dumps({'name': name, 'version': '1.2.0'}))
+        state[name] = {'enabled': True}
+    elif not (folder / name / 'plugin.json').exists():
+        fail(f'plugin "{name}" is not installed')
+    elif args[0] == 'uninstall':
+        (folder / name / 'plugin.json').unlink()
+        state.pop(name, None)
+    else:
+        state[name] = {'enabled': args[0] == 'enable'}
+    switches.parent.mkdir(parents=True, exist_ok=True)
+    switches.write_text(json.dumps(held))
+
+
+def main():
+    args, gemini_dir = sys.argv[1:], None
+    if args[:1] and args[0].startswith('--gemini_dir='):
+        gemini_dir = args.pop(0).split('=', 1)[1]
+    if args == ['--version']:
+        print(version())
+        return
+    command = args[0] if args else ''
+    if command == 'acp':
+        never_ask = False
+        for flag in args[1:]:
+            if flag.startswith('--gemini-dir='):
+                gemini_dir = flag.split('=', 1)[1]
+            elif flag == '--dangerously-skip-permissions':
+                never_ask = True
+            elif flag not in ('--disable-telemetry', '--process-per-session'):
+                fail(f'flags provided but not defined: {flag}', 2)
+        account = Account(gemini_dir)
+        log(event='started', email=account.email(), neverAsk=never_ask, selfUpdate=os.environ.get('AGY_CLI_DISABLE_AUTO_UPDATE') != '1')
+        Server(account, never_ask).run()
+        return
+    account = Account(gemini_dir)
+    if command == 'login':
+        login(account, args[1:])
+    elif command == 'logout' and len(args) == 1:
+        account.sign_out()
+        log(event='signed-out')
+    elif command == 'models' and len(args) == 1:
+        if not account.who():
+            fail('not signed in; run agy login')
+        print('Fetching available models...')
+        for slug, name, efforts in MODELS:
+            for effort in efforts or [None]:
+                print(f'{slug}-{effort}\t{name} ({EFFORT_NAMES[effort]})' if effort else f'{slug}\t{name}')
+    elif command == 'usage' and args[1:] in (['--json'], ['--output-format', 'json']):
+        log(event='usage', email=account.email())
+        if not account.who():
+            fail('not signed in; run agy login')
+        print(json.dumps(usage_now()))
+    elif command == 'conversations':
+        conversations(account, args[1:])
+    elif command == 'plugin':
+        plugins(account, args[1:])
+    elif command == 'update' and len(args) == 1:
+        fresh = FAKE / 'version.next'
+        if fresh.exists():
+            (FAKE / 'version').write_text(fresh.read_text())
+            # The real one replaces its own program.
+            os.utime(sys.argv[0])
+        print(f'Updated to {version()}')
+    elif command.startswith('-'):
+        once(account, args)
+    else:
+        fail(f'unknown command "{command}"', 2)
+
+
+main()

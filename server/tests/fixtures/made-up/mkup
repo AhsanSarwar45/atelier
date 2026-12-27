@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""The program of the made-up providers in `made_up_provider.rs`.
+
+It resembles no real provider on purpose: the account is a `--home` flag, the
+usage windows have names of their own, and a failure is told in words.
+
+  --version | models | whoami | usage | login | logout | update | once
+  serve            an ACP agent on standard input and output
+
+`<home>/who` holds who is signed in. The folder above this program holds
+`mkup.jsonl`, one line for each thing that happened, and `mkup.version`.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+words = sys.argv[1:]
+home = Path(next((word.split('=', 1)[1] for word in words if word.startswith('--home=')), Path(os.environ['HOME']) / '.mkup'))
+words = [word for word in words if not word.startswith('--home=')]
+what = words[0] if words else ''
+
+
+def who():
+    try:
+        return (home / 'who').read_text().strip()
+    except OSError:
+        return None
+
+
+def log(**entry):
+    with open(ROOT / 'mkup.jsonl', 'a') as out:
+        out.write(json.dumps({'who': who(), **entry}) + '\n')
+
+
+def version():
+    try:
+        return (ROOT / 'mkup.version').read_text().strip()
+    except OSError:
+        return '3.1.0'
+
+
+def send(**message):
+    print(json.dumps({'jsonrpc': '2.0', **message}), flush=True)
+
+
+def update(session, **fields):
+    send(method='session/update', params={'sessionId': session, 'update': fields})
+
+
+def say(session, text):
+    update(session, sessionUpdate='agent_message_chunk', content={'type': 'text', 'text': text})
+
+
+def serve():
+    model, sessions, waiting = 'large-one', 0, {}
+
+    def options():
+        return [{'id': 'model', 'name': 'Model', 'category': 'model', 'type': 'select', 'currentValue': model,
+                 'options': [{'value': 'small-one', 'name': 'Small One'}, {'value': 'large-one', 'name': 'Large One'}]}]
+
+    def modes(now='ask'):
+        return {'currentModeId': now, 'availableModes': [{'id': 'ask', 'name': 'Ask'}, {'id': 'reckless', 'name': 'Reckless'}]}
+
+    for line in sys.stdin:
+        message = json.loads(line)
+        number, method, params = message.get('id'), message.get('method'), message.get('params') or {}
+        if method is None:
+            session, prompt = waiting.pop(number)
+            chosen = ((message.get('result') or {}).get('outcome') or {}).get('optionId')
+            log(event='answered', chosen=chosen)
+            update(session, sessionUpdate='tool_call_update', toolCallId='grind', status='completed' if chosen == 'yes' else 'failed')
+            say(session, 'Ground.' if chosen == 'yes' else 'Not ground.')
+            send(id=prompt, result={'stopReason': 'end_turn'})
+        elif method == 'initialize':
+            send(id=number, result={'protocolVersion': 1, 'authMethods': [], 'agentCapabilities': {
+                'loadSession': True, 'promptCapabilities': {}, 'sessionCapabilities': {'close': {}, 'resume': {}}}})
+        elif method in ('session/new', 'session/load', 'session/resume'):
+            sessions += 1
+            session = params.get('sessionId') or f'made-up-{os.getpid()}-{sessions}'
+            log(event=method, session=session)
+            send(id=number, result={'sessionId': session, 'configOptions': options(), 'modes': modes()})
+        elif method == 'session/set_config_option':
+            model = params['value']
+            send(id=number, result={'configOptions': options()})
+        elif method == 'session/prompt':
+            session = params['sessionId']
+            text = ''.join(block.get('text', '') for block in params['prompt'])
+            log(event='prompt', text=text, model=model)
+            if 'GRIND' in text:
+                row = {'toolCallId': 'grind', 'title': 'Grind the coffee', 'kind': 'other', 'rawInput': {'beans': 'all'}}
+                update(session, sessionUpdate='tool_call', status='pending', **row)
+                waiting['ask-1'] = (session, number)
+                send(id='ask-1', method='session/request_permission', params={'sessionId': session, 'toolCall': row, 'options': [
+                    {'optionId': 'yes', 'name': 'Yes', 'kind': 'allow_once'}, {'optionId': 'no', 'name': 'No', 'kind': 'reject_once'}]})
+            elif 'EMPTY' in text:
+                say(session, 'The jar is empty until noon.')
+                send(id=number, result={'stopReason': 'end_turn'})
+            else:
+                say(session, 'Hello from Made Up.')
+                send(id=number, result={'stopReason': 'end_turn'})
+        elif number is not None:
+            send(id=number, result={})
+
+
+if what == '--version':
+    print(f'Made Up release {version()}')
+elif what == 'models':
+    print('small-one\tSmall One\nlarge-one\tLarge One')
+elif what == 'whoami':
+    print(f'You are {who()}.' if who() else 'You are nobody.')
+elif what == 'login':
+    print('Open https://example.com/made-up/sign-in and type the code here:', flush=True)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / 'who').write_text(sys.stdin.readline().strip().removeprefix('code-for-') + '@example.com')
+    log(event='signed in')
+elif what == 'logout':
+    (home / 'who').unlink(missing_ok=True)
+elif what == 'usage':
+    log(event='usage')
+    print('Today 40\nFortnight 70\nPictures 5')
+elif what == 'update':
+    (ROOT / 'mkup.version').write_text((ROOT / 'mkup.released').read_text())
+elif what == 'once':
+    log(event='once', text=sys.stdin.read(), model=words[1])
+    print('Grind the coffee finer')
+elif what == 'serve':
+    serve()
+else:
+    sys.exit(f'mkup: unknown command {what}')
