@@ -89,10 +89,12 @@ export function invalidate(changes: Change[]): void {
 }
 
 /** One copy of server data, read while anything subscribes to it. */
-export function syncedStore<T>({ matches, read, initial, onIdle }: {
+export function syncedStore<T>({ matches, read, initial, onOpen, onIdle }: {
   matches: Matcher;
   read: () => Promise<T>;
   initial: T;
+  /** Called when the first subscriber comes, again after each time all have left. */
+  onOpen?: () => void;
   /** Called when the last subscriber leaves. */
   onIdle?: () => void;
 }): Synced<T> {
@@ -158,6 +160,7 @@ export function syncedStore<T>({ matches, read, initial, onIdle }: {
     subscribe(listener) {
       listeners.add(listener);
       if (listeners.size === 1) {
+        onOpen?.();
         opened(entry);
         reload();
       }
@@ -183,21 +186,43 @@ export function syncedStore<T>({ matches, read, initial, onIdle }: {
 const keyed = new Map<string, Synced<unknown>>();
 const NOTHING = () => () => {};
 
+/** How many copies nobody reads are kept for a screen that is opened again. */
+const RESTING = 40;
+/** Their keys, the one left first at the front. */
+const resting = new Set<string>();
+
+function rest(key: string): void {
+  resting.add(key);
+  if (resting.size <= RESTING) return;
+  const [oldest] = Array.from(resting);
+  resting.delete(oldest);
+  keyed.delete(oldest);
+}
+
 /**
  * One copy for a screen, shared by every screen asking with the same `key`.
  * The key must name everything `read` depends on; `null` reads nothing.
+ * With `keep`, the copy outlives its last reader, so a screen opened again
+ * draws at once what it showed before, and reads again behind it.
  */
 export function useSynced<T>(
   key: string | null,
   matches: Matcher,
   read: () => Promise<T>,
   initial: T,
+  { keep = false }: { keep?: boolean } = {},
 ): SyncedState<T> & { refetch: () => void } {
   const store = useMemo(() => {
     if (key === null) return null;
     let found = keyed.get(key) as Synced<T> | undefined;
     if (!found) {
-      found = syncedStore<T>({ matches, read, initial, onIdle: () => keyed.delete(key) });
+      found = syncedStore<T>({
+        matches,
+        read,
+        initial,
+        onOpen: () => resting.delete(key),
+        onIdle: () => (keep ? rest(key) : keyed.delete(key)),
+      });
       keyed.set(key, found as Synced<unknown>);
     }
     return found;

@@ -124,8 +124,43 @@ function heardVersion(said: string): void {
   if (typeof version !== 'string' || version === '') return;
   const before = serverVersion;
   serverVersion = version;
-  if (before !== null && before !== version) window.location.reload();
+  if (before === null || before === version) return;
+  if (holding === 0) window.location.reload();
+  else {
+    outdated = true;
+    for (const listener of Array.from(outdatedListeners)) listener();
+  }
 }
+
+/** How many things on this page would be lost by a reload. */
+let holding = 0;
+/** A reload is waiting for them. */
+let outdated = false;
+const outdatedListeners = new Set<() => void>();
+
+/**
+ * Keeps the page from reloading by itself after an update of Atelier, until
+ * the returned function is called; a reload that was due then happens. For a
+ * page that plays or records something. Such a page offers the reload itself:
+ * see `onOutdated`.
+ */
+export function holdReload(): () => void {
+  holding += 1;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holding -= 1;
+    if (holding === 0 && outdated) window.location.reload();
+  };
+}
+
+/** Hears that a reload is waiting; `isOutdated` says whether one is. */
+export function onOutdated(listener: () => void): () => void {
+  outdatedListeners.add(listener);
+  return () => outdatedListeners.delete(listener);
+}
+export const isOutdated = (): boolean => outdated;
 
 let source: WebSocket | null = null;
 /** Nothing is waiting to be unpacked. */
@@ -663,6 +698,9 @@ export function forgetEverything(): void {
   changers.clear();
   changesRev = null;
   serverVersion = null;
+  holding = 0;
+  outdated = false;
+  outdatedListeners.clear();
   missed = false;
   close();
   if (again !== null) {

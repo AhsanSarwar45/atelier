@@ -61,3 +61,22 @@ it('stays as it is when it comes back to the same version', async () => {
   back.names({});
   expect(reload).not.toHaveBeenCalled();
 });
+
+it('waits with the reload while a page holds it, and says that one is due', async () => {
+  const { holdReload, isOutdated, onOutdated } = await import('../live-wire');
+  const heard = vi.fn();
+  onOutdated(heard);
+  const first = holdReload();
+  const second = holdReload();
+  Stream.open[0].names({ version: '0.26.11' });
+  expect(isOutdated()).toBe(false);
+  (await comesBack()).names({ version: '0.26.12' });
+  expect(reload, 'the page was reloaded under what it plays').not.toHaveBeenCalled();
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(isOutdated()).toBe(true);
+  first();
+  first();
+  expect(reload).not.toHaveBeenCalled();
+  second();
+  expect(reload, 'the reload that was due never came').toHaveBeenCalledTimes(1);
+});
