@@ -1,0 +1,23 @@
+[package]
+name = "atelier-speech"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Recognises, speaks, separates and tags sound for Atelier's Sift, without a network"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sherpa-onnx = "=2.0.4"
+# Named here so that build.rs runs after its download.
+sherpa-onnx-sys = "=2.0.4"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

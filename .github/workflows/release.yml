@@ -80,6 +80,28 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Build speech program
+        run: cargo build --release --locked --target ${{ matrix.target }}
+        working-directory: speech
+
+      # The server carries the checksum of the speech program it downloads, so
+      # this has to come before the server is built.
+      - name: Record the speech program in the download list
+        env:
+          PROGRAM: atelier-speech-linux-x86_64
+          LIST: server/src/sift/downloads.json
+        run: |
+          set -euo pipefail
+          cp "speech/target/${{ matrix.target }}/release/atelier-speech" "$PROGRAM"
+          # It has to start here: a wrong request gets an answer without any model.
+          echo '{"id": 1, "do": "nothing"}' | "./$PROGRAM" --models . | grep '"id":1'
+          sha=$(sha256sum "$PROGRAM" | cut -d' ' -f1)
+          jq --arg sha "$sha" --argjson bytes "$(stat -c %s "$PROGRAM")" \
+            'map(if .id == "atelier-speech" then .sha256 = $sha | .bytes = $bytes | .unpacked = $bytes else . end)' \
+            "$LIST" > "$RUNNER_TEMP/downloads.json"
+          mv "$RUNNER_TEMP/downloads.json" "$LIST"
+          grep -A 2 -B 4 "$sha" "$LIST"
+
       - name: Build server
         run: cargo build --release --locked --target ${{ matrix.target }}
         working-directory: server
@@ -114,7 +136,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.*
+          path: |
+            ${{ matrix.artifact }}.*
+            atelier-speech-linux-x86_64
 
       - name: Archive build cache
         id: cache-save
@@ -181,13 +205,32 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The archive is not online, so nobody has used the other files that an
+      # earlier run left behind. They do not belong to this run's archive.
+      - name: Remove what a failed run left online
+        if: steps.published.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: |
+          for name in atelier-speech-linux-x86_64 SHA256SUMS.txt; do
+            gh release delete-asset "$TAG" "$name" -R "$GITHUB_REPOSITORY" --yes || true
+          done
+
+      # The archive comes last, because once it is online nothing else is
+      # published for its tag.
       - name: Create Release
         if: steps.published.outputs.skip != 'true'
         uses: softprops/action-gh-release@v3
         with:
           name: ${{ inputs.version || github.ref_name }}
           tag_name: ${{ inputs.version || github.ref_name }}
-          files: release/*
+          files: |
+            release/atelier-speech-linux-x86_64
+            release/SHA256SUMS.txt
+            release/atelier-linux-x64.tar.gz
+          preserve_order: true
+          fail_on_unmatched_files: true
           generate_release_notes: true
           overwrite_files: false
 
