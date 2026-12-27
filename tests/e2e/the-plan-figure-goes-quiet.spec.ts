@@ -172,9 +172,14 @@ async function openTheChat(page: Page, project: { id: string }, sessionId: strin
   await page.getByTestId('chat-tab').waitFor({ timeout: OPENS_MS });
 }
 
+/** The chip of the session window; the chat's top line has one for each window. */
+function sessionChip(page: Page) {
+  return page.locator('[data-testid="plan-chip"][data-window="session"]');
+}
+
 /** The chip, standing with a figure on it. Returns what it is reading. */
 async function theFigureOnScreen(page: Page): Promise<string> {
-  const chip = page.getByTestId('plan-chip');
+  const chip = sessionChip(page);
   await chip.waitFor({ timeout: A_BEAT_MS });
   const said = await chip.getAttribute('data-percent');
   expect(
@@ -246,13 +251,13 @@ test.describe('the plan figure goes quiet', () => {
         tap.opened,
         'the page opened another socket, so what follows would say nothing about a live one',
       ).toBe(openedByNow);
-      await expect(page.getByTestId('plan-chip')).toBeVisible();
+      await expect(sessionChip(page)).toBeVisible();
 
       // Now the time passes, and nothing else changes.
       await page.clock.fastForward(FIGURE_STANDS);
 
       await expect(
-        page.getByTestId('plan-chip'),
+        sessionChip(page),
         `the chip is still reading ${said}% after ${FIGURE_STANDS} with nobody saying it`,
       ).toHaveCount(0, { timeout: 15_000 });
       expect(tap.opened, 'the socket dropped after all, so this proves the older case twice').toBe(
@@ -263,7 +268,7 @@ test.describe('the plan figure goes quiet', () => {
       // And the connection really was live the whole way through: let the
       // readings past again and the next one lands on the same socket.
       tap.blocking = false;
-      await expect(page.getByTestId('plan-chip')).toHaveCount(1, { timeout: A_BEAT_MS });
+      await expect(sessionChip(page)).toHaveCount(1, { timeout: A_BEAT_MS });
       expect(tap.opened, 'the figure came back down a socket the page had to re-open').toBe(openedByNow);
     } finally {
       written.remove();
@@ -285,7 +290,7 @@ test.describe('the plan figure goes quiet', () => {
       await tap.cut();
 
       await expect(
-        page.getByTestId('plan-chip'),
+        sessionChip(page),
         `the chip is still reading ${said}% with nothing left to say it`,
       ).toHaveCount(0, { timeout: AT_ONCE_MS });
       await page.screenshot({ path: `${SHOTS}/plan-figure-gone-cut.png` });

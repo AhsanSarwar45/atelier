@@ -41,7 +41,7 @@ const CHAT = '7fbca210-8c31-4f0e-9a5b-3a4d2e1c9b70';
  *
  * Its whole message is that one sentence, and it opens with one of the openings
  * the SDK declares in `sdk.d.ts` — so the narrow, opening-anchored reading in
- * `sdk-message-text.ts` files it as the SDK speaking rather than as an answer, and
+ * the provider's adapter files it as the SDK speaking rather than as an answer, and
  * quotes it whole. That reading is not what this fixes and not what broke: it
  * takes a WHOLE short message that IS one of those sentences, never a paragraph
  * that mentions one. It is here so the case can show what still works.

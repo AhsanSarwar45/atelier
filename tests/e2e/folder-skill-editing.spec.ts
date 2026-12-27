@@ -105,7 +105,7 @@ test('project folder edits and global customizations remain in their own scopes'
 test('provider settings link to the single shared output-style selector', async ({ page }) => {
   test.skip(!!process.env.ATELIER_CAPTURE_BEFORE);
   await page.goto('/settings?section=claude');
-  await expect(page.getByTestId('shared-output-style-link')).toBeVisible();
+  await expect(page.getByTestId('settings-page-note')).toBeVisible();
   await expect(page.getByText('Controls how Claude writes responses', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'tests/results/agent-files-delete/claude-style-after.png', fullPage: true });
   await page.getByRole('link', { name: 'Manage output styles' }).click();

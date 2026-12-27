@@ -23,7 +23,7 @@ const panelOut = process.argv[3] ?? 'tests/results/plan-panel.png';
 
 /** What the sidecar itself says, so the log carries the number the screenshot shows. */
 const usage = await (await fetch(`${api}/api/workbench/usage`)).json();
-console.log(`usage: ${JSON.stringify(usage.session)} week=${JSON.stringify(usage.week)}`);
+console.log(`usage: ${JSON.stringify(usage.windows)}`);
 if (!usage.available) {
   console.log('SKIP: plan usage unavailable');
   process.exit(1);
@@ -64,9 +64,10 @@ await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
 });
 await page.goto(`${screen}/project?id=${project.id}&tab=chat&chat=${started.id}`);
 
-const chip = page.getByTestId('plan-chip');
+const chipOf = (window) => page.locator(`[data-testid="plan-chip"][data-window="${window}"]`);
+const chip = chipOf('session');
 await chip.waitFor({ timeout: 60_000 });
-const week = page.getByTestId('plan-chip-week');
+const week = chipOf('week');
 await week.waitFor({ timeout: 60_000 });
 const said = (await chip.textContent())?.trim() ?? '';
 const saidWeek = (await week.textContent())?.trim() ?? '';
@@ -88,8 +89,8 @@ await page.locator('[data-testid="chat-tab"] > div').first().screenshot({ path: 
 // usage view in the app, so a reader who does not use a mouse has no other
 // way in (bw-malh.7). Focus has to land ON it, and Enter has to open it.
 await chip.focus();
-const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '');
-if (focused !== 'plan-chip') {
+const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-window') ?? '');
+if (focused !== 'session') {
   console.log(`usage chip is not focused; focused element: ${focused || 'none'}`);
   process.exit(1);
 }

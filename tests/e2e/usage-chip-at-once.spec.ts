@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
  * A chat opened while the app is already running draws its plan chip at once.
@@ -49,16 +49,18 @@ test.describe('plan chip', () => {
       return page;
     };
 
+    const weekOn = (page: Page) => page.locator('[data-testid="plan-chip"][data-window="week"]');
+
     // The app is already open somewhere, and has read the account once.
     const first = await open(await start());
-    await first.getByTestId('plan-chip-week').waitFor({ timeout: 120_000 });
+    await weekOn(first).waitFor({ timeout: 120_000 });
 
     // Well clear of the beat that just happened, so the next is far away.
     await first.waitForTimeout(3_000);
     const second = await open(await start());
     await second.getByTestId('composer').first().waitFor();
     const began = Date.now();
-    await second.getByTestId('plan-chip-week').waitFor({ timeout: 60_000 });
+    await weekOn(second).waitFor({ timeout: 60_000 });
     const took = Date.now() - began;
     console.log(`plan chip appeared ${took} ms after the chat drew`);
     await second.screenshot({ path: `${SHOTS}/usage-chip-at-once.png` });

@@ -734,7 +734,7 @@ test.describe('overlays and dialogs', () => {
     await page.waitForTimeout(2500);
 
     // The chip names are the ones the app really draws. This used to ask for
-    // `plan-chip-session`, which nothing anywhere renders, so the usage panel
+    // `plan-chip-session`, which nothing anywhere rendered, so the usage panel
     // was skipped in silence on every run and had never been measured at all
     // (bw-81wt.19).
     for (const [name, chipId, panelId] of [

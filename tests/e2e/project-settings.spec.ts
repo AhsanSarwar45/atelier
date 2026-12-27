@@ -46,7 +46,7 @@ test('a section opens from the project bar and a provider setting lands in the p
     expect(JSON.parse(readFileSync(join(repo, '.claude', 'settings.json'), 'utf8')).effortLevel).toBe('low');
 
     // The other file: the one only this computer reads.
-    await page.getByTestId('claude-layer').click();
+    await page.getByTestId('settings-file').click();
     await page.getByRole('option', { name: /Only me/ }).click();
     await page.getByTestId('provider-tab-permissions').click();
     await expect(page).toHaveURL(/ptab=permissions/);

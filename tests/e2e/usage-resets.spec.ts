@@ -49,7 +49,7 @@ test.describe('usage resets', () => {
     });
 
     await page.goto(`/project?id=${project.id}&tab=chat&chat=${started.id}`);
-    const week = page.getByTestId('plan-chip-week');
+    const week = page.locator('[data-testid="plan-chip"][data-window="week"]');
     await week.waitFor({ timeout: 120_000 });
     await week.click();
 
