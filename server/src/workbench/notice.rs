@@ -14,7 +14,7 @@
 //! given.
 
 use crate::db::Database;
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli;
 use crate::workbench::actor::ChatDb;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -86,12 +86,7 @@ pub fn naming(title: Option<&str>, folder: Option<&str>, provider: &str) -> Stri
     };
     said(title)
         .or_else(|| said(folder))
-        .or_else(|| said(Some(provider)).map(|provider| {
-            match provider_cli::find(&ProviderId::stored(&provider)) {
-                Ok(cli) => format!("{} chat", cli.about().name),
-                Err(_) => format!("{provider} chat"),
-            }
-        }))
+        .or_else(|| said(Some(provider)).map(|provider| format!("{} chat", provider_cli::name_of(&provider))))
         // Not reachable through any row the app builds: a chat always has a
         // provider. Still spelled, because "" in the rail would be worse than a
         // word that at least says what the row is.

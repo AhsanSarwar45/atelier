@@ -126,8 +126,7 @@ async fn ask_provider_to_load(
     external_session: bool,
 ) -> Result<(), String> {
     if super::acp::client::adapter_refused_recently(&session.provider).await {
-        let name = provider_cli::find(&ProviderId::stored(&session.provider))?.about().name;
-        return Err(format!("{name} rejected the connection. Try again in a moment."));
+        return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
     let loaded = super::acp::client::load_history(database, session, times, external_session).await;
     super::acp::client::note_adapter_answer(&session.provider, super::acp::client::is_refusal(&loaded)).await;

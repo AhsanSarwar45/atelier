@@ -3229,7 +3229,7 @@ async fn chat_text(
         return Ok(format!(
             "Message {message} in chat {} — \"{name}\" ({})\n\n{}: {text}\n",
             session.id,
-            session.provider,
+            provider_cli::name_of(&session.provider),
             if role == "assistant" { "Assistant" } else { "User" },
         ));
     }
@@ -3237,7 +3237,7 @@ async fn chat_text(
     Ok(format!(
         "Chat {} — \"{name}\" ({}), in {}\n\n{}\n",
         session.id,
-        session.provider,
+        provider_cli::name_of(&session.provider),
         session.cwd,
         if text.is_empty() { "(no messages yet)" } else { &text }
     ))

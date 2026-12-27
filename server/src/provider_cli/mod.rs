@@ -92,6 +92,12 @@ pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider>
     all().iter().copied().find(|cli| cli.about().id == named).ok_or_else(|| UnknownProvider(id.clone()))
 }
 
+/// The name of the provider a stored row was written for: the row's own word
+/// when that provider is no longer here.
+pub fn name_of(stored: &str) -> &str {
+    find(&ProviderId::stored(stored)).map_or(stored, |cli| cli.about().name)
+}
+
 /// The first provider a chat can start on, for a choice nobody made.
 pub async fn first_available() -> Option<&'static dyn CliAdapter> {
     for cli in all() {

@@ -76,6 +76,7 @@ mod grid_without_approvals;
 mod grid_branches;
 mod ledger;
 mod app_controls;
+mod made_up_adapter;
 mod made_up_provider;
 mod mcp_login;
 mod queued_message_migration;
