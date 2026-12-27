@@ -36,6 +36,8 @@ import { cn } from '@/lib/utils';
 import type { Provider } from '@/workbench/protocol';
 
 const UNSET = '__unset__';
+/** A choice whose value in the file is an empty string, which a select cannot hold. */
+const EMPTY = '__empty__';
 
 function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -91,6 +93,7 @@ function ChoiceControl({
   // A value the CLI does not list now is still shown as set, never as unset.
   if (text && listed && !choices.some((c) => c.value === text) && !(control.free && text)) choices.push({ value: text, label: text });
   const known = choices.some((c) => c.value === text);
+  const picked = value === '' && known ? EMPTY : text === '' ? UNSET : text;
   const [custom, setCustom] = useState(false);
   const [draft, setDraft] = useState(text);
   const [replacing, setReplacing] = useState(false);
@@ -135,9 +138,10 @@ function ChoiceControl({
   }
   return (
     <Select
-      value={text === '' ? UNSET : text}
+      value={picked}
       onValueChange={(v) => {
         if (v === UNSET) onChange(null);
+        else if (v === EMPTY) onChange('');
         else if (v === '__other__') setCustom(true);
         else onChange(v);
       }}
@@ -148,7 +152,7 @@ function ChoiceControl({
       <SelectContent>
         <SelectItem value={UNSET}>Not set</SelectItem>
         {choices.map((c) => (
-          <SelectItem key={c.value} value={c.value}>
+          <SelectItem key={c.value} value={c.value === '' ? EMPTY : c.value}>
             {c.label}
             {c.hint && <span className="ml-2 text-xs text-t-muted">{c.hint}</span>}
           </SelectItem>
