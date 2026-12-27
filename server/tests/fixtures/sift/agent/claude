@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# A stand-in for `claude -p` in the tests of Sift: provider.py reads the call
+# and, because ATELIER_SIFT_TEST_SERVER is set, asks world.py for the answer.
+exec python3 -I "$(dirname "$0")/../../ai-run/provider.py" claude "$@"

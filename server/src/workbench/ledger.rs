@@ -100,8 +100,10 @@ const ADDED: &[(&str, &str, &str)] = &[
     ("watcher_note", "reply", "TEXT"),
     ("watcher_note", "outcome_at", "TEXT"),
     ("watcher_note", "judge_cost", "REAL NOT NULL DEFAULT 0"),
+    ("watcher_note", "judge_unknown", "INTEGER NOT NULL DEFAULT 0"),
     ("watcher_run", "project", "TEXT NOT NULL DEFAULT ''"),
     ("watcher_run", "cost", "REAL NOT NULL DEFAULT 0"),
+    ("watcher_run", "unknown_cost", "INTEGER NOT NULL DEFAULT 0"),
     ("ledger_entry", "folder", "TEXT NOT NULL DEFAULT ''"),
     ("ledger_entry", "needs_review", "TEXT"),
     ("ledger_entry", "review_sent", "INTEGER NOT NULL DEFAULT 0"),
@@ -221,25 +223,35 @@ pub fn all_notes(db: &Connection, chat: &str) -> Result<Vec<Value>, String> {
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
-/// Watcher `watcher`'s notes raised since `since`: how many, and how many
-/// were acted on.
-pub fn note_stats(db: &Connection, watcher: &str, since: &str) -> Result<(i64, i64, f64), String> {
+/// A watcher's notes over a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NoteStats {
+    pub notes: i64,
+    pub acted: i64,
+    /// What reading whether they were acted on cost, where that is known.
+    pub judge_cost: f64,
+    /// How many were read at a cost the provider did not state.
+    pub judge_unknown: i64,
+}
+
+/// Watcher `watcher`'s notes raised since `since`.
+pub fn note_stats(db: &Connection, watcher: &str, since: &str) -> Result<NoteStats, String> {
     db.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(outcome = 'acted'), 0), COALESCE(SUM(judge_cost), 0) FROM watcher_note WHERE watcher = ?1 AND at >= ?2",
+        "SELECT COUNT(*), COALESCE(SUM(outcome = 'acted'), 0), COALESCE(SUM(judge_cost), 0), COALESCE(SUM(judge_unknown), 0) FROM watcher_note WHERE watcher = ?1 AND at >= ?2",
         params![watcher, since],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| Ok(NoteStats { notes: row.get(0)?, acted: row.get(1)?, judge_cost: row.get(2)?, judge_unknown: row.get(3)? }),
     ).map_err(|e| e.to_string())
 }
 
-/// The outcome judge's call cost `cost`: each of notes `ids` it read takes
+/// The outcome judge's call cost `cost`, `None` when that is unknown: each of notes `ids` it read takes
 /// an equal share, so it counts in the cost of the watcher that raised it.
-pub fn judged_notes(db: &Connection, ids: &[i64], cost: f64) -> Result<(), String> {
+pub fn judged_notes(db: &Connection, ids: &[i64], cost: Option<f64>) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
     }
-    let share = cost / ids.len() as f64;
+    let share = cost.unwrap_or(0.0) / ids.len() as f64;
     for id in ids {
-        db.execute("UPDATE watcher_note SET judge_cost = judge_cost + ?2 WHERE seq = ?1", params![id, share])
+        db.execute("UPDATE watcher_note SET judge_cost = judge_cost + ?2, judge_unknown = ?3 WHERE seq = ?1", params![id, share, cost.is_none()])
             .map_err(|e| e.to_string())?;
     }
     Ok(())

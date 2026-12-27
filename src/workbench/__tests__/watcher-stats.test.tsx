@@ -27,6 +27,20 @@ it("shows a watcher's runs, cost, notes and share acted this week", () => {
   expect(stats).toContain('10% acted');
 });
 
+it('says when the cost of its runs is not known', () => {
+  const costs = (stats: object) => {
+    cleanup();
+    render(<WatchersList watchers={[{ ...GUARD, stats: { ...GUARD.stats!, ...stats } }]} {...handlers} />);
+    return document.querySelector('[data-slot="watcher-stats"]')?.textContent ?? '';
+  };
+  // Codex states no cost: none of the runs, then some of them.
+  const none = costs({ cost: 0, unknownCost: 12 });
+  expect(none).toContain('cost unknown');
+  expect(none).not.toContain('$');
+  expect(costs({ cost: 0.84, unknownCost: 3 })).toContain('at least $0.84');
+  expect(costs({ cost: 0.84, unknownCost: 0 })).not.toContain('at least');
+});
+
 it('marks a watcher whose notes are rarely acted on', () => {
   render(<WatchersList watchers={[GUARD, { ...GUARD, id: 'scribe', name: 'Scribe', rarelyUseful: false }]} {...handlers} />);
   expect(within(screen.getByRole('listitem', { name: 'Verification guard' })).getByText('Rarely useful')).toBeTruthy();

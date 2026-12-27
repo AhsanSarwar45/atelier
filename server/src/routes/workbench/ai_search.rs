@@ -221,7 +221,7 @@ pub(super) async fn ask(
     let Some(index) = state.search.clone() else {
         return Err(ApiError::unavailable("the search index is not open".into()));
     };
-    let settings = match &state.projects {
+    let settings = match state.projects() {
         Some(db) => search_settings(db).map_err(ApiError::from)?,
         None => SearchSettings {
             provider: None,
@@ -236,8 +236,7 @@ pub(super) async fn ask(
     // are. Wandering into every other project is not.
     let here = asking.project.as_ref().map(|id| {
         let name = state
-            .projects
-            .as_ref()
+            .projects()
             .and_then(|db| db.get_project(id).ok())
             .map(|project| project.name)
             .unwrap_or_else(|| "this".to_string());
@@ -245,7 +244,7 @@ pub(super) async fn ask(
     });
     let source = Arc::new(Chats {
         index,
-        projects: state.projects.clone(),
+        projects: state.projects().cloned(),
         here,
         fixed: asking.filters.clone(),
     });

@@ -3,12 +3,17 @@
 use std::fs;
 use std::path::Path;
 
+use super::super::one_shot::OneShot;
 use super::CliAdapter;
 use crate::workbench::provider_defaults::{atomic_write, ProviderDefaults};
 
 pub struct Codex;
 
 impl CliAdapter for Codex {
+    fn one_shot(&self) -> Option<&'static dyn OneShot> {
+        Some(&super::codex_once::CodexOnce)
+    }
+
     fn provider(&self) -> &'static str {
         "codex"
     }

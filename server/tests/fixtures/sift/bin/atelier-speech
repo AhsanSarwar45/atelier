@@ -1,0 +1,15 @@
+#!/usr/bin/env -S python3 -I
+"""A stand-in for the speech program, which the test download server serves.
+It answers each JSON line on stdin with one on stdout; world.py decides what."""
+import json
+import os
+import sys
+import urllib.request
+
+SERVER = os.environ["ATELIER_SIFT_TEST_SERVER"]
+for line in sys.stdin:
+    given = json.loads(line)
+    if given.get("do") == "recognise" and os.environ.get("ATELIER_SIFT_TEST_SPEECH_ENDS"):
+        sys.exit(134)
+    request = urllib.request.Request(SERVER + "/speech", json.dumps({**given, "pid": os.getpid(), "version": "@VERSION@"}).encode())
+    print(urllib.request.urlopen(request, timeout=600).read().decode(), flush=True)

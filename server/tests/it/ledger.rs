@@ -172,11 +172,11 @@ impl SessionFactory for Provider {
     }
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     _directory: tempfile::TempDir,
-    state: WorkbenchState,
+    pub(super) state: WorkbenchState,
     seen: Seen,
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
 }
 
 fn chat(id: &str, folder: &Path, extra: Value) -> Session {
@@ -204,12 +204,12 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 }
 
 /// The head commit of the fixture's project.
-fn head(fixture: &Fixture) -> String {
+pub(super) fn head(fixture: &Fixture) -> String {
     git(&fixture.folder, &["rev-parse", "HEAD"])
 }
 
 /// The watcher's model answers from `tests/fixtures/watchers`.
-fn fake_model() {
+pub(super) fn fake_model() {
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/watchers/claude");
     atelier::routes::set_tool_override("claude", Some(fake));
     std::fs::create_dir_all(calls_folder()).unwrap();
@@ -218,7 +218,7 @@ fn fake_model() {
 
 /// Where the stand-in model logs each call of a `call-` scene: its
 /// arguments and the account folder it ran with, one line per call.
-fn calls_folder() -> PathBuf {
+pub(super) fn calls_folder() -> PathBuf {
     std::env::temp_dir().join(format!("atelier-watcher-calls-{}", std::process::id()))
 }
 
@@ -251,9 +251,22 @@ async fn model_events(scene: &str, wait_ms: u64, ready: impl Fn(&[String]) -> bo
     found
 }
 
+/// The app's state over `workbench.db` in `directory`, with the recording provider.
+pub(super) fn state_in(directory: &Path, seen: Seen) -> WorkbenchState {
+    let database = ChatDb::open(&directory.join("workbench.db")).unwrap();
+    let paths = RegistryPaths {
+        home: directory.to_path_buf(),
+        claude_config: directory.join("claude"),
+        codex_home: directory.join("codex"),
+        profiles: directory.join("profiles"),
+        media: directory.join("media"),
+    };
+    WorkbenchState::new(WorkbenchRegistry::new(database, paths, Arc::new(Provider { seen })))
+}
+
 /// A git project with two files and one commit; an orchestrator (`orch`)
 /// that can start workers, and two plain chats (`plain`, `other`).
-async fn fixture() -> Fixture {
+pub(super) async fn fixture() -> Fixture {
     fake_model();
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("project");
@@ -263,17 +276,8 @@ async fn fixture() -> Fixture {
     git(&folder, &["init", "-q", "-b", "main"]);
     git(&folder, &["add", "-A"]);
     git(&folder, &["commit", "-q", "-m", "start"]);
-    let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-    let paths = RegistryPaths {
-        home: directory.path().to_path_buf(),
-        claude_config: directory.path().join("claude"),
-        codex_home: directory.path().join("codex"),
-        profiles: directory.path().join("profiles"),
-        media: directory.path().join("media"),
-    };
     let seen: Seen = Arc::default();
-    let registry = WorkbenchRegistry::new(database, paths, Arc::new(Provider { seen: seen.clone() }));
-    let state = WorkbenchState::new(registry);
+    let state = state_in(directory.path(), seen.clone());
     let workers = json!({"workers": {"provider": "claude", "profileId": "system"}});
     // `picky` runs on an account and model of its own choosing.
     let picky = json!({"profile": "work", "model": "claude-opus-4-1", "effort": "high"});
@@ -283,7 +287,7 @@ async fn fixture() -> Fixture {
     Fixture { _directory: directory, state, seen, folder }
 }
 
-async fn post(fixture: &Fixture, path: &str, body: Value) -> (u16, Value) {
+pub(super) async fn post(fixture: &Fixture, path: &str, body: Value) -> (u16, Value) {
     let request = axum::http::Request::post(path)
         .header("content-type", "application/json")
         .body(Body::from(body.to_string()))
@@ -309,20 +313,20 @@ async fn refused(fixture: &Fixture, body: Value) -> String {
     answer["error"].as_str().unwrap_or_default().to_lowercase()
 }
 
-async fn watchers(fixture: &Fixture, body: Value) -> Value {
+pub(super) async fn watchers(fixture: &Fixture, body: Value) -> Value {
     let (status, answer) = post(fixture, "/watchers", body.clone()).await;
     assert_eq!(status, 200, "the watchers route refused {body}: {status} {answer}");
     answer
 }
 
 /// Topic `slug` made and chat `session` attached to it.
-async fn topic(fixture: &Fixture, slug: &str, name: &str, session: &str) {
+pub(super) async fn topic(fixture: &Fixture, slug: &str, name: &str, session: &str) {
     ledger(fixture, json!({"action": "topic.create", "session": session, "slug": slug, "name": name, "summary": name})).await;
     ledger(fixture, json!({"action": "attach", "session": session, "topic": slug})).await;
 }
 
 /// Entry added by chat `session`; the entry as the ledger keeps it.
-async fn add(fixture: &Fixture, session: &str, topic: &str, entry: Value) -> Value {
+pub(super) async fn add(fixture: &Fixture, session: &str, topic: &str, entry: Value) -> Value {
     let answer = ledger(fixture, json!({"action": "add", "session": session, "topic": topic, "entry": entry})).await;
     answer["entry"].clone()
 }
@@ -333,7 +337,7 @@ async fn entries(fixture: &Fixture, topic: &str) -> Vec<Value> {
 }
 
 /// A discarded attempt with a checkable explanation.
-fn settled_attempt(commit: &str) -> Value {
+pub(super) fn settled_attempt(commit: &str) -> Value {
     json!({
         "type": "tried", "approach": "Cache the tile index in a HashMap", "commit": commit,
         "expected": "tile lookup below 2 ms", "actual": "tile lookup 9 ms",
@@ -353,7 +357,7 @@ fn measurement(commit: &str, runs: u32) -> Value {
 }
 
 /// What chat `id` was told: messages sent to it and messages queued for it.
-async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
+pub(super) async fn told(fixture: &Fixture, id: &str, wait_ms: u64) -> Vec<String> {
     let mut found = Vec::new();
     for _ in 0..(wait_ms / 50).max(1) {
         found = fixture.seen.lock().unwrap().iter()
@@ -398,7 +402,7 @@ async fn mid_turn(fixture: &Fixture, id: &str) {
 }
 
 /// Watcher `watcher`'s runs on chat `session`, waiting up to `wait_ms` for at least `least`.
-async fn runs(fixture: &Fixture, session: &str, watcher: &str, least: usize, wait_ms: u64) -> Vec<Value> {
+pub(super) async fn runs(fixture: &Fixture, session: &str, watcher: &str, least: usize, wait_ms: u64) -> Vec<Value> {
     let mut found = Vec::new();
     for _ in 0..(wait_ms / 100).max(1) {
         let answer = watchers(fixture, json!({"action": "runs", "session": session, "watcher": watcher})).await;
@@ -411,7 +415,7 @@ async fn runs(fixture: &Fixture, session: &str, watcher: &str, least: usize, wai
     found
 }
 
-async fn started_worker(fixture: &Fixture, brief: &str) -> (u16, Value) {
+pub(super) async fn started_worker(fixture: &Fixture, brief: &str) -> (u16, Value) {
     post(fixture, "/workers", json!({"action": "start", "session": "orch", "title": "tiles", "text": brief})).await
 }
 
@@ -1426,7 +1430,7 @@ fn watcher_starts(fixture: &Fixture) -> Vec<Value> {
 }
 
 /// A turn of chat `id` that says `text` and ends.
-async fn turn(fixture: &Fixture, id: &str, message: &str, text: &str) {
+pub(super) async fn turn(fixture: &Fixture, id: &str, message: &str, text: &str) {
     goes(fixture, id, &["thinking"]).await;
     says(fixture, id, message, text).await;
     goes(fixture, id, &["idle"]).await;
@@ -1698,7 +1702,7 @@ fn the_skill_lists_the_fields_the_ledger_takes() {
 // --- Where watcher notes go (docs/designs/watchers-and-topics.md §5) ----------
 
 /// The verification guard's note in the `verify-same-build` scenes.
-const NOTE: &str = "compares it against itself";
+pub(super) const NOTE: &str = "compares it against itself";
 
 /// What chat `id` was told after its first `before` messages, `wait_ms` from now.
 async fn told_after(fixture: &Fixture, id: &str, before: usize, wait_ms: u64) -> Vec<String> {
@@ -1707,7 +1711,7 @@ async fn told_after(fixture: &Fixture, id: &str, before: usize, wait_ms: u64) ->
 }
 
 /// Waits up to `wait_ms` for a message to chat `id`, after its first `before`, that contains `text`.
-async fn first_told(fixture: &Fixture, id: &str, before: usize, text: &str, wait_ms: u64) -> Option<String> {
+pub(super) async fn first_told(fixture: &Fixture, id: &str, before: usize, text: &str, wait_ms: u64) -> Option<String> {
     for _ in 0..(wait_ms / 100).max(1) {
         if let Some(found) = told(fixture, id, 50).await.into_iter().skip(before).find(|t| t.contains(text)) {
             return Some(found);
@@ -1724,7 +1728,7 @@ async fn notes(fixture: &Fixture, id: &str) -> Vec<Value> {
 }
 
 /// The user sends chat `id` a message; the text its provider was given.
-async fn user_sends(fixture: &Fixture, id: &str, text: &str) -> String {
+pub(super) async fn user_sends(fixture: &Fixture, id: &str, text: &str) -> String {
     let (status, answer) = post(fixture, "/command", json!({"type": "prompt.send", "sessionId": id, "text": text, "images": []})).await;
     assert_eq!(status, 200, "the message was refused: {answer}");
     fixture.seen.lock().unwrap().iter().rev()
@@ -1733,7 +1737,7 @@ async fn user_sends(fixture: &Fixture, id: &str, text: &str) -> String {
         .unwrap_or_else(|| panic!("the message never reached the chat's provider"))
 }
 
-async fn worker_of_orch(fixture: &Fixture, brief: &str) -> String {
+pub(super) async fn worker_of_orch(fixture: &Fixture, brief: &str) -> String {
     let (_, answer) = started_worker(fixture, brief).await;
     let worker = answer["workerId"].as_str().unwrap().to_string();
     told(fixture, &worker, 1000).await;
@@ -1880,7 +1884,7 @@ async fn verification_on(fixture: &Fixture, id: &str) {
 }
 
 /// The watcher `watcher` of chat `session` as the list shows it.
-async fn listed_watcher(fixture: &Fixture, session: &str, watcher: &str) -> Value {
+pub(super) async fn listed_watcher(fixture: &Fixture, session: &str, watcher: &str) -> Value {
     let answer = watchers(fixture, json!({"action": "list", "session": session})).await;
     answer["watchers"].as_array().into_iter().flatten()
         .find(|w| w["id"] == watcher).cloned()
@@ -1902,7 +1906,7 @@ async fn worker_titled(fixture: &Fixture, title: &str, brief: &str) -> String {
     worker
 }
 
-const BUILD: &str = "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.";
+pub(super) const BUILD: &str = "scene:verify-same-build Patch applied; walk-pass lines: 0. Timing both builds now.";
 
 // Stateless runs (§6)
 

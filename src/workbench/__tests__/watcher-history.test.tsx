@@ -28,6 +28,9 @@ vi.mock('@/lib/api', () => ({
   request: vi.fn(async (_path: string, init: { body: string }) => {
     const ask = JSON.parse(init.body);
     asked.push(ask);
+    if (ask.watcher === 'scribe') {
+      return new Response(JSON.stringify({ runs: [{ ...OLDER, cost: null }], older: null }), { status: 200 });
+    }
     if (ask.watcher === 'drift') return new Response(JSON.stringify({ runs: [], older: null }), { status: 200 });
     const page = ask.before ? { runs: [OLDER], older: null } : { runs: [NEWEST], older: 9 };
     return new Response(JSON.stringify(page), { status: 200 });
@@ -89,6 +92,14 @@ it('reads older runs a page at a time when scrolled to the top', async () => {
   fireEvent.scroll(pane);
   await waitFor(() => expect(asked.some((ask) => ask.before === 9)).toBe(true));
   await within(dialog).findByText(/Timer/);
+});
+
+it('says when the cost of a run is not known', async () => {
+  render(<WatcherHistory sessionId="s1" watcher={{ id: 'scribe', name: 'Scribe' }} open onOpenChange={vi.fn()} />);
+  const dialog = await screen.findByRole('dialog', { name: 'Scribe history' });
+  const run = await within(dialog).findByTestId('watcher-history-run');
+  expect(run.textContent).toContain('Cost unknown');
+  expect(run.textContent).not.toContain('$');
 });
 
 it('says so when the watcher has not run yet', async () => {

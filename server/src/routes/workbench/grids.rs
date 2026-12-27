@@ -348,14 +348,10 @@ pub(super) async fn act(
                 .await
                 .map_err(failed)?;
             let prompt = refused_or(prompt)?;
-            let settings = match state.projects() {
-                Some(projects) => crate::routes::commit_message::commit_message_settings(projects).map_err(failed)?,
-                None => Default::default(),
-            };
-            let reply = crate::routes::commit_message::ask_agent(&settings, &prompt)
+            let reply = super::ledger::ask_model(&state, "grid-review", &prompt)
                 .await
-                .map_err(|why| ApiError::from(format!("the coverage review could not run: {}", why.said())))?;
-            let gaps = grids::cases::parse_reply(&reply).map_err(|why| ApiError::from(format!("the coverage review could not be loaded: {why}. Run it again")))?;
+                .map_err(|why| ApiError::from(format!("the coverage review could not run: {}", why.message)))?;
+            let gaps = grids::cases::parse_reply(&reply.text).map_err(|why| ApiError::from(format!("the coverage review could not be loaded: {why}. Run it again")))?;
             request.actor = "reviewer".into();
             request.payload = json!({"gaps": gaps.iter().map(|scenario| json!({"scenario": scenario})).collect::<Vec<_>>()});
         }

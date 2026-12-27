@@ -1,0 +1,53 @@
+#!/usr/bin/env -S python3 -I
+"""A stand-in for Claude's chat adapter in the tests of Sift's video chats.
+It reports what it was given to world.py. Its reply names a time, and a prompt
+with "slowly" keeps it working for 30 seconds."""
+import json
+import os
+import sys
+import threading
+import time
+import urllib.request
+
+OUT = threading.Lock()
+MODES = {"currentModeId": "default", "availableModes": [{"id": name, "name": name} for name in ("default", "acceptEdits", "bypassPermissions")]}
+
+
+def say(message):
+    with OUT:
+        print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def tell(what, given):
+    body = json.dumps({"what": what, "given": given, "pid": os.getpid(), "cwd": os.getcwd()}).encode()
+    urllib.request.urlopen(urllib.request.Request(os.environ["ATELIER_SIFT_TEST_SERVER"] + "/agent", body), timeout=10)
+
+
+def turn(number, given):
+    text = "".join(block.get("text", "") for block in given["prompt"])
+    if "slowly" in text:
+        time.sleep(30)
+    update = {"sessionUpdate": "agent_message_chunk", "messageId": f"m{number}", "content": {"type": "text", "text": "He explains this at 0:20."}}
+    say({"method": "session/update", "params": {"sessionId": given["sessionId"], "update": update}})
+    say({"id": number, "result": {"stopReason": "end_turn"}})
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method, number, given = message.get("method"), message.get("id"), message.get("params") or {}
+    if method is None:
+        continue
+    tell(method, given)
+    if method == "initialize":
+        say({"id": number, "result": {"protocolVersion": 1, "authMethods": [], "agentCapabilities": {
+            "loadSession": True, "promptCapabilities": {"embeddedContext": True, "image": True}, "sessionCapabilities": {"list": {}, "resume": {}}}}})
+    elif method == "session/new":
+        say({"id": number, "result": {"sessionId": f"sift-chat-{os.getpid()}-{number}", "modes": MODES}})
+    elif method in ("session/load", "session/resume"):
+        say({"id": number, "result": {"modes": MODES}})
+    elif method == "session/list":
+        say({"id": number, "result": {"sessions": []}})
+    elif method == "session/prompt":
+        threading.Thread(target=turn, args=(number, given), daemon=True).start()
+    elif number is not None:
+        say({"id": number, "result": {}})
