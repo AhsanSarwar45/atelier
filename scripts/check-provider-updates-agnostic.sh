@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 
 core=(
   server/src/provider_cli/mod.rs
+  server/src/provider_cli/releases.rs
   server/src/routes/provider_updates.rs
   src/lib/provider-updates.ts
   src/components/provider-update-banner.tsx

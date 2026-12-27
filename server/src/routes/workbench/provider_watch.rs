@@ -26,11 +26,11 @@ pub fn watch(state: WorkbenchState) {
         loop {
             tokio::select! {
                 () = tokio::time::sleep(LOOK) => {}
-                () = provider_cli::an_update_finished() => {}
+                () = provider_cli::releases::an_update_finished() => {}
             }
             for cli in provider_cli::all() {
                 // The program is being replaced; its end is told above.
-                if provider_cli::is_updating(cli.provider()) {
+                if provider_cli::releases::is_updating(cli.provider()) {
                     continue;
                 }
                 let found = provider_build::current(cli.provider());

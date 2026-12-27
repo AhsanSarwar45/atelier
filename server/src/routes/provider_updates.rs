@@ -10,7 +10,8 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::provider_cli::{self, CliAdapter, Refused, Standing};
+use crate::provider_cli::releases::{self, Refused, Standing};
+use crate::provider_cli::{self, CliAdapter};
 use crate::routes::projects::AppState;
 
 /// A refusal in the words the user should see, rather than a code alone.
@@ -38,7 +39,7 @@ fn adapter(provider: &str) -> Result<&'static dyn CliAdapter, Refusal> {
 }
 
 async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result<Json<Vec<Standing>>, Refusal> {
-    let mut rows = futures::future::join_all(provider_cli::all().iter().map(|cli| provider_cli::standing(*cli, asked.refresh))).await;
+    let mut rows = futures::future::join_all(provider_cli::all().iter().map(|cli| releases::standing(*cli, asked.refresh))).await;
     for row in &mut rows {
         row.skipped_version = db
             .setting(&skipped_key(row.provider))
@@ -49,7 +50,7 @@ async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result
 
 async fn start(Path(provider): Path<String>) -> Result<StatusCode, Refusal> {
     let cli = adapter(&provider)?;
-    match provider_cli::start_update(cli) {
+    match releases::start_update(cli) {
         Ok(()) => Ok(StatusCode::ACCEPTED),
         Err(Refused::AlreadyRunning) => Err((StatusCode::CONFLICT, format!("{} is already updating.", cli.name()))),
         Err(Refused::NotInstalled) => Err((StatusCode::CONFLICT, format!("{} isn't installed.", cli.name()))),
@@ -60,7 +61,7 @@ async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(ask
     let cli = adapter(&provider)?;
     let version = asked.version.as_deref().map(str::trim).filter(|version| !version.is_empty());
     // Anything but a version would match no release, and hide nothing.
-    if let Some(version) = version.filter(|version| !provider_cli::is_version(version)) {
+    if let Some(version) = version.filter(|version| !releases::is_version(version)) {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("Enter a version like 1.2.3, not {version:?}.")));
     }
     db.set_setting(&skipped_key(cli.provider()), version)
