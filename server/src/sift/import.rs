@@ -24,6 +24,7 @@ const DATABASE: &str = "sift.db";
 const MOVED: &str = "imported";
 /// How far a computed score may be from the stored one: both are rounded.
 const CLOSE: f64 = 0.1;
+const DAY: f64 = 86400.0;
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -247,8 +248,9 @@ fn video(db: &Transaction, row: &Row, moved: &Moved, before: &Before, settings: 
     let score: Option<f64> = row.get("score").map_err(unread)?;
     if let (Some(judged), Some(score)) = (&judged, score) {
         let analysed = row.get::<_, Option<f64>>("analysed").map_err(unread)?.unwrap_or(now);
-        let then = points::score(judged, &before.criteria, &before.own, analysed).total;
-        let today = points::score(judged, &before.criteria, &before.own, now).total;
+        // The old app counted a video's age from midnight in the computer's time zone.
+        let then = points::score(judged, &before.criteria, &before.own, analysed - DAY).total;
+        let today = points::score(judged, &before.criteria, &before.own, now + DAY).total;
         if score < then.min(today) - CLOSE || score > then.max(today) + CLOSE {
             return Err(format!("“{title}” ({id}) has the score {score} in the old app, and {today} here. Nothing was imported."));
         }

@@ -72,7 +72,8 @@ pub trait CliAdapter: Send + Sync {
     /// The permission mode of a chat nobody chose one for.
     fn permission_mode(&self) -> &'static str;
     /// The permission mode in which a chat never asks. `None` when the
-    /// provider has no such mode.
+    /// provider has no such mode. A provider may accept it only when a chat
+    /// starts, so a running chat is not switched to it.
     fn full_access_mode(&self) -> Option<&'static str> {
         None
     }

@@ -86,6 +86,9 @@ fn next_topic(sift: &Sift, site: Site) -> Result<Option<(i64, bool)>, String> {
 pub(super) async fn asked<T>(sift: &Sift, site: Site, turn: Turn, ask: Ask, request: impl std::future::Future<Output = Result<T, Trouble>>) -> Result<T, Trouble> {
     sift.gate(site).turn(&sift.clock, &sift.store, turn, ask).await;
     let answer = request.await;
+    if ask == Ask::Search && answer.is_ok() {
+        tracing::info!("Sift: {} was searched", site.title());
+    }
     if sift.gate(site).heard(&sift.clock, &sift.store, &answer) {
         sift.tell(What::Status);
         sift.stir();
