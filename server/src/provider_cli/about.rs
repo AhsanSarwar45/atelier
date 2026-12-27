@@ -31,6 +31,27 @@ pub struct Program {
     pub name: &'static str,
     /// The environment variable that names the file to use.
     pub variable: &'static str,
+    /// What a command that runs it did, for its row in a chat.
+    pub ran: Ran,
+}
+
+#[derive(Serialize)]
+pub struct Ran {
+    /// The kind of work, in the words of the command rows.
+    pub kind: &'static str,
+    /// The first whose words are all in the command says it. With none, the
+    /// provider was run.
+    pub says: &'static [Said],
+}
+
+#[derive(Serialize)]
+pub struct Said {
+    pub with: &'static [&'static str],
+    /// `{1}` stands for the word after the program.
+    pub said: &'static str,
+    /// Where this is another kind of work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
 }
 
 /// What the badge of a chat says beside the icon.

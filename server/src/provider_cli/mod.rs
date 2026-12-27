@@ -25,6 +25,7 @@ pub mod id;
 pub mod launch;
 pub mod one_shot;
 pub mod plain;
+pub mod publishers;
 pub mod releases;
 pub mod support;
 

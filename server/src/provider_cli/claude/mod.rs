@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
-use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
+use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -26,7 +26,7 @@ static ABOUT: About = About {
     name: "Claude",
     spoken: "Claude",
     cli_name: "Claude Code",
-    program: Some(Program { name: "claude", variable: "CLAUDE_PATH" }),
+    program: Some(Program { name: "claude", variable: "CLAUDE_PATH", ran: Ran { kind: "agent", says: &[] } }),
     install_page: "https://docs.anthropic.com/en/docs/claude-code",
     icon: include_str!("icon.svg"),
     hue: 25,

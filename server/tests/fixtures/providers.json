@@ -76,6 +76,7 @@
       "provider": "codex",
       "name": "Codex",
       "cliName": "Codex CLI",
+      "settingsName": "Codex",
       "available": false,
       "path": null,
       "adapterPath": null,

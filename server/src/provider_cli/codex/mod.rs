@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
+use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -26,12 +26,23 @@ static ABOUT: About = About {
     name: "Codex",
     spoken: "Codex",
     cli_name: "Codex CLI",
-    program: Some(Program { name: "codex", variable: PROGRAM }),
+    program: Some(Program { name: "codex", variable: PROGRAM, ran: RAN }),
     install_page: "https://developers.openai.com/codex/cli",
     icon: include_str!("icon.svg"),
     hue: 160,
     aliases: &["openai"],
     badge: Badge::Name,
+};
+
+const RAN: Ran = Ran {
+    kind: "run",
+    says: &[
+        Said { with: &["app-server", "generate-json-schema"], said: "Generated the Codex protocol schema", kind: Some("build") },
+        Said { with: &["app-server", "generate-ts"], said: "Generated the Codex protocol types", kind: Some("build") },
+        Said { with: &["app-server", "--stdio"], said: "Started the Codex app server", kind: None },
+        Said { with: &["app-server"], said: "Ran the Codex app server", kind: None },
+        Said { with: &[], said: "Ran Codex {1}", kind: None },
+    ],
 };
 
 /// Its approval policies. Its ACP program calls the same modes by the sandbox

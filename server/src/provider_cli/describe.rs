@@ -6,7 +6,23 @@ use super::capabilities::Controls;
 use super::support::Support;
 use super::CliAdapter;
 
-pub async fn described(cli: &'static dyn CliAdapter) -> Value {
+/// What `providers.list` answers.
+pub async fn list() -> Value {
+    let rows = futures::future::join_all(super::all().iter().map(|cli| described(*cli))).await;
+    json!({ "providers": rows, "makers": super::publishers::all(), "programs": programs() })
+}
+
+/// What the screens call a command that runs a provider's own program.
+fn programs() -> Vec<Value> {
+    let named = |cli: &&'static dyn CliAdapter| {
+        let about = cli.about();
+        let program = about.program.as_ref()?;
+        Some(json!({ "program": program.name, "name": about.name, "kind": program.ran.kind, "says": program.ran.says }))
+    };
+    super::all().iter().filter_map(named).collect()
+}
+
+async fn described(cli: &'static dyn CliAdapter) -> Value {
     let about = cli.about();
     let now = cli.availability().await;
     let mut row = json!({
@@ -77,6 +93,22 @@ fn said<T: ?Sized>(answer: Support<T>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests of the screens read this file instead of a server.
+    #[tokio::test]
+    async fn the_answer_the_screens_are_tested_with_is_the_real_one() {
+        let recorded: Value = serde_json::from_str(include_str!("../../tests/fixtures/providers.json")).unwrap();
+        let mut answer = list().await;
+        for row in answer["providers"].as_array_mut().unwrap() {
+            // What is installed here is not what is installed there.
+            row["available"] = false.into();
+            row["models"] = json!([]);
+            for found in ["path", "adapterPath", "availabilityReason"] {
+                row[found] = Value::Null;
+            }
+        }
+        assert_eq!(answer, recorded);
+    }
 
     #[tokio::test]
     async fn a_settings_page_is_named_when_the_program_has_another_name() {

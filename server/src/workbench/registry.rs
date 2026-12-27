@@ -3165,10 +3165,7 @@ impl WorkbenchRegistry {
                 self.database.append(event).await?;
                 Ok(json!({"ok":true,"title":title}))
             }
-            CommandKind::ProvidersList => {
-                let providers = futures::future::join_all(provider_cli::all().iter().map(|cli| provider_cli::describe::described(*cli))).await;
-                Ok(json!({"providers":providers}))
-            }
+            CommandKind::ProvidersList => Ok(provider_cli::describe::list().await),
             CommandKind::SessionDelete => {
                 let session_id = Self::field(command, "sessionId")?;
                 if self.has_driver(session_id).await {
