@@ -12,7 +12,7 @@
 //!
 //! `local_host.rs` explains what it turns away and why it has to be the `Host`
 //! header that decides. It is fixed to the router in this module rather than
-//! beside the `nest` in `main.rs` so that there is no way to mount these routes
+//! beside the `nest` in `app.rs` so that there is no way to mount these routes
 //! without it: whoever wires them up gets the refusal whether they were
 //! thinking about it or not.
 //!
@@ -284,10 +284,10 @@ pub(crate) mod tests {
     /// point at this machine, sent by a browser that believes it.
     pub(crate) const THEIRS: &str = "rebind.evil.com";
 
-    /// The server as `main.rs` assembles it, so the URLs under test are the
+    /// The server as `app.rs` assembles it, so the URLs under test are the
     /// URLs a browser types and the guard under test is the one that ships.
     fn served_by(shells: &Shells) -> Router {
-        // The settings database, laid on here as `main.rs` lays the real one on
+        // The settings database, laid on here as `app.rs` lays the real one on
         // the whole server: `open` reads the chosen shell out of it. Empty and
         // in memory, so every case below opens whatever this computer records,
         // which is what they were all written against.

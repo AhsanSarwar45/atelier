@@ -170,7 +170,7 @@ fn unreadable(what: &str, why: impl std::fmt::Display) -> Refusal {
 
 /// The settings routes, behind the guard that decides who may reach them.
 ///
-/// Fixed to this router rather than laid on beside the `nest` in `main.rs`, for
+/// Fixed to this router rather than laid on beside the `nest` in `app.rs`, for
 /// the reason `terminal/routes.rs` gives: whoever mounts these gets the refusal
 /// whether they were thinking about it or not.
 pub fn settings_routes() -> Router<AppState> {
@@ -196,7 +196,7 @@ mod tests {
     /// Where these routes answer, spelled once.
     const WHERE: &str = "/api/settings/terminal";
 
-    /// The database and the server over it, assembled the way `main.rs` does.
+    /// The database and the server over it, assembled the way `app.rs` does.
     fn served() -> (AppState, Router) {
         let db: AppState = Arc::new(Database::new_in_memory().expect("an empty settings database"));
         let app = Router::new().nest("/api", settings_routes().with_state(Arc::clone(&db)));

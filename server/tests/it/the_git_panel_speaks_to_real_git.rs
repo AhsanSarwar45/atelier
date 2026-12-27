@@ -1590,7 +1590,7 @@ async fn a_commit_this_project_does_not_have_is_a_plain_not_found() {
 // would actually receive
 // ============================================================================
 
-/// Every route the contract names, as `main.rs` is expected to register it.
+/// Every route the contract names, as `app.rs` is expected to register it.
 const CONTRACT: [(&str, &str); 17] = [
     ("get", "/api/git/status"),
     ("post", "/api/git/stage"),
@@ -1629,18 +1629,18 @@ fn the_server_registers_every_route_the_contract_names() {
         "status", "stage", "unstage", "discard", "remove", "commit", "fetch", "pull", "push",
         "branches", "checkout", "log", "diff", "show", "trees", "new_tree", "drop_tree",
     ];
-    let main = fs::read_to_string(
+    let app = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
-            .join("main.rs"),
+            .join("app.rs"),
     )
     .expect("the server's own wiring");
 
     for ((method, url), handler) in CONTRACT.iter().zip(handlers) {
         let wiring = format!("\"{url}\", {method}(routes::git::{handler})");
         assert!(
-            main.contains(&wiring),
-            "main.rs does not register {method} {url}"
+            app.contains(&wiring),
+            "app.rs does not register {method} {url}"
         );
     }
 }

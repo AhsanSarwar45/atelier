@@ -1,6 +1,7 @@
 // Library entry point — exposes modules for integration tests.
 pub mod ai_run;
 pub mod allocator;
+pub mod app;
 pub mod command_line;
 pub mod commands;
 pub mod db;

@@ -13,6 +13,7 @@ fn no_node_runtime_is_started_extracted_or_downloaded_by_the_server() {
     );
     let production = [
         "src/main.rs",
+        "src/app.rs",
         "src/routes/workbench.rs",
         "src/routes/live.rs",
         "src/rules.rs",

@@ -1,7 +1,7 @@
 //! Who is allowed to open a shell on this machine.
 //!
 //! The terminal hands out a real login shell over a socket, and this server
-//! binds every interface by default (`main.rs`, `ATELIER_HOST`) with no
+//! binds every interface by default (`app.rs`, `ATELIER_HOST`) with no
 //! password on anything. The manager wants that: they open `nobara.local:3008`
 //! from their phone and expects a shell. So the question is not "is this
 //! loopback" but "is the caller talking to *this machine*, by one of the names

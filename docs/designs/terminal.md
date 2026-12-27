@@ -87,7 +87,7 @@ far is §3.
 ## 3. Who is allowed to open one
 
 External reality, and a decision rather than an accident: this server binds
-every interface by default (`main.rs`, `ATELIER_HOST`) and has no password on
+every interface by default (`app.rs`, `ATELIER_HOST`) and has no password on
 anything, and the terminal hands out a real login shell over that. The manager
 wants it that way. So the question the guard asks is not "is this loopback" but
 "is the caller talking to *this machine*, by one of the names this machine
@@ -100,9 +100,9 @@ page in a browser reaching in from outside, which is a different attack from a
 person on the LAN.
 
 The guard is bolted to the router in `routes.rs` rather than beside the `nest`
-in `main.rs`, so there is no way to mount these routes without it: whoever wires
+in `app.rs`, so there is no way to mount these routes without it: whoever wires
 them up gets the refusal whether they were thinking about it or not. Left in
-`main.rs`, removing the layer would have failed nothing.
+`app.rs`, removing the layer would have failed nothing.
 
 ### 3.1 Why `Host` decides, and `Origin` only ever adds to it
 
@@ -773,7 +773,7 @@ a loaded machine. They now wait for the state they were always trying to reach.
 - **LAN-open with no authentication.** Anyone already on the network gets a
   shell. Deliberate (§3), and the Host allowlist does not change it.
 - **The sweep does not run when the process itself exits.** Every path out of
-  `main.rs`, and the handover when a new build is installed, is
+  `app.rs`, and the handover when a new build is installed, is
   `std::process::exit`, which runs no `Drop`. The kernel closes the master and
   hangs each shell up; whether a job started in the moments before goes with
   it is then down to the shell's manners (§4) — fish's are good, bash's depend

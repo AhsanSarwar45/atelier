@@ -338,7 +338,7 @@ mod tests {
         // `presentation_media_dir`. The start-up that hands the writer its
         // folder has to ask the same function, or the two drift apart again
         // and the drift shows up only as a 404 in somebody else's transcript.
-        let start_up = include_str!("main.rs");
+        let start_up = include_str!("app.rs");
         assert!(
             start_up.contains("media: identity::presentation_media_dir()"),
             "start-up builds the presentation store some other way"

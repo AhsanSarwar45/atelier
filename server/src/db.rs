@@ -147,7 +147,7 @@ pub struct Database {
 
 /// One setting, read before anything has been started.
 ///
-/// The listener is taken first on purpose (`main.rs`): a reader whose computer
+/// The listener is taken first on purpose (`app.rs`): a reader whose computer
 /// is already serving should meet the bind failure, not a page of healthy
 /// startup lines followed by one. But the address to bind is now a stored
 /// answer, so something has to read the file before the door is opened —
