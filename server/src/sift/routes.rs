@@ -182,6 +182,7 @@ async fn status(Extension(sift): On) -> Answer {
         "install": sift.downloads.status(), "ytDlp": sift.downloads.yt_dlp_version(), "sources": sources, "notice": sift.notice(),
         "scoring": working, "queued": count("queued")?, "scored": count("scored")?, "failed": count("failed")?,
         "ready": settings.agent(super::settings::Part::Scoring).is_some(), "paused": settings.paused,
+        "project": {"id": sift.project, "path": sift.folder.join("chats").to_string_lossy()},
     })))
 }
 

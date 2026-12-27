@@ -364,6 +364,8 @@ export interface ComposerEditorProps {
   images?: DraftImage[];
   onOpenImage?: (image: DraftImage) => void;
   placeholder?: string;
+  /** The input's name for a screen reader. */
+  label?: string;
   /** bw-gr8y.7's seam: read once, when the view is built. */
   extra?: Extension;
   /**
@@ -394,7 +396,7 @@ const FileKindIcons = memo(function FileKindIcons() {
 });
 
 export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
-  { value, onChange, onKey, onFiles, images = [], onOpenImage = () => {}, placeholder, extra, describe, isReal, className, testId = 'composer' },
+  { value, onChange, onKey, onFiles, images = [], onOpenImage = () => {}, placeholder, label = 'Message', extra, describe, isReal, className, testId = 'composer' },
   ref,
 ) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -420,8 +422,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   real.current = isReal;
 
   // Built once; the props at that moment are the starting state.
-  const opening = useRef({ value, placeholder, extra });
-  opening.current = view.current ? opening.current : { value, placeholder, extra };
+  const opening = useRef({ value, placeholder, label, extra });
+  opening.current = view.current ? opening.current : { value, placeholder, label, extra };
 
   useEffect(() => {
     const parent = host.current;
@@ -446,6 +448,8 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
         drawnMarks,
         EditorView.lineWrapping,
         placeholderText(start.placeholder ?? ''),
+        // A placeholder is no name for a screen reader.
+        EditorView.contentAttributes.of({ 'aria-label': start.label }),
         composerTheme,
         // The kind's icon is cloned out of the hidden row below rather than
         // built here: the icons are React components, and a widget is plain

@@ -439,7 +439,7 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
             true => named(json(row, "chapters")?, &english),
         };
         for (name, value) in [
-            ("claims", json::<Value>(row, "claims")?), ("chapters", chapters), ("parts", parts), ("sources", json::<Value>(row, "sources")?), ("soundReport", json::<Value>(row, "sound")?),
+            ("claims", json!(json::<Vec<Value>>(row, "claims")?)), ("chapters", chapters), ("parts", parts), ("sources", json!(json::<Vec<Value>>(row, "sources")?)), ("soundReport", json::<Value>(row, "sound")?),
             ("subtitleError", json!(row.get::<_, Option<String>>("subtitle_error")?)), ("transcriptSource", json!(row.get::<_, Option<String>>("transcript_source")?)),
             ("foundBy", json!(row.get::<_, String>("found_by")?)), ("asked", json!(row.get::<_, Option<f64>>("asked")?.is_some())), ("rescoreError", json!(row.get::<_, Option<String>>("new_error")?.filter(|_| status))),
             ("creatorReputation", json!(row.get::<_, Option<f64>>("reputation")?)), ("creatorScored", json!(row.get::<_, Option<i64>>("creator_scored")?)),
@@ -451,6 +451,9 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
             ("speaker", "speaker"), ("aiEvidence", "ai_evidence"), ("stockPhrases", "stock_phrases"), ("read", "read"),
         ] {
             video[name] = judgement[from].clone();
+        }
+        if !video["aiEvidence"].is_array() {
+            video["aiEvidence"] = json!([]);
         }
         if !status {
             return Ok(video);

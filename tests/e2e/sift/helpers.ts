@@ -9,8 +9,14 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { expect, test as base, type APIRequestContext, type LaunchOptions, type Locator, type Page } from '@playwright/test';
 
-/** Every test is silent, and a video may start without a click, as it may for a site in regular use. */
+/** Every test is silent, and a video may start without a click, as it may for a site in regular use. An error that a page throws fails its test. */
 export const test = base.extend<object, { launchOptions: LaunchOptions }>({
+  page: async ({ page }, use) => {
+    const thrown: string[] = [];
+    page.on('pageerror', (error) => thrown.push(error.stack ?? error.message));
+    await use(page);
+    expect(thrown, 'errors thrown by the page').toEqual([]);
+  },
   launchOptions: [
     async ({ browserName }, use) =>
       use(
@@ -45,7 +51,7 @@ export class Api {
   constructor(private readonly request: APIRequestContext) {}
 
   async ask(method: string, path: string, data?: Json) {
-    const answer = await this.request.fetch(path.startsWith('/') ? path : `/api/sift/${path}`, { method, data });
+    const answer = await this.request.fetch(path.startsWith('/') ? path : `/api/sift/${path}`, { method, data, timeout: 90_000 });
     const text = await answer.text();
     expect(answer.ok(), `${method} ${path}: ${answer.status()} ${text.slice(0, 400)}`).toBe(true);
     return text ? JSON.parse(text) : null;

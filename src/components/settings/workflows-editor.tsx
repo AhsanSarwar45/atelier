@@ -513,6 +513,7 @@ function StageCard({ stage, number, last, stages, completions, describe, picked,
               extra={extra}
               describe={describe}
               placeholder={kind.placeholder}
+              label={kind.prompt}
               testId={`stage-prompt-input-${stage.id}`}
               className={cn('w-full leading-6', stage.kind === 'command' || stage.kind === 'wait' ? 'font-mono text-xs' : undefined)}
             />

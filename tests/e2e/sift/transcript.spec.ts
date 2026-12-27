@@ -63,6 +63,7 @@ test('a 3.5-hour transcript opens and scrolls quickly', async ({ page, request }
   const lines = Array.from({ length: 5040 }, (_, n) => [n * 2.5, n * 2.5 + 2.5, `Line ${n} says something about the prices of bread in the village.`]);
   await sift(request, { verylong01: { level: 70, duration: 12_600, transcript: JSON.stringify(lines) } }, { refuse: ['*'] });
   await page.goto('/sift/video?id=yt:verylong01');
+  await expect(button(page, 'Transcript')).toBeVisible();
   const spent: number[] = [];
   for (let turn = 0; turn < 6; turn += 1) {
     spent.push(await page.evaluate(() => new Promise<number>((done) => {

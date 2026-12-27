@@ -271,7 +271,9 @@ export interface ImagePayload {
 export type PromptPart =
   | { type: 'text'; text: string }
   | { type: 'image'; id: string }
-  | { type: 'image'; image: ImagePayload };
+  | { type: 'image'; image: ImagePayload }
+  /** What the page the message was written on showed. For the agent only. */
+  | { type: 'page'; text: string };
 
 /** A pair the agent asks the conversation to hold together for inspection. */
 export interface ImageComparison {
@@ -1571,6 +1573,8 @@ export interface SessionFacts {
   folderMissing?: boolean;
   /** The branch that folder most likely had, to make it again on. */
   restoreBranch?: string | null;
+  /** The page of this app that the chat is about, to go back to. */
+  page?: { title: string; href: string } | null;
 }
 
 /**

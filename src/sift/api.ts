@@ -91,7 +91,7 @@ export interface Video extends Card {
   asked: boolean;
   rescoreError: string | null;
   creatorReputation: number | null;
-  creatorScored: number;
+  creatorScored: number | null;
   summary: string | null;
   stance: string | null;
   stanceNote: string | null;
@@ -152,6 +152,8 @@ export interface SiftStatus {
   /** A model for scoring was chosen. */
   ready: boolean;
   paused: boolean;
+  /** Where the chats about videos are. */
+  project: { id: string; path: string };
 }
 
 export interface Agent {
@@ -224,6 +226,8 @@ export const api = {
   captions: (id: string, signal?: AbortSignal) => ask<{ language: string | null; source: string | null; lines: CaptionLine[] }>('GET', `${one(id)}/captions`, undefined, signal),
   segments: (id: string) => ask<{ category: string; start: number; end: number; action: SegmentAction }[]>('GET', `${one(id)}/segments`),
   chats: (id: string) => ask<VideoChat[]>('GET', `${one(id)}/chats`),
+  startChat: (id: string, message: object) => ask<{ id: string }>('POST', `${one(id)}/chats`, message),
+  sendToChat: (id: string, chat: string, message: object) => ask<unknown>('POST', `${one(id)}/chats/${chat}`, message),
   creators: (wanted: Query) => ask<Page<Creator> & { average: number | null }>('GET', `${HERE}creators?${query(wanted)}`),
   creator: (key: string) => ask<Creator & { average: number | null; videos: Page<Card> }>('GET', `${HERE}creators/${encodeURIComponent(key)}`),
   topics: () => ask<Topic[]>('GET', `${HERE}topics`),

@@ -11,12 +11,14 @@ export interface Choices {
   /** Such captions as they were spoken, not translated. */
   spokenCaptions: boolean;
   theater: boolean;
+  /** The language of the transcript of a translated video. */
+  transcript: 'english' | 'original' | 'both';
   /** Bits per second, as last measured. */
   bandwidth: number;
 }
 
 const KEY = 'sift.player';
-const FIRST: Choices = { speed: 1, volume: 1, quality: 0, voice: 'english', captions: false, foreignCaptions: true, spokenCaptions: false, theater: false, bandwidth: 8e6 };
+const FIRST: Choices = { speed: 1, volume: 1, quality: 0, voice: 'english', captions: false, foreignCaptions: true, spokenCaptions: false, theater: false, transcript: 'english', bandwidth: 8e6 };
 
 export function choices(): Choices {
   try {

@@ -42,7 +42,9 @@ export interface DrawnRows {
   /** Goes on the pane that scrolls. */
   paneRef: (node: HTMLDivElement | null) => void;
   /** Goes on each drawn row, so its real height is learned. */
-  rowRef: (key: string) => (node: HTMLDivElement | null) => void;
+  rowRef: (key: string) => (node: HTMLElement | null) => void;
+  /** Scrolls a row to the middle of the pane, whether or not it is drawn. */
+  center: (key: string, smooth?: boolean) => void;
 }
 
 /** Where a list was scrolled to and how tall its rows were, for when it is opened again. */
@@ -68,18 +70,23 @@ export interface DrawnRowsOptions {
   show?: string | null;
   /** Where the list was left. It opens there, and this is kept up to date. */
   place?: ListPlace;
+  /**
+   * Keep what is on the screen where it is when rows above it turn out taller
+   * or shorter than `estimate`. For a list that is opened in its middle.
+   */
+  steady?: boolean;
 }
 
 export function useDrawnRows(
   keys: readonly string[],
-  { estimate, gap = 0, overscan = OVERSCAN, show = null, place }: DrawnRowsOptions,
+  { estimate, gap = 0, overscan = OVERSCAN, show = null, place, steady = false }: DrawnRowsOptions,
 ): DrawnRows {
   // What each row turned out to be, and the node it is drawn in. Both are refs:
   // a measurement is not a fact the screen is drawn from until it changes one,
   // and `again` is what says it did.
   const tall = useRef(place?.heights ?? new Map<string, number>());
-  const drawn = useRef(new Map<string, HTMLDivElement>());
-  const refs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
+  const drawn = useRef(new Map<string, HTMLElement>());
+  const refs = useRef(new Map<string, (node: HTMLElement | null) => void>());
   const [, again] = useReducer((n: number) => n + 1, 0);
 
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
@@ -129,15 +136,25 @@ export function useDrawnRows(
   // change is worth another pass — otherwise this loops on itself forever.
   useLayoutEffect(() => {
     let moved = false;
+    let above = 0;
     drawn.current.forEach((node, key) => {
       const height = node.offsetHeight;
       if (height <= 0) return;
       if (Math.abs((tall.current.get(key) ?? -1) - height) > 0.5) {
+        if (steady && pane && node.offsetTop < pane.scrollTop) above += height - (tall.current.get(key) ?? guess(key));
         tall.current.set(key, height);
         moved = true;
       }
     });
     if (moved) again();
+    if (!pane) return;
+    if (centered.current !== null) {
+      // The heights around the row are known only now that it is drawn.
+      if (!moved && drawn.current.has(centered.current)) {
+        pane.scrollTop = middleOf(centered.current);
+        centered.current = null;
+      }
+    } else if (above) pane.scrollTop += above;
   });
 
   const paneRef = useCallback((node: HTMLDivElement | null) => setPane(node), []);
@@ -147,7 +164,7 @@ export function useDrawnRows(
   const rowRef = useCallback((key: string) => {
     let callback = refs.current.get(key);
     if (!callback) {
-      callback = (node: HTMLDivElement | null) => {
+      callback = (node: HTMLElement | null) => {
         if (node) drawn.current.set(key, node);
         else drawn.current.delete(key);
       };
@@ -195,6 +212,33 @@ export function useDrawnRows(
     }
   });
 
+  // Asked for between two passes, so both are read from the latest one.
+  const centered = useRef<string | null>(null);
+  const middleOf = (key: string): number => {
+    const at = keys.indexOf(key);
+    return at < 0 || !pane ? 0 : Math.max(0, tops[at] - (pane.clientHeight - (tall.current.get(key) ?? guess(key))) / 2);
+  };
+  const latest = useRef(middleOf);
+  useLayoutEffect(() => {
+    latest.current = middleOf;
+  });
+  const center = useCallback(
+    (key: string, smooth = false) => {
+      if (!pane) return;
+      const top = latest.current(key);
+      if (smooth && drawn.current.has(key)) {
+        centered.current = null;
+        pane.scrollTo({ top, behavior: "smooth" });
+        return;
+      }
+      centered.current = key;
+      pane.scrollTop = top;
+      read();
+      again();
+    },
+    [pane, read],
+  );
+
   const from = look.top - overscan;
   const to = look.top + (look.height || UNMEASURED_PANE) + overscan;
   const rows: DrawnRow[] = [];
@@ -205,5 +249,5 @@ export function useDrawnRows(
     rows.push({ index: i, key: keys[i], top: tops[i] });
   }
 
-  return { rows, height, paneRef, rowRef };
+  return { rows, height, paneRef, rowRef, center };
 }

@@ -14,7 +14,6 @@ import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { ReadFailed } from '@/components/ui/read-failed';
-import { Spinner } from '@/components/ui/spinner';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { toast } from '@/hooks/use-toast';
 import { PRODUCT_NAME } from '@/lib/identity';
@@ -23,14 +22,18 @@ import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { isTranslating, useCaptions, type Spoken } from '@/sift/captions';
 import { CreatorLink, Facts, videoHref, VideoRow } from '@/sift/card';
+import { VideoChats } from '@/sift/chat';
 import { Claims, External, Part, Score, Script, Sections, Sound, Sources, Viewpoint } from '@/sift/details';
 import { Loading, OpenSettings } from '@/sift/guard';
 import { changed, following } from '@/sift/list';
 import { about, useStatus } from '@/sift/live';
+import { PanelButtons, SidePanel, usePanel } from '@/sift/panel';
 import { loadLibrary, Player } from '@/sift/player/player';
 import { VideoPlayer } from '@/sift/player/view';
 import { prepare } from '@/sift/prepare';
-import { count, language, pauseReason, SITE, siteAddress, titleOf } from '@/sift/words';
+import { ScoreNow, Scoring, useWait } from '@/sift/score-now';
+import { Transcript } from '@/sift/transcript';
+import { count, language, SITE, siteAddress, titleOf } from '@/sift/words';
 import { holdReload, isOutdated, onOutdated } from '@/workbench/live-wire';
 import { useSynced } from '@/workbench/synced';
 
@@ -97,25 +100,8 @@ function Actions({ video, mark, children }: { video: Video; mark: ReturnType<typ
 /** Why there is no score, or no newer one, and what the user can do. */
 function Unscored({ video, refetch }: { video: Video; refetch: () => unknown }) {
   const { data: status } = useStatus();
-  const [asking, setAsking] = useState(false);
-  const ask = async () => {
-    setAsking(true);
-    try {
-      await api.scoreNow(video.id);
-      await refetch();
-    } catch (error) {
-      toast({ title: 'Couldn’t start scoring.', description: why(error), variant: 'destructive' });
-    }
-    setAsking(false);
-  };
-  if (video.scoring) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm text-t-secondary">
-        <Spinner size="xs" />
-        Scoring…
-      </p>
-    );
-  }
+  const wait = useWait(video);
+  if (video.scoring) return <Scoring />;
   if (video.status === 'scored' && !video.rescoreError) return null;
   if (status && !status.ready) {
     return (
@@ -126,15 +112,10 @@ function Unscored({ video, refetch }: { video: Video; refetch: () => unknown }) 
     );
   }
   const failed = video.rescoreError ?? video.error;
-  const pause = status && video.asked ? pauseReason(status) : null;
   return (
     <Panel tone={failed ? 'danger' : 'default'} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-      <p>{failed ? `Couldn’t score this video: ${failed}` : video.asked ? (pause ?? 'This video is scored next.') : 'Not scored yet'}</p>
-      {!video.asked && (
-        <Button variant="outline" size="sm" loading={asking} onClick={ask}>
-          Score now
-        </Button>
-      )}
+      <p>{failed ? `Couldn’t score this video: ${failed}` : (wait ?? 'Not scored yet')}</p>
+      {!video.asked && <ScoreNow video={video} refetch={refetch} />}
     </Panel>
   );
 }
@@ -172,7 +153,7 @@ function Title({ video }: { video: Video }) {
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-t-secondary">
         <CreatorLink card={video} className="font-medium" />
-        {reputation !== null && creatorScored > 0 && (
+        {reputation !== null && creatorScored !== null && creatorScored > 0 && (
           <span className="text-t-tertiary">
             Creator reputation {Math.round(reputation)}, from {count(creatorScored, 'video')}
           </span>
@@ -212,6 +193,9 @@ export function VideoPage() {
   const theater = useSyncExternalStore(player.subscribe, () => player.state().theater, () => false);
   const spoken = useCaptions(video);
   const next = useNext(id);
+  const panel = usePanel();
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -243,6 +227,14 @@ export function VideoPage() {
       player.close();
     };
   }, [player]);
+
+  // On a phone the panel begins where the player ends.
+  useEffect(() => {
+    if (!stage) return;
+    const sized = new ResizeObserver(() => main.current?.style.setProperty('--player-height', `${stage.offsetHeight}px`));
+    sized.observe(stage);
+    return () => sized.disconnect();
+  }, [stage]);
 
   const following1 = next[0]?.id ?? null;
   useEffect(() => {
@@ -278,9 +270,10 @@ export function VideoPage() {
         </>
       }
     >
-      <main className="relative flex min-h-0 flex-1">
+      <main ref={main} className="relative flex min-h-0 flex-1">
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div
+            ref={setStage}
             className={cn('sticky top-0 bg-black lg:static', full ? 'z-50' : 'z-20')}
             style={{ '--stage-height': theater ? 'calc(100dvh - 11rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
           >
@@ -293,46 +286,64 @@ export function VideoPage() {
           ) : !video ? (
             loaded || !id ? <ReadFailed className="m-4" what="Couldn’t load this video." why="The address has no video." /> : <Loading />
           ) : (
-            <div className="mx-auto flex w-full max-w-[--page-width] flex-col gap-8 px-4 py-5 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-x-10" style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
-              <div className="contents min-w-0 lg:flex lg:flex-col lg:gap-8">
-                <div className="order-1 flex flex-col gap-4">
-                  <Title video={video} />
-                  <Actions video={video} mark={mark} />
-                  <Unscored video={video} refetch={refetch} />
-                  <Translation video={video} spoken={spoken} refetch={refetch} />
-                  {video.verdict && <p className="max-w-prose text-base leading-relaxed text-t-primary">{video.verdict}</p>}
-                  {video.summary && <p className="max-w-prose text-sm leading-relaxed text-t-secondary">{video.summary}</p>}
+            <div className="[container:page/inline-size]">
+              <div className={cn('mx-auto flex w-full max-w-[--page-width] flex-col gap-8 px-4 py-5', WIDE.grid)} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
+                <div className={cn('contents min-w-0', WIDE.column)}>
+                  <div className="order-1 flex flex-col gap-4">
+                    <Title video={video} />
+                    <Actions video={video} mark={mark}>
+                      <PanelButtons {...panel} />
+                    </Actions>
+                    <Unscored video={video} refetch={refetch} />
+                    <Translation video={video} spoken={spoken} refetch={refetch} />
+                    {video.verdict && <p className="max-w-prose text-base leading-relaxed text-t-primary">{video.verdict}</p>}
+                    {video.summary && <p className="max-w-prose text-sm leading-relaxed text-t-secondary">{video.summary}</p>}
+                  </div>
+                  <div className="order-3 flex max-w-3xl flex-col gap-8">
+                    {video.chapters.length > 0 && <Sections chapters={video.chapters} onSeek={play} />}
+                    {video.claims.length > 0 ? <Claims claims={video.claims} checked={video.claimsChecked} onSeek={play} /> : video.score !== null && <Part title="Claims"><p className="text-sm text-t-secondary">No claims to check</p></Part>}
+                    <Viewpoint video={video} />
+                    {video.sources.length > 0 && <Sources sources={video.sources} />}
+                    {video.soundReport && <Sound report={video.soundReport} onSeek={play} />}
+                    <Script video={video} />
+                  </div>
                 </div>
-                <div className="order-3 flex max-w-3xl flex-col gap-8">
-                  {video.chapters.length > 0 && <Sections chapters={video.chapters} onSeek={play} />}
-                  {video.claims.length > 0 ? <Claims claims={video.claims} checked={video.claimsChecked} onSeek={play} /> : video.score !== null && <Part title="Claims"><p className="text-sm text-t-secondary">No claims to check</p></Part>}
-                  <Viewpoint video={video} />
-                  {video.sources.length > 0 && <Sources sources={video.sources} />}
-                  {video.soundReport && <Sound report={video.soundReport} onSeek={play} />}
-                  <Script video={video} />
+                <div className={cn('contents min-w-0', WIDE.column)}>
+                  <div className="order-2 empty:hidden">
+                    <Score video={video} />
+                  </div>
+                  {next.length > 0 && (
+                    <Part title="Up next" className="order-4">
+                      <div className="flex flex-col gap-4">
+                        {next.map((card) => (
+                          <VideoRow key={card.id} card={card} />
+                        ))}
+                      </div>
+                    </Part>
+                  )}
                 </div>
-              </div>
-              <div className="contents min-w-0 lg:flex lg:flex-col lg:gap-8">
-                <div className="order-2 empty:hidden">
-                  <Score video={video} />
-                </div>
-                {next.length > 0 && (
-                  <Part title="Up next" className="order-4">
-                    <div className="flex flex-col gap-4">
-                      {next.map((card) => (
-                        <VideoRow key={card.id} card={card} />
-                      ))}
-                    </div>
-                  </Part>
-                )}
               </div>
             </div>
           )}
         </div>
+        {video && (
+          <SidePanel {...panel}>
+            {{
+              chat: <VideoChats player={player} video={video} takeFocus={panel.takeFocus} />,
+              transcript: <Transcript player={player} video={video} spoken={spoken} refetch={refetch} />,
+            }}
+          </SidePanel>
+        )}
       </main>
     </Shell>
   );
 }
+
+/** Two columns where the page itself has room for them, which an open panel changes. */
+const WIDE = {
+  grid: '[@container_page_(min-width:48rem)]:grid [@container_page_(min-width:48rem)]:grid-cols-[minmax(0,1fr)_20rem] [@container_page_(min-width:48rem)]:items-start [@container_page_(min-width:48rem)]:gap-x-10',
+  column: '[@container_page_(min-width:48rem)]:flex [@container_page_(min-width:48rem)]:flex-col [@container_page_(min-width:48rem)]:gap-8',
+};
 
 /** As wide as the player may be so that its controls and the title are seen without scrolling. */
 const PAGE_WIDTH = 'max(60rem, calc((100dvh - 13rem) * 16 / 9))';

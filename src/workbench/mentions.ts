@@ -18,6 +18,7 @@ export type Piece =
   | { kind: 'text'; text: string }
   | { kind: 'reference'; ref: AtelierKind; id: string }
   | { kind: 'attachment'; index: number }
+  | { kind: 'time'; text: string; seconds: number }
   | PathPiece;
 
 /**
@@ -37,20 +38,38 @@ export function attachmentMarker(index: number): string {
   return `[[atelier-attachment:${index}]]`;
 }
 
-/** One split with the attachment markers in it pulled out as their own pieces. */
-export function attachmentsIn(text: string, split: (text: string) => Piece[]): Piece[] {
+/** One split with every match of `pattern` that `piece` accepts pulled out as its own piece. */
+function pulledOut(text: string, pattern: RegExp, split: (text: string) => Piece[], piece: (match: RegExpExecArray) => Piece | null): Piece[] {
   const out: Piece[] = [];
   let from = 0;
-  const marks = new RegExp(ATTACHMENT.source, ATTACHMENT.flags);
+  const marks = new RegExp(pattern.source, pattern.flags);
   let match: RegExpExecArray | null;
   while ((match = marks.exec(text)) !== null) {
+    const found = piece(match);
+    if (!found) continue;
     if (match.index > from) out.push(...split(text.slice(from, match.index)));
-    out.push({ kind: 'attachment', index: Number(match[1]) });
+    out.push(found);
     from = marks.lastIndex;
   }
   if (out.length === 0) return split(text);
   if (from < text.length) out.push(...split(text.slice(from)));
   return out;
+}
+
+/** One split with the attachment markers in it pulled out as their own pieces. */
+export function attachmentsIn(text: string, split: (text: string) => Piece[]): Piece[] {
+  return pulledOut(text, ATTACHMENT, split, (match) => ({ kind: 'attachment', index: Number(match[1]) }));
+}
+
+/** A position in a recording: `1:23` or `1:02:03`, and not a part of a longer number. */
+const TIME = /(?<![\w:.])(\d{1,3}(?::[0-5]\d){1,2})(?![\w:])/g;
+
+/** One split with the positions of at most `until` seconds pulled out as their own pieces. */
+export function timesIn(text: string, until: number, split: (text: string) => Piece[]): Piece[] {
+  return pulledOut(text, TIME, split, (match) => {
+    const seconds = match[1]!.split(':').reduce((all, part) => all * 60 + Number(part), 0);
+    return seconds <= until ? { kind: 'time', text: match[1]!, seconds } : null;
+  });
 }
 
 /**
@@ -219,13 +238,15 @@ function rewrite(node: HastNode, split: (text: string) => Piece[], filesOnly: bo
  * of the code. A file inside a longer quote or a fenced block stays the link
  * (bw-lolf.1).
  */
-function soleFile(node: HastNode, split: (text: string) => Piece[]): Extract<Piece, { kind: 'path' }> | null {
+function soleFile(node: HastNode, split: (text: string) => Piece[]): Extract<Piece, { kind: 'path' | 'time' }> | null {
   if (node.tagName !== 'code') return null;
   const kids = node.children ?? [];
   if (kids.length !== 1 || kids[0]!.type !== 'text' || typeof kids[0]!.value !== 'string') return null;
-  const pieces = filesFrom(split(kids[0]!.value));
+  const pieces = split(kids[0]!.value);
   const only = pieces.length === 1 ? pieces[0]! : null;
-  return only && only.kind === 'path' ? only : null;
+  if (only?.kind === 'time') return only;
+  const [file, ...rest] = filesFrom(pieces);
+  return file?.kind === 'path' && rest.length === 0 ? file : null;
 }
 
 /**
@@ -240,6 +261,14 @@ function marker(piece: Exclude<Piece, { kind: 'text' }>, inCode: boolean): HastN
       tagName: 'span',
       properties: { 'data-attachment-mention': String(piece.index) },
       children: [],
+    };
+  }
+  if (piece.kind === 'time') {
+    return {
+      type: 'element',
+      tagName: 'span',
+      properties: { 'data-time-mention': String(piece.seconds), 'data-copy': piece.text },
+      children: [{ type: 'text', value: piece.text }],
     };
   }
   if (piece.kind === 'path') {
@@ -278,7 +307,7 @@ function filesFrom(pieces: Piece[]): Piece[] {
       out.push(piece);
       continue;
     }
-    const text = piece.kind === 'text' ? piece.text : formatAtelierReference(piece.ref, piece.id);
+    const text = piece.kind === 'reference' ? formatAtelierReference(piece.ref, piece.id) : piece.text;
     const last = out[out.length - 1];
     if (last && last.kind === 'text') out[out.length - 1] = { kind: 'text', text: last.text + text };
     else out.push({ kind: 'text', text });
