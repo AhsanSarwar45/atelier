@@ -1,6 +1,7 @@
 //! Proportional memory owned by this Atelier process and its descendants.
 
 use super::actor::ChatDb;
+use crate::provider_cli::{self, launch::AgentProcess};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use sysinfo::Pid;
@@ -438,34 +439,26 @@ fn effective_chat(
     None
 }
 
-fn role_of(
-    found: &Found,
-    root: Pid,
-    processes: &HashMap<Pid, &Found>,
-    chat: Option<&str>,
-) -> &'static str {
+/// `agents` holds the process started for each chat, see
+/// [`crate::launch::acp_agents`].
+fn role_of(found: &Found, root: Pid, agents: &HashMap<u32, AgentProcess>, chat: Option<&str>) -> &'static str {
     if found.pid == root {
         return "app";
     }
+    let started = agents.get(&found.pid.as_u32());
     if chat.is_none() {
-        return if found.parent == Some(root) && matches!(found.name.as_str(), "claude" | "codex") {
-            "accountReader"
-        } else {
-            "appService"
-        };
+        let reads_an_account = started.is_some()
+            || provider_cli::all()
+                .iter()
+                .any(|cli| cli.about().program.as_ref().is_some_and(|program| program.name == found.name));
+        return if found.parent == Some(root) && reads_an_account { "accountReader" } else { "appService" };
     }
-    if found.parent == Some(root) && found.name.ends_with("-acp") {
-        return "chatAdapter";
+    let started_by = found.parent.and_then(|parent| agents.get(&parent.as_u32()));
+    match (started, started_by) {
+        (Some(AgentProcess::Itself), _) | (None, Some(AgentProcess::Child)) => "provider",
+        (Some(AgentProcess::Child), _) => "chatAdapter",
+        _ => "subprocess",
     }
-    if found
-        .parent
-        .and_then(|pid| processes.get(&pid))
-        .is_some_and(|parent| parent.parent == Some(root) && parent.name.ends_with("-acp"))
-        && matches!(found.name.as_str(), "claude" | "codex" | "goose")
-    {
-        return "provider";
-    }
-    "subprocess"
 }
 
 /// This app and every process under it, found by walking down from this
@@ -814,6 +807,7 @@ async fn measure(database: &ChatDb) -> Result<MemoryReport, String> {
     let process_map: HashMap<Pid, &Found> = ours.iter().map(|found| (found.pid, found)).collect();
     let mut total = 0u64;
     let mut swapped_total = 0u64;
+    let agents = crate::launch::acp_agents();
     let mut grouped: HashMap<String, (u64, usize)> = HashMap::new();
     let mut details = Vec::new();
     // Titles are wanted only for the chats found running, and most reports find
@@ -902,7 +896,7 @@ async fn measure(database: &ChatDb) -> Result<MemoryReport, String> {
         total = total.saturating_add(bytes);
         swapped_total = swapped_total.saturating_add(cost.swapped);
         let session_id = effective_chat(found.pid, &process_map, inherited_chat_id.as_ref());
-        let role = role_of(found, root, &process_map, session_id.as_deref());
+        let role = role_of(found, root, &agents, session_id.as_deref());
         if let Some(id) = session_id.as_ref() {
             let entry = grouped.entry(id.clone()).or_default();
             entry.0 = entry.0.saturating_add(bytes);
@@ -1048,7 +1042,7 @@ pub fn terminate(request: TerminateRequest) -> Result<usize, String> {
         if target.start_time != request.start_time {
             return Err("process identity changed; refresh and try again".into());
         }
-        if role_of(target, root, &process_map, chat.as_deref()) != "subprocess" {
+        if role_of(target, root, &crate::launch::acp_agents(), chat.as_deref()) != "subprocess" {
             return Err(
                 "Atelier can stop only a chat subprocess, not its provider or app services".into(),
             );
@@ -1388,22 +1382,27 @@ mod tests {
             },
         ];
         let processes: HashMap<Pid, &Found> = found.iter().map(|row| (row.pid, row)).collect();
+        let agents = HashMap::from([(adapter.as_u32(), AgentProcess::Child)]);
         assert_eq!(
             effective_chat(tool, &processes, None).as_deref(),
             Some("chat-1")
         );
         assert_eq!(
-            role_of(processes[&adapter], root, &processes, Some("chat-1")),
+            role_of(processes[&adapter], root, &agents, Some("chat-1")),
             "chatAdapter"
         );
         assert_eq!(
-            role_of(processes[&provider], root, &processes, Some("chat-1")),
+            role_of(processes[&provider], root, &agents, Some("chat-1")),
             "provider"
         );
         assert_eq!(
-            role_of(processes[&tool], root, &processes, Some("chat-1")),
+            role_of(processes[&tool], root, &agents, Some("chat-1")),
             "subprocess"
         );
+        // A program that is its own agent has no adapter in front of it.
+        let alone = HashMap::from([(adapter.as_u32(), AgentProcess::Itself)]);
+        assert_eq!(role_of(processes[&adapter], root, &alone, Some("chat-1")), "provider");
+        assert_eq!(role_of(processes[&provider], root, &alone, Some("chat-1")), "subprocess");
     }
 
     /// Against the machine's real daemon: `cargo test real_container -- --ignored

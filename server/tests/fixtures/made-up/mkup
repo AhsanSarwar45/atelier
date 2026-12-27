@@ -8,8 +8,8 @@ usage windows have names of their own, and a failure is told in words.
   serve            an ACP agent on standard input and output
 
 `<home>/who` holds who is signed in, `?` when the program cannot say. The folder
-above this program holds
-`mkup.jsonl`, one line for each thing that happened, and `mkup.version`.
+above this program holds `mkup.jsonl`, one line for each thing that happened,
+and `mkup.version`.
 """
 import json
 import os

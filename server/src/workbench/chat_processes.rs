@@ -8,6 +8,7 @@
 //! a container in its label. That id is what finds them here, wherever in the
 //! process tree they now sit.
 
+use crate::provider_cli::launch::AgentProcess;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -20,7 +21,8 @@ pub struct ChatProcess {
     pub command: String,
     pub bytes: u64,
     pub start_time: u64,
-    /// `agent` for the chat's adapter and provider, `subprocess` for the rest.
+    /// `agent` for the chat's agent and the program in front of it,
+    /// `subprocess` for the rest.
     pub role: &'static str,
     /// In the adapter's process group, so closing the chat stops it whether
     /// or not it is ticked.
@@ -79,23 +81,18 @@ struct Seen {
     start_time: u64,
 }
 
-/// Name each process's role and whether the close itself reaches it. The
-/// adapter is the app's own `-acp` child, as the memory report names it; the
-/// provider is the adapter's. A terminal the agent opens is also the app's
-/// own child, but it is a tool the close does not reach. The adapter leads
-/// its own group, and the close kills that group.
-fn placed(seen: Vec<Seen>, app: u32) -> Vec<ChatProcess> {
-    let adapters: HashSet<u32> = seen
-        .iter()
-        .filter(|process| process.parent == Some(app) && process.name.ends_with("-acp"))
-        .map(|process| process.pid)
-        .collect();
+/// Name each process's role and whether the close itself reaches it. `agents`
+/// holds the process started for each chat, see
+/// [`crate::launch::acp_agents`]. A terminal the agent opens is also the app's
+/// own child, but it is a tool the close does not reach. The process started
+/// for a chat leads its own group, and the close kills that group.
+fn placed(seen: Vec<Seen>, agents: &HashMap<u32, AgentProcess>) -> Vec<ChatProcess> {
     seen.into_iter()
         .map(|process| {
-            let agent = adapters.contains(&process.pid)
-                || process.parent.is_some_and(|parent| adapters.contains(&parent));
+            let started_by = process.parent.and_then(|parent| agents.get(&parent));
+            let agent = agents.contains_key(&process.pid) || started_by == Some(&AgentProcess::Child);
             ChatProcess {
-                closes_with_chat: process.group.is_some_and(|group| adapters.contains(&group)),
+                closes_with_chat: process.group.is_some_and(|group| agents.contains_key(&group)),
                 role: if agent { "agent" } else { "subprocess" },
                 pid: process.pid,
                 parent_pid: process.parent,
@@ -168,7 +165,7 @@ fn processes_of(session_id: &str) -> Vec<ChatProcess> {
             bytes,
         });
     }
-    let mut placed = placed(seen, app);
+    let mut placed = placed(seen, &crate::launch::acp_agents());
     placed.sort_by_key(|process| process.pid);
     placed
 }
@@ -329,13 +326,11 @@ mod tests {
         // 10 is the app; 20 the adapter, leading group 20; 21 the provider;
         // 22 a tool in the adapter's group; 30 a server that left for its own
         // group, now a child of systemd.
-        let mut adapter = seen(20, 10, 20);
-        adapter.name = "claude-acp".into();
         // 40 is a terminal the agent opened: the app's own child, in the
         // app's group, and not the agent.
         let placed = placed(
-            vec![adapter, seen(21, 20, 20), seen(22, 21, 20), seen(30, 1, 30), seen(40, 10, 10)],
-            10,
+            vec![seen(20, 10, 20), seen(21, 20, 20), seen(22, 21, 20), seen(30, 1, 30), seen(40, 10, 10)],
+            &HashMap::from([(20, AgentProcess::Child)]),
         );
         let by: HashMap<u32, &ChatProcess> = placed.iter().map(|process| (process.pid, process)).collect();
         assert_eq!(by[&20].role, "agent");
@@ -349,8 +344,15 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_that_is_its_own_agent_starts_is_a_tool() {
+        let placed = placed(vec![seen(20, 10, 20), seen(21, 20, 20)], &HashMap::from([(20, AgentProcess::Itself)]));
+        assert_eq!(placed.iter().map(|process| process.role).collect::<Vec<_>>(), ["agent", "subprocess"]);
+        assert!(placed.iter().all(|process| process.closes_with_chat));
+    }
+
+    #[test]
     fn a_closed_chat_has_no_agent_and_nothing_closes_with_it() {
-        let placed = placed(vec![seen(30, 1, 30), seen(31, 30, 30)], 10);
+        let placed = placed(vec![seen(30, 1, 30), seen(31, 30, 30)], &HashMap::new());
         assert!(placed.iter().all(|process| process.role == "subprocess" && !process.closes_with_chat));
     }
 
