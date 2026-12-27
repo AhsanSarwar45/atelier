@@ -117,12 +117,14 @@ ok "release binary is ready"
 
 step "2/4  Build the pinned ACP adapters"
 run node scripts/build-acp-adapters.mjs "$ACP_TARGET" "$ADAPTERS"
+PROGRAMS=$(scripts/providers/programs.sh)
+[ -n "$PROGRAMS" ] || die "no ACP adapter program is listed in scripts/providers"
 if [ "$DRY_RUN" != 1 ]; then
-  for file in claude-acp codex-acp goose-acp manifest.json; do
+  for file in $PROGRAMS manifest.json; do
     [ -f "$ADAPTERS/$file" ] || die "the adapter build did not produce $ADAPTERS/$file"
   done
 fi
-ok "complete ACP adapter bundle is ready (unchanged bundles are reused; Goose Cargo cache: ${ATELIER_ACP_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/atelier/acp-build})"
+ok "complete ACP adapter bundle is ready (unchanged bundles are reused; Cargo cache: ${ATELIER_ACP_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/atelier/acp-build})"
 
 step "3/4  Replace the installed runtime"
 run mkdir -p "$TARGET_DIR"
@@ -136,7 +138,7 @@ fi
 
 ADAPTER_TARGET=$TARGET_DIR/atelier-adapters
 run "${ADMIN[@]}" mkdir -p "$ADAPTER_TARGET"
-for file in claude-acp codex-acp goose-acp; do
+for file in $PROGRAMS; do
   run "${ADMIN[@]}" install -m 755 "$ADAPTERS/$file" "$ADAPTER_TARGET/$file"
 done
 run "${ADMIN[@]}" install -m 644 "$ADAPTERS/manifest.json" "$ADAPTER_TARGET/manifest.json"

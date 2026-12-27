@@ -13,7 +13,7 @@
 // chat reopens the row it already has. The first Agent call's id is pointed
 // at the new child: known when this process saw the first run, and otherwise
 // taken by the one subagent being restarted, when there is exactly one.
-export function patchClaudeResumedSubagents(source) {
+export function patchResumedSubagents(source) {
   const anchors = {
     field: '  private readonly taskFinishPromises = new Map<string, Promise<void>>();',
     route: `    if (this.enabled && claudeMeta?.parentToolUseId) {

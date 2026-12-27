@@ -1,0 +1,6 @@
+{
+  "program": "claude-acp",
+  "version": "0.73.0",
+  "commit": "ea7076c0bc324603e65d8c124b7573f158749969",
+  "repository": "https://github.com/agentclientprotocol/claude-agent-acp.git"
+}

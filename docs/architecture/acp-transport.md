@@ -129,7 +129,7 @@ invent memory-file, deferred-tool or MCP-token weights from aggregate totals.
 Claude's Effort option lists the model's `supportedEffortLevels`, which never
 include Ultracode: Claude Code keeps it as a session switch beside the level
 (extra high effort plus standing workflows). The `atelier-ultracode` patch
-(`scripts/claude-ultracode.mjs`) asks the CLI's `get_settings` when a session
+(`scripts/providers/claude/adapter/ultracode.mjs`) asks the CLI's `get_settings` when a session
 starts and after each model switch, adds an Ultracode choice after the levels
 only when `applied.ultracodeAvailable` is true, and shows it as current while
 `applied.ultracode` is. Picking it sends `effortLevel: "ultracode"`; picking any
@@ -140,7 +140,7 @@ Claude's default effort.
 
 Claude's dynamic workflows (the `Workflow` tool) are background tasks of type
 `local_workflow`. The SDK streams their phases and agents, which the adapter
-drops. The `atelier-workflows` patch (`scripts/claude-workflows.mjs`) keeps the
+drops. The `atelier-workflows` patch (`scripts/providers/claude/adapter/workflows.mjs`) keeps the
 latest list for each task and sends it whole in
 `_meta["atelier.dev/workflow"]` on `async_task_progress`. The server puts it on
 the row as `workflow`, from `agent.progress` and `agent.finished`. Claude's own

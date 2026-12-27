@@ -5,7 +5,7 @@
 // only to describe the recommended row, so a client that keeps a row's value
 // cannot tell that the row now runs another model. Each row carries it in
 // `_meta`, and a row the CLI does not resolve carries nothing.
-export function patchClaudeModelIdentity(source) {
+export function patchModelIdentity(source) {
   const named = `              value: m.modelId,
               name: m.name,
               description: namedMatch?.displayName ?? resolvedModel,

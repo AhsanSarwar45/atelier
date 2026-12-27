@@ -12,7 +12,7 @@
 // against CLI 2.1.306: `get_settings` answers before a fresh session's first
 // turn, and picking xhigh after ultracode leaves ultracode on unless
 // `ultracode: false` is sent with it.
-export function patchClaudeUltracode(source) {
+export function patchUltracode(source) {
   const functionsAnchor = 'export function buildConfigOptions(';
   const createOpen = '    const configOptions = buildConfigOptions(\n      modes,\n';
   const createClose = '      fastMode,\n    );\n    // Seed the context window WITHOUT';

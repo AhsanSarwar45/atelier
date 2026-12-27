@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { patchClaudeResumedSubagents } from '../claude-resumed-subagents.mjs';
+import { patchResumedSubagents } from '../providers/claude/adapter/resumed-subagents.mjs';
 
 type Notification = { sessionId: string; update: Record<string, unknown> };
 type Runtime = {
@@ -33,7 +33,7 @@ type Module = { NativeSubagentRuntime: new (...args: unknown[]) => Runtime };
 const UPSTREAM = readFileSync(join(__dirname, 'fixtures', 'claude-native-subagents.ts.txt'), 'utf8');
 
 function load(): Module {
-  const compiled = ts.transpileModule(patchClaudeResumedSubagents(UPSTREAM), {
+  const compiled = ts.transpileModule(patchResumedSubagents(UPSTREAM), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {} as Module;
@@ -113,6 +113,6 @@ describe('a subagent restarted with SendMessage', () => {
   });
 
   it('fails the build when the upstream router changes', () => {
-    expect(() => patchClaudeResumedSubagents(UPSTREAM.replace('async taskStarted(', 'async taskBegan('))).toThrow(/anchors changed/);
+    expect(() => patchResumedSubagents(UPSTREAM.replace('async taskStarted(', 'async taskBegan('))).toThrow(/anchors changed/);
   });
 });

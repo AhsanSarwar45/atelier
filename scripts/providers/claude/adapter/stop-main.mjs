@@ -11,7 +11,7 @@
 // result in hand, and a message steered next is read at once. Measured the same
 // day: a 150 s command stopped at 9 s, the steered reply at 11 s, and the subagent
 // finished its 45 s and wrote its file (bw-pnhyd.1).
-export function patchClaudeStopMain(source) {
+export function patchStopMain(source) {
   const seen = `            if (message.type === "assistant" && message.parent_tool_use_id === null) {
               lastAssistantUsage = snapshotFromUsage(message.message.usage);`;
   const method = '  async newSession(params: NewSessionRequest): Promise<NewSessionResponse> {';

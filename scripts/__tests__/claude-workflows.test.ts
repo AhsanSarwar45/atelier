@@ -32,8 +32,8 @@ type Runtime = {
   backgroundTasksChanged(tasks: unknown): Promise<void>;
 };
 type Patch = {
-  patchClaudeWorkflowTasks(source: string): string;
-  patchClaudeWorkflowMessages(source: string): string;
+  patchWorkflowTasks(source: string): string;
+  patchWorkflowMessages(source: string): string;
 };
 
 const FIXTURES = join(__dirname, 'fixtures');
@@ -43,7 +43,7 @@ const EVENTS = readFileSync(join(FIXTURES, 'claude-workflow-events.jsonl'), 'utf
 const WORKFLOW = 'we90zo3l4';
 
 async function patch(): Promise<Patch> {
-  const file = join(__dirname, '..', 'claude-workflows.mjs');
+  const file = join(__dirname, '..', 'providers/claude/adapter/workflows.mjs');
   if (!existsSync(file)) throw new Error('claude-acp has no workflow patch');
   return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as Patch;
 }
@@ -61,7 +61,7 @@ function compile<T>(source: string): T {
 async function play(messages: Message[]): Promise<Update[]> {
   const { AsyncTaskRuntime } = compile<{
     AsyncTaskRuntime: new (enabled: boolean, session: string, publish: (n: { update: Update }) => Promise<void>) => Runtime;
-  }>((await patch()).patchClaudeWorkflowTasks(UPSTREAM));
+  }>((await patch()).patchWorkflowTasks(UPSTREAM));
   const updates: Update[] = [];
   const runtime = new AsyncTaskRuntime(false, 'root', async (n) => void updates.push(n.update));
   expect(runtime.enabled).toBe(false);
@@ -131,8 +131,8 @@ export async function handle(asyncTasks: { taskProgress(m: unknown): Promise<voi
                 break;
             }
 }`;
-    const { patchClaudeWorkflowMessages } = await patch();
-    const { handle } = compile<{ handle(tasks: unknown, message: unknown): Promise<void> }>(patchClaudeWorkflowMessages(loop));
+    const { patchWorkflowMessages } = await patch();
+    const { handle } = compile<{ handle(tasks: unknown, message: unknown): Promise<void> }>(patchWorkflowMessages(loop));
     const passed: Message[] = [];
     for (const message of EVENTS) await handle({ taskProgress: async (m: Message) => void passed.push(m) }, message);
     expect(passed[0]!.workflow_progress).toHaveLength(3);
@@ -140,8 +140,8 @@ export async function handle(asyncTasks: { taskProgress(m: unknown): Promise<voi
   });
 
   it('fails the build when upstream changes', async () => {
-    const { patchClaudeWorkflowTasks, patchClaudeWorkflowMessages } = await patch();
-    expect(() => patchClaudeWorkflowTasks(UPSTREAM.replace('async taskProgress(', 'async taskAdvanced('))).toThrow(/anchors changed/);
-    expect(() => patchClaudeWorkflowMessages('')).toThrow(/anchors changed/);
+    const { patchWorkflowTasks, patchWorkflowMessages } = await patch();
+    expect(() => patchWorkflowTasks(UPSTREAM.replace('async taskProgress(', 'async taskAdvanced('))).toThrow(/anchors changed/);
+    expect(() => patchWorkflowMessages('')).toThrow(/anchors changed/);
   });
 });

@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { patchCodexModelCatalog } from '../codex-model-catalog.mjs';
+
+import { patchModelCatalog } from '../providers/codex/adapter/model-catalog.mjs';
 
 // ModelConfigOption.ts at the builder's pinned codex-acp revision.
 const original = readFileSync(resolve('scripts/__tests__/fixtures/codex-model-config.ts.txt'), 'utf8');
 const call = 'createModelConfigOption(sessionState.availableModels, currentModelId.model)';
-const patched = patchCodexModelCatalog(original, call);
+const patched = patchModelCatalog(original, call);
 const compiled = ts.transpileModule(patched.model, {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText;
@@ -37,7 +39,7 @@ describe('Codex account model catalogues', () => {
   });
   it('uses the session provider and refuses changed upstream anchors', () => {
     expect(patched.server).toContain('currentModelId.model, sessionState.authProvider)');
-    expect(() => patchCodexModelCatalog(original, 'changed')).toThrow('anchors changed');
-    expect(() => patchCodexModelCatalog(original + original, call)).toThrow('anchors changed');
+    expect(() => patchModelCatalog(original, 'changed')).toThrow('anchors changed');
+    expect(() => patchModelCatalog(original + original, call)).toThrow('anchors changed');
   });
 });

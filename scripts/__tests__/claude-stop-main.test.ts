@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { patchClaudeStopMain } from '../claude-stop-main.mjs';
+import { patchStopMain } from '../providers/claude/adapter/stop-main.mjs';
 
 // The upstream shapes the patch rewrites, cut down to what they do: the
 // consumer sees each top-level assistant message, the agent class answers
@@ -58,7 +58,7 @@ type Patched = {
 };
 
 function load(): Patched {
-  const compiled = ts.transpileModule(patchClaudeStopMain(upstream), {
+  const compiled = ts.transpileModule(patchStopMain(upstream), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {} as Patched;
@@ -130,6 +130,6 @@ describe("the Claude adapter stops the main agent's tools and keeps its subagent
   });
 
   it('refuses to patch an adapter whose shapes moved', () => {
-    expect(() => patchClaudeStopMain(upstream.replace('export type ToolUseCache = {', 'type Other = {'))).toThrow(/audit the stop-main patch/);
+    expect(() => patchStopMain(upstream.replace('export type ToolUseCache = {', 'type Other = {'))).toThrow(/audit the stop-main patch/);
   });
 });

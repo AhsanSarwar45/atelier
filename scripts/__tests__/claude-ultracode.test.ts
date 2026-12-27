@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { patchClaudeUltracode } from '../claude-ultracode.mjs';
+
+import { patchUltracode } from '../providers/claude/adapter/ultracode.mjs';
 
 // The four upstream shapes the patch rewrites, cut down to what they do with
 // effort: a new session builds the Effort option from the model's levels, a
@@ -80,7 +81,7 @@ type Patched = {
 };
 
 function load(): Patched {
-  const compiled = ts.transpileModule(patchClaudeUltracode(upstream), {
+  const compiled = ts.transpileModule(patchUltracode(upstream), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {} as Patched;
@@ -173,7 +174,7 @@ describe('the Claude adapter offers Ultracode as an effort', () => {
   });
 
   it('refuses to patch an adapter whose shapes moved', () => {
-    expect(() => patchClaudeUltracode(upstream.replace('effortLevel: toSdkEffortLevel(value),', 'effortLevel: value,')))
+    expect(() => patchUltracode(upstream.replace('effortLevel: toSdkEffortLevel(value),', 'effortLevel: value,')))
       .toThrow(/audit the ultracode patch/);
   });
 });

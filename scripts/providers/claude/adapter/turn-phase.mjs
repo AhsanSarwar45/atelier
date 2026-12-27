@@ -6,7 +6,7 @@
 // prompt, so nothing else on the wire says it began or ended. The CLI says
 // `running` before every cycle and `idle` after it ("authoritative turn-over
 // signal", SDKSessionStateChangedMessage), and upstream reads it and drops it.
-export function patchClaudeTurnPhase(source) {
+export function patchTurnPhase(source) {
   const definition = 'const settleOrDefer = (outcome: PromptResponse) => {';
   const deferred = 'session.activeTurn.deferredSettle = outcome;';
   const cycle = 'session.lastSessionState = message.state;';

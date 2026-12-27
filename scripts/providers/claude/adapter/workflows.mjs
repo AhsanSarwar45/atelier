@@ -24,7 +24,7 @@ function replaceAll(source, anchors, patch) {
 }
 
 /** Patches `src/async-tasks.ts`. */
-export function patchClaudeWorkflowTasks(source) {
+export function patchWorkflowTasks(source) {
   const guard = '    if (!this.enabled) return;\n';
   const reports = '    if (!this.reports(message)) return;\n';
   const started = 'async taskStarted(message: AsyncTaskStarted): Promise<void> {\n';
@@ -102,7 +102,7 @@ function taskIdOf(value: TaskIdentity): string | undefined {
 }
 
 /** Patches the message loop in `src/acp-agent.ts`. */
-export function patchClaudeWorkflowMessages(source) {
+export function patchWorkflowMessages(source) {
   const usage = `                  last_tool_name: message.last_tool_name,
                   usage: message.usage,
 `;

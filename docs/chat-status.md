@@ -189,8 +189,8 @@ the provider-side signal; the changed fingerprint forces that rebuild.
 `runAcp`, prompt consumer, and cancellation implementation. It replaces only
 provider session creation and the SDK Query generator, following upstream's
 session test double. It needs no credentials or live model. Compile revision
-`ea7076c0bc324603e65d8c124b7573f158749969`, apply `patchClaudeTurnPhase` from
-`scripts/claude-turn-phase.mjs` before compilation, and set
+`ea7076c0bc324603e65d8c124b7573f158749969`, apply `patchTurnPhase` from
+`scripts/providers/claude/adapter/turn-phase.mjs` before compilation, and set
 `CLAUDE_ACP_TEST_SOURCE` to that checkout and `ATELIER_ACP_CLAUDE_PATH` to the
 fixture executable in an isolated app. Run `claude-background-turn.spec.ts`
 with `BEADS_E2E_URL`, `WORKBENCH_E2E_RUN`, and `CLAUDE_ACP_TEST_SOURCE` set.

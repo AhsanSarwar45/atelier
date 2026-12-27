@@ -11,7 +11,7 @@
 // first prompt, mid-way through a fresh session's first turn, and after a
 // result (measured 2026-10-27, SDK 0.3.257). So ask it once a turn, again after
 // a model switch, and send that.
-export function patchClaudeLiveWindow(source) {
+export function patchLiveWindow(source) {
   const size = 'size: session.contextWindowSize,';
   const result = 'session.contextWindowSize = matchingModelUsage.usage.contextWindow;';
   const switched = 'session.contextWindowAuthoritative = seeded.authoritative;';

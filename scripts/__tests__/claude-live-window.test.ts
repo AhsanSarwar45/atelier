@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { patchClaudeLiveWindow } from '../claude-live-window.mjs';
+
+import { patchLiveWindow } from '../providers/claude/adapter/live-window.mjs';
 
 // The four upstream shapes the patch rewrites, cut down to what they do with
 // the window: every usage update sends `size`, a result overwrites the window
@@ -36,7 +37,7 @@ type Patched = {
 };
 
 function load(): Patched {
-  const compiled = ts.transpileModule(patchClaudeLiveWindow(upstream), {
+  const compiled = ts.transpileModule(patchLiveWindow(upstream), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {} as Patched;
@@ -99,6 +100,6 @@ describe('the Claude adapter reports the window the CLI measures against', () =>
   });
 
   it('refuses to patch an adapter whose shapes moved', () => {
-    expect(() => patchClaudeLiveWindow(upstream.replace('function inferContextWindowFromModel(', 'function other('))).toThrow(/audit the live-window patch/);
+    expect(() => patchLiveWindow(upstream.replace('function inferContextWindowFromModel(', 'function other('))).toThrow(/audit the live-window patch/);
   });
 });
