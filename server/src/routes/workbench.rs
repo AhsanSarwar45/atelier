@@ -1524,7 +1524,8 @@ async fn spend(State(state): State<WorkbenchState>) -> Result<Json<Value>, ApiEr
 
 #[derive(Deserialize)]
 struct UsageQuery {
-    provider: String,
+    /// Absent means the default provider.
+    provider: Option<String>,
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
@@ -1537,7 +1538,10 @@ async fn usage(
     State(state): State<WorkbenchState>,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let provider = query.provider.as_str();
+    let provider = match query.provider.as_deref() {
+        Some(named) => named,
+        None => state.registry.default_provider().await?.about().id,
+    };
     let usage = state
         .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
         .await?;

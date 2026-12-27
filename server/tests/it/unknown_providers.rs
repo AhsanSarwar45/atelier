@@ -110,6 +110,32 @@ async fn every_page_refuses_a_provider_it_does_not_know() {
     assert!(taken.is_empty(), "these did not refuse an unknown provider:\n{}", taken.join("\n"));
 }
 
+/// An id is what rows and settings store, so only the exact one is a provider.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_id_with_a_space_beside_it_is_another_id() {
+    let app = any_app(|_| {}).await;
+    for command in [
+        json!({"type": "provider.models", "provider": " claude ", "profileId": null}),
+        json!({"type": "profiles.list", "provider": "claude "}),
+    ] {
+        let (status, answer) = app.ask(reqwest::Method::POST, "/api/workbench/command", Some(command.clone())).await;
+        assert!(status >= 400 && answer.to_string().contains("Unknown provider:"), "{command}: {status} {answer}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_usage_page_without_a_provider_is_about_the_default_one() {
+    let app = any_app(|_| {}).await;
+    let usage = |path: &'static str| app.ask(reqwest::Method::GET, path, None);
+    let (status, answer) = usage("/api/workbench/usage").await;
+    let (named_status, named) = usage("/api/workbench/usage?provider=claude").await;
+    assert_eq!((status, &answer["available"], &answer["reason"]), (named_status, &named["available"], &named["reason"]), "{answer}");
+    let (saved, answer) = app.ask(reqwest::Method::PUT, "/api/settings/new-chat", Some(json!({"set": "provider", "provider": "local"}))).await;
+    assert_eq!(saved, 200, "{answer}");
+    let (status, answer) = usage("/api/workbench/usage").await;
+    assert!(status >= 400 && answer.to_string().contains("Local models have no usage limits."), "{status} {answer}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_started_without_a_provider_is_refused() {
     let app = any_app(|_| {}).await;

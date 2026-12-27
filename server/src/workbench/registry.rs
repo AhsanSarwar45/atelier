@@ -2625,7 +2625,7 @@ impl WorkbenchRegistry {
     /// Refuse a command that names a provider Atelier does not have, whatever
     /// it asks, and one that asks a provider for what it cannot do.
     fn able(command: &Command) -> Result<(), String> {
-        let named = |provider: &Value| match provider.as_str().map(str::trim).filter(|id| !id.is_empty()) {
+        let named = |provider: &Value| match provider.as_str().filter(|id| !id.is_empty()) {
             Some(id) => provider_cli::find(&ProviderId::stored(id)).map(Some),
             None => Ok(None),
         };

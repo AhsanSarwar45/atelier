@@ -434,3 +434,13 @@ async fn a_skipped_version_is_kept_and_can_be_cleared() {
     assert_eq!(skip(Value::Null).await.unwrap().status(), 200);
     assert_eq!(app.one("claude", false).await["skippedVersion"], Value::Null);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_that_comes_with_atelier_has_no_update_to_start_or_skip() {
+    let app = app(default_setup()).await;
+    let skip = reqwest::Client::new().put(app.url("/api/providers/local/update/skip")).json(&json!({"version": "1.1.0"})).send();
+    for answer in [app.start("local").await, skip.await.unwrap()] {
+        assert_eq!(answer.status(), 422);
+        assert!(answer.text().await.unwrap().contains("comes with Atelier"));
+    }
+}

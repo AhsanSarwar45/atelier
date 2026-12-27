@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::Deserialize;
 
+use crate::provider_cli::capabilities::Releases;
 use crate::provider_cli::releases::{self, Refused, Standing};
 use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::routes::projects::AppState;
@@ -38,9 +39,14 @@ fn adapter(provider: &str) -> Result<&'static dyn CliAdapter, Refusal> {
     provider_cli::find(&ProviderId::stored(provider)).map_err(|unknown| (StatusCode::NOT_FOUND, unknown.to_string()))
 }
 
+/// How the provider is updated, or why Atelier does not update it.
+fn updated(cli: &'static dyn CliAdapter) -> Result<&'static dyn Releases, Refusal> {
+    cli.releases().or_refuse().map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))
+}
+
 async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result<Json<Vec<Standing>>, Refusal> {
-    let updated = provider_cli::all().iter().filter_map(|cli| Some((*cli, cli.releases().yes()?)));
-    let mut rows = futures::future::join_all(updated.map(|(cli, of)| releases::standing(cli, of, asked.refresh))).await;
+    let with_releases = provider_cli::all().iter().filter_map(|cli| Some((*cli, cli.releases().yes()?)));
+    let mut rows = futures::future::join_all(with_releases.map(|(cli, of)| releases::standing(cli, of, asked.refresh))).await;
     for row in &mut rows {
         row.skipped_version = db
             .setting(&skipped_key(row.provider))
@@ -51,8 +57,7 @@ async fn list(State(db): State<AppState>, Query(asked): Query<Asking>) -> Result
 
 async fn start(Path(provider): Path<String>) -> Result<StatusCode, Refusal> {
     let cli = adapter(&provider)?;
-    let of = cli.releases().or_refuse().map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
-    match releases::start_update(cli, of) {
+    match releases::start_update(cli, updated(cli)?) {
         Ok(()) => Ok(StatusCode::ACCEPTED),
         Err(Refused::AlreadyRunning) => Err((StatusCode::CONFLICT, format!("{} is already updating.", cli.about().cli_name))),
         Err(Refused::NotInstalled) => Err((StatusCode::CONFLICT, format!("{} isn't installed.", cli.about().cli_name))),
@@ -61,6 +66,7 @@ async fn start(Path(provider): Path<String>) -> Result<StatusCode, Refusal> {
 
 async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(asked): Json<Skipping>) -> Result<StatusCode, Refusal> {
     let cli = adapter(&provider)?;
+    updated(cli)?;
     let version = asked.version.as_deref().map(str::trim).filter(|version| !version.is_empty());
     // Anything but a version would match no release, and hide nothing.
     if let Some(version) = version.filter(|version| !releases::is_version(version)) {
