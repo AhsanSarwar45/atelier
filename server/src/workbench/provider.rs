@@ -741,6 +741,9 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
     let choice =
         super::provider_reconciliation::complete_history_choice(database, &session.id).await?;
     let account = super::profiles::account(&session.provider, session.profile.as_deref())?;
+    let folder = super::profiles::ambient()
+        .ok_or("The folder that holds the accounts could not be found.")?
+        .chat_dir(&session.provider, session.profile.as_deref());
     let config = CodexTransportConfig::app_server(Path::new(&session.cwd), &account).await?;
     let transport = crate::provider_cli::adapters::codex::transport::CodexTransport::start(config)
         .await
@@ -752,7 +755,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
                 &transport,
                 Path::new(&session.cwd),
                 session.model.as_deref(),
-                session.profile.as_deref(),
+                &folder,
             ),
         );
         (Some(thread), menu)
@@ -763,7 +766,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
                 &transport,
                 Path::new(&session.cwd),
                 session.model.as_deref(),
-                session.profile.as_deref(),
+                &folder,
             )
             .await,
         )

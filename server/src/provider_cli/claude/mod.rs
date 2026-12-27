@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
@@ -159,8 +159,8 @@ impl CliAdapter for Claude {
         Support::Yes(&Claude)
     }
 
-    fn records(&self) -> Support<()> {
-        Support::Yes(&())
+    fn records(&self) -> Support<dyn Records> {
+        Support::Yes(&Claude)
     }
 
     fn terminal_chats(&self) -> Support<()> {
@@ -279,6 +279,28 @@ impl Settings for Claude {
 impl AgentFiles for Claude {
     fn places(&self) -> &'static [Place] {
         PLACES
+    }
+
+    fn agents(&self, _account: &Path, _project: &Path) -> Vec<Value> {
+        Vec::new()
+    }
+}
+
+impl Records for Claude {
+    fn finished_run(&self, record: &Path, task: &str) -> Option<Map<String, Value>> {
+        workflows::finished_run(record, task)
+    }
+
+    fn run_agent(&self, record: &Path, agent: &str) -> Option<Vec<Value>> {
+        workflows::agent_items(record, agent)
+    }
+
+    fn subagent_settings(&self) -> Option<SubagentSettingsOf> {
+        Some(history::settings_of_subagent)
+    }
+
+    fn old_run_type(&self) -> Option<&'static str> {
+        Some(workflows::TASK_TYPE)
     }
 }
 

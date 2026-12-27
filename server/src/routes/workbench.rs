@@ -2899,9 +2899,9 @@ async fn history(
     ))
 }
 
-/// A page of a workflow agent's transcript, which Claude keeps in a file of
-/// its own and never sends to the chat. The cursor is a place in that file's
-/// rows. None for any other id.
+/// A page of a workflow agent's transcript, which the provider keeps in a file
+/// of its own and never sends to the chat. The cursor is a place in that
+/// file's rows. None for any other id.
 async fn workflow_agent_page(
     state: &WorkbenchState,
     session: String,
@@ -2910,10 +2910,11 @@ async fn workflow_agent_page(
 ) -> Result<Option<Value>, ApiError> {
     let Some(session) = state.database().get_session(session).await? else { return Ok(None) };
     let config = state.account_dir(&session);
-    let Some(external) = session.external_id.filter(|_| session.provider == "claude") else { return Ok(None) };
+    let Some(external) = session.external_id else { return Ok(None) };
+    let Some(records) = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.records().yes()) else { return Ok(None) };
     let items = tokio::task::spawn_blocking(move || {
         let record = crate::workbench::liveness::find_record(&config, &external)?;
-        crate::provider_cli::adapters::claude::workflows::agent_items(&record, &agent)
+        records.run_agent(&record, &agent)
     })
     .await
     .map_err(|error| ApiError::from(error.to_string()))?;

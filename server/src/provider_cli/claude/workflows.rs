@@ -10,9 +10,6 @@ use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The agent type of a workflow's row.
-pub const AGENT_TYPE: &str = "workflow";
-
 /// Claude's own name for the task type, which rows saved before had.
 pub const TASK_TYPE: &str = "local_workflow";
 
@@ -122,20 +119,6 @@ pub fn finished_run(record: &Path, task_id: &str) -> Option<Map<String, Value>> 
         fields.insert("workflow".into(), workflow);
     }
     Some(fields)
-}
-
-/// Give each workflow's ending its totals and agents, which the notice Claude
-/// writes in the transcript leaves out. The notice's own state is kept.
-pub fn fill_endings<'a>(record: &Path, events: impl IntoIterator<Item = &'a mut Value>) {
-    for event in events {
-        if event["type"] != "agent.finished" || !event["workflow"].is_null() {
-            continue;
-        }
-        let run = event["agentId"].as_str().and_then(|task| finished_run(record, task));
-        for (field, value) in run.into_iter().flatten().filter(|(field, _)| field != "state") {
-            event[field] = value;
-        }
-    }
 }
 
 /// One agent's transcript as the rows a chat's page is made of, or None when

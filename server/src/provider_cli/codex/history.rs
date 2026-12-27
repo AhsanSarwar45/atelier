@@ -889,7 +889,7 @@ pub async fn menu(
     transport: &CodexTransport,
     cwd: &Path,
     active_model: Option<&str>,
-    profile: Option<&str>,
+    account: &Path,
 ) -> Value {
     // Each list is optional across app-server generations. One old method
     // must not erase the capabilities the other two reported.
@@ -953,19 +953,15 @@ pub async fn menu(
         "collaborationModes": presets.iter().map(|preset|json!({"value":preset["mode"],"displayName":preset.get("name").cloned().unwrap_or_else(||preset["mode"].clone())})).collect::<Vec<_>>(),
         "collaborationPresets": presets,
         "agentControls": ["stop","say"],
-        "agentDefinitions": agent_definitions(cwd, profile)
+        "agentDefinitions": agent_definitions(account, cwd)
     })
 }
 
-pub(crate) fn agent_definitions(cwd: &Path, profile: Option<&str>) -> Vec<Value> {
-    let personal = crate::workbench::profiles::ambient()
-        .map(|accounts| accounts.chat_dir("codex", profile).join("agents"));
+/// The agents of the account and of the project. The project's wins when both
+/// have one of the same name.
+pub(super) fn agent_definitions(account: &Path, project: &Path) -> Vec<Value> {
     let mut found = std::collections::BTreeMap::new();
-    for (directory, source) in personal
-        .into_iter()
-        .map(|path| (path, "user"))
-        .chain(std::iter::once((cwd.join(".codex/agents"), "project")))
-    {
+    for (directory, source) in [(account.join("agents"), "user"), (project.join(".codex/agents"), "project")] {
         let Ok(entries) = fs::read_dir(directory) else {
             continue;
         };

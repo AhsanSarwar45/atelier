@@ -10,11 +10,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
@@ -155,8 +155,8 @@ impl CliAdapter for Codex {
         Support::Yes(&Codex)
     }
 
-    fn records(&self) -> Support<()> {
-        Support::Yes(&())
+    fn records(&self) -> Support<dyn Records> {
+        Support::Yes(&Codex)
     }
 
     fn terminal_chats(&self) -> Support<()> {
@@ -263,6 +263,29 @@ impl Settings for Codex {
 impl AgentFiles for Codex {
     fn places(&self) -> &'static [Place] {
         PLACES
+    }
+
+    fn agents(&self, account: &Path, project: &Path) -> Vec<Value> {
+        history::agent_definitions(account, project)
+    }
+}
+
+/// Codex has no workflows.
+impl Records for Codex {
+    fn finished_run(&self, _record: &Path, _task: &str) -> Option<Map<String, Value>> {
+        None
+    }
+
+    fn run_agent(&self, _record: &Path, _agent: &str) -> Option<Vec<Value>> {
+        None
+    }
+
+    fn subagent_settings(&self) -> Option<SubagentSettingsOf> {
+        None
+    }
+
+    fn old_run_type(&self) -> Option<&'static str> {
+        None
     }
 }
 

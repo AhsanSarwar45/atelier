@@ -2507,7 +2507,7 @@ impl AcpNormalizer {
             Some("async_task_spawned") => {
                 let id = update["asyncTaskId"].as_str().unwrap_or_default();
                 let task_type = match update["taskType"].as_str().unwrap_or("task") {
-                    workflows::TASK_TYPE => workflows::AGENT_TYPE,
+                    workflows::TASK_TYPE => crate::provider_cli::tasks::WORKFLOW,
                     other => other,
                 };
                 let kind = match task_type {

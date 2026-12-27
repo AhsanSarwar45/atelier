@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, Usage};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
@@ -145,7 +145,7 @@ impl CliAdapter for Local {
         Support::No("Local models have no instruction files of their own.")
     }
 
-    fn records(&self) -> Support<()> {
+    fn records(&self) -> Support<dyn Records> {
         Support::No("Chats with local models are kept only in Atelier.")
     }
 

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::account::{Run, Standing};
 use super::files::{Place, SettingsFile, SettingsOf};
@@ -126,7 +126,31 @@ pub trait Plugins: Send + Sync {
 pub trait AgentFiles: Send + Sync {
     /// Where they are, category by category.
     fn places(&self) -> &'static [Place];
+    /// The agents the user defined, for the menu of a chat in `project`.
+    /// Empty when that menu does not list them.
+    fn agents(&self, account: &Path, project: &Path) -> Vec<Value>;
 }
+
+/// The records the provider keeps of its chats, which Atelier can import.
+/// `record` is the chat's own record.
+pub trait Records: Send + Sync {
+    /// The fields of the row of a finished workflow run: `state`, `seconds`,
+    /// `tokens`, `calls` and `workflow`. None while it runs, and when the
+    /// record does not know the task.
+    fn finished_run(&self, record: &Path, task: &str) -> Option<Map<String, Value>>;
+    /// The transcript of one agent of a workflow run, as the rows a chat's
+    /// page is made of. None when no run of this chat has the agent.
+    fn run_agent(&self, record: &Path, agent: &str) -> Option<Vec<Value>>;
+    /// How a subagent's own record says which model and effort it runs on.
+    /// None when the agent's messages say it.
+    fn subagent_settings(&self) -> Option<SubagentSettingsOf>;
+    /// The agent type an older version of Atelier saved for a workflow run.
+    fn old_run_type(&self) -> Option<&'static str>;
+}
+
+/// The model and the effort of one subagent of the chat with this record. None
+/// until they are written down.
+pub type SubagentSettingsOf = fn(record: &Path, agent: &str) -> Option<(String, Option<String>)>;
 
 /// What the user can do with a running chat.
 pub struct Controls {

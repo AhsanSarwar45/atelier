@@ -497,7 +497,7 @@ pub(crate) async fn follow_native_record(
                     let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
                     if let Some(growth)=growth{for line in growth.lines{claude_lines.push_back(line)}}
                     let mut fresh=if grew{crate::provider_cli::adapters::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
-                    crate::provider_cli::adapters::claude::workflows::fill_endings(&record,&mut fresh);
+                    crate::provider_cli::tasks::fill_endings(&crate::provider_cli::adapters::claude::Claude,&record,&mut fresh);
                     while claude_lines.len()>256{claude_lines.pop_front();}
                     fresh
                 }

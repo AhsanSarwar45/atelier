@@ -6,7 +6,7 @@
 //! the same facts. Those facts are the ones that stay true when a message is
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
-use crate::provider_cli::adapters::claude::workflows;
+use crate::provider_cli::{self, capabilities::Records, tasks, ProviderId};
 use super::{actor::ChatDb, liveness, protocol::Event, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
@@ -187,6 +187,11 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
     liveness::find_record(&config, external)
 }
 
+/// The reader of the records this chat's provider keeps.
+fn records_of(session: &Session) -> Option<&'static dyn Records> {
+    provider_cli::find(&ProviderId::stored(&session.provider)).ok()?.records().yes()
+}
+
 /// Close every task this chat left open that is shown to have ended, and say
 /// whether any of it is still alive.
 ///
@@ -210,6 +215,7 @@ pub async fn settle_background(
     if open.is_empty() {
         return Ok(false);
     }
+    let records = records_of(session);
     let notices = record.map(liveness::record_endings).unwrap_or_default();
     let calls: Vec<String> = open
         .iter()
@@ -235,8 +241,8 @@ pub async fn settle_background(
         let Some(id) = agent["id"].as_str() else { continue };
         let ending = if let Some(notice) = notices.get(id) {
             let mut notice = notice.clone();
-            if let Some(record) = record {
-                workflows::fill_endings(record, [&mut notice]);
+            if let (Some(records), Some(record)) = (records, record) {
+                tasks::fill_endings(records, record, [&mut notice]);
             }
             Some(notice)
         } else if agent["kind"] == "subagent" {
@@ -255,7 +261,8 @@ pub async fn settle_background(
                 Some(_) => Some(finished(id, "done", None)),
                 None => process_gone.then(|| {
                     let mut ending = finished(id, "stopped", None);
-                    for (field, value) in record.and_then(|record| workflows::finished_run(record, id)).into_iter().flatten() {
+                    let run = records.zip(record).and_then(|(records, record)| records.finished_run(record, id));
+                    for (field, value) in run.into_iter().flatten() {
                         ending[field] = value;
                     }
                     ending
@@ -286,15 +293,22 @@ pub async fn settle_background(
 }
 
 /// Correct the workflow rows an older version saved: it knew neither their
-/// agents nor their totals, and called finished ones stopped. Claude's own
-/// file says how each run ended. A corrected row has the current type, so
-/// this finds each row once.
+/// agents nor their totals, and called finished ones stopped. The provider's
+/// own record says how each run ended. A corrected row has the current type,
+/// so this finds each row once.
 pub async fn correct_saved_workflows(database: &ChatDb) -> Result<(), String> {
-    for (session_id, row) in database.agents_of_type(workflows::TASK_TYPE).await? {
+    for old_type in provider_cli::all().iter().filter_map(|cli| cli.records().yes()?.old_run_type()) {
+        correct_workflows_of(database, old_type).await?;
+    }
+    Ok(())
+}
+
+async fn correct_workflows_of(database: &ChatDb, old_type: &'static str) -> Result<(), String> {
+    for (session_id, row) in database.agents_of_type(old_type).await? {
         let Some(session) = database.get_session(session_id.clone()).await? else { continue };
         let Some(id) = row["id"].as_str() else { continue };
-        let mut edges = vec![json!({"type":"agent.identified", "agentId":id, "agentType":workflows::AGENT_TYPE})];
-        let run = record_of(&session).and_then(|record| workflows::finished_run(&record, id));
+        let mut edges = vec![json!({"type":"agent.identified", "agentId":id, "agentType":tasks::WORKFLOW})];
+        let run = records_of(&session).zip(record_of(&session)).and_then(|(records, record)| records.finished_run(&record, id));
         let over = matches!(row["state"].as_str(), Some("done" | "failed" | "stopped"));
         if over {
             edges.push(json!({"type":"agent.resumed", "agentId":id}));

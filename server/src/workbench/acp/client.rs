@@ -4,6 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::AcpNormalizer;
+use crate::provider_cli::tasks::SubagentSettings;
 use crate::provider_cli::{self, Account, ProviderId};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
@@ -1067,16 +1068,16 @@ async fn append(database: &ChatDb, events: Vec<Event>) -> Result<(), agent_clien
 }
 
 /**
- * Tell the chat which model and effort its Claude subagents run on, read from
- * each subagent's own record (bw-q2ldn).
+ * Tell the chat which model and effort its subagents run on, read from each
+ * subagent's own record (bw-q2ldn).
  *
- * Claude writes a reply to the record a moment after the adapter streams it,
- * so a subagent that has just answered may not be written down yet. It is asked
+ * A reply is written to the record a moment after it is streamed, so a
+ * subagent that has just answered may not be written down yet. It is asked
  * again a few times over the next half minute; a subagent still running is asked
  * again with its next report anyway.
  */
 async fn tell_subagent_settings(
-    settings: Arc<std::sync::Mutex<crate::provider_cli::adapters::claude::history::SubagentSettings>>,
+    settings: Arc<std::sync::Mutex<SubagentSettings>>,
     database: ChatDb,
     session: String,
     config: std::path::PathBuf,
@@ -1087,7 +1088,7 @@ async fn tell_subagent_settings(
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         let (found, waiting) = {
             let mut settings = settings.lock().unwrap();
-            let found = settings.poll(&config, &remote, &subagents);
+            let found = settings.poll(|| crate::workbench::liveness::find_record(&config, &remote), &subagents);
             (found, settings.waiting(&subagents))
         };
         let found: Vec<Event> = found
@@ -2650,7 +2651,8 @@ impl AcpDriver {
     }
 
     pub async fn connect(database: ChatDb, session: Session, create: bool) -> Result<Self, String> {
-        let provider = provider_cli::find(&ProviderId::stored(&session.provider))?.about().id;
+        let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+        let provider = cli.about().id;
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.
@@ -2715,14 +2717,10 @@ impl AcpDriver {
         let task_carries = carries.clone();
         let task_database = database.clone();
         let task_session = session.clone();
-        let task_agent_definitions = if provider == "codex" {
-            json!(crate::provider_cli::adapters::codex::history::agent_definitions(
-                Path::new(&session.cwd),
-                session.profile.as_deref(),
-            ))
-        } else {
-            json!([])
-        };
+        let account = super::super::profiles::ambient()
+            .map(|profiles| profiles.chat_dir(provider, session.profile.as_deref()));
+        let task_agent_definitions = json!(cli.agent_files().yes().zip(account.as_deref())
+            .map_or_else(Vec::new, |(files, account)| files.agents(account, Path::new(&session.cwd))));
         let pending_guidance = (!create_remote).then(|| task_policy.clone());
         let task_session_meta = session_meta(provider, &task_policy);
         let task_permissions = permissions.clone();
@@ -2794,17 +2792,10 @@ impl AcpDriver {
             let ready_reconcile = task_reconcile.clone();
             let updates_io = task_io.clone();
             let updates_replaying = replaying.clone();
-            // Where this chat's Claude record lives, for the subagents' own
-            // records: they say which model and effort each subagent runs on.
-            let subagent_config = (provider == "claude")
-                .then(|| {
-                    super::super::profiles::ambient()
-                        .map(|profiles| profiles.chat_dir("claude", task_session.profile.as_deref()))
-                })
-                .flatten();
-            let subagent_settings = Arc::new(std::sync::Mutex::new(
-                crate::provider_cli::adapters::claude::history::SubagentSettings::default(),
-            ));
+            // The subagents' own records, in this account's folder, say which
+            // model and effort each subagent runs on.
+            let subagent_settings = cli.records().yes().and_then(|records| records.subagent_settings()).zip(account)
+                .map(|(read, folder)| (Arc::new(std::sync::Mutex::new(SubagentSettings::new(read))), folder));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();
             let permission_broker = task_permissions.clone();
@@ -2855,11 +2846,11 @@ impl AcpDriver {
                             .map(str::to_string)
                             .collect();
                         append(&updates_db, events).await?;
-                        if let (Some(config), Some(remote), false) =
-                            (subagent_config.clone(), raw["sessionId"].as_str(), subagents.is_empty())
+                        if let (Some((settings, config)), Some(remote), false) =
+                            (subagent_settings.clone(), raw["sessionId"].as_str(), subagents.is_empty())
                         {
                             tokio::spawn(tell_subagent_settings(
-                                subagent_settings.clone(),
+                                settings,
                                 updates_db.clone(),
                                 updates_session.clone(),
                                 config,

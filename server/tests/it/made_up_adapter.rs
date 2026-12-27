@@ -7,7 +7,7 @@ use atelier::ai_run::FailureKind;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, Usage, Who,
 };
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -133,7 +133,7 @@ impl CliAdapter for MadeUp {
         Support::Yes(&MadeUp)
     }
 
-    fn records(&self) -> Support<()> {
+    fn records(&self) -> Support<dyn Records> {
         Support::No("Made Up keeps no chats that can be read.")
     }
 
@@ -254,6 +254,10 @@ impl AgentFiles for MadeUp {
             Place::new(At::Project, "instructions", "", Files::Named(&["MADEUP.md"])).creates("MADEUP.md"),
         ];
         PLACES
+    }
+
+    fn agents(&self, _: &Path, _: &Path) -> Vec<Value> {
+        Vec::new()
     }
 }
 
@@ -398,7 +402,7 @@ impl CliAdapter for Bare {
         Support::No("Bare reads no instruction files.")
     }
 
-    fn records(&self) -> Support<()> {
+    fn records(&self) -> Support<dyn Records> {
         Support::No("Bare keeps no chats.")
     }
 

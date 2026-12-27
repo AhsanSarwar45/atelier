@@ -1490,7 +1490,7 @@ pub fn handed_off(answer: &Value, tool_call_id: &str, title: &str) -> Option<Val
     Some(json!({
         "type":"agent.started", "agentId":task, "toolCallId":tool_call_id, "kind":kind,
         "what":what, "model":Value::Null,
-        "agentType":if workflow { super::workflows::AGENT_TYPE } else { task_type.as_str() }
+        "agentType":if workflow { crate::provider_cli::tasks::WORKFLOW } else { task_type.as_str() }
     }))
 }
 
@@ -1816,58 +1816,11 @@ fn subagent_settings(rows: &[Value]) -> (Option<String>, Option<String>) {
     (model, effort)
 }
 
-/**
- * Model and effort for each subagent a driven Claude chat has started.
- *
- * The adapter never says which model or effort a subagent runs on. The subagent's
- * own record does, on its first reply, so the driver asks here each time it
- * hears of a subagent, until that reply is written (bw-q2ldn).
- *
- * Said as `agent.identified`, not `agent.progress`: the panel keeps only each
- * subagent's newest progress, so a later count would drop it.
- */
-#[derive(Default)]
-pub struct SubagentSettings {
-    record: Option<PathBuf>,
-    known: HashSet<String>,
-}
-
-impl SubagentSettings {
-    /// One event for each named subagent whose settings are newly found.
-    /// `config` and `session` say where the chat's record is; it is looked
-    /// up once.
-    pub fn poll(&mut self, config: &Path, session: &str, agents: &[String]) -> Vec<Value> {
-        let wanted: Vec<&String> = agents.iter().filter(|agent| !self.known.contains(*agent)).collect();
-        if wanted.is_empty() {
-            return Vec::new();
-        }
-        if self.record.is_none() {
-            self.record = find_record(config, session);
-        }
-        let Some(record) = &self.record else {
-            return Vec::new();
-        };
-        let Some(stem) = record.file_stem() else {
-            return Vec::new();
-        };
-        let subagents = record.with_file_name(stem).join("subagents");
-        let mut found = Vec::new();
-        for agent in wanted {
-            let Some((model, effort)) = first_settings(&subagents.join(format!("agent-{agent}.jsonl"))) else {
-                continue;
-            };
-            self.known.insert(agent.clone());
-            found.push(json!({
-                "type":"agent.identified", "agentId":agent, "model":model, "effort":effort
-            }));
-        }
-        found
-    }
-
-    /// Whether any of these subagents' settings are still unknown.
-    pub fn waiting(&self, agents: &[String]) -> bool {
-        agents.iter().any(|agent| !self.known.contains(agent))
-    }
+/// The model and effort one subagent runs on, from its own record: its first
+/// reply names them, and the chat's record and the ACP messages do not.
+pub fn settings_of_subagent(record: &Path, agent: &str) -> Option<(String, Option<String>)> {
+    let subagents = record.with_file_name(record.file_stem()?).join("subagents");
+    first_settings(&subagents.join(format!("agent-{agent}.jsonl")))
 }
 
 /// A subagent file read only up to its first reply that names a model.
@@ -2326,7 +2279,7 @@ pub fn read_history(record: &Path) -> ClaudeHistory {
             .into_iter()
             .filter(|notice| !about_a_subagent(notice)),
     );
-    super::workflows::fill_endings(record, &mut events);
+    crate::provider_cli::tasks::fill_endings(&super::Claude, record, &mut events);
     if let Some(used) = spent.context {
         events.push(json!({"type":"context", "used":used, "window":spent.window}));
     }
@@ -3351,15 +3304,14 @@ mod tests {
             assert_eq!(event["effort"], "low", "{kind}");
         }
 
-        let config = record.parent().unwrap().parent().unwrap().parent().unwrap();
-        let mut settings = SubagentSettings::default();
+        let mut settings = crate::provider_cli::tasks::SubagentSettings::new(settings_of_subagent);
         let subagent = vec!["h1".to_string()];
-        assert!(settings.poll(config, CHAT, &["h2".to_string()]).is_empty(), "no record, nothing said");
-        let said = settings.poll(config, CHAT, &subagent);
+        assert!(settings.poll(|| Some(record.clone()), &["h2".to_string()]).is_empty(), "no record, nothing said");
+        let said = settings.poll(|| panic!("the record is looked up once"), &subagent);
         assert_eq!(said, vec![json!({
             "type":"agent.identified","agentId":"h1","model":"claude-haiku-5-5","effort":"low"
         })]);
-        assert!(settings.poll(config, CHAT, &subagent).is_empty(), "said once");
+        assert!(settings.poll(|| None, &subagent).is_empty(), "said once");
     }
 
     #[test]
