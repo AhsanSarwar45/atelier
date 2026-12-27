@@ -13,6 +13,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -251,9 +252,10 @@ def bilibili_api(path, query, cookie):
         if "details" in given.get("unreadable", []):
             return {"code": 0, "data": {"renamed": True}}
         parts = one.get("parts", [30])
+        # Bilibili states lengths in whole seconds, rounded up.
         return {"code": 0, "data": {"bvid": name, "aid": 1, "cid": 1, "title": one.get("title", f"Video {name}"), "desc": "Text", "owner": {"mid": one.get("mid", 77), "name": one.get("channel", "Maker")},
-                                    "duration": sum(parts), "pubdate": int(time.time()) - 86400 * 3, "stat": {"view": 14140}, "pic": f"https://i2.hdslb.com/{name}.jpg",
-                                    "pages": [{"cid": at + 1, "page": at + 1, "part": f"Part {at + 1}", "duration": length} for at, length in enumerate(parts)]}}
+                                    "duration": sum(map(math.ceil, parts)), "pubdate": int(time.time()) - 86400 * 3, "stat": {"view": 14140}, "pic": f"https://i2.hdslb.com/{name}.jpg",
+                                    "pages": [{"cid": at + 1, "page": at + 1, "part": f"Part {at + 1}", "duration": math.ceil(length)} for at, length in enumerate(parts)]}}
     if path.endswith("/playurl"):
         if "streams" in given.get("unreadable", []):
             return {"code": 0, "data": {"renamed": True}}
@@ -266,7 +268,7 @@ def bilibili_api(path, query, cookie):
             spare = [f"https://upos-b.bilivideo.com/{name}/{part}/{track}.m4s", f"https://upos-c.bilivideo.com/{name}/{part}/{track}.m4s"]
             return {"id": number, "baseUrl": f"https://upos-a.bilivideo.com/{name}/{part}/{track}.m4s", "base_url": f"https://upos-a.bilivideo.com/{name}/{part}/{track}.m4s", "backupUrl": spare, "backup_url": spare,
                     "bandwidth": rate * 1000, "codecs": codecs, "width": width, "height": height, "SegmentBase": {"Initialization": init, "indexRange": index}}
-        return {"code": 0, "data": {"timelength": length * 1000, "dash": {"duration": length, "video": [stream("137", 80, "avc1.640028"), stream("136", 64, "avc1.64001f"), stream("160", 16, "avc1.64000c")],
+        return {"code": 0, "data": {"timelength": round(length * 1000), "dash": {"duration": math.ceil(length), "video": [stream("137", 80, "avc1.640028"), stream("136", 64, "avc1.64001f"), stream("160", 16, "avc1.64000c")],
                                                                            "audio": [stream("140", 30280, "mp4a.40.2")]}}}
     if "/player/" in path:
         lists = given.get("captions", {}).get(name) if "SESSDATA" in (cookie or "") else None

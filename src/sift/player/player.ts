@@ -88,6 +88,9 @@ const SAVE_FROM = 3;
 const SEGMENT_END = 0.4;
 const UNDO_FOR = 5000;
 const SAY_FOR = 900;
+/** How near to a gap, in seconds, playback steps over it. */
+const GAP_WHILE_PLAYING = 0.1;
+const GAP_WHILE_WAITING = 1;
 /** Playback that waited this long is reported. */
 const PATIENCE = 60_000;
 
@@ -321,6 +324,13 @@ export class Player {
     const on = (names: string, act: () => void) => names.split(' ').forEach((name) => media.addEventListener(name, act, { signal }));
     on('loadeddata', () => this.set({ drawn: true }));
     on('play', () => this.ready && this.set({ paused: false, ended: false }));
+    // Sites round the length of a part up, so it ends with up to a second
+    // without media. Playback goes on to that gap and steps over it from
+    // there, or from where it stops before it: a browser stops earlier the
+    // faster it plays.
+    const gap = (distance: number) => this.shaka?.configure('streaming.gapDetectionThreshold', distance);
+    on('playing', () => gap(GAP_WHILE_PLAYING));
+    on('waiting', () => gap(GAP_WHILE_WAITING));
     on('playing', () => {
       this.wait(false);
       this.set({ paused: false, ended: false });

@@ -64,6 +64,34 @@ test('playback never jumps', async ({ page, request }) => {
   expect(await page.evaluate(() => (window as unknown as { jumps: string[] }).jumps)).toEqual([]);
 });
 
+/// given: a video in two parts, the first with 12.3 seconds of media in the 13 seconds that its site states
+/// when: playback at normal or double speed goes from the first part to the second
+/// then: only the time without media is left out, not the last words before it
+[1, 2].forEach((speed) => test(`the end of a part is played at speed ${speed}`, async ({ page, request }) => {
+  await sift(request, { BV1edges0001: { platform: 'bilibili', level: 70, duration: 33, creator: 'bl:77' } }, { videos: { BV1edges0001: { parts: [12.3, 20] } } });
+  await page.goto('/sift/video?id=bl:BV1edges0001&t=6');
+  await playing(page);
+  await page.evaluate((speed) => {
+    const video = document.querySelector('video')!;
+    video.playbackRate = speed;
+    const skipped: number[] = [];
+    let [last, when] = [video.currentTime, performance.now()];
+    const look = () => {
+      const [now, clock] = [video.currentTime, performance.now()];
+      const more = now - last - ((clock - when) / 1000) * speed;
+      if (more > 0.3) skipped.push(more);
+      [last, when] = [now, clock];
+      setTimeout(look, 10);
+    };
+    look();
+    Object.assign(window, { skipped });
+  }, speed);
+  await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(15);
+  const skipped = await page.evaluate(() => (window as unknown as { skipped: number[] }).skipped);
+  expect(skipped).toHaveLength(1);
+  expect(skipped[0]).toBeLessThan(0.7 + 0.15 * speed);
+}));
+
 /// given: a playing 4-minute video whose links expire
 /// when: playback reaches a part that is not loaded yet
 /// then: the server gets new links and playback goes on without an error message
