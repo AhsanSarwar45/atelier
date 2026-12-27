@@ -220,6 +220,9 @@ impl Sift {
 /// Measure the sound of scored videos, the best first.
 pub async fn listen(sift: Arc<Sift>) {
     sift.work(1, |sift, busy: Vec<String>| Box::pin(async move {
+        if sift.speech_is_needed() {
+            return None;
+        }
         let now = sift.clock.now();
         sift.report_error("the next sound", sift.store.read(|db| {
             let mut query = db.prepare_cached(

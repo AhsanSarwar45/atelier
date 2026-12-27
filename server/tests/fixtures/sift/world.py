@@ -35,6 +35,7 @@ STATE = {
     "refuse": [],          # yt-dlp identities that YouTube refuses, or "*"
     "refuseLinks": [],     # yt-dlp identities whose links are refused
     "slow": {},            # yt-dlp identity: seconds
+    "slowLinks": 0,        # seconds before a YouTube link answers
     "ytdlp": "2026.12.20", # the version that the download server offers
     "badYtdlp": [],        # versions whose lookups fail with an error of their own
     "stops": [],           # ids whose first link stops after 1 MB
@@ -363,7 +364,9 @@ def speech(given):
         if str(given.get(key, "")).startswith("/"):
             # Each sound has a tone of its own, so a test can tell which were mixed.
             tone = {"voice": 440, "rest": 880, "out": 1320}[key]
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={30 if key != 'out' else 3}", "-af", "volume=0.5", "-ar", "44100", given[key]], check=True)
+            ran = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={30 if key != 'out' else 3}", "-af", "volume=0.5", "-ar", "44100", given[key]])
+            if ran.returncode:
+                return {"id": given.get("id"), "error": f"{given[key]} could not be written"}
     return {"id": given.get("id"), **made, **STATE["speech"].get(do, {})}
 
 
@@ -482,6 +485,7 @@ class Handler(BaseHTTPRequestHandler):
             name, track, turn = query["id"][0], query["itag"][0], int(query["turn"][0])
             if turn <= STATE["expired"].get(name, 0) or query["as"][0] in STATE["refuseLinks"]:
                 return self.send(b"", 403)
+            time.sleep(STATE["slowLinks"])
             data = media(video(name)["duration"], track)
             if name in STATE["stops"] and turn == 1:
                 first = int((re.match(r"bytes=(\d+)", self.headers.get("Range", "")) or [0, 0])[1])

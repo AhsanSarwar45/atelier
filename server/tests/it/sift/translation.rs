@@ -86,10 +86,14 @@ async fn english_audio_replaces_only_the_voice() {
     let app = sift(json!({"videos": {"english001": {"language": "zh", "captions": {"zh": [[0, 4, "一。"], [4, 9, "二。"], [9, 14, "三。"]]}}}})).await;
     app.topic("Economy", &["english001"]).await;
     app.until("videos/yt:english001", "it is translated", |now| now["subtitleStatus"] == "done").await;
-    let piece = |name: String| async move { reqwest::get(format!("http://127.0.0.1:{}/api/sift/videos/yt:english001/english/1/{name}", app.port)).await.unwrap().error_for_status().unwrap().bytes().await.unwrap() };
-    let mut whole = piece("init".into()).await.to_vec();
-    for number in 0..3 {
-        whole.extend(piece(number.to_string()).await);
+    let piece = |name: String| reqwest::get(format!("http://127.0.0.1:{}/api/sift/videos/yt:english001/english/1/{name}", app.port));
+    let mut whole = piece("init".into()).await.unwrap().error_for_status().unwrap().bytes().await.unwrap().to_vec();
+    for number in 0.. {
+        let made = piece(number.to_string()).await.unwrap();
+        if made.status() == 404 {
+            break;
+        }
+        whole.extend(made.error_for_status().unwrap().bytes().await.unwrap());
     }
     let scratch = tempfile::tempdir().unwrap();
     let file = scratch.path().join("english.mp4");
@@ -107,6 +111,29 @@ async fn english_audio_replaces_only_the_voice() {
     assert!(english > 0.02 && rest > 0.02 && voice < rest / 50.0, "English {english}, original voice {voice}, other sounds {rest}");
     let (video, voice) = (tone(&sound, 22.0, 28.0, 220.0), tone(&sound, 22.0, 28.0, 440.0));
     assert!(video.max(voice) > 0.005, "the original sound is missing where nobody speaks");
+}
+
+/// given: a translated video whose original sound loads slowly
+/// when: a piece of its English sound is requested
+/// then: the English is spoken meanwhile, once for each passage, at the speed that fits its time
+#[tokio::test(flavor = "multi_thread")]
+async fn english_is_spoken_while_the_original_loads() {
+    let text = "This line has so many words that nobody could say all of them at a normal speed in only four seconds.";
+    let app = sift(json!({"videos": {"spoken0001": {"language": "zh", "captions": {"zh": [[0, 4, "一。"], [4, 9, "二。"], [9, 14, "三。"]]}}},
+        "ai": {"translate": {"lines": [{"n": 0, "en": text}, {"n": 1, "en": "A short line."}, {"n": 2, "en": "Another one."}]}}})).await;
+    app.topic("Economy", &["spoken0001"]).await;
+    app.until("videos/yt:spoken0001", "it is translated", |now| now["subtitleStatus"] == "done").await;
+    // The voice is chosen from other places first. Only then does a piece begin.
+    let piece = |number: u32| reqwest::get(format!("http://127.0.0.1:{}/api/sift/videos/yt:spoken0001/english/1/{number}", app.port));
+    assert_eq!(piece(2).await.unwrap().status(), 200);
+    app.world(json!({"slowLinks": 1.0})).await;
+    let before = app.asked(json!({"kind": "speech"})).await.len();
+    assert_eq!(piece(0).await.unwrap().status(), 200);
+    let done = app.asked(json!({"kind": "speech"})).await.split_off(before);
+    assert_eq!(done.first().map(|one| one["do"].clone()), Some(json!("speak")), "the original sound was loaded first: {done:?}");
+    let spoken: Vec<_> = done.iter().filter(|one| one["text"] == text).collect();
+    assert_eq!(spoken.len(), 1, "it was spoken more than once: {done:?}");
+    assert!(spoken[0]["speed"].as_f64().unwrap() > 1.2, "{spoken:?}");
 }
 
 /// given: more than 2 GB of cached sound

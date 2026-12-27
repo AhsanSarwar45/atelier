@@ -554,8 +554,10 @@ Settings.
   audio tracks, and works in Chrome and in Zen, a browser based on Firefox.
 - **New shared components:** seek bar, player controls, a "fill the window"
   mode and a small set of colours for controls on black.
-- **English audio** is made in 10-second pieces from the user's position. The
-  original voice is removed and the other sounds stay.
+- **English audio** is made in 5-second pieces from the user's position. The
+  original voice is removed and the other sounds stay. The English is spoken while
+  the original sound loads, at a speed chosen from the length of the text, so that
+  most sentences are spoken only once.
 - **Touch.** Two taps on the left or right third of the video jump 10 seconds back
   or ahead, and each further tap adds 10. In full screen, one tap shows or hides
   the controls, a slide up or down on the left half changes the brightness, and
@@ -638,6 +640,9 @@ its whole process on an error, so it must not be inside the server.
   update, the server downloads the matching version before the next speech job.
   A local build uses the program built from `speech/`.
 - It starts when needed and stops after 5 minutes without work.
+- English audio comes first. The background uses the program only when the user has
+  not needed it for a minute. A request that the player drops, because the user
+  jumped on, is finished, so that the models stay loaded.
 - `systemd-run --user --scope` starts it outside Atelier's service, with a
   limit of 3 GB and no swap. It ends when Atelier ends. Without systemd, a limit
   on the process itself is used.

@@ -1,7 +1,7 @@
 //! The English voice of a foreign video. The voice is separated from the
 //! other sounds, and the translated captions are spoken in its place.
 //!
-//! The sound is made in pieces of ten seconds, when the player asks for them,
+//! The sound is made in pieces of five seconds, when the player asks for them,
 //! and kept in the cache.
 
 use std::collections::VecDeque;
@@ -29,13 +29,15 @@ use super::{ffmpeg, pages, store, streams, Sift};
 pub const RATE: usize = 44_100;
 /// The samples in one block of AAC.
 const BLOCK: usize = 1024;
-/// The blocks of a piece.
-const BLOCKS: usize = 432;
+/// The blocks of a piece. A short one is made soon after a jump.
+const BLOCKS: usize = 216;
 /// The samples of a piece.
 pub const SEGMENT: usize = BLOCKS * BLOCK;
 /// What is separated before and after a piece: the separation garbles the
 /// first and last instants.
 const AROUND: usize = 40 * BLOCK;
+/// How much of the original voice is heard to choose the English one.
+const HEARD: usize = 432 * BLOCK;
 /// The blocks encoded before a piece, so that it goes on from the last one.
 const LEAD: usize = 3;
 /// How loud the original voice is made at most, in dB: as loud as the
@@ -57,8 +59,19 @@ const LONGEST: Duration = Duration::from_secs(90);
 const CACHE: u64 = 2_000_000_000;
 /// How many spoken passages are kept for the next piece.
 const SPOKEN: usize = 6;
+/// How long the English voice takes at normal speed, in seconds: for a letter,
+/// for a digit besides that, and how much less a whole passage takes. Measured
+/// on 90 real passages; half of them differ by at most 4%.
+const LETTER: f64 = 0.067;
+const DIGIT: f64 = 0.24;
+const PASSAGE: f64 = 0.45;
+/// The highest speed of the voice.
+const FASTEST: f64 = 1.5;
+/// How much a spoken passage can be shortened and still sound natural. One
+/// that is longer is spoken again.
+const SHORTENED: f64 = 1.1;
 /// Part of every name in the cache. Another way of making them has another.
-const VERSION: &str = "1";
+const VERSION: &str = "2";
 
 type Spoken = Arc<Vec<f32>>;
 
@@ -336,13 +349,13 @@ impl Part {
         if let Some(voice) = known()? {
             return Ok(voice);
         }
-        let samples = 2 * AROUND + SEGMENT;
+        let samples = 2 * AROUND + HEARD;
         let mut measured = None;
         // Music or silence at one place says nothing about the voice.
         for place in [0.4, 0.6, 0.2] {
             let from = ((self.seconds * place).round() * RATE as f64) as i64;
             let (voice, _) = self.separated(sift, &self.original(sift, from, samples).await?).await?;
-            let mono: Vec<f32> = voice.chunks_exact(2).map(|both| (both[0] + both[1]) / 2.0).skip(AROUND).take(SEGMENT).collect();
+            let mono: Vec<f32> = voice.chunks_exact(2).map(|both| (both[0] + both[1]) / 2.0).skip(AROUND).take(HEARD).collect();
             // Every third sample is close enough to 16,000 a second for a pitch below 350 Hz.
             let slow: Vec<f32> = mono.chunks_exact(3).map(|three| three.iter().sum::<f32>() / 3.0).collect();
             if let Some((level, pitch)) = level(&mono).zip(pitch(&slow).map(|pitch| pitch * RATE as f64 / 48_000.0)) {
@@ -357,7 +370,13 @@ impl Part {
     }
 }
 
-/// Speak `text` within `seconds`: a little faster when that is needed.
+/// The speed at which `text` is about `seconds` long.
+fn speed(text: &str, seconds: f64) -> f64 {
+    let normal = text.chars().count() as f64 * LETTER + text.chars().filter(char::is_ascii_digit).count() as f64 * DIGIT - PASSAGE;
+    (normal / seconds).clamp(1.0, FASTEST)
+}
+
+/// Speak a passage within its time: a little faster when that is needed.
 async fn speak(sift: &Sift, voice: &str, passage: &Passage) -> Result<Spoken, Trouble> {
     let most = passage.seconds.max(0.5);
     let key = format!("{voice}|{most:.1}|{}", passage.text);
@@ -371,9 +390,13 @@ async fn speak(sift: &Sift, voice: &str, passage: &Passage) -> Result<Spoken, Tr
         async { sift.speech(request, &["voice"], 60, true).await.map(|answer| answer["seconds"].as_f64().unwrap_or_default()).map_err(stopped) }
     };
     // A caption may have no words, such as a row of notes.
-    let mut length = if passage.text.chars().any(char::is_alphanumeric) { say(1.0).await? } else { 0.0 };
-    if length > most {
-        length = say((length / most * 1.03).min(1.5)).await?;
+    let mut length = 0.0;
+    if passage.text.chars().any(char::is_alphanumeric) {
+        let first = speed(&passage.text, most);
+        length = say(first).await?;
+        if length > most * SHORTENED && first < FASTEST {
+            length = say((first * length / most * 1.03).min(FASTEST)).await?;
+        }
     }
     let mut sound = Vec::new();
     if length > 0.0 {
@@ -414,21 +437,30 @@ async fn get(sift: &Arc<Sift>, part: &Part, number: usize) -> Result<Bytes, Trou
         return Ok(kept);
     }
     let (window, samples) = (from - AROUND as i64, 2 * AROUND + SEGMENT);
-    let sound = part.original(sift, window, samples).await?;
     let around = part.passages(&transcript, second(window), second(window + samples as i64));
     let louder = 10_f64.powf((SPEECH_LEVEL - voice.level).min(0.0) / 20.0) as f32;
-    let mut mixed = if around.is_empty() {
-        sound
-    } else {
+    let background = async {
+        let sound = part.original(sift, window, samples).await?;
+        if around.is_empty() {
+            return Ok(sound);
+        }
         let (original, mut rest) = part.separated(sift, &sound).await?;
         let keep = kept(&around, window, samples);
         rest.resize(samples * 2, 0.0);
         rest.iter_mut().zip(original).enumerate().for_each(|(at, (rest, voice))| *rest += voice * keep[at / 2]);
-        rest
+        Ok(rest)
     };
+    let english = async {
+        let mut spoken = Vec::new();
+        for passage in &around {
+            spoken.push(speak(sift, &voice.name, passage).await?);
+        }
+        Ok(spoken)
+    };
+    // The voice speaks while the original sound loads.
+    let (mut mixed, spoken) = tokio::try_join!(background, english)?;
     mixed.iter_mut().for_each(|value| *value *= louder);
-    for passage in &around {
-        let spoken = speak(sift, &voice.name, passage).await?;
+    for (passage, spoken) in around.iter().zip(spoken) {
         let place = (passage.start * RATE as f64) as i64 - window;
         for (at, value) in spoken.iter().enumerate() {
             let at = place + at as i64;
@@ -529,6 +561,15 @@ mod tests {
 
     fn lines(lines: &[(usize, f64, f64, &str)]) -> Vec<(usize, f64, f64, String)> {
         lines.iter().map(|(n, start, seconds, text)| (*n, *start, *seconds, text.to_string())).collect()
+    }
+
+    #[test]
+    fn a_passage_is_spoken_as_fast_as_its_time_needs() {
+        let text = "This line has so many words that nobody could say all of them at a normal speed in only four seconds.";
+        assert_eq!(speed(text, 10.0), 1.0);
+        assert!((speed(text, 5.0) - 1.26).abs() < 0.02, "{}", speed(text, 5.0));
+        assert_eq!(speed(text, 2.0), FASTEST);
+        assert!(speed("In 1998 it was 1500", 1.5) > speed("In that year it was", 1.5));
     }
 
     #[test]

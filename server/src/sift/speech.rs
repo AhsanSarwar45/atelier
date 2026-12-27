@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{oneshot, watch, Mutex};
 
 use super::ai::Stop;
 use super::downloads::SPEECH;
@@ -20,6 +20,10 @@ use super::{process, streams, Sift};
 
 /// It ends after this long without a request, in seconds.
 const IDLE: f64 = 300.0;
+/// The background waits until the user has not needed it for this long, in
+/// seconds. English audio needs it every few seconds, and a request of the
+/// background that is stopped each time would never end.
+const QUIET: f64 = 60.0;
 const MEMORY: &str = "MemoryMax=3G";
 
 struct Program {
@@ -32,15 +36,17 @@ struct Program {
 }
 
 pub struct Speech {
-    running: Mutex<Option<Program>>,
+    running: Arc<Mutex<Option<Program>>>,
     /// Requests of the user that wait or are being answered.
     asked: watch::Sender<usize>,
+    /// When the user last needed it, in seconds since 1970.
+    needed: AtomicU64,
     next: AtomicU64,
 }
 
 impl Default for Speech {
     fn default() -> Self {
-        Self { running: Mutex::default(), asked: watch::Sender::new(0), next: AtomicU64::new(1) }
+        Self { running: Arc::default(), asked: watch::Sender::new(0), needed: AtomicU64::new(0), next: AtomicU64::new(1) }
     }
 }
 
@@ -93,21 +99,23 @@ impl Program {
 }
 
 impl Sift {
+    /// Whether the user needs the speech program, so that the background waits.
+    pub fn speech_is_needed(&self) -> bool {
+        *self.speech.asked.borrow() > 0 || self.clock.now() < self.speech.needed.load(Ordering::Relaxed) as f64 + QUIET
+    }
+
     /// Ask the speech program. A request of the background gives way to one
-    /// of the user and is then made again.
+    /// of the user, and is made again once the user does not need it.
     pub async fn speech(&self, mut request: Value, models: &[&str], seconds: u64, asked: bool) -> Result<Value, Stop> {
-        let mut others = self.speech.asked.subscribe();
         let _asked = asked.then(|| Asked::new(&self.speech.asked));
+        if asked {
+            self.speech.needed.store(self.clock.now() as u64, Ordering::Relaxed);
+        }
         self.downloads.wait(&[&[SPEECH], models].concat()).await;
-        let mut running = loop {
-            if !asked {
-                others.wait_for(|many| *many == 0).await.map_err(|_| Stop::Again)?;
-            }
-            let running = self.speech.running.lock().await;
-            if asked || *others.borrow_and_update() == 0 {
-                break running;
-            }
-        };
+        let mut running = self.speech.running.clone().lock_owned().await;
+        if !asked && self.speech_is_needed() {
+            return Err(Stop::Wait);
+        }
         let place = self.downloads.place(SPEECH).ok_or(Stop::Wait)?;
         // Another version, or one that ended by itself.
         if running.as_mut().is_some_and(|program| program.place != place || !matches!(program.child.try_wait(), Ok(None))) {
@@ -120,21 +128,38 @@ impl Sift {
             None => start(place, self.downloads.models(), self.clock.now())?,
         };
         request["id"] = json!(self.speech.next.fetch_add(1, Ordering::Relaxed));
-        let answer = tokio::select! {
-            answer = tokio::time::timeout(Duration::from_secs(seconds), program.answer(&request)) => answer,
-            _ = others.wait_for(|many| !asked && *many > 0) => return Err(Stop::Again),
+        let clock = self.clock.clone();
+        let exchange = async move {
+            let answer = tokio::time::timeout(Duration::from_secs(seconds), program.answer(&request)).await;
+            program.used = clock.now();
+            if answer.is_ok() && matches!(program.child.try_wait(), Ok(None)) {
+                *running = Some(program);
+            }
+            answer.unwrap_or_else(|_| Err("It took too long".into())).map_err(Stop::Failed)
         };
-        let answer = answer.unwrap_or_else(|_| Err("It took too long".into()));
-        program.used = self.clock.now();
-        if matches!(program.child.try_wait(), Ok(None)) && answer.as_ref().err().is_none_or(|error| error != "It took too long") {
-            *running = Some(program);
+        if !asked {
+            let mut others = self.speech.asked.subscribe();
+            return tokio::select! {
+                answer = exchange => answer,
+                _ = others.wait_for(|many| *many > 0) => Err(Stop::Wait),
+            };
         }
-        answer.map_err(Stop::Failed)
+        // The user may jump to another place before the answer. The request is
+        // short, so it is finished, and the program keeps its models loaded.
+        let (tell, told) = oneshot::channel();
+        self.spawn(async move {
+            let _ = tell.send(exchange.await);
+        });
+        told.await.unwrap_or(Err(Stop::Again))
     }
 
     /// Recognise the speech of a whole video: its lines and its language.
     pub async fn recognise(&self, id: &str, found: &Found) -> Result<(Vec<Line>, Option<String>), Stop> {
         let failed = |why: String| Stop::Failed(format!("Speech recognition failed: {why}"));
+        // Before its sound is loaded.
+        if self.speech_is_needed() {
+            return Err(Stop::Wait);
+        }
         let desk = self.desk().map_err(failed)?;
         let (mut lines, mut language) = (Vec::new(), found.language.clone());
         for (at, part) in found.parts.iter().enumerate() {
