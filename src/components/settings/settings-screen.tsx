@@ -23,7 +23,7 @@ import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
-import { ToolButton } from '@/components/shell';
+import { AppLinks, ToolButton } from '@/components/shell';
 import { Row } from '@/components/ui/row';
 import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
@@ -94,6 +94,9 @@ export function SettingsScreen({
           {phone && open ? open.label : title}
         </h1>
         {bar}
+        <div className="ml-auto flex shrink-0 items-center">
+          <AppLinks />
+        </div>
       </div>
       <div className="flex min-h-0 flex-1">
         <nav

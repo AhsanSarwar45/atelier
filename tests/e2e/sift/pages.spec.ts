@@ -6,15 +6,18 @@ const many = (count: number, more: (at: number) => Old): Record<string, Old> =>
 
 /// given: five scored videos, one of them foreign with an English title, and one half watched
 /// when: For you is opened
-/// then: the best is first and larger than the others, and each card shows its score, creator, length and age, the English title with the original below it, and how far it was watched
+/// then: the best is first and larger than the others, and each card shows its score, creator, length and age, the English title with the original below it, and how far it was watched; every score bar has the same length, whatever moved the score
 test('For you shows a large first video and what each one is', async ({ page, request }) => {
   await sift(request, {
     best000001: { level: 90, title: 'The best one', channel: 'Good Shop' }, half000001: { level: 60, title: 'Half watched', position: 15, position_at: 1766700600 },
     fore000001: { level: 70, title: '价格上涨', title_en: 'Prices rise', language: 'zh', subtitle_status: 'done', subtitles: '[[0,4,"One."]]' },
-    other00001: { level: 40 }, other00002: { level: 30 },
+    other00001: { level: 40, title: 'Loud music', analysis: analysis(40, { sound: { music: 100, effects: 100, clips: [] } }) }, other00002: { level: 30 },
   });
   await page.goto('/sift');
   await expect(cards(page)).toHaveCount(5);
+  await expect(card(page, 'Loud music').getByRole('img', { name: /Background music/ })).toBeVisible();
+  const bars = await page.getByRole('img', { name: /^Score \d+ of 100$/ }).evaluateAll((all) => all.map((bar) => Math.round(bar.getBoundingClientRect().width)));
+  expect([bars.length, new Set(bars).size], 'five score bars of one length').toEqual([5, 1]);
   const first = cards(page).first();
   await expect(first).toContainText('The best one');
   await expect(first).toContainText('Good Shop');
@@ -215,7 +218,7 @@ test('the video page explains the score', async ({ page, request }) => {
 /// when: the points of Reasoning are changed and reset, and an own criterion is added from a suggestion
 /// then: the score of the video changes at once and returns, and the criterion is listed and can be deleted
 test('points and own criteria are changed in Settings', async ({ page, request }) => {
-  const api = await sift(request, { points0001: { level: 100 } });
+  const api = await sift(request, { points0001: { level: 60 } });
   const score = async () => (await api.get('videos/yt:points0001')).score as number;
   const before = await score();
   await page.goto('/settings?section=sift');

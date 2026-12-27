@@ -32,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
+import { SiftLink, SiftMenuItem } from '@/sift/menu';
 import { useTerminalShells } from '@/workbench/terminal-shells';
 
 interface Slot {
@@ -69,6 +70,11 @@ function TerminalButton() {
   return <ToolButton icon={<SquareTerminal />} label="Terminal" onClick={show} data-testid="open-terminal" />;
 }
 
+/** The links to the app's own pages, for every bar. */
+export function AppLinks() {
+  return <SiftLink />;
+}
+
 /**
  * The same two ways out, folded into one button on a phone.
  *
@@ -82,6 +88,7 @@ function ShellMenu() {
   const { show } = useTerminalShells();
   return (
     <HamburgerMenu data-testid="shell-menu" contentTestId="shell-menu-items" className="w-44">
+      <SiftMenuItem />
       <DropdownMenuItem data-testid="shell-menu-terminal" onSelect={() => show()}>
         <SquareTerminal aria-hidden="true" /> Terminal
       </DropdownMenuItem>
@@ -187,6 +194,7 @@ export function Shell({
             opposite ends of the bar. */}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <div className="hidden items-center gap-1 md:flex">
+            <AppLinks />
             <TerminalButton />
             <GlobalSettingsButton />
           </div>

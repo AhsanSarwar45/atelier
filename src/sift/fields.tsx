@@ -1,0 +1,102 @@
+/** The kinds of field Sift's settings are made of. */
+'use client';
+
+import { useEffect, useId, useState, type ReactNode } from 'react';
+
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+/** Radix has no empty value, so nothing chosen has one of its own. */
+const NONE = '-';
+
+export function Pick({ label, value, choices, onChange, none, disabled, className }: {
+  label: string;
+  value: string | null;
+  choices: Choice[];
+  onChange: (value: string | null) => void;
+  /** What choosing nothing is called, where that is a choice. */
+  none?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  // A value the list no longer has stays in use, so it stays in the list.
+  const all = value !== null && !choices.some((one) => one.value === value) ? [...choices, { value, label: value }] : choices;
+  return (
+    <Select value={value ?? (none ? NONE : '')} onValueChange={(next) => next && onChange(next === NONE ? null : next)} disabled={disabled}>
+      <SelectTrigger aria-label={label} className={cn('w-full sm:w-44', className)}>
+        <SelectValue placeholder="Select" />
+      </SelectTrigger>
+      <SelectContent>
+        {none && <SelectItem value={NONE}>{none}</SelectItem>}
+        {all.map((one) => (
+          <SelectItem key={one.value} value={one.value}>
+            {one.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** A number that is used when the user leaves the field or presses Enter. */
+export function NumberField({ label, caption, value, min, max, unit, whole, onChange }: {
+  label: string;
+  /** Its name where the row does not show it. */
+  caption?: string;
+  value: number;
+  min: number;
+  max: number;
+  unit?: string;
+  /** Has no fraction. */
+  whole?: boolean;
+  onChange: (value: number) => void;
+}) {
+  const [typed, setTyped] = useState(String(value));
+  useEffect(() => setTyped(String(value)), [value]);
+  const use = () => {
+    const next = Number(typed.replace('−', '-'));
+    if (!typed.trim() || !Number.isFinite(next)) return setTyped(String(value));
+    const bounded = Math.min(max, Math.max(min, whole ? Math.round(next) : next));
+    setTyped(String(bounded));
+    if (bounded !== value) onChange(bounded);
+  };
+  return (
+    <span className="flex items-center gap-2">
+      {caption && <span className="text-xs text-t-muted">{caption}</span>}
+      <Input
+        type="number"
+        aria-label={label}
+        min={min}
+        max={max}
+        value={typed}
+        className="w-20 tabular-nums"
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={use}
+        onKeyDown={(event) => event.key === 'Enter' && use()}
+      />
+      {unit && <span className="text-sm text-t-tertiary">{unit}</span>}
+    </span>
+  );
+}
+
+/** One setting whose controls belong together under its name. */
+export function Named({ name, description, children, className }: { name: string; description?: ReactNode; children: ReactNode; className?: string }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-3', className)}>
+      <div className="min-w-0 flex-1 basis-40">
+        <div id={id} className="text-sm font-medium text-t-secondary">
+          {name}
+        </div>
+        {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}

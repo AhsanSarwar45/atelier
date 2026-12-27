@@ -89,11 +89,14 @@ test('playback survives a restart of the server', async ({ page, request }) => {
   await watch(page, 'restart001');
   const run = process.env.WORKBENCH_E2E_RUN!;
   const before = await time(page);
+  const began = Date.now();
   await restartInstance({
     binary: process.env.ATELIER_BINARY!, serverPort: Number(process.env.BEADS_WEB_PORT), sidecarPort: Number(process.env.BEADS_WORKBENCH_PORT),
     env: process.env, healthUrl: `${process.env.BEADS_E2E_URL}/api/health`, logFile: join(run, 'server.log'),
   });
-  expect(await time(page), 'it played during the restart').toBeGreaterThan(before + 1);
+  const moved = (await time(page)) - before;
+  expect(moved, 'it played during the whole restart').toBeGreaterThan((Date.now() - began) / 1000 - 0.5);
+  await at(page, before + 3, 1);
   await slider(page, 'Seek').press('8');
   await at(page, 192, 4);
   await playing(page);
@@ -106,9 +109,14 @@ test('playback survives a restart of the server', async ({ page, request }) => {
 test('an update waits while a video page is open', async ({ page, request }) => {
   await sift(request, { update0001: { level: 70 } });
   let version = 'first';
+  let named = 0;
   await page.routeWebSocket(/\/api\//, (socket) => {
     const server = socket.connectToServer();
-    server.onMessage((message) => socket.send(typeof message === 'string' ? message.replace(/("version":\s*)"[^"]*"/, `$1"${version}"`) : message));
+    server.onMessage((message) => {
+      const frame = typeof message === 'string' ? JSON.parse(message) as { tag: string } : null;
+      if (frame?.tag === 'server') named += 1;
+      socket.send(frame?.tag === 'server' ? JSON.stringify({ tag: 'server', data: JSON.stringify({ version }) }) : message);
+    });
     socket.onMessage((message) => server.send(message));
     sockets.push(() => socket.close());
   });
@@ -122,7 +130,9 @@ test('an update waits while a video page is open', async ({ page, request }) => 
   await expect(button(page, 'Reload')).toBeVisible({ timeout: 20_000 });
   await playing(page);
   expect(await marked(), 'the video page was not reloaded').toBe(1);
+  named = 0;
   await page.goto('/sift?view=all');
+  await expect.poll(() => named, 'the page heard the second version').toBeGreaterThan(0);
   await mark();
   version = 'third';
   sockets.splice(0).forEach((close) => close());
@@ -207,9 +217,9 @@ test('the keyboard controls the player', async ({ page, request }) => {
   }
   const rate = () => page.evaluate(() => document.querySelector('video')!.playbackRate);
   await page.keyboard.press('Shift+>');
-  expect(await rate()).toBe(1.25);
+  await expect.poll(rate).toBe(1.25);
   await page.keyboard.press('Shift+<');
-  expect(await rate()).toBe(1);
+  await expect.poll(rate).toBe(1);
   await page.keyboard.press('m');
   await expect(button(player(page), 'Unmute')).toBeVisible();
   await page.keyboard.press('c');
@@ -220,9 +230,11 @@ test('the keyboard controls the player', async ({ page, request }) => {
   await expect(button(player(page), 'Theater')).toHaveAttribute('aria-pressed', 'true');
   expect(await width()).toBeGreaterThanOrEqual(usual);
   await page.keyboard.press('f');
-  await expect.poll(async () => (await player(page).boundingBox())!.height).toBe(page.viewportSize()!.height);
+  // A headless Firefox has a screen of its own size.
+  await expect.poll(async () => (await player(page).boundingBox())!.height - await page.evaluate(() => window.innerHeight)).toBe(0);
+  expect(await page.evaluate(() => window.innerHeight)).toBeGreaterThan(700);
   await page.keyboard.press('f');
-  await expect.poll(async () => (await player(page).boundingBox())!.height).toBeLessThan(page.viewportSize()!.height);
+  await expect.poll(async () => (await player(page).boundingBox())!.height - await page.evaluate(() => window.innerHeight)).toBeLessThan(0);
   await page.keyboard.press('Space');
   await playing(page);
   await page.keyboard.press('?');

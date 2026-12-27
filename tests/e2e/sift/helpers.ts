@@ -163,8 +163,9 @@ export async function watch(page: Page, id: string, more = ''): Promise<void> {
   await playing(page);
 }
 
-/** Playback's own time moves on. */
+/** Playback's own time moves on. A player that is still loading has no element yet, or one that stands at 0. */
 export async function playing(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => { const media = document.querySelector<HTMLMediaElement>('video, audio'); return !!media && !media.paused && media.playbackRate > 0 && media.readyState > 2; }), { timeout: 20_000, message: 'playback begins' }).toBe(true);
   const from = await time(page);
   await expect.poll(() => time(page), { timeout: 20_000, message: 'the video plays' }).toBeGreaterThan(from + 0.2);
 }

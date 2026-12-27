@@ -19,7 +19,8 @@ test('a disabled Sift adds nothing to any page', async ({ page, request }) => {
   await expect(page.getByText('Sift is disabled')).toBeVisible();
   await page.getByRole('link', { name: 'Open settings' }).click();
   await expect(page).toHaveURL(/section=sift/);
-  expect(await asked({}), 'requests to the outside').toEqual([]);
+  // Atelier itself reads the usage of every account while one of its pages is open.
+  expect((await asked({})).filter(({ kind }) => kind !== 'usage'), 'requests to the outside').toEqual([]);
 });
 
 /// given: Settings > Sift

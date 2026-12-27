@@ -10,9 +10,10 @@
 
 import { Suspense, useCallback, useMemo } from 'react';
 
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
+import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, MonitorPlay, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
@@ -45,6 +46,8 @@ import { SearchSettings } from '@/workbench/search-settings';
 import { StorageSettings } from '@/workbench/storage-settings';
 import { TerminalSettings } from '@/workbench/terminal-settings';
 
+const SiftSettings = dynamic(() => import('@/sift/settings').then((m) => m.SiftSettings));
+
 const SECTIONS: SettingsSectionDef[] = [
   { id: 'appearance', label: 'Appearance', hint: 'Theme, type', icon: <Palette /> },
   { id: 'notifications', label: 'Notifications', hint: 'Alerts, devices', icon: <Bell /> },
@@ -58,6 +61,7 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
   { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
   { id: 'limits', label: 'Usage limits', hint: 'Resume, stop levels', icon: <Gauge /> },
+  { id: 'sift', label: 'Sift', hint: 'YouTube, Bilibili', icon: <MonitorPlay /> },
   { id: 'memory', label: 'Memory', hint: 'Chat limit', icon: <MemoryStick /> },
   { id: 'storage', label: 'Storage', hint: 'Usage, cleanup', icon: <HardDrive /> },
   { id: 'terminal', label: 'Terminal', hint: 'Shell', icon: <SquareTerminal /> },
@@ -185,6 +189,7 @@ function Settings() {
       {known === 'search' && <SearchSettings />}
       {known === 'git' && <CommitMessageSettings />}
       {known === 'limits' && <LimitSettings />}
+      {known === 'sift' && <SiftSettings />}
       {known === 'memory' && <MemorySettings />}
       {known === 'storage' && <StorageSettings />}
       {known === 'terminal' && (
