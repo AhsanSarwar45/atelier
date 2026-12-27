@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::gate::Ask;
+use super::gate::{Ask, Turn};
 use super::{chapters, day, ytdlp, Captions, Found, Kind, Part, Row, Sheet, Site, Track, Trouble};
 use crate::sift::accounts::{Account, Copy};
 use crate::sift::{clock, Sift};
@@ -81,7 +81,7 @@ fn row(entry: &Value) -> Option<Row> {
 
 /// Look a video up. The identities are tried one after another until one
 /// gives its streams.
-pub async fn lookup(sift: &Sift, own: &str, account: Option<Account>) -> Result<Found, Trouble> {
+pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>) -> Result<Found, Trouble> {
     let last: Option<String> = sift.store.kept(LAST).ok().flatten();
     let mut order: Vec<&str> = if account.is_some() { WITH_ACCOUNT.to_vec() } else { Vec::new() };
     order.extend(IDENTITIES.iter().filter(|name| Some(**name) == last.as_deref()));
@@ -90,6 +90,10 @@ pub async fn lookup(sift: &Sift, own: &str, account: Option<Account>) -> Result<
     let mut poor = None;
     for (at, identity) in order.iter().enumerate() {
         if at > 0 {
+            // Another request was refused as every identity in the meantime.
+            if sift.gate(Site::YouTube).pauses(sift.clock.now(), turn) {
+                break;
+            }
             sift.gate(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
         }
         let cookies = account.as_ref().filter(|_| WITH_ACCOUNT.contains(identity)).map(Account::copy).transpose().map_err(Trouble::Offline)?;

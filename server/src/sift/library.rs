@@ -9,7 +9,7 @@ use axum::extract::Query;
 use axum::http::HeaderMap;
 use axum::{Extension, Json};
 use rusqlite::types::Value as Sql;
-use rusqlite::{params_from_iter, Connection, Row};
+use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -41,6 +41,8 @@ pub struct Wanted {
     days: Option<i64>,
     offset: usize,
     limit: Option<usize>,
+    /// These videos only, with commas between their IDs. Nothing else applies.
+    ids: String,
 }
 
 impl Wanted {
@@ -70,6 +72,7 @@ pub async fn list(Extension(sift): On, Query(wanted): Query<Wanted>) -> Result<(
 pub fn answer(sift: &Sift, wanted: &Wanted) -> Result<Value, Refused> {
     let limit = wanted.limit.unwrap_or(30).clamp(1, PAGE);
     let page = match wanted.view.as_str() {
+        _ if !wanted.ids.is_empty() => these(sift, wanted)?,
         "forYou" => for_you(sift, wanted, limit)?,
         "" | "all" if wanted.sort == "order" => in_order(sift, wanted, limit)?,
         "" | "all" | "library" => found(sift, wanted, limit)?,
@@ -82,6 +85,15 @@ pub fn answer(sift: &Sift, wanted: &Wanted) -> Result<Value, Refused> {
         }
     }
     Ok(json!({"total": page.total, "items": items}))
+}
+
+/// The videos that were asked for by ID, without those that no longer exist.
+fn these(sift: &Sift, wanted: &Wanted) -> Result<Page, String> {
+    let ids: Vec<String> = sift.store.read(|db| {
+        let mut known = db.prepare_cached("SELECT id FROM video WHERE id = ?1")?;
+        wanted.ids.split(',').take(PAGE).filter_map(|id| known.query_row([id], |row| row.get(0)).optional().transpose()).collect()
+    })?;
+    Ok(Page { total: ids.len(), ids, different: BTreeMap::new() })
 }
 
 /// The queue in the order in which it is scored.

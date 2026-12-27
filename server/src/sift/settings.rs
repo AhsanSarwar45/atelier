@@ -107,6 +107,17 @@ pub enum Part {
     Translation,
 }
 
+impl Part {
+    /// How large a model it needs.
+    fn size(self) -> ModelSize {
+        match self {
+            Part::Scoring => ModelSize::Large,
+            Part::Sorting => ModelSize::Medium,
+            Part::Translation => ModelSize::Small,
+        }
+    }
+}
+
 impl Settings {
     /// Whether the user understands `language` (`en`, `en-GB`).
     pub fn understands(&self, language: &str) -> bool {
@@ -122,14 +133,12 @@ impl Settings {
             Part::Sorting => &self.ai.sorting,
             Part::Translation => &self.ai.translation,
         };
-        let follows = own.provider.is_none() || own.provider == main.provider && own.profile.is_none();
+        let follows = own.provider.is_none();
         let provider = own.provider.clone().or_else(|| main.provider.clone())?;
-        let size = match part {
-            Part::Scoring => return main.model.is_some().then(|| main.clone()),
-            Part::Sorting => ModelSize::Medium,
-            Part::Translation => ModelSize::Small,
-        };
-        let model = own.model.clone().or_else(|| usual(&provider, size))?;
+        if part == Part::Scoring {
+            return main.model.is_some().then(|| main.clone());
+        }
+        let model = own.model.clone().or_else(|| usual(&provider, part.size()))?;
         Some(Choice { profile: if follows { main.profile.clone() } else { own.profile.clone() }, provider: Some(provider), model: Some(model), effort: own.effort.clone() })
     }
 }
@@ -139,13 +148,20 @@ pub fn usual(provider: &str, size: ModelSize) -> Option<String> {
     provider_cli::find(provider)?.one_shot()?.model(size).map(String::from)
 }
 
-/// The agents that can score: they read images and name the pages a search found.
-pub fn offered() -> Vec<Value> {
+/// The agents that can do `part`, with the model Sift chooses by itself and the
+/// ones it knows by name. Scoring needs one that reads images and names the
+/// pages a search found.
+pub fn offered(part: Part) -> Vec<Value> {
     provider_cli::all().iter()
-        .filter_map(|cli| Some((cli.provider(), cli.one_shot()?.supports())))
-        .filter(|(_, can)| can.images && can.web && can.sources && can.schema)
-        .map(|(provider, can)| json!({"provider": provider, "images": can.images, "webSearch": can.sources,
-            "model": usual(provider, ModelSize::Large), "effort": "high"}))
+        .filter_map(|cli| Some((cli.provider(), cli.one_shot()?)))
+        .map(|(provider, runs)| (provider, runs.supports(), runs.without_effort()))
+        .filter(|(_, can, _)| part != Part::Scoring || can.images && can.web && can.sources && can.schema)
+        .map(|(provider, can, without_effort)| {
+            let mut models: Vec<_> = [ModelSize::Large, ModelSize::Medium, ModelSize::Small].into_iter().filter_map(|size| usual(provider, size)).collect();
+            models.dedup();
+            json!({"provider": provider, "images": can.images, "webSearch": can.sources, "models": models,
+                "withoutEffort": without_effort, "model": usual(provider, part.size()), "effort": (part == Part::Scoring).then_some("high")})
+        })
         .collect()
 }
 
@@ -187,7 +203,7 @@ pub fn keep(db: &rusqlite::Transaction, settings: &Settings) -> Result<(), Strin
 }
 
 impl Settings {
-    fn with(&self, changes: &Value) -> Result<Self, String> {
+    pub fn with(&self, changes: &Value) -> Result<Self, String> {
         let mut whole = serde_json::to_value(self).map_err(|error| error.to_string())?;
         merge(&mut whole, changes);
         let next: Self = serde_json::from_value(whole).map_err(|error| format!("These settings are not valid: {error}"))?;
@@ -197,7 +213,7 @@ impl Settings {
 
     fn check(&self, before: &Settings) -> Result<(), String> {
         if let Some(provider) = self.ai.scoring.provider.as_deref().filter(|_| self.ai.scoring != before.ai.scoring) {
-            if !offered().iter().any(|one| one["provider"] == provider) {
+            if !offered(Part::Scoring).iter().any(|one| one["provider"] == provider) {
                 return Err(format!("{provider} cannot score videos: scoring needs image input and web search."));
             }
         }

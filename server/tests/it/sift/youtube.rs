@@ -156,7 +156,6 @@ async fn an_update_is_used_when_both_are_refused() {
     app.world(json!({"ytdlp": "2026.12.28", "refuse": ["*"]})).await;
     app.later(90_000.0, 20.0);
     app.until_asked(json!({"kind": "yt-dlp", "version": "2026.12.28"}), 1).await;
-    app.world(json!({"refuse": []})).await;
-    app.post("videos/yt:both000001/prepare", json!({"opened": true})).await;
+    // Refused until then: the version in use is asked after the new one.
     app.until("status", "the new version is in use", |now| now["ytDlp"] == "2026.12.28").await;
 }

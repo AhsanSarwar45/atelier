@@ -13,7 +13,6 @@ use super::points;
 use super::queue::{self, Pick};
 use super::search::{line_of, reads};
 use super::settings::{Choice, Part};
-use super::sources::gate::Turn;
 use super::sources::{Found, Trouble};
 use super::store::json;
 use super::videos::Line;
@@ -118,7 +117,7 @@ async fn score_video(sift: &Arc<Sift>, pick: &Pick) -> Result<(), Stop> {
     let review = pick.again && !pick.asked && video.transcript.is_some() && video.reading.is_some();
     let found = match review {
         true => None,
-        false => Some(sift.lookup(id, if pick.asked { Turn::Asked } else { Turn::Background }, 0.0).await.map_err(stop)?),
+        false => Some(sift.lookup(id, pick.turn(), 0.0).await.map_err(stop)?),
     };
     if let Some(found) = &found {
         if !found.row.title.trim().is_empty() {

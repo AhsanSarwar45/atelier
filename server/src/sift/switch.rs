@@ -56,6 +56,7 @@ impl Switch {
                 if let Err(error) = switch.start() {
                     tracing::error!("Sift could not be started: {error}");
                 }
+                switch.report().await;
             });
         }
         switch
@@ -161,20 +162,41 @@ impl Switch {
         }
     }
 
-    pub(super) async fn set(&self, enabled: bool) -> Result<(), Refused> {
+    pub(super) async fn set(&self, enabled: bool, scoring: Option<Value>) -> Result<(), Refused> {
+        let settings = scoring.map(|scoring| json!({"ai": {"scoring": scoring}}));
         if enabled {
             if let Some(reason) = unsupported() {
                 return Err(Refused::bad(reason));
             }
+            if let Some(settings) = &settings {
+                settings::Settings::default().with(settings).map_err(Refused::bad)?;
+            }
         }
         let _changing = self.changing.lock().await;
         self.remember(enabled).map_err(|error| format!("The switch could not be saved: {error}"))?;
-        if enabled {
-            self.start()?;
+        let done = if enabled {
+            self.start().and_then(|()| match (settings, self.running()) {
+                (Some(settings), Some(sift)) => sift.settings.change(&sift.store, &settings).map(drop),
+                _ => Ok(()),
+            })
         } else {
             self.stop().await;
+            Ok(())
+        };
+        self.report().await;
+        Ok(done?)
+    }
+
+    /// Tell every page of the app that Sift was enabled, disabled or deleted.
+    async fn report(&self) {
+        if let Err(error) = self.workbench.database().record_change("sift", "switch".into(), None).await {
+            tracing::warn!("Sift: its switch could not be reported: {error}");
         }
-        Ok(())
+    }
+
+    /// What every page asks: whether Sift is enabled, and why it does not run.
+    pub(super) fn brief(&self) -> Value {
+        json!({"enabled": self.enabled(), "error": *self.failed.lock().unwrap_or_else(PoisonError::into_inner)})
     }
 
     /// Delete the data, the chats and the project of a disabled Sift.
@@ -194,6 +216,7 @@ impl Switch {
         }
         remove(&self.folder())?;
         *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.report().await;
         Ok(())
     }
 
@@ -223,14 +246,14 @@ impl Switch {
             "download": download,
             "data": {"bytes": bytes, "chats": chats},
             "oldApp": old_app().is_some_and(|folder| folder.join("sift.db").is_file()),
-            "ai": {"offered": settings::offered(), "suggested": self.suggested()},
+            "ai": {"offered": settings::offered(settings::Part::Scoring), "suggested": self.suggested()},
         }))
     }
 
     /// The agent the enabling dialog shows first: the user's default for new
     /// chats when it can score, else the first that can.
     fn suggested(&self) -> Value {
-        let offered = settings::offered();
+        let offered = settings::offered(settings::Part::Scoring);
         let chosen = crate::routes::new_chat::default_account(&self.database);
         let named = chosen.as_ref().and_then(|(provider, _)| offered.iter().find(|one| one["provider"] == *provider));
         let mut suggested = named.or(offered.first()).cloned().unwrap_or(Value::Null);

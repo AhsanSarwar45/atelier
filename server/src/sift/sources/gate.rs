@@ -52,8 +52,18 @@ struct State {
     /// The background asks nothing before this.
     until: f64,
     unreadable: bool,
+    /// Whoever waits for a turn, in the order they came.
     #[serde(skip)]
-    waiting: [usize; 4],
+    waiting: Vec<Waiter>,
+    #[serde(skip)]
+    came: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Waiter {
+    number: u64,
+    turn: Turn,
+    ask: Ask,
 }
 
 pub struct Gate {
@@ -74,15 +84,14 @@ impl Gate {
 
     /// Wait until a request may be sent, and count it.
     pub async fn turn(&self, clock: &Clock, store: &Store, turn: Turn, ask: Ask) {
-        let _waiting = Waiting::new(self, turn);
+        let waiting = Waiting::new(self, turn, ask);
         let mut moved = self.moved.subscribe();
         loop {
             let at = {
                 let mut state = self.held();
                 let now = clock.now();
-                let first = !state.waiting[..turn as usize].iter().any(|count| *count > 0);
                 match state.next(turn, ask, now) {
-                    at if at <= now && first => {
+                    at if at <= now && state.is_first(waiting.1, now) => {
                         state.count(now, ask);
                         self.keep(store, &state);
                         return;
@@ -109,6 +118,11 @@ impl Gate {
     /// When the background may ask next.
     pub fn next(&self, now: f64, ask: Ask) -> f64 {
         self.held().next(Turn::Background, ask, now)
+    }
+
+    /// Whether the site refused a request and this one has to wait for the pause to end.
+    pub fn pauses(&self, now: f64, turn: Turn) -> bool {
+        turn > Turn::Asked && self.held().until > now
     }
 
     /// Remember what the site's answer says about the requests to come.
@@ -176,6 +190,18 @@ impl State {
         [self.until, apart, place(false, MOST), searches].into_iter().fold(0.0, f64::max)
     }
 
+    fn wait(&mut self, turn: Turn, ask: Ask) -> Waiter {
+        self.came += 1;
+        let waiter = Waiter { number: self.came, turn, ask };
+        self.waiting.push(waiter);
+        waiter
+    }
+
+    /// Whether nobody goes before this one who could go now.
+    fn is_first(&self, one: Waiter, now: f64) -> bool {
+        !self.waiting.iter().any(|other| (other.turn, other.number) < (one.turn, one.number) && self.next(other.turn, other.ask, now) <= now)
+    }
+
     fn shown(&self, now: f64) -> &'static str {
         match () {
             () if self.until > now => "refusing",
@@ -186,18 +212,54 @@ impl State {
 }
 
 /// One that waits for its turn, for as long as it does.
-struct Waiting<'a>(&'a Gate, Turn);
+struct Waiting<'a>(&'a Gate, Waiter);
 
 impl<'a> Waiting<'a> {
-    fn new(gate: &'a Gate, turn: Turn) -> Self {
-        gate.held().waiting[turn as usize] += 1;
-        Self(gate, turn)
+    fn new(gate: &'a Gate, turn: Turn, ask: Ask) -> Self {
+        Self(gate, gate.held().wait(turn, ask))
     }
 }
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.held().waiting[self.1 as usize] -= 1;
+        self.0.held().waiting.retain(|one| one.number != self.1.number);
         self.0.moved.send_replace(());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: f64 = 1_798_000_000.0;
+
+    /// given: a background lookup and a search for a new topic
+    /// when: the hour still has a place for the search, and when it has none
+    /// then: the search goes first, but only while it can go at all
+    #[test]
+    fn a_search_that_has_to_wait_an_hour_holds_up_nothing() {
+        let mut state = State::default();
+        let lookup = state.wait(Turn::Background, Ask::Lookup);
+        let search = state.wait(Turn::First, Ask::Search);
+        assert!(state.is_first(search, NOW) && !state.is_first(lookup, NOW));
+        for at in 0..MOST_SEARCHES {
+            state.count(NOW - 1000.0 + at as f64, Ask::Search);
+        }
+        assert!(state.next(Turn::First, Ask::Search, NOW) > NOW + 1000.0);
+        assert!(state.is_first(lookup, NOW));
+    }
+
+    /// given: a search and then a lookup of the same importance
+    /// when: the search went and another one comes
+    /// then: the lookup goes before it
+    #[test]
+    fn those_of_the_same_importance_go_in_the_order_they_came() {
+        let mut state = State::default();
+        let search = state.wait(Turn::First, Ask::Search);
+        let lookup = state.wait(Turn::First, Ask::Lookup);
+        assert!(state.is_first(search, NOW) && !state.is_first(lookup, NOW));
+        state.waiting.retain(|one| one.number != search.number);
+        let next = state.wait(Turn::First, Ask::Search);
+        assert!(state.is_first(lookup, NOW) && !state.is_first(next, NOW));
     }
 }

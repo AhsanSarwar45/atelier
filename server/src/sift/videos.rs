@@ -64,10 +64,14 @@ impl Sift {
         let mut held = match turn {
             // The user waits for this one only, and not behind the background.
             Turn::Opened => slot.lock().await,
-            _ => {
+            _ => loop {
                 self.gate(site).turn(&self.clock, &self.store, turn, Ask::Lookup).await;
-                slot.lock().await
-            }
+                let held = slot.lock().await;
+                // The site may have refused the one that had this video.
+                if !self.gate(site).pauses(self.clock.now(), turn) {
+                    break held;
+                }
+            },
         };
         if let Some(found) = held.clone().filter(usable) {
             return Ok(found);
@@ -76,7 +80,7 @@ impl Sift {
             let account = self.account(site);
             let opened = turn == Turn::Opened;
             match site {
-                Site::YouTube => youtube::lookup(self, own, account.filter(|_| opened)).await,
+                Site::YouTube => youtube::lookup(self, own, turn, account.filter(|_| opened)).await,
                 // Bilibili gives its captions only to somebody who is signed in.
                 Site::Bilibili => bilibili::lookup(self, own, account.as_ref().map(|account| account.header.as_str()), opened).await,
             }

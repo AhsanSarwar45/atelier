@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::jobs::TRIES;
 use super::settings::Part;
-use super::sources::gate::Ask;
+use super::sources::gate::{Ask, Turn};
 use super::sources::Site;
 use super::{Sift, What};
 
@@ -41,6 +41,18 @@ pub struct Pick {
     pub asked: bool,
     /// It has a score, and only its claims were never checked.
     pub again: bool,
+    /// One of the first videos of a new topic.
+    pub first: bool,
+}
+
+impl Pick {
+    pub fn turn(&self) -> Turn {
+        match () {
+            () if self.asked => Turn::Asked,
+            () if self.first => Turn::First,
+            () => Turn::Background,
+        }
+    }
 }
 
 /// What was scored in the last day, or is being scored.
@@ -237,7 +249,7 @@ fn next_asked(sift: &Sift, busy: &[Pick]) -> Result<Option<Pick>, String> {
         let mut query = db.prepare_cached(
             "SELECT video.id, video.topic, video.status = 'scored' FROM job JOIN video ON video.id = job.subject
              WHERE kind = 'score' AND asked IS NOT NULL AND tries < ?1 AND not_before <= ?2 ORDER BY asked")?;
-        let picks = query.query_map((TRIES, now), |row| Ok(Pick { id: row.get(0)?, topic: row.get(1)?, asked: true, again: row.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let picks = query.query_map((TRIES, now), |row| Ok(Pick { id: row.get(0)?, topic: row.get(1)?, asked: true, again: row.get(2)?, first: false }))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(picks.into_iter().find(|pick| !busy.iter().any(|one| one.id == pick.id)))
     })
 }
@@ -256,7 +268,7 @@ fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option
             videos.retain(|video| !busy_here(&video.id) && !resting.contains(&video.id) && open.contains(&video.site.as_str()));
             let videos = in_order(videos, topic, &lately, average, now);
             let site = next_site(db, topic, &videos, &lately)?;
-            Ok(videos.into_iter().find(|video| Some(&video.site) == site.as_ref()).map(|video| Pick { id: video.id, topic: Some(topic), asked: false, again: false }))
+            Ok(videos.into_iter().find(|video| Some(&video.site) == site.as_ref()).map(|video| Pick { id: video.id, topic: Some(topic), asked: false, again: false, first: false }))
         };
         // The first videos of a new topic, whatever the daily limit is.
         let mut query = db.prepare_cached("SELECT id, head_start FROM topic WHERE enabled AND head_start > 0 ORDER BY created, id")?;
@@ -265,7 +277,7 @@ fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option
         for (topic, left) in new {
             if busy.iter().filter(|pick| pick.topic == Some(topic) && !pick.asked && !pick.again).count() < left {
                 if let Some(pick) = pick_from(topic)? {
-                    return Ok(Some(pick));
+                    return Ok(Some(Pick { first: true, ..pick }));
                 }
             }
         }
@@ -278,7 +290,7 @@ fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;
                 if !busy_here(&id) && !resting.contains(&id) {
-                    return Ok(Some(Pick { id, topic: row.get(1)?, asked: false, again: true }));
+                    return Ok(Some(Pick { id, topic: row.get(1)?, asked: false, again: true, first: false }));
                 }
             }
             Ok(None)

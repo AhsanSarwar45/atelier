@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::store::CLOSED;
+use super::settings::{offered, Part};
 use super::sources::{Site, Trouble};
 use super::{accounts, chats, english, import, library, pages, player, topics, translation, Sift, Switch, What};
 
@@ -76,6 +77,7 @@ pub type On = Extension<Arc<Sift>>;
 pub fn routes(switch: Arc<Switch>) -> Router {
     let settings = Router::new()
         .route("/settings/sift", get(switch_state).put(change_switch).delete(delete_data))
+        .route("/settings/sift/enabled", get(|State(switch): State<Arc<Switch>>| async move { Json(switch.brief()) }))
         .route("/settings/sift/retry", post(try_again))
         .with_state(switch.clone());
     let pages = Router::new()
@@ -143,13 +145,15 @@ async fn switch_state(State(switch): State<Arc<Switch>>) -> Answer {
 #[derive(Deserialize)]
 struct Wanted {
     enabled: bool,
+    /// The scoring AI chosen in the enabling dialog.
+    scoring: Option<Value>,
 }
 
 async fn change_switch(State(switch): State<Arc<Switch>>, Json(wanted): Json<Wanted>) -> Answer {
     // The change goes on when the page that asked for it is closed.
     let changing = tokio::spawn({
         let switch = switch.clone();
-        async move { switch.set(wanted.enabled).await }
+        async move { switch.set(wanted.enabled, wanted.scoring).await }
     });
     changing.await.map_err(|error| error.to_string())??;
     switch.state().await.map(Json)
@@ -188,7 +192,10 @@ async fn read_settings(Extension(sift): On) -> Answer {
 fn settings_answer(sift: &Arc<Sift>) -> Answer {
     let settings = sift.settings.now();
     let mut answer = serde_json::to_value(&*settings).map_err(|error| error.to_string())?;
-    answer["ai"]["scoring"]["offered"] = json!(super::settings::offered());
+    for (name, part) in [("scoring", Part::Scoring), ("sorting", Part::Sorting), ("translation", Part::Translation)] {
+        answer["ai"][name]["offered"] = json!(offered(part));
+        answer["ai"][name]["used"] = json!(settings.agent(part));
+    }
     answer["custom"] = json!(sift.own_criteria()?);
     answer["usage"] = sift.usage();
     answer["defaults"] = json!(super::points::defaults());

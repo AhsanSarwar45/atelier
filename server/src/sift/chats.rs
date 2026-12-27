@@ -80,7 +80,7 @@ impl Sift {
     /// first there is.
     fn chat_agent(&self) -> Option<(String, Option<String>)> {
         crate::routes::new_chat::default_account(&self.database)
-            .or_else(|| Some((settings::offered().first()?["provider"].as_str()?.to_string(), None)))
+            .or_else(|| Some((settings::offered(settings::Part::Scoring).first()?["provider"].as_str()?.to_string(), None)))
     }
 }
 
