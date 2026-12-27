@@ -4,6 +4,7 @@
 //! Dropping the future [`run`] returns cancels the run: its processes end and
 //! its record says `cancelled`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,16 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::Database;
+use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
+use crate::provider_cli::{self, CliAdapter};
+use crate::workbench::{profiles, sdk_error_text, usage_stop};
+
+mod places;
+mod process;
+pub(crate) mod records;
+mod schema;
+
+pub use records::{mark_interrupted, records};
 
 /// How many runs one account has at once. Others wait for a place, and those
 /// the user is waiting for go first.
@@ -27,6 +38,8 @@ pub struct Request {
     pub profile: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Replaces the provider's own system prompt. The account's instructions,
+    /// hooks and servers are then left out too.
     pub system: Option<String>,
     pub prompt: String,
     pub images: Vec<Image>,
@@ -110,6 +123,12 @@ pub struct Failure {
     pub resets: Option<String>,
 }
 
+impl Failure {
+    fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into(), resets: None }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
     UsageLimit,
@@ -145,21 +164,118 @@ pub struct Record {
 }
 
 /// Run `request` and keep its record in `records`.
-pub async fn run(_records: Option<Arc<Database>>, _request: Request) -> Result<Reply, Failure> {
-    Err(Failure {
-        kind: FailureKind::Unavailable,
-        message: "The AI run service is not built yet.".into(),
-        resets: None,
+///
+/// The time limit starts with the program, not while the run waits for a
+/// place on its account. A run that never starts leaves no record.
+pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Reply, Failure> {
+    let chosen = chosen(request.provider.as_deref())?;
+    let provider = chosen.cli.provider();
+    let profile = request.profile.as_deref();
+    let stopped = || match usage_stop::refusal(provider, profile) {
+        Some(refused) => Err(Failure::new(FailureKind::StopLevel, refused)),
+        None => Ok(()),
+    };
+    stopped()?;
+    let account = usage_stop::account_key(provider, profile);
+    let _place = places::take(&account, request.waited_for).await;
+    stopped()?;
+
+    let failed = |error: std::io::Error| Failure::new(FailureKind::Failed, format!("The agent could not be started: {error}"));
+    // An empty folder, so the agent reads no project's instructions, and one
+    // no other user of the computer can look into: it holds the prompt.
+    let mut folder = tempfile::Builder::new();
+    #[cfg(unix)]
+    folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    let folder = folder.prefix("atelier-ai-run-").tempdir().map_err(failed)?;
+    let system = profiles::system_dir(provider).unwrap_or_default();
+    let home = profiles::chat_dir(provider, profile, &system);
+    let mut command = crate::launch::command(crate::launch::Purpose::Tool, &chosen.program);
+    command.current_dir(folder.path());
+    if let Some(variable) = profiles::variable(provider).filter(|_| !home.as_os_str().is_empty()) {
+        command.env(variable, &home);
+    }
+    let input = chosen.once.prepare(&mut command, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
+
+    let named = profile.filter(|profile| !profile.is_empty()).unwrap_or(profiles::SYSTEM);
+    let record = records::Open::new(records, &request, provider, named);
+    let (heard, ended) = tokio::select! {
+        ended = process::talk(command, input, chosen.once, request.time_limit) => ended,
+        refused = usage_stop::until_stopped(account) => (Heard::default(), Err(Failure::new(FailureKind::StopLevel, refused))),
+    };
+    let (model, tokens, cost) = (heard.model.clone(), heard.tokens, heard.cost);
+    let reply = ended.and_then(|status| reply(provider, &request, heard, status));
+    record.close(records::End { failed: reply.as_ref().err().map(|failure| failure.kind), model, tokens, cost });
+    reply
+}
+
+/// The provider that answers a run, and its program.
+struct Chosen {
+    cli: &'static dyn CliAdapter,
+    once: &'static dyn OneShot,
+    program: PathBuf,
+}
+
+/// The provider named, or else the first installed one that can.
+fn chosen(named: Option<&str>) -> Result<Chosen, Failure> {
+    let unavailable = |message: String| Failure::new(FailureKind::Unavailable, message);
+    let found = |cli: &'static dyn CliAdapter| {
+        Some(Chosen { cli, once: cli.one_shot()?, program: crate::routes::find_tool(cli.provider(), &[])? })
+    };
+    let Some(named) = named else {
+        return provider_cli::ADAPTERS.iter().copied().find_map(found)
+            .ok_or_else(|| unavailable("No agent that can do this is installed.".into()));
+    };
+    match provider_cli::find(named) {
+        Some(cli) if cli.one_shot().is_some() => found(cli).ok_or_else(|| unavailable(format!("{named} is not installed."))),
+        _ => Err(unavailable(format!("{named} cannot answer without a chat. Choose another agent."))),
+    }
+}
+
+/// What the run answered, or why it did not.
+fn reply(provider: &str, request: &Request, heard: Heard, status: process::Status) -> Result<Reply, Failure> {
+    if let Some(failed) = heard.failed {
+        return Err(told(provider, failed.kind, &failed.message));
+    }
+    if !status.success {
+        return Err(told(provider, None, &status.errors));
+    }
+    let wrong = |why: String| Failure::new(FailureKind::WrongFormat, format!("The answer has the wrong format: {why}."));
+    let answer = match &request.schema {
+        None => None,
+        Some(schema) => {
+            let answer = match heard.answer {
+                Some(answer) => answer,
+                None => serde_json::from_str(heard.text.trim()).map_err(|_| wrong("it is not JSON".into()))?,
+            };
+            schema::check(schema, &answer).map_err(wrong)?;
+            Some(answer)
+        }
+    };
+    Ok(Reply {
+        provider: provider.to_string(),
+        text: heard.text,
+        answer,
+        sources: heard.sources,
+        tokens: heard.tokens,
+        cost: heard.cost,
     })
 }
 
-/// The latest runs, newest first, at most `most`.
-pub fn records(_db: &Database, _most: usize) -> Result<Vec<Record>, String> {
-    Ok(Vec::new())
-}
-
-/// Record the runs still `running` as `cancelled`: they ended with the app
-/// that started them. For the app's start, before any run.
-pub fn mark_interrupted(_db: &Database) -> Result<usize, String> {
-    Ok(0)
+/// A failure from the provider's own words.
+fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
+    let message = message.trim();
+    let signal = sdk_error_text::condition(provider, message);
+    let named = signal.as_ref().and_then(|signal| signal["kind"].as_str());
+    let kind = kind.unwrap_or(match named {
+        Some("usage_limit" | "rate_limit") => FailureKind::UsageLimit,
+        Some("authentication") => FailureKind::SignedOut,
+        Some("model_unavailable") => FailureKind::ModelUnavailable,
+        Some("network" | "service_unavailable") => FailureKind::Offline,
+        _ => FailureKind::Failed,
+    });
+    Failure {
+        kind,
+        message: if message.is_empty() { format!("{provider} stopped without an answer.") } else { message.chars().take(2_000).collect() },
+        resets: (kind == FailureKind::UsageLimit).then(|| sdk_error_text::reset_time(provider, message)).flatten(),
+    }
 }

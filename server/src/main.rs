@@ -488,6 +488,9 @@ async fn serve(open_browser: bool) {
             routes::set_tool_override(tool, Some(std::path::PathBuf::from(path)));
         }
     }
+    if let Err(error) = atelier::ai_run::mark_interrupted(&database) {
+        tracing::warn!(error, "the AI runs the last start left could not be closed");
+    }
     info!("Database initialized");
 
     // The native workbench opens the existing chat database, so an

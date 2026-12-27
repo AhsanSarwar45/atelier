@@ -135,7 +135,9 @@ pub struct WorkbenchState {
     /// database's own message table as it always did.
     search: Option<crate::workbench::search_index::SearchIndex>,
     /// The projects the board knows, so a search can name one by its name.
-    projects: Option<Arc<crate::db::Database>>,
+    /// Shared by every copy of this state, so what [`WorkbenchState::new`]
+    /// started sees the one given afterwards.
+    projects: Arc<std::sync::OnceLock<Arc<crate::db::Database>>>,
 }
 
 #[derive(Default)]
@@ -210,7 +212,7 @@ impl WorkbenchState {
             watchers: watchers::Handle::new(),
             chat_followers: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             search: None,
-            projects: None,
+            projects: Arc::default(),
         };
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
@@ -218,7 +220,7 @@ impl WorkbenchState {
         state
     }
 
-    pub fn with_projects(mut self, projects: Arc<crate::db::Database>) -> Self {
+    pub fn with_projects(self, projects: Arc<crate::db::Database>) -> Self {
         let mut changes = projects.guidance_changes.subscribe();
         let registry = Arc::downgrade(&self.registry);
         tokio::spawn(async move {
@@ -232,7 +234,7 @@ impl WorkbenchState {
                 registry.reload_guidance(folder.as_deref()).await;
             }
         });
-        self.projects = Some(projects);
+        let _ = self.projects.set(projects);
         self
     }
 
@@ -264,8 +266,8 @@ impl WorkbenchState {
     /// every question about what a chat is worth saying: a chat in a project
     /// that has been deleted, archived or registered by a test is not news, and
     /// only this can tell which of those a chat is in.
-    pub fn projects(&self) -> Option<&crate::db::Database> {
-        self.projects.as_deref()
+    pub fn projects(&self) -> Option<&Arc<crate::db::Database>> {
+        self.projects.get()
     }
     pub(crate) async fn reconcile_status(&self, session_id: &str) -> Result<Value, String> {
         self.registry.reconcile_status(session_id).await
@@ -1425,7 +1427,7 @@ async fn search_chats(
     };
     let offset = query.cursor.unwrap_or(0);
     let limit = query.limit.unwrap_or(30).clamp(1, 100);
-    let projects = state.projects.clone();
+    let projects = state.projects().cloned();
     let mut reply = tokio::task::spawn_blocking(move || -> Result<Value, String> {
         let project_ids = match (&projects, parsed.projects.is_empty()) {
             (Some(projects), false) => projects_named(projects, &parsed.projects),
@@ -1657,7 +1659,7 @@ async fn notifications(
     State(state): State<WorkbenchState>,
     Query(query): Query<NotificationsQuery>,
 ) -> Result<Json<Vec<crate::workbench::notice::Row>>, ApiError> {
-    let projects = state.projects.as_ref().ok_or_else(|| {
+    let projects = state.projects().ok_or_else(|| {
         ApiError::unavailable("this server has no project list to name chats against".to_string())
     })?;
     Ok(Json(

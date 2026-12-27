@@ -5,12 +5,17 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use super::super::one_shot::OneShot;
 use super::CliAdapter;
 use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
 
 pub struct Claude;
 
 impl CliAdapter for Claude {
+    fn one_shot(&self) -> Option<&'static dyn OneShot> {
+        Some(&super::claude_once::ClaudeOnce)
+    }
+
     fn provider(&self) -> &'static str {
         "claude"
     }

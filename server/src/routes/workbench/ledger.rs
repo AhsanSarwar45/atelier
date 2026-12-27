@@ -8,6 +8,8 @@
 
 use super::tell::{from, take_back, tell_chat, When};
 use super::{ApiError, WorkbenchState};
+use crate::ai_run;
+use crate::routes::commit_message::{commit_message_settings, CommitMessageSettings};
 use crate::workbench::ledger::{self, Row, Topic};
 use crate::workbench::store::Session;
 use axum::{extract::State, http::StatusCode, Json};
@@ -192,20 +194,16 @@ fn ledger_line(found: &[(Topic, Vec<Value>)]) -> String {
     format!("Ledger summary: {}", topics.join("; "))
 }
 
-/// Run the user's background model once on `prompt`.
-pub(super) async fn ask_model(state: &WorkbenchState, prompt: &str) -> Result<String, String> {
-    ask_model_costed(state, prompt).await.map(|(text, _)| text)
+/// Run the user's background model once on `prompt`, for `feature`.
+pub(super) async fn ask_model(state: &WorkbenchState, feature: &'static str, prompt: &str) -> Result<ai_run::Reply, ai_run::Failure> {
+    ai_run::run(state.projects().cloned(), background_model(state).request(feature, prompt)).await
 }
 
-/// `ask_model`, with what the call cost in dollars.
-pub(super) async fn ask_model_costed(state: &WorkbenchState, prompt: &str) -> Result<(String, f64), String> {
-    let settings = match state.projects() {
-        Some(projects) => crate::routes::commit_message::commit_message_settings(projects)?,
-        None => Default::default(),
-    };
-    crate::routes::commit_message::ask_once(&settings, prompt, std::time::Duration::from_secs(120)).await
-        .map(|answer| (answer.text, answer.cost))
-        .map_err(|why| why.said().to_string())
+/// The model the user chose for commit messages, which small background
+/// questions run on too.
+fn background_model(state: &WorkbenchState) -> CommitMessageSettings {
+    let chosen = state.projects().map(|projects| commit_message_settings(projects));
+    chosen.and_then(|read| read.inspect_err(|error| tracing::warn!(error, "the commit message settings could not be loaded")).ok()).unwrap_or_default()
 }
 
 /// The JSON object in a model's reply, around whatever it wrote besides.
@@ -429,10 +427,10 @@ pub(super) async fn guard(state: &WorkbenchState, orchestrator: &Session, brief:
         .flat_map(|(topic, entries)| entries.iter().map(move |entry| format!("[{}] {}", topic.slug, ledger::summary_line(entry))))
         .collect();
     let prompt = format!("{GUARD_PROMPT}\n\nLedger:\n{}\n\nBrief:\n{brief}\n", lines.join("\n"));
-    let reply = match ask_model(state, &prompt).await {
-        Ok(reply) => reply,
+    let reply = match ask_model(state, "brief-check", &prompt).await {
+        Ok(reply) => reply.text,
         Err(error) => {
-            tracing::warn!(chat = orchestrator.id, error, "the dispatch guard could not run");
+            tracing::warn!(chat = orchestrator.id, error = error.message, "the dispatch guard could not run");
             return Ok(Checked { note: None });
         }
     };
@@ -554,14 +552,9 @@ enum Picked {
 }
 
 async fn pick(state: &WorkbenchState, prompt: &str) -> Picked {
-    let settings = match state.projects() {
-        Some(projects) => match crate::routes::commit_message::commit_message_settings(projects) {
-            Ok(settings) => settings,
-            Err(_) => return Picked::Failed,
-        },
-        None => Default::default(),
-    };
-    let Ok(answer) = crate::routes::commit_message::ask_once(&settings, prompt, PICKER_LIMIT).await else { return Picked::Failed };
+    // The chat's first turn waits for this.
+    let request = ai_run::Request { time_limit: PICKER_LIMIT, waited_for: true, ..background_model(state).request("topic-picker", prompt) };
+    let Ok(answer) = ai_run::run(state.projects().cloned(), request).await else { return Picked::Failed };
     let Some(reply) = reply_json(&answer.text) else { return Picked::Failed };
     let text = |value: &Value, key: &str| value[key].as_str().map(str::trim).unwrap_or("").to_string();
     if let Some(slugs) = reply["topics"].as_array().filter(|slugs| !slugs.is_empty()) {

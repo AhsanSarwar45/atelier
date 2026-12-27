@@ -32,6 +32,7 @@
 use super::ledger::{block, presented, read, reply_json, sections, tell_ledger, write};
 use super::tell::{from, tell_chat, When};
 use super::{ApiError, WorkbenchState};
+use crate::ai_run;
 use crate::workbench::ledger::{self, now};
 use crate::workbench::protocol::{Command, CommandKind, EventKind};
 use crate::workbench::status::{continues, is_mid_turn};
@@ -827,7 +828,7 @@ async fn discard(state: &WorkbenchState, id: &str) {
 /// the next older page, `None` when nothing is older.
 pub(super) fn runs_page(db: &rusqlite::Connection, session: &str, watcher: &str, most: usize, before: Option<i64>) -> Result<(Vec<Value>, Option<i64>), String> {
     let mut statement = db.prepare(
-        "SELECT seq, at, trigger, chat, status, result, cost FROM watcher_run
+        "SELECT seq, at, trigger, chat, status, result, CASE WHEN unknown_cost THEN NULL ELSE cost END FROM watcher_run
          WHERE session = ?1 AND watcher = ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4",
     ).map_err(|e| e.to_string())?;
     let rows = statement.query_map(rusqlite::params![session, watcher, before.unwrap_or(i64::MAX), most as i64 + 1], |row| {
@@ -841,9 +842,7 @@ pub(super) fn runs_page(db: &rusqlite::Connection, session: &str, watcher: &str,
         run["trigger"] = json!(row.get::<_, String>(2)?);
         run["chat"] = json!(row.get::<_, String>(3)?);
         run["status"] = json!(row.get::<_, String>(4)?);
-        if let Some(cost) = row.get::<_, Option<f64>>(6)? {
-            run["cost"] = json!(cost);
-        }
+        run["cost"] = json!(row.get::<_, Option<f64>>(6)?);
         Ok(run)
     }).map_err(|e| e.to_string())?;
     let mut runs: Vec<Value> = rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
@@ -895,13 +894,16 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
             // The week's runs, cost and notes, and how many of those notes
             // were acted on: a watcher that is rarely useful shows it.
             let week = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-            let (week_runs, cost): (i64, f64) = db.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(cost), 0) FROM watcher_run WHERE session = ?1 AND watcher = ?2 AND at >= ?3",
-                rusqlite::params![owner, id, week], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).unwrap_or((0, 0.0));
+            let (week_runs, cost, unknown): (i64, f64, i64) = db.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(cost), 0), COALESCE(SUM(unknown_cost), 0) FROM watcher_run WHERE session = ?1 AND watcher = ?2 AND at >= ?3",
+                rusqlite::params![owner, id, week], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).unwrap_or((0, 0.0, 0));
             // The outcome judge's calls on its notes count in its cost.
-            let (notes, acted, judged) = ledger::note_stats(db, &format!("{owner}/{id}"), &week).unwrap_or((0, 0, 0.0));
-            let stats = json!({"runs": week_runs, "cost": cost + judged, "notes": notes, "acted": acted});
+            let week = ledger::note_stats(db, &format!("{owner}/{id}"), &week).unwrap_or_default();
+            let (notes, acted) = (week.notes, week.acted);
+            // `unknownCost`: the runs and judged notes whose cost the provider
+            // did not state.
+            let stats = json!({"runs": week_runs, "cost": cost + week.judge_cost, "unknownCost": unknown + week.judge_unknown, "notes": notes, "acted": acted});
             let rarely = notes >= RARELY_USEFUL_SAMPLE && (acted as f64) < RARELY_USEFUL * notes as f64;
             let mut config = serde_json::from_str::<Value>(&config).unwrap_or_default();
             config["$stats"] = stats;
@@ -1645,16 +1647,17 @@ async fn judge(state: &WorkbenchState, chat: &str, turn: &str, notes: Vec<(i64, 
         "What a chat did in one turn: its words, the tool calls it made and their output:\n{turn}\n\n---\n\nNotes the chat was given before that turn:\n{}\n\nWhich notes did the turn act on: it changed course, asked for a check, fixed or re-ran something, or told someone to, because of the note? Agreeing in words only does not count, nor does explaining why the note is wrong. Reply with JSON only: {{\"acted\": [the numbers of the notes acted on]}}",
         listed.join("\n")
     );
-    let answer = match super::ledger::ask_model_costed(state, &prompt).await {
-        Ok((answer, cost)) => {
+    let answer = match super::ledger::ask_model(state, "note-judge", &prompt).await {
+        Ok(reply) => {
+            let cost = reply.cost;
             let ids: Vec<i64> = notes.iter().map(|(id, _)| *id).collect();
             if let Err(error) = write(state, move |db| ledger::judged_notes(db, &ids, cost)).await {
                 tracing::warn!(chat, error = error.message, "the outcome judge's cost could not be kept");
             }
-            answer
+            reply.text
         }
         Err(error) => {
-            tracing::warn!(chat, error, "whether a chat acted on its notes could not be read");
+            tracing::warn!(chat, error = error.message, "whether a chat acted on its notes could not be read");
             return;
         }
     };
@@ -1777,24 +1780,26 @@ async fn run(state: &WorkbenchState, watcher: &Watcher, chat: &str, trigger: &st
         Ok(false) => "stopped",
         Ok(true) if ["warnings", "drift", "concerns"].iter().any(|kind| result[*kind].as_array().is_some_and(|list| !list.is_empty())) => "warned",
         Ok(true) => "quiet",
-        Err(error) => {
+        Err(failed) => {
+            let error = failed.message;
             tracing::warn!(chat, watcher = watcher.id, error, "a watcher run failed");
             result["error"] = json!(error);
             // An account that cannot run the call is not the watcher failing:
             // it is not counted toward a pause, and the next run tries again.
-            if ledger::account_failure(&error) { "unavailable" } else { "error" }
+            if failed.account { "unavailable" } else { "error" }
         }
     };
     finished_check(state, watcher, chat, started, status == "error" || status == "unavailable");
     let cost = result["cost"].as_f64().unwrap_or(0.0);
+    let unknown_cost = result.get("cost").is_some_and(Value::is_null);
     let (session, id, chat, trigger) = (watcher.session.clone(), watcher.id.clone(), chat.to_string(), trigger.to_string());
     let error = result["error"].as_str().unwrap_or("").to_string();
     // How many failed runs in a row pause it.
     let fails_most = watcher.settings.pause_after_failures;
     let stored = write(state, move |db| {
         db.execute(
-            "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result, project, cost) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            rusqlite::params![session, id, chat, now(), trigger, status, result.to_string(), project, cost],
+            "INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result, project, cost, unknown_cost) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            rusqlite::params![session, id, chat, now(), trigger, status, result.to_string(), project, cost, unknown_cost],
         ).map_err(|e| e.to_string())?;
         if status != "error" {
             return Ok(false);
@@ -1848,24 +1853,47 @@ fn asked_lines(tasks: &[String], asks: &[String], most: usize) -> String {
     if lines.is_empty() { "(nothing yet)".into() } else { lines.join("\n\n") }
 }
 
+/// Why a watcher's run failed.
+struct RunFailed {
+    message: String,
+    /// Its account could not run the call: signed out, at a limit, or offline.
+    account: bool,
+}
+
+impl From<String> for RunFailed {
+    fn from(message: String) -> Self {
+        Self { account: ledger::account_failure(&message), message }
+    }
+}
+
+impl From<ai_run::Failure> for RunFailed {
+    fn from(failure: ai_run::Failure) -> Self {
+        use ai_run::FailureKind::{Offline, SignedOut, StopLevel, UsageLimit};
+        let account = matches!(failure.kind, UsageLimit | StopLevel | SignedOut | Offline);
+        Self { account: account || ledger::account_failure(&failure.message), message: failure.message }
+    }
+}
+
 /// Ask the watcher's model `prompt` in one call, on the account and model it
-/// runs on: its reply and cost, or `None` when the user stopped the run.
-async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt: &str) -> Result<Option<(String, f64)>, String> {
+/// runs on: its reply, or `None` when the user stopped the run.
+async fn ask(state: &WorkbenchState, watcher: &Watcher, owner: &Session, prompt: &str) -> Result<Option<ai_run::Reply>, RunFailed> {
     let runs_on = if watcher.runs_on.is_object() { watcher.runs_on.clone() } else { runs_on_of(owner) };
     let text = |key: &str| runs_on[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
-    let settings = crate::routes::commit_message::CommitMessageSettings {
+    let request = ai_run::Request {
         provider: text("provider").or_else(|| Some(owner.provider.clone())),
         profile: text("profileId"),
         model: text("model"),
         effort: text("effort"),
+        time_limit: watcher.settings.call_timeout,
+        ..ai_run::Request::new(if watcher.scribe { "ledger-scribe" } else { "watcher" }, prompt)
     };
     let key = (watcher.session.clone(), watcher.id.clone());
-    let call = crate::routes::commit_message::ask_once(&settings, prompt, watcher.settings.call_timeout);
+    let call = ai_run::run(state.projects().cloned(), request);
     tokio::pin!(call);
     loop {
         tokio::select! {
             answer = &mut call => {
-                return answer.map(|a| Some((a.text, a.cost))).map_err(|why| why.said().to_string());
+                return Ok(Some(answer?));
             }
             _ = tokio::time::sleep(Duration::from_millis(200)) => {
                 // Dropping the call stops the model's process.
@@ -1958,7 +1986,7 @@ fn cited_entries(found: &[(ledger::Topic, Vec<Value>)], activity: &str) -> Strin
 }
 
 /// One run; `false` when the user stopped it.
-async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, started: Instant, result: &mut Value) -> Result<bool, String> {
+async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str, started: Instant, result: &mut Value) -> Result<bool, RunFailed> {
     let session = state.database().get_session(chat.to_string()).await?.ok_or_else(|| format!("{chat} has been removed"))?;
     let found = sections(state, &session).await.map_err(|e| e.message)?;
     let asks = state.database().asks(session.id.clone()).await?;
@@ -1980,9 +2008,9 @@ async fn check(state: &WorkbenchState, watcher: &Watcher, chat: &str, said: &str
         asked_lines(&tasks, &asks, watcher.settings.asked_chars),
     );
     result["prompt"] = json!(prompt);
-    let Some((reply, cost)) = ask(state, watcher, &session, &prompt).await? else { return Ok(false) };
-    result["cost"] = json!(cost);
-    let mut reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+    let Some(reply) = ask(state, watcher, &session, &prompt).await? else { return Ok(false) };
+    result["cost"] = json!(reply.cost);
+    let mut reply = reply_json(&reply.text).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
     // What it checked joins its coverage log of this chat.
     let checked: Vec<(String, String)> = reply["checked"].as_array().into_iter().flatten()
         .filter_map(|c| Some((c["claim"].as_str()?.trim().to_string(), c["fact"].as_str()?.trim().to_string())))
@@ -2109,7 +2137,7 @@ fn scribe_shape() -> String {
 /// it records entries under the chat and topic each names, marks the
 /// entries it doubts for review, and asks each chat of `tree` that is not
 /// mid-turn one question about its attempts recorded without a reason.
-async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, String)], tree: &[String], result: &mut Value) -> Result<bool, String> {
+async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, String)], tree: &[String], result: &mut Value) -> Result<bool, RunFailed> {
     let owner = state.database().get_session(watcher.session.clone()).await?.ok_or_else(|| format!("{} has been removed", watcher.session))?;
     // Each chat read: its id, name and topics with their entries.
     let mut chats = Vec::new();
@@ -2147,9 +2175,9 @@ async fn scribe(state: &WorkbenchState, watcher: &Watcher, reads: &[(String, Str
             each.join("\n"),
         );
         result["prompt"] = json!(prompt);
-        let Some((reply, cost)) = ask(state, watcher, &owner, &prompt).await? else { return Ok(false) };
-        result["cost"] = json!(cost);
-        let reply = reply_json(&reply).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
+        let Some(reply) = ask(state, watcher, &owner, &prompt).await? else { return Ok(false) };
+        result["cost"] = json!(reply.cost);
+        let reply = reply_json(&reply.text).ok_or_else(|| "the watcher's reply was not JSON".to_string())?;
         for mut entry in reply["entries"].as_array().cloned().unwrap_or_default() {
             let named = entry.as_object_mut().and_then(|fields| fields.remove("chat")).and_then(|c| c.as_str().map(str::to_string));
             let wanted = entry.as_object_mut().and_then(|fields| fields.remove("topic")).and_then(|t| t.as_str().map(str::to_string));

@@ -1,15 +1,12 @@
 //! A commit message written from what is staged, and the setting for which
 //! agent writes it.
 //!
-//! One short run of the provider's own command line with no tools at all: the
-//! staged diff goes in on stdin and the message comes back as text. Nothing is
-//! committed here — the panel puts the answer in the message box, where it can
-//! be read and changed before anything is saved.
+//! One short AI run with no tools at all: the staged diff goes in and the
+//! message comes back as text. Nothing is committed here — the panel puts the
+//! answer in the message box, where it can be read and changed before anything
+//! is saved.
 
-use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::{
     extract::State,
@@ -20,10 +17,10 @@ use axum::{
     Extension, Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
+use crate::ai_run::{self, FailureKind, Request};
 use crate::db::Database;
+use crate::provider_cli::one_shot_providers;
 use crate::routes::git::{checked_repo, run_git, spoke_or_refused, GitJson, Refused};
 use crate::routes::projects::AppState;
 
@@ -34,15 +31,9 @@ const PROFILE: &str = "workbench.commit-message.profile";
 const MODEL: &str = "workbench.commit-message.model";
 const EFFORT: &str = "workbench.commit-message.effort";
 
-/// The agents that can be run once from the command line with no chat.
-const PROVIDERS: &[&str] = &["claude", "codex"];
-
 /// How much of the diff the agent is shown. A commit larger than this is
 /// summarised from its file list and the first part of its changes.
 const MOST_DIFF_BYTES: usize = 60_000;
-
-/// How long one message may take before the run is stopped.
-const TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// Which agent writes commit messages. Every field unset means the first
 /// installed agent with its own defaults.
@@ -53,6 +44,19 @@ pub struct CommitMessageSettings {
     pub profile: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+}
+
+impl CommitMessageSettings {
+    /// `prompt` for `feature`, on the agent chosen here.
+    pub(crate) fn request(self, feature: &'static str, prompt: impl Into<String>) -> Request {
+        Request {
+            provider: self.provider,
+            profile: self.profile,
+            model: self.model,
+            effort: self.effort,
+            ..Request::new(feature, prompt)
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -86,7 +90,7 @@ async fn write(
 ) -> Result<Json<CommitMessageSettings>, Refusal> {
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
-        if !PROVIDERS.contains(&named) {
+        if !can_write(named) {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("Commit messages cannot be generated with {named}."),
@@ -103,6 +107,10 @@ async fn write(
             .map_err(|why| unreadable("The commit message settings could not be saved", why))?;
     }
     read(State(db)).await
+}
+
+fn can_write(provider: &str) -> bool {
+    one_shot_providers().any(|name| name == provider)
 }
 
 fn trimmed(value: Option<&str>) -> Option<&str> {
@@ -215,201 +223,32 @@ pub async fn generate(
 
     let settings = commit_message_settings(&db)
         .map_err(|why| Refused::new(StatusCode::INTERNAL_SERVER_ERROR, why))?;
-    let message = ask_agent(&settings, &prompt_for(&files, &recent, &diff)).await?;
+    if settings.provider.as_deref().is_some_and(|provider| !can_write(provider)) {
+        let able: Vec<String> = one_shot_providers().map(capitalised).collect();
+        return Err(Refused::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("Commit messages are generated with {}. Choose one in Settings.", able.join(" or ")),
+        ));
+    }
+    let request = Request { waited_for: true, ..settings.request("commit-message", prompt_for(&files, &recent, &diff)) };
+    let reply = ai_run::run(Some(db), request).await.map_err(|failure| match failure.kind {
+        FailureKind::StopLevel => Refused::new(StatusCode::TOO_MANY_REQUESTS, failure.message),
+        FailureKind::Unavailable => Refused::new(StatusCode::UNPROCESSABLE_ENTITY, failure.message),
+        FailureKind::TimedOut => Refused::new(StatusCode::GATEWAY_TIMEOUT, "Generating the message took too long."),
+        _ => Refused::new(StatusCode::BAD_GATEWAY, failure.message),
+    })?;
+    let message = message_from(&reply.text);
+    if message.is_empty() {
+        return Err(Refused::new(StatusCode::BAD_GATEWAY, format!("{} returned an empty message.", reply.provider)));
+    }
     Ok(Json(serde_json::json!({ "message": message })).into_response())
 }
 
-/// Run the chosen agent once on `prompt` and hand back what it wrote.
-pub(crate) async fn ask_agent(settings: &CommitMessageSettings, prompt: &str) -> Result<String, Refused> {
-    let answer = ask_once(settings, prompt, TIME_LIMIT).await?;
-    let message = message_from(&answer.text);
-    if message.is_empty() {
-        return Err(Refused::new(
-            StatusCode::BAD_GATEWAY,
-            format!("{} returned an empty message.", answer.provider),
-        ));
-    }
-    Ok(message)
+fn capitalised(name: &str) -> String {
+    let mut letters = name.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-/// What one model call answered, and what it cost when the provider says.
-pub(crate) struct Answer {
-    pub provider: String,
-    pub text: String,
-    pub cost: f64,
-}
-
-/// One model call with no tools, no MCP server and no saved session, run in
-/// an empty folder: the reply as the model wrote it, and its cost.
-pub(crate) async fn ask_once(settings: &CommitMessageSettings, prompt: &str, limit: Duration) -> Result<Answer, Refused> {
-    let unavailable = |said: String| Refused::new(StatusCode::UNPROCESSABLE_ENTITY, said);
-    let provider = match settings.provider.as_deref() {
-        Some(provider) if PROVIDERS.contains(&provider) => provider.to_string(),
-        Some(_) => {
-            return Err(unavailable(
-                "Commit messages are generated with Claude or Codex. Choose one in Settings."
-                    .into(),
-            ))
-        }
-        None => PROVIDERS
-            .iter()
-            .find(|provider| crate::routes::find_tool(provider, &[]).is_some())
-            .ok_or_else(|| unavailable("Neither Claude nor Codex is installed.".into()))?
-            .to_string(),
-    };
-    // An account stopped at its stop level spends nothing, side calls included
-    // (workbench/usage_stop.rs).
-    if let Some(refused) = crate::workbench::usage_stop::refusal(&provider, settings.profile.as_deref()) {
-        return Err(Refused::new(StatusCode::TOO_MANY_REQUESTS, refused));
-    }
-    let account = crate::workbench::usage_stop::account_key(&provider, settings.profile.as_deref());
-    let Some(program) = crate::routes::find_tool(&provider, &[]) else {
-        return Err(unavailable(format!("{provider} is not installed.")));
-    };
-    let system = crate::workbench::profiles::system_dir(&provider).unwrap_or_default();
-    let home = crate::workbench::profiles::chat_dir(&provider, settings.profile.as_deref(), &system);
-
-    // Run somewhere empty, so the agent reads no project instructions and
-    // could touch nothing even if it tried to.
-    let scratch: PathBuf =
-        std::env::temp_dir().join(format!("atelier-commit-message-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&scratch)
-        .map_err(|why| Refused::new(StatusCode::INTERNAL_SERVER_ERROR, why.to_string()))?;
-    let answer_file = scratch.join("answer.txt");
-
-    let mut command = crate::launch::command(crate::launch::Purpose::Tool, program);
-    command
-        .current_dir(&scratch)
-        .env_remove("CLAUDECODE")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(variable) = crate::workbench::profiles::variable(&provider) {
-        if !home.as_os_str().is_empty() {
-            command.env(variable, &home);
-        }
-    }
-    if provider == "claude" {
-        // No tool of any kind, no MCP server, and no record of the run, so it
-        // is never listed as a chat. The prompt is read from stdin: a diff is
-        // far longer than one argument is allowed to be.
-        command.args([
-            "-p",
-            "--output-format",
-            "json",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-            r#"{"mcpServers":{}}"#,
-            "--no-session-persistence",
-        ]);
-        if let Some(model) = &settings.model {
-            command.args(["--model", model]);
-        }
-        if let Some(effort) = &settings.effort {
-            command.args(["--effort", effort]);
-        }
-    } else {
-        command
-            .args([
-                "exec",
-                "--sandbox",
-                "read-only",
-                "--skip-git-repo-check",
-                "--ephemeral",
-                "--color",
-                "never",
-                "-o",
-            ])
-            .arg(&answer_file);
-        if let Some(model) = &settings.model {
-            command.args(["-m", model]);
-        }
-        if let Some(effort) = &settings.effort {
-            command
-                .arg("-c")
-                .arg(format!("model_reasoning_effort=\"{effort}\""));
-        }
-        // `-` reads the prompt from stdin.
-        command.arg("-");
-    }
-
-    let ran = run_to_the_end(command, prompt, limit, account).await;
-    let written = std::fs::read_to_string(&answer_file).ok();
-    let _ = std::fs::remove_dir_all(&scratch);
-    let output = ran?;
-
-    let failed = |output: &std::process::Output| {
-        let said = String::from_utf8_lossy(&output.stderr);
-        let said = said.trim();
-        Refused::new(
-            StatusCode::BAD_GATEWAY,
-            if said.is_empty() {
-                format!("{provider} could not write a message.")
-            } else {
-                cut_to(said, 2_000).to_string()
-            },
-        )
-    };
-
-    let mut cost = 0.0;
-    let said = if provider == "claude" {
-        let envelope: serde_json::Value =
-            serde_json::from_slice(&output.stdout).map_err(|_| failed(&output))?;
-        cost = envelope["total_cost_usd"].as_f64().unwrap_or(0.0);
-        if envelope["is_error"] == true || !output.status.success() {
-            return Err(match envelope["result"].as_str() {
-                Some(why) if !why.trim().is_empty() => {
-                    Refused::new(StatusCode::BAD_GATEWAY, cut_to(why.trim(), 2_000))
-                }
-                _ => failed(&output),
-            });
-        }
-        envelope["result"].as_str().unwrap_or_default().to_string()
-    } else {
-        if !output.status.success() {
-            return Err(failed(&output));
-        }
-        written.unwrap_or_default()
-    };
-    Ok(Answer { provider, text: said, cost })
-}
-
-/// Start the command, hand it the prompt, and wait for it — but not for ever.
-async fn run_to_the_end(
-    mut command: Command,
-    prompt: &str,
-    limit: Duration,
-    account: String,
-) -> Result<std::process::Output, Refused> {
-    let broke = |why: std::io::Error| {
-        Refused::new(StatusCode::INTERNAL_SERVER_ERROR, format!("The agent could not be run: {why}"))
-    };
-    let mut child = command.spawn().map_err(broke)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // An agent that exits before reading everything closes the pipe, and
-        // what it printed on the way out is the thing worth reporting.
-        let _ = stdin.write_all(prompt.as_bytes()).await;
-        let _ = stdin.shutdown().await;
-    }
-    // Dropping the wait on the deadline, or when the account reaches its stop
-    // level partway, drops the child, and `kill_on_drop` stops it.
-    tokio::select! {
-        waited = tokio::time::timeout(limit, child.wait_with_output()) => match waited {
-            Ok(output) => output.map_err(broke),
-            Err(_) => Err(Refused::new(
-                StatusCode::GATEWAY_TIMEOUT,
-                "Generating the message took too long.",
-            )),
-        },
-        refused = crate::workbench::usage_stop::until_stopped(account) => Err(Refused::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            refused,
-        )),
-    }
-}
 
 #[cfg(test)]
 mod tests {

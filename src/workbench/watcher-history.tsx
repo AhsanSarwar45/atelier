@@ -28,7 +28,8 @@ export interface WatcherRun {
   trigger: string;
   chat: string;
   status: string;
-  cost?: number;
+  /** In dollars; `null` when the provider did not state it. */
+  cost?: number | null;
   error?: string;
   warnings?: { entry: number; topic?: string; text: string }[];
   drift?: { asked: string; text: string }[];
@@ -106,10 +107,10 @@ function RunRow({ run }: { run: WatcherRun }) {
         <span className="font-medium text-foreground">{TRIGGERS[run.trigger] ?? plainly(run.trigger)}</span>
         <span aria-hidden="true">·</span>
         <time dateTime={run.at}>{when(run.at)}</time>
-        {typeof run.cost === 'number' && run.cost > 0 && (
+        {(run.cost === null || (run.cost ?? 0) > 0) && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="font-mono">${run.cost.toFixed(2)}</span>
+            {run.cost ? <span className="font-mono">${run.cost.toFixed(2)}</span> : <span>Cost unknown</span>}
           </>
         )}
         <Badge variant={status.variant} appearance="light" size="xs" className="ml-auto shrink-0">

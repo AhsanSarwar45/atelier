@@ -24,6 +24,7 @@ use crate::root_grant::elevate;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
 pub(crate) mod adapters;
+pub mod one_shot;
 pub use adapters::ADAPTERS;
 
 /// What one provider's command-line tool needs that the others do not.
@@ -76,10 +77,19 @@ pub trait CliAdapter: Send + Sync {
     fn row_for<'a>(&self, _models: &'a [Value], _saved: &str) -> Option<&'a Value> {
         None
     }
+    /// How it answers one prompt with no chat (`crate::ai_run`), if it can.
+    fn one_shot(&self) -> Option<&'static dyn one_shot::OneShot> {
+        None
+    }
 }
 
 pub fn all() -> &'static [&'static dyn CliAdapter] {
     ADAPTERS
+}
+
+/// The providers that can answer one prompt with no chat.
+pub fn one_shot_providers() -> impl Iterator<Item = &'static str> {
+    ADAPTERS.iter().filter(|adapter| adapter.one_shot().is_some()).map(|adapter| adapter.provider())
 }
 
 pub fn find(provider: &str) -> Option<&'static dyn CliAdapter> {

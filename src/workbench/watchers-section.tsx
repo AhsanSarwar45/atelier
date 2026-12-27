@@ -78,8 +78,8 @@ export type WatcherRow = {
   effort?: string | null;
   /** The run in flight, while it is checking. */
   current?: { chat: string; chatName?: string | null; trigger: string; since: string } | null;
-  /** Its last seven days: runs, dollars, notes raised, and notes acted on. */
-  stats?: { runs: number; cost: number; notes: number; acted: number } | null;
+  /** Its last seven days: runs, dollars, how many calls had no stated cost, notes raised, and notes acted on. */
+  stats?: { runs: number; cost: number; unknownCost?: number; notes: number; acted: number } | null;
   /** Under one note in five acted on this week. */
   rarelyUseful?: boolean;
   /** Why the app paused it, such as three failed runs in a row. */
@@ -97,7 +97,9 @@ export type WatcherRow = {
 
 /** "12 runs · $0.84 · 10 notes · 10% acted": a watcher's week. */
 export function weekLine(stats: NonNullable<WatcherRow['stats']>): string {
-  const parts = [`${stats.runs} ${stats.runs === 1 ? 'run' : 'runs'}`, `$${stats.cost.toFixed(2)}`];
+  const stated = `$${stats.cost.toFixed(2)}`;
+  const cost = !stats.unknownCost ? stated : stats.cost > 0 ? `at least ${stated}` : 'cost unknown';
+  const parts = [`${stats.runs} ${stats.runs === 1 ? 'run' : 'runs'}`, cost];
   if (stats.notes > 0) {
     parts.push(`${stats.notes} ${stats.notes === 1 ? 'note' : 'notes'}`);
     parts.push(`${Math.round((stats.acted / stats.notes) * 100)}% acted`);

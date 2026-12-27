@@ -85,6 +85,14 @@ fn resets_at(provider: &str, flat: &str) -> Option<String> {
     (!clause.is_empty()).then(|| clause.to_string())
 }
 
+/// When the usage limit `text` reports resets, in the provider's words and
+/// without the phrase in front: "9pm (Asia/Karachi)".
+pub fn reset_time(provider: &str, text: &str) -> Option<String> {
+    let clause = resets_at(provider, &text.split_whitespace().collect::<Vec<_>>().join(" "))?;
+    let time = openings(provider).iter().find_map(|opening| found(&clause, opening).map(|at| clause[at + opening.len()..].trim()))?;
+    (!time.is_empty()).then(|| time.to_string())
+}
+
 /// "Hit your … limit" or "reached your … limit", for any window named in
 /// between: the SDK has written "session", "weekly", "5-hour" and "Opus"
 /// there, and a list of those names breaks the next time it adds one. A rate,

@@ -293,6 +293,7 @@ impl Database {
             );
             ",
         )?;
+        conn.execute_batch(crate::ai_run::records::SCHEMA)?;
 
         // Run pending migrations
         Self::run_migrations(&conn)?;
@@ -379,6 +380,12 @@ impl Database {
         crate::workbench::store::legacy_names::rename_provider_setting(conn, crate::routes::new_chat::WORKERS)?;
 
         Ok(())
+    }
+
+    /// Read or write a table another module keeps in this database.
+    pub(crate) fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+        let conn = self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        work(&conn).map_err(|error| error.to_string())
     }
 
     // ===== Settings =====

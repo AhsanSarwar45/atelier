@@ -12,8 +12,8 @@
 //!
 //! While an account is stopped, [`refusal`] answers why for it, and every
 //! way of spending its usage asks first: `WorkbenchRegistry::execute` before a
-//! message, a resume or the start of an existing chat, and `commit_message::ask_once` before a
-//! watcher run, the ledger scribe or a commit message. A one-shot call already
+//! message, a resume or the start of an existing chat, and `ai_run::run` before
+//! any short AI run, such as a watcher or a commit message. One already
 //! running when the account stops is ended too ([`until_stopped`]).
 //!
 //! The stop lifts when a later reading shows every window under the level,

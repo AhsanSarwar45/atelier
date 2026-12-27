@@ -119,7 +119,7 @@ fn folder_of(store: &crate::workbench::store::Store, task: &tasks::TaskRow) -> O
 
 /// The project's own folder, for a task whose session has been removed.
 pub(super) fn project_folder(state: &WorkbenchState, project: &str) -> Option<String> {
-    let found = state.projects.as_ref()?.get_project(project).ok()?;
+    let found = state.projects()?.get_project(project).ok()?;
     Some(found.local_path.filter(|path| !path.is_empty()).unwrap_or(found.path))
 }
 
