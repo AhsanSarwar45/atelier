@@ -67,13 +67,13 @@ Scores, 0-100. Use the whole range: 50 is an ordinary competent video, 75 is cle
 ai_evidence: up to 4 short exact quotes from the transcript, in its own language, that show how the script was written, each with a brief
 note. quote_en: the quote in English, or an empty string when it is in English already. They may show human writing just as well. summary: what the video says, in two plain sentences. verdict: one or two plain sentences
 telling the viewer why it is or is not worth their time. It must agree with the scores: never recommend a video whose reasoning is below 35.
-When the web check changes the picture, say so in the verdict or in reasoning_note, with the fact that was found.
+When the web check changes the judgement, say so in the verdict or in reasoning_note, with the fact that was found.
 sources_note: at most 30 words. Name the sources that the video leans on most, their stake, and whether they are used for facts or for analysis.
 reasoning_note: at most 25 words. Name the main claim, and say what backs it or what is missing. Write notes, summary and verdict in English, plainly and concretely.
 title_en: the title in natural English, without remarks about dubbing or subtitles. When the title is in a language that the viewer reads, also in Latin letters
 such as "kya hai", copy it exactly instead.
 presentation: one sentence on how the video is made, without judging it: who speaks and how, pace of speech and of cuts,
-kinds of picture, length, humour. For example "One person talks calmly to camera for 20 minutes over charts and news clippings".
+kinds of image, length, humour. For example "One person talks calmly to camera for 20 minutes over charts and news clippings".
 stance is the video's attitude to the main subject it covers. stance_note: at most 8 words, for example "Supportive of China's trade policy".
 
 common_view: what most reporting and most popular videos in the viewer's languages say about the main subject. agrees: the video supports it. disagrees: the video argues

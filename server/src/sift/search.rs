@@ -10,7 +10,7 @@ use super::ai::{self, Stop};
 use super::jobs::Ended;
 use super::queue::{self, MOST};
 use super::settings::Part;
-use super::sources::gate::{Ask, Turn};
+use super::sources::limiter::{Ask, Turn};
 use super::sources::{bilibili, youtube, Row, Site, Trouble};
 use super::{Sift, What};
 
@@ -84,12 +84,12 @@ fn next_topic(sift: &Sift, site: Site) -> Result<Option<(i64, bool)>, String> {
 
 /// Ask a site for something when it is its turn, and note how it answered.
 pub(super) async fn asked<T>(sift: &Sift, site: Site, turn: Turn, ask: Ask, request: impl std::future::Future<Output = Result<T, Trouble>>) -> Result<T, Trouble> {
-    sift.gate(site).turn(&sift.clock, &sift.store, turn, ask).await;
+    sift.limiter(site).turn(&sift.clock, &sift.store, turn, ask).await;
     let answer = request.await;
     if ask == Ask::Search && answer.is_ok() {
         tracing::info!("Sift: {} was searched", site.title());
     }
-    if sift.gate(site).heard(&sift.clock, &sift.store, &answer) {
+    if sift.limiter(site).heard(&sift.clock, &sift.store, &answer) {
         sift.tell(What::Status);
         sift.stir();
     }

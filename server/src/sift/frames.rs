@@ -1,5 +1,5 @@
-//! Twelve pictures of a video for its score: from the site's own preview
-//! pictures, or from its smallest stream.
+//! Twelve images of a video for its score: from the site's own preview
+//! images, or from its smallest stream.
 
 use futures::stream::{self, StreamExt};
 
@@ -11,18 +11,18 @@ const SHEETS: usize = 4;
 const WIDTH: usize = 320;
 const HEIGHT: usize = 180;
 const SIZE: usize = WIDTH * HEIGHT * 3;
-/// The brightest value of a picture that shows nothing.
+/// The brightest value of an image that shows nothing.
 const BLACK: u8 = 24;
 
-/// JPEG pictures evenly spread over the video, none when they cannot be had.
+/// JPEG images evenly spread over the video, none when they cannot be had.
 pub async fn of(sift: &Sift, id: &str, found: &Found) -> Vec<Vec<u8>> {
     let sheets = match Site::of(id) {
         Some((Site::Bilibili, own)) if found.sheets.is_empty() => bilibili::sheets(sift, own, found).await,
         _ => found.sheets.clone(),
     };
-    let pictures = from_sheets(sift, found, &sheets).await;
-    if !pictures.is_empty() {
-        return pictures;
+    let images = from_sheets(sift, found, &sheets).await;
+    if !images.is_empty() {
+        return images;
     }
     from_stream(sift, found).await
 }
@@ -43,7 +43,7 @@ async fn from_sheets(sift: &Sift, found: &Found, sheets: &[Sheet]) -> Vec<Vec<u8
         let filter = format!("crop='min(iw,{width})':'min(ih,{height})':0:0,pad={width}:{height}:0:0,untile={}x{},scale={WIDTH}:{HEIGHT}", sheet.columns, sheet.rows);
         match ffmpeg::run(&["-i", "pipe:0", "-vf", &filter, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], Some(bytes.to_vec()), 30).await {
             Ok(raw) => tiles.extend(raw.chunks_exact(SIZE).filter(|tile| tile.iter().any(|value| *value > BLACK)).flatten()),
-            Err(error) => tracing::info!("Sift: a sheet of pictures was not read: {error}"),
+            Err(error) => tracing::info!("Sift: a sheet of images was not read: {error}"),
         }
     }
     let many = tiles.len() / SIZE;
@@ -59,7 +59,7 @@ async fn from_sheets(sift: &Sift, found: &Found, sheets: &[Sheet]) -> Vec<Vec<u8
     split(&made.unwrap_or_default())
 }
 
-/// The pictures in a row of JPEG files.
+/// The images in a row of JPEG files.
 fn split(row: &[u8]) -> Vec<Vec<u8>> {
     let starts: Vec<usize> = row.windows(3).enumerate().filter(|(_, three)| *three == [0xff, 0xd8, 0xff]).map(|(at, _)| at).collect();
     starts.iter().enumerate().map(|(n, at)| row[*at..starts.get(n + 1).copied().unwrap_or(row.len())].to_vec()).collect()
@@ -68,7 +68,7 @@ fn split(row: &[u8]) -> Vec<Vec<u8>> {
 async fn from_stream(sift: &Sift, found: &Found) -> Vec<Vec<u8>> {
     let seconds: f64 = found.parts.iter().map(|part| part.seconds).sum();
     let moments: Vec<f64> = (0..MANY).map(|at| (at as f64 + 0.5) / MANY as f64 * seconds).collect();
-    let picture = |moment: f64| async move {
+    let image = |moment: f64| async move {
         let part = found.parts.iter().find(|part| moment < part.start + part.seconds).or(found.parts.last())?;
         let track = part.tracks.iter().filter(|track| track.kind == Kind::Video && track.mime == "video/mp4").min_by_key(|track| (track.height, track.bandwidth))?;
         let local = moment - part.start;
@@ -77,16 +77,16 @@ async fn from_stream(sift: &Sift, found: &Found) -> Vec<Vec<u8>> {
         let piece = pieces.iter().find(|piece| local < piece.end).or(pieces.last())?;
         let mut file = streams::bytes(sift, found, track, 0, place.init - 1).await.ok()?.to_vec();
         file.extend_from_slice(&streams::bytes(sift, found, track, piece.first, piece.last).await.ok()?);
-        // Decoded up to the moment itself: a short video has fewer pieces than pictures.
+        // Decoded up to the moment itself: a short video has fewer pieces than images.
         let skip = format!("select='gte(t-start_t\\,{:.2})',scale={WIDTH}:-2", (local - piece.start).max(0.0));
         let args = |filter| ["-i", "pipe:0", "-vf", filter, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "pipe:1"];
-        let made = ffmpeg::run(&args(&skip), Some(file.clone()), 30).await.ok().filter(|picture| !picture.is_empty());
+        let made = ffmpeg::run(&args(&skip), Some(file.clone()), 30).await.ok().filter(|image| !image.is_empty());
         match made {
-            Some(picture) => Some(picture),
-            None => ffmpeg::run(&args(&format!("scale={WIDTH}:-2")), Some(file), 30).await.ok().filter(|picture| !picture.is_empty()),
+            Some(image) => Some(image),
+            None => ffmpeg::run(&args(&format!("scale={WIDTH}:-2")), Some(file), 30).await.ok().filter(|image| !image.is_empty()),
         }
     };
-    stream::iter(moments).map(picture).buffered(4).boxed().filter_map(|picture| async move { picture }).collect().await
+    stream::iter(moments).map(image).buffered(4).boxed().filter_map(|image| async move { image }).collect().await
 }
 
 #[cfg(test)]

@@ -98,7 +98,7 @@ export function SegmentNote({ player, raised }: { player: Player; raised: boolea
   );
 }
 
-/** Says that the sound is off, and turns it on, where there is no volume control. */
+/** Unmutes, where there is no volume control. Shown only while there is no sound. */
 export function SoundOff({ player, always }: { player: Player; always: boolean }) {
   const off = usePlayer(player, (state) => state.muted || state.volume === 0);
   if (!off) return null;

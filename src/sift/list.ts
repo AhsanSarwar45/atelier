@@ -233,7 +233,7 @@ export const useCreators = (query: Query) =>
 
 /**
  * Shows a change of one video in every list before the server is asked. Returns
- * how to take it back: what left a list returns to its place.
+ * how to undo it: what left a list returns to its place.
  */
 export function changed(card: Partial<Card> & { id: string }): () => void {
   const back: (() => void)[] = [];

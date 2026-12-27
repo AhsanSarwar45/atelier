@@ -8,7 +8,7 @@ use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::search::asked;
-use super::sources::gate::{Ask, Turn};
+use super::sources::limiter::{Ask, Turn};
 use super::sources::{bilibili, youtube, Found, Site, Trouble};
 use super::Sift;
 
@@ -27,7 +27,7 @@ impl Lookups {
     fn slot(&self, id: &str, now: f64) -> Slot {
         let mut slots = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if slots.len() >= MOST && !slots.contains_key(id) {
-            // Those in use are held elsewhere too.
+            // Those in use are referenced elsewhere too.
             slots.retain(|_, slot| Arc::strong_count(slot) > 1 || slot.try_lock().is_ok_and(|found| found.as_ref().is_some_and(|found| found.expires > now)));
             while slots.len() >= MOST {
                 let oldest = slots.iter().filter_map(|(id, slot)| Some((slot.try_lock().ok()?.as_ref()?.looked, id.clone()))).min_by(|a, b| a.0.total_cmp(&b.0));
@@ -61,19 +61,19 @@ impl Sift {
             return Ok(found);
         }
         let slot = self.lookups.slot(id, self.clock.now());
-        let mut held = match turn {
+        let mut locked = match turn {
             // The user waits for this one only, and not behind the background.
             Turn::Opened => slot.lock().await,
             _ => loop {
-                self.gate(site).turn(&self.clock, &self.store, turn, Ask::Lookup).await;
-                let held = slot.lock().await;
+                self.limiter(site).turn(&self.clock, &self.store, turn, Ask::Lookup).await;
+                let locked = slot.lock().await;
                 // The site may have refused the one that had this video.
-                if !self.gate(site).pauses(self.clock.now(), turn) {
-                    break held;
+                if !self.limiter(site).pauses(self.clock.now(), turn) {
+                    break locked;
                 }
             },
         };
-        if let Some(found) = held.clone().filter(usable) {
+        if let Some(found) = locked.clone().filter(usable) {
             return Ok(found);
         }
         let request = async {
@@ -89,7 +89,7 @@ impl Sift {
             Turn::Opened => asked(self, site, turn, Ask::Lookup, request).await?,
             _ => {
                 let answer = request.await;
-                if self.gate(site).heard(&self.clock, &self.store, &answer) {
+                if self.limiter(site).heard(&self.clock, &self.store, &answer) {
                     self.tell(super::What::Status);
                     self.stir();
                 }
@@ -97,7 +97,7 @@ impl Sift {
             }
         };
         let found = Arc::new(found);
-        *held = Some(found.clone());
+        *locked = Some(found.clone());
         self.report_error("a video's details", self.remember(id, &found));
         Ok(found)
     }

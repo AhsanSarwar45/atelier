@@ -1,5 +1,5 @@
 //! The score of a video: its transcript is read, its claims are checked on
-//! the web, and it is judged with both and with pictures of it.
+//! the web, and it is judged with both and with images of it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -25,7 +25,7 @@ const LONGEST_CHINESE: usize = 130_000;
 const PASSAGES: usize = 5;
 /// The ratings that the points are made of.
 pub const RATINGS: [&str; 10] = ["relevance", "firsthand", "research", "sources", "reasoning", "flow", "insight", "calm", "title", "visuals"];
-/// What a later score without pictures keeps from the first one.
+/// What a later score without images keeps from the first one.
 const SEEN: [&str; 3] = ["visuals", "presentation", "title_en"];
 
 /// What the user has of a video before it is scored.
@@ -152,11 +152,11 @@ async fn score_video(sift: &Arc<Sift>, pick: &Pick) -> Result<(), Stop> {
     done.insert("check".into(), checked.clone());
     sift.keep_job_data("score", id, &done)?;
 
-    let pictures = match &found {
+    let images = match &found {
         Some(found) => frames::of(sift, id, found).await,
         None => Vec::new(),
     };
-    let (judged, by) = judge(sift, id, &video, &lines, &reading, &checked, pictures, review, pick.asked).await?;
+    let (judged, by) = judge(sift, id, &video, &lines, &reading, &checked, images, review, pick.asked).await?;
     keep(sift, pick, &video, &reading, &checked, judged, &by, found.as_deref())?;
     sift.refresh_points()?;
     super::notifications::look(sift)?;
@@ -330,7 +330,7 @@ fn rated(sift: &Sift, id: &str) -> Result<String, String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn judge(sift: &Sift, id: &str, video: &Video, lines: &[Line], reading: &Value, checked: &Value, pictures: Vec<Vec<u8>>, review: bool, asked: bool) -> Result<(Value, Choice), Stop> {
+async fn judge(sift: &Sift, id: &str, video: &Video, lines: &[Line], reading: &Value, checked: &Value, images: Vec<Vec<u8>>, review: bool, asked: bool) -> Result<(Value, Choice), Stop> {
     let (topic, details) = about(video);
     let mut parts = vec![topic, details];
     let rated = rated(sift, id)?;
@@ -345,7 +345,7 @@ async fn judge(sift: &Sift, id: &str, video: &Video, lines: &[Line], reading: &V
     }
     parts.push(format!("The viewer reads: {}", reads(&sift.settings.now().languages)));
     parts.push(spoken(video, lines));
-    if pictures.is_empty() {
+    if images.is_empty() {
         parts.push("No frames are available.".into());
     }
     let schema = review.then(|| {
@@ -358,7 +358,7 @@ async fn judge(sift: &Sift, id: &str, video: &Video, lines: &[Line], reading: &V
         }
         schema
     });
-    let answered = sift.ask(&ai::SCORE, parts.join("\n\n"), pictures, schema, asked).await?;
+    let answered = sift.ask(&ai::SCORE, parts.join("\n\n"), images, schema, asked).await?;
     let mut judged = answered.value;
     if review {
         judged["visuals"] = json!(video.levels.get("visuals").copied().unwrap_or(50.0));

@@ -13,7 +13,7 @@ use super::Sift;
 /// How often work is tried before it has failed.
 pub const TRIES: i64 = 2;
 
-/// How a piece of work ended.
+/// How a job ended.
 #[derive(Debug, PartialEq)]
 pub enum Ended {
     Done,
@@ -105,7 +105,7 @@ impl Sift {
                 Some(ended) = running.join_next_with_id() => match ended {
                     Ok((id, ())) => { busy.remove(&id); }
                     Err(error) => {
-                        tracing::error!("Sift: a piece of work ended with a panic: {error}");
+                        tracing::error!("Sift: a job ended with a panic: {error}");
                         broken.extend(busy.remove(&error.id()));
                     }
                 },

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::gate::{Ask, Turn};
+use super::limiter::{Ask, Turn};
 use super::{chapters, day, ytdlp, Captions, Found, Kind, Part, Row, Sheet, Site, Track, Trouble};
 use crate::sift::accounts::{Account, Copy};
 use crate::sift::{clock, Sift};
@@ -91,10 +91,10 @@ pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>
     for (at, identity) in order.iter().enumerate() {
         if at > 0 {
             // Another request was refused as every identity in the meantime.
-            if sift.gate(Site::YouTube).pauses(sift.clock.now(), turn) {
+            if sift.limiter(Site::YouTube).pauses(sift.clock.now(), turn) {
                 break;
             }
-            sift.gate(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
+            sift.limiter(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
         }
         let cookies = account.as_ref().filter(|_| WITH_ACCOUNT.contains(identity)).map(Account::copy).transpose().map_err(Trouble::Offline)?;
         match ask(sift, None, own, identity, cookies.as_ref().map(Copy::file)).await {

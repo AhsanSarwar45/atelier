@@ -36,7 +36,7 @@ struct Moved {
 pub async fn import(Extension(sift): On) -> Answer {
     let folder = switch::old_app().filter(|folder| folder.join(DATABASE).is_file()).ok_or_else(|| Refused::missing("The old app's database"))?;
     let copy = Copy::of(&folder, &sift.folder).map_err(|error| format!("The old app's database could not be copied: {error}"))?;
-    let old = copy.open().map_err(|error| format!("The old app's database could not be read: {error}"))?;
+    let old = copy.open().map_err(|error| format!("Couldn't read the old app's database: {error}"))?;
     let result = all(&sift, &old).map_err(|why| if why == super::store::CLOSED { why.into() } else { Refused::conflict(why) });
     drop(old);
     let counts = result?;

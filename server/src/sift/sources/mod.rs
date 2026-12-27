@@ -2,7 +2,7 @@
 
 pub mod bilibili;
 mod bilibili_page;
-pub mod gate;
+pub mod limiter;
 pub mod youtube;
 pub mod ytdlp;
 
@@ -114,10 +114,10 @@ pub struct Found {
     /// Named by the uploader: (start, name).
     pub chapters: Vec<(f64, String)>,
     pub captions: Option<Captions>,
-    /// Pictures of the whole video, small and many to a sheet.
+    /// Preview images of the whole video, small and many to a sheet.
     pub sheets: Vec<Sheet>,
     /// In the order they play. A video has at least one, unless its streams
-    /// could not be read.
+    /// couldn't be loaded.
     pub parts: Vec<Part>,
     /// Sent with every request for its streams.
     pub headers: Vec<(String, String)>,
@@ -142,7 +142,7 @@ pub struct Sheet {
     pub url: String,
     pub columns: u32,
     pub rows: u32,
-    /// The size of one picture.
+    /// The size of one image.
     pub width: u32,
     pub height: u32,
 }
@@ -195,7 +195,7 @@ impl Found {
         self.parts.get(part.checked_sub(1)?)?.tracks.iter().find(|track| track.id == id)
     }
 
-    /// The smallest video track of a part, for pictures.
+    /// The smallest video track of a part, for images.
     pub fn smallest(&self, part: usize) -> Option<&Track> {
         self.parts.get(part)?.tracks.iter().filter(|track| track.kind == Kind::Video).min_by_key(|track| (track.height, track.bandwidth))
     }
@@ -219,11 +219,11 @@ pub fn day(compact: &str) -> Option<String> {
 /// The chapters an uploader lists in the description: at least three lines
 /// that begin with a time, the first at the start.
 pub fn chapters(description: &str, duration: f64) -> Vec<(f64, String)> {
-    static LINE: LazyLock<Regex> = LazyLock::new(|| {
+    static CHAPTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?m)^[\s\-*•(\[]*((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?[\s\-–—:|]+(\S.*)$").expect("a valid pattern")
     });
     let mut found: Vec<(f64, String)> = Vec::new();
-    for line in LINE.captures_iter(description) {
+    for line in CHAPTER.captures_iter(description) {
         let at = line[1].split(':').fold(0.0, |sum, part| sum * 60.0 + part.parse::<f64>().unwrap_or_default());
         if found.last().is_some_and(|(before, _)| at <= *before) || at >= duration {
             continue;

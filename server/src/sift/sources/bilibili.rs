@@ -168,7 +168,7 @@ pub async fn lookup(sift: &Sift, own: &str, account: Option<&str>, opened: bool)
             Ok(found)
         }
         Err(Trouble::Unreadable(why)) => {
-            tracing::info!("Sift: Bilibili's answer for {own} could not be read, so yt-dlp is asked: {why}");
+            tracing::info!("Sift: Couldn't read Bilibili's answer for {own}, so yt-dlp is asked: {why}");
             with_yt_dlp(sift, own).await
         }
         Err(trouble) => Err(trouble),
@@ -312,7 +312,7 @@ pub fn lines(captions: &Value) -> Vec<(f64, f64, String)> {
     }).collect()
 }
 
-/// The pictures of the first part, small and many to a sheet.
+/// The preview images of the first part, small and many to a sheet.
 pub async fn sheets(sift: &Sift, own: &str, found: &Found) -> Vec<Sheet> {
     let Some(part) = found.parts.first() else { return Vec::new() };
     let Ok(data) = api(sift, "player/videoshot", &[("bvid", own), ("cid", &part.number.to_string())], None).await else { return Vec::new() };

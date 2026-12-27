@@ -100,7 +100,7 @@ pub struct Downloads {
     again: Notify,
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -110,7 +110,7 @@ pub async fn list(web: &Web) -> Result<Vec<Item>, String> {
         Some(server) => web.text(&format!("{server}/downloads.json")).await?,
         None => LIST.replace("{VERSION}", env!("CARGO_PKG_VERSION")),
     };
-    serde_json::from_str(&text).map_err(|error| format!("The list of downloads could not be read: {error}"))
+    serde_json::from_str(&text).map_err(|error| format!("Couldn't read the list of downloads: {error}"))
 }
 
 /// What is still to be downloaded into `folder`, for the settings.
@@ -163,7 +163,7 @@ impl Downloads {
         if !self.ready.borrow().contains(id) {
             return None;
         }
-        if let Some(place) = held(&self.record).programs.get(id) {
+        if let Some(place) = locked(&self.record).programs.get(id) {
             return Some(self.folder.join(place));
         }
         if id == SPEECH {
@@ -188,7 +188,7 @@ impl Downloads {
     }
 
     pub fn yt_dlp_version(&self) -> Option<String> {
-        held(&self.record).yt_dlp.clone()
+        locked(&self.record).yt_dlp.clone()
     }
 
     pub fn try_again(&self) {
@@ -197,7 +197,7 @@ impl Downloads {
 
     /// What the pages show.
     pub fn status(&self) -> Value {
-        match held(&self.state).clone() {
+        match locked(&self.state).clone() {
             State::Downloading { item, done, total } => json!({"state": "downloading", "item": item, "bytes": done, "total": total,
                 "percent": if total == 0 { 0 } else { done * 100 / total }, "missing": []}),
             State::Failed { item, reason } => json!({"state": "failed", "item": item, "reason": reason, "missing": []}),
@@ -223,12 +223,12 @@ impl Downloads {
                 Err(reason) => Some((String::from("downloads"), reason)),
             };
             let Some((item, reason)) = failed else {
-                *held(&self.state) = State::Ready;
+                *locked(&self.state) = State::Ready;
                 changed(What::Status);
                 return;
             };
             tracing::warn!("Sift: {item} could not be downloaded: {reason}");
-            *held(&self.state) = State::Failed { item, reason };
+            *locked(&self.state) = State::Failed { item, reason };
             changed(What::Status);
             let _ = tokio::time::timeout(AGAIN, again).await;
         }
@@ -237,7 +237,7 @@ impl Downloads {
     /// Go through the list once. One wrong file does not keep the others from
     /// being downloaded.
     async fn pass(&self, web: &Web, list: &[Item], changed: &impl Fn(What)) -> Option<(String, String)> {
-        let record = held(&self.record).clone();
+        let record = locked(&self.record).clone();
         let missing: Vec<_> = list.iter().filter(|item| item.local().is_none() && !record.has(&self.folder, item)).collect();
         let total = missing.iter().map(|item| item.bytes).sum();
         let mut ids: Vec<&str> = Vec::new();
@@ -264,7 +264,7 @@ impl Downloads {
                     continue;
                 }
                 let progress = |bytes| {
-                    *held(&self.state) = State::Downloading { item: id.to_string(), done: done + bytes, total };
+                    *locked(&self.state) = State::Downloading { item: id.to_string(), done: done + bytes, total };
                     changed(What::Status);
                 };
                 progress(0);
@@ -303,7 +303,7 @@ impl Downloads {
     /// Download one file and check it, without using it yet.
     pub async fn get(&self, web: &Web, item: &Item, progress: impl Fn(u64)) -> Result<PathBuf, String> {
         let to = self.folder.join(item.place());
-        if held(&self.record).files.get(&item.place()).is_some_and(|(sum, _)| *sum == item.sha256) && to.is_file() {
+        if locked(&self.record).files.get(&item.place()).is_some_and(|(sum, _)| *sum == item.sha256) && to.is_file() {
             return Ok(to);
         }
         let folder = to.parent().ok_or("The file has no folder")?;
@@ -324,7 +324,7 @@ impl Downloads {
             std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
         }
         tokio::fs::rename(&part, &to).await.map_err(|error| error.to_string())?;
-        let mut record = held(&self.record);
+        let mut record = locked(&self.record);
         record.files.insert(item.place(), (item.sha256.clone(), item.bytes));
         self.write(&record)?;
         Ok(to)
@@ -336,7 +336,7 @@ impl Downloads {
         if !item.program() {
             return Ok(());
         }
-        let mut record = held(&self.record);
+        let mut record = locked(&self.record);
         let before = record.programs.insert(item.id.clone(), item.place());
         if item.id == YT_DLP {
             record.yt_dlp = item.version.clone();

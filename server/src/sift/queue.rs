@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::jobs::TRIES;
 use super::settings::Part;
-use super::sources::gate::{Ask, Turn};
+use super::sources::limiter::{Ask, Turn};
 use super::sources::Site;
 use super::{Sift, What};
 
@@ -257,7 +257,7 @@ fn next_asked(sift: &Sift, busy: &[Pick]) -> Result<Option<Pick>, String> {
 fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option<Pick>, String> {
     let (average, now) = (super::creators::average(sift)?, sift.clock.now());
     // A site that has to rest does not hold up the other one.
-    let open: Vec<&str> = Site::ALL.into_iter().filter(|site| sift.gate(*site).next(now, Ask::Lookup) <= now + 60.0).map(Site::name).collect();
+    let open: Vec<&str> = Site::ALL.into_iter().filter(|site| sift.limiter(*site).next(now, Ask::Lookup) <= now + 60.0).map(Site::name).collect();
     let busy_here = |id: &str| busy.iter().any(|pick| pick.id == id);
     sift.store.read(|db| {
         let lately = lately(db, now - DAY, busy)?;

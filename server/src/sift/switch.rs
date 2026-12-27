@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 use super::clock::Clock;
 use super::downloads::{self, Downloads, Item};
 use super::routes::Refused;
-use super::sources::{gate::Gate, Site};
+use super::sources::{limiter::Limiter, Site};
 use super::store::Store;
 use super::web::Web;
 use super::{ai, english, player, settings, speech, streams, translation, videos, Sift};
@@ -31,8 +31,8 @@ pub struct Switch {
     workbench: WorkbenchState,
     /// Atelier's data folder.
     data: PathBuf,
-    /// Held while Sift is being enabled, disabled or deleted.
-    changing: tokio::sync::Mutex<()>,
+    /// Locked while Sift is being enabled, disabled or deleted.
+    changing: Arc<tokio::sync::Mutex<()>>,
     running: RwLock<Option<Arc<Sift>>>,
     /// Why it could not be started.
     failed: Mutex<Option<String>>,
@@ -44,15 +44,17 @@ impl Switch {
     pub fn new(database: Arc<Database>, workbench: WorkbenchState, data: PathBuf) -> Arc<Self> {
         let switch = Arc::new(Self {
             database, workbench, data,
-            changing: tokio::sync::Mutex::new(()),
+            changing: Arc::default(),
             running: RwLock::new(None),
             failed: Mutex::new(None),
             list: Mutex::new(None),
         });
         if switch.enabled() {
+            // Locked before the first request can ask for Sift.
+            let changing = switch.changing.clone().try_lock_owned();
             let switch = switch.clone();
             tokio::spawn(async move {
-                let _changing = switch.changing.lock().await;
+                let _changing = changing;
                 if let Err(error) = switch.start() {
                     tracing::error!("Sift could not be started: {error}");
                 }
@@ -80,6 +82,14 @@ impl Switch {
 
     pub(super) fn running(&self) -> Option<Arc<Sift>> {
         self.running.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Sift while it is enabled. What is asked while it starts waits for it.
+    pub(super) async fn started(&self) -> Option<Arc<Sift>> {
+        if self.running().is_none() && self.enabled() {
+            let _changing = self.changing.lock().await;
+        }
+        self.running()
     }
 
     fn folder(&self) -> PathBuf {
@@ -111,9 +121,9 @@ impl Switch {
         }
         own_only(&folder)?;
         let store = Store::open(&folder)?;
-        let settings = settings::Holder::open(&store)?;
+        let settings = settings::Current::open(&store)?;
         let accounts = ai::Accounts::open(&store)?;
-        let gates = Site::ALL.map(|site| Gate::open(site, &store));
+        let limiters = Site::ALL.map(|site| Limiter::open(site, &store));
         let project = self.database.show_managed_project("Sift", &self.chats().to_string_lossy()).map_err(|error| error.to_string())?;
         if let Some(folder) = tasks::switch::project_folder(&self.data, &self.chats()) {
             tasks::switch::write(&folder, Some(false))?;
@@ -121,7 +131,7 @@ impl Switch {
         let sift = Arc::new(Sift {
             store, settings, clock: Clock::new(), web: Web::default(),
             downloads: Downloads::new(&folder),
-            gates, accounts,
+            limiters, accounts,
             lookups: videos::Lookups::default(), servers: streams::Servers::default(), speech: speech::Speech::default(),
             player: player::Player::default(), translations: translation::Translations::default(), english: english::English::default(),
             turns: AtomicBool::new(false), refreshing: Mutex::new(()),

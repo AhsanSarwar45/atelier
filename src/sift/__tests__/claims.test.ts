@@ -22,7 +22,7 @@ describe('when a claim is on the screen', () => {
     expect([10, 14.9, 15, 19.9, 20].map((moment) => claimAt(spans, moment))).toEqual([0, 0, 1, 1, 2]);
   });
 
-  it('leaves the same time to read at a higher speed, and is not cut short at a lower one', () => {
+  it('leaves the same time to read at a higher speed, and does not end early at a lower one', () => {
     expect(claimSpans(at(0), 2)[0].to).toBe(24);
     expect(claimSpans(at(0), 0.5)[0].to).toBe(12);
   });

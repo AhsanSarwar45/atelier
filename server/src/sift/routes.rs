@@ -131,7 +131,7 @@ async fn from_atelier_only(request: Request, next: Next) -> Response {
 
 /// Everything behind the switch does not exist while it is off.
 async fn while_enabled(State(switch): State<Arc<Switch>>, mut request: Request, next: Next) -> Response {
-    let Some(sift) = switch.running() else {
+    let Some(sift) = switch.started().await else {
         return Refused::disabled().into_response();
     };
     request.extensions_mut().insert(sift);
@@ -165,7 +165,7 @@ async fn delete_data(State(switch): State<Arc<Switch>>) -> Answer {
 }
 
 async fn try_again(State(switch): State<Arc<Switch>>) -> Answer {
-    switch.running().ok_or_else(Refused::disabled)?.downloads.try_again();
+    switch.started().await.ok_or_else(Refused::disabled)?.downloads.try_again();
     Ok(Json(json!({})))
 }
 
@@ -177,7 +177,7 @@ async fn status(Extension(sift): On) -> Answer {
         db.prepare_cached("SELECT video.id, title, title_en, language FROM job JOIN video ON video.id = job.subject WHERE kind = 'score' AND state = 'running' ORDER BY job.subject")?
             .query_map([], |row| Ok(json!({"id": row.get::<_, String>(0)?, "title": library::title_for(&settings, row.get(1)?, row.get(2)?, row.get::<_, Option<String>>(3)?.as_deref())})))?.collect::<rusqlite::Result<Vec<Value>>>()
     })?;
-    let sources: serde_json::Map<String, Value> = Site::ALL.iter().map(|site| (site.name().to_string(), sift.gate(*site).status(now))).collect();
+    let sources: serde_json::Map<String, Value> = Site::ALL.iter().map(|site| (site.name().to_string(), sift.limiter(*site).status(now))).collect();
     Ok(Json(json!({
         "install": sift.downloads.status(), "ytDlp": sift.downloads.yt_dlp_version(), "sources": sources, "notice": sift.notice(),
         "scoring": working, "queued": count("queued")?, "scored": count("scored")?, "failed": count("failed")?,

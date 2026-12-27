@@ -15,9 +15,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { VirtualGrid } from '@/components/ui/virtual-grid';
 import { PRODUCT_NAME } from '@/lib/identity';
-import { cn } from '@/lib/utils';
 import { api, type Creator } from '@/sift/api';
-import { creatorHref, LoadingCards, Picture, SURFACE, thumbnail } from '@/sift/card';
+import { creatorHref, LoadingCards, RaisedCard, ThumbnailImage, thumbnail } from '@/sift/card';
 import { FilterBar, SortPick } from '@/sift/filters';
 import type { Section } from '@/sift/home';
 import { useCreators } from '@/sift/list';
@@ -58,7 +57,7 @@ function Best({ videos = [] }: Pick<Creator, 'videos'>) {
     <span className="flex aspect-[16/3] shrink-0 gap-px overflow-hidden bg-b-default" aria-hidden="true">
       {videos.map((video) => (
         <span key={video.id} className="min-w-0 flex-1 overflow-hidden bg-surface-inset">
-          <Picture source={thumbnail(video, videos.length === 1)} className="motion-reduce:transform-none [@media(hover:hover)]:group-hover/card:scale-[1.04]" />
+          <ThumbnailImage source={thumbnail(video, videos.length === 1)} className="motion-reduce:transform-none [@media(hover:hover)]:group-hover/card:scale-[1.04]" />
         </span>
       ))}
     </span>
@@ -115,14 +114,16 @@ export function Creators({ address: { q, sort }, choose }: Section) {
         }
       >
         {(creator) => (
-          <Link href={creatorHref(creator.key)} prefetch={false} className={cn(SURFACE, 'flex h-full flex-col active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')}>
-            <Best videos={creator.videos} />
-            <span className="flex flex-1 flex-col gap-2 p-3">
-              <span className="truncate text-sm font-medium text-t-primary">{creator.name ?? creator.key}</span>
-              <Reputation value={creator.reputation} average={data.average} />
-              <Counts creator={creator} />
-            </span>
-          </Link>
+          <RaisedCard>
+            <Link href={creatorHref(creator.key)} prefetch={false} className="flex h-full flex-col active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              <Best videos={creator.videos} />
+              <span className="flex flex-1 flex-col gap-2 p-3">
+                <span className="truncate text-sm font-medium text-t-primary">{creator.name ?? creator.key}</span>
+                <Reputation value={creator.reputation} average={data.average} />
+                <Counts creator={creator} />
+              </span>
+            </Link>
+          </RaisedCard>
         )}
       </VirtualGrid>
     );

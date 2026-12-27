@@ -166,9 +166,9 @@ pub fn offered(part: Part) -> Vec<Value> {
 }
 
 /// The settings in use. Reading them asks no database.
-pub struct Holder(RwLock<Arc<Settings>>);
+pub struct Current(RwLock<Arc<Settings>>);
 
-impl Holder {
+impl Current {
     pub fn open(store: &Store) -> Result<Self, String> {
         Ok(Self(RwLock::new(Arc::new(store.kept(NAME)?.unwrap_or_default()))))
     }
@@ -179,11 +179,11 @@ impl Holder {
 
     /// Change what `changes` names and keep the rest.
     pub fn change(&self, store: &Store, changes: &Value) -> Result<Arc<Settings>, String> {
-        let mut held = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        let next = held.with(changes)?;
+        let mut locked = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let next = locked.with(changes)?;
         store.keep(NAME, &next)?;
-        *held = Arc::new(next);
-        Ok(held.clone())
+        *locked = Arc::new(next);
+        Ok(locked.clone())
     }
 
     /// The settings after `changes`, which are not kept yet.

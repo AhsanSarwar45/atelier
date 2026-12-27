@@ -2,7 +2,7 @@
 //!
 //! Each site gets at most 60 requests an hour from the background, 30 of
 //! them searches, and they are at least five seconds apart. What the user
-//! waits for goes first and is never held back, but it counts.
+//! waits for goes first and is never delayed, but it counts.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -66,19 +66,19 @@ struct Waiter {
     ask: Ask,
 }
 
-pub struct Gate {
+pub struct Limiter {
     site: Site,
     state: Mutex<State>,
     moved: watch::Sender<()>,
 }
 
-impl Gate {
+impl Limiter {
     pub fn open(site: Site, store: &Store) -> Self {
         let state = store.kept(&name(site)).ok().flatten().unwrap_or_default();
         Self { site, state: Mutex::new(state), moved: watch::Sender::new(()) }
     }
 
-    fn held(&self) -> MutexGuard<'_, State> {
+    fn locked(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -88,7 +88,7 @@ impl Gate {
         let mut moved = self.moved.subscribe();
         loop {
             let at = {
-                let mut state = self.held();
+                let mut state = self.locked();
                 let now = clock.now();
                 match state.next(turn, ask, now) {
                     at if at <= now && state.is_first(waiting.1, now) => {
@@ -110,25 +110,25 @@ impl Gate {
 
     /// Count a request that belongs to a turn already taken.
     pub fn also(&self, clock: &Clock, store: &Store, ask: Ask) {
-        let mut state = self.held();
+        let mut state = self.locked();
         state.count(clock.now(), ask);
         self.keep(store, &state);
     }
 
     /// When the background may ask next.
     pub fn next(&self, now: f64, ask: Ask) -> f64 {
-        self.held().next(Turn::Background, ask, now)
+        self.locked().next(Turn::Background, ask, now)
     }
 
     /// Whether the site refused a request and this one has to wait for the pause to end.
     pub fn pauses(&self, now: f64, turn: Turn) -> bool {
-        turn > Turn::Asked && self.held().until > now
+        turn > Turn::Asked && self.locked().until > now
     }
 
     /// Remember what the site's answer says about the requests to come.
     /// Whether the site's state changed.
     pub fn heard<T>(&self, clock: &Clock, store: &Store, answer: &Result<T, Trouble>) -> bool {
-        let mut state = self.held();
+        let mut state = self.locked();
         let now = clock.now();
         let before = state.shown(now);
         match answer {
@@ -152,7 +152,7 @@ impl Gate {
 
     /// What the pages show of it.
     pub fn status(&self, now: f64) -> Value {
-        let state = self.held();
+        let state = self.locked();
         json!({"state": state.shown(now), "retryAt": (state.until > now).then(|| clock::stamp(state.until))})
     }
 
@@ -212,17 +212,17 @@ impl State {
 }
 
 /// One that waits for its turn, for as long as it does.
-struct Waiting<'a>(&'a Gate, Waiter);
+struct Waiting<'a>(&'a Limiter, Waiter);
 
 impl<'a> Waiting<'a> {
-    fn new(gate: &'a Gate, turn: Turn, ask: Ask) -> Self {
-        Self(gate, gate.held().wait(turn, ask))
+    fn new(limiter: &'a Limiter, turn: Turn, ask: Ask) -> Self {
+        Self(limiter, limiter.locked().wait(turn, ask))
     }
 }
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.held().waiting.retain(|one| one.number != self.1.number);
+        self.0.locked().waiting.retain(|one| one.number != self.1.number);
         self.0.moved.send_replace(());
     }
 }

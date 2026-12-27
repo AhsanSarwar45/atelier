@@ -1,4 +1,4 @@
-//! ffmpeg, which decodes and encodes pictures and sound.
+//! ffmpeg, which decodes and encodes images and sound.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,7 +32,7 @@ pub fn floats(bytes: &[u8]) -> Vec<f32> {
     bytes.chunks_exact(4).map(|four| f32::from_le_bytes([four[0], four[1], four[2], four[3]])).collect()
 }
 
-/// A folder for the files of one piece of work, removed with it.
+/// A folder for the files of one task, removed with it.
 pub struct Desk(PathBuf);
 
 impl Desk {

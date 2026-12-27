@@ -55,7 +55,7 @@ use crate::db::Database;
 use crate::routes::workbench::WorkbenchState;
 use clock::Clock;
 use downloads::Downloads;
-use sources::gate::Gate;
+use sources::limiter::Limiter;
 use sources::Site;
 use store::Store;
 use web::Web;
@@ -82,9 +82,9 @@ pub struct Sift {
     store: Store,
     clock: Clock,
     web: Web,
-    settings: settings::Holder,
+    settings: settings::Current,
     downloads: Downloads,
-    gates: [Gate; Site::ALL.len()],
+    limiters: [Limiter; Site::ALL.len()],
     accounts: ai::Accounts,
     lookups: videos::Lookups,
     servers: streams::Servers,
@@ -94,7 +94,7 @@ pub struct Sift {
     speech: speech::Speech,
     /// Whether a new video or an older one without checked claims is next.
     turns: AtomicBool,
-    /// Held while the points are counted again.
+    /// Locked while the points are counted again.
     refreshing: Mutex<()>,
     database: Arc<Database>,
     workbench: WorkbenchState,
@@ -110,8 +110,8 @@ pub struct Sift {
 }
 
 impl Sift {
-    fn gate(&self, site: Site) -> &Gate {
-        &self.gates[site as usize]
+    fn limiter(&self, site: Site) -> &Limiter {
+        &self.limiters[site as usize]
     }
 
     /// Run `work` until it ends or Sift is disabled.

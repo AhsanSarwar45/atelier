@@ -32,7 +32,10 @@ export ATELIER_BINARY="${ATELIER_BINARY:-$target/sift-e2e/atelier}"
   fi
 ) 9>"$ROOT/.e2e-build.lock"
 
-run="$(mktemp -d "$ROOT/tests/.sift-run-XXXXXX")"
+# Not in tests/: Playwright looks for tests in there, and fails on a folder that
+# another run is deleting.
+mkdir -p "$target/sift-e2e/runs"
+run="$(mktemp -d "$target/sift-e2e/runs/XXXXXX")"
 mkdir "$run/media"
 read -r web workbench world < <(python3 -I -c '
 import socket

@@ -33,6 +33,8 @@ const panelVariants = cva('', {
       success: 'border-success/30 bg-success/10',
       /** What is inside is wrong, and somebody has to act on it. */
       danger: 'border-danger/30 bg-danger/10',
+      /** A card among many: opaque, and slightly raised from the page. */
+      raised: 'border-b-default bg-surface-raised shadow-sm',
       /** Sits above the page: opaque, and lifted off what it covers. */
       overlay: 'border-border/60 bg-background shadow-lg',
       /**

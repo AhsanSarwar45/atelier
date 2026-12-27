@@ -1,7 +1,7 @@
 /** One video in a list. */
 'use client';
 
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 
 import Link from 'next/link';
 
@@ -10,6 +10,7 @@ import { Toolbar } from 'radix-ui';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -32,12 +33,15 @@ export function thumbnail(card: Pick<Card, 'id' | 'site' | 'thumb'>, large: bool
 /** The height of a card that is not drawn yet. */
 export const cardHeight = (width: number): number => Math.round((width * 9) / 16) + 212;
 
-/** What every card of Sift is drawn on: it rises under the pointer and gives way when pressed. */
-export const SURFACE = cn(
-  'group/card relative isolate overflow-hidden rounded-xl border border-b-default bg-surface-raised shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-out',
+/** A card that can be opened, drawn on its only child: it rises under the pointer and gives way when pressed. */
+const RISES = cn(
+  'group/card relative isolate overflow-hidden rounded-xl transition-[transform,box-shadow,border-color] duration-200 ease-out',
   '[@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-b-strong [@media(hover:hover)]:hover:shadow-xl',
   'motion-reduce:transform-none',
 );
+export function RaisedCard({ children }: { children: ReactNode }) {
+  return <Panel asChild tone="raised" inset="none" className={RISES}>{children}</Panel>;
+}
 const PRESSED = 'has-[.opens:active]:translate-y-0 has-[.opens:active]:scale-[0.985]';
 const OPENS = 'opens after:absolute after:inset-0';
 
@@ -96,7 +100,7 @@ const drawn = (image: HTMLImageElement | null) => {
 };
 
 /** An image of a video site. It appears once it is loaded, at once when it already was. */
-export function Picture({ source, eager = false, className }: { source: string | null; eager?: boolean; className?: string }) {
+export function ThumbnailImage({ source, eager = false, className }: { source: string | null; eager?: boolean; className?: string }) {
   if (!source) return null;
   return (
     // The image is the video site's own, in its own size; Next.js has nothing to add.
@@ -119,7 +123,7 @@ function Thumbnail({ card, large = false, eager = false, className }: { card: Ca
   const seen = card.watched ? 100 : card.position !== null && card.duration ? Math.min(100, Math.round((card.position / card.duration) * 100)) : null;
   return (
     <div className={cn('relative aspect-video shrink-0 overflow-hidden bg-surface-inset', className)}>
-      <Picture
+      <ThumbnailImage
         source={thumbnail(card, large)}
         eager={eager}
         className={cn('motion-reduce:transform-none [@media(hover:hover)]:group-hover/card:scale-[1.04]', card.watched && 'data-[drawn]:opacity-50')}
@@ -149,7 +153,7 @@ const Glow = ({ card, always }: { card: Card; always: boolean }) => (
       always ? 'opacity-[0.16] dark:opacity-40' : 'opacity-0 group-has-[:focus-visible]/card:opacity-[0.16] dark:group-has-[:focus-visible]/card:opacity-40 [@media(hover:hover)]:group-hover/card:opacity-[0.16] dark:[@media(hover:hover)]:group-hover/card:opacity-40',
     )}
   >
-    <Picture source={thumbnail(card, false)} className="scale-125 blur-2xl saturate-200 dark:brightness-50" />
+    <ThumbnailImage source={thumbnail(card, false)} className="scale-125 blur-2xl saturate-200 dark:brightness-50" />
   </div>
 );
 
@@ -213,69 +217,73 @@ export const VideoCard = memo(function VideoCard({ card, large = false, eager = 
   const lead = large !== false;
   const about = card.verdict ?? card.error;
   return (
-    <article data-testid="video-card" data-video-id={card.id} className={cn(SURFACE, PRESSED, 'flex h-full flex-col')} {...preparing(card.id)}>
-      <Glow card={card} always={lead} />
-      <Thumbnail card={card} large={lead} eager={eager} />
-      <div className={cn('flex min-h-0 flex-1 flex-col', lead ? 'gap-3 p-4' : 'gap-2.5 p-3')}>
-        <div className="flex gap-3">
-          <ScoreRing card={card} />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <CardTitle card={card} as="h2" className={lead ? 'text-xl font-semibold' : 'text-sm'} />
-            <div className="flex min-w-0 text-xs text-t-secondary">
-              <CreatorLink card={card} className="relative z-10" />
+    <RaisedCard>
+      <article data-testid="video-card" data-video-id={card.id} className={cn(PRESSED, 'flex h-full flex-col')} {...preparing(card.id)}>
+        <Glow card={card} always={lead} />
+        <Thumbnail card={card} large={lead} eager={eager} />
+        <div className={cn('flex min-h-0 flex-1 flex-col', lead ? 'gap-3 p-4' : 'gap-2.5 p-3')}>
+          <div className="flex gap-3">
+            <ScoreRing card={card} />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <CardTitle card={card} as="h2" className={lead ? 'text-xl font-semibold' : 'text-sm'} />
+              <div className="flex min-w-0 text-xs text-t-secondary">
+                <CreatorLink card={card} className="relative z-10" />
+              </div>
+            </div>
+          </div>
+          {(card.differentView || about) && (
+            <p className={cn('text-t-secondary', lead ? 'line-clamp-4 text-base leading-relaxed' : 'line-clamp-3 text-xs leading-relaxed')}>
+              {card.differentView && (
+                <span className="relative z-10 mr-1.5">
+                  <DifferentView reason={card.differentView.reason} />
+                </span>
+              )}
+              {about}
+            </p>
+          )}
+          {lead && card.summary && (
+            // Beside other cards it takes the room they leave, and ends softly where that ends.
+            <p
+              className={cn(
+                'text-sm leading-relaxed text-t-tertiary',
+                large === 'beside' ? 'min-h-0 flex-1 basis-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]' : 'line-clamp-3',
+              )}
+            >
+              {card.summary}
+            </p>
+          )}
+          <div className="mt-auto flex flex-col gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-t-tertiary [&>*]:relative [&>*]:z-10">
+              <Facts card={card} />
+            </div>
+            <div className="flex min-h-8 items-center gap-2">
+              <ScoreChanges card={card} />
+              <CardActions card={card} />
             </div>
           </div>
         </div>
-        {(card.differentView || about) && (
-          <p className={cn('text-t-secondary', lead ? 'line-clamp-4 text-base leading-relaxed' : 'line-clamp-3 text-xs leading-relaxed')}>
-            {card.differentView && (
-              <span className="relative z-10 mr-1.5">
-                <DifferentView reason={card.differentView.reason} />
-              </span>
-            )}
-            {about}
-          </p>
-        )}
-        {lead && card.summary && (
-          // Beside other cards it takes the room they leave, and ends softly where that ends.
-          <p
-            className={cn(
-              'text-sm leading-relaxed text-t-tertiary',
-              large === 'beside' ? 'min-h-0 flex-1 basis-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]' : 'line-clamp-3',
-            )}
-          >
-            {card.summary}
-          </p>
-        )}
-        <div className="mt-auto flex flex-col gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-t-tertiary [&>*]:relative [&>*]:z-10">
-            <Facts card={card} />
-          </div>
-          <div className="flex min-h-8 items-center gap-2">
-            <ScoreChanges card={card} />
-            <CardActions card={card} />
-          </div>
-        </div>
-      </div>
-    </article>
+      </article>
+    </RaisedCard>
   );
 });
 
 /** The same video in a narrow column. */
 export const VideoRow = memo(function VideoRow({ card }: { card: Card }) {
   return (
-    <article data-testid="video-card" data-video-id={card.id} className={cn(SURFACE, PRESSED, 'flex items-stretch')} {...preparing(card.id)}>
-      <Thumbnail card={card} className="w-36 self-center" />
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 p-2.5">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <CardTitle card={card} as="h3" className="text-sm" />
-          <div className="flex min-w-0 text-xs text-t-tertiary">
-            <CreatorLink card={card} className="relative z-10" />
+    <RaisedCard>
+      <article data-testid="video-card" data-video-id={card.id} className={cn(PRESSED, 'flex items-stretch')} {...preparing(card.id)}>
+        <Thumbnail card={card} className="w-36 self-center" />
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 p-2.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <CardTitle card={card} as="h3" className="text-sm" />
+            <div className="flex min-w-0 text-xs text-t-tertiary">
+              <CreatorLink card={card} className="relative z-10" />
+            </div>
           </div>
+          <ScoreRing card={card} size="sm" />
         </div>
-        <ScoreRing card={card} size="sm" />
-      </div>
-    </article>
+      </article>
+    </RaisedCard>
   );
 });
 
@@ -285,7 +293,7 @@ export function LoadingCards({ many = 12, large = false, className }: { many?: n
     <div role="status" aria-label="Loading…" className={cn('min-h-0 flex-1 overflow-hidden px-4 py-4 fill-mode-both animate-in fade-in-0 delay-150 duration-300 sm:px-6', className)}>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-5">
         {Array.from({ length: many }, (_, at) => (
-          <div key={at} className={cn('flex flex-col overflow-hidden rounded-xl border border-b-default bg-surface-raised', large && at === 0 && 'sm:col-span-2 lg:row-span-2')}>
+          <Panel key={at} tone="raised" inset="none" className={cn('flex flex-col overflow-hidden rounded-xl', large && at === 0 && 'sm:col-span-2 lg:row-span-2')}>
             <Skeleton className="aspect-video rounded-none" />
             <div className="flex gap-3 p-3">
               <Skeleton className="size-11 rounded-full" />
@@ -299,7 +307,7 @@ export function LoadingCards({ many = 12, large = false, className }: { many?: n
               <Skeleton className="h-3 w-full" />
               <Skeleton className="h-3 w-4/5" />
             </div>
-          </div>
+          </Panel>
         ))}
       </div>
     </div>

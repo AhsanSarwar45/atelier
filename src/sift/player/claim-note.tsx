@@ -24,12 +24,12 @@ export function ClaimNote({ player, claims }: { player: Player; claims: Claim[] 
   const spans = useMemo(() => claimSpans(claims, speed), [claims, speed]);
   const made = useMoment(player, (at) => (wanted ? claimAt(spans, at) : -1));
   const [opened, setOpened] = useState<number | null>(null);
-  const [held, setHeld] = useState<number | null>(null);
+  const [pointed, setPointed] = useState<number | null>(null);
   const [closed, setClosed] = useState<number | null>(null);
   // A closed claim comes back when the video returns to it.
   useEffect(() => setClosed((now) => (now === made ? now : null)), [made]);
 
-  const shown = wanted ? (opened ?? held ?? (made === closed ? -1 : made)) : -1;
+  const shown = wanted ? (opened ?? pointed ?? (made === closed ? -1 : made)) : -1;
   // The last one stays readable while it fades out.
   const last = useRef(-1);
   if (shown >= 0) last.current = shown;
@@ -43,7 +43,7 @@ export function ClaimNote({ player, claims }: { player: Player; claims: Claim[] 
     // One that was only still open is not being made any more, and may come back.
     setClosed(shown === made ? shown : null);
     setOpened(null);
-    setHeld(null);
+    setPointed(null);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;
@@ -55,10 +55,10 @@ export function ClaimNote({ player, claims }: { player: Player; claims: Claim[] 
       aria-label="Claim"
       data-open={open || undefined}
       onKeyDown={onKeyDown}
-      onPointerEnter={(event) => event.pointerType === 'mouse' && shown >= 0 && setHeld(shown)}
-      onPointerLeave={() => setHeld(null)}
-      onFocus={() => shown >= 0 && setHeld(shown)}
-      onBlur={() => setHeld(null)}
+      onPointerEnter={(event) => event.pointerType === 'mouse' && shown >= 0 && setPointed(shown)}
+      onPointerLeave={() => setPointed(null)}
+      onFocus={() => shown >= 0 && setPointed(shown)}
+      onBlur={() => setPointed(null)}
       className={cn(
         ON_BLACK.box,
         'absolute right-2 top-2 flex bg-black/90 max-h-[calc(100%-1rem)] w-[min(20rem,75%)] items-start transition-[opacity,transform,visibility,width] duration-200 ease-out motion-reduce:transition-none sm:right-3 sm:top-3',
@@ -67,11 +67,12 @@ export function ClaimNote({ player, claims }: { player: Player; claims: Claim[] 
       )}
     >
       <div key={last.current} className="min-h-0 min-w-0 flex-1 self-stretch overflow-y-auto overscroll-contain duration-200 animate-in fade-in motion-reduce:animate-none">
-        <button
-          type="button"
+        <Button
+          variant="media"
+          size="inherit"
           aria-expanded={open}
           onClick={() => setOpened(open ? null : shown)}
-          className="w-full rounded-md p-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+          className="block w-full whitespace-normal p-2.5 text-left focus-visible:ring-inset focus-visible:ring-white focus-visible:ring-offset-0"
         >
           <span className={cn('flex items-center gap-1.5 text-xs font-semibold', ON_BLACK_TONE[tone])}>
             <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -79,7 +80,7 @@ export function ClaimNote({ player, claims }: { player: Player; claims: Claim[] 
             <ChevronDown aria-hidden="true" className={cn('size-3.5 text-white/75 transition-transform duration-200', open && 'rotate-180')} />
           </span>
           <span className={cn('mt-1 block text-xs leading-snug sm:text-sm sm:leading-snug', !open && 'line-clamp-2 sm:line-clamp-5')}>{claim.claim}</span>
-        </button>
+        </Button>
         {open && (
           <div className={cn('flex flex-col gap-2 px-2.5 pb-2.5 text-xs leading-relaxed', ON_BLACK.quiet)}>
             {(check?.finding || note) && <p>{check?.finding || note}</p>}

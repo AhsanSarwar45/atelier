@@ -122,7 +122,7 @@ const PAUSES: &str = "pauses";
 pub struct Accounts {
     pauses: Mutex<BTreeMap<String, Pause>>,
     shares: Mutex<BTreeMap<String, Share>>,
-    /// Held while the usage is read, so that it is read once.
+    /// Locked while the usage is read, so that it is read once.
     reading: tokio::sync::Mutex<()>,
 }
 
@@ -201,13 +201,13 @@ impl Sift {
         };
         let rest = if kind == "offline" { 300.0 } else { REST };
         let until = until.filter(|until| *until > now).unwrap_or(now + rest);
-        let held = {
+        let locked = {
             let mut pauses = self.accounts.pauses.lock().unwrap_or_else(PoisonError::into_inner);
             pauses.retain(|_, pause| pause.until > now);
             pauses.insert(key(choice), Pause { until, kind: kind.into() });
             pauses.clone()
         };
-        if let Err(error) = self.store.keep(PAUSES, &held) {
+        if let Err(error) = self.store.keep(PAUSES, &locked) {
             tracing::warn!("Sift: a pause was not saved: {error}");
         }
         self.tell(What::Status);

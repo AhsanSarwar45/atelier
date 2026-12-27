@@ -47,8 +47,8 @@ impl Account {
     pub fn copy(&self) -> Result<Copy, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let copy = Copy(self.file.with_extension(format!("{}.copy", NEXT.fetch_add(1, Ordering::Relaxed))));
-        let cookies = std::fs::read(&self.file).map_err(|error| format!("The account could not be read: {error}"))?;
-        write(&copy.0, &cookies).map_err(|error| format!("The account could not be read: {error}"))?;
+        let cookies = std::fs::read(&self.file).map_err(|error| format!("Couldn't read the account: {error}"))?;
+        write(&copy.0, &cookies).map_err(|error| format!("Couldn't read the account: {error}"))?;
         Ok(copy)
     }
 }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::gate::Ask;
+use super::limiter::Ask;
 use super::{youtube, Site, Trouble};
 use crate::sift::downloads::{self, Item, QUICKJS, YT_DLP};
 use crate::sift::{process, web, Sift, What};
@@ -94,7 +94,7 @@ pub async fn keep_up_to_date(sift: &Sift) {
             Ok(None) => { let _ = sift.store.keep("ytDlp.checked", &now); now }
             Err(_) => return,
         };
-        let outdated = sift.gate(Site::YouTube).status(now)["state"] == "unreadable";
+        let outdated = sift.limiter(Site::YouTube).status(now)["state"] == "unreadable";
         let due = last + if outdated { DAY / 24.0 } else { DAY };
         if due > now {
             sift.wait(&mut bell, (due - now).min(DAY / 24.0)).await;
@@ -137,7 +137,7 @@ async fn update(sift: &Sift) -> Result<(), String> {
 }
 
 async fn test(sift: &Sift, program: &Path, video: &str) -> Result<(), Trouble> {
-    sift.gate(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
+    sift.limiter(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
     youtube::ask(sift, Some(program), video, youtube::IDENTITIES[0], None).await.map(drop)
 }
 

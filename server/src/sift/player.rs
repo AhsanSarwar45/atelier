@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 use super::pages::valid;
 use super::routes::{Answer, On, Refused};
-use super::sources::gate::{Ask, Turn};
+use super::sources::limiter::{Ask, Turn};
 use super::sources::{Found, Kind, Site, Track, Trouble};
 use super::streams::{self, Opened, RANGE_BYTES};
 use super::videos::Line;
@@ -141,7 +141,7 @@ pub async fn prepare(Extension(sift): On, Path(id): Path<String>, Json(opening):
     }
     let site = Site::of(&id).map(|(site, _)| site).ok_or_else(|| Refused::missing("This video"))?;
     let now = sift.clock.now();
-    let late = sift.lookups.known(&id, now).is_none() && sift.gate(site).next(now, Ask::Lookup) > now + SOON;
+    let late = sift.lookups.known(&id, now).is_none() && sift.limiter(site).next(now, Ask::Lookup) > now + SOON;
     if !late && sift.player.preparing.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone()) {
         sift.spawn(async move {
             let result = playable(&job, &id, Turn::First).await;
@@ -251,15 +251,15 @@ pub async fn segments(Extension(sift): On, Path(id): Path<String>) -> Answer {
         _ => return Ok(Json(json!([]))),
     };
     let now = sift.clock.now();
-    let held = || sift.player.segments.lock().unwrap_or_else(PoisonError::into_inner);
-    let kept = held().get(&id).filter(|(at, _)| now - at < KEPT).map(|(_, found)| found.clone());
+    let locked = || sift.player.segments.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = locked().get(&id).filter(|(at, _)| now - at < KEPT).map(|(_, found)| found.clone());
     let found = match kept {
         Some(found) => found,
         None => match marked(&sift, own, choices.keys()).await {
             Ok(found) => {
-                let mut held = held();
-                held.retain(|_, (at, _)| now - *at < KEPT);
-                held.insert(id, (now, found.clone()));
+                let mut locked = locked();
+                locked.retain(|_, (at, _)| now - *at < KEPT);
+                locked.insert(id, (now, found.clone()));
                 found
             }
             // The video plays without them.

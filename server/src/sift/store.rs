@@ -54,7 +54,7 @@ impl Store {
         in_place(|| {
             let from = self.next.fetch_add(1, Ordering::Relaxed);
             let free = (0..READERS).find_map(|at| self.readers[(from + at) % READERS].try_lock().ok());
-            let reader = free.unwrap_or_else(|| held(&self.readers[from % READERS]));
+            let reader = free.unwrap_or_else(|| locked(&self.readers[from % READERS]));
             let connection = reader.as_ref().ok_or(CLOSED)?;
             work(connection).map_err(unreadable)
         })
@@ -68,7 +68,7 @@ impl Store {
     /// Like [`Store::write`], for work that can fail for reasons of its own.
     pub fn change<T>(&self, work: impl FnOnce(&Transaction) -> Result<T, String>) -> Result<T, String> {
         in_place(|| {
-            let mut writer = held(&self.writer);
+            let mut writer = locked(&self.writer);
             let connection = writer.as_mut().ok_or(CLOSED)?;
             let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(unreadable)?;
             let made = work(&transaction)?;
@@ -81,9 +81,9 @@ impl Store {
     pub fn close(&self) {
         in_place(|| {
             for reader in &self.readers {
-                drop(held(reader).take());
+                drop(locked(reader).take());
             }
-            drop(held(&self.writer).take());
+            drop(locked(&self.writer).take());
         });
     }
 
@@ -99,7 +99,7 @@ impl Store {
     }
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

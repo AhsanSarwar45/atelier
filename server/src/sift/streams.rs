@@ -103,7 +103,7 @@ pub async fn bytes(sift: &Sift, found: &Found, track: &Track, first: u64, last: 
 pub async fn place<'a>(sift: &Sift, found: &Found, track: &'a Track) -> Result<&'a Place, Trouble> {
     track.place.get_or_try_init(|| async {
         let head = bytes(sift, found, track, 0, index::HEAD as u64 - 1).await?;
-        index::place(&head).ok_or_else(|| Trouble::Video("The index of this stream could not be read".into()))
+        index::place(&head).ok_or_else(|| Trouble::Video("Couldn't read the index of this stream".into()))
     }).await
 }
 

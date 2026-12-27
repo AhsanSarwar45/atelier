@@ -22,7 +22,7 @@ use super::ai::Stop;
 use super::downloads::SPEECH;
 use super::player::Transcript;
 use super::routes::{On, Refused};
-use super::sources::gate::Turn;
+use super::sources::limiter::Turn;
 use super::sources::{Found, Trouble};
 use super::{ffmpeg, pages, store, streams, Sift};
 
@@ -44,7 +44,7 @@ const SPEECH_LEVEL: f64 = -21.0;
 /// How loud the English voice is.
 const LOUDNESS: f32 = 0.09;
 /// How long the original voice fades, and how much earlier than the English
-/// one it is gone.
+/// one it is deleted.
 const FADE: f64 = RATE as f64 / 5.0;
 const EARLY: f64 = RATE as f64 / 4.0;
 /// How far from a piece a line can be and still be spoken in it.
@@ -64,7 +64,7 @@ type Spoken = Arc<Vec<f32>>;
 
 #[derive(Default)]
 pub struct English {
-    /// Held while a piece is made: the next one uses what this one spoke.
+    /// Locked while a piece is made: the next one uses what this one spoke.
     making: tokio::sync::Mutex<()>,
     init: tokio::sync::OnceCell<Bytes>,
     spoken: Mutex<VecDeque<(String, Spoken)>>,
