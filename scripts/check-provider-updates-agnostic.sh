@@ -15,7 +15,7 @@ core=(
   src/components/provider-update-banner.tsx
   src/workbench/provider-updates.tsx
 )
-adapters=(server/src/provider_cli/claude.rs server/src/provider_cli/codex.rs)
+adapters=(server/src/provider_cli/*/mod.rs)
 
 for f in "${core[@]}" "${adapters[@]}"; do
   [ -f "$f" ] || { echo "MISSING $f"; exit 1; }

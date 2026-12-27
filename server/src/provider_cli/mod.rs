@@ -23,6 +23,8 @@ use tokio::sync::Notify;
 use crate::root_grant::elevate;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
+// Read as part of this folder, so each `mod` line in it is a folder here.
+#[path = "adapters.rs"]
 pub(crate) mod adapters;
 pub mod one_shot;
 pub use adapters::ADAPTERS;

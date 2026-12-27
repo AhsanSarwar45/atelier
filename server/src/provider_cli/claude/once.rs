@@ -4,7 +4,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
-use super::super::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct ClaudeOnce;

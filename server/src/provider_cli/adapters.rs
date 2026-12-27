@@ -1,14 +1,12 @@
-//! The provider CLIs the app knows, one adapter each.
+//! The providers the app knows, one folder each. A new provider is a new
+//! folder and a line in each half of this file.
 
 use super::CliAdapter;
 
-#[path = "claude.rs"]
 pub(crate) mod claude;
-#[path = "claude_once.rs"]
-mod claude_once;
-#[path = "codex.rs"]
 pub(crate) mod codex;
-#[path = "codex_once.rs"]
-mod codex_once;
 
-pub static ADAPTERS: &[&dyn CliAdapter] = &[&claude::Claude, &codex::Codex];
+pub static ADAPTERS: &[&dyn CliAdapter] = &[
+    &claude::Claude,
+    &codex::Codex,
+];
