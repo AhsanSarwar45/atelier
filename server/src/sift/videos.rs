@@ -53,7 +53,8 @@ impl Lookups {
 
 impl Sift {
     /// Everything about a video, from a lookup after `newer_than` whose links
-    /// still work, else from a new one.
+    /// still work, else from a new one. The links of the lookup at `newer_than`
+    /// were refused.
     pub async fn lookup(&self, id: &str, turn: Turn, newer_than: f64) -> Result<Arc<Found>, Trouble> {
         let (site, own) = Site::of(id).ok_or_else(|| Trouble::Video("This video does not exist".into()))?;
         let usable = |found: &Arc<Found>| found.expires > self.clock.now() && found.looked > newer_than;
@@ -76,11 +77,12 @@ impl Sift {
         if let Some(found) = locked.clone().filter(usable) {
             return Ok(found);
         }
+        let refused = locked.as_ref().filter(|found| found.looked <= newer_than).and_then(|found| found.identity);
         let request = async {
             let account = self.account(site);
             let opened = turn == Turn::Opened;
             match site {
-                Site::YouTube => youtube::lookup(self, own, turn, account.filter(|_| opened)).await,
+                Site::YouTube => youtube::lookup(self, own, turn, account.filter(|_| opened), refused).await,
                 // Bilibili gives its captions only to somebody who is signed in.
                 Site::Bilibili => bilibili::lookup(self, own, account.as_ref().map(|account| account.header.as_str()), opened).await,
             }

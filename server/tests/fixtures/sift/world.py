@@ -33,6 +33,7 @@ STATE = {
     "search": {},          # phrase, or "*": the ids found
     "uploads": {},         # channel id: the ids found
     "refuse": [],          # yt-dlp identities that YouTube refuses, or "*"
+    "refuseLinks": [],     # yt-dlp identities whose links are refused
     "slow": {},            # yt-dlp identity: seconds
     "ytdlp": "2026.12.20", # the version that the download server offers
     "badYtdlp": [],        # versions whose lookups fail with an error of their own
@@ -62,18 +63,19 @@ def merge(old, new):
             old[key] = value
 
 
-def clock():
-    """Sift's own time. The test writes `OFFSET RATE SINCE`: since then it runs RATE times as fast, OFFSET seconds ahead."""
+def clock(now=None):
+    """Sift's own time, now or at another time of the computer's clock. The test writes `OFFSET RATE SINCE`: since then it runs RATE times as fast, OFFSET seconds ahead."""
     try:
         with open(os.path.join(FOLDER, "..", "clock"), encoding="utf-8") as file:
             offset, rate, since = map(float, file.read().split())
-        return since + (time.time() - since) * rate + offset
+        return since + ((now or time.time()) - since) * rate + offset
     except (OSError, ValueError):
-        return time.time()
+        return now or time.time()
 
 
-def log(kind, **more):
-    now = clock()
+def log(kind, started=None, **more):
+    """`started` is when a program was started: on a busy computer it reports later."""
+    now = clock(started)
     with LOCK:
         LOG.append({"kind": kind, "at": now, **more})
         return sum(one["kind"] == kind for one in LOG)
@@ -157,14 +159,14 @@ def links(name):
         return sum(one["kind"] == "yt-dlp" and one.get("id") == name for one in LOG)
 
 
-def details(name):
+def details(name, identity):
     one, turn = video(name), links(name)
     formats = []
     for track in [*SIZES, "140"]:
         width, height, rate = SIZES.get(track, (None, None, 96))
         formats.append({
             "format_id": track, "ext": "mp4" if track in SIZES else "m4a", "protocol": "https", "tbr": rate, "width": width, "height": height,
-            "url": f"https://rr1.googlevideo.com/videoplayback?id={name}&itag={track}&turn={turn}", "fps": 10 if track in SIZES else None,
+            "url": f"https://rr1.googlevideo.com/videoplayback?id={name}&itag={track}&turn={turn}&as={identity}", "fps": 10 if track in SIZES else None,
             "vcodec": "avc1.64001f" if track in SIZES else "none", "acodec": "none" if track in SIZES else "mp4a.40.2",
             "filesize": len(media(one["duration"], track)) if one["duration"] <= 120 else None, "language": one["language"], "http_headers": {"User-Agent": "stub"},
         })
@@ -179,18 +181,18 @@ def flat(ids):
              "timestamp": time.mktime(time.strptime(video(name)["upload_date"], "%Y%m%d"))} for name in ids]
 
 
-def yt_dlp(args, version):
+def yt_dlp(args, version, started):
     text = " ".join(args)
     identity = (re.search(r"player_client=([a-z_,]+)", text) or [None, "default"])[1]
     if "--version" in args:
-        log("yt-dlp", what="version", argv=args)
+        log("yt-dlp", started, what="version", argv=args)
         return {"out": version + "\n"}
     target = next((arg for arg in reversed(args) if re.search(r"ytsearch|youtube\.com|youtu\.be|bilibili\.com|^BV", arg)), "")
     name = re.search(r"(?:v=|youtu\.be/|/shorts/)([\w-]{4,})", target)
     whose = re.search(r"/channel/([\w-]+)", target)
     bili = re.search(r"BV\w+", target)
     what = "bilibili" if bili else "lookup" if name else "uploads" if whose else "search"
-    log("yt-dlp", what=what, id=(name or whose or bili or [None, None])[1 if name or whose else 0] if name or whose or bili else None,
+    log("yt-dlp", started, what=what, id=(name or whose or bili or [None, None])[1 if name or whose else 0] if name or whose or bili else None,
         target=unquote(target), identity=identity, argv=args, version=version, cookies="--cookies" in text)
     time.sleep(STATE["slow"].get(identity, 0))
     if version in STATE["badYtdlp"]:
@@ -198,7 +200,7 @@ def yt_dlp(args, version):
     if not bili and ("*" in STATE["refuse"] or identity in STATE["refuse"]):
         return {"err": "ERROR: [youtube] Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.", "code": 1}
     if name:
-        return {"out": json.dumps(details(name[1])) + "\n"}
+        return {"out": json.dumps(details(name[1], identity)) + "\n"}
     if bili:
         page = STATE["videos"].get(bili[0], {})
         formats = [{"format_id": track, "ext": "mp4", "protocol": "https", "url": f"https://upos-a.bilivideo.com/{bili[0]}/1/{track}.m4s?by=yt-dlp",
@@ -429,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.clear()
             self.send({})
         elif path == "/yt-dlp":
-            self.send(yt_dlp(given["args"], given["version"]))
+            self.send(yt_dlp(given["args"], given["version"], given["started"]))
         elif path == "/ai":
             self.send(answer(given))
         elif path == "/speech":
@@ -478,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"events": [{"tStartMs": a * 1000, "dDurationMs": (b - a) * 1000, "segs": [{"utf8": text}]} for a, b, text in lines]})
         if host.endswith("googlevideo.com"):
             name, track, turn = query["id"][0], query["itag"][0], int(query["turn"][0])
-            if turn <= STATE["expired"].get(name, 0):
+            if turn <= STATE["expired"].get(name, 0) or query["as"][0] in STATE["refuseLinks"]:
                 return self.send(b"", 403)
             data = media(video(name)["duration"], track)
             if name in STATE["stops"] and turn == 1:

@@ -50,20 +50,37 @@ fn ids_of(list: &Value) -> Vec<String> {
     ids(list).into_iter().map(str::to_string).collect()
 }
 
-/// given: YouTube refuses the identity that Sift tries first
-/// when: the user opens a video
+/// given: a video whose links have expired, and YouTube refuses the identity that Sift tries first for new ones
+/// when: the user opens it
 /// then: the next identity is tried and the video can play
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_identity_is_followed_by_the_next() {
     let app = sift(json!({})).await;
     app.topic("Economy", &["identity01"]).await;
     app.scored("yt:identity01").await;
-    let first = app.asked(json!({"kind": "yt-dlp", "what": "lookup"})).await[0]["identity"].clone();
-    app.world(json!({"refuse": [first], "expired": {"identity01": 1}})).await;
+    app.world(json!({"refuse": ["visionos"], "expired": {"identity01": 1}})).await;
     app.post("videos/yt:identity01/prepare", json!({"opened": true})).await;
     let asked = app.until_asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "identity01"}), 3).await;
+    assert_eq!(asked[1]["identity"], "visionos", "{asked:?}");
     assert_ne!(asked[1]["identity"], asked[2]["identity"], "{asked:?}");
     assert_eq!(app.get("status").await["sources"]["youtube"]["state"], "ok");
+}
+
+/// given: YouTube gives the identity that Sift tries first links that it then refuses
+/// when: the user opens a video
+/// then: the next lookup is made as another identity, and the video can play
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_links_are_followed_by_another_identity() {
+    let app = sift(json!({})).await;
+    app.topic("Economy", &["links00001"]).await;
+    app.scored("yt:links00001").await;
+    let before = app.asked(json!({"kind": "yt-dlp", "what": "lookup"})).await;
+    app.world(json!({"refuseLinks": [before[0]["identity"]]})).await;
+    let first = app.get("videos/yt:links00001/manifest").await;
+    assert!(first.to_string().contains("Representation"), "{first}");
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "links00001"})).await;
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_ne!(asked[0]["identity"], asked[1]["identity"]);
 }
 
 /// given: YouTube refuses every identity

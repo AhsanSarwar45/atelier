@@ -11,7 +11,7 @@ use crate::sift::accounts::{Account, Copy};
 use crate::sift::{clock, Sift};
 
 /// The apps yt-dlp can look like that need no token from a browser. YouTube
-/// refuses them one by one, so the one that worked last is asked first.
+/// refuses them one by one, so Sift begins with the one that worked last.
 pub const IDENTITIES: [&str; 4] = ["tv_samsung", "visionos", "ios_producer", "web_embedded"];
 /// Those that work with the user's account.
 const WITH_ACCOUNT: [&str; 2] = ["tv_downgraded", "web"];
@@ -79,16 +79,27 @@ fn row(entry: &Value) -> Option<Row> {
     })
 }
 
+/// The identities in the order they are tried, those with the user's account
+/// first. `refused` gave links that YouTube then refused, so it comes last.
+fn order(last: Option<&str>, account: bool, refused: Option<&str>) -> Vec<&'static str> {
+    let mut own = IDENTITIES;
+    let place = |name: Option<&str>| IDENTITIES.iter().position(|one| Some(*one) == name);
+    own.rotate_left(place(refused).map(|at| at + 1).or(place(last)).unwrap_or_default());
+    let mut order: Vec<_> = WITH_ACCOUNT.into_iter().filter(|_| account).chain(own).collect();
+    if let Some(at) = order.iter().position(|name| Some(*name) == refused) {
+        order.rotate_left(at + 1);
+    }
+    order
+}
+
 /// Look a video up. The identities are tried one after another until one
 /// gives its streams.
-pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>) -> Result<Found, Trouble> {
+pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>, refused: Option<&str>) -> Result<Found, Trouble> {
     let last: Option<String> = sift.store.kept(LAST).ok().flatten();
-    let mut order: Vec<&str> = if account.is_some() { WITH_ACCOUNT.to_vec() } else { Vec::new() };
-    order.extend(IDENTITIES.iter().filter(|name| Some(**name) == last.as_deref()));
-    order.extend(IDENTITIES.iter().filter(|name| Some(**name) != last.as_deref()));
+    let order = order(last.as_deref(), account.is_some(), refused);
     let mut worst = None;
     let mut poor = None;
-    for (at, identity) in order.iter().enumerate() {
+    for (at, identity) in order.into_iter().enumerate() {
         if at > 0 {
             // Another request was refused as every identity in the meantime.
             if sift.limiter(Site::YouTube).pauses(sift.clock.now(), turn) {
@@ -96,11 +107,11 @@ pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>
             }
             sift.limiter(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
         }
-        let cookies = account.as_ref().filter(|_| WITH_ACCOUNT.contains(identity)).map(Account::copy).transpose().map_err(Trouble::Offline)?;
+        let cookies = account.as_ref().filter(|_| WITH_ACCOUNT.contains(&identity)).map(Account::copy).transpose().map_err(Trouble::Offline)?;
         match ask(sift, None, own, identity, cookies.as_ref().map(Copy::file)).await {
             Ok(found) if found.parts[0].tracks.iter().any(|track| track.kind == Kind::Video) => {
                 if cookies.is_none() && last.as_deref() != Some(identity) {
-                    let _ = sift.store.keep(LAST, identity);
+                    let _ = sift.store.keep(LAST, &identity);
                 }
                 return Ok(found);
             }
@@ -119,7 +130,7 @@ pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>
 }
 
 /// Ask for a video as one identity.
-pub async fn ask(sift: &Sift, program: Option<&Path>, own: &str, identity: &str, cookies: Option<&Path>) -> Result<Found, Trouble> {
+pub async fn ask(sift: &Sift, program: Option<&Path>, own: &str, identity: &'static str, cookies: Option<&Path>) -> Result<Found, Trouble> {
     let extractor = format!("youtube:player_client={identity};skip=hls,translated_subs");
     let page = Site::YouTube.page(own);
     let cookies = cookies.map(|file| file.to_string_lossy().into_owned());
@@ -133,7 +144,7 @@ pub async fn ask(sift: &Sift, program: Option<&Path>, own: &str, identity: &str,
         None => ytdlp::run(sift, &args, PATIENCE).await?,
     };
     let info: Value = serde_json::from_slice(&out).map_err(|_| Trouble::Unreadable("yt-dlp gave an answer that is not JSON".into()))?;
-    found(&info, sift.clock.now()).ok_or_else(|| Trouble::Unreadable("yt-dlp gave an answer without a title".into()))
+    found(&info, sift.clock.now()).map(|found| Found { identity: Some(identity), ..found }).ok_or_else(|| Trouble::Unreadable("yt-dlp gave an answer without a title".into()))
 }
 
 fn found(info: &Value, now: f64) -> Option<Found> {
@@ -156,7 +167,7 @@ fn found(info: &Value, now: f64) -> Option<Found> {
         sheets: sheets(formats),
         parts: vec![Part { start: 0.0, seconds: row.duration, name: String::new(), number: 1, tracks }],
         row, description, captions, headers, expires, looked: now,
-        whole: Default::default(),
+        identity: None, whole: Default::default(),
     })
 }
 
@@ -261,6 +272,21 @@ fn parameter<'a>(url: &'a str, name: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_identity_after_the_one_with_refused_links_is_tried_first() {
+        assert_eq!(order(None, false, None), IDENTITIES);
+        assert_eq!(order(Some("ios_producer"), false, None), ["ios_producer", "web_embedded", "tv_samsung", "visionos"]);
+        let mut refused = "visionos";
+        let tried: Vec<_> = (0..4).map(|_| {
+            refused = order(Some(refused), false, Some(refused))[0];
+            refused
+        }).collect();
+        assert_eq!(tried, ["ios_producer", "web_embedded", "tv_samsung", "visionos"]);
+        assert_eq!(order(None, true, Some("tv_samsung"))[..3], ["tv_downgraded", "web", "visionos"]);
+        assert_eq!(order(None, true, Some("tv_downgraded"))[0], "web");
+        assert_eq!(order(None, true, Some("web"))[0], IDENTITIES[0]);
+    }
 
     #[test]
     fn the_best_stream_of_each_height_and_the_original_sound_are_kept() {

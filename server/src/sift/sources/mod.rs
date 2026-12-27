@@ -124,6 +124,8 @@ pub struct Found {
     /// When the stream links stop working.
     pub expires: f64,
     pub looked: f64,
+    /// The app that YouTube was asked as.
+    pub identity: Option<&'static str>,
     /// Whether its links give whole files, once that was tried.
     pub whole: tokio::sync::OnceCell<()>,
 }

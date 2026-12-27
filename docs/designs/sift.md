@@ -473,7 +473,8 @@ yt-dlp users report the same refusals. Sift then works like this:
    is used up.
 3. **Several app identities.** yt-dlp can ask as several of YouTube's own apps.
    For an opened video, Sift tries up to four in turn, each for at most 10
-   seconds, starting with the one that worked last.
+   seconds, starting with the one that worked last. When YouTube refuses the links
+   that one of them received, the next lookup starts with another.
 4. **Less preparation.** Sift prepares the video the user points at and the
    first 6 of For you when that page opens. Today it prepares 24 all day.
 5. **One lookup for everything.** Details, captions, audio and stream links come
