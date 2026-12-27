@@ -364,8 +364,8 @@ async fn search_registry(search: &str) -> Result<Vec<Entry>, String> {
 /// What starts a server, as a key two spellings of the same server agree on.
 ///
 /// A server in a settings file is a command line and nothing else — no name,
-/// no description, no icon, because `.claude.json` and `config.toml` hold none
-/// of those. What it does hold is enough to say WHICH server it is: the npm
+/// no description, no icon, because the providers' own files hold none of
+/// those. What it does hold is enough to say WHICH server it is: the npm
 /// package `npx` is told to fetch, the image `docker run` is told to start, the
 /// host a remote one is called at. That is what this reduces a launch to, so a
 /// server already on an account can be matched back to its catalogue record
@@ -428,21 +428,13 @@ pub fn identify(command: Option<&str>, args: &[String], url: Option<&str>) -> Op
     by_launch().get(&launch_key(command, args, url)?)
 }
 
-/// The entry as the provider's own config, ready for `mcp.add`.
-///
-/// Claude names the kind of server in the entry and Codex does not, which is the
-/// one difference between the two files (`mcp_servers.rs` writes both).
-pub fn config(provider: &str, entry: &Entry, supplied: &Map<String, Value>) -> Map<String, Value> {
+/// The entry as a server's configuration, ready for `mcp.add`. The provider's
+/// adapter writes it the way the provider's own file has it.
+pub fn config(entry: &Entry, supplied: &Map<String, Value>) -> Map<String, Value> {
     let mut config = Map::new();
     if entry.transport == "http" {
-        if provider == "claude" {
-            config.insert("type".to_string(), json!("http"));
-        }
         config.insert("url".to_string(), json!(entry.url.clone().unwrap_or_default()));
     } else {
-        if provider == "claude" {
-            config.insert("type".to_string(), json!("stdio"));
-        }
         config.insert(
             "command".to_string(),
             json!(entry.command.clone().unwrap_or_default()),
@@ -515,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_catalogue_writes_each_provider_own_config() {
+    fn native_workbench_catalogue_entry_becomes_a_configuration() {
         let entry = Entry {
             id: "notion".to_string(),
             transport: "stdio".to_string(),
@@ -528,28 +520,22 @@ mod tests {
         supplied.insert("TOKEN".to_string(), json!("ntn_x"));
         supplied.insert("BLANK".to_string(), json!("  "));
 
-        let claude = config("claude", &entry, &supplied);
-        assert_eq!(claude["type"], json!("stdio"));
-        assert_eq!(claude["command"], json!("docker"));
-        assert_eq!(claude["env"]["TOKEN"], json!("ntn_x"));
-        assert_eq!(claude["env"]["FIXED"], json!("1"));
+        let written = config(&entry, &supplied);
+        assert_eq!(written["command"], json!("docker"));
+        assert_eq!(written["args"], json!(["run", "-i"]));
+        assert_eq!(written["env"]["TOKEN"], json!("ntn_x"));
+        assert_eq!(written["env"]["FIXED"], json!("1"));
         // A box the user left empty is not written as an empty variable.
-        assert!(claude["env"].get("BLANK").is_none());
-
-        // Codex's file has no `type`; everything else is the same.
-        let codex = config("codex", &entry, &supplied);
-        assert!(codex.get("type").is_none());
-        assert_eq!(codex["command"], json!("docker"));
+        assert!(written["env"].get("BLANK").is_none());
+        // How a file names the kind of server is its provider's own.
+        assert!(written.get("type").is_none());
 
         let remote = Entry {
             transport: "http".to_string(),
             url: Some("https://x.test/mcp".to_string()),
             ..Entry::default()
         };
-        assert_eq!(
-            config("claude", &remote, &Map::new())["url"],
-            json!("https://x.test/mcp")
-        );
+        assert_eq!(Value::Object(config(&remote, &Map::new())), json!({"url": "https://x.test/mcp"}));
     }
 
     #[test]

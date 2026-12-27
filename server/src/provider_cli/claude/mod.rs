@@ -1,7 +1,9 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
 pub mod history;
+mod mcp;
 mod once;
+mod plugins;
 pub mod record_scan;
 mod signin;
 pub mod transport;
@@ -15,9 +17,10 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -301,18 +304,6 @@ impl Records for Claude {
 
     fn old_run_type(&self) -> Option<&'static str> {
         Some(workflows::TASK_TYPE)
-    }
-}
-
-impl Mcp for Claude {
-    fn sign_in(&self) -> Support<()> {
-        Support::Yes(&())
-    }
-}
-
-impl Plugins for Claude {
-    fn marketplaces(&self) -> Support<()> {
-        Support::Yes(&())
     }
 }
 

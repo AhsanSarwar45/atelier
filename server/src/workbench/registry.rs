@@ -7,11 +7,9 @@ use reload::ReloadState;
 use super::actor::ChatDb;
 use super::agent_files::{self, AgentFiles};
 use super::browser::{self, BrowserCapture, BrowserRecipe};
-use super::codex_plugins;
-use super::extensions;
+use super::extensions::{self, Change};
 use super::external::{self, ExternalSession};
 use super::mcp_catalogue;
-use super::plugin_catalogue;
 use super::mcp_servers;
 use super::media;
 use super::model_rows;
@@ -19,7 +17,8 @@ use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
-use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Run, Standing};
+use crate::provider_cli::plugins::Origin;
+use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Site, Standing};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
@@ -944,86 +943,67 @@ impl WorkbenchRegistry {
         &self.profiles
     }
 
-    /// One account's MCP files. Claude keeps `.claude.json` inside a profile's
-    /// own directory, but for the system account it is `~/.claude.json` unless
-    /// `CLAUDE_CONFIG_DIR` was set when the server started — the same rule the
-    /// `claude` program applies, so both read the same file.
-    fn mcp_account(&self, provider: &str, profile: Option<&str>) -> Result<super::mcp_servers::Account, String> {
-        let runs_as = self.account(provider, profile)?;
-        let system = runs_as == Account::System;
-        let dir = self.account_dir(provider, profile);
-        let claude_json = if system && std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
-            self.paths.home.join(".claude.json")
-        } else {
-            dir.join(".claude.json")
-        };
-        Ok(super::mcp_servers::Account { dir, claude_json, runs_as })
-    }
-
-    /// A listing with the other accounts' servers filled in.
-    ///
-    /// Every MCP command answers with the whole list, and the panel draws
-    /// whatever it is handed — so an add or a remove that answered without
-    /// this would blank the other accounts' servers until the next read
-    /// (bw-6ecp.2).
-    fn with_elsewhere(
-        &self,
-        provider: &str,
-        scope: &provider_settings::Scope,
-        chosen: Option<&str>,
-        mut listing: mcp_servers::Listing,
-    ) -> mcp_servers::Listing {
-        listing.elsewhere = self.mcp_elsewhere(provider, scope, chosen, &listing);
-        listing
-    }
-
-    /// The servers this provider's OTHER accounts define, for the panel to name.
-    ///
-    /// Only for an account scope: a project's `.mcp.json` belongs to the
-    /// project and every account reads the same one, so there is nothing to
-    /// be elsewhere. A server this account already defines is left out — the
-    /// point is to show what is missing here, not to list the same name twice.
-    ///
-    /// Each other account is read without the Codex CLI step. That step asks
-    /// `codex mcp list --json` whether a sign-in exists, which costs up to
-    /// five seconds per account and answers a question about signing in that
-    /// nothing here asks: these entries are offered to be copied, not used.
-    fn mcp_elsewhere(
-        &self,
-        provider: &str,
-        scope: &provider_settings::Scope,
-        chosen: Option<&str>,
-        mine: &mcp_servers::Listing,
-    ) -> Vec<mcp_servers::Elsewhere> {
-        if !matches!(scope, provider_settings::Scope::Account { .. }) {
-            return Vec::new();
+    /// The provider an account's or a project's settings command names, and
+    /// where the command applies.
+    fn site(&self, command: &Command) -> Result<(&'static dyn CliAdapter, Site), String> {
+        let cli = provider_cli::find(&ProviderId::stored(Self::field(command, "provider")?))?;
+        let scope = Self::settings_scope(command)?;
+        if matches!(&scope, provider_settings::Scope::Project { path } if !path.is_absolute()) {
+            return Err("projectPath must be absolute".into());
         }
+        Ok((cli, self.site_of(cli, scope, Self::maybe(command, "profileId"))?))
+    }
+
+    fn site_of(&self, cli: &dyn CliAdapter, scope: provider_settings::Scope, profile: Option<&str>) -> Result<Site, String> {
+        let provider = cli.about().id;
+        Ok(Site {
+            scope,
+            home: self.paths.home.clone(),
+            folder: self.account_dir(provider, profile),
+            account: self.account(provider, profile)?,
+        })
+    }
+
+    /// The answer to every command about MCP servers: the whole list, with the
+    /// other accounts' servers filled in. The panel draws whatever it is
+    /// handed, so an add or a remove that answered without them would blank
+    /// them until the next read (bw-6ecp.2).
+    fn mcp_answer(
+        &self,
+        cli: &dyn CliAdapter,
+        site: &Site,
+        command: &Command,
+        mut listing: mcp_servers::Listing,
+    ) -> Result<Value, String> {
+        if site.project().is_none() {
+            listing.elsewhere = self.mcp_elsewhere(cli, Self::maybe(command, "profileId"), &listing);
+        }
+        serde_json::to_value(listing).map_err(|e| e.to_string())
+    }
+
+    /// The servers this provider's OTHER accounts define, for the panel to name
+    /// and offer to copy.
+    ///
+    /// Only for an account: a project's servers belong to the project and every
+    /// account reads the same ones. A server this account already loads is left
+    /// out: the point is to show what is missing here.
+    fn mcp_elsewhere(&self, cli: &dyn CliAdapter, chosen: Option<&str>, mine: &mcp_servers::Listing) -> Vec<mcp_servers::Elsewhere> {
         let here = chosen.unwrap_or(super::profiles::SYSTEM);
-        let no_cli: mcp_servers::CodexStatus = &|_, _| None;
         let mut out = Vec::new();
-        for profile in self.profiles.list(provider) {
-            if profile.id == here {
-                continue;
-            }
-            let listing = self
-                .mcp_account(provider, Some(&profile.id))
-                .and_then(|account| mcp_servers::list_with(provider, scope, &account, no_cli));
-            let Ok(listing) = listing else { continue };
-            for server in listing.servers {
-                // A plugin's server or a connector belongs to that account's
-                // plugins and claude.ai sign-in; there is nothing to copy.
-                if matches!(server.source, mcp_servers::Source::Plugin | mcp_servers::Source::Connector) {
-                    continue;
-                }
-                if mine.servers.iter().any(|s| s.id == server.id) {
-                    continue;
-                }
-                out.push(mcp_servers::Elsewhere {
-                    account: profile.id.clone(),
-                    account_name: profile.name.clone(),
-                    server,
-                });
-            }
+        for profile in self.profiles.list(cli.about().id).into_iter().filter(|profile| profile.id != here) {
+            let scope = provider_settings::Scope::Account { profile_id: Some(profile.id.clone()) };
+            let defined = self.site_of(cli, scope, Some(&profile.id)).and_then(|site| mcp_servers::defined(cli, &site));
+            out.extend(
+                defined
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|server| !mine.servers.iter().any(|own| own.id == server.id))
+                    .map(|server| mcp_servers::Elsewhere {
+                        account: profile.id.clone(),
+                        account_name: profile.name.clone(),
+                        server,
+                    }),
+            );
         }
         out
     }
@@ -1484,59 +1464,12 @@ impl WorkbenchRegistry {
         })
     }
 
-    /// The `source` field of an MCP command.
-    fn mcp_source(command: &Command) -> Result<mcp_servers::Source, String> {
-        serde_json::from_value(command.at("source").clone())
-            .map_err(|_| "source must be user, project or local".to_string())
-    }
-
     fn maybe<'a>(command: &'a Command, name: &str) -> Option<&'a str> {
         command
             .fields
             .get(name)
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
-    }
-
-    /// The account behind an extensions command: its provider, scope, config
-    /// directory, and the account its CLI runs as.
-    fn extension_account(
-        &self,
-        command: &Command,
-    ) -> Result<(String, provider_settings::Scope, PathBuf, Account), String> {
-        let provider = Self::field(command, "provider")?;
-        let scope = Self::settings_scope(command)?;
-        let profile = Self::maybe(command, "profileId");
-        let account = self.account(provider, profile)?;
-        Ok((provider.to_string(), scope, self.account_dir(provider, profile), account))
-    }
-
-    fn extensions_list(
-        &self,
-        provider: &str,
-        scope: &provider_settings::Scope,
-        dir: &Path,
-    ) -> Result<Value, String> {
-        Ok(json!({"kinds": extensions::list(provider, scope, dir)?}))
-    }
-
-    /// The plugins and marketplaces of the account behind a command, for
-    /// either provider: Claude's read off its files, Codex's asked of its CLI.
-    async fn extension_kinds(&self, command: &Command) -> Result<Value, String> {
-        let (provider, scope, dir, account) = self.extension_account(command)?;
-        match (provider.as_str(), &scope) {
-            ("codex", provider_settings::Scope::Account { .. }) => {
-                let program = Self::provider_program(command)?;
-                let listed = codex_plugins::list(&program, &account, &dir).await?;
-                Ok(json!({"kinds": listed.kinds, "refreshing": listed.refreshing}))
-            }
-            // Codex plugins belong to the account: a project shows the
-            // account's, fixed, and has no marketplaces of its own.
-            ("codex", provider_settings::Scope::Project { .. }) => Ok(json!({"kinds": [
-                {"kind": "plugins", "items": codex_plugins::on_disk(&dir)},
-            ]})),
-            _ => self.extensions_list(&provider, &scope, &dir),
-        }
     }
 
     /// The answer to a sign-in command. Who signed in to an added account is
@@ -1555,70 +1488,9 @@ impl WorkbenchRegistry {
         serde_json::to_value(progress).map_err(|why| why.to_string())
     }
 
-    /// The program of the provider a command names.
-    fn provider_program(command: &Command) -> Result<PathBuf, String> {
-        provider_cli::program(provider_cli::find(&ProviderId::stored(Self::field(command, "provider")?))?)
-    }
-
-    /// The account behind a Codex plugin command. Codex plugins belong to an
-    /// account; a project has none of its own to move.
-    fn codex_plugin_account(&self, command: &Command) -> Result<Option<(PathBuf, Account)>, String> {
-        let (provider, scope, dir, account) = self.extension_account(command)?;
-        if provider != "codex" {
-            return Ok(None);
-        }
-        if matches!(scope, provider_settings::Scope::Project { .. }) {
-            return Err("Codex plugins belong to an account, not a project".into());
-        }
-        Ok(Some((dir, account)))
-    }
-
-    /// Run Codex's own CLI for a plugin or marketplace command and answer its
-    /// outcome with the list as it now reads.
-    async fn codex_plugin_cli(
-        &self,
-        command: &Command,
-        words: &[&str],
-        within: Duration,
-    ) -> Result<Value, String> {
-        let program = Self::provider_program(command)?;
-        let (dir, account) = self
-            .codex_plugin_account(command)?
-            .ok_or("not a Codex account")?;
-        let outcome = extensions::run_cli(codex_plugins::run(&program, words), &account, None, within).await?;
-        let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        let listed = codex_plugins::list(&program, &account, &dir).await?;
-        answer["kinds"] = json!(listed.kinds);
-        answer["refreshing"] = json!(listed.refreshing);
-        Ok(answer)
-    }
-
-    /// Run Claude's own CLI for a plugin or marketplace command and answer
-    /// its outcome with the list as it now reads.
-    async fn claude_plugin_cli(
-        &self,
-        command: &Command,
-        words: Vec<String>,
-        within: Duration,
-    ) -> Result<Value, String> {
-        let (provider, scope, dir, account) = self.extension_account(command)?;
-        if provider != "claude" {
-            return Err("plugins and marketplaces are a Claude Code feature".into());
-        }
-        let mut run = Run::new(provider_cli::find(&ProviderId::stored(&provider))?)?;
-        let (cwd, scope_word) = match &scope {
-            provider_settings::Scope::Project { path } => (Some(path.clone()), "project"),
-            provider_settings::Scope::Account { .. } => (None, "user"),
-        };
-        let scope_flag = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            ["plugin", "marketplace", ..] => "--scope",
-            _ => "-s",
-        };
-        run.args(&words).args([scope_flag, scope_word]);
-        let outcome = extensions::run_cli(run, &account, cwd.as_deref(), within).await?;
-        let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        answer["kinds"] = json!(extensions::list(&provider, &scope, &dir)?);
-        Ok(answer)
+    async fn change_plugins(&self, command: &Command, change: Change<'_>) -> Result<Value, String> {
+        let (cli, site) = self.site(command)?;
+        extensions::change(cli, &site, change).await
     }
 
     async fn driver_command(&self, command: &Command) -> Result<Value, String> {
@@ -2535,8 +2407,7 @@ impl WorkbenchRegistry {
             self.move_for_task(command).await?;
         }
         let result = self.execute_inner(command).await;
-        // These change which MCP servers Claude loads, so what `claude mcp
-        // list` said is read again.
+        // These change which MCP servers a provider's agents load.
         if matches!(
             command.kind,
             CommandKind::PluginSetEnabled
@@ -2549,7 +2420,10 @@ impl WorkbenchRegistry {
                 | CommandKind::McpRemove
                 | CommandKind::McpSetEnabled
         ) {
-            mcp_servers::forget_loaded();
+            let cli = Self::maybe(command, "provider").and_then(|id| provider_cli::find(&ProviderId::stored(id)).ok());
+            if let Some(mcp) = cli.and_then(|cli| cli.mcp().yes()) {
+                mcp.changed();
+            }
             if result.as_ref().is_ok_and(|response| response["ok"] != false) {
                 self.reload_tools(command).await;
             }
@@ -2698,181 +2572,44 @@ impl WorkbenchRegistry {
                 serde_json::to_value(provider_settings::write(settings, &scope, &dir, layer, patch)?)
                     .map_err(|e| e.to_string())
             }
-            CommandKind::ExtensionsList => self.extension_kinds(command).await,
-            CommandKind::PluginSetEnabled => {
-                let id = Self::field(command, "id")?.to_string();
-                let enabled = command
-                    .at("enabled")
-                    .as_bool()
-                    .ok_or("enabled must be true or false")?;
-                // Codex has no verb for this; the switch is its own table in
-                // config.toml, written the way Codex writes it.
-                if let Some((dir, _)) = self.codex_plugin_account(command)? {
-                    let config = dir.join("config.toml");
-                    codex_plugins::set_enabled(&config, &id, enabled)?;
-                    let mut answer = self.extension_kinds(command).await?;
-                    answer["ok"] = json!(true);
-                    answer["output"] = json!(format!(
-                        "{} was set in {}",
-                        if enabled { "enabled" } else { "disabled" },
-                        config.display()
-                    ));
-                    return Ok(answer);
-                }
-                let verb = if enabled { "enable" } else { "disable" };
-                let words = vec!["plugin".to_string(), verb.to_string(), id.clone()];
-                match self.claude_plugin_cli(command, words, extensions::QUICK_CLI).await {
-                    Ok(answer) if answer["ok"] == json!(true) => Ok(answer),
-                    // The CLI is not there or refused: the switch is one key
-                    // in settings.json, so it is set there directly.
-                    Ok(_) | Err(_) => {
-                        let (provider, scope, dir, _) = self.extension_account(command)?;
-                        if provider != "claude" {
-                            return Err("plugins are a Claude Code feature".into());
-                        }
-                        let settings = match &scope {
-                            provider_settings::Scope::Project { path } => {
-                                path.join(".claude/settings.json")
-                            }
-                            provider_settings::Scope::Account { .. } => dir.join("settings.json"),
-                        };
-                        extensions::set_enabled_in_settings(&settings, &id, enabled)?;
-                        let mut answer = self.extensions_list(&provider, &scope, &dir)?;
-                        answer["ok"] = json!(true);
-                        answer["output"] = json!(format!(
-                            "{} was set in {}",
-                            if enabled { "enabled" } else { "disabled" },
-                            settings.display()
-                        ));
-                        Ok(answer)
-                    }
-                }
+            CommandKind::ExtensionsList => {
+                let (cli, site) = self.site(command)?;
+                extensions::list(cli, &site).await
             }
-            CommandKind::PluginInstall | CommandKind::PluginUninstall => {
-                let id = Self::field(command, "id")?.to_string();
-                let install = command.kind == CommandKind::PluginInstall;
-                if self.codex_plugin_account(command)?.is_some() {
-                    let verb = if install { "add" } else { "remove" };
-                    return self
-                        .codex_plugin_cli(command, &["plugin", verb, &id], extensions::SLOW_CLI)
-                        .await;
-                }
-                let verb = if install { "install" } else { "uninstall" };
-                let words = vec!["plugin".to_string(), verb.to_string(), id];
-                self.claude_plugin_cli(command, words, extensions::SLOW_CLI)
-                    .await
+            CommandKind::PluginSetEnabled => {
+                let on = command.at("enabled").as_bool().ok_or("enabled must be true or false")?;
+                self.change_plugins(command, Change::Switch { id: Self::field(command, "id")?, on }).await
+            }
+            CommandKind::PluginInstall => {
+                self.change_plugins(command, Change::Install { id: Self::field(command, "id")? }).await
+            }
+            CommandKind::PluginUninstall => {
+                self.change_plugins(command, Change::Uninstall { id: Self::field(command, "id")? }).await
             }
             CommandKind::PluginCatalogue => {
-                if let Some((dir, account)) = self.codex_plugin_account(command)? {
-                    let program = Self::provider_program(command)?;
-                    let (listing, refreshing) = codex_plugins::browse(&program, &account, &dir).await?;
-                    let mut answer = serde_json::to_value(listing).map_err(|e| e.to_string())?;
-                    answer["refreshing"] = json!(refreshing);
-                    return Ok(answer);
-                }
-                let (provider, _, dir, _) = self.extension_account(command)?;
-                if provider != "claude" {
-                    return Err("provider must be claude or codex".into());
-                }
-                serde_json::to_value(plugin_catalogue::browse(&dir).await).map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                extensions::browse(cli, &site).await
             }
-            // Installing from the catalogue is the two commands a reader would
-            // have had to run: the marketplace is added first when the account
-            // does not have it, because `plugin install` cannot reach into one
-            // it has never heard of.
             CommandKind::PluginInstallFromCatalogue => {
-                let id = Self::field(command, "id")?.to_string();
-                // Codex lists only from marketplaces it already has.
-                if self.codex_plugin_account(command)?.is_some() {
-                    return self
-                        .codex_plugin_cli(command, &["plugin", "add", &id], extensions::SLOW_CLI)
-                        .await;
-                }
-                let origin = Self::maybe(command, "origin").unwrap_or_default().to_string();
-                let known = command.at("known").as_bool().unwrap_or(false);
-                if !known && !origin.is_empty() {
-                    let words = vec![
-                        "plugin".to_string(),
-                        "marketplace".to_string(),
-                        "add".to_string(),
-                        origin.clone(),
-                    ];
-                    let added = self
-                        .claude_plugin_cli(command, words, extensions::SLOW_CLI)
-                        .await?;
-                    if added["ok"] != json!(true) {
-                        return Ok(added);
-                    }
-                }
-                let words = vec!["plugin".to_string(), "install".to_string(), id];
-                self.claude_plugin_cli(command, words, extensions::SLOW_CLI)
-                    .await
+                let from = Origin {
+                    marketplace: Self::maybe(command, "origin").unwrap_or_default(),
+                    known: command.at("known").as_bool().unwrap_or(false),
+                };
+                self.change_plugins(command, Change::InstallOffered { id: Self::field(command, "id")?, from }).await
             }
             CommandKind::MarketplaceAdd => {
-                let source = Self::field(command, "source")?.to_string();
-                if self.codex_plugin_account(command)?.is_some() {
-                    return self
-                        .codex_plugin_cli(
-                            command,
-                            &["plugin", "marketplace", "add", &source],
-                            extensions::SLOW_CLI,
-                        )
-                        .await;
-                }
-                let words = vec![
-                    "plugin".to_string(),
-                    "marketplace".to_string(),
-                    "add".to_string(),
-                    source,
-                ];
-                self.claude_plugin_cli(command, words, extensions::SLOW_CLI)
-                    .await
+                self.change_plugins(command, Change::AddMarketplace { source: Self::field(command, "source")? }).await
             }
             CommandKind::MarketplaceRemove => {
-                let name = Self::field(command, "name")?.to_string();
-                if self.codex_plugin_account(command)?.is_some() {
-                    return self
-                        .codex_plugin_cli(
-                            command,
-                            &["plugin", "marketplace", "remove", &name],
-                            extensions::QUICK_CLI,
-                        )
-                        .await;
-                }
-                let words = vec![
-                    "plugin".to_string(),
-                    "marketplace".to_string(),
-                    "remove".to_string(),
-                    name,
-                ];
-                self.claude_plugin_cli(command, words, extensions::QUICK_CLI)
-                    .await
+                self.change_plugins(command, Change::RemoveMarketplace { name: Self::field(command, "name")? }).await
             }
             CommandKind::McpDetail => {
                 let repository = Self::maybe(command, "repository");
                 serde_json::to_value(super::item_detail::mcp_detail(repository).await).map_err(|e| e.to_string())
             }
             CommandKind::PluginDetail => {
-                let id = Self::field(command, "id")?.to_string();
-                if let Some((dir, account)) = self.codex_plugin_account(command)? {
-                    let program = Self::provider_program(command)?;
-                    let detail = codex_plugins::detail(&program, &account, &dir, &id).await;
-                    return serde_json::to_value(detail).map_err(|e| e.to_string());
-                }
-                let (provider, scope, dir, _) = self.extension_account(command)?;
-                if provider != "claude" {
-                    return Err("provider must be claude or codex".into());
-                }
-                // The folder the list itself shows, so an installed or synced
-                // plugin's page is read from exactly what a chat loads.
-                let installed_at = extensions::list(&provider, &scope, &dir)?
-                    .into_iter()
-                    .filter(|list| list.kind == extensions::Kind::Plugins)
-                    .flat_map(|list| list.items)
-                    .find(|item| item.id == id)
-                    .map(|item| item.path);
-                let detail = plugin_catalogue::detail(&dir, installed_at, &id).await;
-                serde_json::to_value(detail).map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                extensions::detail(cli, &site, Self::field(command, "id")?).await
             }
             CommandKind::McpCatalogue => {
                 let search = Self::maybe(command, "search");
@@ -2880,24 +2617,15 @@ impl WorkbenchRegistry {
                 serde_json::to_value(listing).map_err(|e| e.to_string())
             }
             CommandKind::McpAddFromCatalogue => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let source = Self::mcp_source(command)?;
+                let (cli, site) = self.site(command)?;
                 let entry: mcp_catalogue::Entry =
                     serde_json::from_value(command.at("entry").clone())
                         .map_err(|e| format!("entry is not a catalogue entry: {e}"))?;
-                let id = Self::maybe(command, "id").unwrap_or(&entry.id).to_string();
-                let supplied = command
-                    .at("env")
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default();
-                let config = mcp_catalogue::config(provider, &entry, &supplied);
-                let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen)?;
-                let listing = mcp_servers::add(provider, &scope, &account, source, &id, &config)?;
-                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
-                    .map_err(|e| e.to_string())
+                let id = Self::maybe(command, "id").unwrap_or(&entry.id);
+                let supplied = command.at("env").as_object().cloned().unwrap_or_default();
+                let config = mcp_catalogue::config(&entry, &supplied);
+                let listing = mcp_servers::add(cli, &site, Self::field(command, "source")?, id, &config)?;
+                self.mcp_answer(cli, &site, command, listing)
             }
             CommandKind::SudoStatus
             | CommandKind::SudoApprove
@@ -2909,76 +2637,41 @@ impl WorkbenchRegistry {
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::SudoSetup => Self::root_setup().await,
             CommandKind::McpList => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen)?;
-                let listing = mcp_servers::list(provider, &scope, &account)?;
-                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
-                    .map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?)
             }
             CommandKind::McpAdd => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let source = Self::mcp_source(command)?;
-                let id = Self::field(command, "id")?;
-                let config = command
-                    .fields
-                    .get("config")
-                    .and_then(Value::as_object)
-                    .ok_or("config must be an object")?;
-                let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen)?;
-                let listing = mcp_servers::add(provider, &scope, &account, source, id, config)?;
-                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
-                    .map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                let config = command.at("config").as_object().ok_or("config must be an object")?;
+                let (source, id) = (Self::field(command, "source")?, Self::field(command, "id")?);
+                self.mcp_answer(cli, &site, command, mcp_servers::add(cli, &site, source, id, config)?)
             }
             CommandKind::McpRemove => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let source = Self::mcp_source(command)?;
-                let id = Self::field(command, "id")?;
-                let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen)?;
-                let listing = mcp_servers::remove(provider, &scope, &account, source, id)?;
-                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
-                    .map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                let (source, id) = (Self::field(command, "source")?, Self::field(command, "id")?);
+                self.mcp_answer(cli, &site, command, mcp_servers::remove(cli, &site, source, id)?)
             }
             CommandKind::McpSetEnabled => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let source = Self::mcp_source(command)?;
-                let id = Self::field(command, "id")?;
-                let enabled = command
-                    .at("enabled")
-                    .as_bool()
-                    .ok_or("enabled must be true or false")?;
-                let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen)?;
-                let listing =
-                    mcp_servers::set_enabled(provider, &scope, &account, source, id, enabled)?;
-                serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
-                .map_err(|e| e.to_string())
+                let (cli, site) = self.site(command)?;
+                let (source, id) = (Self::field(command, "source")?, Self::field(command, "id")?);
+                let enabled = command.at("enabled").as_bool().ok_or("enabled must be true or false")?;
+                self.mcp_answer(cli, &site, command, mcp_servers::set_enabled(cli, &site, source, id, enabled)?)
             }
             CommandKind::McpLogin | CommandKind::McpLogout => {
-                let provider = Self::field(command, "provider")?;
-                let scope = Self::settings_scope(command)?;
-                let id = Self::field(command, "id")?;
-                let account = self.mcp_account(provider, Self::maybe(command, "profileId"))?;
+                let (cli, site) = self.site(command)?;
                 let out = command.kind == CommandKind::McpLogout;
-                let (started, completed) = mcp_servers::login_tracked(provider, &scope, &account, id, out).await?;
+                let (started, completed) = mcp_servers::login_tracked(cli, &site, Self::field(command, "id")?, out).await?;
                 let registry = self.clone();
-                let provider = provider.to_owned();
-                let profile = Self::maybe(command, "profileId").map(str::to_owned);
+                let profile = Self::maybe(command, "profileId").unwrap_or(super::profiles::SYSTEM).to_owned();
                 tokio::spawn(async move {
                     if completed.await.is_ok() {
-                        mcp_servers::forget_loaded();
-                        let account = profile.as_deref().unwrap_or(super::profiles::SYSTEM);
-                        registry.reload_matching(None, Some(&provider), Some(account)).await;
+                        if let Some(mcp) = cli.mcp().yes() {
+                            mcp.changed();
+                        }
+                        registry.reload_matching(None, Some(cli.about().id), Some(&profile)).await;
                     }
                 });
-                serde_json::to_value(started)
-                    .map_err(|e| e.to_string())
+                serde_json::to_value(started).map_err(|e| e.to_string())
             }
             CommandKind::ProviderDefaultsRead => {
                 let provider = Self::field(command, "provider")?;
@@ -4868,13 +4561,14 @@ mod tests {
         assert_eq!(listed["kinds"][1]["items"][0]["description"], json!("github anthropics/official"));
         // Codex plugins belong to an account: a project lists the account's,
         // read off disk, and has none to move. (An account's are its CLI's
-        // answers, codex_plugins.)
+        // answers, and the adapter's own tests cover them.)
         let project = root.path().join("project");
         let listed = registry
             .execute(&command(CommandKind::ExtensionsList, json!({"provider":"codex","scope":"project","projectPath":project})))
             .await
             .unwrap();
-        assert_eq!(listed["kinds"], json!([{"kind": "plugins", "items": []}]));
+        assert_eq!(listed["kinds"], json!([{"kind": "plugins", "label": "Plugins", "items": []}]));
+        assert_eq!(listed["fixed"], json!(true));
         let refused = registry
             .execute(&command(CommandKind::PluginInstall, json!({"provider":"codex","scope":"project","projectPath":project,"id":"gmail@openai-curated-remote"})))
             .await;

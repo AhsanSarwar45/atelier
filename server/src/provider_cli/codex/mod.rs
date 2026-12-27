@@ -1,8 +1,10 @@
 //! Codex CLI: its releases, and its `config.toml`.
 
 pub mod history;
+mod mcp;
 pub mod normalize;
 mod once;
+mod plugins;
 mod signin;
 pub mod transport;
 
@@ -14,9 +16,10 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -286,18 +289,6 @@ impl Records for Codex {
 
     fn old_run_type(&self) -> Option<&'static str> {
         None
-    }
-}
-
-impl Mcp for Codex {
-    fn sign_in(&self) -> Support<()> {
-        Support::Yes(&())
-    }
-}
-
-impl Plugins for Codex {
-    fn marketplaces(&self) -> Support<()> {
-        Support::Yes(&())
     }
 }
 

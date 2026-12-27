@@ -23,10 +23,13 @@ pub mod describe;
 pub mod files;
 pub mod id;
 pub mod launch;
+pub mod mcp;
 pub mod one_shot;
 pub mod plain;
+pub mod plugins;
 pub mod publishers;
 pub mod releases;
+pub mod site;
 pub mod support;
 pub mod tasks;
 
@@ -34,6 +37,7 @@ pub use about::About;
 pub use account::{Account, Refusal, Run, Standing};
 pub use adapters::ADAPTERS;
 pub use id::{ProviderId, UnknownProvider};
+pub use site::Site;
 pub use support::Support;
 
 /// Everything shared code asks about one provider. Nothing here answers for an
@@ -56,8 +60,8 @@ pub trait CliAdapter: Send + Sync {
     fn usage(&self) -> Support<dyn capabilities::Usage>;
     fn defaults(&self) -> Support<dyn capabilities::Defaults>;
     fn settings(&self) -> Support<dyn capabilities::Settings>;
-    fn mcp(&self) -> Support<dyn capabilities::Mcp>;
-    fn plugins(&self) -> Support<dyn capabilities::Plugins>;
+    fn mcp(&self) -> Support<dyn mcp::Mcp>;
+    fn plugins(&self) -> Support<dyn plugins::Plugins>;
     fn agent_files(&self) -> Support<dyn capabilities::AgentFiles>;
     /// The records it keeps of its chats, which Atelier can import.
     fn records(&self) -> Support<dyn capabilities::Records>;

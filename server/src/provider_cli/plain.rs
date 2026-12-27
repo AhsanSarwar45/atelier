@@ -5,6 +5,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::releases::is_version;
+use super::site::Site;
+use super::Run;
 
 const RELEASE_WAIT: Duration = Duration::from_secs(10);
 
@@ -34,4 +36,39 @@ pub async fn npm_release(package: &str, channel: &str) -> Result<String, String>
 /// The first word that is a version, with or without a `v` before it.
 pub fn first_version(printed: &str) -> Option<String> {
     printed.split_whitespace().map(|word| word.strip_prefix('v').unwrap_or(word)).find(|word| is_version(word)).map(str::to_string)
+}
+
+/// What the command prints for one account or project, or none when it cannot
+/// start, fails, or takes longer than `within`.
+pub fn printed(run: Run, site: &Site, within: Duration) -> Option<Vec<u8>> {
+    let mut child = run
+        .on_in_place(&site.account)
+        .ok()?
+        .blocking(crate::launch::Purpose::Tool)
+        .current_dir(site.run_in())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdout, &mut out);
+        out
+    });
+    let deadline = std::time::Instant::now() + within;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let out = reader.join().ok()?;
+    status.success().then_some(out)
 }

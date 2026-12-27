@@ -10,6 +10,8 @@ use serde_json::{Map, Value};
 use super::account::{Run, Standing};
 use super::files::{Place, SettingsFile, SettingsOf};
 use super::support::Support;
+pub use super::mcp::Mcp;
+pub use super::plugins::Plugins;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
 /// The releases of the provider's program, and its update.
@@ -109,17 +111,6 @@ pub trait Settings: Send + Sync {
     fn pages(&self) -> &'static str;
     /// The files the settings are kept in, weakest first.
     fn files(&self, of: SettingsOf) -> Vec<SettingsFile>;
-}
-
-/// The MCP servers in the provider's own settings.
-pub trait Mcp: Send + Sync {
-    /// Signing in to a server from Atelier.
-    fn sign_in(&self) -> Support<()>;
-}
-
-pub trait Plugins: Send + Sync {
-    /// Adding and removing the marketplaces plugins come from.
-    fn marketplaces(&self) -> Support<()>;
 }
 
 /// The files that instruct the provider's agents.

@@ -14,6 +14,9 @@
 //! that: the remote catalogue it caches under `cache/remote_plugin_catalog`,
 //! each local marketplace's `marketplace.json`, and a plugin's own
 //! `.codex-plugin/plugin.json`. See docs/research/codex-plugins.md.
+//!
+//! Codex plugins belong to an account. A project shows the account's, and
+//! cannot change them.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -21,36 +24,121 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
-
+use futures::future::BoxFuture;
 use serde_json::Value;
+use tokio::sync::watch;
 use toml_edit::{value, DocumentMut, Item as TomlItem, Table};
 
-use crate::provider_cli::{Account, Run};
+use super::Codex;
+use crate::provider_cli::plugins::{
+    run_cli, run_cli_json, shelves, Item, KindList, Kinds, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source, QUICK_CLI, SLOW_CLI,
+};
+use crate::provider_cli::{program, Run, Site, Support};
+use crate::workbench::item_detail::{entry_place, fill_from_entry, fill_from_folder, Place, PluginDetail};
+use crate::workbench::provider_settings;
 
-use super::extensions::{self, Item, Kind, KindList, Source};
-use super::plugin_catalogue::{shelves, Listing, Offered};
-use super::provider_settings;
+const MANIFEST: &str = ".codex-plugin/plugin.json";
+
+impl Plugins for Codex {
+    fn manifest(&self) -> &'static str {
+        MANIFEST
+    }
+
+    fn kinds<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Kinds, String>> {
+        Box::pin(async move {
+            if site.project().is_some() {
+                let plugins = KindList { add: None, ..KindList::plugins(on_disk(&site.folder)) };
+                return Ok(Kinds { kinds: vec![plugins], fixed: true, ..Kinds::default() });
+            }
+            list_waiting(&program(&Codex)?, site, FULL_LIST_WAIT).await
+        })
+    }
+
+    /// Codex has no verb for this: the switch is its own table in
+    /// `config.toml`, written the way Codex writes it.
+    fn switch<'a>(&'a self, site: &'a Site, id: &'a str, on: bool) -> BoxFuture<'a, Result<Outcome, String>> {
+        Box::pin(async move {
+            account_only(site)?;
+            let config = site.folder.join("config.toml");
+            set_enabled(&config, id, on)?;
+            Ok(Outcome::switched_in(&config, on))
+        })
+    }
+
+    fn install<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
+        Box::pin(async move { codex(site, &["plugin", "add", id], SLOW_CLI).await })
+    }
+
+    fn uninstall<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
+        Box::pin(async move { codex(site, &["plugin", "remove", id], SLOW_CLI).await })
+    }
+
+    fn browse<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Listing, String>> {
+        Box::pin(async move {
+            account_only(site)?;
+            browse_waiting(&program(&Codex)?, site, FULL_LIST_WAIT).await
+        })
+    }
+
+    /// Codex lists only from marketplaces it already has.
+    fn install_offered<'a>(&'a self, site: &'a Site, id: &'a str, _: Origin<'a>) -> BoxFuture<'a, Result<Outcome, String>> {
+        self.install(site, id)
+    }
+
+    fn detail<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<PluginDetail, String>> {
+        Box::pin(async move {
+            account_only(site)?;
+            Ok(detail(&program(&Codex)?, site, id).await)
+        })
+    }
+
+    fn marketplaces(&self) -> Support<dyn Marketplaces> {
+        Support::Yes(&Codex)
+    }
+}
+
+impl Marketplaces for Codex {
+    fn add<'a>(&'a self, site: &'a Site, source: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
+        Box::pin(async move { codex(site, &["plugin", "marketplace", "add", source], SLOW_CLI).await })
+    }
+
+    fn remove<'a>(&'a self, site: &'a Site, name: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
+        Box::pin(async move { codex(site, &["plugin", "marketplace", "remove", name], QUICK_CLI).await })
+    }
+}
+
+fn account_only(site: &Site) -> Result<(), String> {
+    if site.project().is_some() {
+        return Err("Codex plugins belong to an account, not a project".into());
+    }
+    Ok(())
+}
+
+/// Runs Codex's own CLI for an account.
+async fn codex(site: &Site, words: &[&str], within: Duration) -> Result<Outcome, String> {
+    account_only(site)?;
+    run_cli(run(&program(&Codex)?, words), site, within).await
+}
 
 /// `codex` with these arguments.
-pub fn run(program: &Path, args: &[&str]) -> Run {
-    let mut run = Run::of(&crate::provider_cli::adapters::codex::Codex, program);
+fn run(program: &Path, args: &[&str]) -> Run {
+    let mut run = Run::of(&Codex, program);
     run.args(args);
     run
 }
 
 /// What a reader is told about one plugin, from wherever Codex keeps it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct About {
-    pub title: String,
-    pub description: String,
-    pub category: String,
-    pub keywords: Vec<String>,
-    pub author: String,
-    pub homepage: String,
+struct About {
+    title: String,
+    description: String,
+    category: String,
+    keywords: Vec<String>,
+    author: String,
+    homepage: String,
     /// The catalogue shows it to everybody; an unlisted one is only reached
     /// by a link, so it is not put on a shelf.
-    pub listed: bool,
+    listed: bool,
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -81,7 +169,7 @@ fn words(value: Option<&Value>) -> Vec<String> {
 }
 
 /// A plugin's own `.codex-plugin/plugin.json`, in the shape a reader is shown.
-pub fn about_manifest(manifest: &Value) -> About {
+fn about_manifest(manifest: &Value) -> About {
     let face = manifest.get("interface");
     let field = |key: &str| text(face.and_then(|f| f.get(key)));
     let author = match manifest.get("author") {
@@ -102,7 +190,7 @@ pub fn about_manifest(manifest: &Value) -> About {
 
 /// The remote catalogue Codex caches, as `name@openai-curated-remote` → what
 /// it says. When there is more than one cache, the newest fetch wins.
-pub fn remote_catalogue(home: &Path) -> HashMap<String, About> {
+fn remote_catalogue(home: &Path) -> HashMap<String, About> {
     let mut caches: Vec<(String, Value)> = fs::read_dir(home.join("cache/remote_plugin_catalog"))
         .into_iter()
         .flatten()
@@ -155,7 +243,7 @@ fn marketplace_manifest(root: &Path) -> Option<Value> {
 
 /// What each local marketplace says of its plugins, as `name@marketplace`,
 /// with each plugin's own manifest filling in what the marketplace leaves out.
-pub fn local_catalogue(roots: &[(String, PathBuf)]) -> HashMap<String, About> {
+fn local_catalogue(roots: &[(String, PathBuf)]) -> HashMap<String, About> {
     let mut found = HashMap::new();
     for (market, root) in roots {
         let Some(manifest) = marketplace_manifest(root) else {
@@ -196,7 +284,7 @@ pub fn local_catalogue(roots: &[(String, PathBuf)]) -> HashMap<String, About> {
 }
 
 /// The plugins `codex plugin list --json` reports as installed.
-pub fn installed_items(listed: &Value, home: &Path, about: &HashMap<String, About>) -> Vec<Item> {
+fn installed_items(listed: &Value, home: &Path, about: &HashMap<String, About>) -> Vec<Item> {
     let mut items: Vec<Item> = listed
         .get("installed")
         .and_then(Value::as_array)
@@ -237,7 +325,7 @@ pub fn installed_items(listed: &Value, home: &Path, about: &HashMap<String, Abou
 /// The marketplaces `codex plugin marketplace list --json` reports, with the
 /// address each was added from as `config.toml` records it. One with no entry
 /// there is one Codex ships with, and cannot be removed.
-pub fn marketplace_items(listed: &Value, config: &DocumentMut) -> Vec<Item> {
+fn marketplace_items(listed: &Value, config: &DocumentMut) -> Vec<Item> {
     let added = config.get("marketplaces").and_then(TomlItem::as_table_like);
     let mut items: Vec<Item> = listed
         .get("marketplaces")
@@ -282,7 +370,7 @@ pub fn marketplace_items(listed: &Value, config: &DocumentMut) -> Vec<Item> {
 /// Every plugin the account could install, for the catalogue screen. What the
 /// catalogue will not install (`NOT_AVAILABLE`) or does not list is left out,
 /// unless the account already has it.
-pub fn catalogue(available: &Value, about: &HashMap<String, About>) -> Listing {
+fn catalogue(available: &Value, about: &HashMap<String, About>) -> Listing {
     let mut entries: Vec<Offered> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for group in ["installed", "available"] {
@@ -325,12 +413,13 @@ pub fn catalogue(available: &Value, about: &HashMap<String, About>) -> Listing {
         marketplaces: shelves(&entries, |e| &e.marketplace),
         entries,
         unreachable: Vec::new(),
+        refreshing: false,
     }
 }
 
 /// Switch one plugin on or off in `config.toml`, as Codex writes it:
 /// `[plugins."id"] enabled = …`, the rest of the file left as it was.
-pub fn set_enabled(config: &Path, id: &str, enabled: bool) -> Result<(), String> {
+fn set_enabled(config: &Path, id: &str, enabled: bool) -> Result<(), String> {
     provider_settings::rewrite_toml(config, |document| {
         let plugins = document
             .entry("plugins")
@@ -371,7 +460,7 @@ fn about_everything(home: &Path, markets: &Value) -> HashMap<String, About> {
 
 /// How long a read waits for Codex's full answer before it answers without
 /// the remote catalogue. Under the browser's ten seconds, with room to spare.
-pub const FULL_LIST_WAIT: Duration = Duration::from_secs(5);
+const FULL_LIST_WAIT: Duration = Duration::from_secs(5);
 
 /// How long a full listing may run in the background. A stale remote
 /// catalogue is downloaded again before Codex answers, and that is over a
@@ -397,12 +486,11 @@ fn fetches() -> &'static Mutex<HashMap<(PathBuf, String), watch::Receiver<Fetche
 /// is given its answer.
 async fn full_answer(
     program: &Path,
-    account: &Account,
-    home: &Path,
+    site: &Site,
     args: &[&str],
     wait: Duration,
 ) -> Option<Result<Value, String>> {
-    let key = (home.to_path_buf(), args.join(" "));
+    let key = (site.folder.clone(), args.join(" "));
     let mut seen = {
         let mut running = fetches().lock().unwrap_or_else(|e| e.into_inner());
         let finished = running.get(&key).map(|r| r.borrow().as_ref().map(|(at, _)| *at));
@@ -417,11 +505,11 @@ async fn full_answer(
             _ => {
                 let (send, receiver) = watch::channel(None);
                 let program = program.to_path_buf();
-                let account = account.clone();
+                let site = site.clone();
                 let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
                 tokio::spawn(async move {
                     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                    let answer = extensions::run_cli_json(run(&program, &words), &account, FETCH_WITHIN).await;
+                    let answer = run_cli_json(run(&program, &words), &site, FETCH_WITHIN).await;
                     let _ = send.send(Some((Instant::now(), answer)));
                 });
                 running.insert(key.clone(), receiver.clone());
@@ -441,46 +529,27 @@ async fn full_answer(
 /// at once. The second says whether that is what was answered.
 async fn listing(
     program: &Path,
-    account: &Account,
-    home: &Path,
+    site: &Site,
     args: &[&str],
     wait: Duration,
 ) -> Result<(Value, bool), String> {
-    if let Some(answer) = full_answer(program, account, home, args, wait).await {
+    if let Some(answer) = full_answer(program, site, args, wait).await {
         return answer.map(|value| (value, false));
     }
     let mut local: Vec<&str> = args.to_vec();
     local.extend(["--disable", "remote_plugin"]);
-    let value = extensions::run_cli_json(run(program, &local), account, extensions::QUICK_CLI).await?;
+    let value = run_cli_json(run(program, &local), site, QUICK_CLI).await?;
     Ok((value, true))
 }
 
-/// An account's plugins and marketplaces, and whether Codex is still fetching
-/// its remote catalogue, in which case the plugins are what was answered
-/// without it and what is installed on disk.
-#[derive(Debug)]
-pub struct Listed {
-    pub kinds: Vec<KindList>,
-    pub refreshing: bool,
-}
-
-/// The account's plugins and marketplaces, as its CLI reports them.
-///
-/// `home` is where the account's files are.
-pub async fn list(program: &Path, account: &Account, home: &Path) -> Result<Listed, String> {
-    list_waiting(program, account, home, FULL_LIST_WAIT).await
-}
-
-/// `list`, waiting `wait` for the full answer.
-pub async fn list_waiting(
-    program: &Path,
-    account: &Account,
-    home: &Path,
-    wait: Duration,
-) -> Result<Listed, String> {
-    let (plugins, refreshing) = listing(program, account, home, &["plugin", "list", "--json"], wait).await?;
-    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
-    .await?;
+/// The account's plugins and marketplaces, as its CLI reports them, waiting
+/// `wait` for the full answer. While Codex is still fetching its remote
+/// catalogue the plugins are what it answered without it and what is installed
+/// on disk.
+async fn list_waiting(program: &Path, site: &Site, wait: Duration) -> Result<Kinds, String> {
+    let home = &site.folder;
+    let (plugins, refreshing) = listing(program, site, &["plugin", "list", "--json"], wait).await?;
+    let markets = marketplaces_listed(program, site).await?;
     let config = provider_settings::load_toml(&home.join("config.toml"))?;
     let about = about_everything(home, &markets);
     let mut items = installed_items(&plugins, home, &about);
@@ -495,25 +564,14 @@ pub async fn list_waiting(
         }
         items.sort_by(|a, b| a.id.cmp(&b.id));
     }
-    Ok(Listed {
-        kinds: vec![
-            KindList {
-                kind: Kind::Plugins,
-                items,
-            },
-            KindList {
-                kind: Kind::Marketplaces,
-                items: marketplace_items(&markets, &config),
-            },
-        ],
-        refreshing,
-    })
+    let kinds = vec![KindList::plugins(items), KindList::marketplaces(marketplace_items(&markets, &config))];
+    Ok(Kinds { kinds, refreshing, fixed: false })
 }
 
 /// The plugins an account has installed, read off disk with no CLI: what a
 /// project shows, since Codex plugins belong to the account and a project
 /// cannot change them. Each is marked as the account's and fixed.
-pub fn on_disk(home: &Path) -> Vec<Item> {
+fn on_disk(home: &Path) -> Vec<Item> {
     let config = provider_settings::load_toml(&home.join("config.toml"))
         .map(|document| provider_settings::item_to_json(document.as_item()))
         .unwrap_or_default();
@@ -523,7 +581,7 @@ pub fn on_disk(home: &Path) -> Vec<Item> {
         .map(|(id, dir)| {
             let (name, market) = id.split_once('@').unwrap_or((id.as_str(), ""));
             let own = about.get(&id).cloned().or_else(|| {
-                read_json(&dir.join(".codex-plugin/plugin.json"))
+                read_json(&dir.join(MANIFEST))
                     .or_else(|| read_json(&dir.join(".claude-plugin/plugin.json")))
                     .map(|manifest| about_manifest(&manifest))
             });
@@ -550,24 +608,17 @@ pub fn on_disk(home: &Path) -> Vec<Item> {
         .collect()
 }
 
-/// Everything the account could install, as its CLI reports it.
-pub async fn browse(program: &Path, account: &Account, home: &Path) -> Result<(Listing, bool), String> {
-    browse_waiting(program, account, home, FULL_LIST_WAIT).await
+/// Everything the account could install, as its CLI reports it, waiting `wait`
+/// for the full answer. While the remote catalogue is still being fetched only
+/// local marketplaces are offered.
+async fn browse_waiting(program: &Path, site: &Site, wait: Duration) -> Result<Listing, String> {
+    let (available, refreshing) = listing(program, site, &["plugin", "list", "--json", "--available"], wait).await?;
+    let markets = marketplaces_listed(program, site).await?;
+    Ok(Listing { refreshing, ..catalogue(&available, &about_everything(&site.folder, &markets)) })
 }
 
-/// `browse`, waiting `wait` for the full answer. The second says the remote
-/// catalogue is still being fetched, so only local marketplaces are offered.
-pub async fn browse_waiting(
-    program: &Path,
-    account: &Account,
-    home: &Path,
-    wait: Duration,
-) -> Result<(Listing, bool), String> {
-    let (available, refreshing) =
-        listing(program, account, home, &["plugin", "list", "--json", "--available"], wait).await?;
-    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
-    .await?;
-    Ok((catalogue(&available, &about_everything(home, &markets)), refreshing))
+async fn marketplaces_listed(program: &Path, site: &Site) -> Result<Value, String> {
+    run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), site, QUICK_CLI).await
 }
 
 /// The newest `release` the remote catalogue cache holds for a plugin name.
@@ -592,7 +643,7 @@ fn remote_release(home: &Path, name: &str) -> Option<Value> {
 }
 
 /// Every plugin installed on an account, as `name@market` and its newest copy.
-pub fn installed_copies(home: &Path) -> Vec<(String, PathBuf)> {
+pub(super) fn installed_copies(home: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for market in fs::read_dir(home.join("plugins/cache")).into_iter().flatten().flatten() {
         let market_name = market.file_name().to_string_lossy().into_owned();
@@ -616,7 +667,7 @@ fn installed_copy(home: &Path, market: &str, name: &str) -> Option<PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         // Codex installs a plugin in Claude's layout as readily as its own.
-        .filter(|path| path.join(".codex-plugin/plugin.json").is_file() || path.join(".claude-plugin/plugin.json").is_file())
+        .filter(|path| path.join(MANIFEST).is_file() || path.join(".claude-plugin/plugin.json").is_file())
         .map(|path| (fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), path))
         .collect();
     versions.sort();
@@ -626,8 +677,8 @@ fn installed_copy(home: &Path, market: &str, name: &str) -> Option<PathBuf> {
 /// One plugin's page (bw-moh1k.1), from the same places the lists read: the
 /// installed copy, else the marketplace's own copy, else what the remote
 /// catalogue Codex caches says about it.
-pub async fn detail(program: &Path, account: &Account, home: &Path, id: &str) -> super::item_detail::PluginDetail {
-    use super::item_detail::{entry_place, fill_from_entry, fill_from_folder, Place, PluginDetail};
+async fn detail(program: &Path, site: &Site, id: &str) -> PluginDetail {
+    let home = &site.folder;
     let (name, market) = id.split_once('@').unwrap_or((id, ""));
     let mut detail = PluginDetail {
         id: id.to_string(),
@@ -651,9 +702,7 @@ pub async fn detail(program: &Path, account: &Account, home: &Path, id: &str) ->
         detail.author = about.author.clone();
         detail.homepage = about.homepage.clone();
     }
-    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
-    .await
-    .unwrap_or(Value::Null);
+    let markets = marketplaces_listed(program, site).await.unwrap_or(Value::Null);
     let mut place = Place::Unknown;
     for (named, root) in roots(&markets) {
         let Some(manifest) = marketplace_manifest(&root) else {
@@ -693,7 +742,15 @@ pub async fn detail(program: &Path, account: &Account, home: &Path, id: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider_cli::plugins::Kind;
+    use crate::provider_cli::Account;
+    use crate::workbench::provider_settings::Scope;
     use serde_json::json;
+
+    fn account_in(home: &Path) -> Site {
+        let scope = Scope::Account { profile_id: None };
+        Site { scope, home: home.to_path_buf(), folder: home.to_path_buf(), account: Account::System }
+    }
 
     fn write(path: &Path, value: &Value) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -870,7 +927,7 @@ mod tests {
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "60");
         let started = std::time::Instant::now();
-        let listed = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(500))
+        let listed = list_waiting(&program, &account_in(&home), std::time::Duration::from_millis(500))
             .await
             .unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
@@ -888,12 +945,12 @@ mod tests {
         let home = dir.path().join("home");
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "1");
-        let first = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(100))
+        let first = list_waiting(&program, &account_in(&home), std::time::Duration::from_millis(100))
             .await
             .unwrap();
         assert!(first.refreshing);
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-        let second = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(100))
+        let second = list_waiting(&program, &account_in(&home), std::time::Duration::from_millis(100))
             .await
             .unwrap();
         assert!(!second.refreshing, "the fetch started by the first read has finished");
@@ -901,6 +958,28 @@ mod tests {
             plugin_ids(&second.kinds),
             ["notes@local", "visualize@openai-curated-remote"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_project_has_its_accounts_plugins_and_can_change_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        home_with_installed_copies(&home);
+        let site = Site { scope: Scope::Project { path: dir.path().join("project") }, ..account_in(&home) };
+        let shown = Codex.kinds(&site).await.unwrap();
+        assert!(shown.fixed);
+        assert_eq!(shown.kinds.len(), 1, "a project has no marketplaces of its own");
+        assert_eq!(shown.kinds[0].add, None);
+        assert_eq!(plugin_ids(&shown.kinds), ["notes@local", "visualize@openai-curated-remote"]);
+        let refusals = [
+            Codex.switch(&site, "notes@local", true).await.unwrap_err(),
+            Codex.install(&site, "notes@local").await.unwrap_err(),
+            Codex.uninstall(&site, "notes@local").await.unwrap_err(),
+            Codex.add(&site, "owner/repo").await.unwrap_err(),
+            Codex.remove(&site, "local").await.unwrap_err(),
+            Codex.browse(&site).await.unwrap_err(),
+        ];
+        assert!(refusals.iter().all(|why| why == "Codex plugins belong to an account, not a project"), "{refusals:?}");
     }
 
     #[test]
@@ -924,10 +1003,10 @@ mod tests {
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "60");
         let started = std::time::Instant::now();
-        let (_listing, refreshing) = browse_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(500))
+        let listing = browse_waiting(&program, &account_in(&home), std::time::Duration::from_millis(500))
             .await
             .unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-        assert!(refreshing, "the answer says the catalogue is still being fetched");
+        assert!(listing.refreshing, "the answer says the catalogue is still being fetched");
     }
 }

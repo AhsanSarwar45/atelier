@@ -19,6 +19,8 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::provider_cli;
+
 /// How long to wait on GitHub for a README before showing the page without it.
 const PATIENCE: Duration = Duration::from_secs(8);
 /// How long a fetched README is reused before it is asked for again.
@@ -400,8 +402,10 @@ fn apps(dir: &Path, field: Option<&Value>) -> Vec<Named> {
 
 /// A plugin's own manifest, whichever provider's layout it is in.
 pub fn plugin_manifest(dir: &Path) -> Value {
-    read_json(&dir.join(".claude-plugin/plugin.json"))
-        .or_else(|| read_json(&dir.join(".codex-plugin/plugin.json")))
+    provider_cli::all()
+        .iter()
+        .filter_map(|cli| cli.plugins().yes())
+        .find_map(|plugins| read_json(&dir.join(plugins.manifest())))
         .unwrap_or(Value::Null)
 }
 
