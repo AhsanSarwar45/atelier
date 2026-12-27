@@ -1099,7 +1099,8 @@ async fn owner_create(
 }
 
 /// Start chat `id` in the project for a task the user created: on the given
-/// provider, else the project's latest chat's, in the project's folder.
+/// provider, else the project's latest chat's, else the user's default, in the
+/// project's folder.
 async fn start_chat(
     state: &WorkbenchState,
     project: &str,
@@ -1113,7 +1114,10 @@ async fn start_chat(
         .map(|session| session.project_path.clone())
         .or_else(|| project_folder(state, project))
         .ok_or_else(|| format!("the project {project} has no folder to start a chat in"))?;
-    let provider = provider.or_else(|| latest.map(|session| session.provider.clone())).unwrap_or_else(|| "claude".into());
+    let provider = match provider.or_else(|| latest.map(|session| session.provider.clone())) {
+        Some(provider) => provider,
+        None => state.registry.default_provider().await?.about().id.into(),
+    };
     let mut fields = serde_json::Map::from_iter([
         ("sessionId".into(), json!(id)),
         ("projectId".into(), json!(project)),

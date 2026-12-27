@@ -10,60 +10,78 @@
 //! reading our code. Nothing could be asked. This is the thing that answers
 //! it, for a person at a terminal now and for the screens later (bw-dwxw).
 
+use crate::provider_cli::{self, CliAdapter};
 use crate::routes::find_tool;
 use std::path::PathBuf;
 
 /// One outside program the app starts, and what it is started for.
 pub struct Need {
-    /// What we call it, and the first spelling looked for.
+    /// What we call it.
     pub name: &'static str,
-    /// The other spellings the same program wears, tried in turn after it.
-    pub also: &'static [&'static str],
     /// What stops working when it is not here, in the user's own terms.
-    pub carries: &'static str,
+    pub carries: String,
     /// Where a reader gets it.
     pub from: &'static str,
+    /// The provider whose program it is.
+    provider: Option<&'static dyn CliAdapter>,
+}
+
+impl Need {
+    fn at(&self) -> Option<PathBuf> {
+        match (self.provider, self.name) {
+            (Some(cli), _) => provider_cli::installed_at(cli),
+            (None, "browser") => crate::workbench::browser::browser_executable(),
+            (None, name) => find_tool(name, &[]),
+        }
+    }
 }
 
 /// Every outside program the app starts, in the order a reader meets them.
 ///
 /// `git` is first because without it a project cannot be read at all.
-pub const NEEDED: &[Need] = &[
-    Need {
+pub fn needed() -> Vec<Need> {
+    let mut needed = vec![Need {
         name: "git",
-        also: &[],
-        carries: "version control",
+        carries: "version control".into(),
         from: "https://git-scm.com/downloads",
-    },
-    Need {
-        name: "claude",
-        also: &[],
-        carries: "Claude chats (optional when Codex is installed)",
-        from: "https://docs.anthropic.com/en/docs/claude-code",
-    },
-    Need {
-        name: "codex",
-        also: &[],
-        carries: "Codex chats (optional when Claude is installed)",
-        from: "https://developers.openai.com/codex/cli",
-    },
-    Need {
+        provider: None,
+    }];
+    needed.extend(providers());
+    needed.push(Need {
         name: "browser",
-        also: &["google-chrome", "chromium", "chromium-browser"],
-        carries: "each chat's private Chrome and screen checks",
+        carries: "each chat's private Chrome and screen checks".into(),
         from: "https://www.google.com/chrome/",
-    },
-    Need {
+        provider: None,
+    });
+    needed.push(Need {
         name: "npx",
-        also: &[],
-        carries: "the browser tools every chat gets (Node; Atelier does not bundle it)",
+        carries: "the browser tools every chat gets (Node; Atelier does not bundle it)".into(),
         from: "https://nodejs.org/en/download",
-    },
-];
+        provider: None,
+    });
+    needed
+}
+
+/// The program of each provider. One of them is enough to have chats.
+fn providers() -> Vec<Need> {
+    let with_program = || provider_cli::all().iter().filter(|cli| cli.about().program.is_some());
+    let row = |cli: &&'static dyn CliAdapter| {
+        let about = cli.about();
+        let others: Vec<&str> = with_program().map(|other| other.about().name).filter(|name| *name != about.name).collect();
+        let optional = if others.is_empty() { String::new() } else { format!(" (optional when {} is installed)", others.join(" or ")) };
+        Some(Need {
+            name: about.program.as_ref()?.name,
+            carries: format!("{} chats{optional}", about.name),
+            from: about.install_page,
+            provider: Some(*cli),
+        })
+    };
+    with_program().filter_map(row).collect()
+}
 
 /// One need, and where this computer holds it.
 pub struct Found {
-    pub need: &'static Need,
+    pub need: Need,
     pub at: Option<PathBuf>,
 }
 
@@ -72,13 +90,7 @@ pub struct Found {
 /// The answers are the same remembered ones the rest of the server uses, so
 /// what this reports is what the server will actually start.
 pub fn looked() -> Vec<Found> {
-    NEEDED
-        .iter()
-        .map(|need| Found {
-            need,
-            at: find_tool(need.name, need.also),
-        })
-        .collect()
+    needed().into_iter().map(|need| Found { at: need.at(), need }).collect()
 }
 
 /// The report as a person reads it, one line for each program.
@@ -99,7 +111,7 @@ pub fn printed() -> String {
 /// and pass on every machine — which is the failure the whole check exists to
 /// stop (bw-dwxw).
 fn written(rows: &[Found]) -> String {
-    let widest = NEEDED.iter().map(|need| need.name.len()).max().unwrap_or(0);
+    let widest = rows.iter().map(|row| row.need.name.len()).max().unwrap_or(0);
     let mut out = String::new();
     for Found { need, at } in rows {
         let (word, detail) = match at {
@@ -124,9 +136,10 @@ mod tests {
     /// (bw-dwxw).
     #[test]
     fn a_script_can_read_which_ones_are_missing() {
+        let mut needed = needed().into_iter();
         let rows = vec![
-            Found { need: &NEEDED[0], at: Some(PathBuf::from("/usr/bin/git")) },
-            Found { need: &NEEDED[1], at: None },
+            Found { need: needed.next().unwrap(), at: Some(PathBuf::from("/usr/bin/git")) },
+            Found { need: needed.next().unwrap(), at: None },
         ];
         let said = written(&rows);
         let words: Vec<Vec<&str>> = said
@@ -140,18 +153,19 @@ mod tests {
         assert_eq!(words.len(), 2, "one readable line for each program, in:\n{said}");
         assert_eq!(words[0][0], "git");
         assert_eq!(words[0][1], "found");
-        assert_eq!(words[1][0], NEEDED[1].name);
+        assert_eq!(words[1][0], rows[1].need.name);
         assert_eq!(words[1][1], "missing");
     }
 
     /// Every program is named once, and each says where to get it.
     #[test]
     fn every_program_the_app_starts_says_what_it_is_for() {
-        for need in NEEDED {
+        let needed = needed();
+        for need in &needed {
             assert!(!need.carries.is_empty(), "{} says nothing about itself", need.name);
             assert!(need.from.starts_with("https://"), "{} names nowhere to get it", need.name);
         }
-        let mut names: Vec<&str> = NEEDED.iter().map(|need| need.name).collect();
+        let mut names: Vec<&str> = needed.iter().map(|need| need.name).collect();
         names.sort_unstable();
         let counted = names.len();
         names.dedup();

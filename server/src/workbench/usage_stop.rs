@@ -43,6 +43,7 @@ use serde_json::{json, Value};
 use super::profiles::SYSTEM;
 use super::protocol::{Command, CommandKind};
 use super::registry::WorkbenchRegistry;
+use crate::provider_cli::{self, ProviderId};
 
 /// The setting that holds each account's stop level, as a JSON object of
 /// `provider/profile` keys to a percent.
@@ -81,17 +82,28 @@ pub fn account_key(provider: &str, profile: Option<&str>) -> String {
     format!("{provider}/{profile}")
 }
 
-/// Whether a saved key names an account: a provider that has accounts and
-/// one profile id.
+/// Whether a saved key is written as an account's: a provider and one profile
+/// id. The provider may be one this version does not have, so its level is
+/// still there when it is back.
 pub fn valid_key(key: &str) -> bool {
-    match key.split_once('/') {
-        Some((provider, profile)) => {
-            matches!(provider, "claude" | "codex")
-                && !profile.is_empty()
-                && !profile.contains('/')
-                && !profile.chars().any(char::is_whitespace)
-        }
-        None => false,
+    key.split_once('/').is_some_and(|(provider, profile)| {
+        !provider.is_empty()
+            && !profile.is_empty()
+            && !profile.contains('/')
+            && !profile.chars().any(char::is_whitespace)
+    })
+}
+
+/// Why a stop level cannot be set for an account: its provider is not known,
+/// or does not say how much was used.
+pub fn refuses(key: &str) -> Option<String> {
+    if !valid_key(key) {
+        return Some(format!("{key:?} is not an account"));
+    }
+    let provider = ProviderId::stored(key.split_once('/')?.0);
+    match provider_cli::find(&provider) {
+        Ok(cli) => cli.usage().or_refuse().err(),
+        Err(unknown) => Some(unknown.to_string()),
     }
 }
 

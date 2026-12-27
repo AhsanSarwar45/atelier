@@ -378,16 +378,10 @@ fn every_place() -> Vec<PathBuf> {
 /// of places is walked first, then the usual install and system folders — one
 /// walk over one list, so that nothing in the search needs a tool to find a
 /// tool.
+///
+/// A provider's program is found by `provider_cli::installed_at`, which knows
+/// what it is called and which variable names it.
 pub fn find_tool(name: &str, others: &[&str]) -> Option<PathBuf> {
-    let environment = match name {
-        "claude" => std::env::var_os("CLAUDE_PATH"),
-        "codex" => std::env::var_os("CODEX_PATH"),
-        "browser" => std::env::var_os("ATELIER_BROWSER_PATH"),
-        _ => None,
-    };
-    if let Some(path) = environment.map(PathBuf::from).filter(|path| runnable(path)) {
-        return Some(path);
-    }
     if let Some(path) = TOOL_OVERRIDES
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock().ok()

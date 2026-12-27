@@ -44,6 +44,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use crate::provider_cli::{self, CliAdapter, ProviderId};
 use crate::routes::projects::AppState;
 use crate::workbench::profiles;
 
@@ -70,11 +71,6 @@ const AUTO_APPROVE: &str = "workbench.new-chat.auto-approve";
 fn profile_key(provider: &str) -> String {
     format!("workbench.new-chat.profile.{provider}")
 }
-
-/// The agents a chat can be started with. Spelled here rather than taken from
-/// whatever the caller sent, so a typo cannot become a stored default that no
-/// dialog can ever clear by pressing the star it does not draw.
-const PROVIDERS: &[&str] = &["claude", "codex", "local"];
 
 /// What a new chat starts as, as the server holds it.
 #[derive(Serialize)]
@@ -142,33 +138,22 @@ async fn write(
         Choosing::Provider { provider } => {
             let chosen = trimmed(provider.as_deref());
             if let Some(named) = chosen {
-                if !PROVIDERS.contains(&named) {
-                    return Err(unknown_provider(named));
-                }
+                known(named)?;
             }
             save(&db, PROVIDER, chosen)?;
         }
         Choosing::Profile { provider, profile } => {
             let provider = provider.trim();
-            // The providers with accounts are the providers with a directory to point
-            // at, which is one list and it lives in `profiles`. `local` runs
-            // nothing that signs in, so a default account for it would be a
-            // setting no screen could ever show.
-            if profiles::variable(provider).is_none() {
-                return Err((
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    format!("{provider} doesn't use accounts."),
-                ));
-            }
+            // Without accounts, a default account would be a setting no screen
+            // could ever show.
+            known(provider)?.accounts().or_refuse().map_err(unprocessable)?;
             save(&db, &profile_key(provider), trimmed(profile.as_deref()))?;
         }
         Choosing::Workers { workers } => {
             let workers = workers.filter(|choice| !choice.is_null());
             if let Some(choice) = &workers {
                 let provider = choice["provider"].as_str().unwrap_or_default();
-                if !PROVIDERS.contains(&provider) {
-                    return Err(unknown_provider(provider));
-                }
+                known(provider)?;
             }
             save(&db, WORKERS, workers.map(|choice| choice.to_string()).as_deref())?;
         }
@@ -201,9 +186,7 @@ async fn migrate(
         // is what it always meant.
         let chosen = trimmed(Some(carried.provider.as_str())).filter(|named| *named != "ask");
         if let Some(named) = chosen {
-            if !PROVIDERS.contains(&named) {
-                return Err(unknown_provider(named));
-            }
+            known(named)?;
         }
         save(&db, PROVIDER, chosen)?;
         save(&db, MIGRATED, Some("yes"))?;
@@ -220,12 +203,9 @@ fn as_it_stands(db: &AppState) -> Result<NewChatDefaults, Refusal> {
     };
 
     let mut profiles_chosen = BTreeMap::new();
-    for provider in PROVIDERS {
-        if profiles::variable(provider).is_none() {
-            continue;
-        }
+    for provider in with_accounts() {
         if let Some(chosen) = read(&profile_key(provider))? {
-            profiles_chosen.insert((*provider).to_string(), chosen);
+            profiles_chosen.insert(provider.to_string(), chosen);
         }
     }
 
@@ -252,7 +232,7 @@ fn auto_approve_on(db: &crate::db::Database, accounts: Option<&profiles::Profile
     match db.setting(AUTO_APPROVE) {
         Ok(Some(stored)) => stored == "on",
         Ok(None) => accounts.is_some_and(|accounts| {
-            ["claude", "codex"].iter().any(|provider| {
+            with_accounts().any(|provider| {
                 accounts
                     .everywhere(provider)
                     .iter()
@@ -273,11 +253,25 @@ fn save(db: &AppState, key: &str, value: Option<&str>) -> Result<(), Refusal> {
         .map_err(|why| unreadable("The new-chat defaults could not be saved", why))
 }
 
-fn unknown_provider(named: &str) -> Refusal {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        format!("There is no agent called {named} to start a chat with."),
-    )
+/// The agent a new chat opens on, where the user chose one.
+pub fn default_provider(db: &crate::db::Database) -> Result<Option<&'static dyn CliAdapter>, String> {
+    let chosen = db.setting(PROVIDER).map_err(|why| why.to_string())?;
+    Ok(chosen.map(|named| provider_cli::find(&ProviderId::stored(named))).transpose()?)
+}
+
+/// The ids of the agents that have accounts.
+fn with_accounts() -> impl Iterator<Item = &'static str> {
+    provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()).map(|cli| cli.about().id)
+}
+
+/// The agent of a request. A typo must not become a stored default that no
+/// dialog can ever clear by pressing the star it does not draw.
+fn known(named: &str) -> Result<&'static dyn CliAdapter, Refusal> {
+    provider_cli::find(&ProviderId::stored(named)).map_err(|unknown| unprocessable(unknown.into()))
+}
+
+fn unprocessable(why: String) -> Refusal {
+    (StatusCode::UNPROCESSABLE_ENTITY, why)
 }
 
 /// The database refusing to answer, which is not the user's doing and is not
@@ -479,7 +473,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
-        assert!(why.contains("local"), "{why:?}");
+        assert!(why.contains("Local models"), "{why:?}");
         assert_eq!(db.setting(&profile_key("local")).unwrap(), None);
     }
 

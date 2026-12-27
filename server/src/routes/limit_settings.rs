@@ -83,8 +83,13 @@ async fn write(
     Json(asked): Json<Asked>,
 ) -> Result<Json<LimitSettings>, Refusal> {
     if let Some(levels) = &asked.stop_at {
-        if let Some(wrong) = levels.keys().find(|key| !usage_stop::valid_key(key)) {
-            return Err((StatusCode::BAD_REQUEST, format!("{wrong:?} is not an account")));
+        // The screen sends every level back, also one saved for a provider
+        // that is not here now.
+        let kept = usage_stop::stop_levels(&db)
+            .map_err(|why| unreadable("The usage limit settings could not be loaded", why))?;
+        let mut changed = levels.iter().filter(|(key, level)| kept.get(*key) != Some(*level));
+        if let Some(why) = changed.find_map(|(key, _)| usage_stop::refuses(key)) {
+            return Err((StatusCode::BAD_REQUEST, why));
         }
         if let Some((key, level)) = levels.iter().find(|(_, level)| !usage_stop::valid_level(**level)) {
             return Err((

@@ -19,7 +19,7 @@ use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli::{self, CliAdapter, ProviderId};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
@@ -926,6 +926,16 @@ impl WorkbenchRegistry {
                 .or_insert_with(|| json!(crate::routes::new_chat::auto_approve_default(settings)));
         }
         starting
+    }
+
+    /// The provider of a chat that nobody chose one for: the user's default,
+    /// or the first that can start on this computer.
+    pub async fn default_provider(&self) -> Result<&'static dyn CliAdapter, String> {
+        let chosen = self.settings.as_deref().map(crate::routes::new_chat::default_provider).transpose()?.flatten();
+        match chosen {
+            Some(cli) => Ok(cli),
+            None => provider_cli::first_available().await.ok_or_else(|| "No provider is installed.".into()),
+        }
     }
 
     /// One account's own config directory for a provider: the directory the

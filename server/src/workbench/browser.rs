@@ -262,6 +262,9 @@ pub fn browser_executable() -> Option<PathBuf> {
     } else {
         &["google-chrome", "chromium", "chromium-browser"]
     };
+    if let Some(path) = std::env::var_os("ATELIER_BROWSER_PATH").map(PathBuf::from).filter(|path| crate::routes::runnable(path)) {
+        return Some(path);
+    }
     if let Some(path) = crate::routes::find_tool("browser", names) {
         return Some(path);
     }

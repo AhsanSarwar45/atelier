@@ -14,6 +14,7 @@
 //! and no others.
 
 use super::named::{named, Named};
+use crate::provider_cli::{self, ProviderId};
 use crate::routes::search_settings::SearchSettings;
 use axum::{
     body::Body,
@@ -136,22 +137,20 @@ pub fn start(
     if question.is_empty() {
         return Err(refused("Enter a search query."));
     }
-    let provider = match settings.provider.as_deref() {
-        Some("local") => {
-            return Err(refused(
-                "AI search runs on Claude or Codex. Choose one in Settings.",
-            ))
+    let cli = match &settings.provider {
+        Some(chosen) => {
+            let cli = provider_cli::find(&ProviderId::stored(chosen)).map_err(|unknown| refused(unknown.to_string()))?;
+            cli.one_shot().or_refuse().map_err(|why| refused(format!("{why} Choose another agent in Settings.")))?;
+            cli
         }
-        Some(provider) => provider.to_string(),
-        None => ["claude", "codex"]
-            .into_iter()
-            .find(|provider| crate::routes::find_tool(provider, &[]).is_some())
-            .ok_or_else(|| refused("Neither Claude nor Codex is installed."))?
-            .to_string(),
+        None => provider_cli::all()
+            .iter()
+            .copied()
+            .find(|cli| cli.one_shot().yes().is_some() && provider_cli::installed_at(*cli).is_some())
+            .ok_or_else(|| refused("No agent that can run a search is installed."))?,
     };
-    let Some(program) = crate::routes::find_tool(&provider, &[]) else {
-        return Err(refused(format!("{provider} is not installed.")));
-    };
+    let program = provider_cli::program(cli).map_err(refused)?;
+    let provider = cli.about().id.to_string();
     let home = crate::workbench::profiles::chat_dir(&provider, settings.profile.as_deref(), &system(&provider));
 
     let token = uuid::Uuid::new_v4().to_string();

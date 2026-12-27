@@ -483,11 +483,7 @@ async fn serve(open_browser: bool) {
 
     // Initialize the database
     let database = Arc::new(db::Database::new().expect("Failed to initialize database"));
-    for tool in ["git", "claude", "codex", "browser"] {
-        if let Ok(Some(path)) = database.setting(&format!("tool.{tool}.path")) {
-            routes::set_tool_override(tool, Some(std::path::PathBuf::from(path)));
-        }
-    }
+    routes::environment::use_chosen_programs(&database);
     if let Err(error) = atelier::ai_run::mark_interrupted(&database) {
         tracing::warn!(error, "the AI runs the last start left could not be closed");
     }

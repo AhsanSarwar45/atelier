@@ -37,7 +37,7 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
-use crate::provider_cli::ProviderId;
+use crate::provider_cli::{self, ProviderId};
 use crate::workbench::{
     actor::ChatDb,
     projection::fold_all,
@@ -1057,10 +1057,12 @@ impl WorkbenchState {
         profile: Option<&str>,
         breakdown: bool,
     ) -> Result<Value, String> {
+        let reader = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
+        let breakdown = breakdown && reader.breakdown().yes().is_some();
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
         let key = usage_key(provider, profile);
         let wants_scan = |breakdowns: &HashMap<String, (std::time::Instant, Value)>| {
-            breakdown && provider == "claude" && !breakdown_fresh(breakdowns, &key)
+            breakdown && !breakdown_fresh(breakdowns, &key)
         };
         if !wants_scan(&*self.usage_breakdowns.lock().await) {
             if let Some(value) = fresh_usage(&self.usage_cache, &key).await {
@@ -1149,6 +1151,7 @@ impl WorkbenchState {
         id: &str,
         attempt: &str,
     ) -> Result<crate::workbench::usage::ResetOutcome, String> {
+        provider_cli::find(&ProviderId::stored(provider))?.usage().and(|usage| usage.reset()).or_refuse()?;
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
         let key = usage_key(provider, profile);
         // Locked for the whole attempt, so a beat of the poller cannot cache a
@@ -1521,7 +1524,7 @@ async fn spend(State(state): State<WorkbenchState>) -> Result<Json<Value>, ApiEr
 
 #[derive(Deserialize)]
 struct UsageQuery {
-    provider: Option<String>,
+    provider: String,
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
@@ -1534,7 +1537,7 @@ async fn usage(
     State(state): State<WorkbenchState>,
     Query(query): Query<UsageQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let provider = query.provider.as_deref().unwrap_or("claude");
+    let provider = query.provider.as_str();
     let usage = state
         .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
         .await?;
@@ -2693,10 +2696,10 @@ async fn restore(
                 }
             }
         }
-        let durable_id = if let (Some(project_id), Some(external_id), Some(provider), Some(cwd)) = (
+        let durable_id = if let (Some(project_id), Some(external_id), Some(cli), Some(cwd)) = (
             query.project.as_deref(),
             known["externalId"].as_str(),
-            known["provider"].as_str(),
+            known["provider"].as_str().and_then(|provider| provider_cli::find(&ProviderId::stored(provider)).ok()),
             known["cwd"].as_str(),
         ) {
             let at = known["lastActiveAt"]
@@ -2705,18 +2708,13 @@ async fn restore(
                 .unwrap_or_else(|| chrono::Utc::now().to_rfc3339());
             let session = Session {
                 id: uuid::Uuid::new_v4().to_string(),
-                provider: provider.to_string(),
+                provider: cli.about().id.to_string(),
                 external_id: Some(external_id.to_string()),
                 project_id: project_id.to_string(),
                 project_path: query.path.clone().unwrap_or_else(|| cwd.to_string()),
                 cwd: cwd.to_string(),
                 model: None,
-                permission_mode: if provider == "claude" {
-                    "default"
-                } else {
-                    "on-request"
-                }
-                .into(),
+                permission_mode: cli.modes().start.into(),
                 effort: None,
                 collaboration_mode: None,
                 profile: None,
