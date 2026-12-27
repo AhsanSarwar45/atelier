@@ -115,7 +115,9 @@ async function start() {
   for (const name of readdirSync(data).filter((n) => n.startsWith('workbench.db'))) {
     execFileSync('cp', ['--reflink=auto', join(data, name), join(run, 'data', name)]);
   }
-  for (const dir of ['xdg', 'claude', 'codex', 'media']) mkdirSync(join(run, dir), { recursive: true });
+  for (const dir of ['xdg', 'media']) mkdirSync(join(run, dir), { recursive: true });
+  // An account folder of the run's own for every provider.
+  const homes = JSON.parse(execFileSync(join(import.meta.dirname, '../providers/homes.py'), ['json', run], { encoding: 'utf8' }));
   const launch = thpOff
     ? ['/usr/bin/python3', ['-c', 'import ctypes,os,sys; assert ctypes.CDLL(None).prctl(41,1,0,0,0)==0; os.execv(sys.argv[1], sys.argv[1:])', binary, 'run', '--no-browser']]
     : [binary, ['run', '--no-browser']];
@@ -129,8 +131,7 @@ async function start() {
       ATELIER_PRESENTATION_MEDIA_DIR: join(run, 'media'),
       ATELIER_PRESENTATION_EPHEMERAL: '1',
       XDG_DATA_HOME: join(run, 'xdg'),
-      CLAUDE_CONFIG_DIR: join(run, 'claude'),
-      CODEX_HOME: join(run, 'codex'),
+      ...homes,
       HISTFILE: join(run, 'history'),
       ATELIER_HOST: '127.0.0.1',
       BEADS_WEB_HOST: '127.0.0.1',

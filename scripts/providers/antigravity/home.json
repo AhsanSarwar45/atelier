@@ -1,0 +1,7 @@
+{
+  "variable": "ATELIER_ANTIGRAVITY_HOME",
+  "folder": ".gemini",
+  "make": ["antigravity-cli/cache"],
+  "login": [],
+  "signedOut": "antigravity-cli/cache/antigravity-keyring-unavailable"
+}

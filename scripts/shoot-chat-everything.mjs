@@ -13,12 +13,17 @@ import { dirname } from 'node:path';
 
 import { chromium } from 'playwright';
 
+import { liveProvider } from './live-provider.mjs';
+
 const screen = process.env.BEADS_E2E_URL ?? 'http://127.0.0.1:3017';
 const api = process.env.BEADS_E2E_BACKEND ?? 'http://127.0.0.1:3018';
 const out = process.argv[2] ?? 'tests/results/chat-shows-everything.png';
 
 const projects = await (await fetch(`${api}/api/projects`)).json();
 const project = projects[0];
+const { provider, modes } = await liveProvider(api);
+const neverAsks = modes.find((mode) => mode.asks === 'never');
+if (!neverAsks) throw new Error(`${provider} has no mode that runs a command without asking`);
 
 const started = await (
   await fetch(`${api}/api/workbench/command`, {
@@ -28,7 +33,7 @@ const started = await (
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      provider: 'claude',
+      provider,
     }),
   })
 ).json();
@@ -40,7 +45,7 @@ await page.getByTestId('mode-picker').waitFor({ timeout: 120_000 });
 
 // Let it run without stopping to ask, so the screenshot has a command in it.
 await page.getByTestId('mode-picker').click();
-await page.locator('[data-testid="mode-picker-option"][data-value="bypassPermissions"]').click();
+await page.locator(`[data-testid="mode-picker-option"][data-value="${neverAsks.id}"]`).click();
 await page.waitForTimeout(1500);
 
 async function say(text) {

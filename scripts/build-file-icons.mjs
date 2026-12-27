@@ -71,7 +71,7 @@ const NAMES = [
   'makefile', 'cmakelists.txt', 'justfile', 'procfile',
   'readme.md', 'license', 'licence', 'changelog.md', 'contributing.md',
   'go.mod', 'go.sum', 'requirements.txt', 'pyproject.toml', 'setup.py',
-  'gemfile', 'rakefile', '.bashrc', '.zshrc', 'claude.md', 'agents.md',
+  'gemfile', 'rakefile', '.bashrc', '.zshrc', 'agents.md',
 ];
 
 /** Folder names worth telling apart at a glance. */

@@ -1709,7 +1709,7 @@ Every rank is stored; only the drawing differs (§4 — the log is the transcrip
 and the rank now decides a line's family and its colour rather than whether it
 is drawn at all).
 
-Measured rather than assumed, with `scripts/measure-quiet.mjs`, 2026-08-19 —
+Measured rather than assumed, 2026-08-19 —
 two turns **in the mode that asks**, one running a command and one writing a
 file, on this machine with this owner's hooks installed and every hook event
 forwarded (§3.1):

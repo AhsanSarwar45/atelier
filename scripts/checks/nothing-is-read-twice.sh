@@ -4,8 +4,9 @@
 # Each test here holds one answer the server used to work out afresh every
 # time it was asked, from the disk: which chats are busy and what each last
 # said (from every chat's events), which repository a folder is in and
-# whether a task's commits are merged (a git process each), and the list of
-# Codex threads (the whole state database). Each now reads only what changed.
+# whether a task's commits are merged (a git process each), and what a provider
+# keeps of its chats. Each now reads only what changed. A provider's own tests
+# are in scripts/providers/<id>/read-once-tests.txt.
 #
 # The check fails unless every one of them ran and passed, so a test that is
 # renamed or removed is noticed.
@@ -19,8 +20,8 @@ TESTS=(
   an_older_store_learns_what_each_chat_last_said
   workbench_core_session_activities_read_only_the_latest_state
   a_folders_repository_is_kept_until_its_git_entry_changes
-  only_the_codex_threads_that_changed_are_read_again
   a_merged_commit_is_not_asked_about_again_when_the_base_moves_forward
+  $(cat "$ROOT"/scripts/providers/*/read-once-tests.txt)
 )
 
 cd "$ROOT/server"

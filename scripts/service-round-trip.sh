@@ -143,13 +143,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A home folder of its own, so that registering tidies nothing in the user's;
+# the service manager still reads the unit where it always does.
 registered() {
-  env ATELIER_SERVICE_NAME="$NAME" \
+  mkdir -p "$WORK/home"
+  env HOME="$WORK/home" \
+      XDG_CONFIG_HOME="${UNIT_DIR%/systemd/user}" \
+      ATELIER_SERVICE_NAME="$NAME" \
       ATELIER_PORT="$PORT" \
       ATELIER_HOST=127.0.0.1 \
       ATELIER_DATA_DIR="$WORK/data" \
-      ATELIER_CLAUDE_HOME="$WORK/claude" \
-      ATELIER_CODEX_HOME="$WORK/codex" \
       BEADS_WORKBENCH_PORT="$WORKBENCH_PORT" \
       PATH="$PLACES" \
       "$WORK/atelier" service "$@" 2>&1
@@ -312,7 +315,7 @@ else
 fi
 
 # What the user notices: a chat that answers after a reboot. The SDK the
-# chat server uses for Claude is fetched once, over the network, so a machine
+# chat server uses is fetched once, over the network, so a machine
 # that is offline or slow is not a failure of the registration — but a tool
 # that could not be found at all is exactly the failure this job is about.
 #

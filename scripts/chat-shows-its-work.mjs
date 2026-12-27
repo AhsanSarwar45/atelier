@@ -18,10 +18,13 @@
  *   BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
  *     node scripts/chat-shows-its-work.mjs
  *
- * It starts a chat and spends one small turn. SHOT= writes a screenshot of the
+ * It starts a chat and spends one small turn. PROVIDER=<id> picks who answers it,
+ * otherwise the first provider installed. SHOT= writes a screenshot of the
  * first working second; ASK= replaces the prompt.
  */
 import { chromium } from 'playwright';
+
+import { liveProvider } from './live-provider.mjs';
 
 const UI = process.env.BEADS_E2E_URL ?? 'http://127.0.0.1:3017';
 const API = process.env.BEADS_E2E_BACKEND ?? 'http://127.0.0.1:3018';
@@ -33,6 +36,7 @@ const ASK =
 
 const projects = await (await fetch(`${API}/api/projects`)).json();
 const project = projects[0];
+const { provider } = await liveProvider(API);
 
 const started = await (
   await fetch(`${API}/api/workbench/command`, {
@@ -42,7 +46,7 @@ const started = await (
       type: 'session.start',
       projectId: project.id,
       projectPath: project.path,
-      provider: 'claude',
+      provider,
     }),
   })
 ).json();

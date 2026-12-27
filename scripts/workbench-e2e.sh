@@ -42,17 +42,11 @@ export REPORTS_DIR="${REPORTS_DIR:-$ROOT/tests/.workbench-run-links/reporting}"
 # would be handing markers to the agent they are talking to, and the `.key` files
 # beside them are the credentials of their own messaging socket.
 #
-# Set outright, never defaulted. The app reads CLAUDE_CONFIG_DIR when it is set
-# and only falls back to ~/.claude, so on a machine that has moved its config
-# a `${CLAUDE_CONFIG_DIR:-…}` here would inherit the REAL directory and hand
-# the whole run to it — the one outcome the paragraph above exists to prevent.
-# Where the real one is is remembered first, so the fixture can refuse it by
-# name wherever it has been moved to (bw-jaoz.11).
-export BEADS_E2E_REAL_CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-export BEADS_E2E_REAL_CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
-export CLAUDE_CONFIG_DIR="$RUN/claude"
-export CODEX_HOME="$RUN/codex"
-export BEADS_E2E_MARKERS="$CLAUDE_CONFIG_DIR/sessions"
+# scripts/providers/homes.py sets one folder for each provider outright, never
+# defaulted: a machine that has moved a provider's folder would otherwise hand
+# the REAL one to the whole run, the one outcome the paragraph above exists to
+# prevent. It remembers the real ones first, in BEADS_E2E_REAL_HOMES, so the
+# fixture can refuse them wherever they have been moved to (bw-jaoz.11).
 
 # The terminal cases open real login shells, and bash and fish write history on
 # exit — already into the user's own. Set here because the shells inherit it,
@@ -73,8 +67,11 @@ export fish_history=
 # offered again by the restore list, and a test that resumes one of those is
 # testing last week. The scratch records go the same way, or the chats one run
 # leaves behind are rows the next run counts.
-rm -rf "$XDG_DATA_HOME" "$ATELIER_DATA_DIR" "$ATELIER_PRESENTATION_MEDIA_DIR" "$RUN/claude" "$RUN/codex"
-mkdir -p "$XDG_DATA_HOME" "$ROOT/tests/results" "$BEADS_E2E_MARKERS" "$CLAUDE_CONFIG_DIR/projects" "$CODEX_HOME"
+rm -rf "$XDG_DATA_HOME" "$ATELIER_DATA_DIR" "$ATELIER_PRESENTATION_MEDIA_DIR"
+mkdir -p "$XDG_DATA_HOME" "$ROOT/tests/results"
+PROVIDER_HOMES="$ROOT/scripts/providers/homes.py"
+homes="$("$PROVIDER_HOMES" env "$RUN" --fresh)"
+eval "$homes"
 # Empty at the start of every run, so a case that seeds it is reading its own
 # lines and not the ones the last run's shells wrote on their way out.
 : > "$HISTFILE"
@@ -94,18 +91,13 @@ for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do
   fi
 done
 
-# Real-provider cases opt in explicitly. They receive copies of only the two
-# bearer credential files, never the user's settings, transcripts, sockets,
+# Real-provider cases opt in explicitly. They receive copies of only the
+# files that hold a login, never the user's settings, transcripts, sockets,
 # or writable config homes. Refreshes made by a test therefore cannot modify
 # the credentials the user is using. Copy only after the non-owned port check,
 # so an early refusal cannot leave credentials behind.
 if [ "${BEADS_E2E_LIVE_PROVIDERS:-0}" = 1 ]; then
-  claude_auth="$BEADS_E2E_REAL_CONFIG/.credentials.json"
-  codex_auth="$BEADS_E2E_REAL_CODEX_HOME/auth.json"
-  [ -f "$claude_auth" ] || { echo "live provider E2E needs $claude_auth"; exit 1; }
-  [ -f "$codex_auth" ] || { echo "live provider E2E needs $codex_auth"; exit 1; }
-  install -m 600 "$claude_auth" "$CLAUDE_CONFIG_DIR/.credentials.json"
-  install -m 600 "$codex_auth" "$CODEX_HOME/auth.json"
+  "$PROVIDER_HOMES" sign-in "$RUN"
 fi
 
 if [ -z "${ATELIER_BINARY:-}" ]; then
@@ -209,7 +201,7 @@ cleanup() {
   fi
   for pid in "${owned[@]}"; do kill "$pid" 2>/dev/null || true; done
   wait "$SERVER_PID" 2>/dev/null || true
-  rm -f "$CLAUDE_CONFIG_DIR/.credentials.json" "$CODEX_HOME/auth.json"
+  "$PROVIDER_HOMES" sign-out "$RUN"
   for _ in $(seq 1 20); do
     busy=0
     for p in "$BEADS_WEB_PORT" "$BEADS_WORKBENCH_PORT"; do

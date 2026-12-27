@@ -2,17 +2,30 @@
 
 Nothing here reads code. The screen checks drive a real browser at the running
 server, because the ways this screen has failed could not be seen by any test
-that stops at the code: it looked calm and simply showed the wrong thing. The
-probes run somebody else's tool and report what it actually did, so a failure
-can be pinned on their side or ours in a minute rather than a morning.
+that stops at the code: it looked calm and simply showed the wrong thing.
 
 Everything here exits non-zero when it fails and prints what it measured either
 way.
 
 ## Screen checks
 
-They need a screen already serving (`atelier`, 127.0.0.1:3008 by default), a
-`google-chrome` on the path, and `websocket-client` in the Python running them.
+They need a screen already serving. Those that open a chat use the first
+provider installed on this computer; `PROVIDER=<id>` picks another.
+
+## `providers/`
+
+What a script has to know about one provider, in a folder named by its id:
+
+- `adapter/`: the pin and the patches of the ACP adapter bundled for it. A
+  provider whose own program speaks ACP has none.
+- `home.json`: where it keeps an account, so that a test server gets a folder of
+  its own. `providers/homes.py` reads it for every script that starts a server.
+- `read-once-tests.txt`: its tests that `checks/nothing-is-read-twice.sh` runs.
+- `fresh-machine.json`: the fixture that plays its program in
+  `fresh-machine.sh`.
+
+The scripts beside that folder name no provider;
+`scripts/check-provider-names.py` fails when one does.
 
 ## `chat-shows-its-work.mjs`
 
@@ -33,105 +46,6 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
 `SHOT=<path>` saves a screenshot of the first working second; `ASK=` replaces the
 prompt. It spends one small turn.
 
-## `chat-wakes-on-send.py`
-
-Holds the rule that a click is a read: after `session.open` the chat is still
-dormant and has not moved up the list, and after one message it is awake and has
-(the manager's rule, 2026-08-17; docs/designs/app-shell.md §1.9). A browser
-cannot see this one — what must not happen is a process starting — so it drives
-the sidecar and reads back the session row either side.
-
-It starts a real chat and runs one small turn in it, twice, so it wants a
-sidecar with its own data and never the one serving the user's app:
-
-```
-XDG_DATA_HOME=<a copy of ~/.local/share> BEADS_WORKBENCH_PORT=3019 \
-  node --experimental-strip-types --disable-warning=ExperimentalWarning \
-       --disable-warning=MODULE_TYPELESS_PACKAGE_JSON workbench/src/server.ts &
-XDG_DATA_HOME=<the same copy> python3 scripts/chat-wakes-on-send.py
-```
-
-## `chat-draws-every-message.mjs`
-
-Holds the rule that nothing the agent SDK sends is dropped. It drives **the
-driver** — the class the app runs — and reads back what it drew. Two halves: a
-real chat, one short turn and then `/compact`, so the answer the manager never
-got has to arrive and arrive once; and a message of a kind this app has never
-heard of, handed straight to the driver, because that is the whole rule — no
-list of kinds it is willing to hear.
-
-The first version of this check asked the driver's two exported tables whether a
-kind had a name, which is a question they answer whether or not any code is left
-that draws one: deleting the message loop's catch-all arm left it green
-(bw-1u1.28). Shown red by deleting that arm — "a kind the driver has no branch
-for was dropped".
-
-It also hands the driver a message the SDK wrote ITSELF, with no stream behind
-it and its words only in `message.content` — the arm that drew nothing at all
-before this job. The live half cannot guard that one: the same sentence arrives
-as a status first, and the second copy is deliberately not drawn twice
-(bw-1u1.35). Shown red by switching that arm off — "a message with no stream
-behind it drew 0 lines, not 1".
-
-And a command carrying a whole file in its arguments, because what a command
-printed was cut and what it was asked to do was cut nowhere (bw-1u1.33). Shown
-red by removing that cut — "a 60,000-character argument was kept as 60000
-characters". The same file reaches the log twice more, as the side-by-side diff
-and as the permission card every asking chat writes, and both were uncut
-(bw-1u1.40, .42); shown red by removing each — "the same file as a diff was kept
-as 60000 characters", "a 60,000-character permission card carried 60000
-characters".
-
-A quiet line longer than one line, because its text is cut at two hundred
-characters and a row with no body cannot be opened (bw-1u1.39). Shown red by
-removing that body — "a 500-character quiet line kept a body of 0 characters,
-not 500".
-
-And a mode the tool changed by ITSELF. The chat only said a mode changed when
-the change came from its own menu, so approving a plan left the picker claiming
-plan with nothing said — the same trap this job exists to close, on the one road
-the first fix did not cover (bw-1u1.43). Two rules, because a status carrying
-the mode arrives on every single API request: it says so once when the mode
-differs, and not at all when it does not. Shown red both ways — "a mode the tool
-changed by itself said 0 lines, not 1" and "the same mode arriving again said 1
-lines, not 0".
-
-That last one is driven rather than acted out in a browser on purpose: whether
-the agent chooses to call `ExitPlanMode` is the model's decision, and a standing
-check that depends on it is a check that goes red for no reason. That it really
-happens was measured instead, 2026-08-19 — a session pinned to `plan`, one turn
-asking for a plan, the card approved: `[tool] ExitPlanMode`, `[pinned] default`,
-`Permission mode is now default.`
-
-```
-node scripts/chat-draws-every-message.mjs
-```
-
-Needs a signed-in `claude` and spends one short turn.
-
-## `chat-takes-every-mode.mjs`
-
-Holds the rule that every permission mode the picker offers can actually be
-taken, and that a mode which changes says so in the chat. Bypass came back as a
-500 the first time the manager picked it, because the session had not been
-launched with permission to switch.
-
-It drives **the driver**, not the SDK: a copy of the launch options inside the
-check would pass with its own flag set while the app's own session was refused,
-which is the fault it exists for. Shown red by removing that one line —
-"bypassPermissions: REFUSED".
-
-It also picks one mode twice in a row and requires two lines for it. The rule
-that stops the chat saying one thing twice cannot tell a repeated sentence from
-a repeated decision, and used to swallow the second (bw-1u1.32); shown red by
-putting that back — "said so 1 time(s)".
-
-```
-node scripts/chat-takes-every-mode.mjs
-```
-
-Starts a session and sends no turn to it.
-
 ## `shoot-chat-everything.mjs`
 
 Not a check — the one screenshot the chat work is judged on, and both halves of the
@@ -145,26 +59,6 @@ BEADS_E2E_URL=http://127.0.0.1:3017 BEADS_E2E_BACKEND=http://127.0.0.1:3018 \
   node scripts/shoot-chat-everything.mjs tests/results/chat-shows-everything.png
 ```
 
-## Probes
-
-### `workbench/scripts/probe-claude-resume.ts`
-
-Answers one question the restore list rests on and that we do not own: does the
-Claude tool really bring back a conversation the user began in a terminal? It
-starts one outside the app, resumes it by id through the software library
-alone, and asks it to repeat a word only the first half could know — no app
-server, no browser. Run it whenever the restore end-to-end test
-fails, before reading any of our own code:
-
-```
-node --experimental-strip-types --disable-warning=ExperimentalWarning \
-     --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
-     workbench/scripts/probe-claude-resume.ts
-```
-
-It lives in `workbench/` rather than here because the library it drives is a
-dependency of the Node chat server there, not of the app.
-
 ## `fresh-machine.sh`
 
 What a reader actually has to install, proved by running the program on a
@@ -172,27 +66,21 @@ computer that has none of it.
 
 Every folder, name ending and fallback in the tool lookup was written from
 documentation and read back by nobody: the rest of the checks all run here,
-where git, python, node and npm are installed already and on the PATH. So
+where git and the providers are installed already and on the PATH. So
 "the app finds what it needs" was a claim about code that had never been put to
 a computer missing any of it (bw-dwxw).
 
-It takes a container with none of the four and adds them back one at a time
-— none, git only, all of them — and asks the program
-itself, with `atelier tools`, what it can see. Each case is asked twice: once
-normally, and once with the environment emptied, because a copy the machine
-starts at login is handed no PATH at all and that is the case the whole lookup
-exists for.
-
-The second case takes python back off after git goes on, because Fedora's git
-brings python with it. That is true of that distribution and not of others,
-and it is the reason the case is built rather than assumed.
+It starts the release binary in containers with nothing installed, with git
+only, and with git and a fixture for each provider's program, and asks
+`/api/environment` which tools it found. Then it opens a chat with each fixture:
+start, stream, approve, stop and resume, on a computer with no Node or Python.
 
 ```
 bash scripts/fresh-machine.sh
 ```
 
 Needs docker. `ATELIER_BINARY` checks a binary you already have; `IMAGE`
-changes the base, which must carry none of the four and a C library no older
+changes the base, which must carry none of these and a C library no older
 than the one the binary needs.
 
 ## Adding to these
@@ -200,30 +88,6 @@ than the one the binary needs.
 A new rule gets a fault injected against it before it is trusted — switch the
 fix off, watch the check name that panel or that card, switch it back on. A
 check that has never been red is not known to work.
-
-## `measure-quiet.mjs`
-
-Not a check — the measurement behind docs/agent-workbench.md §8.2.5. It drives
-the driver through two turns, one running a command and one writing a file, and
-tallies every event the chat would store: how many, how many bytes, and how much
-of that is the quiet lines nobody reads unless they press Ctrl+O.
-
-It runs in the mode that ASKS and answers each card as it arrives, because that
-is the mode every chat starts in and the one the manager is in. The first
-version ran the mode that never asks, so no permission card was written during
-the whole run and the total it reported was not a total anyone pays
-(bw-1u1.44).
-
-Run it again whenever that section's numbers are questioned, rather than
-arguing from the shape of the code — the first version of that paragraph priced
-the wrong source entirely (bw-1u1.36), and this run is what found that three
-quarters of a chat's stored bytes are the menu being republished (bw-7bj).
-
-```
-node scripts/measure-quiet.mjs
-```
-
-Needs a signed-in `claude` and spends two short turns.
 
 ## `chat-typing-cost.mjs`
 

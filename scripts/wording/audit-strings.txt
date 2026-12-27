@@ -53,7 +53,7 @@ Checked what Atelier needs installed
 Checked what is listening
 Checking the download
 Checking this computer
-Claude did not answer in the form it says it does
+did not answer in the form it says it does
 Clicked something on the page
 Close the picture
 Close the shell in
@@ -235,7 +235,7 @@ Settings for theme and type
 Settings for whether tasks are used, and their types
 Settings kept
 Settings unset here are cleared there
-Show Codex account allowance and reset times
+account allowance and reset times
 Show app addresses
 Show every kind
 Show one of the app's controls to the person in the chat
@@ -398,7 +398,7 @@ any moment
 applies here but is unavailable: missing
 attach to the topic of your area from: atelier tool ledger topic list
 before the chat folds itself up
-brand is claude or codex, not
+brand is
 but there are
 carried an incomplete ACP adapter bundle
 carried screen
@@ -412,16 +412,12 @@ composition is an object
 could not be forgotten
 could not be kept
 could not be unpacked
-could not keep Claude chat summaries
-could not keep Codex rollout answers
-could not keep the Codex thread listing
 could not keep what the record passes found
 could not move on
 could not read the picture
 could not remember the look at
 could not take retired board hooks out
-could not take the retired Goose gate plugin out
-could not tidy the retired Goose gate plugin
+gate plugin
 decide for itself
 did not answer in
 did not answer in JSON

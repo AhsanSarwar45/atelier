@@ -24,7 +24,7 @@ import { expect, test } from '@playwright/test';
 
 const results = 'tests/results/plugins-mcp-fixes';
 const codexHome = process.env.CODEX_HOME!;
-const realCodex = process.env.BEADS_E2E_REAL_CODEX_HOME!;
+const realCodex = (JSON.parse(process.env.BEADS_E2E_REAL_HOMES ?? '{}') as Record<string, string>).codex;
 const claudeDir = process.env.CLAUDE_CONFIG_DIR!;
 const bucket = join(claudeDir, 'plugins/synced/e2e-shared');
 

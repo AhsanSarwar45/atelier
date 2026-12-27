@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Prove the installed Rust runtime and both provider transports on a machine
+# Prove the installed Rust runtime and its provider transports on a machine
 # with Node, npm, Python and python3 absent. Provider programs are deterministic
 # Rust test fixtures; the production Atelier binary, routes, database actor and
-# process supervisors are the same ones shipped to users.
+# process supervisors are the same ones shipped to users. Which fixture stands in
+# for a provider is in scripts/providers/<id>/fresh-machine.json: the variable
+# that names its program, the test that plays it, and what that test says.
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
@@ -13,6 +15,14 @@ failures=0
 pass() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 fail() { printf '  \033[31m✗\033[0m %s\n' "$*"; failures=$((failures + 1)); }
 say() { printf '\n%s\n' "$*"; }
+
+PROVIDERS=() # each provider with a fixture
+field() { # provider, name of the field
+  python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$REPO/scripts/providers/$1/fresh-machine.json" "$2"
+}
+for file in "$REPO"/scripts/providers/*/fresh-machine.json; do
+  PROVIDERS+=("$(basename "$(dirname "$file")")")
+done
 
 say "Fresh machine prerequisites"
 command -v docker >/dev/null 2>&1 || { fail "docker is not installed"; exit 1; }
@@ -32,9 +42,12 @@ FIXTURE="${ATELIER_PROVIDER_FIXTURE:-}"
 if [ -z "$FIXTURE" ]; then
   for candidate in $(ls -t "$TARGET"/debug/deps/atelier-* 2>/dev/null); do
     [ -x "$candidate" ] || continue
-    if grep -aq 'CLAUDE_NATIVE_STREAM' "$candidate" &&
-       grep -aq 'CODEX_NATIVE_STREAM' "$candidate" &&
-       "$candidate" --list 2>/dev/null | grep -q 'native_claude_fake_program'; then
+    tests="$("$candidate" --list 2>/dev/null)" || continue
+    holds=1
+    for provider in "${PROVIDERS[@]}"; do
+      grep -qF "$(field "$provider" test): test" <<<"$tests" || { holds=0; break; }
+    done
+    if [ "$holds" = 1 ]; then
       FIXTURE="$candidate"
       break
     fi
@@ -68,11 +81,22 @@ if ! docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
 fi
 
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/atelier-fresh.XXXXXX")" || exit 1
-mkdir -p "$RUN/home" "$RUN/data" "$RUN/project" "$RUN/providers" "$RUN/claude" "$RUN/codex"
-chmod 777 "$RUN/home" "$RUN/data" "$RUN/project" "$RUN/claude" "$RUN/codex"
-printf '#!/bin/sh\nexport ATELIER_FAKE_CLAUDE=1\nexec /opt/atelier-tests --exact workbench::claude::transport::tests::native_claude_fake_program --nocapture\n' > "$RUN/providers/claude"
-printf '#!/bin/sh\nexport ATELIER_FAKE_CODEX=1\nexec /opt/atelier-tests --exact workbench::codex::transport::tests::native_codex_fake_app_server --nocapture\n' > "$RUN/providers/codex"
-chmod +x "$RUN/providers/claude" "$RUN/providers/codex"
+mkdir -p "$RUN/home" "$RUN/data" "$RUN/project" "$RUN/providers"
+HOMES=()    # -e NAME=/fresh/<id>: an account folder of the run's own for each provider
+PROGRAMS=() # -e NAME=/fixtures/<id>: the fixture that plays the provider's program
+homes="$("$REPO/scripts/providers/homes.py" json "$RUN")" || exit 1
+while read -r name folder; do
+  HOMES+=(-e "$name=/fresh/$folder")
+done < <(python3 -I -c 'import json, os, sys
+for name, path in json.loads(sys.argv[1]).items():
+    if path.startswith(sys.argv[2] + "/"): print(name, os.path.relpath(path, sys.argv[2]))' "$homes" "$RUN")
+for provider in "${PROVIDERS[@]}"; do
+  printf '#!/bin/sh\nexport %s=1\nexec /opt/atelier-tests --exact %s --nocapture\n' \
+    "$(field "$provider" fake)" "$(field "$provider" test)" > "$RUN/providers/$provider"
+  chmod +x "$RUN/providers/$provider"
+  PROGRAMS+=(-e "$(field "$provider" program)=/fixtures/$provider")
+done
+chmod -R a+rwX "$RUN"
 
 CONTAINER=""
 cleanup() {
@@ -90,7 +114,7 @@ matrix_case() { # label, image, providers-present, expected-found words
     -e HOME=/case/home -e ATELIER_DATA_DIR=/case/data -e PATH=/usr/local/bin:/usr/bin:/bin
     -v "$BINARY":/opt/atelier:ro -v "$case_dir":/case)
   if [ "$with_providers" = yes ]; then
-    args+=(-e CLAUDE_PATH=/fixtures/claude -e CODEX_PATH=/fixtures/codex
+    args+=("${PROGRAMS[@]}"
       -v "$FIXTURE":/opt/atelier-tests:ro -v "$RUN/providers":/fixtures:ro)
   fi
   CONTAINER="$(docker run "${args[@]}" "$image" /opt/atelier)" || { fail "$label did not start"; return; }
@@ -100,7 +124,7 @@ matrix_case() { # label, image, providers-present, expected-found words
     fail "$label environment did not respond"
   else
     found=""
-    for tool in git claude codex browser; do
+    for tool in git "${PROVIDERS[@]}" browser; do
       if printf '%s' "$answer" | grep -q "\"tool\":\"$tool\"[^}]*\"found\":true"; then found="$found $tool"; fi
     done
     found="${found# }"
@@ -113,13 +137,12 @@ matrix_case() { # label, image, providers-present, expected-found words
 say "Environment matrix"
 matrix_case nothing "$EMPTY_IMAGE" no ""
 matrix_case git-only "$IMAGE_NAME" no "git"
-matrix_case everything "$IMAGE_NAME" yes "git claude codex"
+matrix_case everything "$IMAGE_NAME" yes "git ${PROVIDERS[*]}"
 
 CONTAINER="$(docker run -d --user "$(id -u):$(id -g)" -p 127.0.0.1::3008 \
   -e ATELIER_HOST=0.0.0.0 -e ATELIER_PORT=3008 \
   -e HOME=/fresh/home -e ATELIER_DATA_DIR=/fresh/data \
-  -e CLAUDE_CONFIG_DIR=/fresh/claude -e CODEX_HOME=/fresh/codex \
-  -e CLAUDE_PATH=/fixtures/claude -e CODEX_PATH=/fixtures/codex \
+  "${HOMES[@]}" "${PROGRAMS[@]}" \
   -e PATH=/usr/local/bin:/usr/bin:/bin \
   -v "$BINARY":/opt/atelier:ro -v "$FIXTURE":/opt/atelier-tests:ro \
   -v "$RUN/providers":/fixtures:ro \
@@ -179,8 +202,9 @@ exercise() { # provider, session, external, stream marker, approval id
   post "{\"type\":\"session.close\",\"sessionId\":\"$id\"}" >/dev/null 2>&1 || true
 }
 
-exercise claude claude-fresh claude-thread CLAUDE_NATIVE_STREAM permission-1
-exercise codex codex-fresh codex-thread CODEX_NATIVE_STREAM shell-1
+for provider in "${PROVIDERS[@]}"; do
+  exercise "$provider" "$provider-fresh" "$provider-thread" "$(field "$provider" stream)" "$(field "$provider" approval)"
+done
 
 say "$failures failure(s)"
 [ "$failures" = 0 ]

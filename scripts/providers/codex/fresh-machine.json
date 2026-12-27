@@ -1,0 +1,7 @@
+{
+  "program": "CODEX_PATH",
+  "fake": "ATELIER_FAKE_CODEX",
+  "test": "workbench::codex::transport::tests::native_codex_fake_app_server",
+  "stream": "CODEX_NATIVE_STREAM",
+  "approval": "shell-1"
+}

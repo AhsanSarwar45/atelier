@@ -16,16 +16,16 @@ export ATELIER_PORT="$BEADS_WEB_PORT"
 export XDG_DATA_HOME="$RUN/xdg"
 export ATELIER_DATA_DIR="$RUN/data"
 export ATELIER_PRESENTATION_MEDIA_DIR="$RUN/presentation-media"
-export CLAUDE_CONFIG_DIR="$RUN/claude"
-export CODEX_HOME="$RUN/codex"
 export HISTFILE="$RUN/bash_history"
 
 if ss -lntH "sport = :$BEADS_WEB_PORT" 2>/dev/null | grep -q .; then
   echo "port $BEADS_WEB_PORT is occupied; choose another"; exit 1
 fi
 
-rm -rf "$XDG_DATA_HOME" "$ATELIER_DATA_DIR" "$RUN/claude" "$RUN/codex"
-mkdir -p "$XDG_DATA_HOME" "$ATELIER_DATA_DIR" "$CLAUDE_CONFIG_DIR/projects" "$CODEX_HOME"
+rm -rf "$XDG_DATA_HOME" "$ATELIER_DATA_DIR"
+mkdir -p "$XDG_DATA_HOME" "$ATELIER_DATA_DIR"
+homes="$("$ROOT/scripts/providers/homes.py" env "$RUN" --fresh)"
+eval "$homes"
 : > "$HISTFILE"
 
 BIN="${ATELIER_BINARY:-$ROOT/server/target/release/atelier}"

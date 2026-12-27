@@ -37,8 +37,10 @@ export ATELIER_PORT BEADS_WEB_PORT BEADS_WORKBENCH_PORT
 ATELIER_PORT="$(free_port)"; BEADS_WEB_PORT="$ATELIER_PORT"; BEADS_WORKBENCH_PORT="$(free_port)"
 export XDG_DATA_HOME="$RUN/xdg" ATELIER_DATA_DIR="$RUN/data"
 export ATELIER_PRESENTATION_MEDIA_DIR="$RUN/presentation-media" ATELIER_PRESENTATION_EPHEMERAL=1
-export CLAUDE_CONFIG_DIR="$RUN/claude" CODEX_HOME="$RUN/codex" HISTFILE="$RUN/bash_history"
-mkdir -p "$XDG_DATA_HOME" "$ATELIER_DATA_DIR" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
+export HISTFILE="$RUN/bash_history"
+mkdir -p "$XDG_DATA_HOME" "$ATELIER_DATA_DIR"
+homes="$("$ROOT/scripts/providers/homes.py" env "$RUN")"
+eval "$homes"
 DB="$ATELIER_DATA_DIR/workbench.db"
 
 cd "$ROOT/server"

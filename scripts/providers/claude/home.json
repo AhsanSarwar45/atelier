@@ -1,0 +1,12 @@
+{
+  "variable": "CLAUDE_CONFIG_DIR",
+  "folder": ".claude",
+  "make": [
+    "projects",
+    "sessions"
+  ],
+  "login": [
+    ".credentials.json"
+  ],
+  "subagents": "projects/-idle-server-fixture/{chat}/subagents/agent-{agent}.jsonl"
+}

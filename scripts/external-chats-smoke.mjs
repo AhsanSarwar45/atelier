@@ -1,9 +1,9 @@
-/** Browser acceptance for every named Codex conversation open in another process. */
+/** Browser acceptance for every named conversation open in another process. */
 import { chromium } from '@playwright/test';
 
 const app = process.env.BEADS_E2E_URL ?? 'http://127.0.0.1:3008';
 const [project, ...sessions] = process.argv.slice(2);
-if (!project || !sessions.length) throw new Error('usage: node scripts/codex-ownership-smoke.mjs <project> <external-session> [external-session ...]');
+if (!project || !sessions.length) throw new Error('usage: node scripts/external-chats-smoke.mjs <project> <external-session> [external-session ...]');
 
 const browser = await chromium.launch();
 try {
@@ -39,10 +39,10 @@ try {
         state: document.querySelector('[data-testid="session-state"]')?.getAttribute('data-state') ?? null,
         external: document.querySelectorAll('[data-testid="chat-external"]').length,
       }));
-      throw new Error(`External Codex chat ${externalId} failed its row/open audit: ${JSON.stringify({ ...diagnostic, ownershipFrames })}\n${error}`);
+      throw new Error(`External chat ${externalId} failed its row/open audit: ${JSON.stringify({ ...diagnostic, ownershipFrames })}\n${error}`);
     }
   }
-  console.log(`${opened.length}/${sessions.length} live Codex chats had external badges and opened their own Atelier sessions`);
+  console.log(`${opened.length}/${sessions.length} live external chats had external badges and opened their own Atelier sessions`);
 } finally {
   await browser.close();
 }

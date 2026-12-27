@@ -31,10 +31,10 @@ export PKG_CONFIG="${PKG_CONFIG:-/usr/bin/pkg-config}"
 cargo build --quiet --manifest-path "$ROOT/server/Cargo.toml"
 BINARY="${CARGO_TARGET_DIR:-$ROOT/server/target}/debug/atelier"
 
-exec python3 -I - "$WHAT" "$RUN" "$BINARY" <<'PYTHON'
+exec python3 -I - "$WHAT" "$RUN" "$BINARY" "$ROOT/scripts/providers" <<'PYTHON'
 import json, os, shutil, signal, socket, subprocess, sys, time, uuid
 
-what, run, binary = sys.argv[1:4]
+what, run, binary, providers = sys.argv[1:5]
 
 SEEDED_FILES = 60           # agent records for the maintenance to find
 SEEDED_FILE_MB = 5
@@ -59,10 +59,15 @@ def free_port():
 
 shutil.rmtree(run, ignore_errors=True)
 data = os.path.join(run, "data")
-project = os.path.join(data, "profiles", "claude", "fixture", "projects", "-idle-server-fixture")
-os.makedirs(project)
-for name in ("claude", "codex", "xdg"):
-    os.makedirs(os.path.join(run, name))
+os.makedirs(os.path.join(run, "xdg"))
+homes = json.loads(subprocess.check_output([os.path.join(providers, "homes.py"), "json", run]))
+# Where an added account of each provider keeps its subagents' records.
+records = []
+for name in sorted(os.listdir(providers)):
+    file = os.path.join(providers, name, "home.json")
+    inside = json.load(open(file)).get("subagents") if os.path.exists(file) else None
+    if inside:
+        records.append(os.path.join(data, "profiles", name, "fixture", inside))
 
 # Records of subagents that finished hours ago, two to a chat.
 files, file_mb = (AGAIN_FILES, AGAIN_FILE_MB) if what == "again" else (SEEDED_FILES, SEEDED_FILE_MB)
@@ -70,9 +75,8 @@ old = time.time() - 3 * 3600
 line = json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "x" * 4000}]}}) + "\n"
 body = (line * (file_mb * MB // len(line))).encode()
 for n in range(files):
-    subagents = os.path.join(project, str(uuid.UUID(int=n // 2 + 1)), "subagents")
-    os.makedirs(subagents, exist_ok=True)
-    path = os.path.join(subagents, f"agent-{n:017x}.jsonl")
+    path = records[n % len(records)].format(chat=uuid.UUID(int=n // 2 + 1), agent=f"{n:017x}")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(body)
     os.utime(path, (old, old))
@@ -91,7 +95,7 @@ def watch(seconds, until=None):
         "BEADS_WEB_HOST": "127.0.0.1",
         "ATELIER_DATA_DIR": data, "XDG_DATA_HOME": os.path.join(run, "xdg"),
         "ATELIER_PRESENTATION_MEDIA_DIR": os.path.join(run, "presentation-media"), "ATELIER_PRESENTATION_EPHEMERAL": "1",
-        "CLAUDE_CONFIG_DIR": os.path.join(run, "claude"), "CODEX_HOME": os.path.join(run, "codex"),
+        **homes,
         "HISTFILE": os.path.join(run, "bash_history"),
     })
     log = open(os.path.join(run, "server.log"), "ab")

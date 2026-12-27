@@ -149,7 +149,7 @@ trap cleanup EXIT
 
 # `env -i` is the point of the whole check: every ATELIER_* and BEADS_* switch
 # and whatever else a build or a session left in the environment have been removed. PATH
-# stays because node and Claude Code are the user's own programs.
+# stays because the providers' programs are the user's own.
 LOG="$WORK/said.txt"
 say "The one command"
 echo "  atelier run --no-browser"

@@ -13,7 +13,8 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  * told to start, say something and stop on cue — it answers to its own terminal
  * — so what these stand on is the only thing the two programs share, the files
  * on disk. The stack under test therefore runs its sidecar against a COPY of
- * the tool's config, and the run is told where that copy's markers are:
+ * the tool's config, which scripts/workbench-e2e.sh sets up. Without that
+ * script, say where the copy's markers are:
  *
  *   BEADS_E2E_MARKERS=/some/scratch/claude/sessions
  *
@@ -38,19 +39,21 @@ export function backend(): string {
  *
  * The refusal is against the tool's real directory WHEREVER IT IS. The app
  * itself reads CLAUDE_CONFIG_DIR when it is set and only falls back to
- * `~/.claude` (workbench/src/running.ts, claudeConfigDir), so a machine that
- * has moved its config keeps its live chats somewhere this used to wave
- * through — a run there would write markers naming chats that do not exist
- * into the directory of the agent the manager is talking to (bw-jaoz.11). The
- * runner remembers the real one before it points the stack at a scratch copy;
- * with no runner, whatever the environment says is the real one is refused.
+ * `~/.claude`, so a machine that has moved its config keeps its live chats
+ * somewhere this used to wave through — a run there would write markers naming
+ * chats that do not exist into the directory of the agent the manager is
+ * talking to (bw-jaoz.11). The runner remembers the real one before it points
+ * the stack at a scratch copy; with no runner, whatever the environment says is
+ * the real one is refused.
  */
 export function markerDir(): string {
-  const dir = process.env.BEADS_E2E_MARKERS;
+  const realHome = (JSON.parse(process.env.BEADS_E2E_REAL_HOMES ?? '{}') as Record<string, string>).claude;
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  const dir = process.env.BEADS_E2E_MARKERS ?? (realHome && config ? join(config, 'sessions') : undefined);
   if (!dir) throw new Error('set BEADS_E2E_MARKERS to the sessions directory the stack under test reads');
   const real = [
-    process.env.BEADS_E2E_REAL_CONFIG,
-    process.env.BEADS_E2E_REAL_CONFIG ? undefined : process.env.CLAUDE_CONFIG_DIR,
+    realHome,
+    realHome ? undefined : config,
     join(homedir(), '.claude'),
   ]
     .filter((c): c is string => !!c)

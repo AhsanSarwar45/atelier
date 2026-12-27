@@ -1,12 +1,14 @@
 /**
  * The two screenshots this job is judged on: the chat's top line saying how much of
- * the five-hour plan window has run out, when it comes back, and how much of the
- * week has gone beside it — and the panel either chip opens.
+ * the plan's shortest window has run out, when it comes back, and how much of the
+ * longer one has gone beside it — and the panel either chip opens.
  *
  * Costs nothing to run: the figure comes from the SDK's own usage channel, not
  * from a turn, so no message is ever sent in the chat this opens.
  *
  *   BEADS_E2E_URL=http://127.0.0.1:3018 node scripts/shoot-plan-usage.mjs
+ *
+ * `PROVIDER=<id>` picks the provider; otherwise the first one installed.
  *
  * Wants an instance built from THIS worktree with its own settings DB, never
  * the user's board — `scripts/workbench-e2e.sh` sets exactly that up.
@@ -16,13 +18,16 @@ import { dirname } from 'node:path';
 
 import { chromium } from 'playwright';
 
+import { liveProvider } from './live-provider.mjs';
+
 const screen = process.env.BEADS_E2E_URL ?? 'http://127.0.0.1:3018';
 const api = process.env.BEADS_E2E_BACKEND ?? screen;
 const chipOut = process.argv[2] ?? 'tests/results/plan-chip.png';
 const panelOut = process.argv[3] ?? 'tests/results/plan-panel.png';
 
 /** What the sidecar itself says, so the log carries the number the screenshot shows. */
-const usage = await (await fetch(`${api}/api/workbench/usage`)).json();
+const { provider } = await liveProvider(api);
+const usage = await (await fetch(`${api}/api/workbench/usage?provider=${provider}`)).json();
 console.log(`usage: ${JSON.stringify(usage.windows)}`);
 if (!usage.available) {
   console.log('SKIP: plan usage unavailable');
@@ -46,7 +51,7 @@ const started = await (
   await fetch(`${api}/api/workbench/command`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, provider: 'claude' }),
+    body: JSON.stringify({ type: 'session.start', projectId: project.id, projectPath: project.path, provider }),
   })
 ).json();
 
@@ -65,9 +70,14 @@ await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
 await page.goto(`${screen}/project?id=${project.id}&tab=chat&chat=${started.id}`);
 
 const chipOf = (window) => page.locator(`[data-testid="plan-chip"][data-window="${window}"]`);
-const chip = chipOf('session');
+const [first, second] = usage.windows.filter((window) => window.chip);
+if (!first || !second) {
+  console.log('SKIP: this provider does not report two windows');
+  process.exit(1);
+}
+const chip = chipOf(first.key);
 await chip.waitFor({ timeout: 60_000 });
-const week = chipOf('week');
+const week = chipOf(second.key);
 await week.waitFor({ timeout: 60_000 });
 const said = (await chip.textContent())?.trim() ?? '';
 const saidWeek = (await week.textContent())?.trim() ?? '';
@@ -75,7 +85,7 @@ console.log(`usage: ${said} | ${saidWeek}`);
 // Both figures, drawn: the week was once in a hover tooltip only, which is a
 // figure the user does not have and a screenshot cannot show (bw-malh.5).
 if (!/\d+%/.test(said) || !/\d+%/.test(saidWeek)) {
-  console.log('missing session or weekly percentage');
+  console.log('a window has no percentage');
   process.exit(1);
 }
 
@@ -90,7 +100,7 @@ await page.locator('[data-testid="chat-tab"] > div').first().screenshot({ path: 
 // way in (bw-malh.7). Focus has to land ON it, and Enter has to open it.
 await chip.focus();
 const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-window') ?? '');
-if (focused !== 'session') {
+if (focused !== first.key) {
   console.log(`usage chip is not focused; focused element: ${focused || 'none'}`);
   process.exit(1);
 }
