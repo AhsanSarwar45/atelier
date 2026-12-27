@@ -20,6 +20,7 @@ pub mod account;
 pub(crate) mod adapters;
 pub mod capabilities;
 pub mod describe;
+pub mod files;
 pub mod id;
 pub mod launch;
 pub mod one_shot;

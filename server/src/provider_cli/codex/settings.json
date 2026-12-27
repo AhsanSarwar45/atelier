@@ -1,6 +1,5 @@
 {
   "layers": [
-    { "id": "managed", "name": "Managed" },
     { "id": "project", "name": "Project" },
     { "id": "user", "name": "Account" }
   ],

@@ -9,6 +9,7 @@ use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
     Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who,
 };
+use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use atelier::provider_cli::{self, installed_at, plain, Availability, CliAdapter, Support, ADAPTERS};
@@ -220,15 +221,37 @@ impl Usage for MadeUp {
     }
 }
 
+/// `shop.json` in the account's folder, and nothing for a project.
 impl Settings for MadeUp {
     fn page(&self) -> &'static str {
-        MADE_UP.name
+        MADE_UP.cli_name
+    }
+
+    fn pages(&self) -> &'static str {
+        r#"{
+            "layers": [{ "id": "shop", "name": "Shop" }],
+            "writes": { "account": [{ "layer": "shop", "label": "Shop" }], "project": [] },
+            "pages": [{ "id": "counter", "label": "Counter", "groups": [{ "id": "beans", "title": "Beans", "settings": [
+                { "key": "grind", "label": "Grind", "control": { "kind": "choice", "choices": [{ "value": "fine", "label": "Fine" }, { "value": "coarse", "label": "Coarse" }] } }
+            ] }] }]
+        }"#
+    }
+
+    fn files(&self, of: SettingsOf) -> Vec<SettingsFile> {
+        match of {
+            SettingsOf::Account(folder) => vec![SettingsFile { layer: "shop", path: folder.join("shop.json"), format: Format::Json, writable: true }],
+            SettingsOf::Project(_) => Vec::new(),
+        }
     }
 }
 
 impl AgentFiles for MadeUp {
-    fn instructions(&self) -> &'static [&'static str] {
-        &["MADEUP.md"]
+    fn places(&self) -> &'static [Place] {
+        static PLACES: &[Place] = &[
+            Place::new(At::Account, "instructions", "", Files::Named(&["MADEUP.md"])).creates("MADEUP.md"),
+            Place::new(At::Project, "instructions", "", Files::Named(&["MADEUP.md"])).creates("MADEUP.md"),
+        ];
+        PLACES
     }
 }
 

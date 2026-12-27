@@ -1,11 +1,11 @@
 //! One account's provider settings, read and written key by key.
 //!
-//! Claude keeps `settings.json`; Codex keeps `config.toml`. Each provider layers
-//! a few of these files, and the browser wants to show a value and say which
-//! file it came from. So a read answers every layer's whole document rather
-//! than a merged view, and a write names the one layer it changes. Everything
-//! the patch does not name — unknown keys, key order, comments, unrelated
-//! tables — must come out of a write exactly as it went in.
+//! Each provider's adapter names its settings files, which may be layered, and
+//! the browser wants to show a value and say which file it came from. So a read
+//! answers every layer's whole document rather than a merged view, and a write
+//! names the one layer it changes. Everything the patch does not name — unknown
+//! keys, key order, comments, unrelated tables — must come out of a write
+//! exactly as it went in.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, InlineTable, Item, Table};
 
 use super::provider_defaults::atomic_write;
-use crate::provider_cli::adapters::claude::managed_settings;
+use crate::provider_cli::capabilities::Settings;
+use crate::provider_cli::files::{Format, SettingsFile, SettingsOf};
 
 /// The largest patch a write accepts, so a runaway client cannot fill a disk.
 const MAX_PATCH_KEYS: usize = 500;
@@ -34,24 +35,10 @@ pub enum Scope {
     },
 }
 
-/// The file inside a scope that a value is in.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Layer {
-    /// The account's own file: `<claude>/settings.json` or `<codex>/config.toml`.
-    User,
-    /// Claude's machine-wide managed settings. Read only.
-    Managed,
-    /// The project's shared file: `.claude/settings.json` or `.codex/config.toml`.
-    Project,
-    /// Claude's per-checkout `.claude/settings.local.json`.
-    Local,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayerFile {
-    pub layer: Layer,
+    pub layer: &'static str,
     pub path: PathBuf,
     pub exists: bool,
     pub writable: bool,
@@ -65,57 +52,34 @@ pub struct LayerFile {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSettingsView {
-    pub provider: String,
     pub files: Vec<LayerFile>,
 }
 
-/// The files one scope of one provider is made of, lowest precedence first.
-/// `account_dir` is the account's own config directory and is only consulted
-/// for the account scope.
-pub fn layers(
-    provider: &str,
-    scope: &Scope,
-    account_dir: &Path,
-) -> Result<Vec<(Layer, PathBuf, bool)>, String> {
-    Ok(match (provider, scope) {
-        ("claude", Scope::Account { .. }) => vec![
-            (Layer::User, account_dir.join("settings.json"), true),
-            (Layer::Managed, managed_settings(), false),
-        ],
-        ("claude", Scope::Project { path }) => vec![
-            (Layer::Project, path.join(".claude/settings.json"), true),
-            (Layer::Local, path.join(".claude/settings.local.json"), true),
-        ],
-        ("codex", Scope::Account { .. }) => {
-            vec![(Layer::User, account_dir.join("config.toml"), true)]
-        }
-        ("codex", Scope::Project { path }) => {
-            vec![(Layer::Project, path.join(".codex/config.toml"), true)]
-        }
-        _ => return Err("provider must be claude or codex".into()),
+/// The files of one scope, weakest first. `account_dir` is the account's own
+/// folder and is only consulted for the account scope.
+fn files_in(settings: &dyn Settings, scope: &Scope, account_dir: &Path) -> Vec<SettingsFile> {
+    settings.files(match scope {
+        Scope::Account { .. } => SettingsOf::Account(account_dir),
+        Scope::Project { path } => SettingsOf::Project(path),
     })
 }
 
 /// Every layer's whole document, so the browser can work out the effective
 /// value and say which file it came from.
-pub fn read(
-    provider: &str,
-    scope: &Scope,
-    account_dir: &Path,
-) -> Result<ProviderSettingsView, String> {
+pub fn read(settings: &dyn Settings, scope: &Scope, account_dir: &Path) -> Result<ProviderSettingsView, String> {
     if let Scope::Project { path } = scope {
         if !path.is_absolute() {
             return Err("projectPath must be absolute".into());
         }
     }
-    let files = layers(provider, scope, account_dir)?
+    let files = files_in(settings, scope, account_dir)
         .into_iter()
-        .map(|(layer, path, writable)| {
+        .map(|SettingsFile { layer, path, format, writable }| {
             let exists = path.is_file();
             let (value, error) = if !exists {
                 (Value::Object(Map::new()), None)
             } else {
-                match load(provider, &path) {
+                match load(format, &path) {
                     Ok(value) => (value, None),
                     Err(error) => (Value::Null, Some(error)),
                 }
@@ -130,10 +94,7 @@ pub fn read(
             }
         })
         .collect();
-    Ok(ProviderSettingsView {
-        provider: provider.to_string(),
-        files,
-    })
+    Ok(ProviderSettingsView { files })
 }
 
 /// Change the named keys of one layer and answer the scope as it now reads.
@@ -142,19 +103,25 @@ pub fn read(
 /// parent object or table the deletion leaves empty. A file that is there but
 /// does not parse is refused and left as it is.
 pub fn write(
-    provider: &str,
+    settings: &dyn Settings,
     scope: &Scope,
     account_dir: &Path,
-    layer: Layer,
+    layer: &str,
     patch: &Map<String, Value>,
 ) -> Result<ProviderSettingsView, String> {
     if patch.len() > MAX_PATCH_KEYS {
         return Err(format!("a patch names at most {MAX_PATCH_KEYS} keys"));
     }
-    let (_, path, writable) = layers(provider, scope, account_dir)?
+    let SettingsFile { path, format, writable, .. } = files_in(settings, scope, account_dir)
         .into_iter()
-        .find(|(candidate, _, _)| *candidate == layer)
-        .ok_or_else(|| format!("{provider} has no {} layer in this scope", layer_name(layer)))?;
+        .find(|file| file.layer == layer)
+        .ok_or_else(|| {
+            let of = match scope {
+                Scope::Account { .. } => "an account",
+                Scope::Project { .. } => "a project",
+            };
+            format!("{} has no \"{layer}\" settings for {of}.", settings.page())
+        })?;
     if !writable {
         return Err(format!(
             "{} is set by system policy and can't be edited here",
@@ -177,17 +144,16 @@ pub fn write(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(format!("{} could not be loaded: {error}", path.display())),
     };
-    let bytes = match provider {
-        "claude" => patch_json(&path, existing.as_deref(), &paths, patch)?,
-        "codex" => patch_toml(&path, existing.as_deref(), &paths, patch)?,
-        _ => return Err("provider must be claude or codex".into()),
+    let bytes = match format {
+        Format::Json => patch_json(&path, existing.as_deref(), &paths, patch)?,
+        Format::Toml => patch_toml(&path, existing.as_deref(), &paths, patch)?,
     };
     if existing.is_some() {
         fs::copy(&path, backup_of(&path))
             .map_err(|error| format!("{} could not be backed up: {error}", path.display()))?;
     }
     atomic_write(&path, &bytes)?;
-    read(provider, scope, account_dir)
+    read(settings, scope, account_dir)
 }
 
 /// Change one JSON object file in place, with the same backup and atomic
@@ -268,21 +234,12 @@ pub(crate) fn backup_of(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn layer_name(layer: Layer) -> &'static str {
-    match layer {
-        Layer::User => "user",
-        Layer::Managed => "managed",
-        Layer::Project => "project",
-        Layer::Local => "local",
-    }
-}
-
-fn load(provider: &str, path: &Path) -> Result<Value, String> {
+fn load(format: Format, path: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
-    match provider {
-        "claude" => parse_json(path, &text).map(Value::Object),
-        _ => Ok(document_to_json(&parse_toml(path, &text)?)),
+    match format {
+        Format::Json => parse_json(path, &text).map(Value::Object),
+        Format::Toml => Ok(document_to_json(&parse_toml(path, &text)?)),
     }
 }
 
@@ -308,7 +265,7 @@ fn parse_toml(path: &Path, text: &str) -> Result<DocumentMut, String> {
         .map_err(|_| format!("{} is not valid TOML; skipped", path.display()))
 }
 
-// ----- Claude: settings.json -----
+// ----- JSON -----
 
 fn patch_json(
     path: &Path,
@@ -358,7 +315,7 @@ fn set_json(object: &mut Map<String, Value>, parts: &[&str], value: &Value) {
     }
 }
 
-// ----- Codex: config.toml -----
+// ----- TOML -----
 
 fn patch_toml(
     path: &Path,
@@ -519,6 +476,36 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// A provider whose own settings are one file in either format, and whose
+    /// projects have two.
+    struct Kept(Format);
+
+    const JSON: &Kept = &Kept(Format::Json);
+    const TOML: &Kept = &Kept(Format::Toml);
+
+    impl Settings for Kept {
+        fn page(&self) -> &'static str {
+            "Made Up"
+        }
+
+        fn pages(&self) -> &'static str {
+            "{}"
+        }
+
+        fn files(&self, of: SettingsOf) -> Vec<SettingsFile> {
+            let format = self.0;
+            let file = |layer, path, writable| SettingsFile { layer, path, format, writable };
+            match of {
+                SettingsOf::Account(folder) => {
+                    vec![file("own", folder.join("own.settings"), true), file("computer", folder.join("computer.settings"), false)]
+                }
+                SettingsOf::Project(folder) => {
+                    vec![file("shared", folder.join("in/shared.settings"), true), file("mine", folder.join("in/mine.settings"), true)]
+                }
+            }
+        }
+    }
+
     fn account() -> Scope {
         Scope::Account { profile_id: None }
     }
@@ -542,26 +529,22 @@ mod tests {
             serde_json::from_value(json!({"scope":"project","projectPath":"/x"})).unwrap();
         assert_eq!(scope, Scope::Project { path: "/x".into() });
         assert!(serde_json::from_value::<Scope>(json!({"scope":"project"})).is_err());
-        assert_eq!(
-            serde_json::to_value(Layer::Managed).unwrap(),
-            json!("managed")
-        );
     }
 
     #[test]
-    fn native_workbench_services_provider_settings_codex_write_keeps_comments_and_other_tables() {
+    fn native_workbench_services_provider_settings_toml_write_keeps_comments_and_other_tables() {
         let home = tempfile::tempdir().unwrap();
-        let file = home.path().join("config.toml");
+        let file = home.path().join("own.settings");
         fs::write(
             &file,
             "# how I like it\nmodel = \"gpt-5\" # pinned\napproval_policy = \"ask\"\n\n[projects.\"/x\"]\ntrust_level = \"trusted\"\n\n[sandbox_workspace_write]\nnetwork_access = false\n",
         )
         .unwrap();
         let view = write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"sandbox_workspace_write.network_access": true, "model_reasoning_effort": "high"})),
         )
         .unwrap();
@@ -597,19 +580,19 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_services_provider_settings_codex_delete_prunes_an_emptied_table() {
+    fn native_workbench_services_provider_settings_toml_delete_prunes_an_emptied_table() {
         let home = tempfile::tempdir().unwrap();
-        let file = home.path().join("config.toml");
+        let file = home.path().join("own.settings");
         fs::write(
             &file,
             "model = \"gpt-5\"\n\n[mcp_servers.foo]\nenabled = true\n\n[mcp_servers.bar]\ncommand = \"bar\"\n",
         )
         .unwrap();
         write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"mcp_servers.foo.enabled": null})),
         )
         .unwrap();
@@ -620,10 +603,10 @@ mod tests {
             "{text}"
         );
         write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"mcp_servers.bar.command": null})),
         )
         .unwrap();
@@ -632,14 +615,14 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_services_provider_settings_codex_nested_path_makes_tables_and_inline_tables(
+    fn native_workbench_services_provider_settings_toml_nested_path_makes_tables_and_inline_tables(
     ) {
         let home = tempfile::tempdir().unwrap();
         write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({
                 "mcp_servers.docs.command": "npx",
                 "mcp_servers.docs.args": ["-y", "docs"],
@@ -648,7 +631,7 @@ mod tests {
             })),
         )
         .unwrap();
-        let text = fs::read_to_string(home.path().join("config.toml")).unwrap();
+        let text = fs::read_to_string(home.path().join("own.settings")).unwrap();
         assert!(
             text.contains("[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n"),
             "{text}"
@@ -662,31 +645,31 @@ mod tests {
             text.contains("notify = [{ kind = \"bell\", loud = false }]"),
             "{text}"
         );
-        let view = read("codex", &account(), home.path()).unwrap();
+        let view = read(TOML, &account(), home.path()).unwrap();
         assert_eq!(view.files[0].value["notify"][0]["loud"], json!(false));
         // A key under an inline table is set as a value, never as a `[table]`.
         write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"notify.0": null, "tui.theme.name": "dark"})),
         )
         .unwrap();
         fs::write(
-            home.path().join("config.toml"),
+            home.path().join("own.settings"),
             "tui = { theme = { name = \"light\" } }\n",
         )
         .unwrap();
         write(
-            "codex",
+            TOML,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"tui.theme.name": "dark", "tui.other.x": 1})),
         )
         .unwrap();
-        let text = fs::read_to_string(home.path().join("config.toml")).unwrap();
+        let text = fs::read_to_string(home.path().join("own.settings")).unwrap();
         assert!(text.starts_with("tui = {"), "{text}");
         assert!(text.contains("theme = { name = \"dark\" }"), "{text}");
         assert!(text.contains("other = { x = 1 }"), "{text}");
@@ -694,19 +677,19 @@ mod tests {
     }
 
     #[test]
-    fn native_workbench_services_provider_settings_claude_write_keeps_unknown_keys_and_order() {
+    fn native_workbench_services_provider_settings_json_write_keeps_unknown_keys_and_order() {
         let home = tempfile::tempdir().unwrap();
-        let file = home.path().join("settings.json");
+        let file = home.path().join("own.settings");
         fs::write(
             &file,
             "{\n  \"zeta\": 1,\n  \"permissions\": {\"allow\": [\"Bash\"], \"defaultMode\": \"plan\"},\n  \"alpha\": {\"nested\": true}\n}\n",
         )
         .unwrap();
         let view = write(
-            "claude",
+            JSON,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"permissions.defaultMode": "acceptEdits", "hooks.PreToolUse.0": "x", "model": "opus"})),
         )
         .unwrap();
@@ -715,15 +698,15 @@ mod tests {
             text,
             "{\n  \"zeta\": 1,\n  \"permissions\": {\n    \"allow\": [\n      \"Bash\"\n    ],\n    \"defaultMode\": \"acceptEdits\"\n  },\n  \"alpha\": {\n    \"nested\": true\n  },\n  \"hooks\": {\n    \"PreToolUse\": {\n      \"0\": \"x\"\n    }\n  },\n  \"model\": \"opus\"\n}\n"
         );
-        assert_eq!(view.files[0].layer, Layer::User);
+        assert_eq!(view.files[0].layer, "own");
         assert_eq!(view.files[0].value["permissions"]["allow"], json!(["Bash"]));
-        assert_eq!(view.files[1].layer, Layer::Managed);
+        assert_eq!(view.files[1].layer, "computer");
         assert!(!view.files[1].writable);
         write(
-            "claude",
+            JSON,
             &account(),
             home.path(),
-            Layer::User,
+            "own",
             &patch(json!({"hooks.PreToolUse.0": null, "alpha.nested": null})),
         )
         .unwrap();
@@ -736,124 +719,38 @@ mod tests {
     #[test]
     fn native_workbench_services_provider_settings_project_scope_names_each_file() {
         let project = tempfile::tempdir().unwrap();
-        let scope = Scope::Project {
-            path: project.path().to_path_buf(),
-        };
-        let view = write(
-            "claude",
-            &scope,
-            Path::new("/nowhere"),
-            Layer::Local,
-            &patch(json!({"model": "sonnet"})),
-        )
-        .unwrap();
-        assert_eq!(
-            view.files.iter().map(|f| f.layer).collect::<Vec<_>>(),
-            [Layer::Project, Layer::Local]
-        );
+        let scope = Scope::Project { path: project.path().to_path_buf() };
+        let nowhere = Path::new("/nowhere");
+        let view = write(JSON, &scope, nowhere, "mine", &patch(json!({"model": "small"}))).unwrap();
+        assert_eq!(view.files.iter().map(|f| f.layer).collect::<Vec<_>>(), ["shared", "mine"]);
         assert!(!view.files[0].exists);
         assert_eq!(view.files[0].value, json!({}));
+        assert_eq!(view.files[1].path, project.path().join("in/mine.settings"));
+        assert_eq!(view.files[1].value, json!({"model": "small"}));
+        assert!(!backup_of(&view.files[1].path).exists(), "a first write has nothing to back up");
         assert_eq!(
-            view.files[1].path,
-            project.path().join(".claude/settings.local.json")
+            write(JSON, &scope, nowhere, "own", &patch(json!({}))).unwrap_err(),
+            "Made Up has no \"own\" settings for a project."
         );
-        assert_eq!(view.files[1].value, json!({"model": "sonnet"}));
-        assert!(
-            !backup_of(&view.files[1].path).exists(),
-            "a first write has nothing to back up"
-        );
-        let view = write(
-            "codex",
-            &scope,
-            Path::new("/nowhere"),
-            Layer::Project,
-            &patch(json!({"model": "gpt-5"})),
-        )
-        .unwrap();
-        assert_eq!(
-            view.files[0].path,
-            project.path().join(".codex/config.toml")
-        );
-        assert_eq!(view.files[0].value, json!({"model": "gpt-5"}));
-        assert!(write(
-            "codex",
-            &scope,
-            Path::new("/nowhere"),
-            Layer::Local,
-            &patch(json!({}))
-        )
-        .is_err());
-        assert!(read(
-            "codex",
-            &Scope::Project {
-                path: "relative".into()
-            },
-            Path::new("/nowhere")
-        )
-        .is_err());
+        assert!(read(JSON, &Scope::Project { path: "relative".into() }, nowhere).is_err());
     }
 
     #[test]
-    fn native_workbench_services_provider_settings_refuses_managed_and_malformed_files() {
+    fn native_workbench_services_provider_settings_refuses_read_only_and_malformed_files() {
         let home = tempfile::tempdir().unwrap();
-        let error = write(
-            "claude",
-            &account(),
-            home.path(),
-            Layer::Managed,
-            &patch(json!({"model": "x"})),
-        )
-        .unwrap_err();
-        assert!(error.contains("managed-settings.json"), "{error}");
-        let json = home.path().join("settings.json");
-        fs::write(&json, "{ not json").unwrap();
-        let error = write(
-            "claude",
-            &account(),
-            home.path(),
-            Layer::User,
-            &patch(json!({"model": "x"})),
-        )
-        .unwrap_err();
-        assert_eq!(
-            error,
-            format!("{} is not valid JSON; skipped", json.display())
-        );
-        assert_eq!(fs::read_to_string(&json).unwrap(), "{ not json");
-        assert!(!backup_of(&json).exists());
-        let toml = home.path().join("config.toml");
-        fs::write(&toml, "model = \n").unwrap();
-        let error = write(
-            "codex",
-            &account(),
-            home.path(),
-            Layer::User,
-            &patch(json!({"model": "x"})),
-        )
-        .unwrap_err();
-        assert_eq!(
-            error,
-            format!("{} is not valid TOML; skipped", toml.display())
-        );
-        assert_eq!(fs::read_to_string(&toml).unwrap(), "model = \n");
-        let view = read("codex", &account(), home.path()).unwrap();
-        assert_eq!(view.files[0].value, Value::Null);
-        assert!(view.files[0].error.is_some());
-        assert!(write(
-            "codex",
-            &account(),
-            home.path(),
-            Layer::User,
-            &patch(json!({"a..b": 1}))
-        )
-        .is_err());
-        assert!(write(
-            "gemini",
-            &account(),
-            home.path(),
-            Layer::User,
-            &patch(json!({}))
-        )
-        .is_err());
+        let change = |settings: &Kept, layer: &str, pairs: Value| write(settings, &account(), home.path(), layer, &patch(pairs));
+        let error = change(JSON, "computer", json!({"model": "x"})).unwrap_err();
+        assert!(error.contains("computer.settings"), "{error}");
+        let file = home.path().join("own.settings");
+        for (settings, broken, format) in [(JSON, "{ not json", "JSON"), (TOML, "model = \n", "TOML")] {
+            fs::write(&file, broken).unwrap();
+            assert_eq!(change(settings, "own", json!({"model": "x"})).unwrap_err(), format!("{} is not valid {format}; skipped", file.display()));
+            assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+            assert!(!backup_of(&file).exists());
+            let view = read(settings, &account(), home.path()).unwrap();
+            assert_eq!(view.files[0].value, Value::Null);
+            assert!(view.files[0].error.is_some());
+        }
+        assert!(change(TOML, "own", json!({"a..b": 1})).is_err());
     }
 }

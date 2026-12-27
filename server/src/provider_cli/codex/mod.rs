@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
@@ -55,6 +56,23 @@ const HOME: &str = "CODEX_HOME";
 
 /// The settings file, in an account's folder, that holds its defaults.
 const CONFIG: &str = "config.toml";
+
+static PLACES: &[Place] = &[
+    Place::new(At::Account, "instructions", "", Files::Named(&["AGENTS.md", "AGENTS.override.md"])).creates("AGENTS.md"),
+    Place::new(At::Project, "instructions", "", Files::Everywhere(&["AGENTS.md", "AGENTS.override.md"])).creates("AGENTS.md"),
+    Place::new(At::Account, "settings", "", Files::Named(&["config.toml", "hooks.json"])).creates("config.toml"),
+    // One file for each of its profiles.
+    Place::new(At::Account, "settings", "", Files::Ending(&[".config.toml"])),
+    Place::new(At::Project, "settings", ".codex", Files::Named(&["config.toml", "hooks.json"])).creates("config.toml"),
+    Place::new(At::Account, "agents", "agents", Files::Ending(&[".toml"])),
+    Place::new(At::Project, "agents", ".codex/agents", Files::Ending(&[".toml"])),
+    // `CODEX_HOME` does not move them: `codex` looks for them from `HOME`
+    // alone, so every account on the computer has the same ones.
+    Place::new(At::Home, "skills", ".agents/skills", Files::Skills),
+    Place::new(At::Project, "skills", ".agents/skills", Files::Skills),
+    Place::new(At::Account, "rules", "rules", Files::Ending(&[".rules"])),
+    Place::new(At::Project, "rules", ".codex/rules", Files::Ending(&[".rules"])),
+];
 
 impl CliAdapter for Codex {
     fn about(&self) -> &'static About {
@@ -210,11 +228,27 @@ impl Settings for Codex {
     fn page(&self) -> &'static str {
         ABOUT.name
     }
+
+    /// From Codex 0.153.4, read on 13 September 2026. `approval_policy` is a
+    /// word or a table, `{granular = {…}}`. The sandbox settings cannot be
+    /// combined with `default_permissions`, which names a profile that holds
+    /// them all.
+    fn pages(&self) -> &'static str {
+        include_str!("settings.json")
+    }
+
+    fn files(&self, of: SettingsOf) -> Vec<SettingsFile> {
+        let (layer, path) = match of {
+            SettingsOf::Account(folder) => ("user", folder.join(CONFIG)),
+            SettingsOf::Project(folder) => ("project", folder.join(".codex").join(CONFIG)),
+        };
+        vec![SettingsFile { layer, path, format: Format::Toml, writable: true }]
+    }
 }
 
 impl AgentFiles for Codex {
-    fn instructions(&self) -> &'static [&'static str] {
-        &["AGENTS.md"]
+    fn places(&self) -> &'static [Place] {
+        PLACES
     }
 }
 

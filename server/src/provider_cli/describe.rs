@@ -9,7 +9,7 @@ use super::CliAdapter;
 pub async fn described(cli: &'static dyn CliAdapter) -> Value {
     let about = cli.about();
     let now = cli.availability().await;
-    json!({
+    let mut row = json!({
         "provider": about.id,
         "name": about.name,
         "cliName": about.cli_name,
@@ -26,7 +26,16 @@ pub async fn described(cli: &'static dyn CliAdapter) -> Value {
         "modes": cli.modes().known,
         "can": can(cli),
         "models": now.models,
-    })
+    });
+    if let Some(name) = settings_name(cli) {
+        row["settingsName"] = name.into();
+    }
+    row
+}
+
+/// The name of the provider's settings page, where it is not its program's.
+fn settings_name(cli: &dyn CliAdapter) -> Option<&'static str> {
+    cli.settings().yes().map(|settings| settings.page()).filter(|page| *page != cli.about().cli_name)
 }
 
 /// Every ability of a provider: `true`, or the sentence that says why not.
@@ -62,5 +71,23 @@ fn said<T: ?Sized>(answer: Support<T>) -> Value {
     match answer {
         Support::Yes(_) => Value::Bool(true),
         Support::No(why) => why.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_settings_page_is_named_when_the_program_has_another_name() {
+        for cli in crate::provider_cli::all() {
+            let row = described(*cli).await;
+            let shown = row.get("settingsName").unwrap_or(&row["cliName"]);
+            if let Some(settings) = cli.settings().yes() {
+                assert_eq!(shown, settings.page());
+            } else {
+                assert_eq!(row.get("settingsName"), None);
+            }
+        }
     }
 }

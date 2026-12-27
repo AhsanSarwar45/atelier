@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::provider_cli::{self, capabilities::Settings, CliAdapter};
+use crate::provider_cli::{self, capabilities::Settings, files::INSTRUCTIONS, CliAdapter};
 
 /// The ids of the providers that can do what a control needs.
 fn providers(able: impl Fn(&dyn CliAdapter) -> bool) -> Vec<&'static str> {
@@ -136,7 +136,7 @@ fn sections() -> Vec<Section> {
         }
     });
     for page in all.iter_mut().filter(|page| page.id == AGENT_FILES) {
-        for name in provider_cli::all().iter().filter_map(|cli| cli.agent_files().yes()).flat_map(|files| files.instructions()) {
+        for name in provider_cli::all().iter().filter_map(|cli| cli.agent_files().yes()).flat_map(|files| files.places()).filter(|place| place.category == INSTRUCTIONS).filter_map(|place| place.create) {
             let word = name.to_lowercase().replace('.', " ");
             if !page.words.contains(&word) {
                 page.words.push(word);

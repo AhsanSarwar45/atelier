@@ -5,7 +5,7 @@ mod reload;
 use reload::ReloadState;
 
 use super::actor::ChatDb;
-use super::agent_files;
+use super::agent_files::{self, AgentFiles};
 use super::browser::{self, BrowserCapture, BrowserRecipe};
 use super::codex_plugins;
 use super::extensions;
@@ -1028,13 +1028,19 @@ impl WorkbenchRegistry {
         out
     }
 
-    /// The Claude and Codex directories an agent-files command reads, for the
-    /// account it names or the one the server booted with.
-    fn agent_dirs(&self, profile: Option<&str>) -> (PathBuf, PathBuf) {
-        (
-            self.account_dir("claude", profile),
-            self.account_dir("codex", profile),
-        )
+    /// The files an agent-files command may use: every provider's, for the
+    /// account the command names or the one the server booted with.
+    fn agent_files<'a>(&'a self, command: &'a Command) -> AgentFiles<'a> {
+        let profile = Self::maybe(command, "profileId");
+        let readers = provider_cli::all().iter().filter_map(|cli| {
+            let provider = cli.about().id;
+            Some(agent_files::Reader {
+                provider,
+                account: cli.accounts().yes().map(|_| self.account_dir(provider, profile)),
+                places: cli.agent_files().yes()?.places(),
+            })
+        });
+        AgentFiles { home: &self.paths.home, project: Self::maybe(command, "projectPath").map(Path::new), readers: readers.collect() }
     }
 
     pub fn media_directory(&self) -> &Path {
@@ -2647,90 +2653,49 @@ impl WorkbenchRegistry {
             // one here answered that opening view with a refusal, so the very
             // first look at the screen showed no files at all (bw-03gc.1).
             CommandKind::AgentFilesList => {
-                let project = Self::maybe(command, "projectPath");
-                let (claude, codex) = self.agent_dirs(Self::maybe(command, "profileId"));
-                let files = agent_files::discover(
-                    project.map(Path::new),
-                    &self.paths.home,
-                    Some(&claude),
-                    Some(&codex),
-                );
-                let creatable = agent_files::creatable(
-                    project.map(Path::new),
-                    &self.paths.home,
-                    Some(&claude),
-                    Some(&codex),
-                );
-                Ok(json!({"files":files,"creatable":creatable}))
+                let all = self.agent_files(command);
+                Ok(json!({"files":all.list(),"creatable":all.creatable()}))
             }
             CommandKind::AgentFilesRead => {
-                let project = Self::maybe(command, "projectPath");
                 let path = Self::field(command, "path")?;
-                let (claude, codex) = self.agent_dirs(Self::maybe(command, "profileId"));
-                let (content, truncated) = agent_files::read(
-                    Path::new(path),
-                    project.map(Path::new),
-                    &self.paths.home,
-                    Some(&claude),
-                    Some(&codex),
-                )?;
+                let (content, truncated) = self.agent_files(command).read(Path::new(path))?;
                 Ok(json!({"content":content,"truncated":truncated}))
             }
             CommandKind::AgentFilesWrite => {
-                let project = Self::maybe(command, "projectPath");
                 let path = Self::field(command, "path")?;
                 let content = command
                     .fields
                     .get("content")
                     .and_then(Value::as_str)
                     .ok_or("content is required")?;
-                let (claude, codex) = self.agent_dirs(Self::maybe(command, "profileId"));
-                let size = agent_files::write(
-                    Path::new(path),
-                    content,
-                    project.map(Path::new),
-                    &self.paths.home,
-                    Some(&claude),
-                    Some(&codex),
-                )?;
+                let size = self.agent_files(command).write(Path::new(path), content)?;
                 Ok(json!({"ok":true,"path":path,"size":size}))
             }
             CommandKind::AgentFilesDelete => {
-                let project = Self::maybe(command, "projectPath");
                 let path = Self::field(command, "path")?;
-                let (claude, codex) = self.agent_dirs(Self::maybe(command, "profileId"));
-                agent_files::delete(
-                    Path::new(path),
-                    project.map(Path::new),
-                    &self.paths.home,
-                    Some(&claude),
-                    Some(&codex),
-                )?;
+                self.agent_files(command).delete(Path::new(path))?;
                 Ok(json!({"ok":true,"path":path}))
             }
             CommandKind::ProviderSettingsRead => {
                 let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::read(provider, &scope, &dir)?)
+                let settings = provider_cli::find(&ProviderId::stored(provider))?.settings().or_refuse()?;
+                serde_json::to_value(provider_settings::read(settings, &scope, &dir)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ProviderSettingsWrite => {
                 let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
-                let layer: provider_settings::Layer = command
-                    .fields
-                    .get("layer")
-                    .cloned()
-                    .and_then(|value| serde_json::from_value(value).ok())
-                    .ok_or("layer must be user, project or local")?;
+                let layer = Self::field(command, "layer")?;
                 let patch = command
                     .fields
                     .get("patch")
                     .and_then(Value::as_object)
                     .ok_or("patch must be an object of dotted keys")?;
                 let dir = self.account_dir(provider, Self::maybe(command, "profileId"));
-                serde_json::to_value(provider_settings::write(provider, &scope, &dir, layer, patch)?)
+                let settings = provider_cli::find(&ProviderId::stored(provider))?.settings().or_refuse()?;
+                serde_json::to_value(provider_settings::write(settings, &scope, &dir, layer, patch)?)
                     .map_err(|e| e.to_string())
             }
             CommandKind::ExtensionsList => self.extension_kinds(command).await,

@@ -1,10 +1,12 @@
-//! The provider CLIs' versions and updates, for the notice and for the
-//! Dependencies settings. The work is `provider_cli`'s; this answers for it.
+//! What the screens ask about one provider: the versions and updates of its
+//! CLI, for the notice and for the Dependencies settings, and what is on its
+//! settings page. The work is `provider_cli`'s; this answers for it.
 
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{header, StatusCode},
     middleware,
+    response::IntoResponse,
     routing::{any, get, post, put},
     Json, Router,
 };
@@ -77,6 +79,12 @@ async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(ask
     Ok(StatusCode::OK)
 }
 
+/// What is on the provider's settings page, as its adapter describes it.
+async fn settings_schema(Path(provider): Path<String>) -> Result<impl IntoResponse, Refusal> {
+    let settings = adapter(&provider)?.settings().or_refuse().map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], settings.pages()))
+}
+
 /// A page no provider has. An unknown provider is refused by its name first,
 /// as on the pages there are.
 async fn no_such_page(Path((provider, _)): Path<(String, String)>) -> Refusal {
@@ -93,6 +101,7 @@ pub fn provider_update_routes() -> Router<AppState> {
         .route("/providers/updates", get(list))
         .route("/providers/:provider/update", post(start))
         .route("/providers/:provider/update/skip", put(skip))
+        .route("/providers/:provider/settings-schema", get(settings_schema))
         .route("/providers/:provider/:page", any(no_such_page))
         .layer(middleware::from_fn(crate::local_host::require_local_host))
 }

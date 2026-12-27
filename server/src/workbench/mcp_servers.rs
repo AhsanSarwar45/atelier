@@ -57,6 +57,7 @@ use std::io::Read;
 use super::provider_settings::{
     self, item_to_json, load_json, load_toml, rewrite_json, rewrite_toml, set_toml, Scope,
 };
+use crate::provider_cli::adapters::claude::Claude;
 use crate::provider_cli::{self, ProviderId, Run};
 
 /// How long a login is watched for the address it prints before the browser
@@ -705,12 +706,12 @@ pub fn set_enabled(
                 // A rejection in a shared or account file outranks anything
                 // written here, so say which file instead of writing a switch
                 // that would change nothing.
-                let files = provider_settings::read("claude", scope, &account.dir)?
+                let files = provider_settings::read(&Claude, scope, &account.dir)?
                     .files
                     .into_iter()
                     .chain(
                         provider_settings::read(
-                            "claude",
+                            &Claude,
                             &Scope::Account { profile_id: None },
                             &account.dir,
                         )?
@@ -1246,7 +1247,7 @@ fn claude_project(account: &Account, project: &Path) -> Result<Vec<Server>, Stri
     // the managed ones count. A rejection counts wherever it is written.
     let trusted = is_trusted(entry);
     let repo = provider_settings::read(
-        "claude",
+        &Claude,
         &Scope::Project {
             path: project.to_path_buf(),
         },
@@ -1256,7 +1257,7 @@ fn claude_project(account: &Account, project: &Path) -> Result<Vec<Server>, Stri
     .into_iter()
     .map(|file| file.value)
     .collect::<Vec<_>>();
-    let own = provider_settings::read("claude", &Scope::Account { profile_id: None }, &account.dir)?
+    let own = provider_settings::read(&Claude, &Scope::Account { profile_id: None }, &account.dir)?
         .files
         .into_iter()
         .map(|file| file.value)

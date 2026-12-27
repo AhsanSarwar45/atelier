@@ -8,6 +8,7 @@ use futures::future::BoxFuture;
 use serde_json::Value;
 
 use super::account::{Run, Standing};
+use super::files::{Place, SettingsFile, SettingsOf};
 use super::support::Support;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
@@ -102,6 +103,12 @@ pub trait Defaults: Send + Sync {
 pub trait Settings: Send + Sync {
     /// The name of the settings page they are on.
     fn page(&self) -> &'static str;
+    /// What is on that page, as JSON: the settings, the control each one has,
+    /// and the layers they are kept in, strongest first. The screen draws it
+    /// (`provider-schema.ts` has its shape).
+    fn pages(&self) -> &'static str;
+    /// The files the settings are kept in, weakest first.
+    fn files(&self, of: SettingsOf) -> Vec<SettingsFile>;
 }
 
 /// The MCP servers in the provider's own settings.
@@ -117,8 +124,8 @@ pub trait Plugins: Send + Sync {
 
 /// The files that instruct the provider's agents.
 pub trait AgentFiles: Send + Sync {
-    /// The names of the files its instructions are read from.
-    fn instructions(&self) -> &'static [&'static str];
+    /// Where they are, category by category.
+    fn places(&self) -> &'static [Place];
 }
 
 /// What the user can do with a running chat.

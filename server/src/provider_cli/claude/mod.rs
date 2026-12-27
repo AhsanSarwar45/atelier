@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
@@ -53,6 +54,29 @@ const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 
 /// The settings file, in an account's folder, that holds its defaults.
 const SETTINGS: &str = "settings.json";
+
+/// Its settings files in a project's folder, the shared one first.
+const PROJECT_SETTINGS: [(&str, &str); 2] = [("project", ".claude/settings.json"), ("local", ".claude/settings.local.json")];
+
+static PLACES: &[Place] = &[
+    Place::new(At::Account, "instructions", "", Files::Named(&["CLAUDE.md"])).creates("CLAUDE.md"),
+    Place::new(At::Project, "instructions", "", Files::Named(&["CLAUDE.md", ".claude/CLAUDE.md"])).creates("CLAUDE.md"),
+    Place::new(At::ProjectLocal, "instructions", "", Files::Named(&["CLAUDE.local.md"])),
+    Place::new(At::Account, "settings", "", Files::Named(&["settings.json"])).creates("settings.json"),
+    Place::new(At::Project, "settings", ".claude", Files::Named(&["settings.json"])).creates("settings.json"),
+    Place::new(At::ProjectLocal, "settings", ".claude", Files::Named(&["settings.local.json"])).creates("settings.local.json"),
+    Place::new(At::Account, "agents", "agents", Files::Ending(&[".md"])),
+    Place::new(At::Project, "agents", ".claude/agents", Files::Ending(&[".md"])),
+    // Skills do what commands did.
+    Place::new(At::Account, "commands", "commands", Files::Ending(&[".md"])).legacy(),
+    Place::new(At::Project, "commands", ".claude/commands", Files::Ending(&[".md"])).legacy(),
+    Place::new(At::Account, "skills", "skills", Files::Skills),
+    Place::new(At::Project, "skills", ".claude/skills", Files::Skills),
+    Place::new(At::Account, "output-styles", "output-styles", Files::Ending(&[".md"])),
+    Place::new(At::Project, "output-styles", ".claude/output-styles", Files::Ending(&[".md"])),
+    Place::new(At::Account, "rules", "rules", Files::Ending(&[".md"])),
+    Place::new(At::Project, "rules", ".claude/rules", Files::Ending(&[".md"])),
+];
 
 impl CliAdapter for Claude {
     fn about(&self) -> &'static About {
@@ -229,11 +253,28 @@ impl Settings for Claude {
     fn page(&self) -> &'static str {
         ABOUT.cli_name
     }
+
+    /// From Claude Code 2.1.268, read on 13 September 2026. A project cannot
+    /// choose the modes `auto` and `bypassPermissions`: Claude honours them in
+    /// the account's file only. `sandbox.allowUnsandboxedCommands` is on
+    /// unless it is set; off is the strict sandbox. `cleanupPeriodDays` is at
+    /// least 1 and has no maximum.
+    fn pages(&self) -> &'static str {
+        include_str!("settings.json")
+    }
+
+    fn files(&self, of: SettingsOf) -> Vec<SettingsFile> {
+        let file = |layer, path, writable| SettingsFile { layer, path, format: Format::Json, writable };
+        match of {
+            SettingsOf::Account(folder) => vec![file("user", folder.join(SETTINGS), true), file("managed", managed_settings(), false)],
+            SettingsOf::Project(folder) => PROJECT_SETTINGS.map(|(layer, path)| file(layer, folder.join(path), true)).into(),
+        }
+    }
 }
 
 impl AgentFiles for Claude {
-    fn instructions(&self) -> &'static [&'static str] {
-        &["CLAUDE.md"]
+    fn places(&self) -> &'static [Place] {
+        PLACES
     }
 }
 
@@ -348,7 +389,8 @@ fn undated(id: &str) -> String {
     }
 }
 
-pub(crate) fn managed_settings() -> PathBuf {
+/// The settings of the computer's administrator, which outrank every other.
+fn managed_settings() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         return PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json");
@@ -371,14 +413,10 @@ pub(crate) fn managed_settings() -> PathBuf {
 /// precedence first. Read only: steering one chat must never rewrite the
 /// owner's config.
 fn read_owner_settings(account: &Path, project: &Path) -> OwnerSettings {
-    let layers = [
-        account.join(SETTINGS),
-        project.join(".claude/settings.json"),
-        project.join(".claude/settings.local.json"),
-        managed_settings(),
-    ];
+    let own = std::iter::once(account.join(SETTINGS));
+    let of_project = PROJECT_SETTINGS.map(|(_, path)| project.join(path));
     let mut answer = OwnerSettings::default();
-    for path in layers {
+    for path in own.chain(of_project).chain([managed_settings()]) {
         let Some(settings) = fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -428,6 +466,19 @@ fn json_settings(path: &Path) -> Result<Map<String, Value>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn its_settings_are_the_account_s_the_project_s_and_the_computer_s() {
+        let named = |of| Claude.files(of).into_iter().map(|file| (file.layer, file.path, file.writable)).collect::<Vec<_>>();
+        assert_eq!(
+            named(SettingsOf::Account(Path::new("/account"))),
+            [("user", "/account/settings.json".into(), true), ("managed", managed_settings(), false)]
+        );
+        assert_eq!(
+            named(SettingsOf::Project(Path::new("/project"))),
+            [("project", "/project/.claude/settings.json".into(), true), ("local", "/project/.claude/settings.local.json".into(), true)]
+        );
+    }
 
     #[test]
     fn a_saved_model_is_found_however_it_is_spelled() {
