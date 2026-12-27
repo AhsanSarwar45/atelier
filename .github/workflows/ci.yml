@@ -18,6 +18,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  providers:
+    name: Providers stay in their adapters
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Look for a provider named outside its adapter
+        run: python3 scripts/check-provider-names.py
+
+      - name: Check the guard, the test homes and the documentation
+        run: |
+          python3 scripts/__tests__/check-provider-names.test.py
+          python3 scripts/__tests__/provider-homes.test.py
+          python3 scripts/__tests__/provider-docs.test.py
+
   nix:
     name: Nix package
     runs-on: ubuntu-latest

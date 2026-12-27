@@ -1,11 +1,12 @@
-import type { Config } from 'tailwindcss';
 import plugin from 'tailwindcss/plugin';
+
+import type { Config } from 'tailwindcss';
 
 /**
  * The width of the composer's tool row that the pickers need to sit on it.
  *
  * Measured, not chosen: driven with a chat carrying every steering control a
- * Claude session offers, the row of pickers is 656px wide
+ * session can offer, the row of pickers is 656px wide
  * (tests/e2e/the-composer-row.spec.ts). 672 is that with a little slack,
  * because the things in the row are WORDS — a model's display name, "2 agents"
  * — and a longer name is a wider row.
