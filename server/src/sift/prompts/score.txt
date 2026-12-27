@@ -23,7 +23,7 @@ wants the question "how likely is it?" answered first: the evidence for, the evi
 fears, listing motives, or inventing scenes does not answer it. Naming respected sources does not answer it either, when those
 sources assume the event in order to study it, as war games do. One sentence admitting uncertainty does not repair a video built on certainty.
 
-The viewer strongly dislikes videos where the narrator reads out a script written by Claude or ChatGPT word for word.
+The viewer strongly dislikes videos where the narrator reads out a script written by an AI chatbot word for word.
 Such scripts flow badly for a listener: every paragraph lands a punchline, contrast after contrast ("it's not X, it's Y"),
 rhetorical question then instant answer, teaser lines ("but here's where it gets interesting"), tidy triplets,
 short dramatic fragments, abstract summaries in place of concrete detail, even rhythm throughout, constant
