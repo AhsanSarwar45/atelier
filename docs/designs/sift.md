@@ -197,7 +197,7 @@ to find it and the detailed list of its behaviour.
 | Topic and date filters | Keep | Same, and kept after a reload |
 | Empty states | Keep | A new shared empty state component |
 | **Video card:** thumbnail, duration, resume bar, title, creator, age, views | Keep | Same, including images loaded directly from the video site |
-| Score, score bar and icons for what changed it | Keep | Same |
+| Score, score bar and icons for what changed it | Change | In lists the bar is a ring of one size on every card, so that scores compare at a glance; the points it lost follow it as a fainter arc |
 | Titles stay in their language when the user understands it | Keep | Same |
 | Original title below the English title | Keep | Same |
 | 30 videos at a time while scrolling | Keep | In a new shared virtual grid |

@@ -6,7 +6,7 @@ const many = (count: number, more: (at: number) => Old): Record<string, Old> =>
 
 /// given: five scored videos, one of them foreign with an English title, and one half watched
 /// when: For you is opened
-/// then: the best is first and larger than the others, and each card shows its score, creator, length and age, the English title with the original below it, and how far it was watched; every score bar has the same length, whatever moved the score
+/// then: the best is first and larger than the others, and each card shows its score, creator, length and age, the English title with the original below it, and how far it was watched; every score is drawn at the same size, whatever moved it
 test('For you shows a large first video and what each one is', async ({ page, request }) => {
   await sift(request, {
     best000001: { level: 90, title: 'The best one', channel: 'Good Shop' }, half000001: { level: 60, title: 'Half watched', position: 15, position_at: 1766700600 },
@@ -16,8 +16,8 @@ test('For you shows a large first video and what each one is', async ({ page, re
   await page.goto('/sift');
   await expect(cards(page)).toHaveCount(5);
   await expect(card(page, 'Loud music').getByRole('img', { name: /Background music/ })).toBeVisible();
-  const bars = await page.getByRole('img', { name: /^Score \d+ of 100$/ }).evaluateAll((all) => all.map((bar) => Math.round(bar.getBoundingClientRect().width)));
-  expect([bars.length, new Set(bars).size], 'five score bars of one length').toEqual([5, 1]);
+  const scores = await page.getByRole('img', { name: /^Score \d+ of 100$/ }).evaluateAll((all) => all.map((score) => Math.round(score.getBoundingClientRect().width)));
+  expect([scores.length, new Set(scores).size], 'five scores of one size').toEqual([5, 1]);
   const first = cards(page).first();
   await expect(first).toContainText('The best one');
   await expect(first).toContainText('Good Shop');
@@ -38,6 +38,7 @@ test('a like stays and a dislike removes the video', async ({ page, request }) =
   await sift(request, { liked00001: { level: 70 }, unliked001: { level: 80 } });
   await page.goto('/sift');
   await card(page, 'Video liked00001').getByRole('link').first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Video liked00001');
   await button(page, 'Like').click();
   await expect(button(page, 'Like')).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -48,6 +49,50 @@ test('a like stays and a dislike removes the video', async ({ page, request }) =
   await page.goto('/sift');
   await expect(card(page, 'Video liked00001')).toHaveCount(1);
   await expect(card(page, 'Video unliked001')).toHaveCount(0);
+});
+
+/// given: three scored videos in For you
+/// when: one is saved and liked on its card, and another is disliked there, first with Undo and then without
+/// then: the page never leaves the list, the marks stay after a reload, Undo puts the card back in its place, and the disliked one is gone after a reload
+test('a card saves, likes and dislikes without being opened', async ({ page, request }) => {
+  await sift(request, { mark000001: { level: 90 }, mark000002: { level: 70 }, mark000003: { level: 50 } });
+  await page.goto('/sift');
+  const order = () => cards(page).evaluateAll((all) => all.map((one) => one.getAttribute('data-video-id')));
+  const all = ['yt:mark000001', 'yt:mark000002', 'yt:mark000003'];
+  await expect.poll(order).toEqual(all);
+  const [middle, last] = [card(page, 'Video mark000002'), card(page, 'Video mark000003')];
+  await button(last, 'Save').click();
+  await button(last, 'Like').click();
+  await expect(button(last, 'Save')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(last, 'Like')).toHaveAttribute('aria-pressed', 'true');
+  await button(middle, 'Dislike').click();
+  await expect(middle).toHaveCount(0);
+  await button(page.getByTestId('toast'), 'Undo').click();
+  await expect.poll(order).toEqual(all);
+  await expect(button(middle, 'Dislike')).toHaveAttribute('aria-pressed', 'false');
+  await button(middle, 'Dislike').click();
+  await expect(middle).toHaveCount(0);
+  await expect(page).toHaveURL(/\/sift$/);
+  await expect.poll(async () => (await (await request.get('/api/sift/videos/yt:mark000002')).json()).rating).toBe(-1);
+  await page.reload();
+  await expect(button(last, 'Save')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(last, 'Like')).toHaveAttribute('aria-pressed', 'true');
+  await expect(middle).toHaveCount(0);
+});
+
+/// given: a server that refuses changes of videos
+/// when: a card is liked, and another is disliked
+/// then: both changes are taken back, and the page says that they were not saved
+test('a change that is refused is taken back', async ({ page, request }) => {
+  await sift(request, { mark000001: { level: 90 }, mark000002: { level: 70 } });
+  await page.route('**/api/sift/videos/*', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
+  await page.goto('/sift');
+  for (const [title, name] of [['Video mark000001', 'Like'], ['Video mark000002', 'Dislike']] as const) {
+    await button(card(page, title), name).click();
+    await expect(page.getByTestId('toast')).toContainText('Couldn’t save the change.');
+    await expect(button(card(page, title), name)).toHaveAttribute('aria-pressed', 'false');
+    await expect(cards(page)).toHaveCount(2);
+  }
 });
 
 /// given: scored, queued and failed videos of different ages
@@ -116,14 +161,38 @@ test('the library has saved, started and watched videos', async ({ page, request
   }
 });
 
+/// given: more saved videos than a list of the library shows
+/// when: the list is moved sideways to its end
+/// then: it is one line that never widens the page, its last card can be reached, and a button opens all of it
+test('a list of the library moves sideways', async ({ page, request }) => {
+  await sift(request, many(14, () => ({ level: 50, saved: 1 })));
+  await page.goto('/sift?view=library');
+  const list = page.getByRole('region', { name: 'Saved' });
+  await expect(cards(page)).toHaveCount(12);
+  expect(new Set(await cards(page).evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)))).size, 'lines').toBe(1);
+  await fits(page, 'the library');
+  await expect(cards(page).last()).not.toBeInViewport();
+  await cards(page).last().hover();
+  await expect(cards(page).last()).toBeInViewport({ ratio: 0.9 });
+  await button(list, 'Show all 14').click();
+  await expect(cards(page)).toHaveCount(14);
+});
+
 /// given: videos of two creators
 /// when: Creators is searched and one is opened
-/// then: the creator's reputation and only their videos are shown
+/// then: the list shows the images of the creator's best videos, and the page their reputation and only their videos
 test('a creator has a page', async ({ page, request }) => {
   await sift(request, { shop000001: { level: 80, channel: 'Good Shop', channel_id: 'UCshop', creator: 'yt:UCshop' }, shop000002: { level: 70, channel: 'Good Shop', channel_id: 'UCshop', creator: 'yt:UCshop' }, other00001: { level: 40, channel: 'Other' } });
+  await page.route('https://i.ytimg.com/**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"/>' }));
   await page.goto('/sift?view=creators');
   await page.getByRole('searchbox', { name: 'Search creators' }).fill('good');
   await expect(page.getByRole('link', { name: /Other/ })).toHaveCount(0);
+  const images = page.getByRole('link', { name: /Good Shop/ }).locator('img');
+  await expect(images).toHaveCount(2);
+  await expect(images.first()).toHaveAttribute('src', /shop000001/);
+  await expect(images.first()).toHaveAttribute('data-drawn');
+  const shape = await images.first().evaluate((image) => { const banner = image.parentElement!.parentElement!.getBoundingClientRect(); return banner.width / banner.height; });
+  expect(shape, 'the banner keeps its shape').toBeCloseTo(16 / 3, 1);
   await page.getByRole('link', { name: /Good Shop/ }).click();
   await expect(page.getByRole('heading', { name: 'Good Shop' })).toBeVisible();
   await expect(page.getByText(/Reputation\D*\d+/)).toBeVisible();

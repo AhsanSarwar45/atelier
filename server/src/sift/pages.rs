@@ -133,10 +133,18 @@ pub async fn creators(Extension(sift): On, Query(wanted): Query<Creators>) -> An
         let mut query = db.prepare_cached(&format!(
             "SELECT key, name, site, scored, reputation, rating, ai_scripts, (SELECT max(score) FROM video WHERE creator = key AND status = 'scored') FROM creator
              WHERE scored > 0 AND name LIKE ?1 ESCAPE '\\' ORDER BY {order}, key LIMIT {limit} OFFSET {offset}"))?;
-        let items = query.query_map([&pattern], |row| Ok(json!({
+        let mut items = query.query_map([&pattern], |row| Ok(json!({
             "key": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)?, "site": row.get::<_, String>(2)?, "scored": row.get::<_, i64>(3)?,
             "reputation": row.get::<_, f64>(4)?, "rating": row.get::<_, i64>(5)?, "aiScripts": row.get::<_, i64>(6)?, "best": row.get::<_, Option<f64>>(7)?,
         })))?.collect::<rusqlite::Result<Vec<Value>>>()?;
+        // The best videos of each, for the images that show the creator.
+        let mut best = db.prepare_cached("SELECT id, site, thumb FROM video WHERE creator = ?1 AND status = 'scored' ORDER BY score DESC, id LIMIT 3")?;
+        for creator in &mut items {
+            let videos = best.query_map([creator["key"].as_str()], |row| Ok(json!({
+                "id": row.get::<_, String>(0)?, "site": row.get::<_, String>(1)?, "thumb": row.get::<_, Option<String>>(2)?,
+            })))?.collect::<rusqlite::Result<Vec<Value>>>()?;
+            creator["videos"] = json!(videos);
+        }
         Ok((total, items))
     })?;
     Ok(Json(json!({"total": total, "items": items, "average": average})))

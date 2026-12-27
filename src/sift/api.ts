@@ -118,6 +118,8 @@ export interface Creator {
   rating: number;
   aiScripts: number;
   best: number | null;
+  /** In the list of creators: their best videos. */
+  videos?: Pick<Card, 'id' | 'site' | 'thumb'>[];
 }
 
 export interface Topic {
@@ -230,7 +232,7 @@ export const api = {
   startChat: (id: string, message: object) => ask<{ id: string }>('POST', `${one(id)}/chats`, message),
   sendToChat: (id: string, chat: string, message: object) => ask<unknown>('POST', `${one(id)}/chats/${chat}`, message),
   creators: (wanted: Query) => ask<Page<Creator> & { average: number | null }>('GET', `${HERE}creators?${query(wanted)}`),
-  creator: (key: string) => ask<Creator & { average: number | null; videos: Page<Card> }>('GET', `${HERE}creators/${encodeURIComponent(key)}`),
+  creator: (key: string) => ask<Omit<Creator, 'videos'> & { average: number | null; videos: Page<Card> }>('GET', `${HERE}creators/${encodeURIComponent(key)}`),
   topics: () => ask<Topic[]>('GET', `${HERE}topics`),
   addTopic: (topic: { name: string; notes: string }) => ask<Topic>('POST', `${HERE}topics`, topic),
   changeTopic: (id: number, topic: { name?: string; notes?: string; enabled?: boolean }) => ask<Topic>('PUT', `${HERE}topics/${id}`, topic),

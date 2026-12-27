@@ -1,7 +1,6 @@
 /** A video's score and what moved it. */
-import { Bot, Music, SlidersHorizontal, Target, ThumbsDown, ThumbsUp, Volume2, type LucideIcon } from 'lucide-react';
+import { Bot, Clock, Minus, Music, SlidersHorizontal, Target, ThumbsDown, ThumbsUp, TriangleAlert, Volume2, type LucideIcon } from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -40,41 +39,69 @@ export function ScoreBar({ score, lost = 0, label, className }: { score: number;
   );
 }
 
-const WAITS: Record<Card['status'], string> = { scored: 'Not scored', queued: 'Queued', failed: 'Couldn’t score', notQueued: 'Not queued' };
+const WAITS: Record<Card['status'], { text: string; icon: LucideIcon }> = {
+  scored: { text: 'Not scored', icon: Minus },
+  queued: { text: 'Queued', icon: Clock },
+  failed: { text: 'Couldn’t score', icon: TriangleAlert },
+  notQueued: { text: 'Not queued', icon: Minus },
+};
+
+/** Good, middling and poor, in the theme's own colours. */
+const level = (score: number): string => (score >= 70 ? 'text-success' : score >= 40 ? 'text-warning' : 'text-danger');
+
+const SIZE = { md: 'size-11 text-sm', sm: 'size-9 text-xs' };
+const RADIUS = 20;
+/** A whole ring is a little longer than itself, so that no gap shows where it closes. */
+const arc = (from: number, length: number) => ({ strokeDasharray: `${length >= 100 ? 101 : length} 101`, strokeDashoffset: -from });
 
 /**
- * The score of a card. Every bar of a list has the same length, so that they
- * can be compared: what moved the score stands above it, never beside it.
+ * The score of a video in a list: always a ring of the same size, so that two
+ * scores can be compared at a glance. The faint arc after it is what the score
+ * lost. A video without a score has the same ring, with its state inside.
  */
-export function ScoreLine({ card, className }: { card: Card; className?: string }) {
-  if (card.score === null) {
-    return (
-      <div className={cn('flex min-h-5 items-center gap-2 text-xs text-t-tertiary', className)}>
-        {card.scoring && <Spinner size="xs" />}
-        {card.scoring ? 'Scoring…' : WAITS[card.status]}
-      </div>
-    );
-  }
-  const changes = changesOf(card);
-  const lost = changes.reduce((sum, change) => sum + Math.max(0, -change.points), 0);
-  const score = Math.round(card.score);
+export function ScoreRing({ card, size = 'md', className }: { card: Card; size?: keyof typeof SIZE; className?: string }) {
+  const score = card.score === null ? null : Math.round(card.score);
+  const lost = changesOf(card).reduce((sum, change) => sum + Math.max(0, -change.points), 0);
+  const Waits = WAITS[card.status].icon;
   return (
-    <div className={cn('flex flex-col gap-1', className)}>
-      <div className="flex min-h-5 flex-wrap items-center gap-1.5">
-        <span data-testid="score" className="mr-auto text-sm font-semibold tabular-nums text-t-primary">
+    <div
+      {...(score === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': `Score ${score} of 100` })}
+      className={cn('relative grid shrink-0 place-items-center font-semibold tabular-nums', SIZE[size], className)}
+    >
+      <svg viewBox="0 0 44 44" className="absolute inset-0 size-full -rotate-90" fill="none" strokeWidth={3.5} aria-hidden="true">
+        <circle cx={22} cy={22} r={RADIUS} pathLength={100} className="stroke-t-muted/25" strokeDasharray={score === null ? '3 2' : undefined} />
+        {score !== null && (
+          <g className={cn('stroke-current', level(score))}>
+            <circle cx={22} cy={22} r={RADIUS} pathLength={100} className="opacity-35 transition-all duration-500" style={arc(score, Math.min(100 - score, lost))} />
+            <circle cx={22} cy={22} r={RADIUS} pathLength={100} className="transition-all duration-500" style={arc(0, score)} />
+          </g>
+        )}
+      </svg>
+      {score === null ? (
+        card.scoring ? <Spinner size="sm" className="text-t-secondary" /> : <Waits className="size-4 text-t-muted" />
+      ) : (
+        <span data-testid="score" className="text-t-primary">
           {score}
         </span>
-        {card.scoring && <Spinner size="xs" className="shrink-0 text-t-muted" />}
-        {changes.map(({ key, icon: Icon, points, why }) => (
-          <Tooltip key={key} label={`${signed(points)}: ${why}`}>
-            <Badge size="xs" variant={points > 0 ? 'success' : 'destructive'} appearance="light" role="img" aria-label={`${signed(points)}: ${why}`}>
-              <Icon aria-hidden="true" />
-              <span className="tabular-nums">{signed(points)}</span>
-            </Badge>
-          </Tooltip>
-        ))}
-      </div>
-      <ScoreBar score={score} lost={lost} label={`Score ${score} of 100`} className="w-full" />
+      )}
+    </div>
+  );
+}
+
+/** What moved the score, or why there is none. */
+export function ScoreChanges({ card, className }: { card: Card; className?: string }) {
+  const changes = card.score === null ? [] : changesOf(card);
+  return (
+    <div className={cn('flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-t-tertiary', className)}>
+      {card.scoring ? <span>Scoring…</span> : card.score === null && <span>{WAITS[card.status].text}</span>}
+      {changes.map(({ key, icon: Icon, points, why }) => (
+        <Tooltip key={key} label={`${signed(points)}: ${why}`}>
+          <span role="img" aria-label={`${signed(points)}: ${why}`} className={cn('relative z-10 inline-flex items-center gap-1 tabular-nums', points > 0 ? 'text-success' : 'text-danger')}>
+            <Icon className="size-3.5" aria-hidden="true" />
+            {signed(points)}
+          </span>
+        </Tooltip>
+      ))}
     </div>
   );
 }

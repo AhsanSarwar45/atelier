@@ -10,16 +10,15 @@ import { ArrowLeft, Bot, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { VirtualGrid } from '@/components/ui/virtual-grid';
 import { PRODUCT_NAME } from '@/lib/identity';
+import { cn } from '@/lib/utils';
 import { api, type Creator } from '@/sift/api';
-import { creatorHref } from '@/sift/card';
+import { creatorHref, LoadingCards, Picture, SURFACE, thumbnail } from '@/sift/card';
 import { FilterBar, SortPick } from '@/sift/filters';
-import { Loading } from '@/sift/guard';
 import type { Section } from '@/sift/home';
 import { useCreators } from '@/sift/list';
 import { about } from '@/sift/live';
@@ -33,7 +32,7 @@ const SORTS = [
   { value: 'name', label: 'Name' },
 ];
 const keyOf = (creator: Creator): string => creator.key;
-const height = () => 104;
+const height = (width: number): number => Math.round((width * 3) / 16) + 116;
 
 /** The reputation as a bar, with a mark at the average of all creators. */
 function Reputation({ value, average }: { value: number | null; average?: number | null }) {
@@ -53,7 +52,20 @@ function Reputation({ value, average }: { value: number | null; average?: number
   );
 }
 
-function Counts({ creator }: { creator: Creator }) {
+/** The best videos of a creator as one banner, however many there are. */
+function Best({ videos = [] }: Pick<Creator, 'videos'>) {
+  return (
+    <span className="flex aspect-[16/3] shrink-0 gap-px overflow-hidden bg-b-default" aria-hidden="true">
+      {videos.map((video) => (
+        <span key={video.id} className="min-w-0 flex-1 overflow-hidden bg-surface-inset">
+          <Picture source={thumbnail(video, videos.length === 1)} className="motion-reduce:transform-none [@media(hover:hover)]:group-hover/card:scale-[1.04]" />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Counts({ creator }: { creator: Omit<Creator, 'videos'> }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-t-tertiary">
       <span>{SITE[creator.site]}</span>
@@ -78,7 +90,7 @@ export function Creators({ address: { q, sort }, choose }: Section) {
   const query = useMemo(() => ({ q, sort }), [q, sort]);
   const { data, list, error, refetch } = useCreators(query);
   const draw = () => {
-    if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the creators." why={error.message} onRetry={refetch} /> : <Loading />;
+    if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the creators." why={error.message} onRetry={refetch} /> : <LoadingCards />;
     if (data.items.length === 0) return q ? <NoResults onClear={() => choose({ q: '' })} /> : <NoVideos title="No creators yet" />;
     return (
       <VirtualGrid
@@ -87,7 +99,7 @@ export function Creators({ address: { q, sort }, choose }: Section) {
         itemKey={keyOf}
         columnWidth={300}
         cardHeight={height}
-        gap={12}
+        gap={16}
         onEnd={list.more}
         onShown={list.shown}
         place={list.place}
@@ -103,13 +115,14 @@ export function Creators({ address: { q, sort }, choose }: Section) {
         }
       >
         {(creator) => (
-          <Panel asChild className="flex h-full flex-col gap-2 hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-ring">
-            <Link href={creatorHref(creator.key)} prefetch={false}>
+          <Link href={creatorHref(creator.key)} prefetch={false} className={cn(SURFACE, 'flex h-full flex-col active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')}>
+            <Best videos={creator.videos} />
+            <span className="flex flex-1 flex-col gap-2 p-3">
               <span className="truncate text-sm font-medium text-t-primary">{creator.name ?? creator.key}</span>
               <Reputation value={creator.reputation} average={data.average} />
               <Counts creator={creator} />
-            </Link>
-          </Panel>
+            </span>
+          </Link>
         )}
       </VirtualGrid>
     );

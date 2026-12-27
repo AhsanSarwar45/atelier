@@ -143,7 +143,7 @@ export async function untouched(request: APIRequestContext, state: Json = {}): P
 
 /** Sift enabled and ready, with these videos in it. Nothing is searched or scored by itself. */
 export async function sift(request: APIRequestContext, videos: Record<string, Old> = {}, state: Json = {}): Promise<Api> {
-  const api = await untouched(request, { videos: Object.fromEntries(Object.entries(videos).map(([id, one]) => [id, { duration: one.duration ?? 30, title: one.title ?? `Video ${id}` }])) });
+  const api = await untouched(request, { videos: Object.fromEntries(Object.entries(videos).map(([id, one]) => [id, { duration: one.duration ?? 30, title: one.title ?? `Video ${id}`, ...(one.channel !== undefined && { channel: one.channel }) }])) });
   await world(state);
   await api.put('/api/settings/sift', { enabled: true });
   await expect.poll(async () => (await api.get('status')).install.state, { timeout: 30_000 }).toBe('ready');

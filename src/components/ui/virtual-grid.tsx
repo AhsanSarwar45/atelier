@@ -43,13 +43,16 @@ function linesOf<T>(items: readonly T[], keyOf: (item: T) => string, columns: nu
 export function VirtualGrid<T>({ items, itemKey, children, columnWidth, cardHeight, gap = 20, large = false, onEnd, onShown, footer, place, label, className }: {
   items: readonly T[];
   itemKey: (item: T) => string;
-  children: (item: T, at: { index: number; large: boolean }) => ReactNode;
+  children: (item: T, at: { index: number; large: false | 'alone' | 'beside' }) => ReactNode;
   /** The least width of a card. */
   columnWidth: number;
   /** The usual height of a card of this width, until it is measured. */
   cardHeight: (width: number) => number;
   gap?: number;
-  /** The first card takes two columns and two lines. */
+  /**
+   * The first card takes two columns: `beside` two lines of other cards, or
+   * `alone` where two columns are all there are.
+   */
   large?: boolean;
   /** The end is near: load more. */
   onEnd?: () => void;
@@ -102,9 +105,9 @@ export function VirtualGrid<T>({ items, itemKey, children, columnWidth, cardHeig
                 style={{ top, gap, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
               >
                 {line.items.map((item, at) => {
-                  const lead = line.lead && at === 0;
+                  const lead = line.lead && at === 0 && (columns > 2 ? 'beside' : 'alone');
                   return (
-                    <div key={itemKey(item)} className="min-w-0" style={lead ? { gridColumn: 'span 2', gridRow: columns > 2 ? 'span 2' : undefined } : undefined}>
+                    <div key={itemKey(item)} className="min-w-0" style={lead ? { gridColumn: 'span 2', gridRow: lead === 'beside' ? 'span 2' : undefined } : undefined}>
                       {children(item, { index: line.from + at, large: lead })}
                     </div>
                   );

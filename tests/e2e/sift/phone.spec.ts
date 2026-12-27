@@ -6,11 +6,11 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 /// given: videos, a topic and a chosen AI
 /// when: every page of Sift, its settings, the enabling dialog and the video page with each panel are opened on a phone, on a tablet and on a wide screen, in the dark and the light theme
 /// then: nothing is cut off and no page scrolls sideways
-test('every page fits the screen', async ({ page, request }) => {
-  test.setTimeout(150_000);
-  await sift(request, { fitting001: { level: 80, title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
-  const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
-  for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['phone-light', 390, 844, 'github-clean'], ['tablet', 820, 1180, 'default'], ['wide', 1920, 1080, 'default']] as const) {
+for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['phone-light', 390, 844, 'github-clean'], ['tablet', 820, 1180, 'default'], ['wide', 1920, 1080, 'default']] as const) {
+  test(`every page fits the screen: ${name}`, async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await sift(request, { fitting001: { level: 80, title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
+    const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
     await page.setViewportSize({ width, height });
     await page.goto('/sift');
     await page.evaluate((chosen) => localStorage.setItem('beads-theme', chosen), theme);
@@ -21,8 +21,8 @@ test('every page fits the screen', async ({ page, request }) => {
       await fits(page, `${address} at ${width}`);
       await page.screenshot({ path: SHOT(`${name}-${address.replace(/\W+/g, '-').replace(/^-/, '')}`) });
     }
-  }
-});
+  });
+}
 
 /// given: Atelier on a phone
 /// when: Sift is chosen in the menu, a video is opened, and its text, transcript and chat are scrolled or opened

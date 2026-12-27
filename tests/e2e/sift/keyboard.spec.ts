@@ -37,6 +37,27 @@ test('Sift works with the keyboard alone', async ({ page, request }) => {
   await expect(page).toHaveURL(/view=all/);
 });
 
+/// given: For you with three videos
+/// when: the second is disliked with the keyboard: Tab to its actions, the arrow keys to Dislike, and Enter
+/// then: the actions are one stop of the Tab key, and the focus goes on to the card that took the place
+test('the focus stays in the list when a card leaves it', async ({ page, request }) => {
+  await sift(request, { keys000001: { level: 90 }, keys000002: { level: 70 }, keys000003: { level: 50 } });
+  await page.goto('/sift');
+  await expect(cards(page)).toHaveCount(3);
+  const actions = card(page, 'Video keys000002').getByRole('toolbar').getByRole('button');
+  await actions.first().focus();
+  for (const name of ['Like', 'Dislike']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(button(card(page, 'Video keys000002'), name)).toBeFocused();
+  }
+  await page.keyboard.press('Tab');
+  await expect(card(page, 'Video keys000003').getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(cards(page)).toHaveCount(2);
+  await expect(card(page, 'Video keys000003').getByRole('link').first()).toBeFocused();
+});
+
 /// given: a video in full screen with the speed menu open
 /// when: Escape is pressed twice
 /// then: the first press closes the menu, and the second leaves full screen

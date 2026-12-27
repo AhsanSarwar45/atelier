@@ -15,9 +15,9 @@ import { cn } from '@/lib/utils';
 import type { Card, Query } from '@/sift/api';
 import { api } from '@/sift/api';
 import { why } from '@/sift/ask';
-import { cardHeight, VideoCard } from '@/sift/card';
+import { cardHeight, LoadingCards, VideoCard } from '@/sift/card';
 import { AgePick, FilterBar, Folded, SortPick, StatusPick, TopicChips } from '@/sift/filters';
-import { Loading, OpenSettings } from '@/sift/guard';
+import { OpenSettings } from '@/sift/guard';
 import type { Section } from '@/sift/home';
 import { openedFrom, useVideos } from '@/sift/list';
 import { useStatus, useTopics } from '@/sift/live';
@@ -25,7 +25,7 @@ import { prepareFirst } from '@/sift/prepare';
 import { AddTopic } from '@/sift/topics';
 import { count } from '@/sift/words';
 
-const COLUMN = 260;
+const COLUMN = 300;
 /** This many of For you are made ready to play. */
 const READY = 6;
 const idOf = (card: Card): string => card.id;
@@ -50,7 +50,7 @@ export function VideoList({ query, large = false, label, empty, onShown }: {
     if (videos.data) onShown?.(videos.data.items, videos.data.total);
   }, [videos.data, onShown]);
 
-  if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the videos." why={error.message} onRetry={refetch} /> : <Loading />;
+  if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the videos." why={error.message} onRetry={refetch} /> : <LoadingCards large={large} />;
   if (data.items.length === 0) return <div className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto', waits && 'opacity-60')}>{empty}</div>;
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', waits && 'opacity-60')} aria-busy={waits} onClickCapture={() => openedFrom(query)}>

@@ -231,17 +231,31 @@ export const useCreators = (query: Query) =>
     these: async () => [],
   });
 
-/** Shows a change of one video in every list before the server is asked again. */
-export function changed(card: Partial<Card> & { id: string }): void {
+/**
+ * Shows a change of one video in every list before the server is asked. Returns
+ * how to take it back: what left a list returns to its place.
+ */
+export function changed(card: Partial<Card> & { id: string }): () => void {
+  const back: (() => void)[] = [];
   lists.forEach((list, key) => {
     if (!key.startsWith('videos')) return;
     const { store } = list as List<Card>;
     const current = store.get();
-    if (!current?.items.some((item) => item.id === card.id)) return;
+    const at = current?.items.findIndex((item) => item.id === card.id) ?? -1;
+    if (!current || at < 0) return;
+    const was = current.items[at];
     const leaves = key.includes('"forYou"') && (card.watched || card.rating === -1);
-    const items = leaves ? current.items.filter((item) => item.id !== card.id) : current.items.map((item) => (item.id === card.id ? { ...item, ...card } : item));
-    store.replace({ ...current, items, total: current.total - (current.items.length - items.length) });
+    const put = (items: Card[], total: number) => store.replace({ ...(store.get() ?? current), items, total });
+    put(leaves ? current.items.filter((item) => item !== was) : current.items.map((item) => (item === was ? { ...was, ...card } : item)), current.total - (leaves ? 1 : 0));
+    back.push(() => {
+      const now = store.get();
+      if (!now) return;
+      const there = now.items.some((item) => item.id === was.id);
+      if (there) put(now.items.map((item) => (item.id === was.id ? was : item)), now.total);
+      else if (leaves) put([...now.items.slice(0, at), was, ...now.items.slice(at)], now.total + 1);
+    });
   });
+  return () => back.forEach((undo) => undo());
 }
 
 /** The list the user opened a video from, for what comes next. */

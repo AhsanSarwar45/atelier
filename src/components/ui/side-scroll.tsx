@@ -14,11 +14,15 @@ import { cn } from '@/lib/utils';
 const FADE = '2.5rem';
 const MASK = 'linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent)';
 
-export function SideScroll({ children, className, contentClassName }: {
+export function SideScroll({ children, className, paneClassName, contentClassName, arrows = 'xs' }: {
   children: ReactNode;
   className?: string;
+  /** On the part that scrolls. */
+  paneClassName?: string;
   /** On the row itself. */
   contentClassName?: string;
+  /** The size of the buttons at its ends. `--arrows-at` moves them from the middle. */
+  arrows?: 'xs' | 'icon';
 }) {
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const [more, setMore] = useState({ start: false, end: false });
@@ -51,7 +55,7 @@ export function SideScroll({ children, className, contentClassName }: {
     <div className={cn('relative min-w-0', className)}>
       <div
         ref={setPane}
-        className="overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={cn('overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', paneClassName)}
         style={{ '--fade-start': more.start ? FADE : '0px', '--fade-end': more.end ? FADE : '0px', ...mask } as CSSProperties}
       >
         <div className={cn('flex w-max min-w-full', contentClassName)}>{children}</div>
@@ -64,12 +68,12 @@ export function SideScroll({ children, className, contentClassName }: {
               key={side}
               type="button"
               variant="secondary"
-              size="xs"
+              size={arrows}
               mode="icon"
               tabIndex={-1}
               aria-hidden="true"
               onClick={() => slide(way)}
-              className={cn('absolute top-1/2 -translate-y-1/2 rounded-full shadow-md [@media(pointer:coarse)]:hidden', side === 'start' ? 'left-0' : 'right-0')}
+              className={cn('absolute top-[var(--arrows-at,50%)] -translate-y-1/2 rounded-full shadow-md [@media(pointer:coarse)]:hidden', side === 'start' ? (arrows === 'xs' ? 'left-0' : 'left-3') : arrows === 'xs' ? 'right-0' : 'right-3')}
             >
               <Icon />
             </Button>
