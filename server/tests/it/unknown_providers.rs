@@ -22,7 +22,7 @@ fn commands(app: &App) -> Vec<Value> {
         json!({"type": "provider.logout"}),
         json!({"type": "provider.models", "profileId": null}),
         json!({"type": "provider-defaults.read"}),
-        json!({"type": "provider-defaults.write", "defaults": {"model": "x"}}),
+        json!({"type": "provider-defaults.write", "kind": "model", "value": "x"}),
         json!({"type": "plugin.catalogue"}),
         json!({"type": "plugin.detail", "id": "x"}),
         json!({"type": "session.start", "projectId": app.project["id"], "projectPath": project, "cwd": project, "permissionMode": "default"}),

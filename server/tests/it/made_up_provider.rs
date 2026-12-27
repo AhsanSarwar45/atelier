@@ -175,7 +175,7 @@ async fn its_settings_defaults_and_instruction_files_are_its_own() {
     assert_eq!((read["files"].as_array().map(Vec::len), read["files"][0]["layer"].as_str()), (Some(1), Some("shop")), "{read}");
     ask(&app, "made-up", "provider-settings.write", json!({"layer": "shop", "patch": {"grind": "fine"}})).await;
     assert_eq!(read_json(&app.root.join("home/.mkup/shop.json")), json!({"grind": "fine"}));
-    ask(&app, "made-up", "provider-defaults.write", json!({"defaults": {"model": "small-one"}})).await;
+    ask(&app, "made-up", "provider-defaults.write", json!({"kind": "model", "value": "small-one"})).await;
     assert_eq!(read_json(&app.root.join("home/.mkup/shop.json")), json!({"grind": "fine", "model": "small-one"}));
     let files = app.command(json!({"type": "agent-files.list", "projectPath": app.project["path"]})).await;
     assert!(files["creatable"].as_array().unwrap().iter().any(|file| file["provider"] == "made-up" && file["path"].as_str().unwrap().ends_with("/MADEUP.md")), "{files}");
@@ -208,7 +208,7 @@ async fn a_provider_that_can_only_chat_says_so_everywhere() {
         ("accounts", json!({"type": "profile.create", "name": "Second"})),
         ("accounts", json!({"type": "profile.signin.start", "profileId": "system"})),
         ("accounts", json!({"type": "provider.logout"})),
-        ("defaults", json!({"type": "provider-defaults.write", "defaults": {"model": "x"}})),
+        ("defaults", json!({"type": "provider-defaults.write", "kind": "model", "value": "x"})),
         ("settings", json!({"type": "provider-settings.read", "scope": "account"})),
         ("mcp", json!({"type": "mcp.add", "scope": "account", "source": "user", "id": "x", "config": {"command": "true"}})),
         ("plugins", json!({"type": "plugin.install", "scope": "account", "id": "x"})),
