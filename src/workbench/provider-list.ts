@@ -47,6 +47,8 @@ export interface ProviderInfo {
   name: string;
   /** The name of its program, as its maker writes it. */
   cliName: string;
+  /** The name of its settings page, when that is not the name of its program. */
+  settingsName?: string;
   available: boolean;
   path: string | null;
   availabilityReason?: string | null;

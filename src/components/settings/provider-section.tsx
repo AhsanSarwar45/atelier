@@ -34,9 +34,9 @@ export interface ProviderTabDef {
 
 /** A section of a settings screen for each provider whose settings Atelier can show. */
 export function providerSections(providers: ProviderInfo[], hint: string): SettingsSectionDef[] {
-  return providersThatCan(providers, 'settings').map(({ provider, name, cliName }) => ({
+  return providersThatCan(providers, 'settings').map(({ provider, name, cliName, settingsName }) => ({
     id: provider,
-    label: cliName ?? name,
+    label: settingsName ?? cliName ?? name,
     hint,
     icon: <ProviderIcon provider={provider} />,
   }));
