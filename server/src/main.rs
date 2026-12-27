@@ -602,6 +602,10 @@ async fn serve(open_browser: bool) {
     // across what it watches (docs/grids.md, "Row search").
     routes::workbench::watch_grids(workbench_state.clone());
 
+    // Finds and scores videos, once the user has enabled it. Until then it
+    // does nothing at all (docs/designs/sift.md).
+    let sift = atelier::sift::Switch::new(database.clone(), workbench_state.clone(), data_dir.clone());
+
     // What reruns workflow runs' Wait checks and starts scheduled workflows
     // on new items (docs/designs/workflows.md).
     routes::workbench::workflow_runs::watch(workbench_state.clone());
@@ -827,6 +831,7 @@ async fn serve(open_browser: bool) {
             "/api/workbench",
             routes::workbench::router(workbench_state.clone()),
         )
+        .nest("/api", atelier::sift::routes(sift.clone()))
         // What the app takes on disk, and the rules that clear old chats
         // (routes/storage.rs).
         .nest("/api", routes::storage::storage_routes(storage_state))

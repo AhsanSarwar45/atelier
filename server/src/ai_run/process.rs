@@ -5,10 +5,13 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::time::Instant;
 
 use super::{Failure, FailureKind};
+#[cfg(unix)]
+use crate::launch::end_group;
+use crate::launch::Group;
 use crate::provider_cli::one_shot::{Heard, OneShot};
 
 /// How long a provider may wait for a connection. One of them has no limit
@@ -24,30 +27,9 @@ const MOST_ERRORS: u64 = 64 * 1024;
 
 pub(super) struct Status {
     pub success: bool,
+    /// Something else ended it, such as the system when memory ran out.
+    pub killed: bool,
     pub errors: String,
-}
-
-/// A process and every process it started, ended when this is dropped.
-struct Group(Child);
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        // `id` is `None` once the process was read as ended. Its group is
-        // then ended by `end_group`, before its number can be given again.
-        #[cfg(unix)]
-        if let Some(id) = self.0.id() {
-            end_group(id);
-        }
-    }
-}
-
-#[cfg(unix)]
-fn end_group(leader: u32) {
-    if let Ok(leader) = i32::try_from(leader) {
-        // SAFETY: `kill` takes two numbers and touches no memory. The process
-        // was made the leader of a group of its own.
-        unsafe { libc::kill(-leader, libc::SIGKILL) };
-    }
 }
 
 /// Run `command` with `input` on its stdin and give `once` each line it
@@ -126,7 +108,8 @@ pub(super) async fn talk(mut command: Command, input: Vec<u8>, once: &dyn OneSho
                 None => tokio::time::timeout(LAST_WORDS, talking).await.map_or((String::new(), Ok(())), |(_, errors, answered)| (errors, answered)),
             };
             answered?;
-            Ok(Status { success: status.is_some_and(|status| status.is_ok_and(|status| status.success())), errors })
+            let status = status.and_then(Result::ok);
+            Ok(Status { success: status.is_some_and(|status| status.success()), killed: status.is_some_and(was_killed), errors })
         };
         match tokio::time::timeout_at(deadline, whole).await {
             Ok(ended) => ended,
@@ -135,4 +118,16 @@ pub(super) async fn talk(mut command: Command, input: Vec<u8>, once: &dyn OneSho
     };
     drop(group);
     (heard, ended)
+}
+
+#[cfg(unix)]
+fn was_killed(status: std::process::ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    // A program that starts the agent passes its end on as 128 + the signal.
+    status.signal() == Some(libc::SIGKILL) || status.code() == Some(128 + libc::SIGKILL)
+}
+
+#[cfg(not(unix))]
+fn was_killed(_: std::process::ExitStatus) -> bool {
+    false
 }

@@ -124,6 +124,7 @@ fn outcome(kind: FailureKind) -> &'static str {
         FailureKind::TimedOut => "timed-out",
         FailureKind::WrongFormat => "wrong-format",
         FailureKind::Refused => "refused",
+        FailureKind::Stopped => "stopped",
         FailureKind::Unavailable | FailureKind::Failed => "failed",
     }
 }

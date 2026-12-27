@@ -544,6 +544,10 @@ impl ChatDb {
     pub async fn spend(&self) -> Result<Vec<Spend>, String> {
         self.read(|store, _| store.spend()).await
     }
+    /// The tokens every chat on an account used since `since`.
+    pub async fn account_tokens(&self, provider: String, profile: Option<String>, since: String) -> Result<i64, String> {
+        self.read(move |store, _| store.account_tokens(&provider, profile.as_deref(), &since)).await
+    }
     pub async fn tool_details(
         &self,
         session: String,

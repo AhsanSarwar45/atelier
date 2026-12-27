@@ -1,0 +1,65 @@
+{
+  "type": "object",
+  "properties": {
+    "checks": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "integer"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "partly",
+              "disputed",
+              "false",
+              "unverified"
+            ]
+          },
+          "finding": {
+            "type": "string"
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "claim",
+          "verdict",
+          "finding",
+          "links"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "speaker": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "checks",
+    "speaker"
+  ],
+  "additionalProperties": false
+}

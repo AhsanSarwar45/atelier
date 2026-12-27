@@ -89,6 +89,9 @@ async fn topics_take_turns_and_long_videos_come_last() {
     app.until("videos?view=all", "the first topic is searched", |now| now["total"] == 5).await;
     app.topic("Second", &["turnb00000", "turnb00001", "turnb00002", "turnb00003"]).await;
     app.until("videos?view=all", "the second topic is searched", |now| now["total"] == 9).await;
+    // Only videos whose titles were looked at take part, so both topics are ready first.
+    app.until_asked(json!({"kind": "ai", "step": "firstLook"}), 2).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     app.put("settings", json!({"paused": false})).await;
     app.until("videos?view=all&filter=scored", "all are scored", |now| now["total"] == 9).await;
     let order = order(&app).await;

@@ -72,8 +72,12 @@ async fn a_refused_identity_is_followed_by_the_next() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_is_visible_and_pauses_the_background() {
     let app = sift(json!({})).await;
+    // They are found, and none is looked up before YouTube refuses.
+    app.put("settings", json!({"paused": true})).await;
     app.topic("Economy", &["refused001", "refused002"]).await;
+    app.until("videos/yt:refused001", "it is found", |now| now["id"] == "yt:refused001").await;
     app.world(json!({"refuse": ["*"]})).await;
+    app.put("settings", json!({"paused": false})).await;
     app.post("videos/yt:refused001/prepare", json!({"opened": true})).await;
     let now = app.until("status", "the refusal is shown", |now| now["sources"]["youtube"]["state"] == "refusing").await;
     assert!(now["sources"]["youtube"]["retryAt"].is_string(), "{now}");

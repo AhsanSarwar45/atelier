@@ -115,10 +115,12 @@ def media(seconds, track):
         if not os.path.exists(path):
             if track in SIZES:
                 width, height, rate = SIZES[track]
-                what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate=10:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
-                        "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", "20", "-pix_fmt", "yuv420p"]
+                # Hours of video are made in seconds and stay small.
+                fps, rate = (10, rate) if seconds <= 600 else (1, max(rate // 10, 10))
+                what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", str(2 * fps), "-pix_fmt", "yuv420p"]
             else:
-                what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k"]
+                what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k" if seconds <= 600 else "16k"]
             subprocess.run(["ffmpeg", "-v", "error", "-y", *what, "-movflags", "+dash+global_sidx+frag_keyframe" if track in SIZES else "+dash+global_sidx",
                             "-frag_duration", "2000000", path + ".part.mp4"], check=True)
             os.replace(path + ".part.mp4", path)
@@ -306,8 +308,10 @@ def answer(given):
     made = made_up(schema)
     numbered = [json.loads(line) for line in prompt.splitlines() if re.match(r'\{"n": ?\d+', line)]
     if step == "plan":
+        # The topic is in every phrase, so each topic can find videos of its own.
+        topic = (re.search(r"^Topic: (.*)$", prompt, re.M) or [None, ""])[1]
         for at, one in enumerate(made["subjects"]):
-            one.update({key: f"{key} phrase {at}" for key in one if key != "name"}, name=f"Subject {at}")
+            one.update({key: f"{topic} {key} phrase {at}" for key in one if key != "name"}, name=f"Subject {at}")
     if step == "reading":
         made["sections"] = [{**made_up(schema["properties"]["sections"]["items"]), "at": 0, "name": "All of it"}]
         made["claims"] = [{**made_up(schema["properties"]["claims"]["items"]), "claim": "Prices rose in spring", "at": 1}]
@@ -414,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
         given = json.loads(body or b"{}")
         if path == "/_state":
             with LOCK:
+                if list(given.get("search", {})) == ["*"]:
+                    STATE["search"] = {}  # From now on every phrase finds the same.
                 merge(STATE, given)
             self.send({})
         elif path == "/_reset":

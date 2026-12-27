@@ -4,7 +4,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
-use super::super::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use super::super::one_shot::{Asked, Failed, Heard, ModelSize, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct ClaudeOnce;
@@ -12,6 +12,14 @@ pub struct ClaudeOnce;
 impl OneShot for ClaudeOnce {
     fn supports(&self) -> Supports {
         Supports { images: true, web: true, sources: true, server: true, schema: true }
+    }
+
+    fn model(&self, size: ModelSize) -> Option<&'static str> {
+        Some(match size {
+            ModelSize::Large => "opus",
+            ModelSize::Medium => "sonnet",
+            ModelSize::Small => "haiku",
+        })
     }
 
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {

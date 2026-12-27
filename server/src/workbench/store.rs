@@ -2926,6 +2926,17 @@ fn belongs_to_its_project(
         found
     }
 
+    /// The tokens every chat on an account used since `since`. `profile` is
+    /// `None` for the computer's own account.
+    pub fn account_tokens(&self, provider: &str, profile: Option<&str>, since: &str) -> rusqlite::Result<i64> {
+        self.connection.query_row(
+            "SELECT COALESCE(SUM(turn.total), 0) FROM turn JOIN session ON session.id = turn.session_id
+             WHERE turn.provider = ?1 AND turn.at >= ?3 AND COALESCE(NULLIF(session.profile, 'system'), '') = COALESCE(?2, '')",
+            params![provider, profile, since],
+            |row| row.get(0),
+        )
+    }
+
     /// A call's whole input, output and change, as it was sent: the chat's
     /// items keep only the start of each.
     pub fn tool_details(&self, session_id: &str, tool_id: &str) -> rusqlite::Result<Option<Value>> {

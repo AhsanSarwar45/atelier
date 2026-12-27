@@ -1,0 +1,146 @@
+{
+  "type": "object",
+  "properties": {
+    "sections": {
+      "type": "array",
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "worth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "at",
+          "name",
+          "summary",
+          "worth"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "claims": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "analysis",
+              "prediction"
+            ]
+          },
+          "support": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "partial",
+              "none",
+              "wrong"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "at",
+          "kind",
+          "support",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "document_or_data",
+              "research",
+              "independent_expert",
+              "first_hand",
+              "news",
+              "government_or_military",
+              "state_media",
+              "think_tank",
+              "company",
+              "advocacy",
+              "unnamed",
+              "other"
+            ]
+          },
+          "interest": {
+            "type": "string"
+          },
+          "used_for": {
+            "type": "string",
+            "enum": [
+              "facts",
+              "analysis",
+              "both"
+            ]
+          },
+          "trust": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "caution",
+              "weak"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "interest",
+          "used_for",
+          "trust",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "sections",
+    "claims",
+    "sources"
+  ],
+  "additionalProperties": false
+}

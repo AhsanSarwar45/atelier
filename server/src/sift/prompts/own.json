@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "properties": {
+    "videos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "c": {
+                  "type": "integer"
+                },
+                "match": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "c",
+                "match",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "n",
+          "criteria"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "videos"
+  ],
+  "additionalProperties": false
+}

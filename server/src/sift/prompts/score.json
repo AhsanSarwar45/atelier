@@ -1,0 +1,160 @@
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "ai_evidence": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "properties": {
+          "quote": {
+            "type": "string"
+          },
+          "quote_en": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote",
+          "quote_en",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ai_use": {
+      "type": "string",
+      "enum": [
+        "none",
+        "assisted",
+        "partly_verbatim",
+        "verbatim"
+      ]
+    },
+    "ai_confidence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "sources_note": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "reasoning_note": {
+      "type": "string"
+    },
+    "reasoning": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "relevance": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "firsthand": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "research": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "flow": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "insight": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "calm": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "title": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "visuals": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "stance": {
+      "type": "string",
+      "enum": [
+        "favourable",
+        "critical",
+        "balanced",
+        "none"
+      ]
+    },
+    "stance_note": {
+      "type": "string"
+    },
+    "common_view": {
+      "type": "string",
+      "enum": [
+        "agrees",
+        "disagrees",
+        "none"
+      ]
+    },
+    "common_view_note": {
+      "type": "string"
+    },
+    "presentation": {
+      "type": "string"
+    },
+    "title_en": {
+      "type": "string"
+    },
+    "verdict": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "summary",
+    "ai_evidence",
+    "ai_use",
+    "ai_confidence",
+    "sources_note",
+    "sources",
+    "reasoning_note",
+    "reasoning",
+    "relevance",
+    "firsthand",
+    "research",
+    "flow",
+    "insight",
+    "calm",
+    "title",
+    "visuals",
+    "stance",
+    "stance_note",
+    "common_view",
+    "common_view_note",
+    "presentation",
+    "title_en",
+    "verdict"
+  ],
+  "additionalProperties": false
+}

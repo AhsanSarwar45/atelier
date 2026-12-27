@@ -1,0 +1,234 @@
+//! What the user chose for Sift.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::points::{self, Range};
+use super::store::Store;
+use crate::provider_cli::{self, one_shot::ModelSize};
+
+const NAME: &str = "settings";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub ai: Ai,
+    pub paused: bool,
+    /// Most videos scored a day.
+    pub daily_limit: u32,
+    /// How often topics are searched; 0 is never by itself.
+    pub search_minutes: u32,
+    /// The languages the user understands.
+    pub languages: Vec<String>,
+    /// What each criterion takes away at worst and adds at best.
+    pub criteria: BTreeMap<String, Range>,
+    /// What the player does with each kind of SponsorBlock segment: `skip`,
+    /// `show` or `off`.
+    pub segments: BTreeMap<String, String>,
+    pub background_translation: bool,
+    pub notifications: Notifications,
+    pub usage: Usage,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Ai {
+    pub scoring: Choice,
+    pub sorting: Choice,
+    pub translation: Choice,
+}
+
+/// An agent for one part of the work. What is empty follows scoring's.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Choice {
+    pub provider: Option<String>,
+    pub profile: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Notifications {
+    pub enabled: bool,
+    pub from: f64,
+    pub per_day: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Usage {
+    /// The share of the account's weekly usage at which the background waits.
+    pub limit_percent: f64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let segments = [
+            ("sponsor", "skip"), ("selfpromo", "skip"), ("interaction", "skip"), ("intro", "show"),
+            ("outro", "show"), ("preview", "show"), ("filler", "off"), ("music_offtopic", "off"),
+        ];
+        Self {
+            ai: Ai::default(),
+            paused: false,
+            daily_limit: 120,
+            search_minutes: 60,
+            languages: vec!["en".into()],
+            criteria: points::defaults(),
+            segments: segments.map(|(name, action)| (name.to_string(), action.to_string())).into(),
+            background_translation: true,
+            notifications: Notifications::default(),
+            usage: Usage::default(),
+        }
+    }
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { enabled: true, from: 95.0, per_day: 3 }
+    }
+}
+
+impl Default for Usage {
+    fn default() -> Self {
+        Self { limit_percent: 5.0 }
+    }
+}
+
+/// A part of Sift's work that an AI does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Scoring,
+    Sorting,
+    Translation,
+}
+
+impl Settings {
+    /// Whether the user understands `language` (`en`, `en-GB`).
+    pub fn understands(&self, language: &str) -> bool {
+        let base = |code: &str| code.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
+        self.languages.iter().any(|known| base(known) == base(language))
+    }
+
+    /// The agent for `part`, or `None` while no model was chosen for it.
+    pub fn agent(&self, part: Part) -> Option<Choice> {
+        let main = &self.ai.scoring;
+        let own = match part {
+            Part::Scoring => main,
+            Part::Sorting => &self.ai.sorting,
+            Part::Translation => &self.ai.translation,
+        };
+        let follows = own.provider.is_none() || own.provider == main.provider && own.profile.is_none();
+        let provider = own.provider.clone().or_else(|| main.provider.clone())?;
+        let size = match part {
+            Part::Scoring => return main.model.is_some().then(|| main.clone()),
+            Part::Sorting => ModelSize::Medium,
+            Part::Translation => ModelSize::Small,
+        };
+        let model = own.model.clone().or_else(|| usual(&provider, size))?;
+        Some(Choice { profile: if follows { main.profile.clone() } else { own.profile.clone() }, provider: Some(provider), model: Some(model), effort: own.effort.clone() })
+    }
+}
+
+/// The model of a provider that Sift chooses by itself.
+pub fn usual(provider: &str, size: ModelSize) -> Option<String> {
+    provider_cli::find(provider)?.one_shot()?.model(size).map(String::from)
+}
+
+/// The agents that can score: they read images and name the pages a search found.
+pub fn offered() -> Vec<Value> {
+    provider_cli::all().iter()
+        .filter_map(|cli| Some((cli.provider(), cli.one_shot()?.supports())))
+        .filter(|(_, can)| can.images && can.web && can.sources && can.schema)
+        .map(|(provider, can)| json!({"provider": provider, "images": can.images, "webSearch": can.sources,
+            "model": usual(provider, ModelSize::Large), "effort": "high"}))
+        .collect()
+}
+
+/// The settings in use. Reading them asks no database.
+pub struct Holder(RwLock<Arc<Settings>>);
+
+impl Holder {
+    pub fn open(store: &Store) -> Result<Self, String> {
+        Ok(Self(RwLock::new(Arc::new(store.kept(NAME)?.unwrap_or_default()))))
+    }
+
+    pub fn now(&self) -> Arc<Settings> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Change what `changes` names and keep the rest.
+    pub fn change(&self, store: &Store, changes: &Value) -> Result<Arc<Settings>, String> {
+        let mut held = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let next = held.with(changes)?;
+        store.keep(NAME, &next)?;
+        *held = Arc::new(next);
+        Ok(held.clone())
+    }
+
+    /// The settings after `changes`, which are not kept yet.
+    pub fn with(&self, changes: &Value) -> Result<Settings, String> {
+        self.now().with(changes)
+    }
+
+    pub fn replace(&self, next: Settings) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(next);
+    }
+}
+
+/// Keep `settings` as part of a larger change.
+pub fn keep(db: &rusqlite::Transaction, settings: &Settings) -> Result<(), String> {
+    let text = serde_json::to_string(settings).map_err(|error| error.to_string())?;
+    db.execute("INSERT INTO setting VALUES (?1, ?2) ON CONFLICT DO UPDATE SET value = excluded.value", (NAME, text)).map(drop).map_err(|error| error.to_string())
+}
+
+impl Settings {
+    fn with(&self, changes: &Value) -> Result<Self, String> {
+        let mut whole = serde_json::to_value(self).map_err(|error| error.to_string())?;
+        merge(&mut whole, changes);
+        let next: Self = serde_json::from_value(whole).map_err(|error| format!("These settings are not valid: {error}"))?;
+        next.check(self)?;
+        Ok(next)
+    }
+
+    fn check(&self, before: &Settings) -> Result<(), String> {
+        if let Some(provider) = self.ai.scoring.provider.as_deref().filter(|_| self.ai.scoring != before.ai.scoring) {
+            if !offered().iter().any(|one| one["provider"] == provider) {
+                return Err(format!("{provider} cannot score videos: scoring needs image input and web search."));
+            }
+        }
+        for own in [&self.ai.sorting, &self.ai.translation] {
+            if let Some(provider) = own.provider.as_deref() {
+                if !provider_cli::one_shot_providers().any(|known| known == provider) {
+                    return Err(format!("{provider} cannot answer without a chat."));
+                }
+            }
+        }
+        if let Some((name, _)) = self.criteria.iter().find(|(name, range)| !points::known(name) || ![range.low, range.high].iter().all(|points| (-100.0..=100.0).contains(points))) {
+            return Err(format!("The points of {name} are not between -100 and 100."));
+        }
+        if let Some((name, action)) = self.segments.iter().find(|(_, action)| !["skip", "show", "off"].contains(&action.as_str())) {
+            return Err(format!("{action} is not an action for {name}."));
+        }
+        if !(0.0..=100.0).contains(&self.usage.limit_percent) || !(0.0..=100.0).contains(&self.notifications.from) {
+            return Err("A percentage is not between 0 and 100.".into());
+        }
+        Ok(())
+    }
+}
+
+/// Put `changes` into `whole`, object by object. `null` empties a value.
+fn merge(whole: &mut Value, changes: &Value) {
+    match (whole, changes) {
+        (Value::Object(whole), Value::Object(changes)) => {
+            for (name, change) in changes {
+                merge(whole.entry(name.clone()).or_insert(Value::Null), change);
+            }
+        }
+        (whole, change) => *whole = change.clone(),
+    }
+}

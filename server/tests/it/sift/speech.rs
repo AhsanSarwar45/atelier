@@ -30,6 +30,7 @@ async fn it_stops_after_five_minutes_without_work() {
     app.put("settings", json!({"searchMinutes": 0})).await;
     app.topic("Economy", &["silent0001"]).await;
     app.scored("yt:silent0001").await;
+    app.until("videos/yt:silent0001", "its last work, the sound report, is done", |now| now["soundReport"].is_object()).await;
     assert!(program(&app).is_some());
     app.later(240.0, 1.0);
     tokio::time::sleep(Duration::from_secs(2)).await;

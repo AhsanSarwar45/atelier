@@ -1046,6 +1046,16 @@ impl WorkbenchState {
         self.account_usage_with(provider, profile, false).await
     }
 
+    /// The same reading, taken now, whatever was read before.
+    pub(crate) async fn account_usage_now(&self, provider: &str, profile: Option<&str>) -> Result<Value, String> {
+        let key = usage_key(provider, profile.unwrap_or(crate::workbench::profiles::SYSTEM));
+        // Kept, not removed: a reading that fails falls back on it.
+        if let Some((at, _)) = self.usage_cache.lock().await.get_mut(&key) {
+            *at = at.checked_sub(usage_max_age(&key)).unwrap_or(*at);
+        }
+        self.account_usage(provider, profile).await
+    }
+
     /// The same reading, with `breakdown` also asking what is driving the
     /// account's usage when that was last read more than half an hour ago.
     /// Claude builds it by reading every transcript of the last seven days, so
