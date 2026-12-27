@@ -941,8 +941,9 @@ impl PermissionBroker {
 }
 
 impl ElicitationBroker {
+    /// Whether the agent still waits for the answer to `id`.
     async fn is_pending(&self, id: &str) -> bool {
-        self.pending.lock().await.contains_key(id)
+        self.pending.lock().await.get(id).is_some_and(|question| !question.answer.is_closed())
     }
 
     async fn answer(&self, id: &str, value: Value) -> Result<(), String> {
@@ -981,10 +982,22 @@ impl ElicitationBroker {
         Ok((question.custom_fields.clone(), question.native_questions))
     }
 
+    /// The form a waiting question came with.
+    async fn question_schema(&self, id: &str) -> Value {
+        self.pending.lock().await.get(id).and_then(|question| question.schema.clone()).unwrap_or_default()
+    }
+
+    /// End the agent's wait for every answer. A question stays open for the
+    /// user, who can still answer it (`WorkbenchRegistry::answer_question`); a
+    /// sign-in link closes, since only the agent that sent it can use it.
     async fn cancel_all(&self) {
         let pending = std::mem::take(&mut *self.pending.lock().await);
         for (_, question) in pending {
-            let _ = question.answer.send(json!({"action":"decline"}));
+            let _ = question.answer.send(if question.schema.is_some() {
+                json!({"action":"decline","staysOpen":true})
+            } else {
+                json!({"action":"decline"})
+            });
         }
     }
 
@@ -1454,7 +1467,11 @@ fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
     visible
         .into_iter()
         .map(|(id, property)| {
-            let variants = property["oneOf"].as_array().or_else(|| property["anyOf"].as_array());
+            // A question with several answers may list its choices under `items`.
+            let multiple = property["type"] == "array";
+            let lists_choices = |of: &Value| ["oneOf", "anyOf", "enum"].iter().any(|key| of[*key].is_array());
+            let choices = if multiple && lists_choices(&property["items"]) { &property["items"] } else { property };
+            let variants = choices["oneOf"].as_array().or_else(|| choices["anyOf"].as_array());
             let options = variants
                 .into_iter()
                 .flatten()
@@ -1469,7 +1486,7 @@ fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
                         "preview":option.pointer("/_meta/_claude~1askUserQuestionOption/preview")
                     }))
                 })
-                .chain(property["enum"].as_array().into_iter().flatten().map(|value| {
+                .chain(choices["enum"].as_array().into_iter().flatten().map(|value| {
                     let id = value.as_str().map(str::to_string)
                         .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default());
                     json!({"id":id,"label":id})
@@ -1480,7 +1497,6 @@ fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
             } else {
                 options
             };
-            let multiple = property["type"] == "array";
             let prompt = one_question
                 .then_some(message)
                 .flatten()
@@ -1611,11 +1627,15 @@ async fn elicitation(
             native_questions,
         },
     );
+    let questions = elicitation_fields(&raw["requestedSchema"], Some(request.message.as_str()));
+    // A secret is never sent as a message, so nothing can answer a question
+    // for one once the agent stops waiting.
+    let secret = questions.iter().any(|question| question["secret"] == true);
     let asked = match request.mode {
         ElicitationMode::Form(_) => event(json!({
             "type":"question.requested", "sessionId":local_session_id, "seq":0, "at":now(),
             "requestId":request_id, "blocking":true,
-            "questions":elicitation_fields(&raw["requestedSchema"], Some(request.message.as_str())), "acp":raw
+            "questions":questions, "acp":raw
         }))?,
         ElicitationMode::Url(_) => event(json!({
             "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
@@ -1640,12 +1660,14 @@ async fn elicitation(
         } else {
             "ask.resolved"
         };
-        let resolution = vec![event(json!({
-            "type":resolved_type, "sessionId":local_session_id, "seq":0, "at":now(),
-            "requestId":request_id, "askId":request_id,
-            "answers":response["answers"], "chosen":response["action"]
-        }))?];
-        database.append_many(resolution).await.map_err(acp_error)?;
+        if secret || response["staysOpen"] != true {
+            let resolution = vec![event(json!({
+                "type":resolved_type, "sessionId":local_session_id, "seq":0, "at":now(),
+                "requestId":request_id, "askId":request_id,
+                "answers":response["answers"], "chosen":response["action"]
+            }))?];
+            database.append_many(resolution).await.map_err(acp_error)?;
+        }
         let wire = if accepted {
             json!({"action":"accept","content":typed_elicitation_content(&raw["requestedSchema"], &response["content"])})
         } else {
@@ -1977,6 +1999,29 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
         return Err("the message is empty".to_string());
     }
     Ok(content)
+}
+
+/// An agent takes a written answer in place of the choices. Where a question
+/// takes several answers the user may give both, so the choices are written
+/// before the text.
+fn with_choices_written(schema: &Value, answers: &[Value]) -> Vec<Value> {
+    let mut answers = answers.to_vec();
+    for answer in &mut answers {
+        let several = answer["questionId"].as_str().is_some_and(|id| schema["properties"][id]["type"] == "array");
+        let Some(custom) = answer["customText"].as_str().map(str::trim).filter(|text| several && !text.is_empty()) else {
+            continue;
+        };
+        let given = answer["optionIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain([custom])
+            .collect::<Vec<_>>()
+            .join(", ");
+        answer["customText"] = json!(given);
+    }
+    answers
 }
 
 fn question_answer_content(
@@ -2445,11 +2490,15 @@ impl AcpDriver {
             from,
         )
         .await?;
-        let mut accepted = if active {
-            // Sent instead of an answer: the question is closed as not
-            // answered first, so the agent is not left asking it while the
-            // message waits behind the answer it is owed (bw-1duw.1).
+        // Sent instead of an answer: the question is closed as not answered
+        // first, so the agent is not left asking it while the message waits
+        // behind the answer it is owed (bw-1duw.1). Only the user's own message
+        // is that; one Atelier or another chat sent (it carries `from`) leaves
+        // the question open, and the agent reads it once the user has answered.
+        if !from.is_some_and(Value::is_object) {
             self.elicitations.dismiss_questions().await;
+        }
+        let mut accepted = if active {
             self.control(|reply| Control::Steer {
                 content,
                 suppress_echo: true,
@@ -3773,6 +3822,11 @@ impl AcpDriver {
             }
             CommandKind::QuestionAnswer => {
                 let id = command.at("requestId").as_str().unwrap_or_default();
+                // The agent stopped waiting for this answer. The registry sends
+                // it as a message instead.
+                if !self.elicitations.is_pending(id).await {
+                    return Ok(json!({"ok":false,"pending":false}));
+                }
                 let (custom_fields, native_questions) =
                     self.elicitations.question_shape(id).await?;
                 let answers = command
@@ -3781,7 +3835,12 @@ impl AcpDriver {
                     .and_then(|response| response["answers"].as_array())
                     .cloned()
                     .unwrap_or_default();
-                let content = question_answer_content(&answers, &custom_fields, native_questions);
+                let schema = self.elicitations.question_schema(id).await;
+                let content = question_answer_content(
+                    &with_choices_written(&schema, &answers),
+                    &custom_fields,
+                    native_questions,
+                );
                 self.elicitations
                     .answer(
                         id,
@@ -5804,6 +5863,68 @@ mod tests {
         assert_eq!(fields[1]["allowCustom"], true);
     }
 
+    /// Claude puts the choices of a question with several answers in `items`.
+    #[test]
+    fn a_question_with_several_answers_keeps_its_options() {
+        let fields = elicitation_fields(
+            &json!({"properties":{
+                "question_0":{"type":"array","title":"Checks","description":"Which checks?","items":{"anyOf":[
+                    {"const":"Unit tests","title":"Unit tests","description":"Fast",
+                     "_meta":{"_claude/askUserQuestionOption":{"preview":"**Preview**"}}},
+                    {"const":"Browser tests","title":"Browser tests"}
+                ]}},
+                "levels":{"type":"array","title":"Levels","items":{"type":"integer","enum":[1,2]}}
+            }}),
+            None,
+        );
+        let options = |at: usize| fields[at]["options"].as_array().unwrap().iter().map(|option| option["id"].clone()).collect::<Vec<_>>();
+        let checks = fields.iter().position(|field| field["id"] == "question_0").unwrap();
+        assert_eq!(fields[checks]["selection"], "multiple");
+        assert_eq!(options(checks), ["Unit tests", "Browser tests"], "OPTIONS MISSING from a question with several answers");
+        assert_eq!(fields[checks]["options"][0]["description"], "Fast");
+        assert_eq!(fields[checks]["options"][0]["preview"], "**Preview**");
+        assert_eq!(fields[checks]["allowCustom"], false, "a free answer was offered that the agent does not take");
+        assert_eq!(options(1 - checks), ["1", "2"]);
+    }
+
+    /// Stop and Interrupt end the agent's wait for an answer, not the question:
+    /// the user can still answer it. A secret is never sent as a message, so a
+    /// question for one closes with the agent's wait.
+    #[tokio::test]
+    async fn stopping_leaves_the_question_open_unless_it_is_for_a_secret() {
+        // Codex marks a secret this way. The protocol takes no "password" format.
+        for (meta, stays_open) in [(Value::Null, true), (json!({"codex":{"isSecret":true}}), false)] {
+            let root = tempfile::tempdir().unwrap();
+            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let session = test_session("working");
+            database.create_session(session.clone()).await.unwrap();
+            let broker = Arc::new(ElicitationBroker::default());
+            let mut field = json!({"type":"string","title":"Database"});
+            if !meta.is_null() {
+                field["_meta"] = meta;
+            }
+            let request = serde_json::from_value(json!({
+                "sessionId":"remote-1", "mode":"form", "message":"Which database?",
+                "requestedSchema":{"type":"object","properties":{"db":field},"required":["db"]}
+            }))
+            .unwrap();
+            let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone())
+                .await
+                .expect("the question is taken");
+            broker.cancel_all().await;
+            let reply = serde_json::to_value(answering.await.unwrap()).unwrap();
+            assert_ne!(reply["action"], "accept", "the agent was told the question is answered");
+            let page = database.transcript_items(session.id.clone(), None, 10).await.unwrap();
+            let card = page.items.iter().find(|item| item["kind"] == "question").unwrap();
+            assert!(card["answers"].is_null());
+            if stays_open {
+                assert_ne!(card["unanswered"], true, "QUESTION CLOSED by Stop");
+            } else {
+                assert_eq!(card["unanswered"], true, "a question for a secret is still open after Stop");
+            }
+        }
+    }
+
     #[test]
     fn native_question_companions_fold_into_one_rich_shared_field() {
         let schema = json!({"properties":{
@@ -5841,6 +5962,22 @@ mod tests {
         assert_eq!(content["question_0_custom"], "A custom route");
         assert_eq!(content["__atelier_note_question_0"], "Keep the fallback");
         assert!(!content.contains_key("question_0"));
+    }
+
+    #[test]
+    fn a_written_answer_keeps_the_choices_ticked_beside_it() {
+        let schema = json!({"properties":{
+            "question_0":{"type":"array","items":{"anyOf":[{"const":"Unit tests"},{"const":"Browser tests"}]}},
+            "question_1":{"type":"string","oneOf":[{"const":"Now"}]}
+        }});
+        let written = with_choices_written(&schema, &[
+            json!({"questionId":"question_0", "optionIds":["Unit tests","Browser tests"], "customText":" Lint "}),
+            json!({"questionId":"question_1", "optionIds":[], "customText":"Later"}),
+        ]);
+        assert_eq!(written[0]["customText"], "Unit tests, Browser tests, Lint");
+        assert_eq!(written[1]["customText"], "Later");
+        let ticked = json!({"questionId":"question_0", "optionIds":["Unit tests"]});
+        assert_eq!(with_choices_written(&schema, std::slice::from_ref(&ticked)), [ticked]);
     }
 
     #[test]

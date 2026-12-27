@@ -682,6 +682,12 @@ impl ChatDb {
     pub async fn still_driving(&self) -> Result<Vec<String>, String> {
         self.request(Command::StillDriving).await
     }
+    pub async fn open_questions(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
+        self.read(move |store, _| store.open_questions(&session_id)).await
+    }
+    pub async fn open_approvals(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
+        self.read(move |store, _| store.open_approvals(&session_id)).await
+    }
     pub async fn unfinished_tools(&self, session_id: String) -> Result<Vec<String>, String> {
         self.read(move |store, _| {
             store.unfinished_tools(&session_id)

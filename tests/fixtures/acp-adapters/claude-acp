@@ -435,6 +435,60 @@ async function longCommand(id, params) {
  * this state is what its orchestrator must be told about.
  */
 const ASK_PERMISSION = 'ask permission';
+/**
+ * Two questions in one form, one of them with several answers, in the shape
+ * Claude's adapter sends them (`askUserQuestionsToCreateRequest`).
+ */
+const ASK_BOTH = 'ask which database and which checks';
+const BOTH_QUESTIONS = {
+  question_0: {
+    type: 'string', title: 'Database', description: 'Which database should the service use?',
+    oneOf: [
+      { const: 'PostgreSQL', title: 'PostgreSQL', description: 'One primary, simple to run.' },
+      { const: 'CockroachDB', title: 'CockroachDB', description: 'Several regions, more to operate.' },
+    ],
+  },
+  question_1: {
+    type: 'array', title: 'Checks', description: 'Which checks should run before a merge?',
+    items: {
+      anyOf: [
+        { const: 'Unit tests', title: 'Unit tests', description: 'Seconds.' },
+        { const: 'Browser tests', title: 'Browser tests', description: 'About five minutes.' },
+        { const: 'Benchmarks', title: 'Benchmarks', description: 'Needs a quiet computer.' },
+      ],
+    },
+  },
+};
+for (const id of Object.keys(BOTH_QUESTIONS)) {
+  BOTH_QUESTIONS[`${id}_custom`] = {
+    type: 'string', title: 'Other', description: 'Type your own answer instead of choosing an option above (optional).',
+    _meta: { _askUserQuestionCustomAnswer: { questionId: id, isCustomAnswer: true } },
+  };
+}
+/** What Atelier sends when the agent that asked is no longer waiting. */
+const ANSWER_AS_MESSAGE = /My answers? to your questions?:/;
+
+async function askBoth(id, params) {
+  const sessionId = params?.sessionId;
+  asking += 1;
+  const reply = await ask({
+    id: asking,
+    method: 'elicitation/create',
+    params: {
+      mode: 'form', sessionId, message: 'Please answer the following questions.',
+      requestedSchema: { type: 'object', properties: BOTH_QUESTIONS },
+    },
+  });
+  if (!stillOpen(id, sessionId)) return;
+  say({
+    method: 'session/update',
+    params: { sessionId, update: {
+      sessionUpdate: 'agent_message_chunk', messageId: `both-${id}-${process.pid}`,
+      content: { type: 'text', text: `Given: ${JSON.stringify(reply.result?.content ?? reply.result?.action)}` },
+    } },
+  });
+  endTurn(id, sessionId, 'end_turn');
+}
 /** Runs `atelier sudo request`, whose output is the card of the root grant named here. */
 const ASK_ROOT_ACCESS = /ask for root access ([\w-]+)/;
 /** A worker's report to its orchestrator, which the orchestrator only notes. */
@@ -701,7 +755,11 @@ async function turn(id, params) {
   }
   const reminded = asked.match(REMINDED);
   if (reminded) await reportOutcome(reminded[1].replace(/^'|'$/g, ''));
-  if (asked.includes(SAY_YOU_READ) || reminded) {
+  if (asked.includes(ASK_BOTH)) {
+    await askBoth(id, params);
+    return;
+  }
+  if (asked.includes(SAY_YOU_READ) || ANSWER_AS_MESSAGE.test(asked) || reminded) {
     const outcome = asked.match(REPORT_OUTCOME);
     if (outcome && !reminded) await reportOutcome(outcome[1]);
     say({

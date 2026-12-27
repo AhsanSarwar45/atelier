@@ -22,7 +22,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { PinActions, PinRow } from '@/workbench/pin-row';
-import type { AskOption } from '@/workbench/protocol';
+import type { AskOption, WbpCommand } from '@/workbench/protocol';
 import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
 import { sendCommand, type TranscriptItem } from '@/workbench/use-session';
 
@@ -32,9 +32,35 @@ function OpenCard({ pinned, children, ...card }: { pinned: boolean; children: Re
   return <Panel tone="attention" inset="md" {...card}>{children}</Panel>;
 }
 
+/** Sends a card's answer. A failure is kept until the next attempt. */
+function useAnswer() {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = (answer: WbpCommand) => {
+    setSending(true);
+    setError(null);
+    // The card is redrawn as answered when the answer arrives in the chat.
+    sendCommand(answer).catch((reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setSending(false);
+    });
+  };
+  return { sending, error, send };
+}
+
+/** Why an answer was not sent. */
+function AnswerError({ children }: { children: string | null }) {
+  return children && <p role="alert" className="text-sm text-danger [overflow-wrap:anywhere]">{children}</p>;
+}
+
 /** What sends an answer, where every pin has its answers when it is in one. */
-function Footer({ pinned, children }: { pinned: boolean; children: ReactNode }) {
-  return <div className="mt-3">{pinned ? <PinActions>{children}</PinActions> : <div className="flex justify-end">{children}</div>}</div>;
+function Footer({ pinned, error, children }: { pinned: boolean; error: string | null; children: ReactNode }) {
+  return (
+    <div className="mt-3 space-y-2">
+      <AnswerError>{error}</AnswerError>
+      {pinned ? <PinActions>{children}</PinActions> : <div className="flex justify-end">{children}</div>}
+    </div>
+  );
 }
 
 /**
@@ -77,7 +103,7 @@ export const PermissionCard = memo(function PermissionCard({
   /** Drawn as a pin that says this. */
   says?: string;
 }) {
-  const [pending, setPending] = useState<string | null>(null);
+  const { sending, error, send } = useAnswer();
   const [answer, setAnswer] = useState('');
   // What it says about who is asking. A brief where the row had one, and the
   // plain fact where it did not: either way the user is told this is not the
@@ -164,7 +190,7 @@ export const PermissionCard = memo(function PermissionCard({
       // beside it — the two answers to the question offered with equal
       // weight (bw-t26l.20).
       variant={refuses(o.kind) ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'primary'}
-      disabled={pending !== null}
+      disabled={sending}
       data-testid={`permission-${o.id}`}
       // The option's id is the agent's own word — Claude says
       // "allow-once", another agent says something else — while its ACP
@@ -172,12 +198,7 @@ export const PermissionCard = memo(function PermissionCard({
       // the button so anything looking for "the one that allows" can ask
       // for the kind rather than guess at a vocabulary (bw-t26l.20).
       data-ask-kind={o.kind}
-      onClick={() => {
-        setPending(o.id);
-        void sendCommand({ type: 'ask.answer', sessionId, askId, optionId: o.id }).catch(() =>
-          setPending(null),
-        );
-      }}
+      onClick={() => send({ type: 'ask.answer', sessionId, askId, optionId: o.id })}
     >
       {o.label}
     </Button>
@@ -187,22 +208,19 @@ export const PermissionCard = memo(function PermissionCard({
       className="flex min-w-64 flex-1 gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!answer.trim() || pending !== null) return;
-        setPending('text');
-        void sendCommand({ type: 'ask.answer', sessionId, askId, optionId: 'text', value: answer }).catch(() =>
-          setPending(null),
-        );
+        if (!answer.trim() || sending) return;
+        send({ type: 'ask.answer', sessionId, askId, optionId: 'text', value: answer });
       }}
     >
       <Input
         type={secret ? 'password' : 'text'}
         value={answer}
         onChange={(event) => setAnswer(event.target.value)}
-        disabled={pending !== null}
+        disabled={sending}
         aria-label="Answer"
         className="min-w-0 flex-1"
       />
-      <Button type="submit" size="sm" disabled={!answer.trim() || pending !== null}>Answer</Button>
+      <Button type="submit" size="sm" disabled={!answer.trim() || sending}>Answer</Button>
     </form>
   );
 
@@ -210,6 +228,7 @@ export const PermissionCard = memo(function PermissionCard({
     return (
       <PinRow says={says} detail={(from || detail || link) && <>{from}{detail}{link}</>} actions={buttons.length > 0 && buttons}>
         {typed && <div className="flex">{typed}</div>}
+        <AnswerError>{error}</AnswerError>
       </PinRow>
     );
   }
@@ -231,6 +250,7 @@ export const PermissionCard = memo(function PermissionCard({
         {buttons}
         {typed}
       </div>
+      {error && <div className="mt-2"><AnswerError>{error}</AnswerError></div>}
     </Panel>
   );
 });
@@ -246,7 +266,7 @@ export const PlanProposalCard = memo(function PlanProposalCard({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
-  const [pending, setPending] = useState(false);
+  const { sending, error, send } = useAnswer();
   const action = item.actions.find((candidate) => candidate.id === selected) ?? null;
 
   if (item.status === 'proposed' && item.actions.length === 0) {
@@ -306,20 +326,19 @@ export const PlanProposalCard = memo(function PlanProposalCard({
           onChange={(event) => setFeedback(event.target.value)}
         />
       )}
-      <Footer pinned={pinned}>
+      <Footer pinned={pinned} error={error}>
         <Button
           size="sm"
-          disabled={!action || pending || (action.acceptsFeedback === true && !feedback.trim())}
+          disabled={!action || sending || (action.acceptsFeedback === true && !feedback.trim())}
           onClick={() => {
             if (!action) return;
-            setPending(true);
-            void sendCommand({
+            send({
               type: 'plan.respond', sessionId, proposalId: item.id,
               response: { actionId: action.id, ...(feedback.trim() ? { feedback: feedback.trim() } : {}) },
-            }).catch(() => setPending(false));
+            });
           }}
         >
-          {pending ? 'Sending…' : 'Continue'}
+          {sending ? 'Sending…' : 'Continue'}
         </Button>
       </Footer>
     </OpenCard>
@@ -351,7 +370,7 @@ export const QuestionCard = memo(function QuestionCard({
       optionIds: [], custom: question.selection === 'text', customText: '', note: '', noteOpen: false,
     }]),
   ));
-  const [pending, setPending] = useState(false);
+  const { sending, error, send } = useAnswer();
   const change = (questionId: string, update: (draft: DraftQuestionAnswer) => DraftQuestionAnswer) => {
     setDrafts((current) => ({ ...current, [questionId]: update(current[questionId]!) }));
   };
@@ -515,13 +534,12 @@ export const QuestionCard = memo(function QuestionCard({
           );
         })}
       </div>
-      <Footer pinned={pinned}>
+      <Footer pinned={pinned} error={error}>
         <Button
           size="sm"
-          disabled={!complete || pending}
+          disabled={!complete || sending}
           onClick={() => {
-            setPending(true);
-            void sendCommand({
+            send({
               type: 'question.answer', sessionId, requestId: item.id,
               response: { answers: item.questions.map((question) => {
                 const draft = drafts[question.id]!;
@@ -531,10 +549,10 @@ export const QuestionCard = memo(function QuestionCard({
                   ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
                 };
               }) },
-            }).catch(() => setPending(false));
+            });
           }}
         >
-          {pending ? 'Sending…' : 'Answer'}
+          {sending ? 'Sending…' : 'Answer'}
         </Button>
       </Footer>
     </OpenCard>

@@ -117,6 +117,34 @@ fn deleting_a_chat_that_held_a_task_names_its_project() {
     assert!(named(&changed, "tasks", "p1", None), "releasing a deleted chat's task was not named: {changed:?}");
 }
 
+/// A question can be answered after its chat stopped, so it is on the waiting
+/// list of a chat in any state: asking, settling and removing one are named. A
+/// permission of a chat that is not stopped on one is not on the list.
+#[test]
+fn a_stopped_chats_question_names_its_project_whenever_it_changes() {
+    let (_directory, mut store) = a_store();
+    store.create_session(&a_chat("chat-1")).unwrap();
+    let write = |store: &Store, sql: &str| {
+        let before = latest(store.connection()).unwrap();
+        store.connection().execute(sql, []).unwrap();
+        named(&since(store.connection(), before).unwrap(), "asks", "p1", None)
+    };
+    let insert = |key: &str| {
+        format!("INSERT INTO transcript_item (session_id, item_key, position, updated_seq, visible, json) VALUES ('chat-1', '{key}', 1 + (SELECT count(*) FROM transcript_item), 1, 1, '{{}}')")
+    };
+
+    assert!(write(&store, &insert("question:q1")), "asking was not named");
+    assert!(write(&store, "UPDATE transcript_item SET json = '{\"answers\":[]}' WHERE item_key = 'question:q1'"), "answering was not named");
+    assert!(write(&store, "DELETE FROM transcript_item WHERE item_key = 'question:q1'"), "removing was not named");
+    assert!(!write(&store, &insert("ask:a1")), "a permission nobody can answer was named");
+
+    store.connection().execute(&insert("question:q2"), []).unwrap();
+    let before = latest(store.connection()).unwrap();
+    store.delete_session("chat-1").unwrap();
+    let changed = since(store.connection(), before).unwrap();
+    assert!(named(&changed, "asks", "p1", None), "deleting a chat with an open question was not named: {changed:?}");
+}
+
 /// Task types and the tasks switch are kept in files, where no trigger sees
 /// them. Recording their change puts them in the same log.
 #[test]

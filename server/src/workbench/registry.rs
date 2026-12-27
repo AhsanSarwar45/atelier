@@ -1,5 +1,6 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod questions;
 mod reload;
 use reload::ReloadState;
 
@@ -588,9 +589,13 @@ async fn supervise_driver(
                 // Every prompt a chat's agent gets passes here, whichever
                 // way it was sent, so queued notes go with the next one.
                 let (command, notes) = with_queued_notes(&queued, &session_id, command);
+                let moving_on = command.kind == CommandKind::PromptSend && questions::is_users_own(command.at("from"));
+                let asked = if moving_on { questions::asked_before(&database, &session_id).await } else { Vec::new() };
                 let result = driver.command(&command).await;
                 if result.is_err() {
                     queue_again(&queued, &session_id, notes);
+                } else {
+                    questions::moved_on(&database, &session_id, asked).await;
                 }
                 let detached = result
                     .as_ref()
@@ -719,6 +724,8 @@ pub struct WorkbenchRegistry {
     /// Notes about the other chats of a project queued for each chat between
     /// turns, sent with its next message (`note`, docs/designs/team-chats.md).
     queued: QueuedNotes,
+    /// The answers on their way to a chat (`answer_question`).
+    answering: questions::Answering,
 }
 
 /// Notes queued for each chat until its next message, oldest first.
@@ -878,6 +885,7 @@ impl WorkbenchRegistry {
             supervising: Arc::default(),
             owned: Default::default(),
             queued: Default::default(),
+            answering: Default::default(),
         }
     }
 
@@ -1311,6 +1319,12 @@ impl WorkbenchRegistry {
             // Even a dropped completion callback leaves no active status. The
             // table is released first: every command looks in it, and none of
             // them should wait for this chat's database write.
+            // A chat another agent already has is that agent's to answer for.
+            if ours || !live.read().await.contains_key(&session_id) {
+                if let Err(error) = questions::agent_ended(&database, &session_id).await {
+                    tracing::warn!(session_id, %error, "what an ended agent left open could not be closed");
+                }
+            }
             if ours {
                 let _ = super::status::reconcile(&database, &session_id, None).await;
             }
@@ -3416,6 +3430,7 @@ impl WorkbenchRegistry {
                 self.launch(command).await?;
                 self.driver_command(command).await
             }
+            CommandKind::QuestionAnswer => self.answer_question(command).await,
             // Saved by the app whether or not the agent is running; it is not
             // the agent's setting (docs/designs/orchestrator-workers.md).
             CommandKind::SessionWorkers => self.set_workers(command).await,
@@ -3574,6 +3589,12 @@ impl WorkbenchRegistry {
             waiting["pushed"] = json!(false);
             note_queued(&self.database, session_id, &waiting, false).await?;
             return Err(error);
+        }
+        // Closed now rather than once the turn has ended and the message goes,
+        // so the card does not wait for an answer the user chose not to give.
+        if questions::is_users_own(&queued["from"]) {
+            let asked = questions::asked_before(&self.database, session_id).await;
+            questions::moved_on(&self.database, session_id, asked).await;
         }
         Ok(queued)
     }

@@ -549,6 +549,15 @@ const UNFINISHED_TOOLS_SQL: &str = r#"SELECT substr(item_key,6) FROM transcript_
      AND json_extract(json,'$.status') = 'running'
      AND COALESCE(json_extract(json,'$.endedAt'),0) = 0"#;
 
+/// Whether a permission, question or plan in the transcript still waits for the
+/// user, read from its card's `json`. A plan with nothing to choose is only
+/// published.
+const OPEN_ASK: &str = "item_key >= 'ask:' AND item_key < 'ask;' AND json_extract(json,'$.chosen') IS NULL";
+const OPEN_QUESTION: &str = "item_key >= 'question:' AND item_key < 'question;'
+     AND json_extract(json,'$.answers') IS NULL AND json_extract(json,'$.unanswered') IS NULL";
+const OPEN_PLAN: &str = "item_key >= 'plan:' AND item_key < 'plan;'
+     AND json_extract(json,'$.status') = 'proposed' AND json_array_length(json,'$.actions') > 0";
+
 /// What every connection, the writer and each reader, reads the file with.
 ///
 /// SQLite's own default is a 2 MB page cache, too small to hold even the
@@ -1252,21 +1261,34 @@ fn belongs_to_its_project(
     }
 
     /// Run once as the app starts, when no provider is attached to any chat.
-    /// A permission, question or plan still open in a transcript was asked by
-    /// a process that is gone, so each is closed as one nobody answered;
-    /// otherwise it would wait again beside the chat's next question.
+    /// A permission or plan still open in a transcript was asked by a process
+    /// that is gone, so each is closed as one nobody answered; otherwise it
+    /// would wait again beside the chat's next question. A question stays
+    /// open, since its answer can go as a message, unless it is for a secret
+    /// or the user has written to the chat since.
     pub fn mark_all_dormant(&self) -> rusqlite::Result<usize> {
-        for (prefix, open, closed) in [
-            ("ask", "json_extract(json, '$.chosen') IS NULL", format!("json_set(json, '$.chosen', '{}')", super::lifecycle::NOBODY_ANSWERED)),
-            ("question", "json_extract(json, '$.answers') IS NULL AND json_extract(json, '$.unanswered') IS NULL", "json_set(json, '$.unanswered', json('true'))".into()),
-            ("plan", "json_extract(json, '$.status') = 'proposed' AND json_array_length(json, '$.actions') > 0",
-             format!("json_set(json, '$.status', 'dismissed', '$.actionId', '{}')", super::lifecycle::NOBODY_ANSWERED)),
+        let nobody = super::lifecycle::NOBODY_ANSWERED;
+        for (open, closed) in [
+            (OPEN_ASK.to_string(), format!("json_set(json, '$.chosen', '{nobody}')")),
+            (
+                format!(
+                    "{OPEN_QUESTION} AND (
+                       EXISTS (SELECT 1 FROM json_each(transcript_item.json, '$.questions') asked
+                                WHERE json_extract(asked.value, '$.secret') = 1)
+                       OR EXISTS (SELECT 1 FROM transcript_item later
+                                   WHERE later.session_id = transcript_item.session_id
+                                     AND later.position > transcript_item.position
+                                     AND later.item_key >= 'message:' AND later.item_key < 'message;'
+                                     AND json_extract(later.json, '$.role') = 'user'
+                                     AND json_extract(later.json, '$.from') IS NULL
+                                     AND json_extract(later.json, '$.parentId') IS NULL))"
+                ),
+                "json_set(json, '$.unanswered', json('true'))".to_string(),
+            ),
+            (OPEN_PLAN.to_string(), format!("json_set(json, '$.status', 'dismissed', '$.actionId', '{nobody}')")),
         ] {
             self.connection.execute(
-                &format!(
-                    "UPDATE transcript_item SET json = {closed}
-                      WHERE session_id IN (SELECT id FROM session) AND item_key >= '{prefix}:' AND item_key < '{prefix};' AND {open}"
-                ),
+                &format!("UPDATE transcript_item SET json = {closed} WHERE session_id IN (SELECT id FROM session) AND {open}"),
                 [],
             )?;
         }
@@ -1946,6 +1968,28 @@ fn belongs_to_its_project(
             .collect::<rusqlite::Result<Vec<String>>>();
         ids
     }
+    /// The questions chat `session_id` asked that the user has not answered,
+    /// oldest first, as their cards.
+    pub fn open_questions(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+        self.open_cards(session_id, OPEN_QUESTION)
+    }
+
+    /// The permissions and plans that wait for the user in chat `session_id`.
+    pub fn open_approvals(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
+        let mut cards = self.open_cards(session_id, OPEN_ASK)?;
+        cards.extend(self.open_cards(session_id, OPEN_PLAN)?);
+        Ok(cards)
+    }
+
+    fn open_cards(&self, session_id: &str, open: &str) -> rusqlite::Result<Vec<Value>> {
+        let cards = self
+            .connection
+            .prepare_cached(&format!("SELECT json FROM transcript_item WHERE session_id = ?1 AND {open} ORDER BY position"))?
+            .query_map([session_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(cards.iter().filter_map(|card| serde_json::from_str(card).ok()).collect())
+    }
+
     /// The tool calls this chat started since its transcript last began and
     /// never reported the end of.
     pub fn unfinished_tools(&self, session_id: &str) -> rusqlite::Result<Vec<String>> {

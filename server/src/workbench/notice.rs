@@ -218,7 +218,7 @@ pub async fn worth_saying(
 
     // What waits on the user besides the chats' own questions, newest first
     // among the needs-action rows like everything else, minus what they cleared.
-    let mut items = waiting_rows(chats, &names, &sessions, |noticed| !noticed.read).await?;
+    let mut items = waiting_rows(chats, &names, &sessions, |_, noticed| !noticed.read).await?;
     items.reverse();
     rows.splice(0..0, items);
 
@@ -239,7 +239,7 @@ async fn waiting_rows(
     chats: &ChatDb,
     names: &HashMap<String, String>,
     sessions: &[crate::workbench::store::Session],
-    keep: impl Fn(&crate::workbench::waiting::Noticed) -> bool,
+    keep: impl Fn(&crate::workbench::waiting::Waiting, &crate::workbench::waiting::Noticed) -> bool,
 ) -> Result<Vec<Row>, String> {
     let items = crate::workbench::waiting::all(chats, None).await?;
     let noticed = chats.read_tasks(|store| crate::workbench::waiting::noticed(store.connection())).await?;
@@ -247,9 +247,14 @@ async fn waiting_rows(
         sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     Ok(items
         .into_iter()
-        // What a chat itself asks is said by the chat's own row, once.
-        .filter(|item| item.shows.announced && item.ask.is_none())
-        .filter(|item| keep(&noticed.get(&item.key).cloned().unwrap_or_default()))
+        .filter(|item| item.shows.announced)
+        // What a chat itself asks is said by the chat's own row, once. It has
+        // that row while its agent waits; a question outlives its agent.
+        .filter(|item| {
+            let chat = item.session_id.as_deref().and_then(|id| sessions.get(id));
+            item.ask.is_none() || chat.is_none_or(|chat| chat.state != "waiting_permission")
+        })
+        .filter(|item| keep(item, &noticed.get(&item.key).cloned().unwrap_or_default()))
         .filter_map(|item| {
             let project_name = names.get(&item.project_id)?.clone();
             let chat = item.session_id.as_deref().and_then(|id| sessions.get(id).copied());
@@ -285,7 +290,9 @@ async fn waiting_rows(
 }
 
 /// The items waiting on the user that no device has been told about and they
-/// has not already read, each as the row a push is made from.
+/// has not already read, each as the row a push is made from. What a chat
+/// asks is pushed by its state when it is asked (`worth_pushing`), and its
+/// agent ending is no news.
 ///
 /// The watcher asks this whenever a task or grid changes. An item is said
 /// once: the watcher writes it down as announced before it sends, and an item
@@ -294,7 +301,7 @@ async fn waiting_rows(
 pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Result<Vec<Row>, String> {
     let names = nameable(projects, false)?;
     let sessions = chats.list_sessions(None).await?;
-    waiting_rows(chats, &names, &sessions, |noticed| !noticed.read && !noticed.announced).await
+    waiting_rows(chats, &names, &sessions, |item, noticed| item.ask.is_none() && !noticed.read && !noticed.announced).await
 }
 
 /// Whether this one chat, in the state it has just reached, is worth telling a
@@ -696,6 +703,37 @@ mod tests {
         let pushed = waiting_worth_pushing(&board, &projects).await.unwrap().len()
             + usize::from(worth_pushing(&board, &projects, "chat-1", "waiting_permission").await.unwrap().is_some());
         assert_eq!(pushed, 1, "one permission is pushed more than once");
+    }
+
+    /// A question is one row however its chat stands: the chat's own while the
+    /// agent waits, and the question's once the agent has ended. Its agent
+    /// ending is no news for a device, which was told when it was asked.
+    #[tokio::test]
+    async fn a_question_stays_in_the_tray_once_after_its_agent_ends() {
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
+        let asked = serde_json::json!({
+            "type": "question.requested", "sessionId": "chat-1", "seq": 0, "at": WHEN, "requestId": "question-1", "blocking": true,
+            "questions": [{"id": "db", "header": "Database", "prompt": "Which database?", "selection": "single", "options": [], "allowCustom": true, "secret": false}],
+        });
+        board.append(serde_json::from_value(asked).unwrap()).await.unwrap();
+
+        let rows = worth_saying(&board, &projects, false).await.unwrap();
+        assert_eq!(rows.len(), 1, "the tray says one question more than once: {rows:?}");
+        assert_eq!(rows[0].item, None);
+
+        for ended in ["dormant", "stopped", "errored"] {
+            let state = crate::workbench::store::SessionPatch { state: Some(ended.into()), ..Default::default() };
+            board.update_session("chat-1".into(), state, None).await.unwrap();
+            let rows = worth_saying(&board, &projects, false).await.unwrap();
+            let said: Vec<_> = rows.iter().filter(|row| row.item.is_some()).map(|row| (row.says.as_str(), row.name.as_str())).collect();
+            assert_eq!(said, [("Question: Database", "Chat chat-1")], "{ended}");
+            assert!(rows.iter().all(|row| row.needs_action || row.item.is_none()));
+            assert!(waiting_worth_pushing(&board, &projects).await.unwrap().is_empty(), "a question was pushed because its agent ended ({ended})");
+        }
     }
 
     /// Put one of each thing that waits on the user into the board's task

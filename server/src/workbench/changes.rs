@@ -85,9 +85,10 @@ fn stamp(kind: &str, key: &str, detail: &str) -> String {
     )
 }
 
-/// A chat stopping on a permission, question or plan, being released, and
-/// asking or settling one while stopped: when what the chat asks the user
-/// changes (`waiting.rs`), and at no other write to these busy tables.
+/// A chat stopping on a permission or plan, being released, and asking or
+/// settling one while stopped, and a question being asked, settled or removed
+/// in any chat: when what the chat asks the user changes (`waiting.rs`), and at
+/// no other write to these busy tables.
 /// (trigger, when it fires, the project it belongs to.)
 const ASKS: &[(&str, &str, &str)] = &[
     (
@@ -98,10 +99,18 @@ const ASKS: &[(&str, &str, &str)] = &[
     ("change_asks_deleted", "DELETE ON session WHEN OLD.state = 'waiting_permission'", "OLD.project_id"),
     ("change_asks_insert", "INSERT ON transcript_item WHEN", ASKING_PROJECT),
     ("change_asks_update", "UPDATE ON transcript_item WHEN", ASKING_PROJECT),
+    // A deleted chat's cards go before the chat itself does.
+    (
+        "change_asks_removed",
+        "DELETE ON transcript_item WHEN OLD.item_key >= 'question:' AND OLD.item_key < 'question;'
+           AND EXISTS (SELECT 1 FROM session WHERE id = OLD.session_id)",
+        "(SELECT project_id FROM session WHERE id = OLD.session_id)",
+    ),
 ];
 const ASKING_PROJECT: &str = "(SELECT project_id FROM session WHERE id = NEW.session_id)";
 const ASKING_ITEM: &str = "substr(NEW.item_key, 1, instr(NEW.item_key, ':')) IN ('ask:', 'question:', 'plan:')
-    AND EXISTS (SELECT 1 FROM session WHERE id = NEW.session_id AND state = 'waiting_permission')";
+    AND EXISTS (SELECT 1 FROM session WHERE id = NEW.session_id
+                  AND (state = 'waiting_permission' OR NEW.item_key >= 'question:' AND NEW.item_key < 'question;'))";
 
 /// Create the log and (re)create its triggers, so a changed definition
 /// applies to a database made before it. Runs after every watched table

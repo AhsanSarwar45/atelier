@@ -3715,16 +3715,17 @@ async fn command(
     // already driven does not, and need not pay for a reading.
     let attaches = match command.kind {
         CommandKind::SessionStart | CommandKind::SessionResume => true,
-        CommandKind::PromptSend => match command.fields.get("sessionId").and_then(Value::as_str) {
+        CommandKind::PromptSend | CommandKind::QuestionAnswer => match command.fields.get("sessionId").and_then(Value::as_str) {
             Some(id) => !state.registry.has_driver(id).await,
             None => false,
         },
         _ => false,
     };
     // The user's own message, sent or pushed from their queue, carries a run
-    // they stopped on. Before the prompt goes, so a stage the agent reports
-    // at once finds its run running. Other chats' messages go through `tell_chat` instead.
-    if matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush) {
+    // they stopped on, and so does their answer to its question. Before the
+    // prompt goes, so a stage the agent reports at once finds its run running.
+    // Other chats' messages go through `tell_chat` instead.
+    if matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::QuestionAnswer) {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::resumed_by_owner(&state, session).await;
         }

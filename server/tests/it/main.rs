@@ -69,6 +69,7 @@ mod queued_message_migration;
 mod claude_workflows;
 mod live_names_the_version;
 mod pins_by_importance;
+mod questions_after_stop;
 mod provider_model_default;
 mod provider_model_lists;
 mod provider_updates;

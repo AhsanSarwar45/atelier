@@ -61,7 +61,7 @@ pub const TOPICS: &[&str] = &["tasks", "grids", "asks", "rootAccess"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Importance {
-    /// An agent is stopped until the user answers.
+    /// An agent is stopped until the user answers, or ended before they did.
     Blocking,
     /// Finished work, or a change to it, for the user to decide on.
     Important,
@@ -280,10 +280,13 @@ fn proposals(connection: &Connection, project: Option<&str>) -> rusqlite::Result
     rows.collect()
 }
 
-/// The open permissions, questions and plans of every chat stopped on one.
+/// The open permissions and plans of every chat stopped on one, and the open
+/// questions of every chat.
 ///
-/// An ask is open to answer only while the provider that asked is attached,
-/// which is when its chat is `waiting_permission` (`status::resolve`).
+/// A permission or plan is open to answer only while the provider that asked
+/// is attached, which is when its chat is `waiting_permission`
+/// (`status::resolve`). A question can be answered whether or not its agent
+/// still runs (`WorkbenchRegistry::answer_question`).
 fn asks(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
     let mut statement = connection.prepare(
         "SELECT s.project_id, s.id, i.json,
@@ -293,7 +296,7 @@ fn asks(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<
            CROSS JOIN transcript_item i
              ON i.session_id = s.id AND i.item_key >= k.kind || ':' AND i.item_key < k.kind || ';'
            LEFT JOIN session_notice n ON n.session_id = s.id
-          WHERE s.state = 'waiting_permission' AND (?1 IS NULL OR s.project_id = ?1)
+          WHERE (s.state = 'waiting_permission' OR k.kind = 'question') AND (?1 IS NULL OR s.project_id = ?1)
           ORDER BY i.position",
     )?;
     let rows: Vec<(String, String, String, String)> = statement
