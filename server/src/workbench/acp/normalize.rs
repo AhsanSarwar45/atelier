@@ -2488,7 +2488,7 @@ impl AcpNormalizer {
                 for field in ["efforts","collaborationModes","configOptions"] {
                     self.menu[field] = translated[field].clone();
                 }
-                if provider != super::super::local::PROVIDER {
+                if provider != crate::provider_cli::adapters::local::PROVIDER {
                     self.menu["models"] = translated["models"].clone();
                 }
                 vec![

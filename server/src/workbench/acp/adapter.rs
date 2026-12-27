@@ -43,7 +43,7 @@ fn external_runtime(provider: &str) -> Option<&'static ExternalRuntime> {
 }
 
 fn executable_name(provider: &str) -> String {
-    let provider = if provider == super::super::local::PROVIDER {
+    let provider = if provider == crate::provider_cli::adapters::local::PROVIDER {
         "goose"
     } else {
         provider
@@ -56,7 +56,7 @@ fn executable_name(provider: &str) -> String {
 }
 
 fn env_name(provider: &str) -> String {
-    let provider = if provider == super::super::local::PROVIDER {
+    let provider = if provider == crate::provider_cli::adapters::local::PROVIDER {
         "goose"
     } else {
         provider
@@ -116,8 +116,8 @@ fn launch_config_at(
         super::super::external::OWNER_ENV,
         super::super::external::owner_token(),
     );
-    if provider == super::super::local::PROVIDER {
-        let (runtime, model) = super::super::local::decode_model(model?)?;
+    if provider == crate::provider_cli::adapters::local::PROVIDER {
+        let (runtime, model) = crate::provider_cli::adapters::local::decode_model(model?)?;
         let root = crate::identity::data_dir()?.join("goose");
         // Older versions installed board hooks in a plugin under this home;
         // they are removed before the session reads it.
@@ -131,8 +131,8 @@ fn launch_config_at(
             .env("GOOSE_PROVIDER", runtime.provider())
             .env("GOOSE_MODEL", model);
         return Some(match runtime {
-            super::super::local::Runtime::Ollama => config.env("OLLAMA_HOST", runtime.endpoint()),
-            super::super::local::Runtime::OpenAiCompatible => {
+            crate::provider_cli::adapters::local::Runtime::Ollama => config.env("OLLAMA_HOST", runtime.endpoint()),
+            crate::provider_cli::adapters::local::Runtime::OpenAiCompatible => {
                 let endpoint = runtime.endpoint();
                 let host = endpoint.strip_suffix("/v1").unwrap_or(&endpoint);
                 config
@@ -215,7 +215,7 @@ pub fn availability(provider: &str) -> Availability {
             reason: Some(format!("the bundled {provider} ACP adapter was not found")),
         };
     };
-    if provider == super::super::local::PROVIDER {
+    if provider == crate::provider_cli::adapters::local::PROVIDER {
         return Availability {
             available: true,
             adapter: Some(adapter),
@@ -361,11 +361,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let adapter = root
             .path()
-            .join(executable_name(super::super::super::local::PROVIDER));
+            .join(executable_name(crate::provider_cli::adapters::local::PROVIDER));
         std::fs::write(&adapter, b"adapter").unwrap();
         assert!(launch_config_at(
             adapter.clone(),
-            super::super::super::local::PROVIDER,
+            crate::provider_cli::adapters::local::PROVIDER,
             None,
             None,
             None
@@ -373,7 +373,7 @@ mod tests {
         .is_none());
         assert!(launch_config_at(
             adapter,
-            super::super::super::local::PROVIDER,
+            crate::provider_cli::adapters::local::PROVIDER,
             Some("ollama::qwen"),
             None,
             None

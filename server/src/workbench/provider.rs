@@ -89,8 +89,8 @@ impl NativeProviderFactory {
                             );
                         }
                     }
-                } else if session.provider == super::local::PROVIDER {
-                    let models = json!(super::local::catalog().await);
+                } else if session.provider == crate::provider_cli::adapters::local::PROVIDER {
+                    let models = json!(crate::provider_cli::adapters::local::catalog().await);
                     if let Ok(menu) = database.steering_menu(session.id.clone()).await {
                         if let Some(event) = refreshed_local_menu(menu, &session.id, models) {
                             let _ = database.append(event).await;
@@ -335,7 +335,7 @@ pub(super) fn new_session(
     accounts: &super::profiles::Profiles,
 ) -> Result<Session, String> {
     let provider = required(command, "provider")?.to_string();
-    if provider != "claude" && provider != "codex" && provider != super::local::PROVIDER {
+    if provider != "claude" && provider != "codex" && provider != crate::provider_cli::adapters::local::PROVIDER {
         return Err(format!("unknown provider {provider}"));
     }
     let project_path = required(command, "projectPath")?.to_string();
@@ -942,14 +942,14 @@ impl SessionFactory for NativeProviderFactory {
             // the answer — so pick it, and keep the menu for the case where the
             // runtime offers nothing at all (bw-u6cl.7).
             let offered = if create
-                && session.provider == super::local::PROVIDER
+                && session.provider == crate::provider_cli::adapters::local::PROVIDER
                 && session.model.is_none()
             {
-                let models = super::local::catalog().await;
+                let models = crate::provider_cli::adapters::local::catalog().await;
                 let remembered = database
-                    .last_model_for_provider(super::local::PROVIDER.to_string())
+                    .last_model_for_provider(crate::provider_cli::adapters::local::PROVIDER.to_string())
                     .await?;
-                session.model = super::local::preferred_model(&models, remembered.as_deref());
+                session.model = crate::provider_cli::adapters::local::preferred_model(&models, remembered.as_deref());
                 Some(models)
             } else {
                 None
@@ -980,7 +980,7 @@ impl SessionFactory for NativeProviderFactory {
                 });
             }
             let mut driver: Box<dyn ProviderDriver> = match provider.as_str() {
-                "claude" | "codex" | super::local::PROVIDER => Box::new(
+                "claude" | "codex" | crate::provider_cli::adapters::local::PROVIDER => Box::new(
                     super::acp::client::AcpDriver::connect(
                         database.clone(),
                         session.clone(),

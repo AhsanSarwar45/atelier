@@ -1421,7 +1421,7 @@ impl WorkbenchRegistry {
             return Ok(None);
         };
         let awaiting_its_model = session.state != "dormant"
-            && session.provider == super::local::PROVIDER
+            && session.provider == crate::provider_cli::adapters::local::PROVIDER
             && session.model.is_none();
         // Made without its agent on a stopped account (`start_held`): awake
         // for as long as the stop holds, like a local chat with no model.
@@ -2073,7 +2073,7 @@ impl WorkbenchRegistry {
         // row left the working list, and nothing afterwards put it right
         // (bw-xfb4).
         if command.kind == CommandKind::SessionModel
-            && session.provider == super::local::PROVIDER
+            && session.provider == crate::provider_cli::adapters::local::PROVIDER
             && session.model.is_some()
             && !matches!(
                 session.state.as_str(),
@@ -3229,7 +3229,7 @@ impl WorkbenchRegistry {
                     })
                 })
                 .collect::<Vec<_>>();
-                providers.extend(super::local::providers().await);
+                providers.extend(crate::provider_cli::adapters::local::providers().await);
                 Ok(json!({"providers":providers}))
             }
             CommandKind::SessionDelete => {
@@ -5524,7 +5524,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "waiting".into(),
-                provider: super::super::local::PROVIDER.into(),
+                provider: crate::provider_cli::adapters::local::PROVIDER.into(),
                 external_id: None,
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5599,7 +5599,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let chat = |id: &str, state: &str| crate::workbench::store::Session {
             id: id.into(),
-            provider: super::super::local::PROVIDER.into(),
+            provider: crate::provider_cli::adapters::local::PROVIDER.into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),

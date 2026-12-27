@@ -151,7 +151,7 @@ pub fn resolve(
             "stopped" => json!({"state":"stopped","label":"Stopped"}),
             "errored" => json!({"state":"errored","label":"Failed"}),
             "idle" if runtime.is_none() => json!({"state":"idle","label":"Ready"}),
-            _ if session.provider == super::local::PROVIDER
+            _ if session.provider == crate::provider_cli::adapters::local::PROVIDER
                 && session.model.is_none()
                 && session.state != "dormant" =>
             {

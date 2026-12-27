@@ -2363,10 +2363,10 @@ fn offers_mode(modes: &Value, mode: &str) -> bool {
 }
 
 fn options_for_menu(provider: &str, seed_model: Option<&str>, options: &Value) -> Value {
-    if provider != super::super::local::PROVIDER {
+    if provider != crate::provider_cli::adapters::local::PROVIDER {
         return options.clone();
     }
-    let Some((runtime, _)) = seed_model.and_then(super::super::local::decode_model) else {
+    let Some((runtime, _)) = seed_model.and_then(crate::provider_cli::adapters::local::decode_model) else {
         return options.clone();
     };
     let mut options = options.clone();
@@ -2377,11 +2377,11 @@ fn options_for_menu(provider: &str, seed_model: Option<&str>, options: &Value) -
             continue;
         }
         if let Some(current) = option["currentValue"].as_str().map(str::to_string) {
-            option["currentValue"] = json!(super::super::local::encode_model(runtime, &current));
+            option["currentValue"] = json!(crate::provider_cli::adapters::local::encode_model(runtime, &current));
         }
         for choice in option["options"].as_array_mut().into_iter().flatten() {
             if let Some(value) = choice["value"].as_str().map(str::to_string) {
-                choice["value"] = json!(super::super::local::encode_model(runtime, &value));
+                choice["value"] = json!(crate::provider_cli::adapters::local::encode_model(runtime, &value));
             }
         }
     }
@@ -2443,7 +2443,7 @@ fn menu_fields_with_local_catalog(
         agent_controls,
         agent_definitions,
     );
-    if provider == super::super::local::PROVIDER
+    if provider == crate::provider_cli::adapters::local::PROVIDER
         && local_models
             .as_array()
             .is_some_and(|models| !models.is_empty())
@@ -2670,7 +2670,7 @@ impl AcpDriver {
         let provider: &'static str = match session.provider.as_str() {
             "claude" => "claude",
             "codex" => "codex",
-            super::super::local::PROVIDER => super::super::local::PROVIDER,
+            crate::provider_cli::adapters::local::PROVIDER => crate::provider_cli::adapters::local::PROVIDER,
             other => return Err(format!("ACP adapter is not configured for {other}")),
         };
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
@@ -2757,14 +2757,14 @@ impl AcpDriver {
         let task_io = ClientIo::new(PathBuf::from(&task_session.cwd))?;
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
-        let task_local_models = if provider == super::super::local::PROVIDER {
+        let task_local_models = if provider == crate::provider_cli::adapters::local::PROVIDER {
             if saved_menu["models"]
                 .as_array()
                 .is_some_and(|models| !models.is_empty())
             {
                 saved_menu["models"].clone()
             } else {
-                serde_json::to_value(super::super::local::catalog().await)
+                serde_json::to_value(crate::provider_cli::adapters::local::catalog().await)
                     .map_err(|error| error.to_string())?
             }
         } else {
@@ -3103,7 +3103,7 @@ impl AcpDriver {
                             }
                         };
                         io.set_session(remote_id.clone()).await;
-                        if provider == super::super::local::PROVIDER {
+                        if provider == crate::provider_cli::adapters::local::PROVIDER {
                             connection
                                 .send_request(UntypedMessage::new(
                                     "_goose/unstable/session/system-prompt/set",
@@ -3142,7 +3142,7 @@ impl AcpDriver {
                         // or leaves unlisted moves this chat, and only this
                         // chat, to a model the account does list below; the
                         // saved default is left alone.
-                        let checks_models = provider != super::super::local::PROVIDER;
+                        let checks_models = provider != crate::provider_cli::adapters::local::PROVIDER;
                         let mut refused_model = None;
                         for (target, desired) in [
                             (ConfigTarget::Model, task_session.model.as_deref()),
@@ -3166,8 +3166,8 @@ impl AcpDriver {
                                 // model is left to the adapter, which takes
                                 // aliases its list does not spell out.
                                 if !matches!(target, ConfigTarget::Model) && !offers_config_value(&config_options, &key, desired) { continue }
-                                let desired = if provider == super::super::local::PROVIDER && matches!(target, ConfigTarget::Model) {
-                                    super::super::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired).to_string()
+                                let desired = if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(target, ConfigTarget::Model) {
+                                    crate::provider_cli::adapters::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired).to_string()
                                 } else if matches!(target, ConfigTarget::Model) {
                                     // Kept as the exact model; the agent takes
                                     // the row that runs it.
@@ -3225,8 +3225,8 @@ impl AcpDriver {
                             mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default());
                         task_permissions.set_auto_approve(task_session.auto_approve);
                         let pinned_model = current_option(&config_options, &["model"]).as_str().map(|model| {
-                            local_model.as_deref().and_then(super::super::local::decode_model)
-                                .map(|(runtime, _)| super::super::local::encode_model(runtime, model))
+                            local_model.as_deref().and_then(crate::provider_cli::adapters::local::decode_model)
+                                .map(|(runtime, _)| crate::provider_cli::adapters::local::encode_model(runtime, model))
                                 .unwrap_or_else(|| model_rows::exact(&model_values(&config_options), model))
                         });
                         local_model = pinned_model.clone();
@@ -3304,8 +3304,8 @@ impl AcpDriver {
                                                 // which is the one ending an
                                                 // agent cannot report.
                                                 let cut_off = match (provider, local_model.as_deref()) {
-                                                    (super::super::local::PROVIDER, Some(model)) => {
-                                                        super::super::local::unreachable_endpoint(model).await
+                                                    (crate::provider_cli::adapters::local::PROVIDER, Some(model)) => {
+                                                        crate::provider_cli::adapters::local::unreachable_endpoint(model).await
                                                     }
                                                     _ => None,
                                                 };
@@ -3450,18 +3450,18 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::Config { target, value, reply } => {
-                                    let local_selection = if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) {
-                                        value.as_str().and_then(super::super::local::decode_model)
+                                    let local_selection = if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(&target, ConfigTarget::Model) {
+                                        value.as_str().and_then(crate::provider_cli::adapters::local::decode_model)
                                     } else {
                                         None
                                     };
-                                    if provider == super::super::local::PROVIDER && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
+                                    if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
                                         let _ = reply.send(Err("a local model must include its discovered runtime".into()));
                                         continue;
                                     }
                                     if let Some((runtime, model)) = local_selection {
                                         let current_runtime = local_model.as_deref()
-                                            .and_then(super::super::local::decode_model)
+                                            .and_then(crate::provider_cli::adapters::local::decode_model)
                                             .map(|(runtime, _)| runtime);
                                         if current_runtime != Some(runtime) {
                                             let Some(provider_key) = config_option_id(&config_options, &ConfigTarget::Exact("provider".into())) else {
@@ -3475,7 +3475,7 @@ impl AcpDriver {
                                             match response {
                                                 Ok(response) => {
                                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
-                                                    local_model = Some(super::super::local::encode_model(runtime, model));
+                                                    local_model = Some(crate::provider_cli::adapters::local::encode_model(runtime, model));
                                                     normalizer.lock().await.set_menu(menu_fields_with_local_catalog(
                                                         provider,
                                                         local_model.as_deref(),
@@ -3515,7 +3515,7 @@ impl AcpDriver {
                                         Ok(response) => {
                                             config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                                             if let Some((runtime, model)) = local_selection {
-                                                local_model = Some(super::super::local::encode_model(runtime, model));
+                                                local_model = Some(crate::provider_cli::adapters::local::encode_model(runtime, model));
                                             }
                                             let menu = menu_fields_with_local_catalog(
                                                 provider,
@@ -5871,7 +5871,7 @@ mod tests {
     #[test]
     fn local_menu_keeps_the_discovered_cross_runtime_catalog() {
         let menu = menu_fields_with_local_catalog(
-            super::super::super::local::PROVIDER,
+            crate::provider_cli::adapters::local::PROVIDER,
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),
             &json!([

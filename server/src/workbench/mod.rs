@@ -36,7 +36,6 @@ pub mod agent_memory;
 pub mod skill_folders;
 pub mod lifecycle;
 pub mod liveness;
-pub mod local;
 pub mod mcp_catalogue;
 pub mod mcp_servers;
 pub mod media;

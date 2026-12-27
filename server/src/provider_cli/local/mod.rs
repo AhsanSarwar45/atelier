@@ -361,7 +361,7 @@ fn unavailable_reason(models: &[LocalModel], adapter: Option<&std::path::PathBuf
 
 pub async fn providers() -> Vec<Value> {
     let models = catalog().await;
-    let adapter = super::acp::adapter::find(PROVIDER);
+    let adapter = crate::workbench::acp::adapter::find(PROVIDER);
     let reason = unavailable_reason(&models, adapter.as_ref());
     let providers = vec![serde_json::json!({
         "provider":PROVIDER, "name":"Local models",
