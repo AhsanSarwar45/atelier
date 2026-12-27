@@ -168,7 +168,7 @@ pub struct Record {
 /// The time limit starts with the program, not while the run waits for a
 /// place on its account. A run that never starts leaves no record.
 pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Reply, Failure> {
-    let chosen = chosen(request.provider.as_deref())?;
+    let chosen = chosen(&request)?;
     let provider = chosen.cli.provider();
     let profile = request.profile.as_deref();
     let stopped = || match usage_stop::refusal(provider, profile) {
@@ -215,20 +215,22 @@ struct Chosen {
     program: PathBuf,
 }
 
-/// The provider named, or else the first installed one that can.
-fn chosen(named: Option<&str>) -> Result<Chosen, Failure> {
+/// The provider named, or else the first installed one that can do what is asked.
+fn chosen(request: &Request) -> Result<Chosen, Failure> {
     let unavailable = |message: String| Failure::new(FailureKind::Unavailable, message);
-    let found = |cli: &'static dyn CliAdapter| {
-        Some(Chosen { cli, once: cli.one_shot()?, program: crate::routes::find_tool(cli.provider(), &[])? })
-    };
-    let Some(named) = named else {
-        return provider_cli::ADAPTERS.iter().copied().find_map(found)
+    let found = |cli: &'static dyn CliAdapter, once| Some(Chosen { cli, once, program: crate::routes::find_tool(cli.provider(), &[])? });
+    let Some(named) = request.provider.as_deref() else {
+        return provider_cli::ADAPTERS.iter().copied()
+            .find_map(|cli| cli.one_shot().filter(|once| once.supports().missing(request).is_none()).and_then(|once| found(cli, once)))
             .ok_or_else(|| unavailable("No agent that can do this is installed.".into()));
     };
-    match provider_cli::find(named) {
-        Some(cli) if cli.one_shot().is_some() => found(cli).ok_or_else(|| unavailable(format!("{named} is not installed."))),
-        _ => Err(unavailable(format!("{named} cannot answer without a chat. Choose another agent."))),
+    let Some((cli, once)) = provider_cli::find(named).and_then(|cli| Some((cli, cli.one_shot()?))) else {
+        return Err(unavailable(format!("{named} cannot answer without a chat. Choose another agent.")));
+    };
+    if let Some(what) = once.supports().missing(request) {
+        return Err(unavailable(format!("{named} cannot {what} without a chat. Choose another agent.")));
     }
+    found(cli, once).ok_or_else(|| unavailable(format!("{named} is not installed.")))
 }
 
 /// What the run answered, or why it did not.

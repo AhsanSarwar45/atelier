@@ -4,12 +4,16 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
-use super::super::one_shot::{Asked, Failed, Heard, OneShot};
+use super::super::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct ClaudeOnce;
 
 impl OneShot for ClaudeOnce {
+    fn supports(&self) -> Supports {
+        Supports { images: true, web: true, sources: true, server: true, schema: true }
+    }
+
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
         let request = asked.request;
         // No record of the run, so it is never listed as a chat, and no MCP

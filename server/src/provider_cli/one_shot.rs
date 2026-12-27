@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::ai_run::{FailureKind, Request, Source, Tokens};
+use crate::ai_run::{FailureKind, Request, Source, Tokens, Tools};
 
 /// A run about to start.
 pub struct Asked<'a> {
@@ -53,12 +53,39 @@ impl Heard {
     }
 }
 
+/// What a provider's program can do in a run besides answering a prompt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Supports {
+    pub images: bool,
+    /// Web search and reading web pages, and only when a run asks for them.
+    pub web: bool,
+    /// It reports which web pages its search returned, seen in a real run.
+    pub sources: bool,
+    /// Atelier's own MCP servers, and only the one a run asks for.
+    pub server: bool,
+    pub schema: bool,
+}
+
+impl Supports {
+    /// The first thing `request` needs that is missing here.
+    pub fn missing(self, request: &Request) -> Option<&'static str> {
+        [
+            (!request.images.is_empty() && !self.images, "read images"),
+            (matches!(request.tools, Tools::Web) && !self.web, "search the web"),
+            (matches!(request.tools, Tools::Server { .. }) && !self.server, "use Atelier's tools"),
+            (request.schema.is_some() && !self.schema, "answer in a fixed format"),
+        ].into_iter().find_map(|(lacks, what)| lacks.then_some(what))
+    }
+}
+
 /// How a provider's program answers one prompt.
 ///
 /// Other users of the computer can read a command line, so the prompt, the
 /// system prompt and a server's token go through stdin, the environment or a
 /// file in [`Asked::folder`].
 pub trait OneShot: Send + Sync {
+    /// A run that needs more is refused before it starts.
+    fn supports(&self) -> Supports;
     /// Give `command` what was asked, and return what it reads on stdin.
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>>;
     /// Read one line of what it prints.

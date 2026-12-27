@@ -3,7 +3,7 @@
 use serde_json::Value;
 use tokio::process::Command;
 
-use super::super::one_shot::{Asked, Failed, Heard, OneShot};
+use super::super::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use super::super::CliAdapter;
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
@@ -24,6 +24,11 @@ fn setting(command: &mut Command, key: &str, value: impl Into<toml::Value>) {
 }
 
 impl OneShot for CodexOnce {
+    fn supports(&self) -> Supports {
+        // No real run has shown the pages of a search yet.
+        Supports { images: true, web: true, sources: false, server: true, schema: true }
+    }
+
     fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
         let request = asked.request;
         command.arg("exec");
