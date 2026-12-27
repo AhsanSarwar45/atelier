@@ -53,6 +53,12 @@ pub trait Defaults: Send + Sync {
     fn row_for<'a>(&self, models: &'a [Value], saved: &str) -> Option<&'a Value>;
 }
 
+/// The provider's settings files, shown and changed in Atelier.
+pub trait Settings: Send + Sync {
+    /// The name of the settings page they are on.
+    fn page(&self) -> &'static str;
+}
+
 /// The MCP servers in the provider's own settings.
 pub trait Mcp: Send + Sync {
     /// Signing in to a server from Atelier.
@@ -62,6 +68,12 @@ pub trait Mcp: Send + Sync {
 pub trait Plugins: Send + Sync {
     /// Adding and removing the marketplaces plugins come from.
     fn marketplaces(&self) -> Support<()>;
+}
+
+/// The files that instruct the provider's agents.
+pub trait AgentFiles: Send + Sync {
+    /// The names of the files its instructions are read from.
+    fn instructions(&self) -> &'static [&'static str];
 }
 
 /// What the user can do with a running chat.

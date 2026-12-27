@@ -42,12 +42,10 @@ pub trait CliAdapter: Send + Sync {
     fn accounts(&self) -> Support<dyn capabilities::Accounts>;
     fn usage(&self) -> Support<dyn capabilities::Usage>;
     fn defaults(&self) -> Support<dyn capabilities::Defaults>;
-    /// Its settings files, shown and changed in Atelier.
-    fn settings(&self) -> Support<()>;
+    fn settings(&self) -> Support<dyn capabilities::Settings>;
     fn mcp(&self) -> Support<dyn capabilities::Mcp>;
     fn plugins(&self) -> Support<dyn capabilities::Plugins>;
-    /// The files that instruct its agents.
-    fn agent_files(&self) -> Support<()>;
+    fn agent_files(&self) -> Support<dyn capabilities::AgentFiles>;
     /// The records it keeps of its chats, which Atelier can import.
     fn records(&self) -> Support<()>;
     /// Opening a chat with its program in a terminal.

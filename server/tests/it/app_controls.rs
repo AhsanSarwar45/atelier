@@ -72,6 +72,23 @@ fn every_settings_section_is_a_control_that_links_to_its_page() {
     }
 }
 
+/// The user is told the name they then look for in the settings.
+#[test]
+fn a_providers_section_is_called_what_its_settings_page_is() {
+    let all = controls();
+    for (id, title, summary) in [
+        ("section.claude", "Claude Code", "Settings for Claude Code's defaults, MCP servers and plugins for each account"),
+        ("section.codex", "Codex", "Settings for Codex's defaults, MCP servers and plugins for each account"),
+        ("project-section.claude", "Project Claude Code", "Settings for the project's Claude Code defaults, MCP servers and plugins"),
+        ("project-section.codex", "Project Codex", "Settings for the project's Codex defaults, MCP servers and plugins"),
+    ] {
+        let one = control(&all, id);
+        assert_eq!((&one["title"], &one["summary"]), (&title.into(), &summary.into()), "{id}");
+    }
+    let files = control(&all, "section.files")["keywords"].to_string();
+    assert!(files.contains("claude md") && files.contains("agents md") && !files.contains("codex md"), "{files}");
+}
+
 #[test]
 fn every_control_says_where_it_lives_and_who_may_do_each_action() {
     let all = controls();

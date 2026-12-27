@@ -5,7 +5,7 @@
 //! with its name, because the providers of a process are fixed when it starts.
 use atelier::ai_run::FailureKind;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use atelier::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
+use atelier::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use atelier::provider_cli::{self, installed_at, plain, Availability, CliAdapter, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
@@ -94,8 +94,8 @@ impl CliAdapter for MadeUp {
         Support::Yes(&MadeUp)
     }
 
-    fn settings(&self) -> Support<()> {
-        Support::Yes(&())
+    fn settings(&self) -> Support<dyn Settings> {
+        Support::Yes(&MadeUp)
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {
@@ -106,8 +106,8 @@ impl CliAdapter for MadeUp {
         Support::No("Made Up has no plugins.")
     }
 
-    fn agent_files(&self) -> Support<()> {
-        Support::Yes(&())
+    fn agent_files(&self) -> Support<dyn AgentFiles> {
+        Support::Yes(&MadeUp)
     }
 
     fn records(&self) -> Support<()> {
@@ -158,6 +158,18 @@ impl Usage for MadeUp {
 
     fn reset(&self) -> Support<()> {
         Support::No("Made Up has no usage resets.")
+    }
+}
+
+impl Settings for MadeUp {
+    fn page(&self) -> &'static str {
+        MADE_UP.name
+    }
+}
+
+impl AgentFiles for MadeUp {
+    fn instructions(&self) -> &'static [&'static str] {
+        &["MADEUP.md"]
     }
 }
 
@@ -274,7 +286,7 @@ impl CliAdapter for Bare {
         Support::No("Bare keeps no defaults.")
     }
 
-    fn settings(&self) -> Support<()> {
+    fn settings(&self) -> Support<dyn Settings> {
         Support::No("Bare has no settings.")
     }
 
@@ -286,7 +298,7 @@ impl CliAdapter for Bare {
         Support::No("Bare has no plugins.")
     }
 
-    fn agent_files(&self) -> Support<()> {
+    fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::No("Bare reads no instruction files.")
     }
 

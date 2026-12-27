@@ -306,8 +306,8 @@ export const APP_CONTROLS: AppControls = [
   },
   {
     "id": "section.claude",
-    "title": "Claude",
-    "summary": "Settings for Claude's defaults, MCP servers and plugins for each account",
+    "title": "Claude Code",
+    "summary": "Settings for Claude Code's defaults, MCP servers and plugins for each account",
     "keywords": [
       "claude",
       "claude code",
@@ -362,10 +362,9 @@ export const APP_CONTROLS: AppControls = [
     "summary": "Settings for each account's agent files",
     "keywords": [
       "agent files",
-      "agents md",
       "files",
       "claude md",
-      "codex md"
+      "agents md"
     ],
     "params": [],
     "link": "/settings?section=files",
@@ -773,8 +772,8 @@ export const APP_CONTROLS: AppControls = [
   },
   {
     "id": "project-section.claude",
-    "title": "Project Claude",
-    "summary": "Settings for the project's Claude defaults, MCP servers and plugins",
+    "title": "Project Claude Code",
+    "summary": "Settings for the project's Claude Code defaults, MCP servers and plugins",
     "keywords": [
       "project claude",
       "project defaults",

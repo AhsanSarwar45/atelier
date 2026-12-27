@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use serde_json::Value;
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -82,8 +82,8 @@ impl CliAdapter for Codex {
         Support::Yes(&Codex)
     }
 
-    fn settings(&self) -> Support<()> {
-        Support::Yes(&())
+    fn settings(&self) -> Support<dyn Settings> {
+        Support::Yes(&Codex)
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {
@@ -94,8 +94,8 @@ impl CliAdapter for Codex {
         Support::Yes(&Codex)
     }
 
-    fn agent_files(&self) -> Support<()> {
-        Support::Yes(&())
+    fn agent_files(&self) -> Support<dyn AgentFiles> {
+        Support::Yes(&Codex)
     }
 
     fn records(&self) -> Support<()> {
@@ -142,6 +142,18 @@ impl Usage for Codex {
 
     fn reset(&self) -> Support<()> {
         Support::Yes(&())
+    }
+}
+
+impl Settings for Codex {
+    fn page(&self) -> &'static str {
+        ABOUT.name
+    }
+}
+
+impl AgentFiles for Codex {
+    fn instructions(&self) -> &'static [&'static str] {
+        &["AGENTS.md"]
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
-use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{Availability, CliAdapter};
@@ -91,7 +91,7 @@ impl CliAdapter for Local {
         Support::No("Local models keep no defaults.")
     }
 
-    fn settings(&self) -> Support<()> {
+    fn settings(&self) -> Support<dyn Settings> {
         Support::No("Local models have no settings files.")
     }
 
@@ -103,7 +103,7 @@ impl CliAdapter for Local {
         Support::No("Local models have no plugins.")
     }
 
-    fn agent_files(&self) -> Support<()> {
+    fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::No("Local models have no instruction files of their own.")
     }
 

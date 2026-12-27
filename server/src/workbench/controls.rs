@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::provider_cli::{self, CliAdapter};
+use crate::provider_cli::{self, capabilities::Settings, CliAdapter};
 
 /// The ids of the providers that can do what a control needs.
 fn providers(able: impl Fn(&dyn CliAdapter) -> bool) -> Vec<&'static str> {
@@ -50,7 +50,7 @@ const SECTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"]),
     ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"]),
     ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"]),
-    (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "agents md", "files"]),
+    (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"]),
     ("search", "Search", "the agent that answers AI chat search", &["search", "ai search", "chat search"]),
     ("git", "Git", "the agent that writes commit messages", &["git", "commit message", "commit messages"]),
     ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"]),
@@ -87,11 +87,11 @@ struct Section {
 
 /// `fixed` with a page for each provider whose settings can be changed here,
 /// as `page` describes it.
-fn with_providers(fixed: &[(&'static str, &str, &str, &[&str])], page: impl Fn(&dyn CliAdapter) -> Section) -> Vec<Section> {
+fn with_providers(fixed: &[(&'static str, &str, &str, &[&str])], page: impl Fn(&dyn CliAdapter, &dyn Settings) -> Section) -> Vec<Section> {
     let mut all = Vec::new();
     for (id, title, what, words) in fixed {
         if *id == AGENT_FILES {
-            all.extend(provider_cli::all().iter().filter(|cli| cli.settings().yes().is_some()).map(|cli| page(*cli)));
+            all.extend(provider_cli::all().iter().filter_map(|cli| Some(page(*cli, cli.settings().yes()?))));
         }
         all.push(Section {
             id,
@@ -122,7 +122,7 @@ fn action(id: &str, label: &str, actor: &str, command: &str) -> Value {
 }
 
 fn sections() -> Vec<Section> {
-    let mut all = with_providers(SECTIONS, |cli| {
+    let mut all = with_providers(SECTIONS, |cli, settings| {
         let about = cli.about();
         let mut words: Vec<String> = [about.id, about.name, about.cli_name].iter().chain(about.aliases).map(|word| word.to_lowercase()).collect();
         words.dedup();
@@ -130,26 +130,31 @@ fn sections() -> Vec<Section> {
         words.extend(["hooks", "permissions"].map(str::to_string));
         Section {
             id: about.id,
-            title: about.name.into(),
-            what: format!("{}'s {} for each account", about.name, joined(&on_the_page(cli))),
+            title: settings.page().into(),
+            what: format!("{}'s {} for each account", settings.page(), joined(&on_the_page(cli))),
             words,
         }
     });
     for page in all.iter_mut().filter(|page| page.id == AGENT_FILES) {
-        page.words.extend(provider_cli::all().iter().filter(|cli| cli.agent_files().yes().is_some()).map(|cli| format!("{} md", cli.about().name.to_lowercase())));
+        for name in provider_cli::all().iter().filter_map(|cli| cli.agent_files().yes()).flat_map(|files| files.instructions()) {
+            let word = name.to_lowercase().replace('.', " ");
+            if !page.words.contains(&word) {
+                page.words.push(word);
+            }
+        }
     }
     all
 }
 
 fn project_sections() -> Vec<Section> {
-    with_providers(PROJECT_SECTIONS, |cli| {
-        let name = cli.about().name;
-        let mut words = vec![format!("project {}", name.to_lowercase())];
+    with_providers(PROJECT_SECTIONS, |cli, settings| {
+        let page = settings.page();
+        let mut words = vec![format!("project {}", cli.about().name.to_lowercase())];
         words.extend(on_the_page(cli).iter().map(|what| format!("project {}", what.to_lowercase())));
         Section {
             id: cli.about().id,
-            title: format!("Project {name}"),
-            what: format!("the project's {name} {}", joined(&on_the_page(cli))),
+            title: format!("Project {page}"),
+            what: format!("the project's {page} {}", joined(&on_the_page(cli))),
             words,
         }
     })

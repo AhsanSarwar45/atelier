@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use crate::provider_cli::capabilities::{Accounts, Controls, Defaults, Mcp, Plugins, Releases, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -84,8 +84,8 @@ impl CliAdapter for Claude {
         Support::Yes(&Claude)
     }
 
-    fn settings(&self) -> Support<()> {
-        Support::Yes(&())
+    fn settings(&self) -> Support<dyn Settings> {
+        Support::Yes(&Claude)
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {
@@ -96,8 +96,8 @@ impl CliAdapter for Claude {
         Support::Yes(&Claude)
     }
 
-    fn agent_files(&self) -> Support<()> {
-        Support::Yes(&())
+    fn agent_files(&self) -> Support<dyn AgentFiles> {
+        Support::Yes(&Claude)
     }
 
     fn records(&self) -> Support<()> {
@@ -153,6 +153,18 @@ impl Usage for Claude {
 
     fn reset(&self) -> Support<()> {
         Support::Yes(&())
+    }
+}
+
+impl Settings for Claude {
+    fn page(&self) -> &'static str {
+        ABOUT.cli_name
+    }
+}
+
+impl AgentFiles for Claude {
+    fn instructions(&self) -> &'static [&'static str] {
+        &["CLAUDE.md"]
     }
 }
 
