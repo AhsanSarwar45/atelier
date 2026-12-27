@@ -1490,6 +1490,15 @@ async fn a_watchers_account_and_model_can_be_changed() {
 }
 
 #[tokio::test]
+async fn a_watcher_refuses_a_provider_it_does_not_know() {
+    let fixture = fixture().await;
+    watchers(&fixture, json!({"action": "add", "session": "picky", "preset": "drift"})).await;
+    let (status, answer) = post(&fixture, "/watchers", json!({"action": "configure", "session": "picky", "watcher": "drift",
+        "runsOn": {"provider": "nobody"}})).await;
+    assert!(status >= 400 && answer.to_string().contains("Unknown provider: nobody"), "{status} {answer}");
+}
+
+#[tokio::test]
 async fn stop_ends_a_watchers_run_and_leaves_it_on() {
     let fixture = fixture().await;
     watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;

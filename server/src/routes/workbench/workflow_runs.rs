@@ -8,6 +8,7 @@
 
 use super::tell::{account_stopped, tell_chat, When};
 use super::{ApiError, WorkbenchState};
+use crate::provider_cli::{self, ProviderId};
 use crate::workbench::cleanup_policy::{self, Checkout, Decision};
 use crate::workbench::protocol::{Command, CommandKind};
 use crate::workbench::workflows::{self, Agent, Stage, StageKind, TriggerKind, Workflow};
@@ -354,11 +355,12 @@ async fn worktree(project_path: &str, branch: &str, base: Option<&str>) -> Resul
 
 /// The agent a run uses: its own choice, else the workflow's.
 fn agent_for(flow: &Workflow, chosen: Option<&Agent>) -> Result<Agent, String> {
-    chosen
+    let agent = chosen
         .or(flow.agent.as_ref())
         .filter(|agent| !agent.provider.trim().is_empty())
-        .cloned()
-        .ok_or_else(|| format!("Choose an agent for {} before running it", flow.name))
+        .ok_or_else(|| format!("Choose an agent for {} before running it", flow.name))?;
+    provider_cli::find(&ProviderId::stored(&agent.provider))?;
+    Ok(agent.clone())
 }
 
 /// Add a run for `item` to the workflow's queue; `promote` starts it when a

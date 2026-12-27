@@ -806,6 +806,17 @@ async fn a_manual_run_can_choose_another_agent() {
 }
 
 #[tokio::test]
+async fn a_run_with_an_unknown_provider_does_not_start() {
+    let fixture = fixture().await;
+    let mut flow = ticket_flow();
+    flow["agent"] = json!({"provider": "nobody"});
+    save(&fixture, flow);
+    let (code, body) = act(&fixture, json!({"action": "start", "workflow": "ticket", "items": [item(33)]})).await;
+    assert!(code >= 400 && body.to_string().contains("Unknown provider: nobody"), "{code} {body}");
+    assert!(chats_started(&fixture).is_empty(), "a chat was started with an unknown provider");
+}
+
+#[tokio::test]
 async fn a_workflow_without_an_agent_does_not_start() {
     let fixture = fixture().await;
     let mut flow = ticket_flow();

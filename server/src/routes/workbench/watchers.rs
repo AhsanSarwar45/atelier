@@ -33,6 +33,7 @@ use super::ledger::{block, presented, read, reply_json, sections, tell_ledger, w
 use super::tell::{from, tell_chat, When};
 use super::{ApiError, WorkbenchState};
 use crate::ai_run;
+use crate::provider_cli::{self, ProviderId};
 use crate::workbench::ledger::{self, now};
 use crate::workbench::protocol::{Command, CommandKind, EventKind};
 use crate::workbench::status::{continues, is_mid_turn};
@@ -683,6 +684,7 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Val
             let id = watcher()?;
             let wanted = ask.get("runsOn").filter(|v| v.is_object()).ok_or_else(|| ApiError::from("runsOn is required".to_string()))?;
             let provider = field(wanted, "provider").ok_or_else(|| ApiError::from("runsOn.provider is required".to_string()))?;
+            provider_cli::find(&ProviderId::stored(provider)).map_err(String::from)?.one_shot().or_refuse()?;
             let mut runs_on = json!({"provider": provider});
             for key in ["profileId", "model", "effort"] {
                 runs_on[key] = json!(field(wanted, key));

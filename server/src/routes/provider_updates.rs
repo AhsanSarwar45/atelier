@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     middleware,
-    routing::{get, post, put},
+    routing::{any, get, post, put},
     Json, Router,
 };
 use serde::Deserialize;
@@ -71,6 +71,15 @@ async fn skip(State(db): State<AppState>, Path(provider): Path<String>, Json(ask
     Ok(StatusCode::OK)
 }
 
+/// A page no provider has. An unknown provider is refused by its name first,
+/// as on the pages there are.
+async fn no_such_page(Path((provider, _)): Path<(String, String)>) -> Refusal {
+    match adapter(&provider) {
+        Ok(_) => (StatusCode::NOT_FOUND, "Not Found".into()),
+        Err(refusal) => refusal,
+    }
+}
+
 /// The routes, behind the guard the app's own update settings wear: updating
 /// runs a program on this computer.
 pub fn provider_update_routes() -> Router<AppState> {
@@ -78,5 +87,6 @@ pub fn provider_update_routes() -> Router<AppState> {
         .route("/providers/updates", get(list))
         .route("/providers/:provider/update", post(start))
         .route("/providers/:provider/update/skip", put(skip))
+        .route("/providers/:provider/:page", any(no_such_page))
         .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
