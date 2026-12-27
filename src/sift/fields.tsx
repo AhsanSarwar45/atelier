@@ -15,8 +15,10 @@ export interface Choice {
 /** Radix has no empty value, so nothing chosen has one of its own. */
 const NONE = '-';
 
-export function Pick({ label, value, choices, onChange, none, disabled, className }: {
+export function Pick({ label, caption, value, choices, onChange, none, disabled, className }: {
   label: string;
+  /** Its name inside the field, where nothing else says what the value is. */
+  caption?: string;
   value: string | null;
   choices: Choice[];
   onChange: (value: string | null) => void;
@@ -30,7 +32,16 @@ export function Pick({ label, value, choices, onChange, none, disabled, classNam
   return (
     <Select value={value ?? (none ? NONE : '')} onValueChange={(next) => next && onChange(next === NONE ? null : next)} disabled={disabled}>
       <SelectTrigger aria-label={label} className={cn('w-full sm:w-44', className)}>
-        <SelectValue placeholder="Select" />
+        {caption ? (
+          <span>
+            <span className="mr-1.5 text-t-tertiary" aria-hidden="true">
+              {caption}
+            </span>
+            <SelectValue placeholder="Select" />
+          </span>
+        ) : (
+          <SelectValue placeholder="Select" />
+        )}
       </SelectTrigger>
       <SelectContent>
         {none && <SelectItem value={NONE}>{none}</SelectItem>}

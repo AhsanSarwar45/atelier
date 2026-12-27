@@ -34,6 +34,7 @@ export interface Card {
   subtitleStatus: string | null;
   claimsChecked: boolean;
   verdict: string | null;
+  summary: string | null;
   aiUse: string | null;
   aiConfidence: number | null;
   differentView: { reason: string } | null;
@@ -48,7 +49,8 @@ export interface Claim {
   kind: string | null;
   support: string | null;
   note: string | null;
-  check: { verdict: string; finding: string | null; links: { title: string | null; url: string }[] } | null;
+  /** Absent until the claim is checked on the web. */
+  check?: { verdict: string; finding: string | null; links: { title: string | null; url: string }[] } | null;
 }
 
 export interface Chapter {
@@ -92,7 +94,6 @@ export interface Video extends Card {
   rescoreError: string | null;
   creatorReputation: number | null;
   creatorScored: number | null;
-  summary: string | null;
   stance: string | null;
   stanceNote: string | null;
   sourcesNote: string | null;

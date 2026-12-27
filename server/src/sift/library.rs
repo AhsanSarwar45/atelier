@@ -365,7 +365,7 @@ fn title_en(settings: &Settings, title: &str, title_en: Option<String>, language
 
 /// What a list and a page both show of a video.
 const COLUMNS: &str = "video.*, viewer.rating, viewer.saved, viewer.watched, viewer.position, topic.name AS topic_name, creator.rating AS creator_rating,
-    reading.levels, reading.custom, reading.sound, reading.judgement ->> 'verdict' AS verdict, reading.judgement ->> 'ai_use' AS ai_use, reading.judgement ->> 'ai_confidence' AS ai_confidence,
+    reading.levels, reading.custom, reading.sound, reading.judgement ->> 'verdict' AS verdict, reading.judgement ->> 'summary' AS summary, reading.judgement ->> 'ai_use' AS ai_use, reading.judgement ->> 'ai_confidence' AS ai_confidence,
     (SELECT state = 'running' FROM job WHERE kind = 'score' AND subject = video.id) AS scoring
     FROM video LEFT JOIN viewer ON viewer.video = video.id LEFT JOIN topic ON topic.id = video.topic LEFT JOIN creator ON creator.key = video.creator LEFT JOIN reading ON reading.video = video.id";
 
@@ -390,7 +390,7 @@ fn card(row: &Row, settings: &Settings, own: &[Own], now: f64) -> rusqlite::Resu
         "rating": row.get::<_, Option<i64>>("rating")?.unwrap_or_default(), "saved": row.get::<_, Option<f64>>("saved")?.is_some(),
         "watched": row.get::<_, Option<f64>>("watched")?.is_some(), "position": row.get::<_, Option<f64>>("position")?,
         "subtitleStatus": row.get::<_, Option<String>>("subtitle_status")?, "claimsChecked": row.get::<_, bool>("claims_checked")?,
-        "verdict": row.get::<_, Option<String>>("verdict")?, "aiUse": row.get::<_, Option<String>>("ai_use")?, "aiConfidence": row.get::<_, Option<f64>>("ai_confidence")?,
+        "verdict": row.get::<_, Option<String>>("verdict")?, "summary": row.get::<_, Option<String>>("summary")?, "aiUse": row.get::<_, Option<String>>("ai_use")?, "aiConfidence": row.get::<_, Option<f64>>("ai_confidence")?,
         "differentView": null,
     });
     if status == "scored" {
@@ -447,7 +447,7 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
             video[name] = value;
         }
         for (name, from) in [
-            ("summary", "summary"), ("stance", "stance"), ("stanceNote", "stance_note"), ("sourcesNote", "sources_note"), ("reasoningNote", "reasoning_note"), ("presentation", "presentation"),
+            ("stance", "stance"), ("stanceNote", "stance_note"), ("sourcesNote", "sources_note"), ("reasoningNote", "reasoning_note"), ("presentation", "presentation"),
             ("speaker", "speaker"), ("aiEvidence", "ai_evidence"), ("stockPhrases", "stock_phrases"), ("read", "read"),
         ] {
             video[name] = judgement[from].clone();

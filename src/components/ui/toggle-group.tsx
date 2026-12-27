@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils"
  *   toolbar.
  * - `outline`: each choice a bordered button, the taken one filled with the
  *   accent — a dialog's choice of agent or worktree, a filter's time window.
+ * - `chip`: a line of rounded names, the taken one filled — the topics over a
+ *   list, one of which narrows it.
  * - `media`: white on the dark bar laid over an image.
  */
 type ToggleGroupSize = VariantProps<typeof buttonVariants>["size"]
@@ -35,6 +37,8 @@ const toggleGroupItemVariants = cva("", {
         "data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground data-[state=on]:shadow-xs data-[state=on]:shadow-black/5 data-[state=on]:hover:bg-secondary/90 data-[state=on]:hover:text-secondary-foreground",
       outline:
         "data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground",
+      chip:
+        "rounded-full bg-surface-raised px-3 text-t-secondary hover:bg-surface-overlay hover:text-t-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground",
       media:
         "text-white hover:bg-white/10 hover:text-white data-[state=on]:bg-white/20",
     },

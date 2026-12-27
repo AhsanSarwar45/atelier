@@ -5,7 +5,6 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { Pencil, Plus, Search, Tags } from 'lucide-react';
 
-import { TabTools } from '@/components/shell';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/hooks/use-toast';
 import { api, type Topic } from '@/sift/api';
 import { why } from '@/sift/ask';
+import { FilterBar } from '@/sift/filters';
 import { Loading } from '@/sift/guard';
 import { useTopics } from '@/sift/live';
 import { count, moment, SITE } from '@/sift/words';
@@ -130,13 +130,14 @@ export function Topics() {
   return (
     <>
       {topics !== null && topics.length > 0 && (
-        <TabTools tab="topics">
+        <FilterBar className="mx-auto w-full max-w-[59rem]">
+          <span className="mr-auto text-sm text-t-tertiary">{count(topics.length, 'topic')}</span>
           <AddTopic quiet />
           <Button variant="outline" size="sm" className="shrink-0" loading={busy || searching} onClick={() => void search()}>
             {!busy && !searching && <Search aria-hidden="true" />}
             {searching ? 'Searching…' : 'Search now'}
           </Button>
-        </TabTools>
+        </FilterBar>
       )}
       {draw()}
     </>

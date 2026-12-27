@@ -1,58 +1,74 @@
-/** The search and the filters of a list, in the second bar. */
+/** The filters over a list. */
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
-import { Search } from 'lucide-react';
+import { SlidersHorizontal } from 'lucide-react';
 
-import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SideScroll } from '@/components/ui/side-scroll';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { usePhoneScreen } from '@/lib/screen-width';
+import { cn } from '@/lib/utils';
 import { Pick, type Choice } from '@/sift/fields';
 import { useTopics } from '@/sift/live';
 
-/** The search waits this long for the next letter. */
-const PAUSE = 180;
-const SELECT = 'h-8 w-auto shrink-0 gap-2 sm:w-auto';
+const SELECT = 'h-8 w-auto shrink-0 gap-2 border-transparent bg-surface-raised shadow-none hover:bg-surface-overlay sm:w-auto';
 
-export function SearchField({ label, value, onChange }: { label: string; value: string; onChange: (text: string) => void }) {
-  const [typed, setTyped] = useState(value);
-  const sent = useRef(value);
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    // Changed from outside: Back, or the filters were cleared.
-    if (value === sent.current) return;
-    sent.current = value;
-    setTyped(value);
-  }, [value]);
-  useEffect(() => {
-    if (typed === sent.current) return;
-    const wait = setTimeout(() => {
-      sent.current = typed;
-      onChange(typed);
-    }, PAUSE);
-    return () => clearTimeout(wait);
-  }, [typed, onChange]);
-  useEffect(() => {
-    const focus = (event: KeyboardEvent) => {
-      const at = event.target as HTMLElement;
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) return;
-      event.preventDefault();
-      box.current?.focus();
-    };
-    document.addEventListener('keydown', focus);
-    return () => document.removeEventListener('keydown', focus);
-  }, []);
+/** The line over a list, which stays while the list scrolls. */
+export const FilterBar = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <div role="toolbar" aria-label="Filters" className={cn('flex min-h-12 shrink-0 items-center gap-2 px-4 pt-2 sm:px-6', className)}>
+    {children}
+  </div>
+);
+
+/** Selects that a phone puts behind one button. */
+export function Folded({ active, children }: {
+  /** One of them is set. */
+  active: boolean;
+  children: ReactNode;
+}) {
+  const phone = usePhoneScreen();
+  if (!phone) return <div className="flex shrink-0 items-center gap-2">{children}</div>;
   return (
-    <Input
-      ref={box}
-      type="search"
-      aria-label={label}
-      placeholder={label}
-      value={typed}
-      onChange={(event) => setTyped(event.target.value)}
-      start={<Search aria-hidden="true" />}
-      containerClassName="w-44 shrink-0 sm:w-56"
-      className="h-8"
-    />
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="secondary" size="icon" aria-label={active ? 'Filters, some are set' : 'Filters'} data-reach="band" className="relative order-first rounded-full">
+          <SlidersHorizontal aria-hidden="true" />
+          {active && <span className="absolute right-0 top-0 size-2.5 rounded-full bg-info ring-2 ring-surface-base" />}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-64 flex-col gap-2 p-3 [&>button]:h-11 [&>button]:w-full">
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const ALL = 'all';
+
+/** The topics as a line of names, one of which narrows the list. */
+export function TopicChips({ value, onChange }: { value: string; onChange: (topic: string) => void }) {
+  const { data: topics } = useTopics();
+  const row = useRef<HTMLDivElement>(null);
+  const ready = Boolean(topics?.length);
+  useEffect(() => {
+    // The chosen one may be outside the visible part of a long line.
+    if (ready) row.current?.querySelector('[data-state=on]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [ready, value]);
+  if (!topics || topics.length === 0) return <div className="flex-1" />;
+  return (
+    <SideScroll className="flex-1" contentClassName="py-1">
+      <ToggleGroup ref={row} type="single" variant="chip" size="sm" aria-label="Topic" className="gap-1.5 px-0.5" value={value || ALL} onValueChange={(next) => onChange(next === ALL ? '' : next)}>
+        <ToggleGroupItem value={ALL}>All topics</ToggleGroupItem>
+        {topics.map((topic) => (
+          <ToggleGroupItem key={topic.id} value={String(topic.id)} title={topic.name}>
+            <span className="max-w-44 truncate">{topic.name}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </SideScroll>
   );
 }
 
@@ -62,13 +78,6 @@ const AGES: Choice[] = [
   { value: '183', label: 'Past 6 months' },
   { value: '366', label: 'Past year' },
 ];
-
-export function TopicPick({ value, onChange }: { value: string; onChange: (topic: string) => void }) {
-  const { data: topics } = useTopics();
-  // Until the topics are known, the chosen one would be shown as a number.
-  if (!topics || topics.length === 0) return null;
-  return <Pick label="Topic" none="All topics" value={value || null} choices={topics.map((topic) => ({ value: String(topic.id), label: topic.name }))} onChange={(next) => onChange(next ?? '')} className={SELECT} />;
-}
 
 export const AgePick = ({ value, onChange }: { value: string; onChange: (days: string) => void }) => (
   <Pick label="Published" none="Any date" value={value || null} choices={AGES} onChange={(next) => onChange(next ?? '')} className={SELECT} />
@@ -86,5 +95,5 @@ export const StatusPick = ({ value, onChange }: { value: string; onChange: (stat
 );
 
 export const SortPick = ({ value, choices, onChange }: { value: string; choices: Choice[]; onChange: (sort: string) => void }) => (
-  <Pick label="Sort" value={value || choices[0].value} choices={choices} onChange={(next) => onChange(next === choices[0].value ? '' : (next ?? ''))} className={SELECT} />
+  <Pick label="Sort" caption="Sort" value={value || choices[0].value} choices={choices} onChange={(next) => onChange(next === choices[0].value ? '' : (next ?? ''))} className={SELECT} />
 );

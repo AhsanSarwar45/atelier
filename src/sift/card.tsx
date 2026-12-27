@@ -29,7 +29,7 @@ export function thumbnail(card: Pick<Card, 'id' | 'site' | 'thumb'>, large: bool
 /** The height of a card that is not drawn yet. */
 export const cardHeight = (width: number): number => Math.round((width * 9) / 16) + 138;
 
-const LINK = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
+export const LINK = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring';
 
 export function CreatorLink({ card, className }: { card: Pick<Card, 'creator' | 'channel'>; className?: string }) {
   if (!card.channel) return null;

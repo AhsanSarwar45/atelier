@@ -5,23 +5,15 @@ import { Suspense, useEffect, useState, type ComponentType, type ReactNode } fro
 
 import Link from 'next/link';
 
-import { MonitorPlay } from 'lucide-react';
-
-import { BackLink } from '@/components/back-link';
-import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
-import { stepsOut } from '@/lib/address';
 import { PRODUCT_NAME } from '@/lib/identity';
 import { why } from '@/sift/ask';
+import { Frame, SETTINGS } from '@/sift/bar';
+import { Mark } from '@/sift/mark';
 import { useSift } from '@/sift/switch';
-
-export const SETTINGS = '/settings?section=sift';
-
-/** The way out of Sift, over every section and video that was opened in it. */
-export const LeaveSift = () => <BackLink href="/" steps={() => stepsOut((url) => !url.pathname.startsWith('/sift'), 1)} />;
 
 export const Loading = () => (
   <div className="flex flex-1 items-center justify-center py-16 text-t-muted">
@@ -40,16 +32,9 @@ function Outside({ children }: { children: ReactNode }) {
     document.title = `Sift | ${PRODUCT_NAME}`;
   }, []);
   return (
-    <Shell
-      bar={
-        <>
-          <LeaveSift />
-          <h1 className="truncate text-lg font-semibold">Sift</h1>
-        </>
-      }
-    >
+    <Frame>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</main>
-    </Shell>
+    </Frame>
   );
 }
 
@@ -103,7 +88,7 @@ export function whenEnabled(load: () => Promise<ComponentType>) {
     if (sift.loaded && !enabled) {
       return (
         <Outside>
-          <EmptyState icon={<MonitorPlay />} title="Sift is disabled" className="flex-1">
+          <EmptyState icon={<Mark />} title="Sift is disabled" className="flex-1">
             <OpenSettings />
           </EmptyState>
         </Outside>

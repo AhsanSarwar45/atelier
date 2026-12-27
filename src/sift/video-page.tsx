@@ -8,7 +8,6 @@ import { useSearchParams } from 'next/navigation';
 import { Bookmark, CircleCheckBig, ThumbsDown, ThumbsUp } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
-import { Shell } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
@@ -20,6 +19,7 @@ import { PRODUCT_NAME } from '@/lib/identity';
 import { cn } from '@/lib/utils';
 import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
+import { Frame } from '@/sift/bar';
 import { isTranslating, useCaptions, type Spoken } from '@/sift/captions';
 import { CreatorLink, Facts, videoHref, VideoRow } from '@/sift/card';
 import { VideoChats } from '@/sift/chat';
@@ -32,6 +32,9 @@ import { loadLibrary, Player } from '@/sift/player/player';
 import { VideoPlayer } from '@/sift/player/view';
 import { prepare } from '@/sift/prepare';
 import { ScoreNow, Scoring, useWait } from '@/sift/score-now';
+import { SearchVideos } from '@/sift/search';
+import { SectionLinks } from '@/sift/sections';
+import { Status } from '@/sift/status';
 import { Transcript } from '@/sift/transcript';
 import { count, language, SITE, siteAddress, titleOf } from '@/sift/words';
 import { holdReload, isOutdated, onOutdated } from '@/workbench/live-wire';
@@ -175,7 +178,7 @@ function Reload() {
   useEffect(holdReload, []);
   if (!outdated) return null;
   return (
-    <Button size="sm" className="ml-auto" onClick={() => window.location.reload()}>
+    <Button size="sm" onClick={() => window.location.reload()}>
       Reload
     </Button>
   );
@@ -261,12 +264,14 @@ export function VideoPage() {
   );
 
   return (
-    <Shell
-      bar={
+    <Frame
+      back={<BackLink href="/sift" />}
+      sections={<SectionLinks />}
+      search={<SearchVideos />}
+      end={
         <>
-          <BackLink href="/sift" />
-          <span className="truncate text-lg font-semibold">Sift</span>
           <Reload />
+          <Status />
         </>
       }
     >
@@ -275,7 +280,7 @@ export function VideoPage() {
           <div
             ref={setStage}
             className={cn('sticky top-0 bg-black lg:static', full ? 'z-50' : 'z-20')}
-            style={{ '--stage-height': theater ? 'calc(100dvh - 11rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
+            style={{ '--stage-height': theater ? 'calc(100dvh - 11.5rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
           >
             <div className={cn('mx-auto w-full', !theater && 'lg:max-w-[--page-width] lg:[--stage-height:none]')} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
               <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} />
@@ -335,7 +340,7 @@ export function VideoPage() {
           </SidePanel>
         )}
       </main>
-    </Shell>
+    </Frame>
   );
 }
 
@@ -346,4 +351,4 @@ const WIDE = {
 };
 
 /** As wide as the player may be so that its controls and the title are seen without scrolling. */
-const PAGE_WIDTH = 'max(60rem, calc((100dvh - 13rem) * 16 / 9))';
+const PAGE_WIDTH = 'max(60rem, calc((100dvh - 13.5rem) * 16 / 9))';

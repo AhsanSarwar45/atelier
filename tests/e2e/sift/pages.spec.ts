@@ -199,7 +199,8 @@ test('the video page explains the score', async ({ page, request }) => {
   await expect(page.getByText('Prices rose and fell.')).toBeVisible();
   await expect(score.getByRole('row', { name: /Reasoning/ })).toContainText(/[+−]\d+/);
   await expect(score.getByRole('row', { name: /Reasoning/ })).toContainText('Shows each step');
-  await expect(score).toContainText(/2[67] Dec(ember)? 2026|Scored by/);
+  const scored = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(Date.now() - 3_600_000);
+  await expect(score).toContainText(new RegExp(`Scored (by .+ )?on ${scored}`));
   const claims = page.getByRole('region', { name: 'Claims' });
   await expect(claims).toContainText('Confirmed');
   await expect(claims.getByRole('link', { name: 'Report' })).toHaveAttribute('href', 'https://example.com/found');

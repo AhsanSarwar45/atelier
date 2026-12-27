@@ -1,13 +1,12 @@
 /** The creators, and the page of one. */
 'use client';
 
-import { useCallback, useEffect, useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import Link from 'next/link';
 
 import { ArrowLeft, Bot, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 
-import { TabTools } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -19,7 +18,7 @@ import { VirtualGrid } from '@/components/ui/virtual-grid';
 import { PRODUCT_NAME } from '@/lib/identity';
 import { api, type Creator } from '@/sift/api';
 import { creatorHref } from '@/sift/card';
-import { SearchField, SortPick } from '@/sift/filters';
+import { FilterBar, SortPick } from '@/sift/filters';
 import { Loading } from '@/sift/guard';
 import type { Section } from '@/sift/home';
 import { useCreators } from '@/sift/list';
@@ -78,7 +77,6 @@ function Counts({ creator }: { creator: Creator }) {
 export function Creators({ address: { q, sort }, choose }: Section) {
   const query = useMemo(() => ({ q, sort }), [q, sort]);
   const { data, list, error, refetch } = useCreators(query);
-  const search = useCallback((next: string) => choose({ q: next }), [choose]);
   const draw = () => {
     if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the creators." why={error.message} onRetry={refetch} /> : <Loading />;
     if (data.items.length === 0) return q ? <NoResults onClear={() => choose({ q: '' })} /> : <NoVideos title="No creators yet" />;
@@ -118,10 +116,10 @@ export function Creators({ address: { q, sort }, choose }: Section) {
   };
   return (
     <>
-      <TabTools tab="creators">
-        <SearchField label="Search creators" value={q} onChange={search} />
+      <FilterBar>
+        <span className="mr-auto text-sm tabular-nums text-t-tertiary">{data && data.total > 0 && count(data.total, 'creator')}</span>
         <SortPick value={sort} choices={SORTS} onChange={(next) => choose({ sort: next })} />
-      </TabTools>
+      </FilterBar>
       {draw()}
     </>
   );
@@ -141,12 +139,12 @@ export function CreatorPage({ address: { creator: key, sort }, open, choose }: S
   }, [name]);
   return (
     <>
-      <TabTools tab="creators">
-        <Button variant="ghost" size="sm" onClick={() => open({ view: 'creators' })}>
+      <FilterBar>
+        <Button variant="ghost" size="sm" className="-ml-2.5 mr-auto" onClick={() => open({ view: 'creators' })}>
           <ArrowLeft aria-hidden="true" /> All creators
         </Button>
         <SortPick value={sort} choices={VIDEO_SORTS} onChange={(next) => choose({ sort: next })} />
-      </TabTools>
+      </FilterBar>
       {creator && (
         <header className="flex shrink-0 flex-col gap-2 px-4 pt-4 sm:px-6">
           <h2 className="text-lg font-semibold text-t-primary">{name}</h2>

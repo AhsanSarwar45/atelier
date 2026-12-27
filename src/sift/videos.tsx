@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { Compass, SearchX } from 'lucide-react';
 
-import { TabTools } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ReadFailed } from '@/components/ui/read-failed';
@@ -17,7 +16,7 @@ import type { Card, Query } from '@/sift/api';
 import { api } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { cardHeight, VideoCard } from '@/sift/card';
-import { AgePick, SearchField, SortPick, StatusPick, TopicPick } from '@/sift/filters';
+import { AgePick, FilterBar, Folded, SortPick, StatusPick, TopicChips } from '@/sift/filters';
 import { Loading, OpenSettings } from '@/sift/guard';
 import type { Section } from '@/sift/home';
 import { openedFrom, useVideos } from '@/sift/list';
@@ -127,10 +126,12 @@ export function ForYou({ address: { topic, days }, choose }: Section) {
   useEffect(() => (first ? prepareFirst(first.split(' ')) : undefined), [first]);
   return (
     <>
-      <TabTools tab="forYou">
-        <TopicPick value={topic} onChange={(next) => choose({ topic: next })} />
-        <AgePick value={days} onChange={(next) => choose({ days: next })} />
-      </TabTools>
+      <FilterBar>
+        <TopicChips value={topic} onChange={(next) => choose({ topic: next })} />
+        <Folded active={Boolean(days)}>
+          <AgePick value={days} onChange={(next) => choose({ days: next })} />
+        </Folded>
+      </FilterBar>
       <VideoList
         query={query}
         large
@@ -156,17 +157,17 @@ export function AllVideos({ address: { q, sort, filter, topic, days }, choose }:
   const filtered = Boolean(q || filter || topic || days);
   const [total, setTotal] = useState<number | null>(null);
   const shown = useCallback((_: Card[], all: number) => setTotal(all), []);
-  const search = useCallback((next: string) => choose({ q: next }), [choose]);
   return (
     <>
-      <TabTools tab="all">
-        <SearchField label="Search videos" value={q} onChange={search} />
-        <StatusPick value={filter} onChange={(next) => choose({ filter: next, ...(sort === 'order' && next !== 'queued' && { sort: '' }) })} />
-        <TopicPick value={topic} onChange={(next) => choose({ topic: next })} />
-        <AgePick value={days} onChange={(next) => choose({ days: next })} />
-        <SortPick value={sort} choices={filter === 'queued' ? [...SORTS, ORDER] : SORTS} onChange={(next) => choose(next === 'order' ? { sort: next, q: '', topic: '', days: '' } : { sort: next })} />
-        {total !== null && <span className="ml-auto hidden shrink-0 text-xs tabular-nums text-t-tertiary lg:inline">{count(total, 'video')}</span>}
-      </TabTools>
+      <FilterBar>
+        <TopicChips value={inOrder ? '' : topic} onChange={(next) => choose({ topic: next, ...(inOrder && { sort: '' }) })} />
+        <Folded active={Boolean(filter || days || sort)}>
+          <StatusPick value={filter} onChange={(next) => choose({ filter: next, ...(sort === 'order' && next !== 'queued' && { sort: '' }) })} />
+          <AgePick value={days} onChange={(next) => choose({ days: next, ...(inOrder && { sort: '' }) })} />
+          <SortPick value={sort} choices={filter === 'queued' ? [...SORTS, ORDER] : SORTS} onChange={(next) => choose(next === 'order' ? { sort: next, q: '', topic: '', days: '' } : { sort: next })} />
+        </Folded>
+        {total !== null && <span className="hidden shrink-0 text-xs tabular-nums text-t-tertiary lg:inline">{count(total, 'video')}</span>}
+      </FilterBar>
       <VideoList
         query={query}
         label="Videos"

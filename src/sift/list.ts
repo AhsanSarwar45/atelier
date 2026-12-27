@@ -62,11 +62,15 @@ interface Stored {
 
 /** The user went back, so the list opens where it was left. */
 let wentBack = false;
+/** The Back whose list is already drawn. */
+let drawn: Event | undefined;
+/** The router may draw the page while the browser still reports the Back, before the listener below is called. */
+const backNow = (): Event | undefined => (window.event?.type === 'popstate' ? window.event : undefined);
 /** The places from before a reload, each used once. */
 let before: Stored[] = [];
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    wentBack = true;
+  window.addEventListener('popstate', (event) => {
+    if (event !== drawn) wentBack = true;
   });
   const how = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
   if (how === 'reload' || how === 'back_forward') {
@@ -185,12 +189,13 @@ function make<T>(key: string, source: Source<T>): List<T> {
 
 function useList<T>(key: string, source: Source<T>) {
   const list = useMemo(() => {
+    const back = wentBack || backNow();
     let found = lists.get(key) as List<T> | undefined;
     if (found) {
       lists.delete(key);
-      if (!wentBack) found.rewind();
+      if (!back) found.rewind();
     } else {
-      if (!wentBack) before = before.filter((one) => one.key !== key);
+      if (!back) before = before.filter((one) => one.key !== key);
       found = make(key, source);
     }
     lists.set(key, found as List<unknown>);
@@ -202,6 +207,7 @@ function useList<T>(key: string, source: Source<T>) {
   useEffect(() => {
     // Only the page that Back opened starts where it was left.
     wentBack = false;
+    drawn = backNow();
   }, [key]);
   const state = useSyncExternalStore(list.store.subscribe, list.store.state, list.store.state);
   const refetch = useCallback(() => list.store.refresh(), [list]);
