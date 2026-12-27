@@ -39,6 +39,8 @@ export interface PlayerState extends Omit<Choices, 'bandwidth'> {
   drawn: boolean;
   total: number;
   muted: boolean;
+  /** Of the image in full screen, from 0 to 1. Not kept, or a video would be dark for no visible reason. */
+  brightness: number;
   /** Only the sound is loaded. */
   listening: boolean;
   /** The video has an English voice besides its own. */
@@ -89,6 +91,16 @@ const SAY_FOR = 900;
 /** Playback that waited this long is reported. */
 const PATIENCE = 60_000;
 
+/** The brightness that shows the image as it was made. It lies in the middle, so that both ways change something: the screen's own light is not the page's to change. */
+const MADE = 0.5;
+const DARKEST = 0.1;
+const BRIGHTEST = 1.6;
+/** How many times as bright as it was made the image is shown. */
+export const lightOf = (brightness: number): number => (brightness < MADE ? DARKEST + (brightness / MADE) * (1 - DARKEST) : 1 + ((brightness - MADE) / (1 - MADE)) * (BRIGHTEST - 1));
+
+/** The volume after Unmute when it was at nothing. */
+const HEARD = 0.5;
+
 const steps = (value: number): number => Math.round(value * 20) / 20;
 
 interface Answered {
@@ -128,7 +140,7 @@ export class Player {
   constructor() {
     const { bandwidth: _, ...chosen } = choices();
     this.now = {
-      ...chosen, phase: 'loading', failure: null, paused: false, ended: false, waiting: true, drawn: false, total: 0, muted: false, listening: false,
+      ...chosen, phase: 'loading', failure: null, paused: false, ended: false, waiting: true, drawn: false, total: 0, muted: false, brightness: MADE, listening: false,
       dubbed: false, heights: [], height: 0, segment: null, skipped: null, said: null,
     };
     if (chosen.speed !== 1) this.lastSpeed = chosen.speed;
@@ -537,15 +549,18 @@ export class Player {
 
   readonly setVolume = (volume: number): void => {
     const next = Math.max(0, Math.min(1, steps(volume)));
+    if (next === this.now.volume && !this.now.muted) return;
     if (this.media) Object.assign(this.media, { volume: next, muted: false });
     this.set({ volume: next, muted: false });
     choose({ volume: next });
   };
   readonly toggleMuted = (): void => {
+    if (this.now.volume === 0) return this.setVolume(HEARD);
     const muted = !this.now.muted;
     if (this.media) this.media.muted = muted;
     this.set({ muted });
   };
+  readonly setBrightness = (brightness: number): void => this.set({ brightness: Math.max(0, Math.min(1, steps(brightness))) });
 
   readonly setCaptions = (shown: boolean, foreign: boolean): void => {
     const change = foreign ? { foreignCaptions: shown } : { captions: shown };

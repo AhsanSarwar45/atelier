@@ -1,6 +1,9 @@
 /** Sift on a phone: scripts/sift-e2e.sh phone */
 import { analysis, at, button, card, cards, expect, fits, hold, player, playing, sift, SHOT, test, time, watch } from './helpers';
 
+import type { Page } from '@playwright/test';
+
+
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 /// given: videos, a topic and a chosen AI
@@ -118,6 +121,130 @@ test('listening continues with the sound alone', async ({ page, request }) => {
   await button(page, 'Watch').click();
   await expect(page.locator('video')).toBeVisible();
   await at(page, 60, 4);
+});
+
+/** Where on the image a finger goes: shares of its width and height. */
+async function spot(page: Page, across: number, along: number) {
+  const image = (await page.locator('video').boundingBox())!;
+  return { x: image.x + image.width * across, y: image.y + image.height * along };
+}
+
+async function tap(page: Page, across: number, times = 1): Promise<void> {
+  const { x, y } = await spot(page, across, 0.5);
+  for (let one = 0; one < times; one += 1) await page.touchscreen.tap(x, y);
+}
+
+/** One finger that moves by `by` points up or down. `held` runs before it is lifted. */
+async function slideBy(page: Page, across: number, by: number, held?: () => Promise<void>): Promise<void> {
+  const touch = await page.context().newCDPSession(page);
+  const { x, y } = await spot(page, across, 0.5);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', to: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: to, id: 1 }] });
+  await send('touchStart', y);
+  for (let step = 1; step <= 12; step += 1) await send('touchMove', y + (by * step) / 12);
+  await held?.();
+  await send('touchEnd', y + by);
+  await touch.detach();
+}
+
+const paused = (page: Page) => page.evaluate(() => document.querySelector('video')!.paused);
+
+/// given: a playing video on a phone
+/// when: one side of the image is tapped twice, tapped further, and then the other side; and a side and the middle are tapped once
+/// then: it jumps 10 seconds for the first two taps and 10 more for each further one, back on the left and ahead on the right, and keeps playing; a single tap pauses or plays
+test('two taps on a side jump', async ({ page, request }) => {
+  await sift(request, { tapping001: { level: 80 } });
+  await watch(page, 'tapping001');
+  const jump = page.getByTestId('jump');
+  const from = await time(page);
+  await tap(page, 0.85, 2);
+  await expect(jump).toHaveText('+10 s');
+  await page.screenshot({ path: SHOT('phone-jump'), animations: 'disabled' });
+  await tap(page, 0.85, 1);
+  await expect(jump).toHaveText('+20 s');
+  await at(page, from + 21, 2);
+  await expect(jump).toBeHidden();
+  expect(await paused(page), 'it keeps playing').toBe(false);
+  const later = await time(page);
+  await tap(page, 0.15, 2);
+  await expect(jump).toHaveText('−10 s');
+  await at(page, later - 9, 2);
+  await expect(jump).toBeHidden();
+  await tap(page, 0.15);
+  await expect.poll(() => paused(page), { message: 'one tap on a side pauses' }).toBe(true);
+  await tap(page, 0.5);
+  await expect.poll(() => paused(page), { message: 'one tap in the middle plays' }).toBe(false);
+  await expect(jump).toBeHidden();
+});
+
+/// given: a playing video in full screen on a phone
+/// when: a finger slides down and up on the right and on the left half, and two taps are made on a side, and the sound is slid to nothing
+/// then: the right half changes the volume and the left half the brightness of the image, each with a bar of the same length and its value; nothing pauses; one tap shows the controls, with Unmute; outside full screen the image is as it was made, and a finger on it scrolls the page
+test('slides in full screen change volume and brightness', async ({ page, request }) => {
+  await sift(request, { sliding001: { level: 80 } });
+  await watch(page, 'sliding001');
+  const level = page.getByTestId('level');
+  const volume = () => page.evaluate(() => document.querySelector('video')!.volume);
+  const light = () => page.evaluate(() => { for (let one: Element | null = document.querySelector('video'); one; one = one.parentElement) { const { filter } = getComputedStyle(one); if (filter !== 'none') return Number(/brightness\(([\d.]+)\)/.exec(filter)?.[1]); } return 1; });
+  const bars: number[] = [];
+  const measure = async (name: string, value: RegExp) => {
+    const bar = level.getByRole('progressbar', { name });
+    await expect(level).toHaveText(value);
+    const [whole, filled] = [(await bar.boundingBox())!.width, (await bar.locator('> *').boundingBox())!.width];
+    expect(Math.abs((filled / whole) * 100 - parseInt((await level.textContent())!)), `${name}: the bar shows the value beside it`).toBeLessThan(1);
+    bars.push(whole);
+  };
+
+  await slideBy(page, 0.8, 60);
+  expect(await volume(), 'outside full screen a slide leaves the volume').toBe(1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  // A phone turns by itself when it enters full screen.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await button(player(page), 'Full screen').tap();
+  await expect(button(player(page), 'Exit full screen')).toBeAttached();
+  await expect.poll(async () => (await page.locator('video').boundingBox())!.width).toBe(844);
+
+  await slideBy(page, 0.8, 100, async () => {
+    await measure('Volume', /^\d\d%$/);
+    await page.screenshot({ path: SHOT('phone-volume'), animations: 'disabled' });
+  });
+  const quieter = await volume();
+  expect(quieter).toBeLessThan(0.85);
+  expect(quieter).toBeGreaterThan(0.4);
+  expect(await light(), 'the right half leaves the brightness').toBe(1);
+  await expect(level).toBeHidden();
+  await slideBy(page, 0.8, -40);
+  expect(await volume()).toBeGreaterThan(quieter);
+
+  const louder = await volume();
+  await slideBy(page, 0.2, 100, async () => {
+    await measure('Brightness', /^[1-4]\d%$/);
+    await page.screenshot({ path: SHOT('phone-brightness'), animations: 'disabled' });
+  });
+  const darker = await light();
+  expect(darker).toBeLessThan(0.85);
+  expect(await volume(), 'the left half leaves the volume').toBe(louder);
+  await slideBy(page, 0.2, -170, () => measure('Brightness', /^([6-9]\d|100)%$/));
+  expect(await light()).toBeGreaterThan(1);
+  expect(new Set(bars).size, `the bars are equally long: ${bars.join()}`).toBe(1);
+  expect(await paused(page), 'a slide is not a tap').toBe(false);
+
+  const from = await time(page);
+  await tap(page, 0.85, 2);
+  await expect(page.getByTestId('jump')).toHaveText('+10 s');
+  await at(page, from + 11, 2);
+
+  for (let one = 0; one < 3; one += 1) await slideBy(page, 0.8, 150);
+  expect(await volume(), 'the sound can be turned off').toBe(0);
+  await expect(button(player(page), 'Unmute'), 'the controls go away by themselves').toBeHidden();
+  await tap(page, 0.5);
+  await button(player(page), 'Unmute').tap();
+  expect(await volume()).toBeGreaterThan(0.3);
+  await expect(button(player(page), 'Unmute')).toBeHidden();
+
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(button(player(page), 'Full screen')).toBeAttached();
+  expect(await light(), 'outside full screen the image is as it was made').toBe(1);
 });
 
 /// given: a phone and a touch screen

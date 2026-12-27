@@ -3,10 +3,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { ExternalLink, RotateCcw } from 'lucide-react';
+import { ExternalLink, RotateCcw, VolumeX } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { ON_BLACK } from '@/components/ui/media-controls';
+import { MediaButton, ON_BLACK } from '@/components/ui/media-controls';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import type { Card } from '@/sift/api';
@@ -95,6 +95,17 @@ export function SegmentNote({ player, raised }: { player: Player; raised: boolea
         {segment ? `Skip ${name}` : 'Undo'}
       </Button>
     </div>
+  );
+}
+
+/** Says that the sound is off, and turns it on, where there is no volume control. */
+export function SoundOff({ player, always }: { player: Player; always: boolean }) {
+  const off = usePlayer(player, (state) => state.muted || state.volume === 0);
+  if (!off) return null;
+  return (
+    <MediaButton label="Unmute" onClick={player.toggleMuted} className={cn(ON_BLACK.box, 'absolute left-2 top-2 sm:left-3 sm:top-3', !always && 'hidden [@media(pointer:coarse)]:inline-flex')}>
+      <VolumeX />
+    </MediaButton>
   );
 }
 

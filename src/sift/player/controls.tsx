@@ -91,7 +91,7 @@ function Volume({ player }: Common) {
   const Icon = none ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   return (
     <div className="flex items-center [@media(pointer:coarse)]:hidden">
-      <MediaButton label={muted ? 'Unmute' : 'Mute'} keys="M" onClick={player.toggleMuted}>
+      <MediaButton label={none ? 'Unmute' : 'Mute'} keys="M" onClick={player.toggleMuted}>
         <Icon />
       </MediaButton>
       <Slider aria-label="Volume" min={0} max={1} step={0.05} value={muted ? 0 : volume} onChange={(event) => player.setVolume(Number(event.target.value))} className="mr-2 w-20 flex-none accent-white" />

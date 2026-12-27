@@ -1,7 +1,7 @@
 /** The player of a video: the image, what lies on it, and the controls below it. */
 'use client';
 
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
 import { Headphones } from 'lucide-react';
 
@@ -15,10 +15,11 @@ import type { Spoken } from '@/sift/captions';
 import { thumbnail } from '@/sift/card';
 import { ClaimNote } from '@/sift/player/claim-note';
 import { Controls, type MenuName } from '@/sift/player/controls';
-import { usePlayer, type Player, type Segment } from '@/sift/player/player';
+import { lightOf, usePlayer, type Player, type Segment } from '@/sift/player/player';
 import { useMediaSession } from '@/sift/player/session';
 import { ShortcutList, shortcutsOf, useShortcuts } from '@/sift/player/shortcuts';
-import { Captions, Failed, hasSubstitute, Said, SegmentNote, Substitute, SubstituteNote, Waiting } from '@/sift/player/stage';
+import { Captions, Failed, hasSubstitute, Said, SegmentNote, SoundOff, Substitute, SubstituteNote, Waiting } from '@/sift/player/stage';
+import { Surface } from '@/sift/player/surface';
 
 /** Below this width the controls share one menu. */
 const NARROW = 640;
@@ -76,6 +77,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
   const failure = usePlayer(player, (state) => state.failure);
   const drawn = usePlayer(player, (state) => state.drawn);
   const listening = usePlayer(player, (state) => state.listening);
+  const light = usePlayer(player, (state) => lightOf(state.brightness));
   const { idle, wake, rest } = useIdle(full && !paused && !menu && !help && !failure);
   const id = video?.id ?? null;
   const foreign = video !== null && video.subtitleStatus !== null;
@@ -138,15 +140,15 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
     if (event.detail > 0 && pressed && !pressed.hasAttribute('aria-haspopup')) region?.focus({ preventScroll: true });
   };
 
-  const touched = useRef(false);
-  const onStage = (event: MouseEvent) => {
-    if (event.target !== event.currentTarget) return;
+  const press = () => {
     region?.focus({ preventScroll: true });
-    if (full && touched.current) {
-      // A finger has nothing to move over the image, so it shows the controls first.
-      if (idle) wake();
-      else rest();
-    } else player.toggle();
+    player.toggle();
+  };
+  // A finger has nothing to move over the image, so in full screen it shows the controls first.
+  const showControls = () => {
+    region?.focus({ preventScroll: true });
+    if (idle) wake();
+    else rest();
   };
 
   const poster = video && thumbnail(video, true);
@@ -164,25 +166,21 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
     >
       <FloatingLayer container={full ? region : null}>
         <div className={cn('relative w-full overflow-hidden', full ? 'min-h-0 flex-1' : 'mx-auto aspect-video max-h-[var(--stage-height)]')}>
-          {poster && (listening || !drawn) && !substitute && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />
-          )}
-          <div ref={player.attach} className={cn('absolute inset-0 [&>video]:size-full [&>video]:object-contain', !drawn && 'opacity-0')} />
+          <div className="absolute inset-0" style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
+            {poster && (listening || !drawn) && !substitute && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />
+            )}
+            <div ref={player.attach} className={cn('absolute inset-0 [&>video]:size-full [&>video]:object-contain', !drawn && 'opacity-0')} />
+          </div>
           {listening && <Headphones aria-hidden="true" className="absolute inset-0 m-auto size-16 text-white/80" />}
-          <div
-            className="absolute inset-0"
-            onPointerDown={(event: ReactPointerEvent) => {
-              touched.current = event.pointerType !== 'mouse';
-            }}
-            onClick={onStage}
-            onDoubleClick={(event) => event.target === event.currentTarget && !touched.current && toggle()}
-          />
+          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} />
           {video && (
             <>
               <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
               <Waiting player={player} card={video} />
               <SegmentNote player={player} raised={full && !idle} />
+              {!failure && !idle && <SoundOff player={player} always={narrow} />}
               {!failure && <ClaimNote key={video.id} player={player} claims={claims} />}
               {failure && !substitute && <Failed player={player} card={video} failure={failure} />}
               {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}

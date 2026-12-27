@@ -264,6 +264,8 @@ to find it and the detailed list of its behaviour.
 | Theater and full screen | Keep | Same; on an iPhone the player fills the window |
 | Picture-in-picture | Keep | Where the browser supports it |
 | Volume and mute | Keep | Same |
+| Two taps on a side of the video jump 10 seconds | Change | New: on a touch screen, see The player |
+| Slides for brightness and volume in full screen | Change | New: on a touch screen, see The player |
 | Media keys and lock-screen controls | Change | Also seek position and next video |
 | Listening with the phone locked | Change | New: an audio-only mode, see The player |
 | Errors with a reason, Retry and a link to the site at the same time | Keep | Adds "YouTube is refusing requests" with the next attempt |
@@ -553,6 +555,14 @@ Settings.
   mode and a small set of colours for controls on black.
 - **English audio** is made in 10-second pieces from the user's position. The
   original voice is removed and the other sounds stay.
+- **Touch.** Two taps on the left or right third of the video jump 10 seconds back
+  or ahead, and each further tap adds 10. In full screen, one tap shows or hides
+  the controls, a slide up or down on the left half changes the brightness, and
+  one on the right half the volume. Both show the same bar with its value. A page
+  cannot change the light of the screen, so brightness changes the image: 50% is
+  the video as it was made. It is not kept, and applies in full screen only. The
+  volume is kept; where no volume control is shown, an Unmute button says that the
+  sound is off. An iPhone lets only its buttons change the volume, and Sift says so.
 - **Listening with the phone locked.** Chrome on Android pauses a video when the
   screen locks, but not audio. A Listen button therefore switches to the audio
   alone, English or original as selected, at the same position. The lock screen
