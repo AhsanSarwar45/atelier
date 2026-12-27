@@ -542,7 +542,9 @@ pub(crate) async fn follow_native_record(
                 object.insert("seq".into(), serde_json::json!(0));
                 object.entry("at").or_insert_with(|| serde_json::json!(chrono::Utc::now().to_rfc3339()));
                 if let Ok(event) = serde_json::from_value(value) {
-                    let _ = state.database().append(event).await;
+                    if let Ok(Some(event)) = state.database().append(event).await {
+                        state.registry().read_elsewhere(&event).await;
+                    }
                 }
             }
             let at=if session.provider=="claude"{claude_tail.as_ref().map(|tail|tail.through_line())}else{codex_tail.as_ref().map(|tail|tail.through_line())};if let Some(at)=at.map(|at|at as i64).filter(|at|Some(*at)!=remembered){let _=state.database().remember_followed(session.id.clone(),at).await;remembered=Some(at);}
@@ -1555,6 +1557,44 @@ mod tests {
         })
         .await;
         assert!(heard.is_ok(), "work done after the driver went was never followed");
+    }
+
+    /// The user answers in a terminal instead: what they type there closes the
+    /// chat's question, and what its agent says does not.
+    #[tokio::test]
+    async fn a_message_typed_in_a_terminal_closes_the_chats_question() {
+        let (directory, state) = workbench_fixture();
+        let record = driven_chat(&directory, &state, "claude", "77777777-7777-4777-8777-777777777777").await;
+        let asked = serde_json::json!({
+            "type": "question.requested", "sessionId": "chat-1", "seq": 0, "at": "2026-09-24T17:14:00Z", "requestId": "question-1", "blocking": true,
+            "questions": [{"id": "db", "header": "Database", "prompt": "Which database?", "selection": "single", "options": []}],
+        });
+        state.database().append(serde_json::from_value(asked).unwrap()).await.unwrap();
+        let open = || async { state.database().open_questions("chat-1".into()).await.unwrap().len() };
+        let (_lease, start) = state.chat_follow_subscription("chat-1").await;
+        start_following(&state, start.unwrap());
+        let until_said = |text: &'static str| {
+            let state = state.clone();
+            async move {
+                for _ in 0..60 {
+                    if says(&state, text).await {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                assert!(says(&state, text).await, "{text:?} was not read from the record");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        write_line(&record, claude_answer("outside-1", "I will wait for your answer"));
+        until_said("I will wait for your answer").await;
+        assert_eq!(open().await, 1, "the agent's own words closed its question");
+        write_line(&record, serde_json::json!({
+            "type":"user","uuid":"outside-2","timestamp":"2026-09-24T17:14:51Z",
+            "message":{"role":"user","content":"Use Postgres"}
+        }));
+        until_said("Use Postgres").await;
+        assert_eq!(open().await, 0, "the question is open after the user went on in a terminal");
     }
 
     /// Stopped while nobody watched: no follower ran beside the driver, so

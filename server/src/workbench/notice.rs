@@ -142,6 +142,10 @@ pub struct Row {
     /// activity clock for a chat that was already sitting in its state before
     /// any of this was written down — the closest true thing, and never empty.
     pub at: String,
+    /// Whether this is only listed, with no device told of it. What a chat asks
+    /// is announced by its state when it is asked, and its agent ending is no
+    /// news, so a question that outlives its agent is silent.
+    pub silent: bool,
 }
 
 /// When what the tray has to say about this chat appeared.
@@ -212,6 +216,7 @@ pub async fn worth_saying(
                 project_id: session.project_id,
                 project_name,
                 state: session.state,
+                silent: false,
             })
         })
         .collect();
@@ -271,6 +276,7 @@ async fn waiting_rows(
                 ),
             };
             Some(Row {
+                silent: item.ask.is_some(),
                 id,
                 key: item.key.clone(),
                 item: Some(item.key),
@@ -291,8 +297,7 @@ async fn waiting_rows(
 
 /// The items waiting on the user that no device has been told about and they
 /// has not already read, each as the row a push is made from. What a chat
-/// asks is pushed by its state when it is asked (`worth_pushing`), and its
-/// agent ending is no news.
+/// asks is pushed by its state when it is asked (`worth_pushing`).
 ///
 /// The watcher asks this whenever a task or grid changes. An item is said
 /// once: the watcher writes it down as announced before it sends, and an item
@@ -301,7 +306,9 @@ async fn waiting_rows(
 pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Result<Vec<Row>, String> {
     let names = nameable(projects, false)?;
     let sessions = chats.list_sessions(None).await?;
-    waiting_rows(chats, &names, &sessions, |item, noticed| item.ask.is_none() && !noticed.read && !noticed.announced).await
+    let mut rows = waiting_rows(chats, &names, &sessions, |_, noticed| !noticed.read && !noticed.announced).await?;
+    rows.retain(|row| !row.silent);
+    Ok(rows)
 }
 
 /// Whether this one chat, in the state it has just reached, is worth telling a
@@ -358,6 +365,7 @@ pub async fn worth_pushing(
         project_id: session.project_id,
         project_name,
         state: state.to_string(),
+        silent: false,
     }))
 }
 
@@ -732,6 +740,7 @@ mod tests {
             let said: Vec<_> = rows.iter().filter(|row| row.item.is_some()).map(|row| (row.says.as_str(), row.name.as_str())).collect();
             assert_eq!(said, [("Question: Database", "Chat chat-1")], "{ended}");
             assert!(rows.iter().all(|row| row.needs_action || row.item.is_none()));
+            assert!(rows.iter().all(|row| row.silent == row.item.is_some()), "only the question's row is silent ({ended}): {rows:?}");
             assert!(waiting_worth_pushing(&board, &projects).await.unwrap().is_empty(), "a question was pushed because its agent ended ({ended})");
         }
     }

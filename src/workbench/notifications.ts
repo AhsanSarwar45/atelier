@@ -58,6 +58,8 @@ export interface Notification {
    * once would disagree about when the same chat stopped (bw-zvgc).
    */
   at: string;
+  /** Only listed, with no device told: a question whose chat has stopped was announced when it was asked. */
+  silent: boolean;
 }
 
 export async function readNotifications(): Promise<Notification[]> {
@@ -174,6 +176,6 @@ export function useAlreadyToldThisPage(): (rows: Notification[]) => Notification
     // a device that announced everything already sitting there on every load
     // would be unusable.
     if (before === null) return [];
-    return rows.filter((row) => before.get(row.key) !== row.state);
+    return rows.filter((row) => !row.silent && before.get(row.key) !== row.state);
   }, []);
 }

@@ -1702,8 +1702,15 @@ async fn notifications_read(
     let at = chrono::Utc::now().to_rfc3339();
     let (items, chats): (Vec<ReadChat>, Vec<ReadChat>) =
         request.chats.into_iter().partition(|chat| chat.item.is_some());
-    if !items.is_empty() {
-        let keys: Vec<String> = items.into_iter().filter_map(|chat| chat.item).collect();
+    let mut keys: Vec<String> = items.into_iter().filter_map(|chat| chat.item).collect();
+    // The row of a chat that waits says what it asks. A question gets a row of
+    // its own once its agent stops (`notice::waiting_rows`), read already.
+    for chat in chats.iter().filter(|chat| chat.state == "waiting_permission") {
+        let questions = state.database().open_questions(chat.id.clone()).await?;
+        let asked = questions.iter().filter_map(|card| card["id"].as_str());
+        keys.extend(asked.map(|ask| crate::workbench::waiting::ask_key("question", &chat.id, ask)));
+    }
+    if !keys.is_empty() {
         let when = at.clone();
         state
             .database()
@@ -3692,6 +3699,25 @@ mod command_asks_tests {
     }
 }
 
+/// Carry out the user's `command`. Their own message, sent or pushed from
+/// their queue, carries a workflow run they stopped on, and so does their
+/// answer to its question. Before the prompt goes, so a stage the agent reports
+/// at once finds its run running; a run is stopped again when the prompt did
+/// not go. Other chats' messages go through `tell_chat` instead.
+async fn execute_for_owner(state: &WorkbenchState, command: &Command) -> Result<Value, String> {
+    use crate::workbench::protocol::CommandKind;
+    let writes = matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::QuestionAnswer);
+    let resumed = match command.fields.get("sessionId").and_then(Value::as_str).filter(|_| writes) {
+        Some(session) => workflow_runs::resumed_by_owner(state, session).await,
+        None => None,
+    };
+    let reply = state.registry.execute(command).await;
+    if let (Err(_), Some(stopped)) = (&reply, resumed) {
+        workflow_runs::not_resumed(state, stopped).await;
+    }
+    reply
+}
+
 async fn command(
     State(state): State<WorkbenchState>,
     Json(mut command): Json<Command>,
@@ -3721,16 +3747,17 @@ async fn command(
         },
         _ => false,
     };
-    // The user's own message, sent or pushed from their queue, carries a run
-    // they stopped on, and so does their answer to its question. Before the
-    // prompt goes, so a stage the agent reports at once finds its run running.
-    // Other chats' messages go through `tell_chat` instead.
-    if matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::QuestionAnswer) {
-        if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
-            workflow_runs::resumed_by_owner(&state, session).await;
-        }
-    }
-    let reply = state.registry.execute(&command).await?;
+    // An answer can start the chat's agent, and what is left of it must not end
+    // with a browser that stops waiting: the message would be sent and its
+    // question left open.
+    let reply = if command.kind == CommandKind::QuestionAnswer {
+        let (state, command) = (state.clone(), command.clone());
+        tokio::spawn(async move { execute_for_owner(&state, &command).await })
+            .await
+            .map_err(|error| error.to_string())??
+    } else {
+        execute_for_owner(&state, &command).await?
+    };
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::stopped_by_owner(&state, session).await;
@@ -4303,6 +4330,30 @@ mod tests {
             ids, ["asking"],
             "a cleared chat did not come back when it went on to say something else"
         );
+    }
+
+    /// The row of a chat that waits says what it asks. Read, it stays read when
+    /// the agent stops and the question gets a row of its own.
+    #[tokio::test]
+    async fn a_question_read_while_its_agent_waits_is_read_after_the_agent_stops() {
+        let (_directory, state, projects) = fixture_with_projects();
+        let project = a_project(&projects, "Keystone");
+        for chat in ["read", "unread"] {
+            state.database().create_session(a_chat(chat, &project, "waiting_permission")).await.unwrap();
+            let asked = json!({"type": "question.requested", "sessionId": chat, "seq": 0, "at": "2026-09-22T00:00:00Z", "requestId": "question-1",
+                "blocking": true, "questions": [{"id": "db", "header": "Database", "prompt": "Which?", "selection": "single", "options": []}]});
+            state.database().append(serde_json::from_value(asked).unwrap()).await.unwrap();
+        }
+        let answer = cleared(state.clone(), json!([{"id": "read", "state": "waiting_permission"}])).await;
+        assert_eq!(answer, StatusCode::NO_CONTENT);
+        for chat in ["read", "unread"] {
+            let dormant = crate::workbench::store::SessionPatch { state: Some("dormant".into()), ..Default::default() };
+            state.database().update_session(chat.into(), dormant, None).await.unwrap();
+        }
+        let rows = asked_for_notifications(state, "").await;
+        let items: Vec<&str> = rows.iter().filter_map(|row| row["item"].as_str()).collect();
+        assert_eq!(items, ["question:unread:question-1"], "a question already read came back: {rows:?}");
+        assert!(rows.iter().all(|row| row["silent"] == true), "a device is told of a question again: {rows:?}");
     }
 
     /// A chat nobody ever named is still called something — and called the

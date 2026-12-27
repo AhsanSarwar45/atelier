@@ -308,10 +308,15 @@ fn asks(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<
             let ask: Value = serde_json::from_str(&json).ok()?;
             let since = chrono::DateTime::parse_from_rfc3339(&at).map(|at| at.timestamp_millis()).unwrap_or_default();
             let (kind, title, says) = asked(&ask)?;
-            let key = format!("{kind}:{session_id}:{}", ask["id"].as_str()?);
+            let key = ask_key(kind, &session_id, ask["id"].as_str()?);
             Some(Waiting { ask: Some(ask), ..Waiting::new(kind, Importance::Blocking, key, &project_id, Some(&session_id), &title, says, since) })
         })
         .collect())
+}
+
+/// The key of what chat `session_id` asks: a `kind` of request with the id `ask`.
+pub fn ask_key(kind: &str, session_id: &str, ask: &str) -> String {
+    format!("{kind}:{session_id}:{ask}")
 }
 
 /// What an unanswered permission, question or plan is called, or `None` for

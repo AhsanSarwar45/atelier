@@ -238,6 +238,13 @@ async fn reconcile_session(
     super::status::reconcile(database, session_id, None).await
 }
 
+/// A queued message the user sends now, whenever they wrote it: it passes over
+/// every question the chat has asked by now (`questions::moved_on`).
+fn sent_now(mut queued: Value) -> Value {
+    queued["writtenAt"] = json!(chrono::Utc::now().timestamp_millis());
+    queued
+}
+
 /// The command one queued message becomes when it is finally sent.
 fn queued_as_prompt(session_id: &str, queued: &Value) -> Result<Command, String> {
     let mut fields = serde_json::Map::new();
@@ -252,6 +259,10 @@ fn queued_as_prompt(session_id: &str, queued: &Value) -> Result<Command, String>
     }
     if queued["from"].is_object() {
         fields.insert("from".into(), queued["from"].clone());
+    }
+    let queued_at = || chrono::DateTime::parse_from_rfc3339(queued["queuedAt"].as_str()?).ok();
+    if let Some(written_at) = queued["writtenAt"].as_i64().or_else(|| Some(queued_at()?.timestamp_millis())) {
+        fields.insert("writtenAt".into(), json!(written_at));
     }
     serde_json::from_value(Value::Object({
         let mut map = fields;
@@ -590,12 +601,12 @@ async fn supervise_driver(
                 // way it was sent, so queued notes go with the next one.
                 let (command, notes) = with_queued_notes(&queued, &session_id, command);
                 let moving_on = command.kind == CommandKind::PromptSend && questions::is_users_own(command.at("from"));
-                let asked = if moving_on { questions::asked_before(&database, &session_id).await } else { Vec::new() };
+                let written_at = questions::written_at(&command);
                 let result = driver.command(&command).await;
                 if result.is_err() {
                     queue_again(&queued, &session_id, notes);
-                } else {
-                    questions::moved_on(&database, &session_id, asked).await;
+                } else if moving_on {
+                    questions::moved_on(&database, &session_id, written_at).await;
                 }
                 let detached = result
                     .as_ref()
@@ -3384,6 +3395,7 @@ impl WorkbenchRegistry {
                     .database
                     .take_queued(session_id.to_string(), queued_id)
                     .await?
+                    .map(sent_now)
                     .ok_or_else(|| "that message is no longer waiting".to_string())?;
                 // A chat with a queued message can go to sleep in the
                 // meantime, and pushing is the user asking for it now: the
@@ -3593,8 +3605,7 @@ impl WorkbenchRegistry {
         // Closed now rather than once the turn has ended and the message goes,
         // so the card does not wait for an answer the user chose not to give.
         if questions::is_users_own(&queued["from"]) {
-            let asked = questions::asked_before(&self.database, session_id).await;
-            questions::moved_on(&self.database, session_id, asked).await;
+            questions::moved_on(&self.database, session_id, chrono::Utc::now().timestamp_millis()).await;
         }
         Ok(queued)
     }
@@ -3649,7 +3660,7 @@ impl WorkbenchRegistry {
         else {
             return false;
         };
-        if send_queued(&self.database, &self.drivers, session_id, &queued).await.is_ok() {
+        if send_queued(&self.database, &self.drivers, session_id, &sent_now(queued)).await.is_ok() {
             return true;
         }
         // A refused send puts the message back as waiting. It is still the one
@@ -4407,6 +4418,78 @@ mod tests {
     fn waiting_texts(queued: &[Value]) -> Vec<&str> {
         queued
             .iter().map(|queued| queued["text"].as_str().unwrap()).collect()
+    }
+
+    /// A question asked `ago` milliseconds before now.
+    async fn asks_a_question(database: &ChatDb, id: &str, ago: i64) {
+        let at = chrono::Utc::now() - chrono::Duration::milliseconds(ago);
+        let asked = json!({"type":"question.requested","sessionId":"session-1","seq":0,"at":at.to_rfc3339(),
+            "requestId":id,"blocking":true,"questions":[{"id":"db","header":"Database","prompt":"Which?","selection":"single","options":[]}]});
+        database.append(serde_json::from_value(asked).unwrap()).await.unwrap();
+    }
+
+    async fn open_question_ids(database: &ChatDb) -> Vec<String> {
+        let open = database.open_questions("session-1".into()).await.unwrap();
+        open.iter().map(|card| card["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// A message that waited in the queue answers nothing the chat asked while
+    /// it waited: the user had not seen that question when they wrote it.
+    #[tokio::test]
+    async fn a_queued_message_closes_only_the_questions_asked_before_it() {
+        let root = tempfile::tempdir().unwrap();
+        let (registry, database, seen) = kinds_registry(root.path(), "streaming").await;
+        asks_a_question(&database, "before", 1_000).await;
+        registry
+            .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"and then this"})))
+            .await
+            .unwrap();
+        asks_a_question(&database, "after", -1_000).await;
+        say_state(&database, "idle").await;
+        until_nothing_waits(&database).await;
+        for _ in 0..100 {
+            if open_question_ids(&database).await.len() < 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(*seen.lock().unwrap(), ["prompt.send and then this"]);
+        assert_eq!(open_question_ids(&database).await, ["after"]);
+    }
+
+    /// Sending a queued message now is the user passing over every question
+    /// they can see, whenever they wrote it. The chat is between turns or the
+    /// message goes past its subagents, so nothing but the send says so.
+    #[tokio::test]
+    async fn a_queued_message_sent_now_closes_every_question_asked_by_now() {
+        let root = tempfile::tempdir().unwrap();
+        for state in ["idle", "streaming"] {
+            let root = root.path().join(state);
+            std::fs::create_dir_all(&root).unwrap();
+            let (registry, database, _) = kinds_registry(&root, "streaming").await;
+            registry
+                .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"and then this"})))
+                .await
+                .unwrap();
+            let waiting = database.queued_messages("session-1".into()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            asks_a_question(&database, "after", 10).await;
+            if state == "idle" {
+                // Stopped rather than finished, so the queue is not drained.
+                say_state(&database, "stopped").await;
+            }
+            registry
+                .execute(&command(CommandKind::PromptPush, json!({"sessionId":"session-1","queuedId":waiting[0]["id"]})))
+                .await
+                .unwrap();
+            for _ in 0..100 {
+                if open_question_ids(&database).await.is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(open_question_ids(&database).await.is_empty(), "a message sent now left a question open ({state})");
+        }
     }
 
     /// bw-fhyi: a message sent into a turn is never handed to the busy agent,

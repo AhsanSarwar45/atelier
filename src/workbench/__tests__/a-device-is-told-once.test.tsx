@@ -46,6 +46,7 @@ const ASKING = {
   href: '/project?id=project-1&tab=chat&chat=chat-1',
   needsAction: true,
   at: '2026-09-22T08:15:00.000Z',
+  silent: false,
 };
 let rows = [ASKING];
 
@@ -113,5 +114,20 @@ describe('what a page announces to its device', () => {
     await act(async () => void view.rerender(<WorkbenchStatus />));
 
     expect(shown, 'the same standing was announced twice').toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing when a question it announced outlives its agent', async () => {
+    const view = await theBar();
+    await waitFor(() => expect(view.queryByTestId('tray-badge')).not.toBeNull());
+
+    // The chat stopped. Its question is still open, so it gets a row of its own.
+    rows = [{ ...ASKING, key: 'question:chat-1:question-1', item: 'question:chat-1:question-1', state: 'waiting', says: 'Question: Database', silent: true }];
+    sessions = [{ id: 'chat-1', state: 'stopped' }];
+    const { WorkbenchStatus } = await import('@/workbench/globals');
+    await act(async () => void view.rerender(<WorkbenchStatus />));
+    await waitFor(() => expect(view.queryByTestId('tray-badge')).not.toBeNull());
+    await act(async () => void (await new Promise((settle) => setTimeout(settle, 50))));
+
+    expect(shown, 'a question was announced a second time when its chat stopped').not.toHaveBeenCalled();
   });
 });

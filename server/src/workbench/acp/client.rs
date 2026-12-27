@@ -870,8 +870,14 @@ struct ElicitationBroker {
     pending: Mutex<HashMap<String, PendingElicitation>>,
 }
 
+/// An answer on its way to the agent, and the sender that says it is in the
+/// transcript. It is dropped unsent when the agent did not get the answer.
+type Answered = (Value, oneshot::Sender<()>);
+
 struct PendingElicitation {
-    answer: oneshot::Sender<Value>,
+    answer: oneshot::Sender<Answered>,
+    /// When the agent asked, in milliseconds.
+    asked_at: i64,
     schema: Option<Value>,
     custom_fields: HashMap<String, String>,
     native_questions: bool,
@@ -946,7 +952,9 @@ impl ElicitationBroker {
         self.pending.lock().await.get(id).is_some_and(|question| !question.answer.is_closed())
     }
 
-    async fn answer(&self, id: &str, value: Value) -> Result<(), String> {
+    /// Give the agent the answer to `id`. The receiver says when the answer is
+    /// in the transcript.
+    async fn answer(&self, id: &str, value: Value) -> Result<oneshot::Receiver<()>, String> {
         let mut pending = self.pending.lock().await;
         let question = pending
             .get(id)
@@ -966,12 +974,14 @@ impl ElicitationBroker {
                 }
             }
         }
+        let (stored, in_transcript) = oneshot::channel();
         pending
             .remove(id)
             .expect("pending elicitation was checked")
             .answer
-            .send(value)
-            .map_err(|_| format!("question {id} closed"))
+            .send((value, stored))
+            .map_err(|_| format!("question {id} closed"))?;
+        Ok(in_transcript)
     }
 
     async fn question_shape(&self, id: &str) -> Result<(HashMap<String, String>, bool), String> {
@@ -993,31 +1003,51 @@ impl ElicitationBroker {
     async fn cancel_all(&self) {
         let pending = std::mem::take(&mut *self.pending.lock().await);
         for (_, question) in pending {
-            let _ = question.answer.send(if question.schema.is_some() {
+            let ended = if question.schema.is_some() {
                 json!({"action":"decline","staysOpen":true})
             } else {
                 json!({"action":"decline"})
-            });
+            };
+            let _ = question.answer.send((ended, oneshot::channel().0));
         }
     }
 
-    /// Close every question still asked as not answered, the way the agent's
-    /// own terminal does when a message is sent instead of an answer. A
-    /// sign-in link carries no form and stays open: sending a message is no
-    /// word on whether the user signed in.
-    async fn dismiss_questions(&self) {
+    /// Close every question asked before a message written at `written_at` as
+    /// not answered, the way the agent's own terminal does when a message is
+    /// sent instead of an answer. A sign-in link carries no form and stays
+    /// open: sending a message is no word on whether the user signed in.
+    async fn dismiss_questions(&self, written_at: i64) {
         let mut pending = self.pending.lock().await;
         let asked = pending
             .iter()
-            .filter(|(_, question)| question.schema.is_some())
+            .filter(|(_, question)| question.schema.is_some() && question.asked_at <= written_at)
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in asked {
             if let Some(question) = pending.remove(&id) {
-                let _ = question.answer.send(json!({"action":"decline"}));
+                let _ = question.answer.send((json!({"action":"decline"}), oneshot::channel().0));
             }
         }
     }
+}
+
+/// The answers to `questions` as the transcript keeps them: a secret goes to
+/// the agent alone.
+fn without_secrets(questions: &[Value], answers: &Value) -> Value {
+    let secret = |answer: &Value| questions.iter().any(|question| question["secret"] == true && question["id"] == answer["questionId"]);
+    let Some(answers) = answers.as_array() else { return answers.clone() };
+    let given = |answer: &Value| {
+        answer["customText"].as_str().is_some_and(|text| !text.trim().is_empty())
+            || answer["optionIds"].as_array().is_some_and(|chosen| !chosen.is_empty())
+    };
+    answers
+        .iter()
+        .map(|answer| match (secret(answer), given(answer)) {
+            (false, _) => answer.clone(),
+            (true, true) => json!({"questionId":answer["questionId"], "optionIds":[], "customText":"••••••••"}),
+            (true, false) => json!({"questionId":answer["questionId"], "optionIds":[]}),
+        })
+        .collect()
 }
 
 /// What is left of a provider request once it is on screen: waiting for the
@@ -1622,6 +1652,7 @@ async fn elicitation(
         request_id.clone(),
         PendingElicitation {
             answer,
+            asked_at: chrono::Utc::now().timestamp_millis(),
             schema: (raw["mode"] == "form").then(|| raw["requestedSchema"].clone()),
             custom_fields,
             native_questions,
@@ -1653,7 +1684,7 @@ async fn elicitation(
     };
     database.append(asked).await.map_err(acp_error)?;
     Ok(Box::pin(async move {
-        let response = receive.await.map_err(acp_error)?;
+        let (response, stored) = receive.await.map_err(acp_error)?;
         let accepted = response["action"] == "accept";
         let resolved_type = if raw["mode"] == "form" {
             "question.resolved"
@@ -1664,10 +1695,11 @@ async fn elicitation(
             let resolution = vec![event(json!({
                 "type":resolved_type, "sessionId":local_session_id, "seq":0, "at":now(),
                 "requestId":request_id, "askId":request_id,
-                "answers":response["answers"], "chosen":response["action"]
+                "answers":without_secrets(&questions, &response["answers"]), "chosen":response["action"]
             }))?];
             database.append_many(resolution).await.map_err(acp_error)?;
         }
+        let _ = stored.send(());
         let wire = if accepted {
             json!({"action":"accept","content":typed_elicitation_content(&raw["requestedSchema"], &response["content"])})
         } else {
@@ -2474,6 +2506,7 @@ impl AcpDriver {
         images: &[Value],
         content: Vec<ContentBlock>,
         from: Option<&Value>,
+        written_at: Option<i64>,
     ) -> Result<Value, String> {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
         // The id of the line just written is the only handle anyone has on it
@@ -2488,6 +2521,7 @@ impl AcpDriver {
             text,
             images,
             from,
+            written_at,
         )
         .await?;
         // Sent instead of an answer: the question is closed as not answered
@@ -2496,7 +2530,8 @@ impl AcpDriver {
         // is that; one Atelier or another chat sent (it carries `from`) leaves
         // the question open, and the agent reads it once the user has answered.
         if !from.is_some_and(Value::is_object) {
-            self.elicitations.dismiss_questions().await;
+            let written_at = written_at.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            self.elicitations.dismiss_questions(written_at).await;
         }
         let mut accepted = if active {
             self.control(|reply| Control::Steer {
@@ -3795,6 +3830,7 @@ impl AcpDriver {
                     images,
                     content,
                     command.fields.get("from"),
+                    command.at("writtenAt").as_i64(),
                 )
                 .await?;
                 if !native_command { self.pending_guidance = None; }
@@ -3841,13 +3877,19 @@ impl AcpDriver {
                     &custom_fields,
                     native_questions,
                 );
-                self.elicitations
+                let in_transcript = self
+                    .elicitations
                     .answer(
                         id,
                         json!({"action":"accept","content":content,"answers":answers}),
                     )
                     .await?;
-                Ok(json!({"ok":true}))
+                // Answered once the transcript says so, so a second answer
+                // finds it closed. An agent that ended first did not get it.
+                Ok(match in_transcript.await {
+                    Ok(()) => json!({"ok":true}),
+                    Err(_) => json!({"ok":false,"pending":false}),
+                })
             }
             CommandKind::PlanRespond => {
                 let id = command.at("proposalId").as_str().unwrap_or_default();
@@ -4034,6 +4076,7 @@ impl AcpDriver {
                         &instruction,
                         &[],
                         vec![ContentBlock::Text(TextContent::new(instruction.clone()))],
+                        None,
                         None,
                     )
                     .await?;
@@ -4975,6 +5018,7 @@ mod tests {
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Use the safer route"))],
                     None,
+                    None,
                 )
                 .await
         });
@@ -5102,6 +5146,7 @@ mod tests {
             "question-1".into(),
             PendingElicitation {
                 answer: question_answer,
+                asked_at: 0,
                 schema: Some(json!({"type":"object","properties":{},"required":[]})),
                 custom_fields: HashMap::new(),
                 native_questions: true,
@@ -5112,6 +5157,7 @@ mod tests {
             "sign-in-1".into(),
             PendingElicitation {
                 answer: sign_in_answer,
+                asked_at: 0,
                 schema: None,
                 custom_fields: HashMap::new(),
                 native_questions: false,
@@ -5140,13 +5186,14 @@ mod tests {
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Never mind"))],
                     None,
+                    None,
                 )
                 .await
         });
         match requests.recv().await.unwrap() {
             Control::Steer { reply, .. } => {
                 // Closed before the message goes in, not after it is answered.
-                assert_eq!(question_result.await.unwrap(), json!({"action":"decline"}));
+                assert_eq!(question_result.await.unwrap().0, json!({"action":"decline"}));
                 reply.send(Ok(json!({"ok":true}))).unwrap();
             }
             _ => panic!("an active turn must be steered"),
@@ -5205,6 +5252,7 @@ mod tests {
                     "Start here",
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Start here"))],
+                    None,
                     None,
                 )
                 .await
@@ -5452,13 +5500,14 @@ mod tests {
             "question-1".into(),
             PendingElicitation {
                 answer: question_answer,
+                asked_at: 0,
                 schema: None,
                 custom_fields: HashMap::new(),
                 native_questions: false,
             },
         );
         elicitations.cancel_all().await;
-        assert_eq!(question_result.await.unwrap(), json!({"action":"decline"}));
+        assert_eq!(question_result.await.unwrap().0, json!({"action":"decline"}));
         assert!(elicitations.pending.lock().await.is_empty());
     }
 
@@ -5470,6 +5519,7 @@ mod tests {
             "sign-in-1".into(),
             PendingElicitation {
                 answer,
+                asked_at: 0,
                 // No schema: a URL elicitation asks for no fields, only that the
                 // owner goes and does the thing the link leads to.
                 schema: None,
@@ -5497,7 +5547,7 @@ mod tests {
             )
             .await
         );
-        assert_eq!(received.await.unwrap(), json!({"action":"accept"}));
+        assert_eq!(received.await.unwrap().0, json!({"action":"accept"}));
         assert!(!broker.is_pending("sign-in-1").await);
 
         // Said twice, or said after the user already pressed Continue: still
@@ -5520,6 +5570,7 @@ mod tests {
             "question-1".into(),
             PendingElicitation {
                 answer,
+                asked_at: 0,
                 schema: Some(json!({
                     "type":"object", "properties":{"choice":{"type":"string"}},
                     "required":["choice"]
@@ -5545,7 +5596,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            received.await.unwrap(),
+            received.await.unwrap().0,
             json!({"action":"accept","content":{"choice":"yes"}})
         );
     }
@@ -5923,6 +5974,93 @@ mod tests {
                 assert_eq!(card["unanswered"], true, "a question for a secret is still open after Stop");
             }
         }
+    }
+
+    /// The id of the one question chat `session_id` has open.
+    async fn asked_id(database: &ChatDb, session_id: &str) -> String {
+        let open = database.open_questions(session_id.to_string()).await.unwrap();
+        assert_eq!(open.len(), 1, "{open:?}");
+        open[0]["id"].as_str().unwrap().to_string()
+    }
+
+    /// The agent gets the secret; the transcript only says one was given.
+    #[tokio::test]
+    async fn a_secret_answer_is_not_kept_in_the_transcript() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = test_session("working");
+        database.create_session(session.clone()).await.unwrap();
+        let broker = Arc::new(ElicitationBroker::default());
+        let request = serde_json::from_value(json!({
+            "sessionId":"remote-1", "mode":"form", "message":"Sign in to the registry",
+            "requestedSchema":{"type":"object","properties":{
+                "token":{"type":"string","title":"Token","_meta":{"codex":{"isSecret":true}}},
+                "user":{"type":"string","title":"User"}
+            }}
+        }))
+        .unwrap();
+        let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let id = asked_id(&database, &session.id).await;
+        let in_transcript = broker
+            .answer(&id, json!({"action":"accept","content":{"token":"hunter2","user":"sam"},"answers":[
+                {"questionId":"token","optionIds":[],"customText":"hunter2","note":"hunter2 expires on Friday"},
+                {"questionId":"user","optionIds":[],"customText":"sam"}
+            ]}))
+            .await
+            .unwrap();
+        let reply = serde_json::to_value(answering.await.unwrap()).unwrap();
+        assert_eq!(reply["content"]["token"], "hunter2", "the agent did not get the secret");
+        in_transcript.await.expect("the answer was not reported as stored");
+        let events = serde_json::to_string(&database.events_since(session.id.clone(), 0).await.unwrap()).unwrap();
+        assert!(!events.contains("hunter2"), "SECRET IN THE EVENTS: {events}");
+        let page = database.transcript_items(session.id.clone(), None, 10).await.unwrap();
+        let card = page.items.iter().find(|item| item["kind"] == "question").unwrap();
+        assert!(!card.to_string().contains("hunter2"), "SECRET IN THE TRANSCRIPT: {card}");
+        assert_eq!(card["answers"][0]["customText"], "••••••••", "the card does not say a secret was given: {card}");
+        assert_eq!(card["answers"][1]["customText"], "sam");
+    }
+
+    /// An agent that ended before the answer reached it did not get the answer.
+    #[tokio::test]
+    async fn an_answer_the_agent_never_got_is_not_reported_as_stored() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = test_session("working");
+        database.create_session(session.clone()).await.unwrap();
+        let broker = Arc::new(ElicitationBroker::default());
+        let request = serde_json::from_value(json!({
+            "sessionId":"remote-1", "mode":"form", "message":"Which database?",
+            "requestedSchema":{"type":"object","properties":{"db":{"type":"string","title":"Database"}}}
+        }))
+        .unwrap();
+        let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let id = asked_id(&database, &session.id).await;
+        let in_transcript = broker.answer(&id, json!({"action":"accept","content":{"db":"pg"},"answers":[]})).await.unwrap();
+        drop(answering);
+        assert!(in_transcript.await.is_err(), "the answer was reported as stored");
+        assert_eq!(database.open_questions(session.id.clone()).await.unwrap().len(), 1, "the question closed");
+    }
+
+    /// A question asked while the user's message waited in the queue is not
+    /// one they chose to pass over.
+    #[tokio::test]
+    async fn a_message_closes_only_the_questions_asked_before_it_was_written() {
+        let broker = ElicitationBroker::default();
+        let mut waits = Vec::new();
+        for (id, asked_at) in [("before", 1_000), ("after", 3_000)] {
+            let (answer, wait) = oneshot::channel();
+            waits.push(wait);
+            broker.pending.lock().await.insert(id.into(), PendingElicitation {
+                answer,
+                asked_at,
+                schema: Some(json!({"type":"object"})),
+                custom_fields: HashMap::new(),
+                native_questions: false,
+            });
+        }
+        broker.dismiss_questions(2_000).await;
+        assert!(!broker.is_pending("before").await, "the question asked before the message stayed open");
+        assert!(broker.is_pending("after").await, "QUESTION CLOSED by a message older than it");
     }
 
     #[test]

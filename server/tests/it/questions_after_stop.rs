@@ -16,7 +16,8 @@ use atelier::workbench::{
 use axum::body::Body;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}, Arc, Mutex};
+use std::time::Duration;
 use tower::ServiceExt;
 
 const CHAT: &str = "asker";
@@ -28,6 +29,14 @@ struct Agent {
     ended: Arc<tokio::sync::Notify>,
     /// Set when the agent cannot be started.
     unavailable: Arc<AtomicBool>,
+    /// How long the agent takes to start, in milliseconds.
+    starts_in: Arc<AtomicU64>,
+    /// How many times it was started.
+    started: Arc<AtomicUsize>,
+    /// Set when the agent refuses messages.
+    refuses: Arc<AtomicBool>,
+    /// Set when the agent's process ends as it is given its next message.
+    ends_on_message: Arc<AtomicBool>,
 }
 
 struct Driver(Agent, ChatDb);
@@ -55,6 +64,13 @@ impl ProviderDriver for Driver {
     }
     fn command<'a>(&'a mut self, command: &'a Command) -> DriverFuture<'a> {
         let kind = format!("{:?}", command.kind);
+        let ends = kind == "PromptSend" && self.0.ends_on_message.swap(false, Ordering::SeqCst);
+        if ends {
+            self.0.ended.notify_one();
+        }
+        if ends || (kind == "PromptSend" && self.0.refuses.load(Ordering::SeqCst)) {
+            return Box::pin(async { Err("the agent took no message".to_string()) });
+        }
         // What a driver answers when its agent no longer waits for the question.
         let reply = if kind == "QuestionAnswer" { json!({"ok": false, "pending": false}) } else { json!({"ok": true, "messageId": "message-1"}) };
         self.0.seen.lock().unwrap().push((kind, Value::Object(command.fields.clone())));
@@ -86,6 +102,8 @@ impl SessionFactory for Agent {
             if self.unavailable.load(Ordering::SeqCst) {
                 return Err("the agent could not be started".to_string());
             }
+            self.started.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(self.starts_in.load(Ordering::SeqCst))).await;
             let session = database.get_session(CHAT.to_string()).await?.ok_or("no chat")?;
             Ok(LaunchedSession {
                 session_id: session.id.clone(),
@@ -291,10 +309,77 @@ async fn an_ended_agent_leaves_only_its_question_open() {
         if !fixture.card("ask-1").await["chosen"].is_null() {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(fixture.card("ask-1").await["chosen"], "provider_stopped", "PERMISSION STILL OPEN after its agent ended");
     assert_eq!(fixture.card("plan-1").await["status"], "dismissed", "a plan is still open after its agent ended");
     assert!(!fixture.open("secret").await, "a question for a secret is still open after its agent ended");
     assert!(fixture.open("question-1").await, "the question closed when its agent ended");
+}
+
+/// Two windows answer at the same moment, or two questions are answered one
+/// right after the other, while the chat's agent is still starting.
+#[tokio::test]
+async fn answers_given_at_once_start_the_agent_once_and_are_each_sent_once() {
+    let fixture = chat_in("stopped").await;
+    fixture.asks("question-1", false).await;
+    fixture.asks("question-2", false).await;
+    fixture.agent.starts_in.store(100, Ordering::SeqCst);
+    let (first, again, second) = tokio::join!(fixture.answer("question-1"), fixture.answer("question-1"), fixture.answer("question-2"));
+    let taken = [first.0, again.0].iter().filter(|status| **status == 200).count();
+    assert_eq!(taken, 1, "ONE QUESTION ANSWERED {taken} TIMES: {first:?} {again:?}");
+    assert_eq!(second.0, 200, "the answer to the second question was refused: {second:?}");
+    assert_eq!(fixture.messages().len(), 2, "each answer goes once: {:?}", fixture.messages());
+    assert_eq!(fixture.agent.started.load(Ordering::SeqCst), 1, "the agent was started more than once");
+    assert_eq!(fixture.waiting().await, Vec::<String>::new(), "an answered question still waits");
+}
+
+/// The user closes the page, or its connection drops, while the agent starts.
+#[tokio::test]
+async fn an_answer_is_sent_and_recorded_when_its_request_is_cut_off() {
+    let fixture = chat_in("stopped").await;
+    fixture.asks("question-1", false).await;
+    fixture.agent.starts_in.store(200, Ordering::SeqCst);
+    let cut_off = tokio::time::timeout(Duration::from_millis(50), fixture.answer("question-1")).await;
+    assert!(cut_off.is_err(), "the request ended before it could be cut off");
+    for _ in 0..60 {
+        if !fixture.open("question-1").await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(fixture.messages().len(), 1, "ANSWER LOST with its request");
+    assert!(!fixture.card("question-1").await["answers"].is_null(), "the answer was sent and not recorded");
+}
+
+/// The chat is in the middle of a turn, and the agent was already running.
+async fn busy_chat() -> Fixture {
+    let fixture = chat_in("idle").await;
+    fixture.message("Hello", json!({"kind": "chat", "label": "Another chat"})).await;
+    fixture.agent.seen.lock().unwrap().clear();
+    fixture.say(json!({"type": "session.state", "state": "streaming", "label": "Working"})).await;
+    fixture.asks("question-1", false).await;
+    fixture
+}
+
+#[tokio::test]
+async fn an_answer_the_agent_ended_on_starts_it_again() {
+    let fixture = busy_chat().await;
+    fixture.agent.ends_on_message.store(true, Ordering::SeqCst);
+    fixture.answered_with_a_message("question-1").await;
+    assert_eq!(fixture.agent.started.load(Ordering::SeqCst), 2, "the agent was not started again");
+}
+
+#[tokio::test]
+async fn an_answer_a_busy_agent_refuses_waits_in_the_queue() {
+    let fixture = busy_chat().await;
+    fixture.agent.refuses.store(true, Ordering::SeqCst);
+    let (status, answer) = fixture.answer("question-1").await;
+    assert_eq!(status, 200, "ANSWER REFUSED: {answer}");
+    let queued = fixture.state.database().queued_messages(CHAT.into()).await.unwrap();
+    assert_eq!(queued.len(), 1, "ANSWER NOT QUEUED: {queued:?}");
+    assert!(queued[0]["text"].as_str().unwrap().contains("Database: CockroachDB"), "{queued:?}");
+    assert!(!fixture.open("question-1").await, "the question is open although its answer is on its way");
+    let interrupted = fixture.agent.seen.lock().unwrap().iter().any(|(kind, _)| kind == "SessionInterrupt");
+    assert!(!interrupted, "TURN INTERRUPTED to send the answer");
 }

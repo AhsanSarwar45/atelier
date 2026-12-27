@@ -1022,6 +1022,8 @@ impl SessionFactory for NativeProviderFactory {
     }
 }
 
+/// Record the user message that is about to go to the agent. `written_at` is
+/// when one that waited in the queue was written, in milliseconds.
 pub(super) async fn record_user_for_transport(
     database: &ChatDb,
     session: &Session,
@@ -1029,13 +1031,21 @@ pub(super) async fn record_user_for_transport(
     text: &str,
     images: &[Value],
     from: Option<&Value>,
+    written_at: Option<i64>,
 ) -> Result<String, String> {
+    // Sent again after a send that failed: it is in the transcript already.
+    if database.has_message(session.id.clone(), id.clone()).await? {
+        return Ok(id);
+    }
     let at = now();
     let mut started = json!({"type":"message.started","sessionId":session.id,"seq":0,"at":at,"messageId":id,"role":"user","composedHere":true});
     // A line Atelier sent on its own (`tell_chat`) says where it came from, so
     // the chat draws it as an automated message, not as one the user typed.
     if let Some(from) = from.filter(|from| from.is_object()) {
         started["from"] = from.clone();
+    }
+    if let Some(written_at) = written_at {
+        started["writtenAt"] = json!(written_at);
     }
     let mut values = vec![started];
     values.extend(images.iter().map(|image| {
@@ -1077,11 +1087,8 @@ mod tests {
         crate::workbench::profiles::Profiles::new("/unused/profiles".into(), "/unused/claude".into(), "/unused/codex".into())
     }
 
-    #[tokio::test]
-    async fn locally_sent_images_are_durable_parts_of_the_user_turn() {
-        let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        let session = Session {
+    fn a_codex_chat() -> Session {
+        Session {
             id: "chat-1".into(),
             provider: "codex".into(),
             external_id: Some("thread-1".into()),
@@ -1104,7 +1111,14 @@ mod tests {
             auto_approve: false,
             parent_session_id: None,
             workers: None,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn locally_sent_images_are_durable_parts_of_the_user_turn() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = a_codex_chat();
         database.create_session(session.clone()).await.unwrap();
         record_user_for_transport(
             &database,
@@ -1112,6 +1126,7 @@ mod tests {
             "user-line-1".into(),
             "What is shown?",
             &[json!({"mimeType":"image/png","data":"aGVsbG8="})],
+            None,
             None,
         )
         .await
@@ -1132,6 +1147,26 @@ mod tests {
                 .unwrap()
                 .fields["messageId"]
         );
+    }
+
+    /// A message tried on an agent that ended is sent again by the agent
+    /// started in its place, under the same id.
+    #[tokio::test]
+    async fn a_message_sent_twice_under_one_id_is_in_the_transcript_once() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = a_codex_chat();
+        database.create_session(session.clone()).await.unwrap();
+        for _ in 0..2 {
+            let id = record_user_for_transport(&database, &session, "answer-1".into(), "Postgres", &[], None, None).await.unwrap();
+            assert_eq!(id, "answer-1");
+        }
+        // What a page rebuilds the chat from, and what the search reads.
+        let events = database.events_since("chat-1".into(), 0).await.unwrap();
+        let said = events.iter().filter(|event| event.fields.get("text").is_some_and(|text| text == "Postgres")).count();
+        assert_eq!(said, 1, "the text was recorded {said} times");
+        let text = database.chat_text("chat-1".into()).await.unwrap();
+        assert_eq!(text.matches("Postgres").count(), 1, "the text was stored twice: {text}");
     }
 
     #[tokio::test]

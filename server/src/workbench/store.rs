@@ -1265,7 +1265,8 @@ fn belongs_to_its_project(
     /// that is gone, so each is closed as one nobody answered; otherwise it
     /// would wait again beside the chat's next question. A question stays
     /// open, since its answer can go as a message, unless it is for a secret
-    /// or the user has written to the chat since.
+    /// or the user has written to the chat since. A message that waited in the
+    /// queue was written when it was queued (`writtenAt`), not when it was sent.
     pub fn mark_all_dormant(&self) -> rusqlite::Result<usize> {
         let nobody = super::lifecycle::NOBODY_ANSWERED;
         for (open, closed) in [
@@ -1281,6 +1282,7 @@ fn belongs_to_its_project(
                                      AND later.item_key >= 'message:' AND later.item_key < 'message;'
                                      AND json_extract(later.json, '$.role') = 'user'
                                      AND json_extract(later.json, '$.from') IS NULL
+                                     AND COALESCE(json_extract(later.json, '$.writtenAt') >= json_extract(transcript_item.json, '$.askedAt'), 1)
                                      AND json_extract(later.json, '$.parentId') IS NULL))"
                 ),
                 "json_set(json, '$.unanswered', json('true'))".to_string(),
@@ -1968,6 +1970,13 @@ fn belongs_to_its_project(
             .collect::<rusqlite::Result<Vec<String>>>();
         ids
     }
+    /// Whether the transcript of chat `session_id` holds the message `message_id`.
+    pub fn has_message(&self, session_id: &str, message_id: &str) -> rusqlite::Result<bool> {
+        self.connection
+            .prepare_cached("SELECT 1 FROM transcript_item WHERE session_id = ?1 AND item_key = ?2")?
+            .exists(params![session_id, format!("message:{message_id}")])
+    }
+
     /// The questions chat `session_id` asked that the user has not answered,
     /// oldest first, as their cards.
     pub fn open_questions(&self, session_id: &str) -> rusqlite::Result<Vec<Value>> {
@@ -4614,6 +4623,32 @@ mod tests {
         assert_eq!(store.get_session("stopped").unwrap().unwrap().state, "stopped");
         assert_eq!(store.get_session("errored").unwrap().unwrap().state, "errored");
         assert_eq!(store.get_session("streaming").unwrap().unwrap().state, "dormant");
+    }
+
+    /// A message that waited in the queue is later in the transcript than a
+    /// question asked while it waited, and does not close it at the next start.
+    #[test]
+    fn a_restart_goes_by_when_a_message_was_written() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let asked = chrono::DateTime::parse_from_rfc3339("2026-09-11T00:00:10Z").unwrap().timestamp_millis();
+        for (chat, written_at) in [("written-before", Some(asked - 1)), ("written-after", Some(asked)), ("sent-directly", None)] {
+            store.create_session(&session(chat, "claude", Some(chat), "2026-09-11T00:00:00Z")).unwrap();
+            let mut message = serde_json::json!({"type":"message.started","sessionId":chat,"seq":0,"at":"2026-09-11T00:00:20Z","messageId":"m","role":"user"});
+            if let Some(written_at) = written_at {
+                message["writtenAt"] = written_at.into();
+            }
+            for event in [
+                serde_json::json!({"type":"question.requested","sessionId":chat,"seq":0,"at":"2026-09-11T00:00:10Z","requestId":"q","blocking":true,
+                    "questions":[{"id":"db","header":"Database","prompt":"Which?","selection":"single","options":[]}]}),
+                message,
+            ] {
+                assert!(store.append_event(&serde_json::from_value(event).unwrap()).unwrap());
+            }
+        }
+        store.mark_all_dormant().unwrap();
+        let open = |chat: &str| store.open_questions(chat).unwrap().len();
+        assert_eq!((open("written-before"), open("written-after"), open("sent-directly")), (1, 0, 0));
     }
 
     /// What has been said about a chat outlives the process that said it.

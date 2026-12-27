@@ -163,7 +163,7 @@ fn item(kind: &str, id: String) -> Map<String, Value> {
 }
 
 /// When an event happened, ms since the epoch, or 0 when it does not say.
-fn millis(event: &Event) -> i64 {
+pub(super) fn millis(event: &Event) -> i64 {
     event
         .fields
         .get("at")
@@ -335,6 +335,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 copy_if_present(&mut row, event, "execution");
                 copy_if_present(&mut row, event, "composedHere");
                 copy_if_present(&mut row, event, "from");
+                copy_if_present(&mut row, event, "writtenAt");
                 items.push(Value::Object(row));
             }
             // An image a CALL answered with belongs to the call's own row:
@@ -747,6 +748,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 row.insert("blocking".into(), value(event, "blocking"));
                 row.insert("questions".into(), value(event, "questions"));
                 row.insert("answers".into(), Value::Null);
+                row.insert("askedAt".into(), json!(millis(event)));
                 let parent = value(event, "parentToolCallId");
                 row.insert("parentId".into(), parent.clone());
                 row.insert("askedBy".into(), brief_of(&agents, &parent));

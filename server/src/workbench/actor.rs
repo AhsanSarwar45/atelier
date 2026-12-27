@@ -685,6 +685,10 @@ impl ChatDb {
     pub async fn open_questions(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
         self.read(move |store, _| store.open_questions(&session_id)).await
     }
+    /// Whether the chat's transcript holds the message `message_id`.
+    pub async fn has_message(&self, session_id: String, message_id: String) -> Result<bool, String> {
+        self.read(move |store, _| store.has_message(&session_id, &message_id)).await
+    }
     pub async fn open_approvals(&self, session_id: String) -> Result<Vec<serde_json::Value>, String> {
         self.read(move |store, _| store.open_approvals(&session_id)).await
     }

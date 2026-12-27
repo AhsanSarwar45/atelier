@@ -157,6 +157,31 @@ describe('the bar above the composer', () => {
     expect(screen.queryByTestId('waiting-bar-toggle')).toBeNull();
     expect(screen.getAllByTestId('waiting-line')).toHaveLength(2);
   });
+
+  it('keeps an answer being written while its question is folded away', async () => {
+    const question = anItem({
+      key: 'question:s1:q1', kind: 'question', importance: 'blocking', task: null, says: 'Question: Checks',
+      ask: {
+        kind: 'question', id: 'q1', blocking: true, answers: null, parentId: null, askedBy: null,
+        questions: [{ id: 'checks', header: 'Checks', prompt: 'Which checks should run?', selection: 'multiple', allowCustom: true, secret: false, options: [{ id: 'unit', label: 'Unit tests' }] }],
+      },
+    });
+    const { WaitingBar } = await import('@/workbench/waiting-bar');
+    const bar = (items: Waiting[]) => <WaitingBar items={items} tasks={TASKS} />;
+    const { rerender } = render(bar([question]));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Unit tests' }));
+    const pin = screen.getByRole('button', { name: /Question: Checks/ });
+
+    // Folded by its own line, then by two more things that wait.
+    fireEvent.click(pin);
+    expect(screen.queryByRole('checkbox', { name: 'Unit tests' }), 'the question did not fold').toBeNull();
+    rerender(bar([question, REVIEW, PROPOSAL]));
+    expect(screen.queryByRole('button', { name: /Question: Checks/ }), 'the bar did not fold').toBeNull();
+
+    fireEvent.click(screen.getByTestId('waiting-bar-toggle'));
+    fireEvent.click(screen.getByRole('button', { name: /Question: Checks/ }));
+    expect(screen.getByRole('checkbox', { name: 'Unit tests' }), 'THE ANSWER WAS LOST when its question folded').toBeChecked();
+  });
 });
 
 describe('the list everything reads', () => {

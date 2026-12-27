@@ -79,7 +79,7 @@ pub(super) struct Listing {
 
 /// One run, as the table keeps it.
 #[derive(Clone, Debug)]
-struct Run {
+pub(super) struct Run {
     id: String,
     project_id: String,
     project_path: String,
@@ -968,16 +968,36 @@ pub(super) async fn stopped_by_owner(state: &WorkbenchState, session: &str) {
 /// The user wrote to chat `session`: a run of it they stopped carries on in
 /// the stage it stopped in. Its turn's end moves it on by the agent's report,
 /// or reminds the agent to report; a chat with no agent enters the stage again
-/// on the next tick.
-pub(super) async fn resumed_by_owner(state: &WorkbenchState, session: &str) {
-    let Ok(runs) = runs_where(state, "session_id = ?1", session.to_string()).await else { return };
+/// on the next tick. Returns the run as it was, for `not_resumed`.
+pub(super) async fn resumed_by_owner(state: &WorkbenchState, session: &str) -> Option<Run> {
     // Newest first from the table: the run the chat was last in.
-    let Some(mut run) = runs.into_iter().find(|run| run.status == "stopped") else { return };
+    let stopped = runs_where(state, "session_id = ?1", session.to_string())
+        .await
+        .ok()?
+        .into_iter()
+        .find(|run| run.status == "stopped")?;
+    let mut run = stopped.clone();
     run.status = "running".into();
     run.note = None;
     run.reminders = 0;
-    if let Err(error) = save(state, &run).await {
-        tracing::warn!(run = run.id, %error, "a stopped workflow run could not resume");
+    match save(state, &run).await {
+        Ok(()) => Some(stopped),
+        Err(error) => {
+            tracing::warn!(run = run.id, %error, "a stopped workflow run could not resume");
+            None
+        }
+    }
+}
+
+/// What the user wrote did not reach the chat: the run it resumed is `stopped`
+/// again, unless the run has moved on since.
+pub(super) async fn not_resumed(state: &WorkbenchState, stopped: Run) {
+    let now = run_by_id(state, &stopped.id).await.ok().flatten();
+    if !now.is_some_and(|run| run.status == "running" && run.stage == stopped.stage) {
+        return;
+    }
+    if let Err(error) = save(state, &stopped).await {
+        tracing::warn!(run = stopped.id, %error, "a workflow run could not be stopped again");
     }
 }
 

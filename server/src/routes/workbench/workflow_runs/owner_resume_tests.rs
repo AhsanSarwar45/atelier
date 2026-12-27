@@ -71,3 +71,52 @@ async fn only_the_stopped_run_of_that_chat_runs_again() {
     assert_eq!(status(finished).await, "done", "a finished run of the chat started again");
     assert_eq!(status(elsewhere).await, "stopped", "another chat's stopped run started");
 }
+
+/// A chat whose agent cannot be started, with an open question.
+async fn a_chat_that_cannot_start(state: &WorkbenchState) {
+    let chat = json!({
+        "id": "chat-1", "provider": "claude", "externalId": null, "projectId": "project-1", "projectPath": "/project", "cwd": "/project",
+        "model": null, "permissionMode": "default", "effort": null, "collaborationMode": null, "profile": null, "title": "Ticket",
+        "state": "stopped", "origin": "app", "createdAt": "2026-09-22T00:00:00Z", "lastActiveAt": "2026-09-22T00:00:00Z",
+        "lastSpokeAt": null, "begunBy": "person",
+    });
+    state.database().create_session(serde_json::from_value(chat).unwrap()).await.unwrap();
+    let asked = json!({"type": "question.requested", "sessionId": "chat-1", "seq": 0, "at": "2026-09-22T00:00:00Z", "requestId": "question-1",
+        "blocking": true, "questions": [{"id": "db", "header": "Database", "prompt": "Which?", "selection": "single", "options": []}]});
+    state.database().append(serde_json::from_value(asked).unwrap()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_run_stays_stopped_when_what_the_user_wrote_does_not_reach_the_chat() {
+    let (_directory, state) = state();
+    a_chat_that_cannot_start(&state).await;
+    let stopped = run_in(&state, "chat-1", "qa", "stopped").await;
+    let as_it_was = run_by_id(&state, &stopped).await.unwrap().unwrap();
+    for command in [
+        json!({"type": "question.answer", "sessionId": "chat-1", "requestId": "question-1",
+            "response": {"answers": [{"questionId": "db", "optionIds": [], "customText": "Postgres"}]}}),
+        json!({"type": "prompt.send", "sessionId": "chat-1", "text": "Carry on", "images": []}),
+    ] {
+        let command: Command = serde_json::from_value(command).unwrap();
+        let reply = super::super::execute_for_owner(&state, &command).await;
+        assert!(reply.is_err(), "the message was sent: {reply:?}");
+        let run = run_by_id(&state, &stopped).await.unwrap().unwrap();
+        assert_eq!((&run.status, &run.stage, &run.note), (&as_it_was.status, &as_it_was.stage, &as_it_was.note), "after {:?}", command.kind);
+    }
+}
+
+/// The agent can report its stage before the send fails.
+#[tokio::test]
+async fn a_run_that_moved_on_is_not_stopped_again() {
+    let (_directory, state) = state();
+    let id = run_in(&state, "chat-1", "build", "stopped").await;
+    let stopped = resumed_by_owner(&state, "chat-1").await.expect("the run resumed");
+    let mut run = run_by_id(&state, &id).await.unwrap().unwrap();
+    run.stage = "qa".into();
+    save(&state, &run).await.unwrap();
+
+    not_resumed(&state, stopped).await;
+
+    let run = run_by_id(&state, &id).await.unwrap().unwrap();
+    assert_eq!((run.status.as_str(), run.stage.as_str()), ("running", "qa"));
+}

@@ -7,29 +7,22 @@
 //! A question for a secret is the exception. A secret is never sent as a
 //! message, so that question closes with its agent, as permissions and plans do.
 use super::*;
-use std::collections::HashSet;
+use crate::workbench::protocol::EventKind;
+use tokio::sync::Mutex;
 
-/// The questions whose answers are on their way, by chat and request, so an
-/// answer given twice at once is sent once.
-pub(super) type Answering = Arc<std::sync::Mutex<HashSet<(String, String)>>>;
+/// The chats an answer is being given to. Answers to one chat go one after
+/// another, so two at once start its agent once, and a second answer to the
+/// same question finds it closed.
+pub(super) type Answering = Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>;
 
-/// Holds one question's place in `Answering` until its answer is sent.
-struct AnswerLease(Answering, (String, String));
-
-impl AnswerLease {
-    fn take(answering: &Answering, session_id: &str, request_id: &str) -> Result<Self, String> {
-        let key = (session_id.to_string(), request_id.to_string());
-        if !answering.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.clone()) {
-            return Err("An answer to this question is already being sent.".into());
-        }
-        Ok(Self(answering.clone(), key))
-    }
-}
-
-impl Drop for AnswerLease {
-    fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&self.1);
-    }
+/// Wait until no other answer is being given to chat `session_id`.
+async fn one_at_a_time(answering: &Answering, session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    let chat = {
+        let mut chats = answering.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        chats.retain(|_, chat| Arc::strong_count(chat) > 1);
+        chats.entry(session_id.to_string()).or_default().clone()
+    };
+    chat.lock_owned().await
 }
 
 /// Whether a question asks for a secret in any of its fields.
@@ -112,29 +105,22 @@ async fn record(database: &ChatDb, session_id: &str, events: Vec<Value>) -> Resu
     database.append_many(events).await.map(|_| ())
 }
 
-/// The questions chat `session_id` has open, to close once the user's own
-/// message has reached its agent (`moved_on`). Read before the message goes,
-/// so a question the agent asks about it stays open.
-pub(super) async fn asked_before(database: &ChatDb, session_id: &str) -> Vec<String> {
-    match database.open_questions(session_id.to_string()).await {
-        Ok(cards) => cards.iter().filter_map(id_of).collect(),
-        Err(error) => {
-            tracing::warn!(session_id, %error, "a chat's open questions could not be read");
-            Vec::new()
-        }
-    }
+/// When the message `command` sends was written, in milliseconds: one that
+/// waited in the queue says so (`queued_as_prompt`), any other is written now.
+pub(super) fn written_at(command: &Command) -> i64 {
+    command.at("writtenAt").as_i64().unwrap_or_else(|| chrono::Utc::now().timestamp_millis())
 }
 
 /// The user sent the chat something else instead of an answer: close the
-/// questions `asked` before it that are still open.
-pub(super) async fn moved_on(database: &ChatDb, session_id: &str, asked: Vec<String>) {
-    if asked.is_empty() {
-        return;
-    }
-    let mut open = asked_before(database, session_id).await;
-    open.retain(|id| asked.contains(id));
-    let closed = crate::workbench::lifecycle::abandoned_interactions([], open, []);
-    if let Err(error) = record(database, session_id, closed).await {
+/// questions it had asked when that message was written, at `written_at`. One
+/// asked since, about the message or while it was in the queue, stays open.
+pub(super) async fn moved_on(database: &ChatDb, session_id: &str, written_at: i64) {
+    let closed = async {
+        let open = database.open_questions(session_id.to_string()).await?;
+        let seen = open.iter().filter(|card| card["askedAt"].as_i64().unwrap_or(0) <= written_at).filter_map(id_of);
+        record(database, session_id, crate::workbench::lifecycle::abandoned_interactions([], seen.collect::<Vec<_>>(), [])).await
+    };
+    if let Err(error) = closed.await {
         tracing::warn!(session_id, %error, "questions the user moved on from could not be closed");
     }
 }
@@ -155,11 +141,13 @@ impl WorkbenchRegistry {
     pub(super) async fn answer_question(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let request_id = Self::field(command, "requestId")?;
-        let _lease = AnswerLease::take(&self.answering, session_id, request_id)?;
+        let _turn = one_at_a_time(&self.answering, session_id).await;
         if self.has_driver(session_id).await {
-            let reply = self.driver_command(command).await?;
-            if reply["pending"] != false {
-                return Ok(reply);
+            match self.driver_command(command).await {
+                Ok(reply) if reply["pending"] != false => return Ok(reply),
+                Err(error) if self.has_driver(session_id).await => return Err(error),
+                // Nothing waits for it any more, or the agent has just ended.
+                Ok(_) | Err(_) => {}
             }
         }
         let card = self
@@ -174,10 +162,13 @@ impl WorkbenchRegistry {
         }
         let answers = command.at("response")["answers"].as_array().cloned().unwrap_or_default();
         let (text, headers) = answers_as_message(&card, &answers).ok_or("Answer the question first.")?;
+        // One id for every attempt below, so the transcript shows it once.
+        let id = uuid::Uuid::new_v4().to_string();
         let message = |kind| Command {
             kind,
             fields: serde_json::Map::from_iter([
                 ("sessionId".into(), json!(session_id)),
+                ("messageId".into(), json!(id)),
                 ("text".into(), json!(text)),
                 ("images".into(), json!([])),
                 // The user's own words, so what they asked for (`Store::asks`).
@@ -186,15 +177,42 @@ impl WorkbenchRegistry {
         };
         // A turn already running goes on, and reads the answer after its
         // current tool call.
-        if self.mid_turn(session_id).await? {
-            if !self.steer(&message(CommandKind::PromptSend)).await {
-                Box::pin(self.execute(&message(CommandKind::PromptQueue))).await?;
-            }
-        } else {
-            Box::pin(self.execute(&message(CommandKind::PromptSend))).await?;
+        let steered = self.mid_turn(session_id).await? && self.steer(&message(CommandKind::PromptSend)).await;
+        if !steered {
+            // The queue is sent when a turn ends. A chat whose agent has ended
+            // has no turn to end, so its agent is started again.
+            let kind = if self.turn_goes_on(session_id).await? { CommandKind::PromptQueue } else { CommandKind::PromptSend };
+            Box::pin(self.execute(&message(kind))).await?;
         }
         record(&self.database, session_id, vec![json!({"type": "question.resolved", "requestId": request_id, "answers": answers})]).await?;
         Ok(json!({"ok": true}))
+    }
+
+    /// Whether the chat's turn goes on after its agent refused a message. An
+    /// agent refuses one its turn cannot take, and also when its process is
+    /// ending, which shows a moment later.
+    async fn turn_goes_on(&self, session_id: &str) -> Result<bool, String> {
+        for _ in 0..10 {
+            if !self.mid_turn(session_id).await? {
+                return Ok(false);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(true)
+    }
+
+    /// `event` was read from the record of a chat the user is working in
+    /// outside Atelier. A message they typed there, instead of an answer,
+    /// closes the chat's questions as one sent from here does.
+    pub(crate) async fn read_elsewhere(&self, event: &Event) {
+        let field = |name: &str| event.fields.get(name).unwrap_or(&Value::Null);
+        let typed = event.kind == EventKind::MessageStarted
+            && field("role") == "user"
+            && field("parentToolCallId").is_null()
+            && is_users_own(field("from"));
+        if let (true, Some(session_id)) = (typed, field("sessionId").as_str()) {
+            moved_on(&self.database, session_id, crate::workbench::projection::millis(event)).await;
+        }
     }
 }
 
@@ -238,14 +256,17 @@ mod tests {
         assert!(answers_as_message(&card(), &[]).is_none());
     }
 
-    /// Two windows answer at once: one message is sent, not two.
-    #[test]
-    fn an_answer_on_its_way_refuses_a_second_one() {
+    /// A chat's entry goes once no answer to it is on its way.
+    #[tokio::test]
+    async fn answers_to_one_chat_go_one_after_another() {
         let answering = Answering::default();
-        let first = AnswerLease::take(&answering, "chat", "question-1").unwrap();
-        assert!(AnswerLease::take(&answering, "chat", "question-1").is_err());
-        assert!(AnswerLease::take(&answering, "chat", "question-2").is_ok());
+        let first = one_at_a_time(&answering, "chat").await;
+        let mut second = Box::pin(one_at_a_time(&answering, "chat"));
+        assert!(futures::poll!(&mut second).is_pending(), "two answers to one chat went at once");
+        drop(one_at_a_time(&answering, "another").await);
         drop(first);
-        assert!(AnswerLease::take(&answering, "chat", "question-1").is_ok());
+        drop(second.await);
+        drop(one_at_a_time(&answering, "third").await);
+        assert_eq!(answering.lock().unwrap().keys().collect::<Vec<_>>(), ["third"]);
     }
 }

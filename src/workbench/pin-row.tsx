@@ -9,7 +9,7 @@
  */
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -50,6 +50,17 @@ export function PinRow({ says, detail, actions, children }: {
   );
 }
 
+/**
+ * What is folded away. It is mounted when it is first opened and only hidden
+ * after that, so an answer being written or sent is still there when it opens
+ * again.
+ */
+export function Folded({ open, ...rest }: { open: boolean } & Omit<ComponentProps<'div'>, 'hidden'>) {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return open || opened ? <div {...rest} hidden={!open} /> : null;
+}
+
 /** A pin whose answers are too long for a row: it opens to them. */
 export function PinFold({ says, beside, open, onToggle, children }: {
   says: string;
@@ -67,7 +78,7 @@ export function PinFold({ says, beside, open, onToggle, children }: {
         {beside}
         <Chevron className="size-4 shrink-0" aria-hidden="true" />
       </Row>
-      {open && <div className="px-3 pb-3">{children}</div>}
+      <Folded open={open} className="px-3 pb-3">{children}</Folded>
     </>
   );
 }

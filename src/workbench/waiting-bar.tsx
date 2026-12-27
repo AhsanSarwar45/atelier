@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
 import { Pin } from '@/workbench/decisions';
-import { PIN_CONTAINER } from '@/workbench/pin-row';
+import { Folded, PIN_CONTAINER } from '@/workbench/pin-row';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
 import type { Task } from '@/workbench/tasks/types';
 import { counted, type Importance, type Waiting } from '@/workbench/waiting';
@@ -44,7 +44,7 @@ export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
   if (pinned.length === 0) return null;
   const waits = counted(pinned).length;
   const folds = waits > OPEN_UP_TO;
-  const shown = !folds || open ? pinned : pinned.filter((item) => !item.shows.counted);
+  const shown = (item: Waiting) => !folds || open || !item.shows.counted;
   return (
     <div data-testid="waiting-bar" data-count={pinned.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
       <Panel
@@ -67,10 +67,10 @@ export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
             {open ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
           </Button>
         )}
-        {shown.map((item) => (
-          <div key={item.key} data-testid="waiting-line" data-kind={item.kind} data-key={item.key} data-importance={item.importance}>
+        {pinned.map((item) => (
+          <Folded key={item.key} open={shown(item)} data-testid="waiting-line" data-kind={item.kind} data-key={item.key} data-importance={item.importance}>
             <Pin item={item} task={item.task !== null ? tasks.get(item.task) : undefined} onOpenTask={onOpenTask} />
-          </div>
+          </Folded>
         ))}
       </Panel>
     </div>

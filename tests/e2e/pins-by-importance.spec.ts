@@ -214,11 +214,18 @@ test('a merge permission request is pinned and allowed from its pin', async ({ p
   await expect(waits).toHaveCount(0);
   // The task records that the user allowed it.
   expect(task(chat, ['show', String(number)])).toContain('merge_allowed by owner');
-  // The agent is told, and the scripted one answers with a question. Closing
-  // the chat ends what it asked, here and on the project.
-  await expect(pin(page, 'question')).toHaveCount(1, { timeout: 30_000 });
+  // The agent is told, and the scripted one answers with a question. It waits
+  // for the user after the chat closes, here and on the project, until it is
+  // answered.
+  const asked = pin(page, 'question');
+  await expect(asked).toHaveCount(1, { timeout: 30_000 });
   await command(request, { type: 'session.close', sessionId: chat });
-  await expect(page.getByTestId('waiting-bar')).toHaveCount(0);
+  await expect(page.getByTestId('stop-button')).toHaveCount(0);
+  await expect(asked).toHaveCount(1);
+  await expect(page.getByTestId('project-waiting').first()).toHaveText('1');
+  await asked.getByRole('radio', { name: /Read it from the environment/ }).click();
+  await asked.getByRole('button', { name: /^(Submit|Send|Answer)/ }).click();
+  await expect(page.getByTestId('waiting-bar')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId('project-waiting')).toHaveCount(0);
 });
 
@@ -234,10 +241,11 @@ test('several fold to a count, open with what stops an agent first, and fit a ph
 
   const toggle = page.getByTestId('waiting-bar-toggle');
   await expect(toggle).toHaveText('3 waiting for you', { timeout: 30_000 });
-  await expect(page.getByTestId('waiting-line')).toHaveCount(0);
+  // Folded lines are hidden rather than removed, so an answer being written stays.
+  await expect(page.getByTestId('waiting-line').filter({ visible: true })).toHaveCount(0);
   await page.screenshot({ path: join(SHOTS, 'several-folded-phone.png') });
   await toggle.click();
-  await expect(page.getByTestId('waiting-line')).toHaveCount(3);
+  await expect(page.getByTestId('waiting-line').filter({ visible: true })).toHaveCount(3);
   // Nothing from the chats before this one still counts.
   await expect(page.getByTestId('project-waiting').first()).toHaveText('3');
   expect(await pastTheEdge(page)).toEqual([]);
