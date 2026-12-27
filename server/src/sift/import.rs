@@ -137,7 +137,7 @@ fn all(sift: &Sift, old: &Connection) -> Result<Value, String> {
     Ok(counts)
 }
 
-/// The settings that were changed in the old app.
+/// The settings that were ever changed in the old app.
 fn settings_of(old: &Connection) -> rusqlite::Result<Value> {
     let mut query = old.prepare("SELECT key, value FROM settings")?;
     let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
@@ -150,14 +150,20 @@ fn known(criteria: &Value) -> Value {
     criteria.as_object().into_iter().flatten().filter(|(name, _)| points::known(name)).map(|(name, range)| (name.clone(), range.clone())).collect::<Map<_, _>>().into()
 }
 
+/// The settings that the old app used, which has its defaults only in its code.
+/// Those of the points and the ad segments are the same here.
 fn changes(chosen: &Value) -> Value {
-    let mut changes = json!({"criteria": known(&chosen["criteria"])});
-    for (old, new) in [("languages", "languages"), ("interval_minutes", "searchMinutes"), ("daily_limit", "dailyLimit"), ("sponsorblock", "segments")] {
-        if !chosen[old].is_null() {
-            changes[new] = chosen[old].clone();
+    let same = Settings::default();
+    let mut used = json!({
+        "criteria": points::defaults(), "languages": ["en", "hi", "pa", "ur"], "interval_minutes": 60, "daily_limit": 120, "sponsorblock": same.segments,
+    });
+    settings::merge(&mut used, &json!({"criteria": known(&chosen["criteria"]), "sponsorblock": chosen["sponsorblock"].as_object().cloned().unwrap_or_default()}));
+    for name in ["languages", "interval_minutes", "daily_limit"] {
+        if !chosen[name].is_null() {
+            used[name] = chosen[name].clone();
         }
     }
-    changes
+    json!({"criteria": used["criteria"], "languages": used["languages"], "searchMinutes": used["interval_minutes"], "dailyLimit": used["daily_limit"], "segments": used["sponsorblock"]})
 }
 
 /// Add the topics with their search phrases, and tell how many are new.

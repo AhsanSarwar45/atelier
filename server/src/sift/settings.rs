@@ -238,7 +238,7 @@ impl Settings {
 }
 
 /// Put `changes` into `whole`, object by object. `null` empties a value.
-fn merge(whole: &mut Value, changes: &Value) {
+pub fn merge(whole: &mut Value, changes: &Value) {
     match (whole, changes) {
         (Value::Object(whole), Value::Object(changes)) => {
             for (name, change) in changes {

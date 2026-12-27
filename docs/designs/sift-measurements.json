@@ -1,0 +1,33 @@
+{
+  "youtube-playback": {
+    "date": "2026-12-28",
+    "how": "Chrome 137, headless and muted, 1440×900, original sound. 8 videos opened from a list and 23 jumps to new places. Without prepared links: 7 videos opened for the first time.",
+    "videos": 8,
+    "first_frame": 0.19,
+    "first_frame_without_links": 4.53,
+    "seek": 0.78
+  },
+  "bilibili-playback": {
+    "date": "2026-12-28",
+    "how": "Chrome 137, headless and muted, 1440×900, original sound. 8 videos opened from a list and 24 jumps to new places.",
+    "videos": 8,
+    "first_frame": 1.1,
+    "seek": 0.6
+  },
+  "zen-playback": {
+    "date": "2026-12-28",
+    "how": "Zen 1.24.3b, headless and muted, 8 Bilibili and 8 YouTube videos. The values are those of Bilibili, or of YouTube where it is slower. YouTube: first frame 0.20 s, jump 0.67 s. Bilibili: first frame 1.21 s, jump 0.37 s.",
+    "videos": 16,
+    "first_frame": 1.21,
+    "seek": 0.67
+  },
+  "real-import": {
+    "date": "2026-12-28",
+    "how": "A copy of the folder of the old app was imported into a new instance without network. Its settings, 9 topics, 698 phrases, 16,899 videos, 339 transcripts, 77,424 translated lines, 338 scores and 282 creators were compared field by field with the old database, and with what the code of the old app computes from it. An estimate above 100 marks a request to score at once; none was still waiting. All 615 files of the folder had the same checksum, size and date afterwards.",
+    "videos": 16899,
+    "scores_exactly_the_same": 338,
+    "seconds": 8.0,
+    "differences": 0,
+    "old_folder_unchanged": true
+  }
+}
