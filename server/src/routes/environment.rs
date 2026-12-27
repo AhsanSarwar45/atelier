@@ -22,6 +22,9 @@ pub fn bootstrap_bus() -> BootstrapBus {
 #[serde(rename_all = "camelCase")]
 pub struct ToolStatus {
     tool: &'static str,
+    /// What to call it on the screen.
+    name: &'static str,
+    install_url: &'static str,
     required_for: String,
     found: bool,
     path: Option<String>,
@@ -32,7 +35,10 @@ pub struct ToolStatus {
 
 /// One program the app starts.
 struct Tool {
+    /// The program, as it is typed.
+    program: &'static str,
     name: &'static str,
+    install_url: &'static str,
     required_for: String,
     hint: String,
     /// The provider whose program it is.
@@ -41,7 +47,9 @@ struct Tool {
 
 fn tools() -> Vec<Tool> {
     let mut tools = vec![Tool {
-        name: "git",
+        program: "git",
+        name: "Git",
+        install_url: "https://git-scm.com/downloads",
         required_for: "version control".into(),
         hint: "Install Git from https://git-scm.com/downloads.".into(),
         provider: None,
@@ -50,14 +58,18 @@ fn tools() -> Vec<Tool> {
         let about = cli.about();
         let install = if cli.accounts().yes().is_some() { "Install and sign in" } else { "Install it" };
         Some(Tool {
-            name: about.program.as_ref()?.name,
+            program: about.program.as_ref()?.name,
+            name: about.name,
+            install_url: about.install_page,
             required_for: format!("{} chats", about.name),
             hint: format!("{install} at {}.", about.install_page),
             provider: Some(*cli),
         })
     }));
     tools.push(Tool {
-        name: "browser",
+        program: "browser",
+        name: "Browser",
+        install_url: "https://www.chromium.org/getting-involved/download-chromium/",
         required_for: "each chat's private Chrome and screen checks".into(),
         hint: "Install Chrome, Chromium, or Edge to use the browser and capture evidence.".into(),
         provider: None,
@@ -67,12 +79,24 @@ fn tools() -> Vec<Tool> {
 
 fn key(tool: &str) -> String { format!("tool.{tool}.path") }
 
+/// The question every program answers with its version.
+fn version_question(tool: &Tool, program: &std::path::Path) -> Option<tokio::process::Command> {
+    let purpose = crate::launch::Purpose::Probe;
+    Some(match tool.provider {
+        Some(cli) => provider_cli::releases::version_question(cli, program).ok()?.command(purpose),
+        None => {
+            let mut command = crate::launch::command(purpose, program);
+            command.arg("--version");
+            command
+        }
+    })
+}
+
 async fn inspect(tool: Tool) -> ToolStatus {
-    let path = crate::needs::program_at(tool.name, tool.provider);
+    let path = crate::needs::program_at(tool.program, tool.provider);
     let releases = tool.provider.and_then(|cli| cli.releases().yes());
-    let version = if let Some(program) = path.as_ref() {
-        tokio::time::timeout(std::time::Duration::from_secs(3),
-            crate::launch::command(crate::launch::Purpose::Probe, program).arg("--version").output()).await.ok().and_then(Result::ok)
+    let version = if let Some(mut question) = path.as_ref().and_then(|program| version_question(&tool, program)) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), question.output()).await.ok().and_then(Result::ok)
             .map(|output| {
                 let text = if output.stdout.is_empty() { &output.stderr } else { &output.stdout };
                 let printed = String::from_utf8_lossy(text).trim().to_string();
@@ -81,7 +105,7 @@ async fn inspect(tool: Tool) -> ToolStatus {
             .filter(|text| !text.is_empty())
     } else { None };
     ToolStatus {
-        tool: tool.name, required_for: tool.required_for, found: path.is_some(), ok: path.is_some(),
+        tool: tool.program, name: tool.name, install_url: tool.install_url, required_for: tool.required_for, found: path.is_some(), ok: path.is_some(),
         path: path.map(|path| path.display().to_string()), version, hint: tool.hint,
     }
 }
@@ -89,8 +113,8 @@ async fn inspect(tool: Tool) -> ToolStatus {
 /// Start each program from the file the user chose for it, where they did.
 pub fn use_chosen_programs(db: &Database) {
     for tool in tools() {
-        if let Ok(path) = db.setting(&key(tool.name)) {
-            super::set_tool_override(tool.name, path.map(PathBuf::from));
+        if let Ok(path) = db.setting(&key(tool.program)) {
+            super::set_tool_override(tool.program, path.map(PathBuf::from));
         }
     }
 }
@@ -107,7 +131,7 @@ pub struct ToolChoice { path: Option<String> }
 pub async fn choose(
     Path(tool): Path<String>, Extension(db): Extension<Arc<Database>>, Json(choice): Json<ToolChoice>,
 ) -> (StatusCode, Json<Value>) {
-    if !tools().iter().any(|known| known.name == tool) {
+    if !tools().iter().any(|known| known.program == tool) {
         return (StatusCode::NOT_FOUND, Json(json!({"error":"Unknown tool"})));
     }
     let chosen = choice.path.map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
@@ -131,8 +155,8 @@ mod tests {
     #[test]
     fn environment_bootstrap_reports_every_real_external_dependency() {
         let tools = tools();
-        assert_eq!(tools.iter().map(|tool| tool.name).collect::<Vec<_>>(),
+        assert_eq!(tools.iter().map(|tool| tool.program).collect::<Vec<_>>(),
             ["git", "claude", "codex", "browser"]);
-        assert!(tools.iter().all(|tool| !matches!(tool.name, "node" | "npm" | "python" | "python3")));
+        assert!(tools.iter().all(|tool| !matches!(tool.program, "node" | "npm" | "python" | "python3")));
     }
 }

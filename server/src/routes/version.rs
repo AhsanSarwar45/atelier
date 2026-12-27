@@ -891,16 +891,12 @@ fn stage_from_archive(archive: &Path, dir: &Path) -> Result<StagedUpdate, String
         .map_err(|e| format!("the update archive could not be loaded: {e}"))?;
 
     let mut got_program = false;
-    let adapter_names = if cfg!(windows) {
-        [
-            "claude-acp.exe",
-            "codex-acp.exe",
-            "goose-acp.exe",
-            "manifest.json",
-        ]
-    } else {
-        ["claude-acp", "codex-acp", "goose-acp", "manifest.json"]
-    };
+    let adapter_names: Vec<String> = crate::provider_cli::all()
+        .iter()
+        .filter_map(|cli| cli.bundled())
+        .map(crate::workbench::acp::adapter::executable_name)
+        .chain(["manifest.json".into()])
+        .collect();
     let mut got_adapters = std::collections::HashSet::new();
     for entry in entries {
         let mut entry =
@@ -938,7 +934,7 @@ fn stage_from_archive(archive: &Path, dir: &Path) -> Result<StagedUpdate, String
             continue;
         }
         let leaf = file.to_str().unwrap_or_default();
-        if !adapter_names.contains(&leaf) || !got_adapters.insert(leaf.to_string()) {
+        if !adapter_names.iter().any(|name| name == leaf) || !got_adapters.insert(leaf.to_string()) {
             continue;
         }
         let destination = staged_adapters.join(leaf);
