@@ -26,13 +26,13 @@ pub struct Need {
     provider: Option<&'static dyn CliAdapter>,
 }
 
-impl Need {
-    fn at(&self) -> Option<PathBuf> {
-        match (self.provider, self.name) {
-            (Some(cli), _) => provider_cli::installed_at(cli),
-            (None, "browser") => crate::workbench::browser::browser_executable(),
-            (None, name) => find_tool(name, &[]),
-        }
+/// Where this computer holds the program `name`, which is `provider`'s when
+/// one is given.
+pub(crate) fn program_at(name: &str, provider: Option<&dyn CliAdapter>) -> Option<PathBuf> {
+    match (provider, name) {
+        (Some(cli), _) => provider_cli::installed_at(cli),
+        (None, "browser") => crate::workbench::browser::browser_executable(),
+        (None, name) => find_tool(name, &[]),
     }
 }
 
@@ -90,7 +90,7 @@ pub struct Found {
 /// The answers are the same remembered ones the rest of the server uses, so
 /// what this reports is what the server will actually start.
 pub fn looked() -> Vec<Found> {
-    needed().into_iter().map(|need| Found { at: need.at(), need }).collect()
+    needed().into_iter().map(|need| Found { at: program_at(need.name, need.provider), need }).collect()
 }
 
 /// The report as a person reads it, one line for each program.

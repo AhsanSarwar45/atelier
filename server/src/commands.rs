@@ -257,7 +257,7 @@ fn providers(path: &str) -> String {
         Some("plugin") => controls::with_plugins(),
         _ => return String::new(),
     };
-    format!("PROVIDER: {}. Without it, the provider of the chat this runs in.\n", ids.join(", "))
+    format!("PROVIDER: {}. Without it, the provider of the chat this runs in, else the default provider.\n", ids.join(", "))
 }
 
 /// Where the detail behind a command is: the library skill that teaches it.

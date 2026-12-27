@@ -39,16 +39,6 @@ struct Tool {
     provider: Option<&'static dyn CliAdapter>,
 }
 
-impl Tool {
-    fn at(&self) -> Option<PathBuf> {
-        match (self.provider, self.name) {
-            (Some(cli), _) => provider_cli::installed_at(cli),
-            (None, "browser") => crate::workbench::browser::browser_executable(),
-            (None, name) => super::find_tool(name, &[]),
-        }
-    }
-}
-
 fn tools() -> Vec<Tool> {
     let mut tools = vec![Tool {
         name: "git",
@@ -78,7 +68,7 @@ fn tools() -> Vec<Tool> {
 fn key(tool: &str) -> String { format!("tool.{tool}.path") }
 
 async fn inspect(tool: Tool) -> ToolStatus {
-    let path = tool.at();
+    let path = crate::needs::program_at(tool.name, tool.provider);
     let releases = tool.provider.and_then(|cli| cli.releases().yes());
     let version = if let Some(program) = path.as_ref() {
         tokio::time::timeout(std::time::Duration::from_secs(3),
