@@ -1,7 +1,11 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
+pub mod history;
 mod once;
+pub mod record_scan;
 mod signin;
+pub mod transport;
+pub mod workflows;
 
 use std::fs;
 use std::path::{Path, PathBuf};

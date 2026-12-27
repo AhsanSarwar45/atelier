@@ -219,7 +219,7 @@ fn agent_records(profiles: &Path) -> Vec<PathBuf> {
         let mut rollouts = Vec::new();
         jsonl_under(&account.join("sessions"), 4, &mut rollouts);
         records.extend(rollouts.into_iter().filter(|path| {
-            super::codex::history::begun_by(&json!({"path": path.to_string_lossy()})) == "agent"
+            crate::provider_cli::adapters::codex::history::begun_by(&json!({"path": path.to_string_lossy()})) == "agent"
         }));
     }
     for account in children(&profiles.join("claude")) {

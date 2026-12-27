@@ -445,7 +445,7 @@ mod tests {
 
     fn fake_program(program: PathBuf) -> CodexTransportConfig {
         let mut run = Run::of(&crate::provider_cli::adapters::codex::Codex, program);
-        run.args(["--exact", "workbench::codex::transport::tests::native_codex_fake_app_server", "--nocapture"])
+        run.args(["--exact", "provider_cli::adapters::codex::transport::tests::native_codex_fake_app_server", "--nocapture"])
             .env("ATELIER_FAKE_CODEX", "1");
         CodexTransportConfig {
             program: run.unconfirmed(&Account::System).unwrap(),
@@ -531,7 +531,7 @@ mod tests {
 
     #[tokio::test]
     async fn native_codex_history_reads_one_chat_its_usage_and_the_menu() {
-        use crate::workbench::codex::history::{menu, read_thread, thread_usage};
+        use crate::provider_cli::adapters::codex::history::{menu, read_thread, thread_usage};
         let transport = CodexTransport::start(fake_config()).await.unwrap();
         assert_eq!(
             read_thread(&transport, "inside").await.unwrap()["id"],

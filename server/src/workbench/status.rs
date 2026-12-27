@@ -6,7 +6,8 @@
 //! the same facts. Those facts are the ones that stay true when a message is
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
-use super::{actor::ChatDb, claude::workflows, liveness, protocol::Event, store::Session};
+use crate::provider_cli::adapters::claude::workflows;
+use super::{actor::ChatDb, liveness, protocol::Event, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{

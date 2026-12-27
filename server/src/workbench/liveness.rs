@@ -162,7 +162,7 @@ pub fn find_record(config: &Path, session_id: &str) -> Option<PathBuf> {
             _ => {}
         }
     }
-    let found = super::claude::history::find_record(config, session_id);
+    let found = crate::provider_cli::adapters::claude::history::find_record(config, session_id);
     FOUND
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -212,7 +212,7 @@ pub fn record_endings(record: &Path) -> HashMap<String, Value> {
                     .split('\n')
                     .filter_map(|line| serde_json::from_str(line).ok())
                     .collect();
-                for notice in super::claude::history::record_notices(&rows) {
+                for notice in crate::provider_cli::adapters::claude::history::record_notices(&rows) {
                     if let Some(task) = notice["agentId"].as_str() {
                         endings.entry(task.to_string()).or_insert_with(|| notice.clone());
                     }

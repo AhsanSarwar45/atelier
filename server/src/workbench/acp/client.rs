@@ -1076,7 +1076,7 @@ async fn append(database: &ChatDb, events: Vec<Event>) -> Result<(), agent_clien
  * again with its next report anyway.
  */
 async fn tell_subagent_settings(
-    settings: Arc<std::sync::Mutex<super::super::claude::history::SubagentSettings>>,
+    settings: Arc<std::sync::Mutex<crate::provider_cli::adapters::claude::history::SubagentSettings>>,
     database: ChatDb,
     session: String,
     config: std::path::PathBuf,
@@ -2716,7 +2716,7 @@ impl AcpDriver {
         let task_database = database.clone();
         let task_session = session.clone();
         let task_agent_definitions = if provider == "codex" {
-            json!(super::super::codex::history::agent_definitions(
+            json!(crate::provider_cli::adapters::codex::history::agent_definitions(
                 Path::new(&session.cwd),
                 session.profile.as_deref(),
             ))
@@ -2803,7 +2803,7 @@ impl AcpDriver {
                 })
                 .flatten();
             let subagent_settings = Arc::new(std::sync::Mutex::new(
-                super::super::claude::history::SubagentSettings::default(),
+                crate::provider_cli::adapters::claude::history::SubagentSettings::default(),
             ));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();

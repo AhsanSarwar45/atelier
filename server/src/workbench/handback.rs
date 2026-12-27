@@ -30,7 +30,7 @@ pub fn record_path(
 ) -> Option<PathBuf> {
     let folder = accounts.chat_dir(provider, profile);
     match provider {
-        "claude" => super::claude::history::find_record(&folder, external_id),
+        "claude" => crate::provider_cli::adapters::claude::history::find_record(&folder, external_id),
         "codex" => find_codex_record(&folder, external_id),
         _ => None,
     }
@@ -86,9 +86,9 @@ pub fn record_notes(provider: &str, rows: &[Value]) -> Vec<Value> {
     if !keeps_notes(provider) {
         return Vec::new();
     }
-    super::claude::history::record_notices(rows)
+    crate::provider_cli::adapters::claude::history::record_notices(rows)
         .into_iter()
-        .filter(|notice| !super::claude::history::about_a_subagent(notice))
+        .filter(|notice| !crate::provider_cli::adapters::claude::history::about_a_subagent(notice))
         .collect()
 }
 

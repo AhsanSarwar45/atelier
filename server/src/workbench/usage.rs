@@ -899,7 +899,7 @@ pub async fn use_claude_reset(directory: &std::path::Path, id: &str, attempt: &s
 
 /// Use one Codex reset credit.
 pub async fn use_codex_reset(
-    transport: &crate::workbench::codex::transport::CodexTransport,
+    transport: &crate::provider_cli::adapters::codex::transport::CodexTransport,
     id: &str,
     attempt: &str,
 ) -> ResetOutcome {
@@ -913,7 +913,7 @@ pub async fn use_codex_reset(
     {
         Ok(raw) => codex_reset_outcome(&raw),
         // Codex was asked and said no, so nothing was used.
-        Err(crate::workbench::codex::transport::CodexTransportError::Request(_)) => {
+        Err(crate::provider_cli::adapters::codex::transport::CodexTransportError::Request(_)) => {
             ResetOutcome::said("unavailable")
         }
         Err(_) => ResetOutcome::said("unconfirmed"),
@@ -1164,7 +1164,7 @@ pub fn window_now(raw: &Value) -> Option<Value> {
 /// machine, on every beat, until the service was killed for the page cache it
 /// filled (bw-xeeqg.17).
 pub async fn read_claude(
-    transport: &crate::workbench::claude::transport::ClaudeTransport,
+    transport: &crate::provider_cli::adapters::claude::transport::ClaudeTransport,
     at: impl Into<String>,
     breakdown: bool,
 ) -> Result<PlanUsage, String> {
@@ -1185,7 +1185,7 @@ pub(crate) fn claude_usage_request(breakdown: bool) -> Value {
 
 /// Read Codex's account usage limit from its native app-server transport.
 pub async fn read_codex(
-    transport: &crate::workbench::codex::transport::CodexTransport,
+    transport: &crate::provider_cli::adapters::codex::transport::CodexTransport,
     at: impl Into<String>,
 ) -> Result<PlanUsage, String> {
     let raw = transport

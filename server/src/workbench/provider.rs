@@ -1,7 +1,7 @@
 //! Production provider factory and supervised native driver adapters.
 
 use super::actor::ChatDb;
-use super::codex::transport::CodexTransportConfig;
+use crate::provider_cli::adapters::codex::transport::CodexTransportConfig;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
@@ -140,8 +140,8 @@ fn claude_call_times(config: &Path, session: &Session) -> super::acp::client::Ca
     session
         .external_id
         .as_deref()
-        .and_then(|external_id| super::claude::history::find_record(config, external_id))
-        .map(|record| super::claude::history::call_times(&record))
+        .and_then(|external_id| crate::provider_cli::adapters::claude::history::find_record(config, external_id))
+        .map(|record| crate::provider_cli::adapters::claude::history::call_times(&record))
         .unwrap_or_default()
 }
 
@@ -171,8 +171,8 @@ fn delegated_claude_chat(config: &Path, session: &Session) -> bool {
     session
         .external_id
         .as_deref()
-        .and_then(|external_id| super::claude::history::find_record(config, external_id))
-        .is_some_and(|record| super::claude::history::delegates_work(&record))
+        .and_then(|external_id| crate::provider_cli::adapters::claude::history::find_record(config, external_id))
+        .is_some_and(|record| crate::provider_cli::adapters::claude::history::delegates_work(&record))
 }
 
 fn field<'a>(command: &'a Command, name: &str) -> Option<&'a str> {
@@ -582,7 +582,7 @@ async fn import_claude_history(
     let Some(external_id) = session.external_id.as_deref() else {
         return Ok(());
     };
-    let Some(record) = super::claude::history::find_record(config, external_id) else {
+    let Some(record) = crate::provider_cli::adapters::claude::history::find_record(config, external_id) else {
         return Ok(());
     };
     let choice =
@@ -607,7 +607,7 @@ async fn import_claude_history(
         .ok()
         .map(|meta| meta.len() as i64);
     let opened = std::time::Instant::now();
-    let history = super::claude::history::read_history(&record);
+    let history = crate::provider_cli::adapters::claude::history::read_history(&record);
     let read_ms = opened.elapsed().as_millis();
     // A record that names no model or effort is not a record saying the chat
     // has none; it is a record that does not say. Reading it as a clearing
@@ -661,7 +661,7 @@ async fn import_claude_history(
         .as_object_mut()
         .expect("pin is an object")
         .extend(pinned_fields.map(|(key, value)| (key.into(), value)));
-    let identified = super::claude::history::identified_replay(history.events, external_id);
+    let identified = crate::provider_cli::adapters::claude::history::identified_replay(history.events, external_id);
     let mut imported = Vec::with_capacity(identified.len() + 3);
     imported.push(import_event(session, "claude", menu)?);
     if reset {
@@ -742,13 +742,13 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
         super::provider_reconciliation::complete_history_choice(database, &session.id).await?;
     let account = super::profiles::account(&session.provider, session.profile.as_deref())?;
     let config = CodexTransportConfig::app_server(Path::new(&session.cwd), &account).await?;
-    let transport = super::codex::transport::CodexTransport::start(config)
+    let transport = crate::provider_cli::adapters::codex::transport::CodexTransport::start(config)
         .await
         .map_err(|error| error.to_string())?;
     let (thread, mut menu) = if choice == super::provider_reconciliation::HistoryChoice::Read {
         let (thread, menu) = tokio::join!(
-            super::codex::history::read_thread(&transport, external_id),
-            super::codex::history::menu(
+            crate::provider_cli::adapters::codex::history::read_thread(&transport, external_id),
+            crate::provider_cli::adapters::codex::history::menu(
                 &transport,
                 Path::new(&session.cwd),
                 session.model.as_deref(),
@@ -759,7 +759,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
     } else {
         (
             None,
-            super::codex::history::menu(
+            crate::provider_cli::adapters::codex::history::menu(
                 &transport,
                 Path::new(&session.cwd),
                 session.model.as_deref(),
@@ -790,7 +790,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
     // is their durable source, just as it was in the final Node implementation.
     // Reading only its bounded tail keeps a large external chat off the open
     // path while restoring the exact model, approval and collaboration pins.
-    let settings = super::codex::history::thread_settings(thread["path"].as_str().map(Path::new));
+    let settings = crate::provider_cli::adapters::codex::history::thread_settings(thread["path"].as_str().map(Path::new));
     database
         .update_session(
             session.id.clone(),
@@ -814,7 +814,7 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
         ],
     )
     .await?;
-    let mut normalizer = super::codex::normalize::CodexNormalizer::default();
+    let mut normalizer = crate::provider_cli::adapters::codex::normalize::CodexNormalizer::default();
     let replay = normalizer.replay_thread(&thread);
     let mut imported = Vec::with_capacity(replay.len() + 1);
     if !replay.is_empty() && database.timeline_count(session.id.clone()).await? > 0 {

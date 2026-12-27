@@ -586,7 +586,7 @@ pub(crate) mod tests {
 
     fn fake_program(program: PathBuf, more: &[(&str, &str)]) -> ClaudeTransportConfig {
         let mut run = Run::of(&crate::provider_cli::adapters::claude::Claude, program);
-        run.args(["--exact", "workbench::claude::transport::tests::native_claude_fake_program", "--nocapture"])
+        run.args(["--exact", "provider_cli::adapters::claude::transport::tests::native_claude_fake_program", "--nocapture"])
             .env("ATELIER_FAKE_CLAUDE", "1");
         for (name, value) in more {
             run.env(name, value);

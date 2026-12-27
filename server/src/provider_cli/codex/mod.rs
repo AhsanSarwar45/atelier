@@ -1,7 +1,10 @@
 //! Codex CLI: its releases, and its `config.toml`.
 
+pub mod history;
+pub mod normalize;
 mod once;
 mod signin;
+pub mod transport;
 
 use std::fs;
 use std::path::{Path, PathBuf};

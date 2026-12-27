@@ -3,8 +3,8 @@
 
 use super::CliAdapter;
 
-pub(crate) mod claude;
-pub(crate) mod codex;
+pub mod claude;
+pub mod codex;
 pub(crate) mod local;
 
 pub static ADAPTERS: &[&dyn CliAdapter] = &[

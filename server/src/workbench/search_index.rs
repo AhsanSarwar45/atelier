@@ -1355,7 +1355,7 @@ fn index_session(
                 } else {
                     // A Claude record is put in order from the whole file.
                     words.reset();
-                    super::claude::history::searchable_events(path)
+                    crate::provider_cli::adapters::claude::history::searchable_events(path)
                 };
                 for event in &events {
                     words.apply(event)?;
@@ -1677,7 +1677,7 @@ impl RecordFiles {
     fn find(accounts: &AccountDirs) -> Self {
         let mut claude = HashMap::new();
         for directory in unique(accounts("claude")) {
-            for path in super::claude::history::record_paths(&directory) {
+            for path in crate::provider_cli::adapters::claude::history::record_paths(&directory) {
                 if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) {
                     claude.insert(id.to_lowercase(), path.clone());
                 }
@@ -1796,7 +1796,7 @@ fn rollout_events(path: &Path, offset: u64, line: usize) -> (Vec<Value>, u64, us
                     .filter_map(|part| part["text"].as_str())
                     .filter(|words| {
                         !words.trim().is_empty()
-                            && (role != "user" || !super::codex::history::machine_context(words))
+                            && (role != "user" || !crate::provider_cli::adapters::codex::history::machine_context(words))
                     })
                     .collect::<Vec<_>>()
                     .join("\n");

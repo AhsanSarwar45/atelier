@@ -369,7 +369,7 @@ pub(crate) async fn follow_native_record(
         .and_then(|session| {
             let record = session.external_id.as_deref().and_then(|id| {
                 if session.provider == "claude" {
-                    crate::workbench::claude::history::find_record(&state.account_dir(&session), id)
+                    crate::provider_cli::adapters::claude::history::find_record(&state.account_dir(&session), id)
                 } else if session.provider == "codex" {
                     state.codex_record(id, session.profile.as_deref())
                 } else {
@@ -412,7 +412,7 @@ pub(crate) async fn follow_native_record(
     let mut claude_subagents = if session.provider == "claude" {
         let record = record.clone();
         tokio::task::spawn_blocking(move || {
-            crate::workbench::claude::history::SubagentFollower::after_import(&record)
+            crate::provider_cli::adapters::claude::history::SubagentFollower::after_import(&record)
         })
         .await
         .ok()
@@ -488,7 +488,7 @@ pub(crate) async fn follow_native_record(
                         if let Ok(reset)=reset{let _=state.database().append(reset).await;}
                         if let Some(tail)=claude_tail.as_mut(){tail.seek(0)}
                         claude_lines.clear();
-                        claude_subagents=Some(crate::workbench::claude::history::SubagentFollower::after_reset(&record));
+                        claude_subagents=Some(crate::provider_cli::adapters::claude::history::SubagentFollower::after_reset(&record));
                     } else if let Some(tail)=claude_tail.as_mut(){tail.to_end()}
                     Vec::new()
                 } else {
@@ -496,8 +496,8 @@ pub(crate) async fn follow_native_record(
                     // appended, so only new lines are worth a replay.
                     let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
                     if let Some(growth)=growth{for line in growth.lines{claude_lines.push_back(line)}}
-                    let mut fresh=if grew{crate::workbench::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
-                    crate::workbench::claude::workflows::fill_endings(&record,&mut fresh);
+                    let mut fresh=if grew{crate::provider_cli::adapters::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
+                    crate::provider_cli::adapters::claude::workflows::fill_endings(&record,&mut fresh);
                     while claude_lines.len()>256{claude_lines.pop_front();}
                     fresh
                 }
@@ -514,7 +514,7 @@ pub(crate) async fn follow_native_record(
                 }else{
                     let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
                     if let Some(growth)=growth{for line in growth.lines{codex_lines.push_back(line)}}
-                    let fresh=if grew{crate::workbench::codex::normalize::replay_rollout(&codex_lines.make_contiguous().join("\n"))}else{Vec::new()};
+                    let fresh=if grew{crate::provider_cli::adapters::codex::normalize::replay_rollout(&codex_lines.make_contiguous().join("\n"))}else{Vec::new()};
                     while codex_lines.len()>512{codex_lines.pop_front();}
                     fresh
                 }

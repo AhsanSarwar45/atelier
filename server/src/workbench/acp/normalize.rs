@@ -1,6 +1,6 @@
 //! Lossless ACP session updates translated once into Atelier's canonical events.
 
-use super::super::claude::workflows;
+use crate::provider_cli::adapters::claude::workflows;
 use super::super::protocol::{record_event_id, Event, EventKind};
 use super::super::store::CATALOGUE_BUILD;
 use chrono::Utc;
@@ -1744,7 +1744,7 @@ impl AcpNormalizer {
             return None;
         }
         let answer = update.pointer("/_meta/claudeCode/toolResponse")?;
-        let row = crate::workbench::claude::history::handed_off(answer, id, title)?;
+        let row = crate::provider_cli::adapters::claude::history::handed_off(answer, id, title)?;
         // The same answer is repeated on every ping about the call, and on the
         // close as well. One handover, one row.
         if !self.left_running.insert(row["agentId"].as_str()?.to_string()) {

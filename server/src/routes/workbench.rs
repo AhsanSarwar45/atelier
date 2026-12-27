@@ -51,10 +51,10 @@ pub type EventStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> +
 /// Start a Codex app-server that only reads, on this account.
 async fn start_codex_app_server(
     account: &provider_cli::Account,
-) -> Result<crate::workbench::codex::transport::CodexTransport, String> {
+) -> Result<crate::provider_cli::adapters::codex::transport::CodexTransport, String> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let config = crate::workbench::codex::transport::CodexTransportConfig::app_server(&cwd, account).await?;
-    let reader = crate::workbench::codex::transport::CodexTransport::start(config)
+    let config = crate::provider_cli::adapters::codex::transport::CodexTransportConfig::app_server(&cwd, account).await?;
+    let reader = crate::provider_cli::adapters::codex::transport::CodexTransport::start(config)
         .await
         .map_err(|error| error.to_string())?;
     // A read-only client does not consume provider notifications. Drain
@@ -86,7 +86,7 @@ pub struct WorkbenchState {
     usage_paused: Arc<tokio::sync::Mutex<HashMap<String, std::time::Instant>>>,
     /// Stands in for Claude in tests of the one reading Claude is started for.
     #[cfg(test)]
-    claude_reader: Arc<std::sync::Mutex<Option<crate::workbench::claude::transport::ClaudeTransportConfig>>>,
+    claude_reader: Arc<std::sync::Mutex<Option<crate::provider_cli::adapters::claude::transport::ClaudeTransportConfig>>>,
     codex_records: Arc<std::sync::Mutex<HashMap<String, std::path::PathBuf>>>,
     watch_polls: broadcast::Sender<Value>,
     watch_pollers: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
@@ -397,7 +397,7 @@ impl WorkbenchState {
         breakdown: bool,
         at: String,
     ) -> Result<crate::workbench::usage::PlanUsage, String> {
-        let options = crate::workbench::claude::transport::ClaudeSessionOptions {
+        let options = crate::provider_cli::adapters::claude::transport::ClaudeSessionOptions {
             cwd: std::env::current_dir().map_err(|error| error.to_string())?,
             resume: None,
             model: None,
@@ -416,10 +416,10 @@ impl WorkbenchState {
             Some(config) => config,
             None => {
                 let account = self.registry.account("claude", Some(profile))?;
-                crate::workbench::claude::transport::ClaudeTransportConfig::session(&options, &account).await?
+                crate::provider_cli::adapters::claude::transport::ClaudeTransportConfig::session(&options, &account).await?
             }
         };
-        let transport = crate::workbench::claude::transport::ClaudeTransport::start(config)
+        let transport = crate::provider_cli::adapters::claude::transport::ClaudeTransport::start(config)
             .await
             .map_err(|error| error.to_string())?;
         if let Some(mut inbound) = transport.take_inbound() {
@@ -1538,9 +1538,9 @@ async fn tokens(
         .as_deref()
         .filter(|_| session.provider == "claude")
         .and_then(|id| {
-            crate::workbench::claude::history::find_record(&state.account_dir(&session), id)
+            crate::provider_cli::adapters::claude::history::find_record(&state.account_dir(&session), id)
         });
-    let spent = record.as_deref().and_then(crate::workbench::claude::history::token_spend).or_else(||stats.cost.as_ref().map(|cost| {
+    let spent = record.as_deref().and_then(crate::provider_cli::adapters::claude::history::token_spend).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
         json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
             "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
@@ -2285,7 +2285,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
             directories
             .iter()
             .flat_map(|claude_config| {
-                crate::workbench::claude::history::list_sessions(
+                crate::provider_cli::adapters::claude::history::list_sessions(
                     claude_config,
                     None,
                     // Everyone's, each saying who began it. The switch is
@@ -2323,7 +2323,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
         }
         let folder = home.clone();
         let read = tokio::task::spawn_blocking(move || {
-            crate::workbench::codex::history::state_threads(&folder)
+            crate::provider_cli::adapters::codex::history::state_threads(&folder)
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));
@@ -2346,20 +2346,20 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
             let updated = thread["path"]
                 .as_str()
                 .and_then(|path| {
-                    crate::workbench::codex::history::last_happened_at(std::path::Path::new(path))
+                    crate::provider_cli::adapters::codex::history::last_happened_at(std::path::Path::new(path))
                 })
                 .or_else(|| {
                     thread["updatedAt"].as_i64().and_then(|seconds| {
                         chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.to_rfc3339())
                     })
                 });
-            let begun_by = crate::workbench::codex::history::begun_by(&thread);
+            let begun_by = crate::provider_cli::adapters::codex::history::begun_by(&thread);
             Some(json!({"provider":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
                 "name":thread.get("name").filter(|v|!v.is_null()).cloned().unwrap_or_else(||thread["title"].clone()),
-                "cwd":thread["cwd"],"branch":thread["gitInfo"]["branch"],"lastSpokeAt":thread["path"].as_str().and_then(|path|crate::workbench::codex::history::last_spoke_at(std::path::Path::new(path)))}))
+                "cwd":thread["cwd"],"branch":thread["gitInfo"]["branch"],"lastSpokeAt":thread["path"].as_str().and_then(|path|crate::provider_cli::adapters::codex::history::last_spoke_at(std::path::Path::new(path)))}))
         })
         .collect::<Vec<_>>();
-    let _ = tokio::task::spawn_blocking(crate::workbench::codex::history::saved_answers).await;
+    let _ = tokio::task::spawn_blocking(crate::provider_cli::adapters::codex::history::saved_answers).await;
     rows
 }
 
@@ -2748,7 +2748,7 @@ async fn restore(
                 .filter_map(|(session_id, external_id)| {
                     let who = behind
                         .codex_record_anywhere(&external_id)
-                        .map(|path| crate::workbench::codex::history::begun_by(&json!({ "path": path })))
+                        .map(|path| crate::provider_cli::adapters::codex::history::begun_by(&json!({ "path": path })))
                         .unwrap_or("unknown");
                     if who == "unknown" {
                         UNPLACEABLE
@@ -2913,7 +2913,7 @@ async fn workflow_agent_page(
     let Some(external) = session.external_id.filter(|_| session.provider == "claude") else { return Ok(None) };
     let items = tokio::task::spawn_blocking(move || {
         let record = crate::workbench::liveness::find_record(&config, &external)?;
-        crate::workbench::claude::workflows::agent_items(&record, &agent)
+        crate::provider_cli::adapters::claude::workflows::agent_items(&record, &agent)
     })
     .await
     .map_err(|error| ApiError::from(error.to_string()))?;
@@ -4594,7 +4594,7 @@ mod tests {
     async fn a_beat_starts_no_claude_and_the_open_view_asks_one_for_the_breakdown() {
         let (_directory, state) = fixture();
         *state.claude_reader.lock().unwrap() =
-            Some(crate::workbench::claude::transport::tests::fake_config());
+            Some(crate::provider_cli::adapters::claude::transport::tests::fake_config());
         let key = usage_key("claude", "work");
 
         // Signed out: nothing to read with, and no Claude is started for it.
@@ -4684,7 +4684,7 @@ mod tests {
     #[tokio::test]
     async fn a_claude_answer_without_figures_never_replaces_a_known_reading() {
         let (_directory, state) = fixture();
-        let fake = crate::workbench::claude::transport::tests::fake_config_with(&[("ATELIER_FAKE_CLAUDE_NO_FIGURES", "1")]);
+        let fake = crate::provider_cli::adapters::claude::transport::tests::fake_config_with(&[("ATELIER_FAKE_CLAUDE_NO_FIGURES", "1")]);
         *state.claude_reader.lock().unwrap() = Some(fake);
         let key = usage_key("claude", "work");
         let known = json!({

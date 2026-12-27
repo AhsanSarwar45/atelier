@@ -17,7 +17,7 @@ pub mod about;
 pub mod account;
 // Read as part of this folder, so each `mod` line in it is a folder here.
 #[path = "adapters.rs"]
-pub(crate) mod adapters;
+pub mod adapters;
 pub mod capabilities;
 pub mod describe;
 pub mod files;

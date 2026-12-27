@@ -6,11 +6,11 @@
 //! two-agent workflow on 2026-12-26: the chat's transcript, the run's own
 //! file and each agent's transcript.
 
+use atelier::provider_cli::adapters::claude::history;
 use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
     acp::normalize::AcpNormalizer,
     actor::ChatDb,
-    claude::history,
     liveness,
     protocol::{Command, Event},
     registry::{LaunchFuture, RegistryPaths, SessionFactory, WorkbenchRegistry},
