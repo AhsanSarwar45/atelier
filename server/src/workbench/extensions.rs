@@ -20,6 +20,8 @@ use std::time::Duration;
 
 use super::provider_defaults::atomic_write;
 use super::provider_settings::{backup_of, Scope};
+use crate::provider_cli::account::Ready;
+use crate::provider_cli::{Account, Run};
 
 /// How long a plugin install, uninstall or marketplace add may take: these
 /// clone a repository.
@@ -513,21 +515,13 @@ pub struct Outcome {
     pub output: String,
 }
 
-/// Run `claude <args>` for one account.
+/// Run a provider's CLI on one account.
 ///
-/// `config_dir` is `None` for the system account, which is run with the
-/// environment exactly as the server has it — the same as the command typed
-/// into a terminal. `cwd` is the project for a project-scoped command. The
-/// output is stdout and stderr together, trimmed, with terminal colour off.
-pub async fn run_cli(
-    program: &Path,
-    variable: &str,
-    config_dir: Option<&Path>,
-    cwd: Option<&Path>,
-    args: &[&str],
-    within: Duration,
-) -> Result<Outcome, String> {
-    let finished = cli_output(program, variable, config_dir, cwd, args, within).await?;
+/// `cwd` is the project for a project-scoped command. The output is stdout
+/// and stderr together, trimmed, with terminal colour off.
+pub async fn run_cli(run: Run, account: &Account, cwd: Option<&Path>, within: Duration) -> Result<Outcome, String> {
+    let ready = without_colour(run).on(account).await?;
+    let finished = cli_output(&ready, cwd, within).await?;
     let mut output = String::from_utf8_lossy(&finished.stdout).trim().to_string();
     let errors = String::from_utf8_lossy(&finished.stderr).trim().to_string();
     if !errors.is_empty() {
@@ -555,65 +549,43 @@ pub async fn run_cli(
 /// `run_cli` for a command that answers in JSON on stdout: the whole answer,
 /// parsed, or what the CLI said instead. Nothing is cut, since a listing can
 /// run to megabytes.
-pub async fn run_cli_json(
-    program: &Path,
-    variable: &str,
-    config_dir: Option<&Path>,
-    args: &[&str],
-    within: Duration,
-) -> Result<Value, String> {
-    let finished = cli_output(program, variable, config_dir, None, args, within).await?;
+pub async fn run_cli_json(run: Run, account: &Account, within: Duration) -> Result<Value, String> {
+    let ready = without_colour(run).on(account).await?;
+    let finished = cli_output(&ready, None, within).await?;
     if !finished.status.success() {
         let said = String::from_utf8_lossy(&finished.stderr).trim().to_string();
         return Err(if said.is_empty() {
-            format!("{} {} failed", program.display(), args.join(" "))
+            format!("{ready} failed")
         } else {
             said
         });
     }
-    serde_json::from_slice(&finished.stdout).map_err(|error| {
-        format!("{} {} did not respond in JSON: {error}", program.display(), args.join(" "))
-    })
+    serde_json::from_slice(&finished.stdout).map_err(|error| format!("{ready} did not respond in JSON: {error}"))
 }
 
-async fn cli_output(
-    program: &Path,
-    variable: &str,
-    config_dir: Option<&Path>,
-    cwd: Option<&Path>,
-    args: &[&str],
-    within: Duration,
-) -> Result<std::process::Output, String> {
-    let mut command = crate::launch::command(crate::launch::Purpose::Tool, program);
+fn without_colour(mut run: Run) -> Run {
+    run.env("NO_COLOR", "1").env("FORCE_COLOR", "0");
+    run
+}
+
+async fn cli_output(ready: &Ready, cwd: Option<&Path>, within: Duration) -> Result<std::process::Output, String> {
+    let mut command = ready.command(crate::launch::Purpose::Tool);
     command
-        .args(args)
-        .env("NO_COLOR", "1")
-        .env("FORCE_COLOR", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(dir) = config_dir {
-        command.env(variable, dir);
-    }
     match cwd {
         Some(cwd) => command.current_dir(cwd),
         None => command.current_dir(super::profiles::account_folder()),
     };
     let child = command
         .spawn()
-        .map_err(|error| format!("{} could not be started: {error}", program.display()))?;
+        .map_err(|error| format!("{} could not be started: {error}", ready.program().display()))?;
     let finished = tokio::time::timeout(within, child.wait_with_output())
         .await
-        .map_err(|_| {
-            format!(
-                "{} {} did not finish within {} seconds",
-                program.display(),
-                args.join(" "),
-                within.as_secs()
-            )
-        })?
-        .map_err(|error| format!("{} could not be waited for: {error}", program.display()))?;
+        .map_err(|_| format!("{ready} did not finish within {} seconds", within.as_secs()))?
+        .map_err(|error| format!("{} could not be waited for: {error}", ready.program().display()))?;
     Ok(finished)
 }
 
@@ -878,49 +850,34 @@ mod tests {
 
     #[tokio::test]
     async fn native_workbench_services_extensions_run_cli_reports_exit_output_and_env() {
+        let run = |program: &str, args: &[&str]| {
+            let mut run = Run::of(&crate::provider_cli::adapters::claude::Claude, program);
+            run.args(args);
+            run
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let added = Account::Added(crate::provider_cli::account::Added {
+            id: "work".into(),
+            name: "Work".into(),
+            folder: folder.path().to_path_buf(),
+            person: None,
+        });
         let outcome = run_cli(
-            Path::new("sh"),
-            "CLAUDE_CONFIG_DIR",
-            Some(Path::new("/cfg")),
+            run("sh", &["-c", "echo \"$CLAUDE_CONFIG_DIR\"; echo oops >&2; exit 3"]),
+            &added,
             None,
-            &["-c", "echo \"$CLAUDE_CONFIG_DIR\"; echo oops >&2; exit 3"],
             QUICK_CLI,
         )
         .await
         .unwrap();
         assert!(!outcome.ok);
-        assert_eq!(outcome.output, "/cfg\noops");
-        let outcome = run_cli(
-            Path::new("sh"),
-            "CLAUDE_CONFIG_DIR",
-            None,
-            None,
-            &["-c", "true"],
-            QUICK_CLI,
-        )
-        .await
-        .unwrap();
+        assert_eq!(outcome.output, format!("{}\noops", folder.path().display()));
+        let outcome = run_cli(run("sh", &["-c", "true"]), &Account::System, None, QUICK_CLI).await.unwrap();
         assert!(outcome.ok && outcome.output.is_empty());
-        let error = run_cli(
-            Path::new("sh"),
-            "X",
-            None,
-            None,
-            &["-c", "sleep 5"],
-            Duration::from_millis(200),
-        )
-        .await
-        .unwrap_err();
+        let error = run_cli(run("sh", &["-c", "sleep 5"]), &Account::System, None, Duration::from_millis(200))
+            .await
+            .unwrap_err();
         assert!(error.contains("did not finish"), "{error}");
-        assert!(run_cli(
-            Path::new("/nonexistent/claude"),
-            "X",
-            None,
-            None,
-            &[],
-            QUICK_CLI
-        )
-        .await
-        .is_err());
+        assert!(run_cli(run("/nonexistent/claude", &[]), &Account::System, None, QUICK_CLI).await.is_err());
     }
 }

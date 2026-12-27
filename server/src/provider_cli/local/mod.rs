@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{Availability, CliAdapter};
@@ -42,6 +43,8 @@ static MODES: Modes = Modes {
     ],
 };
 
+static BUNDLED: Bundled = Bundled { name: "goose", version: "1.41.0" };
+
 impl CliAdapter for Local {
     fn about(&self) -> &'static About {
         &ABOUT
@@ -50,7 +53,7 @@ impl CliAdapter for Local {
     fn availability(&self) -> BoxFuture<'_, Availability> {
         Box::pin(async {
             let models = catalog().await;
-            let adapter = crate::workbench::acp::adapter::find(PROVIDER);
+            let adapter = crate::workbench::acp::adapter::find(&BUNDLED);
             let reason = unavailable_reason(&models, adapter.as_ref());
             Availability {
                 available: reason.is_none(),
@@ -75,12 +78,47 @@ impl CliAdapter for Local {
         }
     }
 
+    fn bundled(&self) -> Option<&'static Bundled> {
+        Some(&BUNDLED)
+    }
+
+    fn launch(&self, ask: &Ask) -> Result<Launch, String> {
+        let (runtime, model) = ask.model.and_then(decode_model).ok_or("Choose a local model to start the chat.")?;
+        let root = crate::identity::data_dir().ok_or("The folder for Goose could not be found.")?.join("goose");
+        // Older versions installed board hooks in a plugin under this home;
+        // they are removed before the session reads it.
+        if let Err(error) = crate::join::tidy_goose_plugin(&root) {
+            eprintln!("atelier: could not remove the legacy Goose hook plugin: {error}");
+        }
+        let endpoint = runtime.endpoint();
+        let mut env = vec![
+            ("GOOSE_PATH_ROOT".into(), root.into()),
+            ("GOOSE_DISABLE_KEYRING".into(), "true".into()),
+            ("GOOSE_PROVIDER".into(), runtime.provider().into()),
+            ("GOOSE_MODEL".into(), model.into()),
+        ];
+        match runtime {
+            Runtime::Ollama => env.push(("OLLAMA_HOST".into(), endpoint.into())),
+            Runtime::OpenAiCompatible => env.extend([
+                ("OPENAI_HOST".into(), endpoint.strip_suffix("/v1").unwrap_or(&endpoint).into()),
+                ("OPENAI_BASE_PATH".into(), "v1/chat/completions".into()),
+                ("OPENAI_API_KEY".into(), runtime.api_key().unwrap_or_else(|| "atelier-local".into()).into()),
+            ]),
+        }
+        let args = ["acp", "--with-builtin", "developer,summon"].map(Into::into).to_vec();
+        Ok(Launch { args, env, agent: AgentProcess::Itself })
+    }
+
     fn releases(&self) -> Support<dyn Releases> {
         Support::No("Goose comes with Atelier and is updated with it.")
     }
 
     fn accounts(&self) -> Support<dyn Accounts> {
         Support::No("Local models have no accounts.")
+    }
+
+    fn apis(&self) -> Support<dyn Apis> {
+        Support::No("A local model answers on this computer.")
     }
 
     fn usage(&self) -> Support<dyn Usage> {

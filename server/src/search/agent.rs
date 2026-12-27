@@ -14,8 +14,9 @@
 //! and no others.
 
 use super::named::{named, Named};
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli::{self, CliAdapter, ProviderId, Run};
 use crate::routes::search_settings::SearchSettings;
+use crate::workbench::profiles::Profiles;
 use axum::{
     body::Body,
     http::{header, HeaderMap, StatusCode},
@@ -27,7 +28,7 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -64,14 +65,14 @@ pub trait Source: Send + Sync + 'static {
 /// answered with the newest.
 const VERSIONS: &[&str] = &["2025-03-26", "2025-06-18", "2025-11-25"];
 
-struct Run {
+struct Running {
     steps: Steps,
     source: Arc<dyn Source>,
 }
 
 /// The runs in progress, by token.
-fn runs() -> &'static Mutex<HashMap<String, Run>> {
-    static RUNS: OnceLock<Mutex<HashMap<String, Run>>> = OnceLock::new();
+fn runs() -> &'static Mutex<HashMap<String, Running>> {
+    static RUNS: OnceLock<Mutex<HashMap<String, Running>>> = OnceLock::new();
     RUNS.get_or_init(Default::default)
 }
 
@@ -83,7 +84,7 @@ impl Registered {
         runs()
             .lock()
             .unwrap()
-            .insert(token.to_string(), Run { steps, source });
+            .insert(token.to_string(), Running { steps, source });
         Self(token.to_string())
     }
 }
@@ -124,14 +125,13 @@ pub fn prompt(skill: &str, question: &str, fixed: &str) -> String {
     )
 }
 
-/// Start `source`'s agent on a question. `system` is the account directory a
-/// provider uses when no profile was chosen.
+/// Start `source`'s agent on a question, on the account the settings name.
 pub fn start(
     source: Arc<dyn Source>,
     question: &str,
     fixed: &str,
     settings: SearchSettings,
-    system: impl Fn(&str) -> PathBuf,
+    accounts: &Profiles,
 ) -> Result<Response, Refusal> {
     let question = question.trim().to_string();
     if question.is_empty() {
@@ -151,7 +151,7 @@ pub fn start(
     };
     let program = provider_cli::program(cli).map_err(refused)?;
     let provider = cli.about().id.to_string();
-    let home = crate::workbench::profiles::chat_dir(&provider, settings.profile.as_deref(), &system(&provider));
+    let account = accounts.account(&provider, settings.profile.as_deref()).map_err(refused)?;
 
     let token = uuid::Uuid::new_v4().to_string();
     let port = std::env::var("ATELIER_PORT")
@@ -164,13 +164,12 @@ pub fn start(
     std::fs::create_dir_all(&scratch)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let answer_file = scratch.join("answer.txt");
-    let command = agent_command(&Agent {
+    let agent = agent_run(&Agent {
+        cli,
         program: &program,
         provider: &provider,
         name: source.name(),
         settings: &settings,
-        home: &home,
-        scratch: &scratch,
         answer_file: &answer_file,
         url: &url,
         token: &token,
@@ -185,7 +184,14 @@ pub fn start(
     tokio::spawn(async move {
         let _registered = registered;
         say(&out, json!({"type":"started","provider":provider,"model":model})).await;
-        let outcome = run(command, &provider, &answer_file, limit, &out, &mut steps).await;
+        let outcome = match agent.on(&account).await {
+            Ok(agent) => {
+                let mut command = agent.command(crate::launch::Purpose::Tool);
+                command.current_dir(&scratch);
+                run(command, &provider, &answer_file, limit, &out, &mut steps).await
+            }
+            Err(refusal) => Err(Stop::Failed(refusal.message)),
+        };
         let _ = std::fs::remove_dir_all(&scratch);
         let said = match outcome {
             Ok(said) => said,
@@ -231,43 +237,32 @@ fn toml_string(text: &str) -> String {
 }
 
 struct Agent<'a> {
+    cli: &'static dyn CliAdapter,
     program: &'a Path,
     provider: &'a str,
     /// The tools' server name.
     name: &'a str,
     settings: &'a SearchSettings,
-    home: &'a Path,
-    scratch: &'a Path,
     answer_file: &'a Path,
     url: &'a str,
     token: &'a str,
     prompt: &'a str,
 }
 
-fn agent_command(agent: &Agent) -> Command {
+fn agent_run(agent: &Agent) -> Run {
     let Agent {
+        cli,
         program,
         provider,
         name,
         settings,
-        home,
-        scratch,
         answer_file,
         url,
         token,
         prompt,
     } = *agent;
-    let mut command = crate::launch::command(crate::launch::Purpose::Tool, program);
-    command
-        .current_dir(scratch)
-        .env_remove("CLAUDECODE")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(variable) = crate::workbench::profiles::variable(provider) {
-        command.env(variable, home);
-    }
+    let mut command = Run::of(cli, program);
+    command.env_remove("CLAUDECODE");
     if provider == "claude" {
         let servers = json!({"mcpServers":{name:{
             "type":"http","url":url,"headers":{"Authorization":format!("Bearer {token}")}
@@ -356,6 +351,10 @@ async fn run(
     steps: &mut mpsc::UnboundedReceiver<String>,
 ) -> Result<String, Stop> {
     let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .map_err(|error| Stop::Failed(format!("The agent could not start: {error}")))?;
     let stdout = child.stdout.take().unwrap();

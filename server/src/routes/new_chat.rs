@@ -381,8 +381,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let accounts = profiles::Profiles::new(
             root.path().join("profiles"),
-            root.path().join("system-claude"),
-            root.path().join("system-codex"),
+            std::collections::BTreeMap::from([("claude", root.path().join("system-claude")), ("codex", root.path().join("system-codex"))]),
         );
         let db = Database::new_in_memory().unwrap();
         assert!(!auto_approve_on(&db, Some(&accounts)));

@@ -4,7 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::AcpNormalizer;
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli::{self, Account, ProviderId};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -277,15 +277,14 @@ fn initialize_request(live: bool) -> Result<UntypedMessage, agent_client_protoco
 pub async fn list_sessions(
     provider: &str,
     cwd: Option<&Path>,
-    profile: Option<&str>,
+    account: &Account,
 ) -> Result<Vec<ListedSession>, String> {
-    let config = adapter::launch_config(provider, None, profile)
-        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
+    let agent = adapter::agent(provider, None, account, &[]).await?;
     let filter = cwd.map(Path::to_path_buf);
     let client = declining_prompts!(agent_client_protocol::Client.builder());
     client
         .connect_with(
-            crate::launch::acp_agent(config),
+            agent,
             async move |connection: ConnectionTo<Agent>| {
                 let initialized = connection
                     .send_request(initialize_request(false)?)
@@ -335,35 +334,23 @@ pub async fn list_sessions(
         .map_err(|error| error.to_string())
 }
 
-async fn one_shot_request(
-    provider: &str,
-    model: Option<&str>,
-    capability: Option<&str>,
-    method: &str,
-    params: Value,
-) -> Result<Value, String> {
-    one_shot_call(provider, model, capability, method, params)
-        .await?
-        .map_err(|error| error.to_string())
-}
-
 /// One request to a provider started for it, with the provider's refusal
 /// still whole: its code and data say what it was, which text no longer can.
 /// The outer error is this app's own: no adapter to start.
 async fn one_shot_call(
     provider: &str,
     model: Option<&str>,
+    account: &Account,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Result<Value, agent_client_protocol::Error>, String> {
-    let config = adapter::launch_config(provider, model, None)
-        .ok_or_else(|| format!("bundled {provider} ACP adapter is incomplete or unavailable"))?;
+    let agent = adapter::agent(provider, model, account, &[]).await?;
     let capability = capability.map(str::to_string);
     let method = method.to_string();
     Ok(agent_client_protocol::Client
         .builder()
-        .connect_with(crate::launch::acp_agent(config), async move |connection: ConnectionTo<Agent>| {
+        .connect_with(agent, async move |connection: ConnectionTo<Agent>| {
             let initialized = connection.send_request(initialize_request(false)?).block_task().await?;
             agreed_version(&initialized)?;
             if capability
@@ -390,25 +377,9 @@ async fn one_shot_call(
 }
 
 pub async fn authenticate(provider: &str, method_id: &str) -> Result<Value, String> {
-    one_shot_request(
-        provider,
-        None,
-        None,
-        "authenticate",
-        json!({"methodId":method_id}),
-    )
-    .await
-}
-
-pub async fn logout(provider: &str) -> Result<Value, String> {
-    one_shot_request(
-        provider,
-        None,
-        Some("/agentCapabilities/auth/logout"),
-        "logout",
-        json!({}),
-    )
-    .await
+    one_shot_call(provider, None, &Account::System, None, "authenticate", json!({"methodId":method_id}))
+        .await?
+        .map_err(|error| error.to_string())
 }
 
 pub async fn delete_session(session: &Session) -> Result<Value, String> {
@@ -416,9 +387,15 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         .external_id
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
+    let profile = session.profile.as_deref();
+    // An account that was removed took its record of the chat with it.
+    if super::super::profiles::ambient().is_some_and(|accounts| accounts.removed(&session.provider, profile)) {
+        return Ok(Value::Null);
+    }
     let outcome = one_shot_call(
         &session.provider,
         session.model.as_deref(),
+        &super::super::profiles::account(&session.provider, profile)?,
         Some("/agentCapabilities/sessionCapabilities/delete"),
         "session/delete",
         json!({"sessionId":external_id}),
@@ -451,14 +428,32 @@ pub async fn fork_session(session: &Session) -> Result<Value, String> {
         .external_id
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
-    one_shot_request(
+    one_shot_call(
         &session.provider,
         session.model.as_deref(),
+        &super::super::profiles::account(&session.provider, session.profile.as_deref())?,
         Some("/agentCapabilities/sessionCapabilities/fork"),
         "session/fork",
         json!({"sessionId":external_id,"cwd":session.cwd,"mcpServers":[]}),
     )
-    .await
+    .await?
+    .map_err(|error| error.to_string())
+}
+
+/// The answer to `providers/list`, with what the provider says of the API in
+/// use: whether every chat uses it unless the user changed it, and whether it
+/// is the provider's own kind.
+fn with_apis_named(provider: &str, mut providers: Value) -> Value {
+    let Some(apis) = provider_cli::find(&ProviderId::stored(provider)).ok().and_then(|cli| cli.apis().yes()) else {
+        return providers;
+    };
+    for current in providers.as_array_mut().into_iter().flatten().filter_map(|entry| entry["current"].as_object_mut()) {
+        let text = |name: &str| current.get(name).and_then(Value::as_str).unwrap_or_default();
+        let (ordinary, own) = (apis.ordinary(text("apiType"), text("baseUrl")), apis.own(text("apiType")));
+        current.insert("ordinary".into(), json!(ordinary));
+        current.insert("ownApi".into(), json!(own));
+    }
+    providers
 }
 
 fn replay_delivery(event: Event) -> Event {
@@ -495,17 +490,8 @@ pub async fn load_history(
         .external_id
         .clone()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
-    let config =
-        adapter::launch_config(
-            &session.provider,
-            session.model.as_deref(),
-            session.profile.as_deref(),
-        ).ok_or_else(|| {
-            format!(
-                "bundled {} ACP adapter is incomplete or unavailable",
-                session.provider
-            )
-        })?;
+    let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
+    let agent = adapter::agent(&session.provider, session.model.as_deref(), &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
@@ -555,7 +541,7 @@ pub async fn load_history(
     let finish_provider = provider.clone();
     let (modes, config_options, agent_controls) = client
         .connect_with(
-            crate::launch::acp_agent(config),
+            agent,
             async move |connection: ConnectionTo<Agent>| {
                 let initialized = connection
                     .send_request(initialize_request(false)?)
@@ -689,8 +675,8 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
     let cli_build = super::super::provider_build::current(&session.provider);
-    let config = adapter::launch_config(&session.provider, session.model.as_deref(), session.profile.as_deref())
-        .ok_or_else(|| format!("bundled {} ACP adapter is incomplete or unavailable", session.provider))?;
+    let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
+    let agent = adapter::agent(&session.provider, session.model.as_deref(), &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let meta = session_meta(&session.provider, &policy);
@@ -716,7 +702,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         );
     let client = declining_prompts!(serving_client_io!(client, io));
     let answered = client
-        .connect_with(crate::launch::acp_agent(config), async move |connection: ConnectionTo<Agent>| {
+        .connect_with(agent, async move |connection: ConnectionTo<Agent>| {
             let initialized = connection.send_request(initialize_request(false)?).block_task().await?;
             agreed_version(&initialized)?;
             let agent_controls = initialized
@@ -750,7 +736,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
-        return Err(format!("{} didn't list its commands before the timeout", session.provider));
+        return Err(format!("{} didn't list its commands before the timeout", provider_cli::name_of(&session.provider)));
     }
     menu["commands"] = commands;
     menu[CATALOGUE_BUILD] = json!(cli_build);
@@ -1219,10 +1205,6 @@ fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (S
         )
     };
     (said, signal)
-}
-
-async fn record_transport_failure(database: &ChatDb, session: &Session, message: &str) {
-    record_failure(database, session, message, None).await
 }
 
 /// A chat that could not go on, written as a failed turn is written: the
@@ -2707,24 +2689,20 @@ impl AcpDriver {
         // Read before the agent starts, so a CLI replaced meanwhile is seen as
         // newer than what this agent will offer.
         let cli_build = super::super::provider_build::current(provider);
-        let config = match adapter::launch_config(
-            provider,
-            session.model.as_deref(),
-            session.profile.as_deref(),
-        ) {
-            Some(config) => {
-                let config = config.env(super::super::memory::CHAT_ENV, session.id.clone());
-                // Containers the chat creates are labelled with it on the way
-                // to the daemon, so the memory report can charge them to it.
-                match super::super::docker::host_for(&session.id) {
-                    Some(host) => config.env("DOCKER_HOST", host),
-                    None => config,
-                }
-            }
-            None => {
-                let message = format!("bundled {provider} ACP adapter is incomplete or unavailable");
-                record_transport_failure(&database, &session, &message).await;
-                return Err(message);
+        let mut environment = vec![(super::super::memory::CHAT_ENV, session.id.clone())];
+        // Containers the chat creates are labelled with it on the way to the
+        // daemon, so the memory report can charge them to it.
+        environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
+        let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
+            Ok(account) => adapter::agent(provider, session.model.as_deref(), &account, &environment).await,
+            Err(why) => Err(why.into()),
+        };
+        let agent = match started {
+            Ok(agent) => agent,
+            Err(refusal) => {
+                let signal = refusal.sign_in.then(|| crate::workbench::provider_messages::needs_signing_in(&refusal.message));
+                record_failure(&database, &session, &refusal.message, signal).await;
+                return Err(refusal.message);
             }
         };
         let (controls, receiver) = mpsc::unbounded_channel();
@@ -2939,7 +2917,6 @@ impl AcpDriver {
                 )
                 ;
             let client = serving_client_io!(client, task_io);
-            let agent = crate::launch::acp_agent(config);
             let ready = Arc::new(Mutex::new(Some(ready)));
             let connection_ready = ready.clone();
             let stop_reply = Arc::new(Mutex::new(None::<Reply>));
@@ -3000,6 +2977,7 @@ impl AcpDriver {
                                 .ok()
                                 .and_then(|answer| answer.get("providers").cloned())
                                 .filter(Value::is_array)
+                                .map(|providers| with_apis_named(provider, providers))
                                 .unwrap_or_else(|| json!([]))
                         } else {
                             json!([])

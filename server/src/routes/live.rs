@@ -369,12 +369,7 @@ pub(crate) async fn follow_native_record(
         .and_then(|session| {
             let record = session.external_id.as_deref().and_then(|id| {
                 if session.provider == "claude" {
-                    let config = crate::workbench::profiles::chat_dir(
-                        "claude",
-                        session.profile.as_deref(),
-                        state.claude_config_directory(),
-                    );
-                    crate::workbench::claude::history::find_record(&config, id)
+                    crate::workbench::claude::history::find_record(&state.account_dir(&session), id)
                 } else if session.provider == "codex" {
                     state.codex_record(id, session.profile.as_deref())
                 } else {
@@ -907,8 +902,7 @@ mod tests {
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         let paths = RegistryPaths {
             home: directory.path().to_path_buf(),
-            claude_config: directory.path().join("claude"),
-            codex_home: directory.path().join("codex"),
+            system: std::collections::BTreeMap::from([("claude", directory.path().join("claude")), ("codex", directory.path().join("codex"))]),
             profiles: directory.path().join("profiles"),
             media: directory.path().join("media"),
         };

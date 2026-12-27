@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::Notify;
 
 use super::capabilities::Releases;
-use super::{installed_at, look_again, CliAdapter};
+use super::{installed_at, look_again, Account, CliAdapter};
 use crate::root_grant::elevate;
 
 /// Versions already read, each with the build it was read from.
@@ -135,16 +135,24 @@ async fn installed_version(cli: &'static dyn CliAdapter, releases: &'static dyn 
             return Some(version);
         }
     }
-    let version = read_version(releases, path).await?;
+    let version = read_version(cli, releases, path).await?;
     if let Ok(mut kept) = VERSIONS.lock() {
         kept.insert(cli.about().id, (build, version.clone()));
     }
     Some(version)
 }
 
-async fn read_version(releases: &dyn Releases, path: &Path) -> Option<String> {
-    let asked = crate::launch::command(crate::launch::Purpose::Probe, path)
-        .arg("--version")
+/// `--version`, asked of the program at `path`.
+pub fn version_question(cli: &'static dyn CliAdapter, path: &Path) -> Result<super::account::Ready, String> {
+    let mut run = super::Run::of(cli, path);
+    run.arg("--version");
+    run.unconfirmed(&Account::System)
+}
+
+async fn read_version(cli: &'static dyn CliAdapter, releases: &dyn Releases, path: &Path) -> Option<String> {
+    let asked = version_question(cli, path)
+        .ok()?
+        .command(crate::launch::Purpose::Probe)
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
@@ -199,7 +207,7 @@ pub fn start_update(cli: &'static dyn CliAdapter, releases: &'static dyn Release
         // An update may have moved the program, not only replaced it.
         look_again(cli);
         let version = match installed_at(cli) {
-            Some(path) => read_version(releases, &path).await.map(|version| (path, version)),
+            Some(path) => read_version(cli, releases, &path).await.map(|version| (path, version)),
             None => None,
         };
         if let Ok(mut kept) = VERSIONS.lock() {
@@ -226,9 +234,11 @@ pub fn start_update(cli: &'static dyn CliAdapter, releases: &'static dyn Release
 
 /// Run the update, and return the version it installed.
 async fn update(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, path: &Path) -> Result<String, String> {
-    let before = read_version(releases, path).await;
-    let mut command = crate::launch::command(crate::launch::Purpose::Update, path);
-    command.args(releases.update()).env("NO_COLOR", "1").current_dir(crate::workbench::profiles::account_folder());
+    let before = read_version(cli, releases, path).await;
+    let mut run = super::Run::of(cli, path);
+    run.args(releases.update()).env("NO_COLOR", "1");
+    let mut command = run.on(&Account::System).await?.command(crate::launch::Purpose::Update);
+    command.current_dir(crate::workbench::profiles::account_folder());
     let started = spawned(command).map_err(|error| format!("{} couldn't be started: {error}", path.display()))?;
     let mut ended = finished(started, |_| {}).await?;
     if !ended.status.success() && was_not_permitted(&ended) {
@@ -242,7 +252,7 @@ async fn update(cli: &'static dyn CliAdapter, releases: &'static dyn Releases, p
     }
     look_again(cli);
     let after = match installed_at(cli) {
-        Some(path) => read_version(releases, &path).await,
+        Some(path) => read_version(cli, releases, &path).await,
         None => None,
     };
     let Some(after) = after else {

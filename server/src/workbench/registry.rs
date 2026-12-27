@@ -19,7 +19,7 @@ use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
-use crate::provider_cli::{self, CliAdapter, ProviderId};
+use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Run, Standing};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
@@ -106,8 +106,8 @@ impl SessionFactory for UnavailableFactory {
 #[derive(Clone)]
 pub struct RegistryPaths {
     pub home: PathBuf,
-    pub claude_config: PathBuf,
-    pub codex_home: PathBuf,
+    /// The folder each provider's own program uses, for the system account.
+    pub system: provider_cli::SystemFolders,
     /// Where created account profiles live.
     pub profiles: PathBuf,
     pub media: PathBuf,
@@ -780,20 +780,14 @@ type Supervising = Arc<tokio::sync::Mutex<HashMap<String, usize>>>;
 async fn begin_supervising(
     supervising: &Supervising,
     database: &ChatDb,
-    paths: &RegistryPaths,
+    accounts: &Profiles,
     session_id: &str,
 ) {
     let mut counts = supervising.lock().await;
     let count = counts.entry(session_id.to_string()).or_default();
     *count += 1;
     if *count == 1 {
-        let from = super::handback::stretch_start(
-            database,
-            session_id,
-            &paths.claude_config,
-            &paths.codex_home,
-        )
-        .await;
+        let from = super::handback::stretch_start(database, session_id, accounts).await;
         let _ = database.begin_driving(session_id.to_string(), from).await;
     }
 }
@@ -804,13 +798,12 @@ async fn begin_supervising(
 async fn end_supervising(
     supervising: &Supervising,
     database: &ChatDb,
-    paths: &RegistryPaths,
+    accounts: &Profiles,
     session_id: &str,
 ) {
     let last = supervising.lock().await.get(session_id).copied() == Some(1);
     if last {
-        super::handback::hand_back(database, session_id, &paths.claude_config, &paths.codex_home)
-            .await;
+        super::handback::hand_back(database, session_id, accounts).await;
     }
     let mut counts = supervising.lock().await;
     let left = counts.get(session_id).copied().unwrap_or(1).saturating_sub(1);
@@ -824,11 +817,7 @@ async fn end_supervising(
 
 impl WorkbenchRegistry {
     pub fn new(database: ChatDb, paths: RegistryPaths, factory: Arc<dyn SessionFactory>) -> Self {
-        let profiles = Profiles::new(
-            paths.profiles.clone(),
-            paths.claude_config.clone(),
-            paths.codex_home.clone(),
-        );
+        let profiles = Profiles::new(paths.profiles.clone(), paths.system.clone());
         let drivers = Arc::new(RwLock::new(HashMap::<String, Driver>::new()));
         let launching = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
@@ -938,35 +927,37 @@ impl WorkbenchRegistry {
         }
     }
 
-    /// One account's own config directory for a provider: the directory the
-    /// server booted with for the system account, the profile's own otherwise.
-    fn account_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
-        match profile.filter(|id| *id != super::profiles::SYSTEM) {
-            None => match provider {
-                "codex" => self.paths.codex_home.clone(),
-                _ => self.paths.claude_config.clone(),
-            },
-            Some(id) => self.profiles.chat_dir(provider, Some(id)),
-        }
+    /// The folder one account keeps its files in: the one the server booted
+    /// with for the system account, the profile's own otherwise. An account
+    /// that has been deleted names a path that is not there, and a read there
+    /// answers empty rather than with another account's files.
+    pub fn account_dir(&self, provider: &str, profile: Option<&str>) -> PathBuf {
+        self.profiles.chat_dir(provider, profile)
+    }
+
+    /// The account a program is started on, or why it cannot be used.
+    pub fn account(&self, provider: &str, profile: Option<&str>) -> Result<Account, String> {
+        self.profiles.account(provider, profile)
+    }
+
+    pub fn accounts(&self) -> &Profiles {
+        &self.profiles
     }
 
     /// One account's MCP files. Claude keeps `.claude.json` inside a profile's
     /// own directory, but for the system account it is `~/.claude.json` unless
     /// `CLAUDE_CONFIG_DIR` was set when the server started — the same rule the
     /// `claude` program applies, so both read the same file.
-    fn mcp_account(&self, provider: &str, profile: Option<&str>) -> super::mcp_servers::Account {
-        let system = profile.is_none_or(|id| id == super::profiles::SYSTEM);
+    fn mcp_account(&self, provider: &str, profile: Option<&str>) -> Result<super::mcp_servers::Account, String> {
+        let runs_as = self.account(provider, profile)?;
+        let system = runs_as == Account::System;
         let dir = self.account_dir(provider, profile);
         let claude_json = if system && std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
             self.paths.home.join(".claude.json")
         } else {
             dir.join(".claude.json")
         };
-        super::mcp_servers::Account {
-            dir,
-            claude_json,
-            system,
-        }
+        Ok(super::mcp_servers::Account { dir, claude_json, runs_as })
     }
 
     /// A listing with the other accounts' servers filled in.
@@ -1014,10 +1005,10 @@ impl WorkbenchRegistry {
             if profile.id == here {
                 continue;
             }
-            let account = self.mcp_account(provider, Some(&profile.id));
-            let Ok(listing) = mcp_servers::list_with(provider, scope, &account, no_cli) else {
-                continue;
-            };
+            let listing = self
+                .mcp_account(provider, Some(&profile.id))
+                .and_then(|account| mcp_servers::list_with(provider, scope, &account, no_cli));
+            let Ok(listing) = listing else { continue };
             for server in listing.servers {
                 // A plugin's server or a connector belongs to that account's
                 // plugins and claude.ai sign-in; there is nothing to copy.
@@ -1050,24 +1041,6 @@ impl WorkbenchRegistry {
         &self.paths.media
     }
 
-    pub fn claude_config_directory(&self) -> &Path {
-        &self.paths.claude_config
-    }
-    pub fn codex_home_directory(&self) -> &Path {
-        &self.paths.codex_home
-    }
-
-    /// Where one account's login lives.
-    ///
-    /// Deliberately `chat_dir` and not `directory`: an account that has been
-    /// deleted names a path that is not there, and a read there answers empty.
-    /// Falling back to the directory the server booted with would answer a
-    /// question about the work account with the user's own figures, which is
-    /// the one wrong answer this whole epic exists to stop.
-    pub fn profile_directory(&self, provider: &str, profile: &str) -> PathBuf {
-        self.profiles.chat_dir(provider, Some(profile))
-    }
-
     /// Every account this provider can be read on, as an id and its directory.
     pub fn every_account(&self, provider: &str) -> Vec<(String, PathBuf)> {
         self.profiles.everywhere(provider)
@@ -1080,8 +1053,8 @@ impl WorkbenchRegistry {
     /// with meant a chat open in a terminal on the work account read as
     /// nobody's (bw-5ihw.8).
     pub fn provider_ownership(&self, proc_root: &Path, now_ms: i64) -> ProviderOwnership {
-        let claude = self.account_directories("claude", &self.paths.claude_config);
-        let codex = self.account_directories("codex", &self.paths.codex_home);
+        let claude = self.account_directories("claude");
+        let codex = self.account_directories("codex");
         let mut ownership = ProviderOwnership::default();
         let mut owned = self.owned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut present = std::collections::HashSet::new();
@@ -1118,20 +1091,9 @@ impl WorkbenchRegistry {
         self.provider_ownership(proc_root, now_ms).external
     }
 
-    /// Every directory one provider's accounts live in, the boot directory alone
-    /// for a provider that has no relocatable account.
-    fn account_directories(&self, provider: &str, booted: &Path) -> Vec<PathBuf> {
-        let known: Vec<PathBuf> = self
-            .profiles
-            .everywhere(provider)
-            .into_iter()
-            .map(|(_, directory)| directory)
-            .collect();
-        if known.is_empty() {
-            vec![booted.to_path_buf()]
-        } else {
-            known
-        }
+    /// Every directory one provider's accounts live in.
+    pub fn account_directories(&self, provider: &str) -> Vec<PathBuf> {
+        self.profiles.everywhere(provider).into_iter().map(|(_, directory)| directory).collect()
     }
 
     pub async fn window_now(&self, session_id: &str) -> Option<Result<Value, String>> {
@@ -1198,13 +1160,7 @@ impl WorkbenchRegistry {
         {
             return;
         }
-        super::handback::hand_back(
-            &self.database,
-            session_id,
-            &self.paths.claude_config,
-            &self.paths.codex_home,
-        )
-        .await;
+        super::handback::hand_back(&self.database, session_id, &self.profiles).await;
         let counts = self.supervising.lock().await;
         if !counts.contains_key(session_id) {
             let _ = self.database.end_driving(session_id.to_string()).await;
@@ -1253,7 +1209,7 @@ impl WorkbenchRegistry {
                 build: None,
             },
         );
-        begin_supervising(&self.supervising, &self.database, &self.paths, session_id).await;
+        begin_supervising(&self.supervising, &self.database, &self.profiles, session_id).await;
     }
 
     /// The stand-in driver going as a real one does: out of the map, then its
@@ -1261,7 +1217,7 @@ impl WorkbenchRegistry {
     #[cfg(test)]
     pub(crate) async fn let_driver_go(&self, session_id: &str) {
         self.drivers.write().await.remove(session_id);
-        end_supervising(&self.supervising, &self.database, &self.paths, session_id).await;
+        end_supervising(&self.supervising, &self.database, &self.profiles, session_id).await;
     }
 
     /// The stand-in driver dying with the server: the mark stays, and nothing
@@ -1320,11 +1276,11 @@ impl WorkbenchRegistry {
             },
         );
         drop(drivers);
-        begin_supervising(&self.supervising, &self.database, &self.paths, &session_id).await;
+        begin_supervising(&self.supervising, &self.database, &self.profiles, &session_id).await;
         let live = self.drivers.clone();
         let database = self.database.clone();
         let supervising = self.supervising.clone();
-        let paths = self.paths.clone();
+        let accounts = self.profiles.clone();
         let queued = self.queued.clone();
         tokio::spawn(async move {
             supervise_driver(database.clone(), session_id.clone(), driver, receiver, queued).await;
@@ -1350,7 +1306,7 @@ impl WorkbenchRegistry {
             if ours {
                 let _ = super::status::reconcile(&database, &session_id, None).await;
             }
-            end_supervising(&supervising, &database, &paths, &session_id).await;
+            end_supervising(&supervising, &database, &accounts, &session_id).await;
         });
         Ok(launched.reply)
     }
@@ -1537,21 +1493,16 @@ impl WorkbenchRegistry {
     }
 
     /// The account behind an extensions command: its provider, scope, config
-    /// directory, and the directory to hand a spawned CLI (`None` for the
-    /// system account, which is run with the environment as the server has
-    /// it, as `signin` does).
+    /// directory, and the account its CLI runs as.
     fn extension_account(
         &self,
         command: &Command,
-    ) -> Result<(String, provider_settings::Scope, PathBuf, Option<PathBuf>), String> {
+    ) -> Result<(String, provider_settings::Scope, PathBuf, Account), String> {
         let provider = Self::field(command, "provider")?;
         let scope = Self::settings_scope(command)?;
         let profile = Self::maybe(command, "profileId");
-        let dir = self.account_dir(provider, profile);
-        let spawn_dir = profile
-            .filter(|id| *id != super::profiles::SYSTEM)
-            .map(|_| dir.clone());
-        Ok((provider.to_string(), scope, dir, spawn_dir))
+        let account = self.account(provider, profile)?;
+        Ok((provider.to_string(), scope, self.account_dir(provider, profile), account))
     }
 
     fn extensions_list(
@@ -1566,11 +1517,11 @@ impl WorkbenchRegistry {
     /// The plugins and marketplaces of the account behind a command, for
     /// either provider: Claude's read off its files, Codex's asked of its CLI.
     async fn extension_kinds(&self, command: &Command) -> Result<Value, String> {
-        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        let (provider, scope, dir, account) = self.extension_account(command)?;
         match (provider.as_str(), &scope) {
             ("codex", provider_settings::Scope::Account { .. }) => {
                 let program = Self::provider_program(command)?;
-                let listed = codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?;
+                let listed = codex_plugins::list(&program, &account, &dir).await?;
                 Ok(json!({"kinds": listed.kinds, "refreshing": listed.refreshing}))
             }
             // Codex plugins belong to the account: a project shows the
@@ -1582,6 +1533,22 @@ impl WorkbenchRegistry {
         }
     }
 
+    /// The answer to a sign-in command. Who signed in to an added account is
+    /// kept, for a provider that is asked again before every start.
+    fn signed_in(
+        &self,
+        cli: &'static dyn CliAdapter,
+        account: &Account,
+        progress: super::signin::Progress,
+    ) -> Result<Value, String> {
+        if let (Account::Added(added), Some(standing @ Standing::SignedIn { .. })) = (account, &progress.standing) {
+            if cli.accounts().or_refuse()?.confirm_every_start() {
+                self.profiles.keep_person(cli.about().id, &added.id, standing.who())?;
+            }
+        }
+        serde_json::to_value(progress).map_err(|why| why.to_string())
+    }
+
     /// The program of the provider a command names.
     fn provider_program(command: &Command) -> Result<PathBuf, String> {
         provider_cli::program(provider_cli::find(&ProviderId::stored(Self::field(command, "provider")?))?)
@@ -1589,15 +1556,15 @@ impl WorkbenchRegistry {
 
     /// The account behind a Codex plugin command. Codex plugins belong to an
     /// account; a project has none of its own to move.
-    fn codex_plugin_account(&self, command: &Command) -> Result<Option<(PathBuf, Option<PathBuf>)>, String> {
-        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+    fn codex_plugin_account(&self, command: &Command) -> Result<Option<(PathBuf, Account)>, String> {
+        let (provider, scope, dir, account) = self.extension_account(command)?;
         if provider != "codex" {
             return Ok(None);
         }
         if matches!(scope, provider_settings::Scope::Project { .. }) {
             return Err("Codex plugins belong to an account, not a project".into());
         }
-        Ok(Some((dir, spawn_dir)))
+        Ok(Some((dir, account)))
     }
 
     /// Run Codex's own CLI for a plugin or marketplace command and answer its
@@ -1609,20 +1576,12 @@ impl WorkbenchRegistry {
         within: Duration,
     ) -> Result<Value, String> {
         let program = Self::provider_program(command)?;
-        let (dir, spawn_dir) = self
+        let (dir, account) = self
             .codex_plugin_account(command)?
             .ok_or("not a Codex account")?;
-        let outcome = extensions::run_cli(
-            &program,
-            codex_plugins::HOME_VARIABLE,
-            spawn_dir.as_deref(),
-            None,
-            words,
-            within,
-        )
-        .await?;
+        let outcome = extensions::run_cli(codex_plugins::run(&program, words), &account, None, within).await?;
         let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-        let listed = codex_plugins::list(&program, spawn_dir.as_deref(), &dir).await?;
+        let listed = codex_plugins::list(&program, &account, &dir).await?;
         answer["kinds"] = json!(listed.kinds);
         answer["refreshing"] = json!(listed.refreshing);
         Ok(answer)
@@ -1636,32 +1595,21 @@ impl WorkbenchRegistry {
         words: Vec<String>,
         within: Duration,
     ) -> Result<Value, String> {
-        let (provider, scope, dir, spawn_dir) = self.extension_account(command)?;
+        let (provider, scope, dir, account) = self.extension_account(command)?;
         if provider != "claude" {
             return Err("plugins and marketplaces are a Claude Code feature".into());
         }
-        let program = Self::provider_program(command)?;
+        let mut run = Run::new(provider_cli::find(&ProviderId::stored(&provider))?)?;
         let (cwd, scope_word) = match &scope {
             provider_settings::Scope::Project { path } => (Some(path.clone()), "project"),
             provider_settings::Scope::Account { .. } => (None, "user"),
         };
-        let mut args: Vec<&str> = words.iter().map(String::as_str).collect();
-        let scope_flag = if args.first() == Some(&"plugin") && args.get(1) == Some(&"marketplace") {
-            "--scope"
-        } else {
-            "-s"
+        let scope_flag = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            ["plugin", "marketplace", ..] => "--scope",
+            _ => "-s",
         };
-        args.push(scope_flag);
-        args.push(scope_word);
-        let outcome = extensions::run_cli(
-            &program,
-            "CLAUDE_CONFIG_DIR",
-            spawn_dir.as_deref(),
-            cwd.as_deref(),
-            &args,
-            within,
-        )
-        .await?;
+        run.args(&words).args([scope_flag, scope_word]);
+        let outcome = extensions::run_cli(run, &account, cwd.as_deref(), within).await?;
         let mut answer = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
         answer["kinds"] = json!(extensions::list(&provider, &scope, &dir)?);
         Ok(answer)
@@ -2190,9 +2138,8 @@ impl WorkbenchRegistry {
     }
 
     /// Move the next turn to another login, or to another provider, while
-    /// keeping this local chat. Provider CLIs choose their account from an
-    /// environment variable at process startup, so this cannot be an
-    /// in-process setting change. A provider is changed the same way: the old
+    /// keeping this local chat. Provider CLIs choose their account at process
+    /// startup, so this cannot be an in-process setting change. A provider is changed the same way: the old
     /// conversation is left, and a new one there is handed this chat's past.
     async fn switch_profile(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
@@ -2208,15 +2155,14 @@ impl WorkbenchRegistry {
             .and_then(Value::as_str)
             .unwrap_or(&session.provider)
             .to_string();
-        if super::profiles::variable(&provider).is_none() {
-            return Err(format!("{provider} has no account to switch"));
-        }
+        let cli = provider_cli::find(&ProviderId::stored(&provider))?;
+        cli.accounts().or_refuse()?;
         let profile = self
             .profiles
             .list(&provider)
             .into_iter()
             .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| format!("no {provider} profile {profile_id}"))?;
+            .ok_or_else(|| format!("There is no {} account \"{profile_id}\".", cli.about().name))?;
         let chosen = (!profile.system).then(|| profile.id.clone());
         let moving = provider != session.provider;
         if !moving && session.profile == chosen {
@@ -2852,9 +2798,9 @@ impl WorkbenchRegistry {
                     .await
             }
             CommandKind::PluginCatalogue => {
-                if let Some((dir, spawn_dir)) = self.codex_plugin_account(command)? {
+                if let Some((dir, account)) = self.codex_plugin_account(command)? {
                     let program = Self::provider_program(command)?;
-                    let (listing, refreshing) = codex_plugins::browse(&program, spawn_dir.as_deref(), &dir).await?;
+                    let (listing, refreshing) = codex_plugins::browse(&program, &account, &dir).await?;
                     let mut answer = serde_json::to_value(listing).map_err(|e| e.to_string())?;
                     answer["refreshing"] = json!(refreshing);
                     return Ok(answer);
@@ -2943,9 +2889,9 @@ impl WorkbenchRegistry {
             }
             CommandKind::PluginDetail => {
                 let id = Self::field(command, "id")?.to_string();
-                if let Some((dir, spawn_dir)) = self.codex_plugin_account(command)? {
+                if let Some((dir, account)) = self.codex_plugin_account(command)? {
                     let program = Self::provider_program(command)?;
-                    let detail = codex_plugins::detail(&program, spawn_dir.as_deref(), &dir, &id).await;
+                    let detail = codex_plugins::detail(&program, &account, &dir, &id).await;
                     return serde_json::to_value(detail).map_err(|e| e.to_string());
                 }
                 let (provider, scope, dir, _) = self.extension_account(command)?;
@@ -2983,7 +2929,7 @@ impl WorkbenchRegistry {
                     .unwrap_or_default();
                 let config = mcp_catalogue::config(provider, &entry, &supplied);
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen);
+                let account = self.mcp_account(provider, chosen)?;
                 let listing = mcp_servers::add(provider, &scope, &account, source, &id, &config)?;
                 serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
@@ -3001,7 +2947,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen);
+                let account = self.mcp_account(provider, chosen)?;
                 let listing = mcp_servers::list(provider, &scope, &account)?;
                 serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
@@ -3017,7 +2963,7 @@ impl WorkbenchRegistry {
                     .and_then(Value::as_object)
                     .ok_or("config must be an object")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen);
+                let account = self.mcp_account(provider, chosen)?;
                 let listing = mcp_servers::add(provider, &scope, &account, source, id, config)?;
                 serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
@@ -3028,7 +2974,7 @@ impl WorkbenchRegistry {
                 let source = Self::mcp_source(command)?;
                 let id = Self::field(command, "id")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen);
+                let account = self.mcp_account(provider, chosen)?;
                 let listing = mcp_servers::remove(provider, &scope, &account, source, id)?;
                 serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
                     .map_err(|e| e.to_string())
@@ -3043,7 +2989,7 @@ impl WorkbenchRegistry {
                     .as_bool()
                     .ok_or("enabled must be true or false")?;
                 let chosen = Self::maybe(command, "profileId");
-                let account = self.mcp_account(provider, chosen);
+                let account = self.mcp_account(provider, chosen)?;
                 let listing =
                     mcp_servers::set_enabled(provider, &scope, &account, source, id, enabled)?;
                 serde_json::to_value(self.with_elsewhere(provider, &scope, chosen, listing))
@@ -3053,7 +2999,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let scope = Self::settings_scope(command)?;
                 let id = Self::field(command, "id")?;
-                let account = self.mcp_account(provider, Self::maybe(command, "profileId"));
+                let account = self.mcp_account(provider, Self::maybe(command, "profileId"))?;
                 let out = command.kind == CommandKind::McpLogout;
                 let (started, completed) = mcp_servers::login_tracked(provider, &scope, &account, id, out).await?;
                 let registry = self.clone();
@@ -3095,7 +3041,9 @@ impl WorkbenchRegistry {
             }
             CommandKind::ProviderLogout => {
                 let provider = Self::field(command, "provider")?;
-                super::acp::client::logout(provider).await
+                let account = self.account(provider, Self::maybe(command, "profileId"))?;
+                super::signin::sign_out(provider_cli::find(&ProviderId::stored(provider))?, &account).await?;
+                Ok(json!({"ok":true}))
             }
             CommandKind::ProfilesList => {
                 let provider = Self::field(command, "provider")?;
@@ -3122,13 +3070,13 @@ impl WorkbenchRegistry {
             }
             CommandKind::ProfilesStanding => {
                 let provider = Self::field(command, "provider")?;
+                let cli = provider_cli::find(&ProviderId::stored(provider))?;
                 let mut standing = serde_json::Map::new();
                 for profile in self.profiles.list(provider) {
-                    // The system profile is asked with the environment left
-                    // alone; see `signin::standing`.
-                    let directory =
-                        (!profile.system).then(|| self.profiles.chat_dir(provider, Some(&profile.id)));
-                    let answer = super::signin::standing(provider, directory.as_deref()).await;
+                    let answer = match self.account(provider, Some(&profile.id)) {
+                        Ok(account) => super::signin::standing(cli, &account).await,
+                        Err(why) => Standing::Unknown(why),
+                    };
                     standing.insert(
                         profile.id,
                         serde_json::to_value(answer).map_err(|why| why.to_string())?,
@@ -3141,30 +3089,30 @@ impl WorkbenchRegistry {
                 let id = Self::field(command, "profileId")?;
                 // Through the registry rather than from the id as sent, so a
                 // sign-in cannot be aimed at a directory no profile names.
-                // The system profile is signed into the way a terminal would
-                // do it, with nothing named; see `signin::standing`.
-                let named = self.profiles.directory(provider, id)?;
-                let directory = (id != super::profiles::SYSTEM).then_some(named);
-                let progress = self.signins.start(provider, id, directory.as_deref()).await?;
-                serde_json::to_value(progress).map_err(|why| why.to_string())
+                let account = self.account(provider, Some(id))?;
+                let cli = provider_cli::find(&ProviderId::stored(provider))?;
+                self.signed_in(cli, &account, self.signins.start(cli, &account).await?)
             }
             CommandKind::ProfileSignInRead => {
                 let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                let progress = self.signins.read(provider, id).await?;
-                serde_json::to_value(progress).map_err(|why| why.to_string())
+                let account = self.account(provider, Some(id))?;
+                let cli = provider_cli::find(&ProviderId::stored(provider))?;
+                self.signed_in(cli, &account, self.signins.read(cli, &account).await?)
             }
             CommandKind::ProfileSignInPaste => {
                 let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 let code = Self::field(command, "code")?;
-                let progress = self.signins.paste(provider, id, code).await?;
-                serde_json::to_value(progress).map_err(|why| why.to_string())
+                let account = self.account(provider, Some(id))?;
+                let cli = provider_cli::find(&ProviderId::stored(provider))?;
+                self.signed_in(cli, &account, self.signins.paste(cli, &account, code).await?)
             }
             CommandKind::ProfileSignInCancel => {
                 let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
-                self.signins.cancel(provider, id)?;
+                let account = self.account(provider, Some(id))?;
+                self.signins.cancel(provider_cli::find(&ProviderId::stored(provider))?, &account)?;
                 Ok(json!({"ok":true}))
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,
@@ -3961,8 +3909,7 @@ mod tests {
     fn paths(root: &Path) -> RegistryPaths {
         RegistryPaths {
             home: root.join("home"),
-            claude_config: root.join("claude"),
-            codex_home: root.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", root.join("claude")), ("codex", root.join("codex"))]),
             profiles: root.join("profiles"),
             media: root.join("media"),
         }
@@ -4938,8 +4885,7 @@ mod tests {
             database,
             RegistryPaths {
                 home: root.path().join("home"),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -4995,7 +4941,7 @@ mod tests {
             .unwrap();
         assert_eq!(answer["ok"], json!(true), "{answer}");
         let settings: Value = serde_json::from_str(
-            &std::fs::read_to_string(registry.profile_directory("claude", &profile).join("settings.json")).unwrap(),
+            &std::fs::read_to_string(registry.account_dir("claude", Some(&profile)).join("settings.json")).unwrap(),
         )
         .unwrap();
         assert_eq!(settings["enabledPlugins"]["notion@official"], json!(true));
@@ -5068,8 +5014,7 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().join("home"),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5134,8 +5079,7 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().join("home"),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5231,8 +5175,7 @@ mod tests {
             database,
             RegistryPaths {
                 home: home.clone(),
-                claude_config: home.join(".claude"),
-                codex_home: home.join(".codex"),
+                system: std::collections::BTreeMap::from([("claude", home.join(".claude")), ("codex", home.join(".codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5338,16 +5281,11 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let paths = RegistryPaths {
             home: home.clone(),
-            claude_config: home.join(".claude"),
-            codex_home: home.join(".codex"),
+            system: std::collections::BTreeMap::from([("claude", home.join(".claude")), ("codex", home.join(".codex"))]),
             profiles: root.path().join("profiles"),
             media: root.path().join("media"),
         };
-        let profiles = Profiles::new(
-            paths.profiles.clone(),
-            paths.claude_config.clone(),
-            paths.codex_home.clone(),
-        );
+        let profiles = Profiles::new(paths.profiles.clone(), paths.system.clone());
         let work = profiles.create("claude", "Work").unwrap();
         let registry = WorkbenchRegistry::new(
             database,
@@ -5431,8 +5369,7 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5508,13 +5445,15 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
             Arc::new(crate::workbench::provider::NativeProviderFactory::new(
-                Profiles::new(root.path().join("profiles"), root.path().join("claude"), root.path().join("codex")),
+                Profiles::new(
+                    root.path().join("profiles"),
+                    std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
+                ),
             )),
         );
 
@@ -5577,13 +5516,15 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
             Arc::new(crate::workbench::provider::NativeProviderFactory::new(
-                Profiles::new(root.path().join("profiles"), root.path().join("claude"), root.path().join("codex")),
+                Profiles::new(
+                    root.path().join("profiles"),
+                    std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
+                ),
             )),
         );
 
@@ -5667,8 +5608,7 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5750,8 +5690,7 @@ mod tests {
             database.clone(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: root.path().join("claude"),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5839,8 +5778,7 @@ mod tests {
             ChatDb::open(&root.path().join("workbench.db")).unwrap(),
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: claude.clone(),
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", claude.clone()), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -5966,8 +5904,7 @@ mod tests {
             database,
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: claude,
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", claude), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },
@@ -6064,8 +6001,7 @@ mod tests {
             database,
             RegistryPaths {
                 home: root.path().into(),
-                claude_config: claude,
-                codex_home: root.path().join("codex"),
+                system: std::collections::BTreeMap::from([("claude", claude), ("codex", root.path().join("codex"))]),
                 profiles: root.path().join("profiles"),
                 media: root.path().join("media"),
             },

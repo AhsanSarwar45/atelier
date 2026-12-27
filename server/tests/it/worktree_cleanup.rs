@@ -90,8 +90,7 @@ impl Project {
         let db = ChatDb::open(&dir.join("workbench.db")).unwrap();
         let paths = RegistryPaths {
             home: dir.into(),
-            claude_config: dir.join("claude"),
-            codex_home: dir.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", dir.join("claude")), ("codex", dir.join("codex"))]),
             profiles: dir.join("profiles"),
             media: dir.join("media"),
         };

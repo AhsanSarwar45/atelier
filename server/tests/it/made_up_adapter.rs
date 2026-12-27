@@ -5,13 +5,17 @@
 //! with its name, because the providers of a process are fixed when it starts.
 use atelier::ai_run::FailureKind;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use atelier::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use atelier::provider_cli::account::{Run, Standing};
+use atelier::provider_cli::capabilities::{
+    Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who,
+};
+use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use atelier::provider_cli::{self, installed_at, plain, Availability, CliAdapter, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[test]
 #[ignore = "started by made_up_provider.rs"]
@@ -23,6 +27,10 @@ fn serve() {
 }
 
 /// Its program is all a chat needs: it speaks ACP itself.
+fn speaks_acp() -> Launch {
+    Launch { args: vec!["serve".into()], env: Vec::new(), agent: AgentProcess::Itself }
+}
+
 fn here(cli: &dyn CliAdapter) -> Availability {
     let path = installed_at(cli);
     Availability {
@@ -65,8 +73,20 @@ impl CliAdapter for MadeUp {
         Box::pin(async { here(self) })
     }
 
+    fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn launch(&self, _: &Ask) -> Result<Launch, String> {
+        Ok(speaks_acp())
+    }
+
     fn modes(&self) -> &'static Modes {
         &MADE_UP_MODES
+    }
+
+    fn apis(&self) -> Support<dyn Apis> {
+        Support::No("Made Up has one API.")
     }
 
     fn controls(&self) -> Controls {
@@ -145,9 +165,48 @@ impl Releases for MadeUp {
     }
 }
 
+/// The account is a flag in front of everything else.
 impl Accounts for MadeUp {
     fn several(&self) -> Support<()> {
         Support::Yes(&())
+    }
+
+    fn system_folder(&self, home: &Path) -> PathBuf {
+        home.join(".mkup")
+    }
+
+    fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
+        run.args.insert(0, format!("--home={}", folder.display()).into());
+        Ok(())
+    }
+
+    fn sign_in(&self) -> &'static SignIn {
+        &SignIn {
+            args: &["login"],
+            page: "https://example.com/",
+            one_time_code: |_| None,
+            asks_for_code: Some("type the code here:"),
+        }
+    }
+
+    fn sign_out(&self) -> &'static [&'static str] {
+        &["logout"]
+    }
+
+    fn who(&self) -> &'static Who {
+        &Who { args: &["whoami"], in_a_terminal: false, read: whoever }
+    }
+
+    fn confirm_every_start(&self) -> bool {
+        true
+    }
+}
+
+fn whoever(said: &str) -> Standing {
+    match said.trim().strip_prefix("You are ").and_then(|who| who.strip_suffix('.')) {
+        Some("nobody") => Standing::SignedOut,
+        Some(who) => Standing::SignedIn { who: Some(who.into()), plan: None, how: None },
+        None => Standing::Unknown("Made Up did not say who it is.".into()),
     }
 }
 
@@ -216,8 +275,8 @@ impl OneShot for MadeUp {
         Supports::default()
     }
 
-    fn prepare(&self, command: &mut tokio::process::Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
-        command.args(["once", asked.request.model.as_deref().unwrap_or("large-one")]);
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
+        run.args(["once", asked.request.model.as_deref().unwrap_or("large-one")]);
         Ok(asked.request.prompt.clone().into_bytes())
     }
 
@@ -257,8 +316,20 @@ impl CliAdapter for Bare {
         Box::pin(async { here(self) })
     }
 
+    fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn launch(&self, _: &Ask) -> Result<Launch, String> {
+        Ok(speaks_acp())
+    }
+
     fn modes(&self) -> &'static Modes {
         &BARE_MODES
+    }
+
+    fn apis(&self) -> Support<dyn Apis> {
+        Support::No("Bare has one API.")
     }
 
     fn controls(&self) -> Controls {

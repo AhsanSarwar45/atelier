@@ -104,7 +104,7 @@ fn isolated<F: Future<Output = ()>>(case: impl FnOnce(Fixture) -> F) {
         assert!(library::data_dir().unwrap().starts_with(&home));
         let db = ChatDb::open(&home.join("chats.db")).unwrap();
         let paths = RegistryPaths {
-            home: home.clone(), claude_config: home.clone(), codex_home: home.join("codex"),
+            home: home.clone(), system: std::collections::BTreeMap::from([("claude", home.clone()), ("codex", home.join("codex"))]),
             profiles: home.join("profiles"), media: home.join("media"),
         };
         let registry = WorkbenchRegistry::new(db, paths, Arc::new(Provider(home.clone())));

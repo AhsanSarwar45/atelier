@@ -701,8 +701,7 @@ mod tests {
                 database.clone(),
                 RegistryPaths {
                     home: root.path().join("home"),
-                    claude_config: root.path().join("claude"),
-                    codex_home: root.path().join("codex"),
+                    system: std::collections::BTreeMap::from([("claude", root.path().join("claude")), ("codex", root.path().join("codex"))]),
                     profiles: root.path().join("profiles"),
                     media: root.path().join("media"),
                 },

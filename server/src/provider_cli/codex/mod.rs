@@ -1,15 +1,18 @@
 //! Codex CLI: its releases, and its `config.toml`.
 
 mod once;
+mod signin;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use crate::provider_cli::account::Run;
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -22,7 +25,7 @@ static ABOUT: About = About {
     name: "Codex",
     spoken: "Codex",
     cli_name: "Codex CLI",
-    program: Some(Program { name: "codex", variable: "CODEX_PATH" }),
+    program: Some(Program { name: "codex", variable: PROGRAM }),
     install_page: "https://developers.openai.com/codex/cli",
     icon: include_str!("icon.svg"),
     hue: 160,
@@ -41,6 +44,15 @@ static MODES: Modes = Modes {
     ],
 };
 
+static BUNDLED: Bundled = Bundled { name: "codex", version: "1.8.0" };
+
+/// The variable that names the user's program, for Atelier and for the bundled
+/// program alike.
+const PROGRAM: &str = "CODEX_PATH";
+
+/// The variable that names the folder of its account.
+const HOME: &str = "CODEX_HOME";
+
 /// The settings file, in an account's folder, that holds its defaults.
 const CONFIG: &str = "config.toml";
 
@@ -50,7 +62,7 @@ impl CliAdapter for Codex {
     }
 
     fn availability(&self) -> BoxFuture<'_, Availability> {
-        Box::pin(async { crate::workbench::acp::adapter::with_the_users_program(self) })
+        Box::pin(async { crate::workbench::acp::adapter::availability(self) })
     }
 
     fn modes(&self) -> &'static Modes {
@@ -66,11 +78,24 @@ impl CliAdapter for Codex {
         }
     }
 
+    fn bundled(&self) -> Option<&'static Bundled> {
+        Some(&BUNDLED)
+    }
+
+    fn launch(&self, ask: &Ask) -> Result<Launch, String> {
+        let program = ask.program.ok_or("Codex is not installed.")?;
+        Ok(Launch { args: Vec::new(), env: vec![(PROGRAM.into(), program.into())], agent: AgentProcess::Child })
+    }
+
     fn releases(&self) -> Support<dyn Releases> {
         Support::Yes(&Codex)
     }
 
     fn accounts(&self) -> Support<dyn Accounts> {
+        Support::Yes(&Codex)
+    }
+
+    fn apis(&self) -> Support<dyn Apis> {
         Support::Yes(&Codex)
     }
 
@@ -132,6 +157,42 @@ impl Releases for Codex {
 impl Accounts for Codex {
     fn several(&self) -> Support<()> {
         Support::Yes(&())
+    }
+
+    fn system_folder(&self, home: &Path) -> PathBuf {
+        std::env::var_os(HOME).map(PathBuf::from).unwrap_or_else(|| home.join(".codex"))
+    }
+
+    fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
+        run.env(HOME, folder);
+        Ok(())
+    }
+
+    fn sign_in(&self) -> &'static SignIn {
+        &signin::SIGN_IN
+    }
+
+    fn sign_out(&self) -> &'static [&'static str] {
+        &["logout"]
+    }
+
+    fn who(&self) -> &'static Who {
+        &signin::WHO
+    }
+
+    fn confirm_every_start(&self) -> bool {
+        false
+    }
+}
+
+/// Codex names its API and not the address, so any `openai` is its usual one.
+impl Apis for Codex {
+    fn ordinary(&self, api_type: &str, _base_url: &str) -> bool {
+        self.own(api_type)
+    }
+
+    fn own(&self, api_type: &str) -> bool {
+        api_type.eq_ignore_ascii_case("openai")
     }
 }
 

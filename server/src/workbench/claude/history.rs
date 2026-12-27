@@ -3777,8 +3777,7 @@ mod tests {
         let system = root.path().join("system-claude");
         let profiles = Profiles::new(
             root.path().join("profiles"),
-            system.clone(),
-            root.path().join("system-codex"),
+            std::collections::BTreeMap::from([("claude", system.clone()), ("codex", root.path().join("system-codex"))]),
         );
         let work = profiles.create("claude", "Work").unwrap();
 

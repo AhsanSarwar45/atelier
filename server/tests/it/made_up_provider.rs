@@ -82,10 +82,9 @@ async fn a_failure_only_its_adapter_can_read_is_a_failed_turn() {
     assert_eq!(app.saved(&chat.id).await["state"], "errored");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_second_account_signs_in_and_runs_as_itself() {
-    let app = app().await;
-    let made = ask(&app, "made-up", "profile.create", json!({"name": "Second"})).await;
+/// Adds an account and signs it in as `second@example.com`.
+async fn second_account(app: &App) -> String {
+    let made = ask(app, "made-up", "profile.create", json!({"name": "Second"})).await;
     let second = made["profile"]["id"].as_str().unwrap().to_string();
     let step = |kind: &str| json!({"type": kind, "provider": "made-up", "profileId": second});
     app.command(step("profile.signin.start")).await;
@@ -94,12 +93,50 @@ async fn a_second_account_signs_in_and_runs_as_itself() {
     paste["code"] = json!("code-for-second");
     app.command(paste).await;
     eventually("the account signed in", async || app.command(step("profile.signin.read")).await["state"] == "signed-in").await;
+    second
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_account_signs_in_and_runs_as_itself() {
+    let app = app().await;
+    let second = second_account(&app).await;
     let standing = ask(&app, "made-up", "profiles.standing", json!({})).await["standing"].clone();
     assert_eq!((standing[&second]["account"].as_str(), standing["system"]["account"].as_str()), (Some("second@example.com"), Some(FIRST)), "{standing}");
     let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask", "profileId": second})).await;
     chat.send("Hello").await;
     chat.rest().await;
     assert_eq!(log(&app, "prompt")[0]["who"], "second@example.com");
+}
+
+/// Its adapter asks for the person before every start of an added account.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_that_is_not_the_one_signed_in_to_starts_nothing_and_asks_for_the_sign_in() {
+    let app = app().await;
+    let second = second_account(&app).await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask", "profileId": second})).await;
+    chat.send("Hello").await;
+    chat.rest().await;
+    let folder = log(&app, "prompt")[0]["home"].as_str().unwrap().to_string();
+    let who = Path::new(&folder).join("who");
+    for (now, says) in [(Some("third@example.com"), "someone else"), (Some("?"), "not known"), (None, "signed out")] {
+        match now {
+            Some(person) => std::fs::write(&who, person).unwrap(),
+            None => std::fs::remove_file(&who).unwrap(),
+        }
+        let start = app.start_command(json!({"provider": "made-up", "permissionMode": "ask", "profileId": second}));
+        let refused = app.refusal(start).await;
+        assert!(refused.contains("\"Second\"") && refused.contains(says), "{refused}");
+        // The first reload ends the agent, so each later message starts one.
+        let again = match says {
+            "someone else" => json!({"type": "session.reload", "sessionId": chat.id}),
+            _ => json!({"type": "prompt.send", "sessionId": chat.id, "text": "Hello again"}),
+        };
+        assert_eq!(app.refusal(again).await, refused);
+        let drawn = app.drawn(&chat.id).await;
+        let signal = &drawn["items"].as_array().unwrap().last().unwrap()["signal"];
+        assert_eq!((signal["kind"].as_str(), signal["detail"].as_str()), (Some("authentication"), Some(refused.as_str())), "{drawn}");
+    }
+    assert_eq!(log(&app, "prompt").len(), 1, "nobody else answered");
 }
 
 #[tokio::test(flavor = "multi_thread")]

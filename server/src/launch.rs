@@ -23,14 +23,18 @@
 //!   bounded amount instead of everything it has. Work in other folders is
 //!   not blocked by it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use agent_client_protocol::{AcpAgent, AcpAgentConfig};
+use agent_client_protocol::{util::internal_error, Client, ConnectTo, Error, Lines};
 use portable_pty::CommandBuilder;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+
+use crate::provider_cli::launch::AgentProcess;
 
 /// What a launch is for. The count and the log are kept under these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -249,11 +253,155 @@ pub fn in_a_terminal(purpose: Purpose, program: impl AsRef<OsStr>) -> CommandBui
     CommandBuilder::new(program)
 }
 
-/// An agent reached over the agent client protocol; the SDK starts its
-/// process when the connection is made.
-pub fn acp_agent(config: AcpAgentConfig) -> AcpAgent {
-    admit(Purpose::Agent, None);
-    AcpAgent::new(config)
+/// How long the process and the conversation with it may outlast each other.
+const ENDS_WITHIN: Duration = Duration::from_secs(1);
+
+/// The last of what an agent wrote on stderr, kept to explain a failure.
+const STDERR_KEPT: usize = 64 * 1024;
+
+/// An agent reached over the agent client protocol. Its process starts when
+/// the connection is made and ends with it.
+pub struct AcpAgent {
+    command: tokio::process::Command,
+    process: AgentProcess,
+}
+
+pub fn acp_agent(command: tokio::process::Command, process: AgentProcess) -> AcpAgent {
+    AcpAgent { command, process }
+}
+
+fn running() -> &'static Mutex<HashMap<u32, AgentProcess>> {
+    static RUNNING: OnceLock<Mutex<HashMap<u32, AgentProcess>>> = OnceLock::new();
+    RUNNING.get_or_init(Mutex::default)
+}
+
+/// The agents running now, by the id of the process started for each.
+pub fn acp_agents() -> HashMap<u32, AgentProcess> {
+    running().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+/// An agent's process. The processes it started end with it: it leads a group
+/// of its own, and the whole group is ended.
+struct Running {
+    child: tokio::process::Child,
+    id: Option<u32>,
+}
+
+impl Running {
+    fn start(mut command: tokio::process::Command, process: AgentProcess) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        command.process_group(0);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        let child = command.spawn()?;
+        let id = child.id();
+        if let Some(id) = id {
+            running().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, process);
+        }
+        Ok(Self { child, id })
+    }
+
+    fn end(&mut self) {
+        let Some(id) = self.id.take() else { return };
+        running().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+        #[cfg(unix)]
+        // SAFETY: a signal to a process group; one that is gone answers ESRCH.
+        unsafe {
+            libc::kill(-(id as libc::pid_t), libc::SIGKILL);
+        }
+        let _ = self.child.start_kill();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// The last of what a process writes there, once it ends.
+async fn last_of(mut stream: impl AsyncRead + Unpin) -> String {
+    let mut last = VecDeque::new();
+    let mut buffer = [0; 4096];
+    while let Ok(read @ 1..) = stream.read(&mut buffer).await {
+        last.extend(&buffer[..read]);
+        last.drain(..last.len().saturating_sub(STDERR_KEPT));
+    }
+    String::from_utf8_lossy(last.make_contiguous()).into_owned()
+}
+
+/// One line at a time to the agent. An agent that closed its output may have
+/// stopped reading, so a write is then given up after a moment.
+async fn write_line(
+    stdin: &mut tokio::process::ChildStdin,
+    line: String,
+    closed: &mut tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let written = async {
+        stdin.write_all(format!("{line}\n").as_bytes()).await?;
+        stdin.flush().await
+    };
+    let given_up = async {
+        if closed.wait_for(|closed| *closed).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(ENDS_WITHIN).await;
+    };
+    tokio::select! {
+        written = written => written,
+        () = given_up => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "the agent stopped reading")),
+    }
+}
+
+impl ConnectTo<Client> for AcpAgent {
+    async fn connect_to(self, client: impl ConnectTo<agent_client_protocol::Agent>) -> Result<(), Error> {
+        let mut agent = Running::start(self.command, self.process).map_err(Error::into_internal_error)?;
+        let not_open = || internal_error("The agent's input and output could not be opened");
+        let stdin = agent.child.stdin.take().ok_or_else(not_open)?;
+        let stdout = agent.child.stdout.take().ok_or_else(not_open)?;
+        let stderr = tokio::spawn(last_of(agent.child.stderr.take().ok_or_else(not_open)?));
+
+        let (close, closed) = tokio::sync::watch::channel(false);
+        let incoming = futures::stream::unfold(
+            (BufReader::new(stdout).lines(), close),
+            async |(mut lines, close)| match lines.next_line().await.transpose() {
+                Some(line) => Some((line, (lines, close))),
+                None => {
+                    close.send_replace(true);
+                    None
+                }
+            },
+        );
+        let outgoing = futures::sink::unfold((stdin, closed), async |(mut stdin, mut closed), line: String| {
+            write_line(&mut stdin, line, &mut closed).await?;
+            Ok((stdin, closed))
+        });
+        let mut conversation = Box::pin(ConnectTo::<Client>::connect_to(Lines::new(outgoing, Box::pin(incoming)), client));
+
+        let status = tokio::select! {
+            ended = &mut conversation => {
+                ended?;
+                match tokio::time::timeout(ENDS_WITHIN, agent.child.wait()).await {
+                    Ok(status) => status,
+                    Err(_) => return Ok(()),
+                }
+            }
+            status = agent.child.wait() => status,
+        }
+        .map_err(Error::into_internal_error)?;
+        // A wrapper can end before what it started, which then holds stderr
+        // open.
+        agent.end();
+        if status.success() {
+            return tokio::time::timeout(ENDS_WITHIN, conversation).await.unwrap_or(Ok(()));
+        }
+        let said = tokio::time::timeout(ENDS_WITHIN, stderr).await.ok().and_then(Result::ok).unwrap_or_default();
+        Err(internal_error(match said.as_str() {
+            "" => format!("Process exited with {status}"),
+            said => format!("Process exited with {status}: {said}"),
+        }))
+    }
 }
 
 #[cfg(test)]

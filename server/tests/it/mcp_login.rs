@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use atelier::provider_cli::account::Added;
 use atelier::workbench::mcp_servers::{login, Account};
 use atelier::workbench::provider_settings::Scope;
 
@@ -13,7 +14,13 @@ fn stand_in(home: &Path) -> Account {
     atelier::routes::set_tool_override("claude", Some(fake));
     let dir = home.join("claude");
     std::fs::create_dir_all(&dir).unwrap();
-    Account { claude_json: dir.join(".claude.json"), dir, system: false }
+    let runs_as = atelier::provider_cli::Account::Added(Added {
+        id: "work".into(),
+        name: "Work".into(),
+        folder: dir.clone(),
+        person: None,
+    });
+    Account { claude_json: dir.join(".claude.json"), dir, runs_as }
 }
 
 #[tokio::test]

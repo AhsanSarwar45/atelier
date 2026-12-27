@@ -57,7 +57,7 @@ use std::io::Read;
 use super::provider_settings::{
     self, item_to_json, load_json, load_toml, rewrite_json, rewrite_toml, set_toml, Scope,
 };
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli::{self, ProviderId, Run};
 
 /// How long a login is watched for the address it prints before the browser
 /// is answered. The flow itself keeps running after that. Long enough that a
@@ -110,9 +110,8 @@ impl Source {
 pub struct Account {
     pub dir: PathBuf,
     pub claude_json: PathBuf,
-    /// True for the system account, which a spawned CLI must be left to find
-    /// on its own rather than pointed at by environment.
-    pub system: bool,
+    /// The account the CLI runs as.
+    pub runs_as: provider_cli::Account,
 }
 
 /// Whether a remote server's sign-in is usable, as the CLI's own credential
@@ -446,9 +445,9 @@ fn claude_loaded(_: &Account, _: Option<&Path>) -> Option<std::collections::Hash
 /// would load its servers, and answers the names it printed.
 #[cfg(not(test))]
 fn claude_list_names(account: &Account, project: Option<&Path>) -> Option<std::collections::HashSet<String>> {
-    let program = crate::provider_cli::installed_at(&crate::provider_cli::adapters::claude::Claude)?;
-    let mut command = std::process::Command::new(program);
-    command.args(["mcp", "list"]);
+    let mut run = Run::new(&crate::provider_cli::adapters::claude::Claude).ok()?;
+    run.args(["mcp", "list"]).env("NO_COLOR", "1");
+    let mut command = run.on_in_place(&account.runs_as).ok()?.blocking(crate::launch::Purpose::Tool);
     match project {
         Some(path) => {
             command.current_dir(path);
@@ -457,13 +456,7 @@ fn claude_list_names(account: &Account, project: Option<&Path>) -> Option<std::c
             command.current_dir(super::profiles::account_folder());
         }
     }
-    if !account.system {
-        if let Some(variable) = super::profiles::variable("claude") {
-            command.env(variable, &account.dir);
-        }
-    }
     command
-        .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
@@ -900,19 +893,13 @@ async fn login_once(
             pixel_height: 0,
         })
         .map_err(|error| format!("{provider} mcp {verb} could not open a terminal: {error}"))?;
-    let mut command = crate::launch::in_a_terminal(crate::launch::Purpose::Agent, program);
-    command.args(["mcp", verb, id]);
+    let mut run = Run::of(provider_cli::find(&ProviderId::stored(provider))?, program);
+    run.args(["mcp", verb, id]).env("NO_COLOR", "1").env("TERM", "xterm-256color");
+    let mut command = run.on(&account.runs_as).await?.in_a_terminal(crate::launch::Purpose::Agent);
     match scope {
         Scope::Project { path } => command.cwd(path),
         Scope::Account { .. } => command.cwd(super::profiles::account_folder()),
     }
-    if !account.system {
-        if let Some(variable) = super::profiles::variable(provider) {
-            command.env(variable, &account.dir);
-        }
-    }
-    command.env("NO_COLOR", "1");
-    command.env("TERM", "xterm-256color");
     let mut child = pair
         .slave
         .spawn_command(command)
@@ -1512,18 +1499,13 @@ fn codex_auth(store: &[Value], id: &str) -> Option<Auth> {
 /// named, as server name to `auth_status`. `None` when the program is
 /// missing, fails, or is not done within `CODEX_LIST_WITHIN`.
 fn codex_status_by_cli(account: &Account, scope: &Scope) -> Option<HashMap<String, String>> {
-    let program = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex)?;
-    let mut command = std::process::Command::new(program);
-    command.args(["mcp", "list", "--json"]);
+    let mut run = Run::new(&crate::provider_cli::adapters::codex::Codex).ok()?;
+    run.args(["mcp", "list", "--json"]);
+    let mut command = run.on_in_place(&account.runs_as).ok()?.blocking(crate::launch::Purpose::Tool);
     match scope {
         Scope::Project { path } => command.current_dir(path),
         Scope::Account { .. } => command.current_dir(super::profiles::account_folder()),
     };
-    if !account.system {
-        if let Some(variable) = super::profiles::variable("codex") {
-            command.env(variable, &account.dir);
-        }
-    }
     command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -1760,11 +1742,20 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn added(folder: &Path) -> provider_cli::Account {
+        provider_cli::Account::Added(provider_cli::account::Added {
+            id: "work".into(),
+            name: "Work".into(),
+            folder: folder.to_path_buf(),
+            person: None,
+        })
+    }
+
     fn account_in(home: &Path) -> Account {
         Account {
             dir: home.join("claude"),
             claude_json: home.join("claude/.claude.json"),
-            system: false,
+            runs_as: added(&home.join("claude")),
         }
     }
 
@@ -2016,7 +2007,7 @@ mod tests {
         let empty = Account {
             dir: home.path().join("other"),
             claude_json: home.path().join("other/.claude.json"),
-            system: false,
+            runs_as: added(&home.path().join("other")),
         };
         assert!(list("claude", &account(), &empty)
             .unwrap()

@@ -7,7 +7,8 @@ usage windows have names of their own, and a failure is told in words.
   --version | models | whoami | usage | login | logout | update | once
   serve            an ACP agent on standard input and output
 
-`<home>/who` holds who is signed in. The folder above this program holds
+`<home>/who` holds who is signed in, `?` when the program cannot say. The folder
+above this program holds
 `mkup.jsonl`, one line for each thing that happened, and `mkup.version`.
 """
 import json
@@ -31,7 +32,7 @@ def who():
 
 def log(**entry):
     with open(ROOT / 'mkup.jsonl', 'a') as out:
-        out.write(json.dumps({'who': who(), **entry}) + '\n')
+        out.write(json.dumps({'who': who(), 'home': str(home), **entry}) + '\n')
 
 
 def version():
@@ -109,7 +110,7 @@ if what == '--version':
 elif what == 'models':
     print('small-one\tSmall One\nlarge-one\tLarge One')
 elif what == 'whoami':
-    print(f'You are {who()}.' if who() else 'You are nobody.')
+    print('It cannot be said.' if who() == '?' else f'You are {who()}.' if who() else 'You are nobody.')
 elif what == 'login':
     print('Open https://example.com/made-up/sign-in and type the code here:', flush=True)
     home.mkdir(parents=True, exist_ok=True)

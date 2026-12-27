@@ -1,6 +1,7 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
 mod once;
+mod signin;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Controls, Defaults, Mcp, Plugins, Releases, Settings, Usage};
+use crate::provider_cli::account::Run;
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
@@ -43,6 +46,11 @@ static MODES: Modes = Modes {
     ],
 };
 
+static BUNDLED: Bundled = Bundled { name: "claude", version: "0.73.0" };
+
+/// The variable that names the folder of its account.
+const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
+
 /// The settings file, in an account's folder, that holds its defaults.
 const SETTINGS: &str = "settings.json";
 
@@ -52,7 +60,7 @@ impl CliAdapter for Claude {
     }
 
     fn availability(&self) -> BoxFuture<'_, Availability> {
-        Box::pin(async { crate::workbench::acp::adapter::with_the_users_program(self) })
+        Box::pin(async { crate::workbench::acp::adapter::availability(self) })
     }
 
     fn modes(&self) -> &'static Modes {
@@ -68,11 +76,34 @@ impl CliAdapter for Claude {
         }
     }
 
+    fn bundled(&self) -> Option<&'static Bundled> {
+        Some(&BUNDLED)
+    }
+
+    fn launch(&self, ask: &Ask) -> Result<Launch, String> {
+        let program = ask.program.ok_or("Claude is not installed.")?;
+        Ok(Launch {
+            args: Vec::new(),
+            env: vec![
+                ("CLAUDE_CODE_EXECUTABLE".into(), program.into()),
+                // The checklist panel is drawn from ACP `plan` updates, which
+                // the bundled program makes out of the checklist tools. Claude
+                // withholds those tools from its newer models without this.
+                ("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into()),
+            ],
+            agent: AgentProcess::Child,
+        })
+    }
+
     fn releases(&self) -> Support<dyn Releases> {
         Support::Yes(&Claude)
     }
 
     fn accounts(&self) -> Support<dyn Accounts> {
+        Support::Yes(&Claude)
+    }
+
+    fn apis(&self) -> Support<dyn Apis> {
         Support::Yes(&Claude)
     }
 
@@ -143,6 +174,44 @@ impl Releases for Claude {
 impl Accounts for Claude {
     fn several(&self) -> Support<()> {
         Support::Yes(&())
+    }
+
+    fn system_folder(&self, home: &Path) -> PathBuf {
+        std::env::var_os(CONFIG_DIR).map(PathBuf::from).unwrap_or_else(|| home.join(".claude"))
+    }
+
+    /// The system account is never pointed at: `CLAUDE_CONFIG_DIR=~/.claude`
+    /// makes Claude look for `~/.claude/.claude.json`, which is beside that
+    /// folder and not in it, and answer for nobody.
+    fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
+        run.env(CONFIG_DIR, folder);
+        Ok(())
+    }
+
+    fn sign_in(&self) -> &'static SignIn {
+        &signin::SIGN_IN
+    }
+
+    fn sign_out(&self) -> &'static [&'static str] {
+        &["auth", "logout"]
+    }
+
+    fn who(&self) -> &'static Who {
+        &signin::WHO
+    }
+
+    fn confirm_every_start(&self) -> bool {
+        false
+    }
+}
+
+impl Apis for Claude {
+    fn ordinary(&self, api_type: &str, base_url: &str) -> bool {
+        self.own(api_type) && base_url == "https://api.anthropic.com"
+    }
+
+    fn own(&self, api_type: &str) -> bool {
+        api_type == "anthropic"
     }
 }
 

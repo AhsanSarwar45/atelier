@@ -399,8 +399,7 @@ mod tests {
         }
         let paths = RegistryPaths {
             home: data.to_path_buf(),
-            claude_config: data.join("claude"),
-            codex_home: data.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", data.join("claude")), ("codex", data.join("codex"))]),
             profiles: data.join("profiles"),
             media: media.clone(),
         };

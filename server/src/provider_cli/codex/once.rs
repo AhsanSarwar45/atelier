@@ -1,8 +1,8 @@
 //! One prompt to `codex exec`.
 
 use serde_json::Value;
-use tokio::process::Command;
 
+use crate::provider_cli::account::Run;
 use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use crate::provider_cli::capabilities::Defaults;
 use crate::ai_run::{FailureKind, Tokens, Tools};
@@ -19,8 +19,8 @@ const FEATURES: [&str; 14] = [
     "goals", "multi_agent", "tool_suggest", "skill_mcp_dependency_install", "sleep_tool", "in_app_browser",
 ];
 
-fn setting(command: &mut Command, key: &str, value: impl Into<toml::Value>) {
-    command.arg("-c").arg(format!("{key}={}", value.into()));
+fn setting(run: &mut Run, key: &str, value: impl Into<toml::Value>) {
+    run.arg("-c").arg(format!("{key}={}", value.into()));
 }
 
 impl OneShot for CodexOnce {
@@ -29,52 +29,52 @@ impl OneShot for CodexOnce {
         Supports { images: true, web: true, sources: false, server: true, schema: true }
     }
 
-    fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
         let request = asked.request;
-        command.arg("exec");
+        run.arg("exec");
         // `-i` takes every value up to the next option.
         for (at, image) in request.images.iter().enumerate() {
             let ending = image.media_type.rsplit('/').next().unwrap_or("jpeg");
             let file = asked.folder.join(format!("image-{at}.{ending}"));
             std::fs::write(&file, &image.bytes)?;
-            command.arg("-i").arg(file);
+            run.arg("-i").arg(file);
         }
-        command.args(["--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--color", "never"]);
+        run.args(["--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--color", "never"]);
         for feature in FEATURES {
-            setting(command, &format!("features.{feature}"), false);
+            setting(run, &format!("features.{feature}"), false);
         }
-        setting(command, "web_search", if matches!(request.tools, Tools::Web) { "live" } else { "disabled" });
+        setting(run, "web_search", if matches!(request.tools, Tools::Web) { "live" } else { "disabled" });
         if let Tools::Server { name, url, token } = &request.tools {
-            setting(command, &format!("mcp_servers.{name}.url"), url.as_str());
-            setting(command, &format!("mcp_servers.{name}.bearer_token_env_var"), TOKEN);
-            setting(command, &format!("mcp_servers.{name}.default_tools_approval_mode"), "approve");
-            command.env(TOKEN, token);
+            setting(run, &format!("mcp_servers.{name}.url"), url.as_str());
+            setting(run, &format!("mcp_servers.{name}.bearer_token_env_var"), TOKEN);
+            setting(run, &format!("mcp_servers.{name}.default_tools_approval_mode"), "approve");
+            run.env(TOKEN, token);
         }
         let (mut model, mut effort) = (request.model.clone(), request.effort.clone());
         if request.system.is_some() {
             // Without the account's own instructions and servers. That leaves
             // out its default model too, which still applies.
-            command.arg("--ignore-user-config");
-            setting(command, "project_doc_max_bytes", 0);
-            setting(command, "skills.include_instructions", false);
+            run.arg("--ignore-user-config");
+            setting(run, "project_doc_max_bytes", 0);
+            setting(run, "skills.include_instructions", false);
             if let Ok(defaults) = super::Codex.read(asked.account) {
                 model = model.or(defaults.model);
                 effort = effort.or(defaults.effort);
             }
         }
         if let Some(model) = model {
-            command.args(["-m", &model]);
+            run.args(["-m", &model]);
         }
         if let Some(effort) = effort {
-            setting(command, "model_reasoning_effort", effort);
+            setting(run, "model_reasoning_effort", effort);
         }
         if let Some(schema) = &request.schema {
             let file = asked.folder.join("schema.json");
             std::fs::write(&file, schema.to_string())?;
-            command.arg("--output-schema").arg(file);
+            run.arg("--output-schema").arg(file);
         }
         // `-` reads the prompt from stdin.
-        command.arg("-");
+        run.arg("-");
         // No option replaces its own system prompt without being readable in
         // the command line, so this one goes first in the prompt.
         Ok(match &request.system {

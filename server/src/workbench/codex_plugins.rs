@@ -26,12 +26,18 @@ use tokio::sync::watch;
 use serde_json::Value;
 use toml_edit::{value, DocumentMut, Item as TomlItem, Table};
 
+use crate::provider_cli::{Account, Run};
+
 use super::extensions::{self, Item, Kind, KindList, Source};
 use super::plugin_catalogue::{shelves, Listing, Offered};
 use super::provider_settings;
 
-/// The variable that points `codex` at one account's home.
-pub const HOME_VARIABLE: &str = "CODEX_HOME";
+/// `codex` with these arguments.
+pub fn run(program: &Path, args: &[&str]) -> Run {
+    let mut run = Run::of(&crate::provider_cli::adapters::codex::Codex, program);
+    run.args(args);
+    run
+}
 
 /// What a reader is told about one plugin, from wherever Codex keeps it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -391,7 +397,7 @@ fn fetches() -> &'static Mutex<HashMap<(PathBuf, String), watch::Receiver<Fetche
 /// is given its answer.
 async fn full_answer(
     program: &Path,
-    spawn_dir: Option<&Path>,
+    account: &Account,
     home: &Path,
     args: &[&str],
     wait: Duration,
@@ -411,12 +417,11 @@ async fn full_answer(
             _ => {
                 let (send, receiver) = watch::channel(None);
                 let program = program.to_path_buf();
-                let spawn_dir = spawn_dir.map(Path::to_path_buf);
+                let account = account.clone();
                 let words: Vec<String> = args.iter().map(|a| a.to_string()).collect();
                 tokio::spawn(async move {
                     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                    let answer =
-                        extensions::run_cli_json(&program, HOME_VARIABLE, spawn_dir.as_deref(), &words, FETCH_WITHIN).await;
+                    let answer = extensions::run_cli_json(run(&program, &words), &account, FETCH_WITHIN).await;
                     let _ = send.send(Some((Instant::now(), answer)));
                 });
                 running.insert(key.clone(), receiver.clone());
@@ -436,17 +441,17 @@ async fn full_answer(
 /// at once. The second says whether that is what was answered.
 async fn listing(
     program: &Path,
-    spawn_dir: Option<&Path>,
+    account: &Account,
     home: &Path,
     args: &[&str],
     wait: Duration,
 ) -> Result<(Value, bool), String> {
-    if let Some(answer) = full_answer(program, spawn_dir, home, args, wait).await {
+    if let Some(answer) = full_answer(program, account, home, args, wait).await {
         return answer.map(|value| (value, false));
     }
     let mut local: Vec<&str> = args.to_vec();
     local.extend(["--disable", "remote_plugin"]);
-    let value = extensions::run_cli_json(program, HOME_VARIABLE, spawn_dir, &local, extensions::QUICK_CLI).await?;
+    let value = extensions::run_cli_json(run(program, &local), account, extensions::QUICK_CLI).await?;
     Ok((value, true))
 }
 
@@ -461,27 +466,20 @@ pub struct Listed {
 
 /// The account's plugins and marketplaces, as its CLI reports them.
 ///
-/// `spawn_dir` is `None` for the system account, which runs `codex` with the
-/// environment as the server has it; `home` is where that account's files are.
-pub async fn list(program: &Path, spawn_dir: Option<&Path>, home: &Path) -> Result<Listed, String> {
-    list_waiting(program, spawn_dir, home, FULL_LIST_WAIT).await
+/// `home` is where the account's files are.
+pub async fn list(program: &Path, account: &Account, home: &Path) -> Result<Listed, String> {
+    list_waiting(program, account, home, FULL_LIST_WAIT).await
 }
 
 /// `list`, waiting `wait` for the full answer.
 pub async fn list_waiting(
     program: &Path,
-    spawn_dir: Option<&Path>,
+    account: &Account,
     home: &Path,
     wait: Duration,
 ) -> Result<Listed, String> {
-    let (plugins, refreshing) = listing(program, spawn_dir, home, &["plugin", "list", "--json"], wait).await?;
-    let markets = extensions::run_cli_json(
-        program,
-        HOME_VARIABLE,
-        spawn_dir,
-        &["plugin", "marketplace", "list", "--json"],
-        extensions::QUICK_CLI,
-    )
+    let (plugins, refreshing) = listing(program, account, home, &["plugin", "list", "--json"], wait).await?;
+    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
     .await?;
     let config = provider_settings::load_toml(&home.join("config.toml"))?;
     let about = about_everything(home, &markets);
@@ -553,27 +551,21 @@ pub fn on_disk(home: &Path) -> Vec<Item> {
 }
 
 /// Everything the account could install, as its CLI reports it.
-pub async fn browse(program: &Path, spawn_dir: Option<&Path>, home: &Path) -> Result<(Listing, bool), String> {
-    browse_waiting(program, spawn_dir, home, FULL_LIST_WAIT).await
+pub async fn browse(program: &Path, account: &Account, home: &Path) -> Result<(Listing, bool), String> {
+    browse_waiting(program, account, home, FULL_LIST_WAIT).await
 }
 
 /// `browse`, waiting `wait` for the full answer. The second says the remote
 /// catalogue is still being fetched, so only local marketplaces are offered.
 pub async fn browse_waiting(
     program: &Path,
-    spawn_dir: Option<&Path>,
+    account: &Account,
     home: &Path,
     wait: Duration,
 ) -> Result<(Listing, bool), String> {
     let (available, refreshing) =
-        listing(program, spawn_dir, home, &["plugin", "list", "--json", "--available"], wait).await?;
-    let markets = extensions::run_cli_json(
-        program,
-        HOME_VARIABLE,
-        spawn_dir,
-        &["plugin", "marketplace", "list", "--json"],
-        extensions::QUICK_CLI,
-    )
+        listing(program, account, home, &["plugin", "list", "--json", "--available"], wait).await?;
+    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
     .await?;
     Ok((catalogue(&available, &about_everything(home, &markets)), refreshing))
 }
@@ -634,7 +626,7 @@ fn installed_copy(home: &Path, market: &str, name: &str) -> Option<PathBuf> {
 /// One plugin's page (bw-moh1k.1), from the same places the lists read: the
 /// installed copy, else the marketplace's own copy, else what the remote
 /// catalogue Codex caches says about it.
-pub async fn detail(program: &Path, spawn_dir: Option<&Path>, home: &Path, id: &str) -> super::item_detail::PluginDetail {
+pub async fn detail(program: &Path, account: &Account, home: &Path, id: &str) -> super::item_detail::PluginDetail {
     use super::item_detail::{entry_place, fill_from_entry, fill_from_folder, Place, PluginDetail};
     let (name, market) = id.split_once('@').unwrap_or((id, ""));
     let mut detail = PluginDetail {
@@ -659,13 +651,7 @@ pub async fn detail(program: &Path, spawn_dir: Option<&Path>, home: &Path, id: &
         detail.author = about.author.clone();
         detail.homepage = about.homepage.clone();
     }
-    let markets = extensions::run_cli_json(
-        program,
-        HOME_VARIABLE,
-        spawn_dir,
-        &["plugin", "marketplace", "list", "--json"],
-        extensions::QUICK_CLI,
-    )
+    let markets = extensions::run_cli_json(run(program, &["plugin", "marketplace", "list", "--json"]), account, extensions::QUICK_CLI)
     .await
     .unwrap_or(Value::Null);
     let mut place = Place::Unknown;
@@ -884,7 +870,7 @@ mod tests {
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "60");
         let started = std::time::Instant::now();
-        let listed = list_waiting(&program, None, &home, std::time::Duration::from_millis(500))
+        let listed = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(500))
             .await
             .unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
@@ -902,12 +888,12 @@ mod tests {
         let home = dir.path().join("home");
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "1");
-        let first = list_waiting(&program, None, &home, std::time::Duration::from_millis(100))
+        let first = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(100))
             .await
             .unwrap();
         assert!(first.refreshing);
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-        let second = list_waiting(&program, None, &home, std::time::Duration::from_millis(100))
+        let second = list_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(100))
             .await
             .unwrap();
         assert!(!second.refreshing, "the fetch started by the first read has finished");
@@ -938,7 +924,7 @@ mod tests {
         home_with_installed_copies(&home);
         let program = slow_codex(dir.path(), "60");
         let started = std::time::Instant::now();
-        let (_listing, refreshing) = browse_waiting(&program, None, &home, std::time::Duration::from_millis(500))
+        let (_listing, refreshing) = browse_waiting(&program, &Account::System, &home, std::time::Duration::from_millis(500))
             .await
             .unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());

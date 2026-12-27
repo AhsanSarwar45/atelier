@@ -893,7 +893,7 @@ impl Cleaner {
                 // As a person's delete does: Codex's own delete leaves the
                 // thread's rows and files, and the archive goes either way.
                 if session.provider == "codex" {
-                    let home = super::codex_sweep::home_for(registry, session.profile.as_deref());
+                    let home = registry.account_dir(&session.provider, session.profile.as_deref());
                     let thread = external.clone();
                     let forgotten = tokio::task::spawn_blocking(move || super::codex_sweep::forget_thread(&home, &thread))
                         .await
@@ -1359,8 +1359,7 @@ mod tests {
         std::fs::create_dir_all(&media).unwrap();
         let paths = RegistryPaths {
             home: dir.to_path_buf(),
-            claude_config: dir.join("claude"),
-            codex_home: dir.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", dir.join("claude")), ("codex", dir.join("codex"))]),
             profiles: dir.join("profiles"),
             media: media.clone(),
         };

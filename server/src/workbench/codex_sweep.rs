@@ -46,19 +46,9 @@ pub struct Swept {
     pub bytes: u64,
 }
 
-/// The Codex home a chat on this account uses: the one the server booted with
-/// for the system account, the profile's own otherwise.
-pub fn home_for(registry: &WorkbenchRegistry, profile: Option<&str>) -> PathBuf {
-    match profile.filter(|id| *id != super::profiles::SYSTEM) {
-        None => registry.codex_home_directory().to_path_buf(),
-        Some(id) => registry.profile_directory("codex", id),
-    }
-}
-
 /// Every Codex home the app's accounts use, the booted one always among them.
 pub fn homes(registry: &WorkbenchRegistry) -> Vec<PathBuf> {
-    let mut homes = vec![registry.codex_home_directory().to_path_buf()];
-    homes.extend(registry.every_account("codex").into_iter().map(|(_, home)| home));
+    let mut homes = registry.account_directories("codex");
     homes.sort();
     homes.dedup();
     homes

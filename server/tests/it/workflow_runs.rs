@@ -127,8 +127,7 @@ fn boot(directory: Arc<tempfile::TempDir>, repo: String) -> Fixture {
     let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
     let paths = RegistryPaths {
         home: directory.path().to_path_buf(),
-        claude_config: directory.path().join("claude"),
-        codex_home: directory.path().join("codex"),
+        system: std::collections::BTreeMap::from([("claude", directory.path().join("claude")), ("codex", directory.path().join("codex"))]),
         profiles: directory.path().join("profiles"),
         media: directory.path().join("media"),
     };

@@ -1,7 +1,7 @@
 //! Bringing the app up: the server, the screens it carries, chat storage and
 //! the watchers, in one process.
 
-use crate::{db, handover, identity, reachable, remote, routes, service, serving, terminal, workbench};
+use crate::{db, handover, identity, provider_cli, reachable, remote, routes, service, serving, terminal, workbench};
 
 use axum::{
     body::Body,
@@ -335,10 +335,7 @@ pub async fn serve(open_browser: bool) {
     let home = directories::BaseDirs::new()
         .map(|dirs| dirs.home_dir().to_path_buf())
         .expect("Failed to resolve home directory");
-    let claude_config = workbench::profiles::system_dir("claude")
-        .expect("Failed to resolve the Claude config directory");
-    let codex_home = workbench::profiles::system_dir("codex")
-        .expect("Failed to resolve the Codex home directory");
+    let accounts = workbench::profiles::Profiles::new(data_dir.join("profiles"), provider_cli::system_folders(&home));
     // Images leave every conversation as names in the same store, so a
     // snapshot carries words and a phone fetches each image once.
     workbench::wire::keep_images_in(
@@ -348,12 +345,9 @@ pub async fn serve(open_browser: bool) {
     let registry = workbench::registry::WorkbenchRegistry::new(
         chat_db,
         workbench::registry::RegistryPaths {
+            system: provider_cli::system_folders(&home),
             home,
-            claude_config: claude_config.clone(),
-            codex_home: codex_home.clone(),
-            profiles: identity::data_dir()
-                .expect("Failed to resolve the data directory")
-                .join("profiles"),
+            profiles: data_dir.join("profiles"),
             // The one store, read back by `GET /api/presentation-assets/:asset`
             // through the same function. A copy that wrote its evidence
             // somewhere of its own would report success and leave the reading
@@ -361,25 +355,13 @@ pub async fn serve(open_browser: bool) {
             media: identity::presentation_media_dir()
                 .expect("Failed to resolve the presentation media directory"),
         },
-        Arc::new(workbench::provider::NativeProviderFactory::new(
-            workbench::profiles::Profiles::new(
-                data_dir.join("profiles"),
-                claude_config.clone(),
-                codex_home.clone(),
-            ),
-        )),
+        Arc::new(workbench::provider::NativeProviderFactory::new(accounts.clone())),
     )
     .with_settings(database.clone());
     // Every chat's words, the ones only a provider's record holds included,
     // indexed in a file of their own by a thread of their own (bw-21a2.1).
-    let search_accounts: workbench::search_index::AccountDirs = Arc::new(|provider: &str| {
-        let mut directories: Vec<std::path::PathBuf> =
-            workbench::profiles::system_dir(provider).into_iter().collect();
-        if let Some(profiles) = workbench::profiles::ambient() {
-            directories.extend(profiles.everywhere(provider).into_iter().map(|(_, dir)| dir));
-        }
-        directories
-    });
+    let search_accounts: workbench::search_index::AccountDirs =
+        Arc::new(move |provider: &str| accounts.everywhere(provider).into_iter().map(|(_, dir)| dir).collect());
     // What each Claude record said, kept beside the app's data so a restart
     // does not read every record again (bw-69sa.3).
     workbench::claude::history::keep_summaries_in(data_dir.join("claude-summaries.json"));

@@ -102,8 +102,7 @@ async fn a_registry(project: &Project) -> (ChatDb, WorkbenchRegistry) {
         database.clone(),
         RegistryPaths {
             home: state.join("home"),
-            claude_config: state.join("claude"),
-            codex_home: state.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", state.join("claude")), ("codex", state.join("codex"))]),
             profiles: state.join("profiles"),
             media: state.join("media"),
         },
@@ -457,8 +456,7 @@ async fn a_listening_registry(project: &Project) -> (ChatDb, WorkbenchRegistry) 
         database.clone(),
         RegistryPaths {
             home: state.join("home"),
-            claude_config: state.join("claude"),
-            codex_home: state.join("codex"),
+            system: std::collections::BTreeMap::from([("claude", state.join("claude")), ("codex", state.join("codex"))]),
             profiles: state.join("profiles"),
             media: state.join("media"),
         },

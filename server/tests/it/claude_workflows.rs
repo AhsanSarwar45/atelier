@@ -196,12 +196,11 @@ async fn a_workflow_agents_transcript_opens() {
     let directory = tempfile::tempdir().unwrap();
     let paths = RegistryPaths {
         home: directory.path().to_path_buf(),
-        claude_config: directory.path().join("claude"),
-        codex_home: directory.path().join("codex"),
+        system: std::collections::BTreeMap::from([("claude", directory.path().join("claude")), ("codex", directory.path().join("codex"))]),
         profiles: directory.path().join("profiles"),
         media: directory.path().join("media"),
     };
-    recorded(&paths.claude_config);
+    recorded(&paths.system["claude"]);
     let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
     let state = WorkbenchState::new(WorkbenchRegistry::new(database, paths, Arc::new(NoProvider)));
     state.database().create_session(chat()).await.unwrap();

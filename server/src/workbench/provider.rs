@@ -17,7 +17,6 @@ use tokio::task::JoinHandle;
 
 #[derive(Clone)]
 pub struct NativeProviderFactory {
-    claude_config: PathBuf,
     /// Every account a chat can start on, which is where its starting model,
     /// effort and permission mode are read from.
     accounts: super::profiles::Profiles,
@@ -27,7 +26,6 @@ pub struct NativeProviderFactory {
 impl NativeProviderFactory {
     pub fn new(accounts: super::profiles::Profiles) -> Self {
         Self {
-            claude_config: accounts.chat_dir("claude", None),
             accounts,
             imports: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -43,13 +41,13 @@ impl NativeProviderFactory {
         }
         imports.remove(&session.id);
         let session_id = session.id.clone();
-        let claude_config = self.claude_config.clone();
+        let config = self.accounts.chat_dir(&session.provider, session.profile.as_deref());
         imports.insert(
             session_id,
             tokio::spawn(async move {
                 if matches!(session.provider.as_str(), "claude" | "codex") {
                     let delegated = {
-                        let (config, session) = (claude_config.clone(), session.clone());
+                        let (config, session) = (config.clone(), session.clone());
                         tokio::task::spawn_blocking(move || delegated_claude_chat(&config, &session))
                             .await
                             .unwrap_or(false)
@@ -57,7 +55,7 @@ impl NativeProviderFactory {
                     if delegated {
                         // The adapter's replay drops subagents entirely; see
                         // `claude::history::delegates_work`.
-                        let _ = import_claude_history(&database, &claude_config, &session).await;
+                        let _ = import_claude_history(&database, &config, &session).await;
                     } else {
                         // A chat already read in is not asked for again, and
                         // the call times below parse its whole record.
@@ -70,8 +68,8 @@ impl NativeProviderFactory {
                             return;
                         }
                         let asked = std::time::Instant::now();
-                        let times = claude_call_times(&claude_config, &session);
-                        let external = open_elsewhere(&claude_config, &session);
+                        let times = claude_call_times(&config, &session);
+                        let external = open_elsewhere(&config, &session);
                         let loaded =
                             ask_provider_to_load(&database, &session, &times, external).await;
                         let acp_ms = asked.elapsed().as_millis();
@@ -79,7 +77,7 @@ impl NativeProviderFactory {
                             let fell_back = std::time::Instant::now();
                             if session.provider == "claude" {
                                 let _ =
-                                    import_claude_history(&database, &claude_config, &session).await;
+                                    import_claude_history(&database, &config, &session).await;
                             } else {
                                 let _ = import_codex_history(&database, &session).await;
                             }
@@ -139,11 +137,10 @@ fn claude_call_times(config: &Path, session: &Session) -> super::acp::client::Ca
     if session.provider != "claude" {
         return Default::default();
     }
-    let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
     session
         .external_id
         .as_deref()
-        .and_then(|external_id| super::claude::history::find_record(&config, external_id))
+        .and_then(|external_id| super::claude::history::find_record(config, external_id))
         .map(|record| super::claude::history::call_times(&record))
         .unwrap_or_default()
 }
@@ -158,8 +155,7 @@ fn open_elsewhere(config: &Path, session: &Session) -> bool {
     if session.provider != "claude" {
         return false;
     }
-    let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
-    super::external::claude_external_sessions(&config, Path::new("/proc"), Utc::now().timestamp_millis(),
+    super::external::claude_external_sessions(config, Path::new("/proc"), Utc::now().timestamp_millis(),
     )
         .iter()
         .any(|hold| hold.id.eq_ignore_ascii_case(external_id))
@@ -172,11 +168,10 @@ fn delegated_claude_chat(config: &Path, session: &Session) -> bool {
     if session.provider != "claude" {
         return false;
     }
-    let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
     session
         .external_id
         .as_deref()
-        .and_then(|external_id| super::claude::history::find_record(&config, external_id))
+        .and_then(|external_id| super::claude::history::find_record(config, external_id))
         .is_some_and(|record| super::claude::history::delegates_work(&record))
 }
 
@@ -587,8 +582,7 @@ async fn import_claude_history(
     let Some(external_id) = session.external_id.as_deref() else {
         return Ok(());
     };
-    let config = super::profiles::chat_dir("claude", session.profile.as_deref(), config);
-    let Some(record) = super::claude::history::find_record(&config, external_id) else {
+    let Some(record) = super::claude::history::find_record(config, external_id) else {
         return Ok(());
     };
     let choice =
@@ -746,10 +740,8 @@ async fn import_codex_history(database: &ChatDb, session: &Session) -> Result<()
     };
     let choice =
         super::provider_reconciliation::complete_history_choice(database, &session.id).await?;
-    let mut config = CodexTransportConfig::app_server(Path::new(&session.cwd));
-    if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex) {
-        config.executable = executable;
-    }
+    let account = super::profiles::account(&session.provider, session.profile.as_deref())?;
+    let config = CodexTransportConfig::app_server(Path::new(&session.cwd), &account).await?;
     let transport = super::codex::transport::CodexTransport::start(config)
         .await
         .map_err(|error| error.to_string())?;
@@ -1075,7 +1067,7 @@ mod tests {
 
     /// Accounts for a test that starts on none of them.
     fn unused_accounts() -> crate::workbench::profiles::Profiles {
-        crate::workbench::profiles::Profiles::new("/unused/profiles".into(), "/unused/claude".into(), "/unused/codex".into())
+        crate::workbench::profiles::Profiles::new("/unused/profiles".into(), crate::provider_cli::SystemFolders::new())
     }
 
     fn a_codex_chat() -> Session {
@@ -1362,8 +1354,7 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
         let profiles = crate::workbench::profiles::Profiles::new(
             root.path().join("profiles"),
-            root.path().join("system-claude"),
-            root.path().join("system-codex"),
+            std::collections::BTreeMap::from([("claude", root.path().join("system-claude")), ("codex", root.path().join("system-codex"))]),
         );
         for (provider, permission) in [("claude", "acceptEdits"), ("codex", "never")] {
             let work = profiles.create(provider, "Work").unwrap();

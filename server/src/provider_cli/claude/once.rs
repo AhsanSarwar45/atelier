@@ -2,8 +2,8 @@
 
 use base64::Engine;
 use serde_json::{json, Value};
-use tokio::process::Command;
 
+use crate::provider_cli::account::Run;
 use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
@@ -14,11 +14,11 @@ impl OneShot for ClaudeOnce {
         Supports { images: true, web: true, sources: true, server: true, schema: true }
     }
 
-    fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>> {
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
         let request = asked.request;
         // No record of the run, so it is never listed as a chat, and no MCP
         // server but the one asked for.
-        command.env_remove("CLAUDECODE").args([
+        run.env_remove("CLAUDECODE").args([
             "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--mcp-config",
         ]);
         match &request.tools {
@@ -26,34 +26,34 @@ impl OneShot for ClaudeOnce {
                 let file = asked.folder.join("servers.json");
                 let server = json!({"type": "http", "url": url, "headers": {"Authorization": format!("Bearer {token}")}});
                 std::fs::write(&file, json!({"mcpServers": {name: server}}).to_string())?;
-                command.arg(file).args(["--tools", "", "--allowedTools", &format!("mcp__{name}")]);
+                run.arg(file).args(["--tools", "", "--allowedTools", &format!("mcp__{name}")]);
             }
             Tools::Web => {
-                command.args([r#"{"mcpServers":{}}"#, "--tools", "WebSearch", "WebFetch", "--allowedTools", "WebSearch", "WebFetch"]);
+                run.args([r#"{"mcpServers":{}}"#, "--tools", "WebSearch", "WebFetch", "--allowedTools", "WebSearch", "WebFetch"]);
             }
             Tools::None => {
-                command.args([r#"{"mcpServers":{}}"#, "--tools", ""]);
+                run.args([r#"{"mcpServers":{}}"#, "--tools", ""]);
             }
         }
         if let Some(system) = &request.system {
             let file = asked.folder.join("system.txt");
             std::fs::write(&file, system)?;
             // Without the account's own instructions, hooks and plugins.
-            command.arg("--restricted").arg("--system-prompt-file").arg(file);
+            run.arg("--restricted").arg("--system-prompt-file").arg(file);
         }
         if let Some(model) = &request.model {
-            command.args(["--model", model]);
+            run.args(["--model", model]);
         }
         if let Some(effort) = &request.effort {
-            command.args(["--effort", effort]);
+            run.args(["--effort", effort]);
         }
         if let Some(schema) = &request.schema {
-            command.args(["--json-schema", &schema.to_string()]);
+            run.args(["--json-schema", &schema.to_string()]);
         }
         if request.images.is_empty() {
             return Ok(request.prompt.clone().into_bytes());
         }
-        command.args(["--input-format", "stream-json"]);
+        run.args(["--input-format", "stream-json"]);
         let mut content: Vec<Value> = request.images.iter().map(|image| json!({"type": "image", "source": {
             "type": "base64", "media_type": image.media_type,
             "data": base64::engine::general_purpose::STANDARD.encode(&image.bytes),

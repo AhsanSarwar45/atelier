@@ -19,24 +19,19 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::actor::ChatDb;
+use super::profiles::Profiles;
 
 /// The record one chat's provider keeps of it, if it has written one.
 pub fn record_path(
     provider: &str,
     profile: Option<&str>,
     external_id: &str,
-    claude_config: &Path,
-    codex_home: &Path,
+    accounts: &Profiles,
 ) -> Option<PathBuf> {
+    let folder = accounts.chat_dir(provider, profile);
     match provider {
-        "claude" => super::claude::history::find_record(
-            &super::profiles::chat_dir("claude", profile, claude_config),
-            external_id,
-        ),
-        "codex" => find_codex_record(
-            &super::profiles::chat_dir("codex", profile, codex_home),
-            external_id,
-        ),
+        "claude" => super::claude::history::find_record(&folder, external_id),
+        "codex" => find_codex_record(&folder, external_id),
         _ => None,
     }
 }
@@ -127,12 +122,7 @@ pub fn record_event(
  * growing under the read. Reads only from the cursor on, one line at a time,
  * and parses only the lines that can hold a note.
  */
-pub async fn hand_back(
-    database: &ChatDb,
-    session_id: &str,
-    claude_config: &Path,
-    codex_home: &Path,
-) {
+pub async fn hand_back(database: &ChatDb, session_id: &str, accounts: &Profiles) {
     if let Ok(Some(session)) = database.get_session(session_id.to_string()).await {
         // The cursor, where a follower kept it; otherwise where the driver
         // began, which is all a new chat has.
@@ -149,8 +139,7 @@ pub async fn hand_back(
                 &session.provider,
                 session.profile.as_deref(),
                 id,
-                claude_config,
-                codex_home,
+                accounts,
             )
         });
         // A missing record has nothing in it to read again.
@@ -212,12 +201,7 @@ async fn end_unfinished_tools(database: &ChatDb, session_id: &str) {
  * Where a driver's stretch of a chat's record begins: the follower's cursor
  * if it has one, else the record's end, or its start if it is not written yet.
  */
-pub async fn stretch_start(
-    database: &ChatDb,
-    session_id: &str,
-    claude_config: &Path,
-    codex_home: &Path,
-) -> i64 {
+pub async fn stretch_start(database: &ChatDb, session_id: &str, accounts: &Profiles) -> i64 {
     if let Ok(Some(at)) = database.followed_to(session_id.to_string()).await {
         return at;
     }
@@ -232,8 +216,7 @@ pub async fn stretch_start(
                 &session.provider,
                 session.profile.as_deref(),
                 id,
-                claude_config,
-                codex_home,
+                accounts,
             )
         })
         .and_then(|record| std::fs::metadata(record).ok())

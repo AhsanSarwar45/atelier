@@ -182,8 +182,7 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
         return None;
     }
     let external = session.external_id.as_deref()?;
-    let system = super::profiles::system_dir("claude")?;
-    let config = super::profiles::chat_dir("claude", session.profile.as_deref(), &system);
+    let config = super::profiles::ambient()?.chat_dir(&session.provider, session.profile.as_deref());
     liveness::find_record(&config, external)
 }
 

@@ -725,14 +725,22 @@ async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
 }
 
 /// The account a command is about: `--account ID`, else the account of the
-/// chat it runs in, which the chat's provider variable points at
+/// chat it runs in, else the added account the provider's folder is that of
 /// (`…/profiles/PROVIDER/ID`), else the system one. A chat on a named account
 /// must not read or change the system account's servers and plugins.
-fn account(rest: &[String], provider: &str) -> String {
+async fn account(rest: &[String], cli: &dyn CliAdapter) -> Result<String, String> {
     if let Some(id) = flag(rest, "--account") {
-        return id.to_string();
+        return Ok(id.to_string());
     }
-    chat_account(provider, crate::workbench::profiles::variable(provider).and_then(std::env::var_os).map(PathBuf::from))
+    let provider = cli.about().id;
+    if let Ok(chat) = std::env::var(super::memory::CHAT_ENV) {
+        let session = get(&format!("/api/workbench/session/{chat}"), &[]).await?;
+        if session["provider"] == provider {
+            return Ok(session["profile"].as_str().unwrap_or(crate::workbench::profiles::SYSTEM).to_string());
+        }
+    }
+    let folder = directories::UserDirs::new().and_then(|dirs| Some(cli.accounts().yes()?.system_folder(dirs.home_dir())));
+    Ok(chat_account(provider, folder))
 }
 
 fn chat_account(provider: &str, dir: Option<PathBuf>) -> String {
@@ -812,7 +820,7 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
             let takes_account = controls::control(id)
                 .is_some_and(|one| one["params"].as_array().into_iter().flatten().any(|p| p["name"] == "account"));
             if let (true, None, Some(provider)) = (takes_account, params.get("account"), params.get("provider").and_then(Value::as_str)) {
-                let account = account(&[], provider);
+                let account = account(&[], provider_cli::find(&ProviderId::stored(provider))?).await?;
                 params.insert("account".into(), json!(account));
             }
             print!("{}", controls::handed_over(id, &params, "Shown in the chat.")?);
@@ -869,7 +877,7 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
 async fn mcp_account(rest: &[String]) -> Result<(&'static str, String), String> {
     let cli = provider(rest).await?;
     cli.mcp().or_refuse()?;
-    Ok((cli.about().id, account(rest, cli.about().id)))
+    Ok((cli.about().id, account(rest, cli).await?))
 }
 
 /// `atelier plugin list|enable|disable`.
@@ -910,7 +918,7 @@ pub async fn plugin(rest: &[String]) -> Result<i32, String> {
 async fn plugin_account(rest: &[String]) -> Result<(&'static str, String), String> {
     let cli = provider(rest).await?;
     cli.plugins().or_refuse()?;
-    Ok((cli.about().id, account(rest, cli.about().id)))
+    Ok((cli.about().id, account(rest, cli).await?))
 }
 
 #[cfg(test)]
@@ -927,9 +935,9 @@ mod tests {
         assert_eq!(chat_account("claude", None), "system");
     }
 
-    #[test]
-    fn an_account_flag_names_the_account() {
+    #[tokio::test]
+    async fn an_account_flag_names_the_account() {
         let rest = vec!["list".to_string(), "--account".to_string(), "work".to_string()];
-        assert_eq!(account(&rest, "claude"), "work");
+        assert_eq!(account(&rest, &crate::provider_cli::adapters::claude::Claude).await.unwrap(), "work");
     }
 }

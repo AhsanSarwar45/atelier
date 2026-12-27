@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use serde_json::Value;
-use tokio::process::Command;
 
+use super::account::Run;
 use crate::ai_run::{FailureKind, Request, Source, Tokens, Tools};
 
 /// A run about to start.
@@ -86,8 +86,8 @@ impl Supports {
 pub trait OneShot: Send + Sync {
     /// A run that needs more is refused before it starts.
     fn supports(&self) -> Supports;
-    /// Give `command` what was asked, and return what it reads on stdin.
-    fn prepare(&self, command: &mut Command, asked: &Asked) -> std::io::Result<Vec<u8>>;
+    /// Give `run` what was asked, and return what it reads on stdin.
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>>;
     /// Read one line of what it prints.
     fn read(&self, line: &str, heard: &mut Heard);
 }

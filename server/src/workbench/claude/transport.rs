@@ -7,6 +7,8 @@
 //! here also means a new upstream event reaches the normalizer instead of being
 //! discarded by a dependency's closed message enum.
 
+use crate::provider_cli::account::Ready;
+use crate::provider_cli::{Account, Run};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -99,30 +101,27 @@ impl ClaudeSessionOptions {
 
 #[derive(Clone, Debug)]
 pub struct ClaudeTransportConfig {
-    pub executable: PathBuf,
-    pub args: Vec<String>,
+    pub program: Ready,
     pub cwd: PathBuf,
-    pub environment: Vec<(String, String)>,
     pub initialize_timeout: Duration,
 }
 
 impl ClaudeTransportConfig {
-    pub fn session(options: &ClaudeSessionOptions) -> Self {
-        Self {
-            executable: std::env::var_os("CLAUDE_PATH")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("claude")),
-            args: options.command_args(),
+    /// A session of the user's own `claude` on this account.
+    pub async fn session(options: &ClaudeSessionOptions, account: &Account) -> Result<Self, String> {
+        let mut run = Run::new(&crate::provider_cli::adapters::claude::Claude)?;
+        run.args(options.command_args())
+            // Claude refuses to nest under an ambient interactive Claude Code
+            // session. Atelier is an independent host, so it must not inherit
+            // that marker from whichever terminal launched the app.
+            .env_remove("CLAUDECODE")
+            .env("CLAUDE_CODE_ENTRYPOINT", "atelier")
+            .env("CLAUDE_AGENT_SDK_VERSION", env!("CARGO_PKG_VERSION"));
+        Ok(Self {
+            program: run.on(account).await?,
             cwd: options.cwd.clone(),
-            environment: vec![
-                ("CLAUDE_CODE_ENTRYPOINT".into(), "atelier".into()),
-                (
-                    "CLAUDE_AGENT_SDK_VERSION".into(),
-                    env!("CARGO_PKG_VERSION").into(),
-                ),
-            ],
             initialize_timeout: Duration::from_secs(60),
-        }
+        })
     }
 }
 
@@ -177,15 +176,9 @@ pub struct ClaudeTransport {
 
 impl ClaudeTransport {
     pub async fn start(config: ClaudeTransportConfig) -> Result<Self, ClaudeTransportError> {
-        let mut command = crate::launch::command(crate::launch::Purpose::Agent, &config.executable);
+        let mut command = config.program.command(crate::launch::Purpose::Agent);
         command
-            .args(&config.args)
             .current_dir(&config.cwd)
-            // Claude refuses to nest under an ambient interactive Claude Code
-            // session. Atelier is an independent host, so it must not inherit
-            // that marker from whichever terminal launched the app.
-            .env_remove("CLAUDECODE")
-            .envs(config.environment.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -584,15 +577,23 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn fake_config() -> ClaudeTransportConfig {
+        fake_config_with(&[])
+    }
+
+    pub(crate) fn fake_config_with(more: &[(&str, &str)]) -> ClaudeTransportConfig {
+        fake_program(std::env::current_exe().unwrap(), more)
+    }
+
+    fn fake_program(program: PathBuf, more: &[(&str, &str)]) -> ClaudeTransportConfig {
+        let mut run = Run::of(&crate::provider_cli::adapters::claude::Claude, program);
+        run.args(["--exact", "workbench::claude::transport::tests::native_claude_fake_program", "--nocapture"])
+            .env("ATELIER_FAKE_CLAUDE", "1");
+        for (name, value) in more {
+            run.env(name, value);
+        }
         ClaudeTransportConfig {
-            executable: std::env::current_exe().unwrap(),
-            args: vec![
-                "--exact".into(),
-                "workbench::claude::transport::tests::native_claude_fake_program".into(),
-                "--nocapture".into(),
-            ],
+            program: run.unconfirmed(&Account::System).unwrap(),
             cwd: std::env::current_dir().unwrap(),
-            environment: vec![("ATELIER_FAKE_CLAUDE".into(), "1".into())],
             initialize_timeout: Duration::from_secs(2),
         }
     }
@@ -740,8 +741,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn native_claude_transport_reports_startup_failure_without_a_background_task() {
-        let mut config = fake_config();
-        config.executable = PathBuf::from("/definitely/not/a/claude-executable");
+        let config = fake_program(PathBuf::from("/definitely/not/a/claude-executable"), &[]);
         assert!(matches!(
             ClaudeTransport::start(config).await,
             Err(ClaudeTransportError::Start(_))

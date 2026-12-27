@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::db::Database;
 use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
-use crate::provider_cli::{self, CliAdapter, ProviderId, Support};
+use crate::provider_cli::{self, CliAdapter, ProviderId, Run, Support};
 use crate::workbench::{profiles, sdk_error_text, usage_stop};
 
 mod places;
@@ -170,7 +170,9 @@ pub struct Record {
 pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Reply, Failure> {
     let chosen = chosen(&request)?;
     let provider = chosen.cli.about().id;
-    let profile = request.profile.as_deref();
+    let profile = request.profile.as_deref().filter(|profile| !profile.is_empty());
+    let accounts = profiles::ambient().ok_or_else(|| Failure::new(FailureKind::Unavailable, "The folder that holds the accounts could not be found."))?;
+    let runs_as = accounts.account(provider, profile).map_err(|why| Failure::new(FailureKind::Unavailable, why))?;
     let stopped = || match usage_stop::refusal(provider, profile) {
         Some(refused) => Err(Failure::new(FailureKind::StopLevel, refused)),
         None => Ok(()),
@@ -187,16 +189,16 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     #[cfg(unix)]
     folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let folder = folder.prefix("atelier-ai-run-").tempdir().map_err(failed)?;
-    let system = profiles::system_dir(provider).unwrap_or_default();
-    let home = profiles::chat_dir(provider, profile, &system);
-    let mut command = crate::launch::command(crate::launch::Purpose::Tool, &chosen.program);
+    let home = accounts.chat_dir(provider, profile);
+    let mut prompted = Run::of(chosen.cli, chosen.program);
+    let input = chosen.once.prepare(&mut prompted, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
+    let ready = prompted.on(&runs_as).await.map_err(|refusal| {
+        Failure::new(if refusal.sign_in { FailureKind::SignedOut } else { FailureKind::Unavailable }, refusal.message)
+    })?;
+    let mut command = ready.command(crate::launch::Purpose::Tool);
     command.current_dir(folder.path());
-    if let Some(variable) = profiles::variable(provider).filter(|_| !home.as_os_str().is_empty()) {
-        command.env(variable, &home);
-    }
-    let input = chosen.once.prepare(&mut command, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
 
-    let named = profile.filter(|profile| !profile.is_empty()).unwrap_or(profiles::SYSTEM);
+    let named = profile.unwrap_or(profiles::SYSTEM);
     let record = records::Open::new(records, &request, provider, named);
     let (heard, ended) = tokio::select! {
         ended = process::talk(command, input, chosen.once, request.time_limit) => ended,
@@ -281,7 +283,7 @@ fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
     });
     Failure {
         kind,
-        message: if message.is_empty() { format!("{provider} stopped without an answer.") } else { message.chars().take(2_000).collect() },
+        message: if message.is_empty() { format!("{} stopped without an answer.", provider_cli::name_of(provider)) } else { message.chars().take(2_000).collect() },
         resets: (kind == FailureKind::UsageLimit).then(|| sdk_error_text::reset_time(provider, message)).flatten(),
     }
 }

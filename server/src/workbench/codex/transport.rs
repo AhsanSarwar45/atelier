@@ -1,5 +1,7 @@
 //! Owned newline-delimited request transport for `codex app-server`.
 
+use crate::provider_cli::account::Ready;
+use crate::provider_cli::{Account, Run};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -27,24 +29,21 @@ pub enum CodexTransportError {
 
 #[derive(Clone, Debug)]
 pub struct CodexTransportConfig {
-    pub executable: PathBuf,
-    pub args: Vec<String>,
+    pub program: Ready,
     pub cwd: PathBuf,
-    pub environment: Vec<(String, String)>,
     pub initialize_timeout: Duration,
 }
 
 impl CodexTransportConfig {
-    pub fn app_server(cwd: &Path) -> Self {
-        Self {
-            executable: std::env::var_os("CODEX_PATH")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("codex")),
-            args: vec!["app-server".into(), "--stdio".into()],
+    /// The app-server of the user's own `codex` on this account.
+    pub async fn app_server(cwd: &Path, account: &Account) -> Result<Self, String> {
+        let mut run = Run::new(&crate::provider_cli::adapters::codex::Codex)?;
+        run.args(["app-server", "--stdio"]);
+        Ok(Self {
+            program: run.on(account).await?,
             cwd: cwd.to_path_buf(),
-            environment: Vec::new(),
             initialize_timeout: Duration::from_secs(15),
-        }
+        })
     }
 }
 
@@ -108,11 +107,9 @@ pub struct CodexTransport {
 
 impl CodexTransport {
     pub async fn start(config: CodexTransportConfig) -> Result<Self, CodexTransportError> {
-        let mut command = crate::launch::command(crate::launch::Purpose::Agent, &config.executable);
+        let mut command = config.program.command(crate::launch::Purpose::Agent);
         command
-            .args(&config.args)
             .current_dir(&config.cwd)
-            .envs(config.environment.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -443,15 +440,16 @@ mod tests {
     }
 
     fn fake_config() -> CodexTransportConfig {
+        fake_program(std::env::current_exe().unwrap())
+    }
+
+    fn fake_program(program: PathBuf) -> CodexTransportConfig {
+        let mut run = Run::of(&crate::provider_cli::adapters::codex::Codex, program);
+        run.args(["--exact", "workbench::codex::transport::tests::native_codex_fake_app_server", "--nocapture"])
+            .env("ATELIER_FAKE_CODEX", "1");
         CodexTransportConfig {
-            executable: std::env::current_exe().unwrap(),
-            args: vec![
-                "--exact".into(),
-                "workbench::codex::transport::tests::native_codex_fake_app_server".into(),
-                "--nocapture".into(),
-            ],
+            program: run.unconfirmed(&Account::System).unwrap(),
             cwd: std::env::current_dir().unwrap(),
-            environment: vec![("ATELIER_FAKE_CODEX".into(), "1".into())],
             initialize_timeout: Duration::from_secs(2),
         }
     }
@@ -524,8 +522,7 @@ mod tests {
 
     #[tokio::test]
     async fn native_codex_transport_reports_startup_failure_without_a_background_task() {
-        let mut config = fake_config();
-        config.executable = PathBuf::from("/definitely/not/a/codex-executable");
+        let config = fake_program(PathBuf::from("/definitely/not/a/codex-executable"));
         assert!(matches!(
             CodexTransport::start(config).await,
             Err(CodexTransportError::Start(_))

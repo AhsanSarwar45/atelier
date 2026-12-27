@@ -45,12 +45,18 @@ fn database() -> Arc<Database> {
     Arc::new(Database::new_in_memory().unwrap())
 }
 
+/// A new account of `provider`. One there is no adapter for has none to add.
+fn account(provider: &str) -> String {
+    let name = unique("account");
+    if PROVIDERS.contains(&provider) { ledger::added_account(provider, &name) } else { name }
+}
+
 /// A request to `provider`, on an account no other test uses.
 fn request(provider: &str, scene: &str) -> Request {
     stand_ins();
     Request {
         provider: Some(provider.into()),
-        profile: Some(unique("account")),
+        profile: Some(account(provider)),
         time_limit: Duration::from_secs(20),
         ..Request::new("test", format!("scene:{scene} Rate this video."))
     }
@@ -202,7 +208,7 @@ mod today {
     /// Ask for the message of a staged change that makes the provider do `what`.
     pub(super) async fn message(db: &Arc<Database>, provider: &str, what: &str) -> (u16, Value, String, String) {
         stand_ins();
-        let (scene, account) = (scene(what), unique("account"));
+        let (scene, account) = (scene(what), account(provider));
         choose(db, provider, &account);
         let (status, answer) = write_message(db, staged(&scene).path()).await;
         (status, answer, scene, account)
@@ -249,7 +255,7 @@ mod today {
     async fn a_commit_message_on_a_stopped_account_starts_nothing() {
         stand_ins();
         let (fixture, db) = (fixture().await, database());
-        let (scene, account) = (scene("answer"), unique("account"));
+        let (scene, account) = (scene("answer"), account("claude"));
         choose(&db, "claude", &account);
         usage_stop::stop_account(fixture.state.registry(), "claude", &account, 80).await;
         let (status, answer) = write_message(&db, staged(&scene).path()).await;
@@ -536,7 +542,7 @@ mod cost {
         let fixture = fixture().await;
         watchers(&fixture, json!({"action": "add", "session": "plain", "preset": "drift"})).await;
         watchers(&fixture, json!({"action": "configure", "session": "plain", "watcher": "drift",
-            "runsOn": {"provider": "codex", "profileId": unique("account"), "model": null, "effort": null}})).await;
+            "runsOn": {"provider": "codex", "profileId": account("codex"), "model": null, "effort": null}})).await;
         turn(&fixture, "plain", "m1", &format!("scene:{} Reading the profile again.", scene("watch"))).await;
         let done = runs(&fixture, "plain", "drift", 1, 10000).await;
         assert_eq!(done.first().map(|run| &run["status"]), Some(&json!("quiet")), "the watcher did not run: {done:?}");
@@ -625,7 +631,7 @@ mod queue {
 
     #[tokio::test]
     async fn an_account_has_eight_runs_at_once_and_the_user_goes_first() {
-        let (db, account) = (database(), unique("account"));
+        let (db, account) = (database(), account("claude"));
         let hanging = busy(&db, &account, ai_run::MOST_AT_ONCE - 1).await;
         // One place is left. The run that takes it is the only one that ends.
         let (last, background, waited, elsewhere) = (scene("slow"), scene("answer"), scene("answer"), scene("answer"));
@@ -635,7 +641,7 @@ mod queue {
             queued.push(start(&db, on(&account, scene, waited_for)));
         }
         // Another account has places of its own.
-        answered(&db, on(&unique("account"), &elsewhere, false)).await;
+        answered(&db, on(&super::account("claude"), &elsewhere, false)).await;
         for run in queued {
             run.await.unwrap().unwrap_or_else(|failure| panic!("the run failed: {failure:?}"));
         }
@@ -649,7 +655,7 @@ mod queue {
 
     #[tokio::test]
     async fn a_run_cancelled_while_it_waits_never_starts() {
-        let (db, account) = (database(), unique("account"));
+        let (db, account) = (database(), account("claude"));
         let hanging = busy(&db, &account, ai_run::MOST_AT_ONCE).await;
         let (cancelled, next) = (scene("answer"), scene("answer"));
         let run = start(&db, on(&account, &cancelled, true));

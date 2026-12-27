@@ -248,14 +248,7 @@ pub(super) async fn ask(
         here,
         fixed: asking.filters.clone(),
     });
-    let registry = &state.registry;
-    agent::start(source, &asking.question, &asking.filters, settings, |provider| {
-        if provider == "claude" {
-            registry.claude_config_directory().to_path_buf()
-        } else {
-            registry.codex_home_directory().to_path_buf()
-        }
-    })
+    agent::start(source, &asking.question, &asking.filters, settings, state.registry.accounts())
     .map_err(|(status, message)| ApiError { status, message })
 }
 

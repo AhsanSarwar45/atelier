@@ -6,25 +6,29 @@
 //! folder beside this file. A new provider is a new folder and a line in each
 //! half of `adapters.rs`.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
 pub mod about;
+pub mod account;
 // Read as part of this folder, so each `mod` line in it is a folder here.
 #[path = "adapters.rs"]
 pub(crate) mod adapters;
 pub mod capabilities;
 pub mod describe;
 pub mod id;
+pub mod launch;
 pub mod one_shot;
 pub mod plain;
 pub mod releases;
 pub mod support;
 
 pub use about::About;
+pub use account::{Account, Refusal, Run, Standing};
 pub use adapters::ADAPTERS;
 pub use id::{ProviderId, UnknownProvider};
 pub use support::Support;
@@ -37,9 +41,15 @@ pub trait CliAdapter: Send + Sync {
     fn availability(&self) -> BoxFuture<'_, Availability>;
     fn modes(&self) -> &'static about::Modes;
     fn controls(&self) -> capabilities::Controls;
+    /// The program Atelier ships that speaks ACP for it, or none when its own
+    /// program does.
+    fn bundled(&self) -> Option<&'static launch::Bundled>;
+    /// How its agent is started for a chat.
+    fn launch(&self, ask: &launch::Ask) -> Result<launch::Launch, String>;
 
     fn releases(&self) -> Support<dyn capabilities::Releases>;
     fn accounts(&self) -> Support<dyn capabilities::Accounts>;
+    fn apis(&self) -> Support<dyn capabilities::Apis>;
     fn usage(&self) -> Support<dyn capabilities::Usage>;
     fn defaults(&self) -> Support<dyn capabilities::Defaults>;
     fn settings(&self) -> Support<dyn capabilities::Settings>;
@@ -104,6 +114,17 @@ pub async fn first_available() -> Option<&'static dyn CliAdapter> {
         }
     }
     None
+}
+
+/// The folder of every provider's own account, by provider id. A provider with
+/// no accounts has none.
+pub type SystemFolders = BTreeMap<&'static str, PathBuf>;
+
+pub fn system_folders(home: &Path) -> SystemFolders {
+    all()
+        .iter()
+        .filter_map(|cli| Some((cli.about().id, cli.accounts().yes()?.system_folder(home))))
+        .collect()
 }
 
 /// The provider's program, or none. A file named in the environment is the

@@ -958,9 +958,8 @@ pub async fn menu(
 }
 
 pub(crate) fn agent_definitions(cwd: &Path, profile: Option<&str>) -> Vec<Value> {
-    let personal = crate::workbench::profiles::system_dir("codex")
-        .map(|system| crate::workbench::profiles::chat_dir("codex", profile, &system))
-        .map(|home| home.join("agents"));
+    let personal = crate::workbench::profiles::ambient()
+        .map(|accounts| accounts.chat_dir("codex", profile).join("agents"));
     let mut found = std::collections::BTreeMap::new();
     for (directory, source) in personal
         .into_iter()

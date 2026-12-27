@@ -697,7 +697,8 @@ fn claude_user_agent() -> &'static str {
     static AGENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     AGENT.get_or_init(|| {
         let version = crate::provider_cli::installed_at(&crate::provider_cli::adapters::claude::Claude)
-            .and_then(|claude| crate::launch::blocking(crate::launch::Purpose::Probe, claude).arg("--version").output().ok())
+            .and_then(|program| crate::provider_cli::releases::version_question(&crate::provider_cli::adapters::claude::Claude, &program).ok())
+            .and_then(|asked| asked.blocking(crate::launch::Purpose::Probe).output().ok())
             .and_then(|out| {
                 String::from_utf8(out.stdout)
                     .ok()?

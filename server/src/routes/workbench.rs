@@ -48,20 +48,12 @@ use crate::workbench::{
 
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>>;
 
-/// Start a Codex app-server that only reads, for the account at `home`.
+/// Start a Codex app-server that only reads, on this account.
 async fn start_codex_app_server(
-    home: Option<&std::path::Path>,
+    account: &provider_cli::Account,
 ) -> Result<crate::workbench::codex::transport::CodexTransport, String> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let mut config = crate::workbench::codex::transport::CodexTransportConfig::app_server(&cwd);
-    if let Some(home) = home {
-        config
-            .environment
-            .push(("CODEX_HOME".into(), home.to_string_lossy().into_owned()));
-    }
-    if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::codex::Codex) {
-        config.executable = executable;
-    }
+    let config = crate::workbench::codex::transport::CodexTransportConfig::app_server(&cwd, account).await?;
     let reader = crate::workbench::codex::transport::CodexTransport::start(config)
         .await
         .map_err(|error| error.to_string())?;
@@ -294,47 +286,9 @@ impl WorkbenchState {
     pub(crate) async fn looked_at(&self, session_id: &str) {
         self.registry.looked_at(session_id).await
     }
-    pub(crate) fn claude_config_directory(&self) -> &std::path::Path {
-        self.registry.claude_config_directory()
-    }
-    pub(crate) fn codex_home_directory(&self) -> &std::path::Path {
-        self.registry.codex_home_directory()
-    }
-    /// Every directory one provider's accounts keep their records in, for the
-    /// scans that read files rather than spawn a CLI.
-    fn account_directories(&self, provider: &str) -> Vec<std::path::PathBuf> {
-        let known: Vec<std::path::PathBuf> = self
-            .registry
-            .every_account(provider)
-            .into_iter()
-            .map(|(_, directory)| directory)
-            .collect();
-        if known.is_empty() {
-            vec![match provider {
-                "claude" => self.claude_config_directory().to_path_buf(),
-                _ => self.codex_home_directory().to_path_buf(),
-            }]
-        } else {
-            known
-        }
-    }
-
-    /// Every Codex account's folder, the system one as the folder the server
-    /// was started with. Never the user's own `~/.codex` behind its back: a
-    /// server started on another folder, a test's above all, would read every
-    /// conversation kept there.
-    fn codex_account_homes(&self) -> Vec<Option<std::path::PathBuf>> {
-        let booted = self.registry.codex_home_directory().to_path_buf();
-        let accounts = self.registry.every_account("codex");
-        if accounts.is_empty() {
-            return vec![Some(booted)];
-        }
-        accounts
-            .into_iter()
-            .map(|(id, directory)| {
-                Some(if id == crate::workbench::profiles::SYSTEM { booted.clone() } else { directory })
-            })
-            .collect()
+    /// The folder one chat's account keeps its records in.
+    pub(crate) fn account_dir(&self, session: &Session) -> std::path::PathBuf {
+        self.registry.account_dir(&session.provider, session.profile.as_deref())
     }
     /// The rollout file for one Codex chat, looked for under the account that
     /// chat runs on.
@@ -345,11 +299,7 @@ impl WorkbenchState {
     ) -> Option<std::path::PathBuf> {
         // Two accounts each keep their own sessions directory, so the memo has
         // to remember which one a path was found under.
-        let home = crate::workbench::profiles::chat_dir(
-            "codex",
-            profile,
-            self.registry.codex_home_directory(),
-        );
+        let home = self.registry.account_dir("codex", profile);
         let key = format!(
             "{}/{}",
             profile.unwrap_or(crate::workbench::profiles::SYSTEM),
@@ -441,13 +391,9 @@ impl WorkbenchState {
     /// transcripts. Keeping a Claude open per account for every beat cost
     /// about 240 MB each.
     ///
-    /// `directory` is where that account's login lives, or `None` for the one
-    /// the computer itself is signed in with — which is asked with the
-    /// environment left alone, because `CLAUDE_CONFIG_DIR=~/.claude` makes
-    /// Claude look for `~/.claude/.claude.json` and answer for nobody.
     async fn read_claude_once(
         &self,
-        directory: Option<&std::path::Path>,
+        profile: &str,
         breakdown: bool,
         at: String,
     ) -> Result<crate::workbench::usage::PlanUsage, String> {
@@ -462,21 +408,17 @@ impl WorkbenchState {
             // configured MCP server for it would be slow and noisy.
             without_mcp_servers: true,
         };
-        let mut config =
-            crate::workbench::claude::transport::ClaudeTransportConfig::session(&options);
-        if let Some(directory) = directory {
-            config.environment.push((
-                "CLAUDE_CONFIG_DIR".into(),
-                directory.to_string_lossy().into_owned(),
-            ));
-        }
-        if let Some(executable) = crate::provider_cli::installed_at(&crate::provider_cli::adapters::claude::Claude) {
-            config.executable = executable;
-        }
         #[cfg(test)]
-        if let Some(fake) = self.claude_reader.lock().unwrap().clone() {
-            config = fake;
-        }
+        let stand_in = self.claude_reader.lock().unwrap().clone();
+        #[cfg(not(test))]
+        let stand_in = None;
+        let config = match stand_in {
+            Some(config) => config,
+            None => {
+                let account = self.registry.account("claude", Some(profile))?;
+                crate::workbench::claude::transport::ClaudeTransportConfig::session(&options, &account).await?
+            }
+        };
         let transport = crate::workbench::claude::transport::ClaudeTransport::start(config)
             .await
             .map_err(|error| error.to_string())?;
@@ -503,13 +445,12 @@ impl WorkbenchState {
         &self,
         key: &str,
         profile: &str,
-        named: Option<&std::path::Path>,
         scan: bool,
         at: String,
     ) -> Result<Value, String> {
         use crate::workbench::usage::{read_claude_direct, read_claude_resets, ClaudeMiss};
         let json = |usage| serde_json::to_value(usage).map_err(|e: serde_json::Error| e.to_string());
-        let directory = self.registry.profile_directory("claude", profile);
+        let directory = self.registry.account_dir("claude", Some(profile));
         let last = self.usage_cache.lock().await.get(key).map(|(_, value)| value.clone());
         // What Claude alone says nothing about is kept from the last reading.
         let with_last_resets = |mut value: Value| {
@@ -522,7 +463,7 @@ impl WorkbenchState {
         if scan {
             // Claude reads the plan while it builds the breakdown, so the API
             // is not asked as well.
-            let usage = with_last_resets(json(self.read_claude_once(named, true, at.clone()).await?)?);
+            let usage = with_last_resets(json(self.read_claude_once(profile, true, at.clone()).await?)?);
             if usage["available"] == true {
                 return Ok(usage);
             }
@@ -536,7 +477,7 @@ impl WorkbenchState {
                     return json(usage);
                 }
                 Err(ClaudeMiss::Renew) => {
-                    let mut usage = self.read_claude_once(named, false, at.clone()).await?;
+                    let mut usage = self.read_claude_once(profile, false, at.clone()).await?;
                     if !usage.available {
                         ClaudeMiss::Failed("Claude answered without usage figures".into())
                     } else {
@@ -586,11 +527,10 @@ impl WorkbenchState {
     async fn codex_reading(
         &self,
         profile: &str,
-        named: Option<&std::path::Path>,
         at: String,
     ) -> Result<crate::workbench::usage::PlanUsage, String> {
         use crate::workbench::usage::{read_codex, read_codex_direct, CodexMiss};
-        let home = self.registry.profile_directory("codex", profile);
+        let home = self.registry.account_dir("codex", Some(profile));
         match read_codex_direct(&home, at.clone()).await {
             Ok(usage) => Ok(usage),
             Err(CodexMiss::Failed(error)) => Err(error),
@@ -598,7 +538,7 @@ impl WorkbenchState {
             // for this one reading and closed, so an API that keeps refusing
             // cannot keep one running beat after beat.
             Err(CodexMiss::Renew) => {
-                let transport = start_codex_app_server(named).await?;
+                let transport = start_codex_app_server(&self.registry.account("codex", Some(profile))?).await?;
                 let result = read_codex(&transport, at).await;
                 transport.close().await;
                 result
@@ -731,11 +671,13 @@ impl WorkbenchState {
         // account's meant a chat worked on elsewhere under another account
         // never moved anything on screen (bw-5ihw.8).
         let claude_projects: Vec<std::path::PathBuf> = self
+            .registry
             .account_directories("claude")
             .into_iter()
             .map(|directory| directory.join("projects"))
             .collect();
         let codex_sessions: Vec<std::path::PathBuf> = self
+            .registry
             .account_directories("codex")
             .into_iter()
             .map(|directory| directory.join("sessions"))
@@ -1080,19 +1022,13 @@ impl WorkbenchState {
                 return Ok(value);
             }
         }
-        // Where the account's login lives, for the process started when one
-        // is needed. The system account is left to the environment the server
-        // already has, which is the one thing that cannot be spelled out; see
-        // `read_claude_once`.
-        let named = (profile != crate::workbench::profiles::SYSTEM)
-            .then(|| self.registry.profile_directory(provider, profile));
         let at = chrono::Utc::now().to_rfc3339();
         let value = if provider == "codex" {
-            serde_json::to_value(self.codex_reading(profile, named.as_deref(), at).await?)
+            serde_json::to_value(self.codex_reading(profile, at).await?)
                 .map_err(|e| e.to_string())?
         } else if provider == "claude" {
             let mut value = self
-                .claude_reading(&key, profile, named.as_deref(), scan, at)
+                .claude_reading(&key, profile, scan, at)
                 .await?;
             let mut breakdowns = self.usage_breakdowns.lock().await;
             if scan && value["available"] == true {
@@ -1160,15 +1096,13 @@ impl WorkbenchState {
         let outcome = {
             let _refresh = refresh.lock().await;
             let outcome = if provider == "codex" {
-                let named = (profile != crate::workbench::profiles::SYSTEM)
-                    .then(|| self.registry.profile_directory(provider, profile));
                 // Started for this one use and closed, like a login renewal.
-                let transport = start_codex_app_server(named.as_deref()).await?;
+                let transport = start_codex_app_server(&self.registry.account(provider, Some(profile))?).await?;
                 let outcome = crate::workbench::usage::use_codex_reset(&transport, id, attempt).await;
                 transport.close().await;
                 outcome
             } else if provider == "claude" {
-                let directory = self.registry.profile_directory(provider, profile);
+                let directory = self.registry.account_dir(provider, Some(profile));
                 crate::workbench::usage::use_claude_reset(&directory, id, attempt).await
             } else {
                 return Err(format!("unknown usage provider {provider}"));
@@ -1604,12 +1538,7 @@ async fn tokens(
         .as_deref()
         .filter(|_| session.provider == "claude")
         .and_then(|id| {
-            let config = crate::workbench::profiles::chat_dir(
-                "claude",
-                session.profile.as_deref(),
-                state.claude_config_directory(),
-            );
-            crate::workbench::claude::history::find_record(&config, id)
+            crate::workbench::claude::history::find_record(&state.account_dir(&session), id)
         });
     let spent = record.as_deref().and_then(crate::workbench::claude::history::token_spend).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
@@ -2095,12 +2024,12 @@ async fn ask_provider_to_list(
 ) -> Result<Vec<crate::workbench::acp::client::ListedSession>, String> {
     if let Some(refused) = state.listing_refused.lock().await.get(provider) {
         if refused.elapsed() < LISTING_REFUSED_FOR {
-            return Err(format!("{provider} refused session/list a moment ago"));
+            return Err(format!("{} refused session/list a moment ago", provider_cli::name_of(provider)));
         }
     }
     if let Some(slow) = state.listing_slow.lock().await.get(provider) {
         if slow.elapsed() < LISTING_SLOW_FOR {
-            return Err(format!("{provider} was too slow to answer session/list a moment ago"));
+            return Err(format!("{} was too slow to answer session/list a moment ago", provider_cli::name_of(provider)));
         }
     }
     let key = (provider.to_string(), filter.map(std::path::Path::to_path_buf));
@@ -2114,7 +2043,7 @@ async fn ask_provider_to_list(
     // an account that is signed out refuses while the signed-in one answers,
     // and the list is only refused when nothing answered (bw-5ihw.8).
     let mut listed: Result<Vec<crate::workbench::acp::client::ListedSession>, String> =
-        Err(format!("no {provider} account answered session/list"));
+        Err(format!("no {} account answered session/list", provider_cli::name_of(provider)));
     // A provider with no relocatable account — the local one — has no accounts to
     // walk and is asked once, the way it always was.
     let accounts = match state.registry.every_account(provider) {
@@ -2122,8 +2051,10 @@ async fn ask_provider_to_list(
         known => known.into_iter().map(|(id, _)| id).collect(),
     };
     for profile in accounts {
-        let named = (profile != crate::workbench::profiles::SYSTEM).then_some(profile.as_str());
-        let answer = crate::workbench::acp::client::list_sessions(provider, filter, named).await;
+        let answer = match state.registry.account(provider, Some(&profile)) {
+            Ok(account) => crate::workbench::acp::client::list_sessions(provider, filter, &account).await,
+            Err(why) => Err(why),
+        };
         match (answer, &mut listed) {
             (Ok(sessions), Ok(known)) => known.extend(sessions),
             (Ok(sessions), slot) => *slot = Ok(sessions),
@@ -2349,7 +2280,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
         // Every account's record directory. A chat saved on the work account
         // lives under the work account and was simply missing from this list
         // before (bw-5ihw.8).
-        let directories = state.account_directories("claude");
+        let directories = state.registry.account_directories("claude");
         return tokio::task::spawn_blocking(move || {
             directories
             .iter()
@@ -2384,18 +2315,13 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
     // Claude record above: a subagent's thread left unlisted is a thread the
     // adapter's answer then adopts as a person's (bw-p61.17).
     let mut threads: Vec<Value> = Vec::new();
-    for home in state.codex_account_homes() {
-        let stamp = codex_listing_stamp(home.as_deref());
-        if let Some(listed) = listed_threads(home.as_deref(), &stamp) {
+    for home in state.registry.account_directories("codex") {
+        let stamp = codex_listing_stamp(&home);
+        if let Some(listed) = listed_threads(&home, &stamp) {
             threads.extend(listed);
             continue;
         }
-        let Some(folder) = home
-            .clone()
-            .or_else(|| crate::workbench::profiles::system_dir("codex"))
-        else {
-            continue;
-        };
+        let folder = home.clone();
         let read = tokio::task::spawn_blocking(move || {
             crate::workbench::codex::history::state_threads(&folder)
         })
@@ -2403,7 +2329,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
         .unwrap_or_else(|error| Err(error.to_string()));
         match read {
             Ok(listed) => {
-                remember_threads(home.as_deref(), stamp, &listed);
+                remember_threads(&home, stamp, &listed);
                 threads.extend(listed)
             }
             Err(error) => tracing::warn!(%error, "could not list this Codex account's chats"),
@@ -2441,7 +2367,7 @@ async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value>
 const THREADS_KEPT: Duration = Duration::from_secs(300);
 
 type ListedThreads =
-    HashMap<Option<std::path::PathBuf>, (String, std::time::Instant, Vec<Value>)>;
+    HashMap<std::path::PathBuf, (String, std::time::Instant, Vec<Value>)>;
 
 static LISTED_THREADS: std::sync::LazyLock<std::sync::Mutex<ListedThreads>> =
     std::sync::LazyLock::new(Default::default);
@@ -2452,14 +2378,8 @@ static LISTED_THREADS: std::sync::LazyLock<std::sync::Mutex<ListedThreads>> =
 /// reading every thread again learns nothing.
 /// A thread's own clocks are read from its rollout on every discovery
 /// regardless (bw-sppo.2).
-fn codex_listing_stamp(home: Option<&std::path::Path>) -> String {
-    let Some(home) = home
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| crate::workbench::profiles::system_dir("codex"))
-    else {
-        return String::new();
-    };
-    let mut places: Vec<std::path::PathBuf> = std::fs::read_dir(&home)
+fn codex_listing_stamp(home: &std::path::Path) -> String {
+    let mut places: Vec<std::path::PathBuf> = std::fs::read_dir(home)
         .into_iter()
         .flatten()
         .flatten()
@@ -2490,15 +2410,15 @@ fn codex_listing_stamp(home: Option<&std::path::Path>) -> String {
         .join("|")
 }
 
-fn listed_threads(home: Option<&std::path::Path>, stamp: &str) -> Option<Vec<Value>> {
+fn listed_threads(home: &std::path::Path, stamp: &str) -> Option<Vec<Value>> {
     let listed = LISTED_THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    let (known, at, threads) = listed.get(&home.map(std::path::Path::to_path_buf))?;
-    (!stamp.is_empty() && known == stamp && at.elapsed() < THREADS_KEPT).then(|| threads.clone())
+    let (known, at, threads) = listed.get(home)?;
+    (known == stamp && at.elapsed() < THREADS_KEPT).then(|| threads.clone())
 }
 
-fn remember_threads(home: Option<&std::path::Path>, stamp: String, threads: &[Value]) {
+fn remember_threads(home: &std::path::Path, stamp: String, threads: &[Value]) {
     LISTED_THREADS.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        home.map(std::path::Path::to_path_buf),
+        home.to_path_buf(),
         (stamp, std::time::Instant::now(), threads.to_vec()),
     );
 }
@@ -2989,12 +2909,8 @@ async fn workflow_agent_page(
     before: Option<i64>,
 ) -> Result<Option<Value>, ApiError> {
     let Some(session) = state.database().get_session(session).await? else { return Ok(None) };
+    let config = state.account_dir(&session);
     let Some(external) = session.external_id.filter(|_| session.provider == "claude") else { return Ok(None) };
-    let config = crate::workbench::profiles::chat_dir(
-        "claude",
-        session.profile.as_deref(),
-        state.claude_config_directory(),
-    );
     let items = tokio::task::spawn_blocking(move || {
         let record = crate::workbench::liveness::find_record(&config, &external)?;
         crate::workbench::claude::workflows::agent_items(&record, &agent)
@@ -4043,8 +3959,7 @@ mod tests {
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         let paths = RegistryPaths {
             home: directory.path().to_path_buf(),
-            claude_config: directory.path().join("claude"),
-            codex_home: directory.path().join("codex"),
+            system: std::collections::BTreeMap::from([("claude", directory.path().join("claude")), ("codex", directory.path().join("codex"))]),
             profiles: directory.path().join("profiles"),
             media: directory.path().join("media"),
         };
@@ -4719,7 +4634,7 @@ mod tests {
     async fn a_refused_claude_reading_waits_and_draws_the_saved_one() {
         let (_directory, state) = fixture();
         let key = usage_key("claude", "work");
-        let directory = state.registry.profile_directory("claude", "work");
+        let directory = state.registry.account_dir("claude", Some("work"));
         std::fs::create_dir_all(&directory).unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         std::fs::write(
@@ -4769,9 +4684,7 @@ mod tests {
     #[tokio::test]
     async fn a_claude_answer_without_figures_never_replaces_a_known_reading() {
         let (_directory, state) = fixture();
-        let mut fake = crate::workbench::claude::transport::tests::fake_config();
-        fake.environment
-            .push(("ATELIER_FAKE_CLAUDE_NO_FIGURES".into(), "1".into()));
+        let fake = crate::workbench::claude::transport::tests::fake_config_with(&[("ATELIER_FAKE_CLAUDE_NO_FIGURES", "1")]);
         *state.claude_reader.lock().unwrap() = Some(fake);
         let key = usage_key("claude", "work");
         let known = json!({
@@ -5463,10 +5376,10 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         std::fs::write(home.join("state_5.sqlite"), "state").unwrap();
-        let stamp = codex_listing_stamp(Some(home));
-        remember_threads(Some(home), stamp.clone(), &[json!({"id":"thread-one"})]);
+        let stamp = codex_listing_stamp(home);
+        remember_threads(home, stamp.clone(), &[json!({"id":"thread-one"})]);
         assert_eq!(
-            listed_threads(Some(home), &codex_listing_stamp(Some(home))),
+            listed_threads(home, &codex_listing_stamp(home)),
             Some(vec![json!({"id":"thread-one"})])
         );
 
@@ -5476,14 +5389,14 @@ mod tests {
             .join(chrono::Local::now().date_naive().format("%Y/%m/%d").to_string());
         std::fs::create_dir_all(&today).unwrap();
         std::fs::write(today.join("rollout-new.jsonl"), "{}\n").unwrap();
-        let moved = codex_listing_stamp(Some(home));
+        let moved = codex_listing_stamp(home);
         assert_ne!(moved, stamp);
-        assert_eq!(listed_threads(Some(home), &moved), None);
+        assert_eq!(listed_threads(home, &moved), None);
 
         // Nor when the state database changes.
-        remember_threads(Some(home), moved.clone(), &[]);
+        remember_threads(home, moved.clone(), &[]);
         std::fs::write(home.join("state_5.sqlite"), "state, renamed").unwrap();
-        assert_eq!(listed_threads(Some(home), &codex_listing_stamp(Some(home))), None);
+        assert_eq!(listed_threads(home, &codex_listing_stamp(home)), None);
     }
 
     /// The sidebar keeps no rule of its own for which chats are listed: when

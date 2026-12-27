@@ -214,6 +214,21 @@ pub(super) fn fake_model() {
     atelier::routes::set_tool_override("claude", Some(fake));
     std::fs::create_dir_all(calls_folder()).unwrap();
     std::env::set_var("WATCHER_CALLS", calls_folder());
+    added_account("claude", "work");
+}
+
+/// The account of `provider` by this name, added when it is not there. The
+/// accounts are kept in a data folder of this test program's own, never in
+/// that of the app installed here.
+pub(super) fn added_account(provider: &str, name: &str) -> String {
+    static ACCOUNTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = ACCOUNTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::env::set_var("ATELIER_DATA_DIR", std::env::temp_dir().join(format!("atelier-it-data-{}", std::process::id())));
+    let accounts = atelier::workbench::profiles::ambient().unwrap();
+    match accounts.list(provider).into_iter().find(|account| account.name == name) {
+        Some(account) => account.id,
+        None => accounts.create(provider, name).unwrap().id,
+    }
 }
 
 /// Where the stand-in model logs each call of a `call-` scene: its
@@ -256,8 +271,7 @@ pub(super) fn state_in(directory: &Path, seen: Seen) -> WorkbenchState {
     let database = ChatDb::open(&directory.join("workbench.db")).unwrap();
     let paths = RegistryPaths {
         home: directory.to_path_buf(),
-        claude_config: directory.join("claude"),
-        codex_home: directory.join("codex"),
+        system: std::collections::BTreeMap::from([("claude", directory.join("claude")), ("codex", directory.join("codex"))]),
         profiles: directory.join("profiles"),
         media: directory.join("media"),
     };

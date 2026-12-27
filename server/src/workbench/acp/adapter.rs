@@ -1,66 +1,23 @@
-//! Locate release-bundled ACP adapter executables without a runtime package manager.
+//! Find the ACP programs a release ships, and start a provider's agent.
 
-use agent_client_protocol::AcpAgentConfig;
 use std::path::{Path, PathBuf};
 
-use crate::provider_cli::{installed_at, Availability, CliAdapter, ProviderId};
+use crate::launch::{acp_agent, AcpAgent, Purpose};
+use crate::provider_cli::launch::{AgentProcess, Ask, Bundled};
+use crate::provider_cli::{self, installed_at, Account, Availability, CliAdapter, ProviderId, Refusal, Run};
 
-pub const CLAUDE_ADAPTER_VERSION: &str = "0.73.0";
-pub const CODEX_ADAPTER_VERSION: &str = "1.8.0";
-pub const GOOSE_ADAPTER_VERSION: &str = "1.41.0";
-
-/// The user-owned program an ACP adapter drives.
-///
-/// Atelier owns and pins the protocol adapter because that is part of its wire
-/// contract. It does not own the provider runtime: models, authentication and
-/// capabilities belong to the provider installation the user keeps current.
-struct ExternalRuntime {
-    provider: &'static str,
-    adapter_variable: &'static str,
+/// The file a release ships it in.
+pub fn executable_name(bundled: &Bundled) -> String {
+    format!("{}-acp{}", bundled.name, std::env::consts::EXE_SUFFIX)
 }
 
-const EXTERNAL_RUNTIMES: &[ExternalRuntime] = &[
-    ExternalRuntime {
-        provider: "claude",
-        adapter_variable: "CLAUDE_CODE_EXECUTABLE",
-    },
-    ExternalRuntime {
-        provider: "codex",
-        adapter_variable: "CODEX_PATH",
-    },
-];
-
-fn external_runtime(provider: &str) -> Option<&'static ExternalRuntime> {
-    EXTERNAL_RUNTIMES
-        .iter()
-        .find(|runtime| runtime.provider == provider)
+fn env_name(bundled: &Bundled) -> String {
+    format!("ATELIER_ACP_{}_PATH", bundled.name.to_ascii_uppercase())
 }
 
-fn executable_name(provider: &str) -> String {
-    let provider = if provider == crate::provider_cli::adapters::local::PROVIDER {
-        "goose"
-    } else {
-        provider
-    };
-    if cfg!(windows) {
-        format!("{provider}-acp.exe")
-    } else {
-        format!("{provider}-acp")
-    }
-}
-
-fn env_name(provider: &str) -> String {
-    let provider = if provider == crate::provider_cli::adapters::local::PROVIDER {
-        "goose"
-    } else {
-        provider
-    };
-    format!("ATELIER_ACP_{}_PATH", provider.to_ascii_uppercase())
-}
-
-pub fn bundled_beside(program: &Path, provider: &str) -> Option<PathBuf> {
+pub fn bundled_beside(program: &Path, bundled: &Bundled) -> Option<PathBuf> {
     let directory = program.parent()?;
-    let name = executable_name(provider);
+    let name = executable_name(bundled);
     [
         directory.join("atelier-adapters").join(&name),
         directory
@@ -88,136 +45,100 @@ pub fn bundled_beside(program: &Path, provider: &str) -> Option<PathBuf> {
     .find(|candidate| candidate.is_file())
 }
 
-pub fn find(provider: &str) -> Option<PathBuf> {
-    std::env::var_os(env_name(provider))
+pub fn find(bundled: &Bundled) -> Option<PathBuf> {
+    std::env::var_os(env_name(bundled))
         .map(PathBuf::from)
         .filter(|path| path.is_file())
         .or_else(|| {
             std::env::current_exe()
                 .ok()
-                .and_then(|program| bundled_beside(&program, provider))
+                .and_then(|program| bundled_beside(&program, bundled))
         })
 }
 
-/// The folder the adapters are in, which an update of Atelier replaces.
+/// The folder the bundled programs are in, which an update of Atelier replaces.
 pub fn folder() -> Option<PathBuf> {
-    let adapter = crate::provider_cli::all().iter().find_map(|cli| find(cli.about().id))?;
-    adapter.parent().map(Path::to_path_buf)
+    let program = provider_cli::all().iter().find_map(|cli| find(cli.bundled()?))?;
+    program.parent().map(Path::to_path_buf)
 }
 
-fn launch_config_at(
-    executable: PathBuf,
-    provider: &str,
+/// What starts this provider's agent, and which process is the agent.
+/// `installed` is the user's own program.
+fn run_with(
+    cli: &'static dyn CliAdapter,
+    bundled: Option<PathBuf>,
+    installed: Option<&Path>,
     model: Option<&str>,
-    program: Option<&Path>,
-    config_dir: Option<&Path>,
-) -> Option<AcpAgentConfig> {
-    let mut config = AcpAgentConfig::new(&executable).env(
-        super::super::external::OWNER_ENV,
-        super::super::external::owner_token(),
-    );
-    if provider == crate::provider_cli::adapters::local::PROVIDER {
-        let (runtime, model) = crate::provider_cli::adapters::local::decode_model(model?)?;
-        let root = crate::identity::data_dir()?.join("goose");
-        // Older versions installed board hooks in a plugin under this home;
-        // they are removed before the session reads it.
-        if let Err(error) = crate::join::tidy_goose_plugin(&root) {
-            eprintln!("atelier: could not remove the legacy Goose hook plugin: {error}");
-        }
-        config = config
-            .args(["acp", "--with-builtin", "developer,summon"])
-            .env("GOOSE_PATH_ROOT", root.to_string_lossy())
-            .env("GOOSE_DISABLE_KEYRING", "true")
-            .env("GOOSE_PROVIDER", runtime.provider())
-            .env("GOOSE_MODEL", model);
-        return Some(match runtime {
-            crate::provider_cli::adapters::local::Runtime::Ollama => config.env("OLLAMA_HOST", runtime.endpoint()),
-            crate::provider_cli::adapters::local::Runtime::OpenAiCompatible => {
-                let endpoint = runtime.endpoint();
-                let host = endpoint.strip_suffix("/v1").unwrap_or(&endpoint);
-                config
-                    .env("OPENAI_HOST", host)
-                    .env("OPENAI_BASE_PATH", "v1/chat/completions")
-                    .env(
-                        "OPENAI_API_KEY",
-                        runtime.api_key().unwrap_or_else(|| "atelier-local".into()),
-                    )
-            }
-        });
-    }
-    let runtime = external_runtime(provider)?;
-    config = config.env(runtime.adapter_variable, program?.to_string_lossy());
-    // The whole of switching account. The adapter does not clear the
-    // environment before exec'ing the provider, so the CLI reads this as its
-    // own config directory and signs in as whoever that directory holds. A
-    // chat on the system profile sets nothing and inherits the server's, which
-    // is the account the user signed into from a terminal.
-    if let Some(directory) = config_dir {
-        if let Some(variable) = super::super::profiles::variable(provider) {
-            config = config.env(variable, directory.to_string_lossy());
-        }
-    }
-    if provider == "claude" {
-        // The checklist panel is drawn from ACP `plan` updates, and the adapter
-        // makes one out of every TodoWrite and every TaskCreate/TaskUpdate/
-        // TaskList the agent runs. The provider, though, withholds those tools
-        // by default from Opus 4.8, Sonnet 5, Fable 5, Mythos 5 and anything
-        // newer — so on the models anyone would actually pick, the agent had no
-        // way to keep a checklist, said so in its own words, and the panel that
-        // this app has built, folded and drawn all along could never appear
-        // (bw-t26l.20). This is the switch the provider itself documents for
-        // handing them back.
-        config = config.env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1");
-    }
-    Some(config)
-}
-
-pub fn launch_config(
-    provider: &str,
-    model: Option<&str>,
-    profile: Option<&str>,
-) -> Option<AcpAgentConfig> {
-    let adapter = find(provider)?;
-    let program = crate::provider_cli::find(&ProviderId::stored(provider)).ok().and_then(installed_at);
-    // A profile the registry no longer knows must not silently fall back to
-    // the user's own account: a chat pinned to a work login would quietly
-    // start spending the personal one.
-    let directory = match profile {
-        Some(id) if id != super::super::profiles::SYSTEM => Some(
-            super::super::profiles::ambient()?
-                .directory(provider, id)
-                .ok()?,
-        ),
-        _ => None,
+) -> Result<(Run, AgentProcess), String> {
+    let launch = cli.launch(&Ask { program: installed, model })?;
+    let program = match bundled {
+        Some(program) => program,
+        None => installed.ok_or_else(|| format!("{} is not installed.", cli.about().name))?.to_path_buf(),
     };
-    launch_config_at(
-        adapter,
-        provider,
-        model,
-        program.as_deref(),
-        directory.as_deref(),
-    )
+    let mut run = Run::of(cli, program);
+    run.args(launch.args).env(super::super::external::OWNER_ENV, super::super::external::owner_token());
+    for (name, value) in launch.env {
+        run.env(name, value);
+    }
+    Ok((run, launch.agent))
 }
 
-/// Whether a chat can start on a provider that needs both halves: the ACP
-/// adapter Atelier ships, and the program the user installed for it to drive.
+/// The agent of a provider, as this account. The bundled program is what
+/// speaks ACP; it is pinned, because that is part of the wire contract. What
+/// it drives is the user's own program, which the user keeps current.
+pub async fn agent(
+    provider: &str,
+    model: Option<&str>,
+    account: &Account,
+    environment: &[(&str, String)],
+) -> Result<AcpAgent, Refusal> {
+    let cli = provider_cli::find(&ProviderId::stored(provider))?;
+    let bundled = match cli.bundled() {
+        None => None,
+        Some(bundled) => Some(find(bundled).ok_or_else(|| not_bundled(cli))?),
+    };
+    let (mut run, process) = run_with(cli, bundled, installed_at(cli).as_deref(), model)?;
+    for (name, value) in environment {
+        run.env(name, value);
+    }
+    Ok(acp_agent(run.on(account).await?.command(Purpose::Agent), process))
+}
+
+fn not_bundled(cli: &dyn CliAdapter) -> String {
+    format!("the bundled {} ACP adapter was not found", cli.about().name)
+}
+
+/// Whether a chat can start on a provider: the user's own program, and the
+/// bundled program that drives it where the provider needs one.
 ///
 /// They are missing for different reasons, so each has a sentence of its own.
-pub fn with_the_users_program(cli: &dyn CliAdapter) -> Availability {
-    let name = cli.about().name;
-    let adapter = find(cli.about().id);
-    let path = adapter.as_ref().and_then(|_| installed_at(cli));
+pub fn availability(cli: &dyn CliAdapter) -> Availability {
+    let adapter = cli.bundled().map(find);
+    let path = if let Some(None) = adapter { None } else { installed_at(cli) };
     let reason = match (&adapter, &path) {
-        (None, _) => Some(format!("the bundled {name} ACP adapter was not found")),
-        (_, None) => Some(format!("the user-installed {name} provider was not found")),
+        (Some(None), _) => Some(not_bundled(cli)),
+        (_, None) => Some(format!("the user-installed {} provider was not found", cli.about().name)),
         _ => None,
     };
-    Availability { available: reason.is_none(), path, adapter, reason, models: Vec::new() }
+    Availability { available: reason.is_none(), path, adapter: adapter.flatten(), reason, models: Vec::new() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider_cli::account::Added;
+    use crate::provider_cli::adapters::{claude::Claude, codex::Codex, local::Local};
+    use std::collections::HashMap;
+    use std::ffi::{OsStr, OsString};
+
+    fn bundled(cli: &'static dyn CliAdapter) -> &'static Bundled {
+        cli.bundled().unwrap()
+    }
+
+    /// The providers whose bundled program drives one the user installed.
+    fn driven() -> [&'static dyn CliAdapter; 2] {
+        [&Claude, &Codex]
+    }
 
     #[test]
     fn release_adapter_is_found_without_node_or_a_package_manager() {
@@ -230,10 +151,10 @@ mod tests {
         std::fs::write(&program, b"app").unwrap();
         let adapters = root.path().join("atelier-adapters");
         std::fs::create_dir(&adapters).unwrap();
-        let adapter = adapters.join(executable_name("claude"));
+        let adapter = adapters.join(executable_name(bundled(&Claude)));
         std::fs::write(&adapter, b"adapter").unwrap();
 
-        assert_eq!(bundled_beside(&program, "claude"), Some(adapter));
+        assert_eq!(bundled_beside(&program, bundled(&Claude)), Some(adapter));
     }
 
     #[test]
@@ -244,25 +165,35 @@ mod tests {
         std::fs::write(&program, b"app").unwrap();
         let adapters = root.path().join("bin").join("atelier-adapters");
         std::fs::create_dir_all(&adapters).unwrap();
-        let adapter = adapters.join(executable_name("claude"));
+        let adapter = adapters.join(executable_name(bundled(&Claude)));
         std::fs::write(&adapter, b"adapter").unwrap();
 
-        assert_eq!(bundled_beside(&program, "claude"), Some(adapter));
+        assert_eq!(bundled_beside(&program, bundled(&Claude)), Some(adapter));
     }
 
     #[test]
     fn versions_are_release_pinned() {
-        assert_eq!(CLAUDE_ADAPTER_VERSION, "0.73.0");
-        assert_eq!(CODEX_ADAPTER_VERSION, "1.8.0");
-        assert_eq!(GOOSE_ADAPTER_VERSION, "1.41.0");
+        assert_eq!(bundled(&Claude).version, "0.73.0");
+        assert_eq!(bundled(&Codex).version, "1.8.0");
+        assert_eq!(bundled(&Local).version, "1.41.0");
+    }
+
+    /// What the bundled program is started with on an account.
+    fn environment(cli: &'static dyn CliAdapter, installed: &str, account: &Account) -> HashMap<OsString, OsString> {
+        let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new(installed)), None).unwrap();
+        run.unconfirmed(account)
+            .unwrap()
+            .blocking(Purpose::Agent)
+            .get_envs()
+            .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+            .collect()
     }
 
     #[test]
     fn external_adapter_requires_a_user_provider_runtime() {
-        let root = tempfile::tempdir().unwrap();
-        let adapter = root.path().join(executable_name("claude"));
-        std::fs::write(&adapter, b"adapter").unwrap();
-        assert!(launch_config_at(adapter, "claude", None, None, None).is_none());
+        for cli in driven() {
+            assert!(run_with(cli, Some("/bundled".into()), None, None).is_err());
+        }
     }
 
     /// The checklist panel needs the tools the checklist is made of.
@@ -274,79 +205,29 @@ mod tests {
     /// agent tells the user there is no checklist tool at all (bw-t26l.20).
     #[test]
     fn claude_adapter_keeps_the_checklist_tools_the_plan_panel_is_drawn_from() {
-        let root = tempfile::tempdir().unwrap();
-        let adapter = root.path().join(executable_name("claude"));
-        let program = root.path().join(if cfg!(windows) {
-            "claude-provider.exe"
-        } else {
-            "claude-provider"
-        });
-        std::fs::write(&adapter, b"adapter").unwrap();
-        std::fs::write(&program, b"provider").unwrap();
-        let config = launch_config_at(adapter, "claude", None, Some(&program), None).unwrap();
-        assert_eq!(
-            config.environment().get("CLAUDE_CODE_ENABLE_TODO_TOOLS"),
-            Some(&"1".to_string())
-        );
+        let environment = environment(&Claude, "/user-bin/claude", &Account::System);
+        assert_eq!(environment.get(OsStr::new("CLAUDE_CODE_ENABLE_TODO_TOOLS")), Some(&OsString::from("1")));
     }
 
     #[test]
     fn every_external_adapter_uses_the_user_runtime_not_a_bundled_shadow() {
-        let root = tempfile::tempdir().unwrap();
-        for runtime in EXTERNAL_RUNTIMES {
-            let adapter = root.path().join(executable_name(runtime.provider));
-            let bundled_shadow = root.path().join(format!("{}-provider", runtime.provider));
-            let installed = root.path().join("user-bin").join(runtime.provider);
-            std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
-            std::fs::write(&adapter, b"adapter").unwrap();
-            std::fs::write(&bundled_shadow, b"old bundled provider").unwrap();
-            std::fs::write(&installed, b"current user provider").unwrap();
-
-            let config =
-                launch_config_at(adapter, runtime.provider, None, Some(&installed), None).unwrap();
-            let expected = installed.to_string_lossy().to_string();
+        for (cli, variable) in driven().into_iter().zip(["CLAUDE_CODE_EXECUTABLE", "CODEX_PATH"]) {
+            let environment = environment(cli, "/user-bin/current", &Account::System);
+            assert_eq!(environment.get(OsStr::new(variable)), Some(&OsString::from("/user-bin/current")));
             assert_eq!(
-                config.environment().get(runtime.adapter_variable),
-                Some(&expected)
-            );
-            assert_ne!(
-                config.environment().get(runtime.adapter_variable),
-                Some(&bundled_shadow.to_string_lossy().to_string())
-            );
-            assert_eq!(
-                config
-                    .environment()
-                    .get(super::super::super::external::OWNER_ENV),
-                Some(&super::super::super::external::owner_token().to_string()),
-                "{} provider lacks this Atelier instance's ownership token",
-                runtime.provider
+                environment.get(OsStr::new(super::super::super::external::OWNER_ENV)),
+                Some(&OsString::from(super::super::super::external::owner_token())),
+                "{} lacks this Atelier instance's ownership token",
+                cli.about().name
             );
         }
     }
 
     #[test]
     fn local_adapter_requires_an_explicit_runtime_model() {
-        let root = tempfile::tempdir().unwrap();
-        let adapter = root
-            .path()
-            .join(executable_name(crate::provider_cli::adapters::local::PROVIDER));
-        std::fs::write(&adapter, b"adapter").unwrap();
-        assert!(launch_config_at(
-            adapter.clone(),
-            crate::provider_cli::adapters::local::PROVIDER,
-            None,
-            None,
-            None
-        )
-        .is_none());
-        assert!(launch_config_at(
-            adapter,
-            crate::provider_cli::adapters::local::PROVIDER,
-            Some("ollama::qwen"),
-            None,
-            None
-        )
-        .is_some());
+        let start = |model| run_with(&Local, Some("/bundled".into()), None, model);
+        assert!(start(None).is_err());
+        assert!(start(Some("ollama::qwen")).is_ok());
     }
 
     /// The whole of running a work chat and a personal chat at once.
@@ -359,42 +240,25 @@ mod tests {
     #[test]
     fn a_named_profile_points_the_cli_at_its_own_account_and_the_system_one_does_not() {
         let root = tempfile::tempdir().unwrap();
-        for runtime in EXTERNAL_RUNTIMES {
-            let adapter = root.path().join(executable_name(runtime.provider));
-            let installed = root.path().join(format!("{}-runtime", runtime.provider));
-            std::fs::write(&adapter, b"adapter").unwrap();
-            std::fs::write(&installed, b"provider").unwrap();
-            let account = root
-                .path()
-                .join("profiles")
-                .join(runtime.provider)
-                .join("work");
-            std::fs::create_dir_all(&account).unwrap();
+        let folder = root.path().to_path_buf();
+        let work = Account::Added(Added { id: "work".into(), name: "Work".into(), folder: folder.clone(), person: None });
+        for (cli, variable) in driven().into_iter().zip(["CLAUDE_CONFIG_DIR", "CODEX_HOME"]) {
+            let variable = OsStr::new(variable);
+            let name = cli.about().name;
+            assert_eq!(environment(cli, "/provider", &work).get(variable), Some(&folder.clone().into()), "{name} on a named profile");
+            assert_eq!(environment(cli, "/provider", &Account::System).get(variable), None, "{name} on the system profile");
+        }
+    }
 
-            let named = launch_config_at(
-                adapter.clone(),
-                runtime.provider,
-                None,
-                Some(&installed),
-                Some(&account),
-            )
-            .unwrap();
-            let variable = super::super::super::profiles::variable(runtime.provider).unwrap();
-            assert_eq!(
-                named.environment().get(variable),
-                Some(&account.to_string_lossy().to_string()),
-                "{} on a named profile",
-                runtime.provider
-            );
-
-            let system =
-                launch_config_at(adapter, runtime.provider, None, Some(&installed), None).unwrap();
-            assert_eq!(
-                system.environment().get(variable),
-                None,
-                "{} on the system profile",
-                runtime.provider
-            );
+    /// An account whose folder is gone starts nothing, and above all not the
+    /// system account.
+    #[test]
+    fn an_account_without_its_folder_is_an_error() {
+        let gone = Added { id: "work".into(), name: "Work".into(), folder: "/no/such/folder".into(), person: None };
+        for cli in driven() {
+            let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new("/provider")), None).unwrap();
+            let refused = run.unconfirmed(&Account::Added(gone.clone())).unwrap_err();
+            assert!(refused.contains("\"Work\""), "{refused}");
         }
     }
 }

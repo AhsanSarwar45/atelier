@@ -2,11 +2,12 @@
 //! about one ability; an ability with nothing more to ask yet is a
 //! [`Support<()>`](Support).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
+use super::account::{Run, Standing};
 use super::support::Support;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
@@ -22,10 +23,54 @@ pub trait Releases: Send + Sync {
     fn version(&self, printed: &str) -> Option<String>;
 }
 
-/// Signing in to an account.
+/// Signing in to an account, and running the program as one.
 pub trait Accounts: Send + Sync {
     /// Whether an account can be added beside the one the program uses itself.
     fn several(&self) -> Support<()>;
+    /// The folder the program keeps its own account in, for a user whose home
+    /// folder is `home`.
+    fn system_folder(&self, home: &Path) -> PathBuf;
+    /// Make `run` use the account kept in `folder`: a variable, or flags
+    /// before or after what is in `run.args` already. Files the program needs
+    /// in the folder before it starts are written here too.
+    fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()>;
+    fn sign_in(&self) -> &'static SignIn;
+    /// The arguments that sign the account out.
+    fn sign_out(&self) -> &'static [&'static str];
+    fn who(&self) -> &'static Who;
+    /// Whether the program may use another account than the one it is pointed
+    /// at. An added account is then asked who is signed in before every start.
+    fn confirm_every_start(&self) -> bool;
+}
+
+/// The program's own sign-in. It runs in a terminal, because a program may
+/// print nothing and read nothing without one.
+pub struct SignIn {
+    pub args: &'static [&'static str],
+    /// How the address of the page to open starts, in what it prints.
+    pub page: &'static str,
+    /// The one-time code to enter on that page, in what it prints.
+    pub one_time_code: fn(&str) -> Option<String>,
+    /// What it prints when it waits for a code from that page.
+    pub asks_for_code: Option<&'static str>,
+}
+
+/// The question who is signed in.
+pub struct Who {
+    pub args: &'static [&'static str],
+    /// It answers in full only in a terminal.
+    pub in_a_terminal: bool,
+    /// Read what it printed, on both its outputs.
+    pub read: fn(&str) -> Standing,
+}
+
+/// The API the provider's agent sends its requests to, where the user can
+/// have it use another one.
+pub trait Apis: Send + Sync {
+    /// Whether this is the API every chat uses unless the user changes it.
+    fn ordinary(&self, api_type: &str, base_url: &str) -> bool;
+    /// Whether this kind of API is the provider's own, at any address.
+    fn own(&self, api_type: &str) -> bool;
 }
 
 /// How much of the account's plan is used.
