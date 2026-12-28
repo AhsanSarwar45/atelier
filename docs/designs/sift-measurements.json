@@ -41,7 +41,7 @@
   },
   "bilibili-live": {
     "date": "2026-12-28",
-    "how": "A disposable instance searched Bilibili for 9 topics without an account: 213 videos came from phrases and 8 from the new uploads of creators within 45 seconds. 11 of them and two older uploads with 9 and 2 parts were then opened: details, and the first 64 kB of picture and sound of each (13 of 13 answered, in 2.3 to 8.8 s). Sift has no code that starts a browser.",
+    "how": "A disposable instance searched Bilibili for 9 topics without an account: 213 videos came from phrases and 8 from the new uploads of creators within 45 seconds. 11 of them and two older uploads with 9 and 2 parts were then opened: details, and the first 64 kB of the video and audio stream of each (13 of 13 answered, in 2.3 to 8.8 s). Sift has no code that starts a browser.",
     "videos": 13,
     "search": true,
     "uploads": true,
@@ -69,7 +69,7 @@
   },
   "long-playback": {
     "date": "2026-12-28",
-    "how": "Firefox 153, headless and silent, 1440×900, 720p, original voice. A YouTube video played for 31 minutes from minute 10 without a touch, with a load of 2 to 12 on 16 cores: its clock never moved more than 0.25 s away from the time that passed, it never waited, no part of the picture was skipped, and 5 of 55,895 frames were dropped. An earlier run of 16 minutes with a load of about 40 also had no jump of the clock and no wait, but 3 parts of 0.3 s were not drawn.",
+    "how": "Firefox 153, headless and silent, 1440×900, 720p, original voice. A YouTube video played for 31 minutes from minute 10 without a touch, with a load of 2 to 12 on 16 cores: its clock never moved more than 0.25 s away from the time that passed, it never waited, no frames were skipped, and 5 of 55,895 frames were dropped. An earlier run of 16 minutes with a load of about 40 also had no jump of the clock and no wait, but 3 parts of 0.3 s were not drawn.",
     "browser": "Firefox",
     "minutes_without_a_jump": 31
   }
