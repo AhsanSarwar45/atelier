@@ -140,3 +140,19 @@ async fn a_deleted_chat_takes_the_agents_of_its_workflows_with_it() {
     assert_eq!(deleted, both);
     assert!(both.iter().all(|id| stored(&app, id).iter().all(|place| !place.exists())));
 }
+
+/// Of several conversations the program deletes none when one is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_deleted_also_when_an_agent_of_its_workflow_is_gone() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORKFLOW").await;
+    chat.permit("allow_once").await;
+    let turn = chat.rest().await;
+    let agent = turn.iter().find_map(|event| event["workflow"]["agents"][0]["id"].as_str()).expect("the agent of the run").to_string();
+    let conversation = app.events("new")[0]["sessionId"].as_str().unwrap().to_string();
+    chat.command("session.close", json!({})).await;
+    std::fs::remove_file(&stored(&app, &agent)[0]).unwrap();
+    chat.command("session.delete", json!({})).await;
+    assert!([conversation, agent].iter().all(|id| stored(&app, id).iter().all(|place| !place.exists())));
+}

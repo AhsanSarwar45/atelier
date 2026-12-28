@@ -346,6 +346,14 @@ impl Defaults for Codex {
         None
     }
 
+    fn asks_less(&self, _account: &Path, _mode: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn effort_is_of_its_model(&self) -> bool {
+        false
+    }
+
     fn for_chat(&self, account: &Path, _project: &Path) -> OwnerSettings {
         Defaults::read(self, account).map(OwnerSettings::from).unwrap_or_default()
     }

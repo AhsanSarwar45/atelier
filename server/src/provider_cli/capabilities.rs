@@ -121,6 +121,12 @@ pub trait Defaults: Send + Sync {
     fn write(&self, account: &Path, kind: &str, value: Option<&str>, models: &[Value]) -> Result<(), String>;
     /// Why the provider would not keep this value as a default, if it wouldn't.
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str>;
+    /// What to tell a chat in this permission mode when the account's settings
+    /// have the agent ask less than the mode says. None when they don't.
+    fn asks_less(&self, account: &Path, mode: &str) -> Option<&'static str>;
+    /// Whether the default effort is saved as part of the default model, so
+    /// only one of that model's efforts can be saved.
+    fn effort_is_of_its_model(&self) -> bool;
     /// The defaults a new chat starts with in a project: the account's, and
     /// any settings the provider lets the project or the computer add.
     fn for_chat(&self, account: &Path, project: &Path) -> OwnerSettings;

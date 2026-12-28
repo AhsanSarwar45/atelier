@@ -326,7 +326,6 @@ fn parent_of(events: &[Value], call: &str) -> Value {
 fn a_running_workflow_says_how_far_it_is() {
     let mut live = Live::new();
     let input = workflow("Look at animals")["tool_calls"][0]["args"].clone();
-    let runs = |events: &[Value]| brief(&events.iter().filter(|event| event["type"].as_str().unwrap().starts_with("agent.")).cloned().collect::<Vec<_>>());
     assert_eq!(runs(&live.call("tool_call", "call_1", "run_workflow", "in_progress", input.clone())), [""; 0], "not before it runs");
     let steps = [
         asks("Look"), workflow("Look at animals"), result("RUNNING", &format!("Tool is running as a background task with task id: {CHAT}/task-2")),
@@ -343,6 +342,54 @@ fn a_running_workflow_says_how_far_it_is() {
     assert_eq!(runs(&last), ["done: all cats, 3 s, 200 tokens, 1 calls"]);
     assert!(last.iter().any(|event| event["type"] == "tool.completed" && event["output"] == "all cats"), "{last:?}");
     assert_eq!(runs(&live.ends()), [""; 0], "it is over once");
+}
+
+/// The runs that these events tell of.
+fn runs(events: &[Value]) -> Vec<String> {
+    brief(&events.iter().filter(|event| event["type"].as_str().unwrap().starts_with("agent.")).cloned().collect::<Vec<_>>())
+}
+
+/// The program writes its transcript apart from what it says.
+#[test]
+fn a_workflow_that_ends_before_its_result_is_written_shows_the_result_later() {
+    let mut live = Live::new();
+    let input = workflow("Look at animals")["tool_calls"][0]["args"].clone();
+    keep(live.account.path(), CHAT, &lines(&[asks("Look")]));
+    live.call("tool_call", "call_1", "run_workflow", "in_progress", input.clone());
+    assert_eq!(runs(&live.call("tool_call_update", "call_1", "run_workflow", "completed", input)), [""; 0]);
+    keep(live.account.path(), CHAT, &lines(&[asks("Look"), workflow("Look at animals"), result("DONE", "Output:\nall cats")]));
+    let later = live.hears(json!({"sessionUpdate": "agent_message_chunk", "messageId": "1", "content": {"type": "text", "text": "Done."}}));
+    assert_eq!(runs(&later), ["run starts: Look at animals", "done: all cats, 0 s, 0 tokens, 0 calls"]);
+    assert_eq!(runs(&live.ends()), [""; 0], "it is over once");
+}
+
+#[test]
+fn a_workflow_without_news_does_not_hide_another() {
+    let mut live = Live::new();
+    for (call, what) in [("call_1", "Look at plants"), ("call_2", "Look at animals")] {
+        live.call("tool_call", call, "run_workflow", "in_progress", workflow(what)["tool_calls"][0]["args"].clone());
+    }
+    keep(live.account.path(), CHAT, &lines(&[asks("Look"), workflow("Look at animals"), result("RUNNING", &format!("Tool is running as a background task with task id: {CHAT}/task-2"))]));
+    keep_agent(live.account.path(), CHILD);
+    keep_log(live.account.path(), CHAT, 2, LOG[1]);
+    let told = live.call("tool_call", "call_3", "run_command", "in_progress", json!({"CommandLine": "ls"}));
+    assert_eq!(runs(&told), ["run starts: Look at animals", "agents: running"]);
+}
+
+#[test]
+fn a_workflow_is_over_with_a_turn_that_fails() {
+    let mut live = Live::new();
+    let input = workflow("Look at animals")["tool_calls"][0]["args"].clone();
+    keep(live.account.path(), CHAT, &lines(&[asks("Look"), workflow("Look at animals"), result("RUNNING", &format!("Tool is running as a background task with task id: {CHAT}/task-2"))]));
+    keep_agent(live.account.path(), CHILD);
+    keep_log(live.account.path(), CHAT, 2, LOG[1]);
+    live.call("tool_call", "call_1", "run_workflow", "in_progress", input);
+    let failed = live.chat.fail_turn("", ABOUT.id, &json!({"code": -32603, "message": "The connection was lost."}));
+    let failed: Vec<Value> = failed.into_iter().map(|event| serde_json::to_value(event).unwrap()).collect();
+    assert!(failed.iter().any(|event| event["type"] == "agent.finished" && event["state"] == "stopped"), "{failed:?}");
+    live.chat.begin_prompt();
+    let next = live.hears(json!({"sessionUpdate": "agent_message_chunk", "messageId": "2", "content": {"type": "text", "text": "Hello."}}));
+    assert_eq!(runs(&next), [""; 0], "{next:?}");
 }
 
 #[test]

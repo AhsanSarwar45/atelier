@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 type Reply = oneshot::Sender<Result<Value, String>>;
@@ -676,7 +676,9 @@ pub async fn load_history(
 /// conversation is neither loaded nor resumed, and no prompt is sent. An
 /// adapter that names no commands in time is an error, so it is asked again
 /// later (bw-zldt.2).
-pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
+///
+/// The efforts are those of the model the session starts on, or of `on`.
+pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Result<(Value, Vec<Value>), String> {
     if adapter_refused_recently(&session.provider, session.profile.as_deref()).await {
         return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
@@ -694,6 +696,8 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let (update_announced, update_heard) = (announced.clone(), heard.clone());
     let io = ClientIo::new(cwd.clone())?;
     let signed_in = account.clone();
+    let folder = account_folder(&session.provider, session.profile.as_deref());
+    let settings = folder.clone();
     let client = agent_client_protocol::Client
         .builder()
         .on_receive_notification(
@@ -727,6 +731,17 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
             // The adapters announce their commands a beat after the session
             // exists; one that says nothing in this time has nothing to add.
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), heard.notified()).await;
+            let mut config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
+            if let Some(model) = on {
+                let from = current_option(&config_options, &["model"]).as_str().map(str::to_string);
+                let switch = cli.models().switch(&settings, from.as_deref(), model).map_err(acp_error)?;
+                let first = switch.first.map(|(option, value)| (ConfigTarget::Exact(option.into()), value.to_string()));
+                for (target, value) in first.into_iter().chain([(ConfigTarget::Model, switch.model)]) {
+                    let key = config_option_id(&config_options, &target).ok_or_else(|| acp_error("the agent cannot change its model"))?;
+                    let changed = connection.send_request(SetSessionConfigOptionRequest::new(response.session_id.clone(), key, value.as_str())).block_task().await?;
+                    config_options = serde_json::to_value(changed.config_options).map_err(acp_error)?;
+                }
+            }
             if initialized.pointer("/agentCapabilities/sessionCapabilities/close").is_some() {
                 let _ = connection
                     .send_request(CloseSessionRequest::new(response.session_id.clone()))
@@ -735,7 +750,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
             }
             Ok((
                 serde_json::to_value(response.modes).map_err(acp_error)?,
-                serde_json::to_value(response.config_options).map_err(acp_error)?,
+                config_options,
                 agent_controls,
                 response.session_id.to_string(),
             ))
@@ -747,7 +762,6 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     if let Some(one_shot) = cli.one_shot().yes() {
         one_shot.forget(account, opened).await;
     }
-    let folder = account_folder(&session.provider, session.profile.as_deref());
     let mut menu = menu_fields(&session.provider, &folder, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
@@ -2373,6 +2387,13 @@ fn mode_lost(cli: &dyn CliAdapter, wanted: &str, current: &str) -> Option<String
     Some(format!("{} The chat uses \"{}\".", mode_not_offered(cli, wanted), modes.label(modes.from_agent(current))))
 }
 
+/// Whether the chat was not told yet that its account's settings have its agent
+/// ask less than its mode says. The agent of a chat starts many times.
+fn asks_less_is_news(session_id: &str) -> bool {
+    static TOLD: LazyLock<std::sync::Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+    TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(session_id.to_string())
+}
+
 /// The permission modes of this provider.
 pub(super) fn modes_of(provider: &str) -> &'static Modes {
     static NONE: Modes = Modes { start: "", known: &[] };
@@ -3147,6 +3168,13 @@ impl AcpDriver {
                                     "text":text, "family":"background", "audience":"you"
                                 }))?).await.map_err(acp_error)?;
                             }
+                        }
+                        let asks_less = cli.defaults().yes().and_then(|defaults| defaults.asks_less(&account, wanted_mode));
+                        if let Some(text) = asks_less.filter(|_| asks_less_is_news(&task_session.id)) {
+                            task_database.append(event(json!({
+                                "type":"notice", "sessionId":task_session.id, "seq":0, "at":now(),
+                                "text":text, "family":"background", "audience":"you"
+                            }))?).await.map_err(acp_error)?;
                         }
                         // Which models a provider offers depends on the
                         // account. The chat's own model -- the user's

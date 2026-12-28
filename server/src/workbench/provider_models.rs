@@ -16,8 +16,8 @@ use super::actor::ChatDb;
 use super::store::Session;
 use crate::provider_cli::ProviderId;
 
-/// Answers already asked of a CLI build, by provider, account and folder. A
-/// different build is a different key, so an update asks again.
+/// Answers already asked of a CLI build, by provider, account, folder and
+/// model. A different build is a different key, so an update asks again.
 static ASKED: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::default);
 
 /// The account's models and efforts, as `{"models": [...], "efforts": [...]}`.
@@ -26,8 +26,15 @@ static ASKED: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::d
 /// installed CLI build. Otherwise the CLI is asked, the way a stopped chat
 /// asks, and the answer is kept for that build. When asking fails, an older
 /// list is still better than none. Empty lists when nothing is known.
-pub async fn lists(database: &ChatDb, provider: &str, profile: &str, project_path: &str) -> Value {
+///
+/// The efforts are those of `model`, or of the model the account starts on.
+pub async fn lists(database: &ChatDb, provider: &str, profile: &str, project_path: &str, model: Option<&str>) -> Value {
     let mut lists = told(database, provider, profile, project_path).await;
+    if let Some(model) = model.and_then(|model| super::model_rows::chosen(provider, model)) {
+        if let Some(efforts) = efforts_of(provider, profile, project_path, model).await {
+            lists["efforts"] = efforts;
+        }
+    }
     // The account's settings may have changed since the list was told.
     let account = super::profiles::ambient().map(|profiles| profiles.chat_dir(provider, Some(profile).filter(|id| !id.is_empty())));
     let cli = crate::provider_cli::find(&ProviderId::stored(provider));
@@ -35,6 +42,25 @@ pub async fn lists(database: &ChatDb, provider: &str, profile: &str, project_pat
         models.retain(|row| row["value"].as_str().is_none_or(|model| cli.models().switch(&account, None, model).is_ok()));
     }
     lists
+}
+
+/// The efforts of one model, which is not the same list for every model. None
+/// when the CLI cannot be asked.
+pub async fn efforts_of(provider: &str, profile: &str, project_path: &str, model: &str) -> Option<Value> {
+    let build = super::provider_build::current(provider)?;
+    Some(asked(provider, profile, project_path, &build, Some(model)).await?["efforts"].take())
+}
+
+/// The CLI's answer, asked for once.
+async fn asked(provider: &str, profile: &str, project_path: &str, build: &str, model: Option<&str>) -> Option<Value> {
+    let key = [provider, profile, project_path, build, model.unwrap_or_default()].join("\u{0}");
+    let mut asked = ASKED.lock().await;
+    if let Some(lists) = asked.get(&key) {
+        return Some(lists.clone());
+    }
+    let lists = ask(provider, profile, project_path, model).await?;
+    asked.insert(key, lists.clone());
+    Some(lists)
 }
 
 async fn told(database: &ChatDb, provider: &str, profile: &str, project_path: &str) -> Value {
@@ -50,13 +76,7 @@ async fn told(database: &ChatDb, provider: &str, profile: &str, project_path: &s
         }
     }
     if let Some(build) = &build {
-        let key = [provider, profile, project_path, build].join("\u{0}");
-        let mut asked = ASKED.lock().await;
-        if let Some(lists) = asked.get(&key) {
-            return lists.clone();
-        }
-        if let Some(lists) = ask(provider, profile, project_path).await {
-            asked.insert(key, lists.clone());
+        if let Some(lists) = asked(provider, profile, project_path, build, None).await {
             return lists;
         }
     }
@@ -69,7 +89,7 @@ fn says_models(lists: &Value) -> bool {
 
 /// Ask the CLI in the project's folder, or in the app's empty account folder
 /// for an account-wide setting, so a project's own settings are honoured.
-async fn ask(provider: &str, profile: &str, project_path: &str) -> Option<Value> {
+async fn ask(provider: &str, profile: &str, project_path: &str, model: Option<&str>) -> Option<Value> {
     let folder = if project_path.is_empty() {
         super::profiles::account_folder().display().to_string()
     } else {
@@ -84,7 +104,7 @@ async fn ask(provider: &str, profile: &str, project_path: &str) -> Option<Value>
         project_id: String::new(),
         project_path: folder.clone(),
         cwd: folder,
-        model: None,
+        model: model.map(str::to_string),
         permission_mode: cli.modes().start.into(),
         effort: None,
         collaboration_mode: None,
@@ -101,7 +121,7 @@ async fn ask(provider: &str, profile: &str, project_path: &str) -> Option<Value>
         parent_session_id: None,
         workers: None,
     };
-    match super::acp::client::ask_provider_catalogue(&session).await {
+    match super::acp::client::ask_provider_catalogue(&session, model).await {
         Ok((menu, _)) => {
             let lists = json!({"models": menu["models"].clone(), "efforts": menu["efforts"].clone()});
             says_models(&lists).then_some(lists)

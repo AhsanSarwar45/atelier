@@ -2885,7 +2885,7 @@ fn ask_provider_for_menu(database: &ChatDb, session: &crate::workbench::store::S
         let (answer, waiting) = ask_until_answered(&ASKS, &key, CommandAsks::RETRY_AFTER, move || {
             let session = asked.clone();
             async move {
-                let answer = crate::workbench::acp::client::ask_provider_catalogue(&session).await;
+                let answer = crate::workbench::acp::client::ask_provider_catalogue(&session, None).await;
                 if let Err(error) = &answer {
                     tracing::warn!(session_id = %session.id, %error, "could not ask the provider for its commands");
                 }

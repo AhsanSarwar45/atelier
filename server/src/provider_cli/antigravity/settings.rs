@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use super::models::is_gemini;
 use super::{Antigravity, ABOUT, MODES};
+use crate::provider_cli::about::Asks;
 use crate::provider_cli::capabilities::{Defaults, Settings};
 use crate::provider_cli::files::{Format, SettingsFile, SettingsOf};
 use crate::workbench::model_rows;
@@ -41,7 +42,8 @@ impl Settings for Antigravity {
     }
 }
 
-/// Which tool calls the agent asks about, and the value for none of them.
+/// Which tool calls the agent asks about, and the value for none of them. It
+/// holds for every chat of the account, in any mode.
 const CONFIRMS: &str = "toolPermission";
 const NEVER_ASKS: &str = "always-proceed";
 
@@ -64,19 +66,22 @@ fn has_efforts(name: &str) -> bool {
     !name.ends_with(')')
 }
 
+fn never_asks(settings: &Map<String, Value>) -> bool {
+    settings.get(CONFIRMS).is_some_and(|confirms| confirms == NEVER_ASKS)
+}
+
 impl Defaults for Antigravity {
     /// A model Atelier does not offer is the terminal's own choice: here it is
     /// no default.
     fn read(&self, account: &Path) -> Result<ProviderDefaults, String> {
         let settings = saved_settings(account)?;
         let text = |key| settings.get(key).and_then(Value::as_str);
-        let never_asks = text(CONFIRMS) == Some(NEVER_ASKS);
         let mode = text("agentMode").map(|mode| if mode.is_empty() { MODES.start } else { mode });
         let (model, effort) = text("model").filter(|label| is_gemini(label)).map(split).unzip();
         Ok(ProviderDefaults {
             model: model.map(str::to_string),
             effort: effort.flatten().map(|(effort, _)| effort.to_string()),
-            permission_mode: MODES.full_access_mode().filter(|_| never_asks).or(mode).map(str::to_string),
+            permission_mode: MODES.full_access_mode().filter(|_| never_asks(&settings)).or(mode).map(str::to_string),
         })
     }
 
@@ -85,11 +90,9 @@ impl Defaults for Antigravity {
         rewrite_json(&settings_file(account), |settings| {
             let saved = settings.get("model").and_then(Value::as_str).filter(|label| is_gemini(label)).map(split);
             let (key, value) = match (kind, value) {
-                // The mode that never asks is a setting of its own, over the
-                // other modes.
-                ("permission", mode) if mode.is_some() && mode == MODES.full_access_mode() => (CONFIRMS, Some(NEVER_ASKS.to_string())),
                 ("permission", mode) => {
-                    if settings.get(CONFIRMS).is_some_and(|confirms| confirms == NEVER_ASKS) {
+                    // Set in the terminal, it would undo this choice.
+                    if never_asks(settings) {
                         settings.shift_remove(CONFIRMS);
                     }
                     ("agentMode", mode.map(|mode| if mode == MODES.start { "" } else { mode }.to_string()))
@@ -122,8 +125,20 @@ impl Defaults for Antigravity {
         })
     }
 
-    fn refuses(&self, _: &str, _: &str) -> Option<&'static str> {
-        None
+    /// Its settings can save it only for every chat at once, also for one in
+    /// a mode that asks.
+    fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
+        (kind == "permission" && MODES.full_access_mode() == Some(value))
+            .then_some("Antigravity would then ask for no permission in any chat. Choose this mode in the chat instead.")
+    }
+
+    fn asks_less(&self, account: &Path, mode: &str) -> Option<&'static str> {
+        let asks = MODES.find(mode).is_none_or(|mode| mode.asks != Asks::Never);
+        (asks && never_asks(&saved_settings(account).ok()?)).then_some("Antigravity's settings turn off permission requests.")
+    }
+
+    fn effort_is_of_its_model(&self) -> bool {
+        true
     }
 
     fn for_chat(&self, account: &Path, _: &Path) -> OwnerSettings {
@@ -148,6 +163,13 @@ mod tests {
         [("gemini-4-neon", "Gemini Neon"), ("gemini-4-carbon", "Gemini Carbon"), ("gemini-pro-orchestrator", "Orchestrator (Carbon)")]
             .map(|(value, name)| json!({"value": value, "displayName": name}))
             .into()
+    }
+
+    fn holding(settings: &Value) -> tempfile::TempDir {
+        let account = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(account.path().join("antigravity-cli")).unwrap();
+        std::fs::write(settings_file(account.path()), settings.to_string()).unwrap();
+        account
     }
 
     #[test]
@@ -189,32 +211,43 @@ mod tests {
     }
 
     #[test]
-    fn a_default_that_never_asks_ends_with_the_next_default() {
-        let account = tempfile::tempdir().unwrap();
-        let steps = [
-            (Some("plan"), json!({"agentMode": "plan"})),
-            (Some("skip-permissions"), json!({"agentMode": "plan", "toolPermission": "always-proceed"})),
-            (Some("auto"), json!({"agentMode": "auto"})),
-            (Some("skip-permissions"), json!({"agentMode": "auto", "toolPermission": "always-proceed"})),
-            (None, json!({})),
-        ];
-        for (mode, kept) in steps {
+    fn a_default_mode_works_whatever_the_terminal_chose() {
+        for (saved, mode, kept) in [
+            (json!({}), Some("plan"), json!({"agentMode": "plan"})),
+            (json!({"toolPermission": "always-proceed"}), Some("auto"), json!({"agentMode": "auto"})),
+            (json!({"toolPermission": "always-proceed", "agentMode": "auto"}), None, json!({})),
+            (json!({"toolPermission": "strict"}), Some("plan"), json!({"toolPermission": "strict", "agentMode": "plan"})),
+        ] {
+            let account = holding(&saved);
             Defaults::write(&Antigravity, account.path(), "permission", mode, &rows()).unwrap();
-            assert_eq!(Value::Object(saved_settings(account.path()).unwrap()), kept, "{mode:?}");
+            assert_eq!(Value::Object(saved_settings(account.path()).unwrap()), kept, "{saved} {mode:?}");
             assert_eq!(Defaults::read(&Antigravity, account.path()).unwrap().permission_mode.as_deref(), mode);
         }
-        std::fs::write(settings_file(account.path()), r#"{"toolPermission": "strict"}"#).unwrap();
-        Defaults::write(&Antigravity, account.path(), "permission", Some("plan"), &rows()).unwrap();
-        assert_eq!(Value::Object(saved_settings(account.path()).unwrap()), json!({"toolPermission": "strict", "agentMode": "plan"}));
+    }
+
+    /// A default of it would also silence the chats in the other modes.
+    #[test]
+    fn the_mode_that_never_asks_is_no_default() {
+        assert!(Antigravity.refuses("permission", "skip-permissions").is_some());
+        for mode in MODES.known.iter().filter(|mode| mode.asks != Asks::Never) {
+            assert_eq!(Antigravity.refuses("permission", mode.id), None, "{}", mode.id);
+        }
+        assert_eq!(Antigravity.refuses("effort", "high"), None);
+    }
+
+    #[test]
+    fn a_chat_is_told_when_the_account_never_asks() {
+        let told = |settings: Value, mode: &str| Antigravity.asks_less(holding(&settings).path(), mode).is_some();
+        let never = json!({"toolPermission": "always-proceed"});
+        assert!(told(never.clone(), "default") && told(never.clone(), "plan") && told(never.clone(), ""));
+        assert!(!told(never, "skip-permissions"), "the mode says it");
+        assert!(!told(json!({"toolPermission": "strict"}), "default") && !told(json!({}), "default"));
     }
 
     #[test]
     fn what_the_terminal_chose_is_read_as_the_default() {
         let read = |settings: Value| {
-            let account = tempfile::tempdir().unwrap();
-            std::fs::create_dir_all(account.path().join("antigravity-cli")).unwrap();
-            std::fs::write(settings_file(account.path()), settings.to_string()).unwrap();
-            let read = Defaults::read(&Antigravity, account.path()).unwrap();
+            let read = Defaults::read(&Antigravity, holding(&settings).path()).unwrap();
             [read.model, read.effort, read.permission_mode].map(Option::unwrap_or_default)
         };
         assert_eq!(read(json!({"model": "Gemini Neon (Extra)", "agentMode": "plan"})), ["Gemini Neon", "xhigh", "plan"]);

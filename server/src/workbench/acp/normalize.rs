@@ -6,7 +6,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
@@ -302,9 +302,14 @@ impl AcpNormalizer {
      */
     pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
         let mut said = self.reader(provider).read(call);
-        // A path under the chat's folder is shown from that folder.
-        if let Some(title) = said.call.as_mut().and_then(|call| call.title.as_mut()) {
-            *title = title.replacen(&format!("{}/", self.cwd.display()), "", 1);
+        // The path of a file under the chat's folder is shown from that folder.
+        if let Some(tools::Call { title: Some(title), input, .. }) = &mut said.call {
+            if let Some(file) = input["file_path"].as_str() {
+                let from_folder = Path::new(file).strip_prefix(&self.cwd).ok().and_then(Path::to_str).filter(|path| !path.is_empty());
+                if let Some((action, path)) = title.strip_suffix(file).zip(from_folder) {
+                    *title = format!("{action}{path}");
+                }
+            }
         }
         Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call, plan: said.plan }
     }
@@ -2715,6 +2720,8 @@ impl AcpNormalizer {
         let said = Self::acp_error_reads(error);
         let raw = json!({"error":error});
         let failure = Self::refusal(provider, error);
+        // The error already says why. The reader learns that the turn is over.
+        self.reader(provider).turn_ended(&raw, "");
         let mut events = self.end_turn(session_id, provider, &raw, failure, true);
         events.pop();
         let spoken_for = events.iter().any(|event| {
@@ -4893,6 +4900,21 @@ mod tests {
             "_meta":{"claudeCode":{"toolName":"Read","parentToolUseId":"task-call"}}}
         }));
         assert_eq!(serde_json::to_value(&read[0]).unwrap()["parentToolCallId"], "agent-1");
+    }
+
+    /// Only a file has a path from the chat's folder. Another folder, an
+    /// address or a command may have the same words in it.
+    #[test]
+    fn a_question_shows_the_path_of_a_file_from_the_chats_folder() {
+        let mut normalizer = AcpNormalizer::new("/work".into());
+        let mut title = |input: Value| {
+            let call = json!({"toolCallId":"call", "title":"Permission", "kind":"other", "rawInput":input});
+            normalizer.asking("antigravity", &call).call.unwrap().title.unwrap()
+        };
+        assert_eq!(title(json!({"Path":"/work/src/main.rs"})), "Read src/main.rs");
+        assert_eq!(title(json!({"Path":"/home/me/work/secret"})), "Read /home/me/work/secret");
+        assert_eq!(title(json!({"Path":"/work"})), "Read /work");
+        assert_eq!(title(json!({"Url":"https://example.com/work/page"})), "Fetch https://example.com/work/page");
     }
 
     /**

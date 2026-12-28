@@ -25,10 +25,16 @@ const asChoices = (rows: (ModelChoice | EffortChoice)[] | undefined): Choice[] =
 
 /**
  * `profileId` is the account; `projectPath` the project whose own settings
- * may limit the models, or nothing for an account-wide setting. Pass no
+ * may limit the models, or nothing for an account-wide setting. The efforts
+ * are those of `model`, or of the model the account starts on. Pass no
  * provider to read nothing.
  */
-export function useProviderModels(provider: Provider | null | undefined, profileId?: string | null, projectPath?: string): ProviderModels {
+export function useProviderModels(
+  provider: Provider | null | undefined,
+  profileId?: string | null,
+  projectPath?: string,
+  model?: string | null,
+): ProviderModels {
   const [offer, setOffer] = useState<ProviderModels>(NONE);
   const revision = useModelsRevision(provider);
   useEffect(() => {
@@ -42,6 +48,7 @@ export function useProviderModels(provider: Provider | null | undefined, profile
       provider,
       profileId: profileId ?? null,
       ...(projectPath ? { projectPath } : {}),
+      ...(model ? { model } : {}),
     })
       .then((answer) => {
         if (!gone) setOffer({ models: asChoices(answer.models), efforts: asChoices(answer.efforts) });
@@ -52,6 +59,6 @@ export function useProviderModels(provider: Provider | null | undefined, profile
     return () => {
       gone = true;
     };
-  }, [provider, profileId, projectPath, revision]);
+  }, [provider, profileId, projectPath, model, revision]);
   return offer;
 }

@@ -31,6 +31,36 @@ async fn a_default_model_and_its_effort_are_two_settings() {
     assert!(app.refusal(json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": "model"})).await.contains("value"));
 }
 
+/// Not every model has every effort, and the last chat may have run another.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_default_effort_is_one_of_the_default_models() {
+    let app = app().await;
+    let efforts = async |model: Value| {
+        let lists = app.command(json!({"type": "provider.models", "provider": PROVIDER, "profileId": null, "model": model})).await;
+        assert!(!lists["models"].as_array().unwrap().is_empty(), "{lists}");
+        lists["efforts"].as_array().unwrap().iter().map(|effort| effort["value"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(efforts(Value::Null).await, ["low", "medium", "high", "xhigh"], "of the model the account starts on");
+    assert_eq!(efforts(json!("gemini-4-carbon")).await, ["low", "medium", "high"]);
+    assert_eq!(efforts(json!("gemini-pro-orchestrator")).await, [""; 0]);
+    let default = |kind: &str, value: &str| json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": kind, "value": value});
+    app.command(default("model", "gemini-4-carbon")).await;
+    let refused = app.refusal(default("effort", "xhigh")).await;
+    assert!(refused.contains("Gemini Carbon"), "{refused}");
+    let file = app.gemini().join("antigravity-cli/settings.json");
+    assert_eq!(read_json(&file)["model"], "Gemini Carbon (High)");
+    app.command(default("model", "gemini-4-neon")).await;
+    app.command(default("effort", "xhigh")).await;
+    assert_eq!(read_json(&file)["model"], "Gemini Neon (Extra)");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_that_never_asks_cannot_be_the_default() {
+    let app = app().await;
+    app.refusal(json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": "permission", "value": "skip-permissions"})).await;
+    assert!(!app.gemini().join("antigravity-cli/settings.json").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broken_settings_file_is_reported_and_not_replaced() {
     let app = app_with(|root| write(&root.join("home/.gemini/antigravity-cli/settings.json"), "{ not json")).await;

@@ -72,6 +72,7 @@ function ChoiceControl({
   id,
   scope,
   provider,
+  model,
 }: {
   control: Extract<Control, { kind: 'choice' }>;
   value: unknown;
@@ -79,10 +80,12 @@ function ChoiceControl({
   id: string;
   scope: Scope;
   provider: Provider;
+  /** The model whose efforts are offered. */
+  model?: string;
 }) {
   const text = asText(value);
   const listed = control.plus !== undefined;
-  const offered = useProviderModels(listed ? provider : null, scope.profileId, scope.kind === 'project' ? scope.projectPath : undefined);
+  const offered = useProviderModels(listed ? provider : null, scope.profileId, scope.kind === 'project' ? scope.projectPath : undefined, model);
   const own =
     control.plus === 'models'
       ? offered.models.filter((c) => c.value !== 'default')
@@ -294,6 +297,7 @@ function SettingControl({
   id,
   scope,
   provider,
+  defaults,
 }: {
   def: SettingDef;
   value: unknown;
@@ -301,10 +305,21 @@ function SettingControl({
   id: string;
   scope: Scope;
   provider: Provider;
+  defaults: ProviderDefaultsReply | null;
 }) {
   switch (def.control.kind) {
     case 'choice':
-      return <ChoiceControl control={def.control} value={value} onChange={onChange} id={id} scope={scope} provider={provider} />;
+      return (
+        <ChoiceControl
+          control={def.control}
+          value={value}
+          onChange={onChange}
+          id={id}
+          scope={scope}
+          provider={provider}
+          model={def.default === 'effort' ? defaults?.defaultModel?.value : undefined}
+        />
+      );
     case 'toggle':
       return <ToggleControl value={value} onChange={onChange} id={id} />;
     case 'text':
@@ -460,7 +475,7 @@ export function ProviderSettingsPanel({
                     </>
                   }
                 >
-                  <SettingControl def={def} value={own} onChange={(v) => change(def, v)} id={id} scope={scope} provider={provider} />
+                  <SettingControl def={def} value={own} onChange={(v) => change(def, v)} id={id} scope={scope} provider={provider} defaults={defaults} />
                 </SettingRow>
               );
             })}

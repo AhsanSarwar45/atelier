@@ -35,19 +35,9 @@ impl Usage for Antigravity {
 
     fn read<'a>(&'a self, account: &'a Account, folder: &'a Path) -> BoxFuture<'a, Result<PlanUsage, Miss>> {
         Box::pin(async move {
-            let at = Utc::now().to_rfc3339();
-            let ready = match run(&["usage", "--json"])?.on(account).await {
-                Err(refusal) if refusal.sign_in => return Ok(PlanUsage::none(None, at)),
-                ready => ready?,
-            };
-            let cwd = crate::workbench::profiles::account_folder();
-            let (ended, credits) = tokio::join!(plain::output(&ready, &cwd, WITHIN), credits(account, folder, &cwd));
-            let ended = ended?;
-            if ended.status.success() {
-                let answer = serde_json::from_slice(&ended.stdout).map_err(|_| "Couldn't load Antigravity's usage.".to_string())?;
-                return Ok(PlanUsage { credits, ..usage(&answer, at) });
-            }
-            if String::from_utf8_lossy(&ended.stderr).contains(NO_PLAN) { Ok(PlanUsage::none(None, at)) } else { Err(Miss::Failed(plain::failure(&ready, &ended))) }
+            let (limits, credits) = tokio::join!(limits(account), credits(account, folder));
+            let limits = limits?;
+            Ok(PlanUsage { credits: credits.filter(|_| limits.available), ..limits })
         })
     }
 
@@ -64,11 +54,26 @@ impl Usage for Antigravity {
     }
 }
 
+/// The limits of an account's plan. Not available for an account without one.
+async fn limits(account: &Account) -> Result<PlanUsage, Miss> {
+    let at = Utc::now().to_rfc3339();
+    let ready = match run(&["usage", "--json"])?.on(account).await {
+        Err(refusal) if refusal.sign_in => return Ok(PlanUsage::none(None, at)),
+        ready => ready?,
+    };
+    let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
+    if ended.status.success() {
+        let answer = serde_json::from_slice(&ended.stdout).map_err(|_| "Couldn't load Antigravity's usage.".to_string())?;
+        return Ok(usage(&answer, at));
+    }
+    if String::from_utf8_lossy(&ended.stderr).contains(NO_PLAN) { Ok(PlanUsage::none(None, at)) } else { Err(Miss::Failed(plain::failure(&ready, &ended))) }
+}
+
 /// The credits an account can go on with once its plan is used up. None for an
 /// account without any, such as one of a company.
-async fn credits(account: &Account, folder: &Path, cwd: &Path) -> Option<PlanCredits> {
+async fn credits(account: &Account, folder: &Path) -> Option<PlanCredits> {
     let ready = run(&["-p", "/credits", "--output-format", "json"]).ok()?.on(account).await.ok()?;
-    let ended = plain::output(&ready, cwd, WITHIN).await.ok()?;
+    let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await.ok()?;
     let left = left_of(&serde_json::from_slice(&ended.stdout).ok()?)?;
     let enabled = saved_settings(folder).is_ok_and(|settings| settings.get(USES_CREDITS) == Some(&Value::Bool(true)));
     Some(PlanCredits { enabled, percent: None, used: None, limit: None, currency: None, left: Some(left) })
@@ -87,8 +92,7 @@ pub async fn with_the_reset(account: &Account, told: Option<Failure>) -> Option<
     if failure.kind != Kind::Limit || failure.resets.is_some() {
         return Some(failure);
     }
-    let folder = crate::workbench::profiles::account_folder();
-    if let Ok(Ok(left)) = tokio::time::timeout(SOON, Antigravity.read(account, &folder)).await {
+    if let Ok(Ok(left)) = tokio::time::timeout(SOON, limits(account)).await {
         if let Some((window, at)) = used_up(&left) {
             failure.window = Some(window.into());
             failure.resets = Some(failure::Resets::At(at));

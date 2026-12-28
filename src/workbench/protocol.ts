@@ -1473,7 +1473,8 @@ export type WbpCommand =
    *  A workflow, which has no chat, names its project instead. */
   | { type: 'workers.models'; sessionId: string; provider: Provider; profileId?: string | null }
   | { type: 'workers.models'; projectId: string; projectPath: string; provider: Provider; profileId?: string | null }
-  | { type: 'provider.models'; provider: Provider; profileId?: string | null; projectPath?: string }
+  /** The efforts are those of `model`, or of the model the account starts on. */
+  | { type: 'provider.models'; provider: Provider; profileId?: string | null; projectPath?: string; model?: string }
   | { type: 'session.model'; sessionId: string; model: string }
   | { type: 'session.effort'; sessionId: string; effort: string }
   /** A `provider` other than the chat's own moves the chat to that provider. */

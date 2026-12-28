@@ -386,6 +386,14 @@ impl Defaults for MadeUp {
         None
     }
 
+    fn asks_less(&self, _: &Path, _: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn effort_is_of_its_model(&self) -> bool {
+        false
+    }
+
     fn for_chat(&self, account: &Path, _: &Path) -> OwnerSettings {
         OwnerSettings { model: Defaults::read(self, account).ok().and_then(|saved| saved.model), permission_mode: None, effort: None }
     }

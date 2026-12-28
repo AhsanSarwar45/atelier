@@ -113,11 +113,13 @@ class Account:
 
     def last_model(self):
         """The model last chosen in the terminal, kept in the settings by its label."""
+        return by_label(self.setting('model')) or ('gemini-4-neon', 'high')
+
+    def setting(self, key):
         try:
-            label = json.loads((self.data / 'settings.json').read_text()).get('model')
+            return json.loads((self.data / 'settings.json').read_text()).get(key)
         except (OSError, ValueError):
-            label = None
-        return by_label(label) or ('gemini-4-neon', 'high')
+            return None
 
 
 # --- saved conversations ----------------------------------------------------
@@ -427,7 +429,7 @@ class Server:
         row = {'toolCallId': call, 'name': name, 'args': args, 'kind': kind, 'title': title, 'rawInput': args,
                **({'locations': [{'path': path} for path in locations]} if locations else {})}
         self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
-        if ask and not self.never_ask:
+        if ask and not self.never_ask and self.account.setting('toolPermission') != 'always-proceed':
             self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'pending'})
             log(event='asked', tool=name, email=self.account.email())
             answer = self.ask('session/request_permission', {
@@ -737,6 +739,9 @@ def conversations(account, args):
         ids = [word for word in args[1:] if not word.startswith('-')]
         if ids and args.index(ids[0]) < max(args.index(flag) for flag in args if flag.startswith('-')):
             fail('flags must come before the ids', 2)
+        for conversation in ids:
+            if not (account.data / 'conversations' / f'{conversation}.db').exists():
+                fail(f'conversation "{conversation}" not found')
         for conversation in ids:
             log(event='cleaned', conversation=conversation, email=account.email())
             (account.data / 'conversations' / f'{conversation}.db').unlink(missing_ok=True)

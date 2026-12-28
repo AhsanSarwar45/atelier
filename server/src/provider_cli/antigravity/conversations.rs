@@ -27,16 +27,13 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
     }
     let all = with_subagents(folder, conversation);
     // It deletes the subagents by itself, but not the agents of workflows.
-    let mut command = vec!["conversations", "clean", "--yes", conversation];
-    command.extend(all.iter().map(String::as_str).filter(|id| *id != conversation));
-    let ready = run(&command)?.unconfirmed(account)?;
-    let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
-    let said = [&ended.stdout[..], &ended.stderr].map(String::from_utf8_lossy).concat();
-    if left_out(&said) {
-        return Err("The chat is open in another terminal. Close it there first.".into());
-    }
-    if !ended.status.success() && !said.contains("not found") {
-        return Err(plain::failure(&ready, &ended));
+    let mut ids = vec![conversation];
+    ids.extend(all.iter().map(String::as_str).filter(|id| *id != conversation));
+    // It deletes none of them when it no longer has one.
+    if !clean(account, &ids).await? && ids.len() > 1 {
+        for id in &ids {
+            clean(account, &[id]).await?;
+        }
     }
     // It leaves these.
     for conversation in all {
@@ -46,6 +43,21 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
         }
     }
     Ok(())
+}
+
+/// Have the program delete conversations. False when it does not have all of
+/// them, and then it deletes none.
+async fn clean(account: &Account, conversations: &[&str]) -> Result<bool, String> {
+    let ready = run(&[&["conversations", "clean", "--yes"], conversations].concat())?.unconfirmed(account)?;
+    let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
+    let said = [&ended.stdout[..], &ended.stderr].map(String::from_utf8_lossy).concat();
+    if left_out(&said) {
+        return Err("The chat is open in another terminal. Close it there first.".into());
+    }
+    if !ended.status.success() && !said.contains("not found") {
+        return Err(plain::failure(&ready, &ended));
+    }
+    Ok(ended.status.success())
 }
 
 /// Whether the program says that it deleted nothing because the conversation is

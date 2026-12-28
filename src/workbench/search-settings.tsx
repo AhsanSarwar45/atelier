@@ -103,7 +103,7 @@ export function SearchSettings() {
   const choices = useShortRunChoices(settings?.provider);
   const provider = providerCan(providers, settings?.provider, 'shortRuns') ? settings?.provider : null;
   const { profiles } = useProfiles(providerCan(providers, provider, 'accounts') ? provider : null);
-  const offered = useProviderModels(provider, settings?.profile);
+  const offered = useProviderModels(provider, settings?.profile, undefined, settings?.model);
 
   if (unread) {
     return (

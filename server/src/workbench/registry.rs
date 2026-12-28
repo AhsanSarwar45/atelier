@@ -1746,7 +1746,7 @@ impl WorkbenchRegistry {
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default();
-        let lists = super::provider_models::lists(&self.database, provider, profile, &project_path).await;
+        let lists = super::provider_models::lists(&self.database, provider, profile, &project_path, None).await;
         let list = |field: &str| match &lists[field] {
             Value::Array(items) => Value::Array(items.clone()),
             _ => json!([]),
@@ -1759,7 +1759,7 @@ impl WorkbenchRegistry {
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default();
-        super::provider_models::lists(&self.database, provider, profile, "").await["models"]
+        super::provider_models::lists(&self.database, provider, profile, "", None).await["models"]
             .as_array()
             .cloned()
             .unwrap_or_default()
@@ -1780,16 +1780,32 @@ impl WorkbenchRegistry {
         Ok(answer)
     }
 
+    /// Refuse a default effort that the default model lacks, for a provider
+    /// that saves the two together.
+    async fn check_default_effort(&self, command: &Command, provider: &str, rows: &[Value], saved: Option<&str>, effort: &str) -> Result<(), String> {
+        let together = crate::provider_cli::find(&ProviderId::stored(provider))?.defaults().yes().is_some_and(|defaults| defaults.effort_is_of_its_model());
+        let default = model_rows::default_model(provider, rows, saved);
+        let Some(model) = default["value"].as_str().filter(|_| together) else { return Ok(()) };
+        let profile = Self::maybe(command, "profileId").filter(|id| *id != super::profiles::SYSTEM).unwrap_or_default();
+        let efforts = super::provider_models::efforts_of(provider, profile, "", model).await;
+        let lacks = efforts.as_ref().and_then(Value::as_array).is_some_and(|efforts| !efforts.iter().any(|row| row["value"] == effort));
+        if lacks {
+            return Err(format!("The default model, {}, does not have this effort.", default["displayName"].as_str().unwrap_or(model)));
+        }
+        Ok(())
+    }
+
     /// The models and efforts an account offers, for a setting that picks a
     /// default before any chat runs. Read from the provider's CLI; the app
-    /// keeps no list of its own (`workbench::provider_models`).
+    /// keeps no list of its own (`workbench::provider_models`). With a `model`,
+    /// the efforts are the ones of that model.
     async fn provider_models(&self, command: &Command) -> Result<Value, String> {
         let provider = Self::field(command, "provider")?;
         let profile = Self::maybe(command, "profileId")
             .filter(|id| *id != super::profiles::SYSTEM)
             .unwrap_or_default();
         let project_path = Self::maybe(command, "projectPath").unwrap_or_default();
-        Ok(super::provider_models::lists(&self.database, provider, profile, project_path).await)
+        Ok(super::provider_models::lists(&self.database, provider, profile, project_path, Self::maybe(command, "model")).await)
     }
 
     async fn set_workers(&self, command: &Command) -> Result<Value, String> {
@@ -2781,6 +2797,9 @@ impl WorkbenchRegistry {
                 // A row can be an alias the provider moves. The star is kept
                 // on the model it was put on.
                 let exact = if kind == "model" { model_rows::exact(provider, &rows, value) } else { value.to_string() };
+                if kind == "effort" {
+                    self.check_default_effort(command, provider, &rows, files.read(provider)?.model.as_deref(), value).await?;
+                }
                 self.with_default_model(command, provider, files.write(provider, kind, &exact, &rows)?).await
             }
             CommandKind::ProviderAuthenticate => {

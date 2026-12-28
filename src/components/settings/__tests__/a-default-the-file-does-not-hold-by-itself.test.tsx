@@ -36,6 +36,7 @@ const efforts = [
   { value: 'low', displayName: 'Low' },
   { value: 'high', displayName: 'High' },
 ];
+const ofBig = [efforts[0]];
 
 let saved: { model: string | null; effort: string | null };
 let written: unknown[];
@@ -43,8 +44,8 @@ let written: unknown[];
 beforeEach(() => {
   written = [];
   vi.stubGlobal('fetch', async (_url: string, init?: { body?: string }) => {
-    const { type, kind, value } = JSON.parse(init?.body ?? '{}') as { type: string; kind: string; value: string | null };
-    if (type === 'provider.models') return new Response(JSON.stringify({ models, efforts }));
+    const { type, kind, value, model } = JSON.parse(init?.body ?? '{}') as { type: string; kind: string; value: string | null; model?: string };
+    if (type === 'provider.models') return new Response(JSON.stringify({ models, efforts: model === 'big-4' ? ofBig : efforts }));
     if (type === 'provider-settings.read') {
       return new Response(JSON.stringify({ files: [{ layer: 'user', path: '/s', exists: true, writable: true, value: { model: 'Big (Low)' } }] }));
     }
@@ -88,6 +89,20 @@ it('names a saved model the account no longer offers', async () => {
   saved = { model: 'Old', effort: null };
   draw();
   expect(await setting('Model')).toHaveTextContent('Old');
+});
+
+it('offers the efforts of the default model', async () => {
+  saved = { model: 'Big', effort: 'low' };
+  draw();
+  const offered = async () => {
+    fireEvent.keyDown(await setting('Effort'), { key: 'Enter' });
+    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    return names;
+  };
+  await waitFor(async () => expect(await offered()).toEqual(['Not set', 'Low']));
+  await pick('Model', 'Small');
+  await waitFor(async () => expect(await offered()).toEqual(['Not set', 'Low', 'High']));
 });
 
 it('saves a choice as the default, and takes it back', async () => {

@@ -388,6 +388,14 @@ impl Defaults for Claude {
         }
     }
 
+    fn asks_less(&self, _account: &Path, _mode: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn effort_is_of_its_model(&self) -> bool {
+        false
+    }
+
     fn for_chat(&self, account: &Path, project: &Path) -> OwnerSettings {
         read_owner_settings(account, project)
     }

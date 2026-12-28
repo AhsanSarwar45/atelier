@@ -93,6 +93,22 @@ async fn each_permission_mode_reaches_the_agent() {
     }
 }
 
+/// The terminal can turn off the questions of a whole account, in every mode.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_says_that_the_accounts_settings_turn_off_its_questions() {
+    let app = app_with(|root| write(&root.join("home/.gemini/antigravity-cli/settings.json"), r#"{"toolPermission":"always-proceed"}"#)).await;
+    let mut chat = app.chat_with(json!({"permissionMode": "default"})).await;
+    chat.send("SCENE-TWOCOMMANDS").await;
+    let turn = chat.rest().await;
+    assert!(of_type(&turn, "ask.permission").is_empty() && text(&turn) == "Two commands ran.");
+    chat.command("session.reload", json!({})).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    assert_eq!(app.events("started").iter().filter(|start| start["neverAsk"] == false).count(), 2, "the agent started again");
+    let drawn = app.drawn(&chat.id).await.to_string();
+    assert_eq!(drawn.matches("turn off permission requests").count(), 1, "{drawn}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_mode_that_never_asks_never_asks() {
     let app = app().await;

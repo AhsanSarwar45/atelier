@@ -67,6 +67,8 @@ struct Running {
     /// What its call gave, as far as the transcript has it.
     gave: Option<workflows::Begun>,
     looked: Option<Instant>,
+    /// The call completed before the transcript had what it gave.
+    unread: bool,
 }
 
 /// The subagent's conversation that a call or a message belongs to, by its id.
@@ -228,7 +230,7 @@ impl AntigravityReader {
             }
         }
         if of.is_none() {
-            if let Some(running) = self.runs.iter().find(|running| running.run.has(conversation)).or(self.runs.last()) {
+            if let Some(running) = self.runs.iter().find(|running| running.run.has(conversation)).or(self.runs.iter().rfind(|running| !running.unread)) {
                 return Some(running.run.call.clone());
             }
         }
@@ -254,7 +256,7 @@ impl AntigravityReader {
         match (place, ended) {
             (None, None) if update["sessionUpdate"] == "tool_call" => {
                 let input = update["rawInput"].clone();
-                self.runs.push(Running { run: workflows::Run::new(&chat.account, id, &input), input, gave: None, looked: None });
+                self.runs.push(Running { run: workflows::Run::new(&chat.account, id, &input), input, gave: None, looked: None, unread: false });
             }
             (Some(place), Some(ended)) => {
                 let mut running = self.runs.remove(place);
@@ -266,6 +268,10 @@ impl AntigravityReader {
                     Some(why) => State::Failed(why),
                     None => State::Stopped,
                 };
+                if ended == "completed" && running.gave.is_none() {
+                    self.runs.push(Running { unread: true, ..running });
+                    return;
+                }
                 said.run = running.run.told(state);
                 if ended == "completed" {
                     said.answer = said.run.as_ref().and_then(|run| run.result.clone());
@@ -278,10 +284,26 @@ impl AntigravityReader {
     /// How far a run is that was not looked at for a while.
     fn progress(&mut self) -> Option<reader::Run> {
         let chat = self.chat.as_mut()?;
-        let running = self.runs.iter_mut().find(|running| running.looked.is_none_or(|looked| looked.elapsed() >= LOOK_EVERY))?;
-        chat.look_at(running);
-        running.looked = running.run.log.is_some().then(Instant::now);
-        running.run.told(State::Running)
+        let due = |running: &Running| running.looked.is_none_or(|looked| looked.elapsed() >= LOOK_EVERY);
+        for place in 0..self.runs.len() {
+            let running = &mut self.runs[place];
+            if !due(running) {
+                continue;
+            }
+            chat.look_at(running);
+            running.looked = running.run.log.is_some().then(Instant::now);
+            let told = match &running.gave {
+                Some(gave) if running.unread => running.run.told(State::Done(&gave.said)),
+                _ => running.run.told(State::Running),
+            };
+            if told.is_some() {
+                if running.unread && running.gave.is_some() {
+                    self.runs.remove(place);
+                }
+                return told;
+            }
+        }
+        None
     }
 
     fn subagent(&mut self, id: &str, name: &str, update: &Value, said: &mut Said) {
