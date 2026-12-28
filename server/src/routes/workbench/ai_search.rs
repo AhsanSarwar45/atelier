@@ -59,10 +59,12 @@ impl Source for Chats {
             Some((_, name)) => format!("Search the chats of the {name} project; chats of other projects cannot be reached from here."),
             None => "Search every chat.".to_string(),
         };
+        let providers: Vec<&str> = crate::provider_cli::all().iter().map(|cli| cli.about().id).collect();
+        let providers = providers.join(", ");
         json!([
             {
                 "name": "search_chats",
-                "description": format!("{searches} Every word must appear somewhere in a chat. Supports \"phrases\", -word, title:, me:, agent:, tool:, project:, provider:, after:, before: and card:. Returns each chat once with its id, title, project, provider, last activity, match count and up to three snippets."),
+                "description": format!("{searches} Every word must appear somewhere in a chat. Supports \"phrases\", -word, title:, me:, agent:, tool:, project:, provider: ({providers}), after:, before: and card:. Returns each chat once with its id, title, project, provider, last activity, match count and up to three snippets."),
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -270,6 +272,8 @@ mod tests {
         let tools = tools.as_array().unwrap();
         assert_eq!(tools.len(), 2);
         assert!(tools.iter().all(|tool| tool["annotations"]["readOnlyHint"] == true));
+        let said = tools[0]["description"].as_str().unwrap();
+        assert!(crate::provider_cli::all().iter().all(|cli| said.contains(cli.about().id)), "{said}");
     }
 
     #[test]

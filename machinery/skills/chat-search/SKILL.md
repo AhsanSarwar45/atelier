@@ -26,13 +26,13 @@ The query understands:
 |---|---|
 | `loader crash` | chats with both words |
 | `"exact phrase"` | the words together |
-| `-codex` | chats without the word |
+| `-loader` | chats without the word |
 | `title:loader` | the word in the title |
 | `me:why` | the word in what the user said |
 | `agent:fixed` | the word in what the agent said |
 | `tool:cargo` | the word in a command or file path an agent used |
 | `project:web` | chats in a project, by name |
-| `provider:claude` | chats with one provider (`claude`, `codex`, `local`) |
+| `provider:NAME` | chats with one provider; the tool's description lists their names |
 | `after:7d` `after:2026-09-01` `before:2026-09-10` | chats by date |
 
 `read_chat` takes `id`, and optionally `offset` and `limit`. It returns the

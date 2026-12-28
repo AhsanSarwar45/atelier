@@ -14,14 +14,15 @@ import { Separator } from '@/components/ui/separator';
 import { apiUrl } from '@/lib/api-base';
 import { cn } from '@/lib/utils';
 import { presentationAssetUrl } from '@/workbench/attachment-store';
-import type { ChartWidget, ChatWidget, ExplainerWidget } from '@/workbench/chat-widgets';
+import type { ChartWidget, ChatWidget, ControlWidget, ExplainerWidget } from '@/workbench/chat-widgets';
+import { appControl } from '@/workbench/controls/app-controls';
 import { ControlBody } from '@/workbench/controls/control-body';
-import { APP_CONTROLS } from '@/workbench/controls.generated';
 import { GridCard } from '@/workbench/grids/grid-card';
 import { ImageComparisonView } from '@/workbench/image-comparison';
 import { ImageViewer } from '@/workbench/image-viewer';
 import { useOpenPath } from '@/workbench/open-path';
 import type { LookableImage } from '@/workbench/protocol';
+import { useProviderList } from '@/workbench/providers';
 import { RootGrantLine } from '@/workbench/root-access/root-grant-line';
 import { ProposalCard, TaskCard } from '@/workbench/tasks/task-card';
 import { TaskEventRow } from '@/workbench/tasks/task-event-row';
@@ -282,6 +283,15 @@ function Explainer({ widget }: { widget: ExplainerWidget }) {
   );
 }
 
+function Control({ widget }: { widget: ControlWidget }) {
+  const control = appControl(widget.control, useProviderList());
+  return (
+    <WidgetFrame kind="control" control={widget.control} title={control?.title}>
+      <ControlBody widget={widget} control={control} />
+    </WidgetFrame>
+  );
+}
+
 export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
   const [looking, setLooking] = useState<LookableImage | null>(null);
   if (widget.type === 'artifact') return (
@@ -293,11 +303,7 @@ export function ChatWidgetView({ widget }: { widget: ChatWidget }) {
   // The grant itself is pinned in the chat's Root access bar; here, where
   // the agent asked, it is one line.
   if (widget.type === 'root-grant') return <RootGrantLine id={widget.id} />;
-  if (widget.type === 'control') return (
-    <WidgetFrame kind="control" control={widget.control} title={APP_CONTROLS.find((c) => c.id === widget.control)?.title}>
-      <ControlBody widget={widget} />
-    </WidgetFrame>
-  );
+  if (widget.type === 'control') return <Control widget={widget} />;
   // A task prints one card, when it is created; every later change is a line.
   if (widget.type === 'task' && widget.task && widget.event !== 'create') return (
     <TaskEventRow task={widget.task} event={widget.event} detail={widget.detail} />

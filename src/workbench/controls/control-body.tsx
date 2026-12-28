@@ -9,7 +9,7 @@ import type { ControlWidget } from '@/workbench/chat-widgets';
 import { CommitMessageSettings } from '@/workbench/commit-message-settings';
 import { McpServerControl } from '@/workbench/controls/mcp-server-control';
 import { PluginControl } from '@/workbench/controls/plugin-control';
-import { APP_CONTROLS } from '@/workbench/controls.generated';
+import type { AppControl } from '@/workbench/controls/types';
 import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
 import { NewChatSettings } from '@/workbench/new-chat-settings';
@@ -41,15 +41,14 @@ export const GROUP_SECTION: Record<string, string> = {
  * widget does not name (one drawn before the param existed) is left out, so
  * the page uses its own default rather than an empty value.
  */
-export function controlLink(widget: ControlWidget): string {
-  const control = APP_CONTROLS.find((c) => c.id === widget.control);
+function controlLink(widget: ControlWidget, control: AppControl | undefined): string {
   return (control?.link ?? '/settings')
     .replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(widget.params?.[name] ?? ''))
     .replace(/[?&]\w+=(?=&|$)/g, '')
     .replace(/^([^?]*)&/, '$1?');
 }
 
-function Body({ widget }: { widget: ControlWidget }) {
+function Body({ widget, control }: { widget: ControlWidget; control: AppControl | undefined }) {
   const params = widget.params ?? {};
   if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} account={params.account} />;
@@ -59,18 +58,17 @@ function Body({ widget }: { widget: ControlWidget }) {
     // The group's own bottom margin is for a page of groups; here the link follows.
     return group ? <div data-testid={`settings-group-${params.group}`} className="[&>section]:mb-0">{group()}</div> : null;
   }
-  const control = APP_CONTROLS.find((c) => c.id === widget.control);
   return control ? <p className="text-sm text-t-tertiary">{control.summary}</p> : null;
 }
 
 /** A control's live body, then the link to its page; the link stays if the body fails. */
-export function ControlBody({ widget }: { widget: ControlWidget }) {
+export function ControlBody({ widget, control }: { widget: ControlWidget; control: AppControl | undefined }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <ErrorBoundary label="This control">
-        <Body widget={widget} />
+        <Body widget={widget} control={control} />
       </ErrorBoundary>
-      <a href={controlLink(widget)} className="self-start text-sm font-medium text-info underline-offset-4 hover:underline">
+      <a href={controlLink(widget, control)} className="self-start text-sm font-medium text-info underline-offset-4 hover:underline">
         Open in settings
       </a>
     </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChatWidget } from '@/workbench/chat-widgets';
-import { APP_CONTROLS } from '@/workbench/controls.generated';
+import { appControls } from '@/workbench/controls/app-controls';
 import type { TranscriptItem, TranscriptMessage, TranscriptTool } from '@/workbench/fold';
 import { withPresented } from '@/workbench/presented';
 
@@ -17,7 +17,7 @@ const tool = (command: string, presented: ChatWidget[]): TranscriptTool => ({
 const drawn = (items: TranscriptItem[]) =>
   items.filter((item): item is TranscriptMessage => item.kind === 'message' && item.presentedBy === 't1').flatMap((row) => row.widgets);
 
-const handedOver = APP_CONTROLS.flatMap((control) =>
+const handedOver = appControls().flatMap((control) =>
   control.actions
     .filter((action) => action.actor !== 'agent')
     .map((action) => {

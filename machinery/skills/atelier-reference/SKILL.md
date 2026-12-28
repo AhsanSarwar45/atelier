@@ -130,5 +130,5 @@ JavaScript, HTML, arbitrary style sheets, remote resources or package imports.
 The separate `composition` kind contains bundled HTML and JavaScript, executed
 only inside an isolated iframe, with an 8 MiB file limit. Other artifacts stay
 limited to 1 MiB. Unknown fields and broken references are rejected. The
-libraries are built into Atelier, so an artifact renders the same for Codex,
-Claude, and other shell-capable agents.
+libraries are built into Atelier, so an artifact renders the same for the
+agents of every provider.

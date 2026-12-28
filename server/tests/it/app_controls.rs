@@ -41,6 +41,13 @@ fn control<'a>(all: &'a [Value], id: &str) -> &'a Value {
     all.iter().find(|c| c["id"] == id).unwrap_or_else(|| panic!("no control {id} in the list"))
 }
 
+/// The list the screens are built with.
+fn for_screens() -> Value {
+    let out = run(&["app", "controls", "--json", "--for-screens"]);
+    assert!(out.status.success(), "the screens' list of controls failed: {}", text(&out));
+    serde_json::from_slice(&out.stdout).expect("the list is JSON")
+}
+
 /// The widget fences a command printed, read back as JSON.
 fn fences(out: &Output) -> Vec<Value> {
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -186,8 +193,25 @@ fn the_front_ends_control_list_is_the_programs() {
     let file = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/workbench/controls.generated.ts"),
     ).expect("src/workbench/controls.generated.ts exists");
-    let start = file.find('[').expect("the file exports a list");
+    let start = file.find("= [").expect("the file exports a list") + 2;
     let end = file.rfind(']').expect("the list is closed") + 1;
     let generated: Value = serde_json::from_str(&file[start..end]).expect("the exported list is JSON");
-    assert_eq!(generated, Value::Array(controls()), "regenerate with scripts/app-controls.mjs");
+    assert_eq!(generated, for_screens(), "regenerate with scripts/app-controls.mjs");
+}
+
+/// The screens fill in the providers that run, so their list has each
+/// provider's page once and no provider's name.
+#[test]
+fn the_screens_list_names_no_provider() {
+    let screens = for_screens();
+    let ids: Vec<&str> = screens.as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
+    assert!(ids.contains(&"section.{provider}") && ids.contains(&"project-section.{provider}"), "{ids:?}");
+    let all = controls();
+    for one in control(&all, "account")["params"][0]["values"].as_array().unwrap() {
+        let provider = one.as_str().unwrap();
+        assert!(!screens.to_string().contains(provider), "the screens' list names {provider}");
+    }
+    let fixed = |list: &[Value]| list.iter().filter(|c| c["params"].as_array().is_some_and(|p| p.iter().all(|p| p["name"] != "provider"))).count();
+    let own = SECTIONS.iter().chain(PROJECT_SECTIONS).filter(|s| matches!(**s, "claude" | "codex")).count();
+    assert_eq!(fixed(&all) - own, fixed(screens.as_array().unwrap()) - 2, "a control that is about no provider is missing from one list");
 }

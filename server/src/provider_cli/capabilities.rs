@@ -30,7 +30,7 @@ pub trait Releases: Send + Sync {
     fn version(&self, printed: &str) -> Option<String>;
 }
 
-/// Signing in to an account, and running the program as one.
+/// Its accounts: how one signs in, and running the program as one.
 pub trait Accounts: Send + Sync {
     /// Whether an account can be added beside the one the program uses itself.
     fn several(&self) -> Support<()>;

@@ -1,0 +1,58 @@
+import { act, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { ChatWidgetView } from '@/workbench/chat-widget-view';
+import { widget as read } from '@/workbench/chat-widgets';
+import { appControls } from '@/workbench/controls/app-controls';
+import { emptyProviderList, providerList, setProviderList, type ProviderInfo } from '@/workbench/provider-list';
+
+import madeUp from '../../../server/tests/fixtures/made-up/provider.json';
+
+/**
+ * The list of controls the screens are built with names no provider: which
+ * provider has which control is what the server says of the ones it runs.
+ */
+const added = madeUp['made-up'] as unknown as ProviderInfo;
+const id = 'skilltap';
+const page = `section.${added.provider}`;
+const widget = (control: string, params?: Record<string, string>) => read({ type: 'control', control, ...(params && { params }) });
+const add = (can: Partial<ProviderInfo['can']>) =>
+  setProviderList({ providers: [...providerList().providers, { ...added, can: { ...added.can, ...can } }] });
+
+describe('the controls of the providers that run', () => {
+  it('has a settings page for each provider with settings, and says what is on it', () => {
+    add({ settings: true, defaults: true, mcp: true, plugins: 'It has no plugins.' });
+    const control = appControls().find((one) => one.id === page);
+    expect(control).toMatchObject({
+      title: added.settingsName ?? added.cliName,
+      summary: `Settings for ${added.settingsName ?? added.cliName}'s defaults and MCP servers for each account`,
+      link: `/settings?section=${added.provider}`,
+      params: [],
+    });
+    expect(appControls().find((one) => one.id === `project-${page}`)?.link).toBe(`/project?id={project}&settings=${added.provider}`);
+    for (const { id: one, title, summary } of appControls()) expect(one + title + summary).not.toContain('{');
+  });
+
+  it('refuses a control the provider does not have', () => {
+    add({ settings: 'It has no settings.', mcp: true, plugins: 'It has no plugins.' });
+    expect(widget(page)).toBeNull();
+    expect(widget('plugin', { provider: added.provider, id })).toBeNull();
+    expect(widget('mcp.server', { provider: added.provider, id })).not.toBeNull();
+    expect(widget('mcp.server', { provider: 'nobody', id })).toBeNull();
+  });
+
+  it('keeps a control drawn before the server has said which providers run, and names it then', () => {
+    const known = providerList();
+    setProviderList(emptyProviderList());
+    const early = widget(page);
+    expect(widget('mcp.server', { provider: added.provider, id })).not.toBeNull();
+    expect(widget('no.such.control')).toBeNull();
+    render(<ChatWidgetView widget={early!} />);
+    expect(screen.getByRole('link', { name: 'Open in settings' })).toHaveAttribute('href', `/settings?section=${added.provider}`);
+    act(() => {
+      setProviderList(known);
+      add({ settings: true });
+    });
+    expect(screen.getByRole('heading', { name: added.settingsName ?? added.cliName })).toBeVisible();
+  });
+});

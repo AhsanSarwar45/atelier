@@ -33,8 +33,8 @@ prints each match with its page and actions. Each action says who takes it:
   the user the app's own control, live, with a link to its page.
 
 For a server that is not signed in, run `atelier mcp login ID`. Never tell
-the user to run `claude mcp login`, `codex mcp login` or another
-provider command for something a control does.
+the user to run a provider's own command, such as its `mcp login`, for
+something a control does.
 
 After sign-in succeeds or a plugin is enabled, Atelier reloads affected
 chats automatically. If the tool is still missing, run `atelier chat reload`

@@ -1,4 +1,4 @@
-import { APP_CONTROLS } from '@/workbench/controls.generated';
+import { appControl } from '@/workbench/controls/app-controls';
 import type { GridWidget } from '@/workbench/grids/types';
 import { TASK_STATUSES, type TaskTypesWidget, type TaskWidget } from '@/workbench/tasks/types';
 
@@ -140,7 +140,7 @@ export function widget(value: unknown): ChatWidget | null {
  * An optional param may be missing: a widget drawn before it existed.
  */
 function controlWidget(value: Record<string, unknown>): ControlWidget | null {
-  const control = APP_CONTROLS.find((c) => c.id === value.control);
+  const control = appControl(value.control);
   if (!control) return null;
   const params = value.params ?? {};
   if (!object(params)) return null;

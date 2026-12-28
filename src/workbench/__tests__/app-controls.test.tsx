@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import type { ChatWidget } from '@/workbench/chat-widgets';
-import { APP_CONTROLS } from '@/workbench/controls.generated';
+import { appControls } from '@/workbench/controls/app-controls';
 
 /**
  * A control widget draws one of the app's own controls in the chat: the same
@@ -43,7 +43,7 @@ const server = (auth: 'signedIn' | 'notSignedIn' | 'expired') =>
   });
 
 describe('control widgets', () => {
-  it.each(APP_CONTROLS.map((c) => [c.id, c] as const))('%s draws with an Open in settings link to its page', async (_id, control) => {
+  it.each(appControls().map((c) => [c.id, c] as const))('%s draws with an Open in settings link to its page', async (_id, control) => {
     answer = () => ({ servers: [], places: [], kinds: [], profiles: [] });
     const params = control.example as Record<string, string>;
     render(<ChatWidgetView widget={{ type: 'control', control: control.id, params }} />);
@@ -151,7 +151,7 @@ describe('control widgets', () => {
     expect(await screen.findByText('Sign-in expired')).toBeVisible();
     const words = screen.getAllByRole('button').map((b) => b.textContent?.trim());
     expect(words).toEqual(['Sign in']);
-    for (const control of APP_CONTROLS) {
+    for (const control of appControls()) {
       expect(control.summary, control.id).toMatch(/^[A-Z][^.]*$/);
       for (const action of control.actions) expect(action.label, `${control.id}.${action.id}`).toMatch(/^[A-Z][a-z]+( [a-z]+)*$/);
     }
