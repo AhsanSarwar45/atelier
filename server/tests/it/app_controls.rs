@@ -207,11 +207,14 @@ fn the_screens_list_names_no_provider() {
     let ids: Vec<&str> = screens.as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
     assert!(ids.contains(&"section.{provider}") && ids.contains(&"project-section.{provider}"), "{ids:?}");
     let all = controls();
-    for one in control(&all, "account")["params"][0]["values"].as_array().unwrap() {
-        let provider = one.as_str().unwrap();
+    let providers: Vec<&str> = control(&all, "account")["params"][0]["values"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    for provider in &providers {
         assert!(!screens.to_string().contains(provider), "the screens' list names {provider}");
     }
     let fixed = |list: &[Value]| list.iter().filter(|c| c["params"].as_array().is_some_and(|p| p.iter().all(|p| p["name"] != "provider"))).count();
-    let own = SECTIONS.iter().chain(PROJECT_SECTIONS).filter(|s| matches!(**s, "claude" | "codex")).count();
+    let own = all.iter()
+        .filter_map(|c| c["id"].as_str()?.split_once("section."))
+        .filter(|(_, section)| providers.contains(section))
+        .count();
     assert_eq!(fixed(&all) - own, fixed(screens.as_array().unwrap()) - 2, "a control that is about no provider is missing from one list");
 }

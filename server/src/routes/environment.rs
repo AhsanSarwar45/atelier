@@ -155,8 +155,9 @@ mod tests {
     #[test]
     fn environment_bootstrap_reports_every_real_external_dependency() {
         let tools = tools();
+        let programs = crate::provider_cli::all().iter().filter_map(|cli| Some(cli.about().program.as_ref()?.name));
         assert_eq!(tools.iter().map(|tool| tool.program).collect::<Vec<_>>(),
-            ["git", "claude", "codex", "browser"]);
+            std::iter::once("git").chain(programs).chain(["browser"]).collect::<Vec<_>>());
         assert!(tools.iter().all(|tool| !matches!(tool.program, "node" | "npm" | "python" | "python3")));
     }
 }
