@@ -4828,8 +4828,8 @@ mod tests {
         state.database().move_session("chat-1".into(), project.clone()).await.unwrap();
         // What a move leaves: the conversation copied to the project's
         // folder, still saying it began in the deleted worktree.
-        let record = crate::provider_cli::adapters::claude::history::project_folder(&directory.path().join("claude"), std::path::Path::new(&project))
-            .join(format!("{external_id}.jsonl"));
+        let folder: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let record = directory.path().join("claude/projects").join(folder).join(format!("{external_id}.jsonl"));
         std::fs::create_dir_all(record.parent().unwrap()).unwrap();
         let line = json!({
             "type":"user", "timestamp":"2026-09-01T06:00:00Z", "cwd":gone,

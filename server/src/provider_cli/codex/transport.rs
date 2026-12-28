@@ -75,10 +75,6 @@ enum Control {
         method: String,
         params: Value,
     },
-    Respond {
-        id: Value,
-        result: Result<Value, Value>,
-    },
     Shutdown,
 }
 
@@ -102,7 +98,6 @@ pub struct CodexTransport {
     owner: Arc<Owner>,
     next_id: Arc<AtomicU64>,
     inbound: Arc<Mutex<Option<mpsc::UnboundedReceiver<CodexInbound>>>>,
-    child_id: u32,
 }
 
 impl CodexTransport {
@@ -117,9 +112,6 @@ impl CodexTransport {
         let mut child = command
             .spawn()
             .map_err(|error| CodexTransportError::Start(error.to_string()))?;
-        let child_id = child.id().ok_or_else(|| {
-            CodexTransportError::Start("spawned process has no process id".to_string())
-        })?;
         let stdin = child
             .stdin
             .take()
@@ -148,7 +140,6 @@ impl CodexTransport {
             }),
             next_id: Arc::new(AtomicU64::new(2)),
             inbound: Arc::new(Mutex::new(Some(inbound_rx))),
-            child_id,
         };
         let initialized = transport
             .call(
@@ -170,10 +161,6 @@ impl CodexTransport {
         }
         transport.notify("initialized", json!({}))?;
         Ok(transport)
-    }
-
-    pub fn child_id(&self) -> u32 {
-        self.child_id
     }
 
     pub fn take_inbound(&self) -> Option<mpsc::UnboundedReceiver<CodexInbound>> {
@@ -217,17 +204,6 @@ impl CodexTransport {
                 method: method.to_string(),
                 params,
             })
-            .map_err(|_| CodexTransportError::Stopped)
-    }
-
-    pub fn respond(
-        &self,
-        id: Value,
-        result: Result<Value, Value>,
-    ) -> Result<(), CodexTransportError> {
-        self.owner
-            .controls
-            .send(Control::Respond { id, result })
             .map_err(|_| CodexTransportError::Stopped)
     }
 
@@ -278,13 +254,6 @@ async fn supervise(
                 Some(Control::Cancel(id)) => { pending.remove(&id); }
                 Some(Control::Notify { method, params }) => {
                     if write_line(&mut stdin, &json!({"jsonrpc":"2.0", "method":method, "params":params})).await.is_err() { break; }
-                }
-                Some(Control::Respond { id, result }) => {
-                    let message = match result {
-                        Ok(result) => json!({"jsonrpc":"2.0", "id":id, "result":result}),
-                        Err(error) => json!({"jsonrpc":"2.0", "id":id, "error":error}),
-                    };
-                    if write_line(&mut stdin, &message).await.is_err() { break; }
                 }
                 Some(Control::Shutdown) | None => break,
             },
@@ -371,6 +340,7 @@ mod tests {
             let result = match method {
                 "initialize" => json!({"server": "fake"}),
                 "echo" => message["params"].clone(),
+                "pid" => json!(std::process::id()),
                 "thread/read" => json!({"thread":{"id":message["params"]["threadId"],"turns":[]}}),
                 "thread/backgroundTerminals/list" => json!({"data":[]}),
                 "thread/start" => {
@@ -398,10 +368,6 @@ mod tests {
                 | "turn/interrupt"
                 | "thread/settings/update"
                 | "thread/compact/start" => json!({}),
-                "account/usage/read" => json!({"threadUsage":{"groups":[
-                    {"inputTokens":2,"outputTokens":3,"totalTokens":5},
-                    {"inputTokens":7,"outputTokens":11}
-                ]}}),
                 "account/rateLimits/read" => {
                     json!({"rateLimits":{"primary":{"windowDurationMins":300,"usedPercent":42,"resetsAt":1800000000}}})
                 }
@@ -507,7 +473,7 @@ mod tests {
     #[tokio::test]
     async fn native_codex_transport_times_out_and_reaps_only_its_owned_child() {
         let transport = CodexTransport::start(fake_config()).await.unwrap();
-        let pid = transport.child_id();
+        let pid = transport.call("pid", json!({}), Duration::from_secs(1)).await.unwrap();
         assert!(matches!(
             transport.call("never", json!({}), Duration::from_millis(20)).await,
             Err(CodexTransportError::Timeout { method }) if method == "never"
@@ -530,16 +496,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_codex_history_reads_one_chat_its_usage_and_the_menu() {
-        use crate::provider_cli::adapters::codex::history::{menu, read_thread, thread_usage};
+    async fn native_codex_history_reads_one_chat_and_the_menu() {
+        use crate::provider_cli::adapters::codex::history::{menu, read_thread};
         let transport = CodexTransport::start(fake_config()).await.unwrap();
         assert_eq!(
             read_thread(&transport, "inside").await.unwrap()["id"],
             "inside"
-        );
-        assert_eq!(
-            thread_usage(&transport, "inside").await.unwrap(),
-            Some((9, 14, 23))
         );
         let capabilities = menu(&transport, Path::new("/project"), Some("gpt-5"), Path::new("/account")).await;
         assert_eq!(capabilities["models"][1]["value"], "gpt-5");

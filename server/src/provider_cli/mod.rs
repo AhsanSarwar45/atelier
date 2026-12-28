@@ -137,6 +137,12 @@ pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider>
     all().iter().copied().find(|cli| cli.about().id == named).ok_or_else(|| UnknownProvider(id.clone()))
 }
 
+/// The adapter with this id, for a test about one provider.
+#[cfg(test)]
+pub(crate) fn adapter(id: &str) -> &'static dyn CliAdapter {
+    find(&ProviderId::stored(id)).unwrap()
+}
+
 /// The name of the provider a stored row was written for: the row's own word
 /// when that provider is no longer here.
 pub fn name_of(stored: &str) -> &str {

@@ -141,11 +141,6 @@ enum Control {
         reply: oneshot::Sender<Result<Value, String>>,
     },
     Cancel(String),
-    Send(Value),
-    Respond {
-        request_id: String,
-        result: Result<Value, String>,
-    },
     Shutdown,
 }
 
@@ -170,8 +165,6 @@ pub struct ClaudeTransport {
     owner: Arc<Owner>,
     next_id: Arc<AtomicU64>,
     inbound: Arc<Mutex<Option<mpsc::UnboundedReceiver<ClaudeInbound>>>>,
-    child_id: u32,
-    initialization: Value,
 }
 
 impl ClaudeTransport {
@@ -186,9 +179,6 @@ impl ClaudeTransport {
         let mut child = command
             .spawn()
             .map_err(|error| ClaudeTransportError::Start(error.to_string()))?;
-        let child_id = child.id().ok_or_else(|| {
-            ClaudeTransportError::Start("spawned process has no process id".into())
-        })?;
         let stdin = child
             .stdin
             .take()
@@ -213,7 +203,7 @@ impl ClaudeTransport {
             task_is_stopped.store(true, Ordering::Release);
             task_stopped.notify_waiters();
         });
-        let mut transport = Self {
+        let transport = Self {
             owner: Arc::new(Owner {
                 controls,
                 task: Mutex::new(Some(task)),
@@ -222,8 +212,6 @@ impl ClaudeTransport {
             }),
             next_id: Arc::new(AtomicU64::new(1)),
             inbound: Arc::new(Mutex::new(Some(inbound_rx))),
-            child_id,
-            initialization: Value::Null,
         };
         let initialized = transport
             .call(
@@ -236,22 +224,11 @@ impl ClaudeTransport {
                 config.initialize_timeout,
             )
             .await;
-        match initialized {
-            Ok(initialization) => transport.initialization = initialization,
-            Err(error) => {
-                transport.close().await;
-                return Err(error);
-            }
+        if let Err(error) = initialized {
+            transport.close().await;
+            return Err(error);
         }
         Ok(transport)
-    }
-
-    pub fn child_id(&self) -> u32 {
-        self.child_id
-    }
-
-    pub fn initialization(&self) -> &Value {
-        &self.initialization
     }
 
     pub fn take_inbound(&self) -> Option<mpsc::UnboundedReceiver<ClaudeInbound>> {
@@ -287,27 +264,6 @@ impl ClaudeTransport {
                 Err(ClaudeTransportError::Timeout { subtype })
             }
         }
-    }
-
-    pub fn send(&self, message: Value) -> Result<(), ClaudeTransportError> {
-        self.owner
-            .controls
-            .send(Control::Send(message))
-            .map_err(|_| ClaudeTransportError::Stopped)
-    }
-
-    pub fn respond(
-        &self,
-        request_id: impl Into<String>,
-        result: Result<Value, String>,
-    ) -> Result<(), ClaudeTransportError> {
-        self.owner
-            .controls
-            .send(Control::Respond {
-                request_id: request_id.into(),
-                result,
-            })
-            .map_err(|_| ClaudeTransportError::Stopped)
     }
 
     pub async fn close(&self) {
@@ -368,30 +324,6 @@ async fn supervise(
                     }
                 }
                 Some(Control::Cancel(request_id)) => { pending.remove(&request_id); }
-                Some(Control::Send(message)) => {
-                    if write_line(&mut stdin, &message).await.is_err() { break; }
-                }
-                Some(Control::Respond { request_id, result }) => {
-                    let response = match result {
-                        Ok(response) => json!({
-                            "type": "control_response",
-                            "response": {
-                                "subtype": "success",
-                                "request_id": request_id,
-                                "response": response
-                            }
-                        }),
-                        Err(error) => json!({
-                            "type": "control_response",
-                            "response": {
-                                "subtype": "error",
-                                "request_id": request_id,
-                                "error": error
-                            }
-                        }),
-                    };
-                    if write_line(&mut stdin, &response).await.is_err() { break; }
-                }
                 Some(Control::Shutdown) | None => break,
             },
             line = stdout.next_line() => match line {
@@ -477,42 +409,6 @@ pub(crate) mod tests {
         let mut stdout = std::io::stdout().lock();
         for line in stdin.lock().lines() {
             let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
-            if message["type"] == "control_response" {
-                if message["response"]["request_id"] == "permission-1" {
-                    writeln!(
-                        stdout,
-                        "{}",
-                        json!({"type":"system","subtype":"permission_recorded"})
-                    )
-                    .unwrap();
-                    stdout.flush().unwrap();
-                }
-                continue;
-            }
-            if message["type"] == "user" {
-                writeln!(
-                    stdout,
-                    "{}",
-                    json!({"type":"system","subtype":"user_received"})
-                )
-                .unwrap();
-                writeln!(
-                    stdout,
-                    "{}",
-                    json!({
-                        "type":"assistant", "session_id":"claude-thread", "uuid":"claude-message",
-                        "message":{"id":"claude-message","role":"assistant","model":"sonnet",
-                            "content":[{"type":"text","text":"CLAUDE_NATIVE_STREAM"}]}
-                    })
-                )
-                .unwrap();
-                writeln!(stdout, "{}", json!({
-                    "type":"control_request", "request_id":"permission-1",
-                    "request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"cargo test"}}
-                })).unwrap();
-                stdout.flush().unwrap();
-                continue;
-            }
             let request_id = message["request_id"].clone();
             let request = &message["request"];
             let subtype = request["subtype"].as_str().unwrap_or_default();
@@ -538,6 +434,7 @@ pub(crate) mod tests {
                     json!({"commands":[{"name":"compact"}],"models":[{"value":"sonnet"}]})
                 }
                 "echo" => request["value"].clone(),
+                "pid" => json!(std::process::id()),
                 // What Claude answers when it has no figures for the account,
                 // as it does on one already at its usage limit.
                 "get_usage" if std::env::var_os("ATELIER_FAKE_CLAUDE_NO_FIGURES").is_some() => json!({
@@ -667,7 +564,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn native_claude_transport_correlates_controls_and_preserves_every_event() {
         let transport = ClaudeTransport::start(fake_config()).await.unwrap();
-        assert_eq!(transport.initialization()["commands"][0]["name"], "compact");
         let mut inbound = transport.take_inbound().unwrap();
         assert_eq!(
             transport
@@ -701,32 +597,13 @@ pub(crate) mod tests {
         assert!(
             matches!(&request, ClaudeInbound::Request { request, .. } if request["subtype"] == "can_use_tool")
         );
-        transport
-            .respond(
-                "permission-1",
-                Ok(json!({"behavior":"allow","updatedInput":{"command":"cargo test"}})),
-            )
-            .unwrap();
-        assert!(matches!(
-            inbound_matching(&mut inbound, |message| matches!(message, ClaudeInbound::Event(value) if value["subtype"] == "permission_recorded")).await,
-            ClaudeInbound::Event(_)
-        ));
-        transport
-            .send(
-                json!({"type":"user","session_id":"","message":{"role":"user","content":"hello"}}),
-            )
-            .unwrap();
-        assert!(matches!(
-            inbound_matching(&mut inbound, |message| matches!(message, ClaudeInbound::Event(value) if value["subtype"] == "user_received")).await,
-            ClaudeInbound::Event(_)
-        ));
         transport.close().await;
     }
 
     #[tokio::test]
     async fn native_claude_transport_times_out_and_reaps_only_its_owned_child() {
         let transport = ClaudeTransport::start(fake_config()).await.unwrap();
-        let pid = transport.child_id();
+        let pid = transport.call(json!({"subtype":"pid"}), Duration::from_secs(1)).await.unwrap();
         assert!(matches!(
             transport.call(json!({"subtype":"never"}), Duration::from_millis(20)).await,
             Err(ClaudeTransportError::Timeout { subtype }) if subtype == "never"

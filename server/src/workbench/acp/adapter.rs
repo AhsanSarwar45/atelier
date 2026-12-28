@@ -135,7 +135,7 @@ pub fn availability(cli: &dyn CliAdapter) -> Availability {
 mod tests {
     use super::*;
     use crate::provider_cli::account::Added;
-    use crate::provider_cli::adapters::{claude::Claude, codex::Codex, local::Local};
+    use crate::provider_cli::adapter;
     use std::collections::HashMap;
     use std::ffi::{OsStr, OsString};
 
@@ -145,7 +145,7 @@ mod tests {
 
     /// The providers whose bundled program drives one the user installed.
     fn driven() -> [&'static dyn CliAdapter; 2] {
-        [&Claude, &Codex]
+        [adapter("claude"), adapter("codex")]
     }
 
     #[test]
@@ -159,10 +159,10 @@ mod tests {
         std::fs::write(&program, b"app").unwrap();
         let adapters = root.path().join("atelier-adapters");
         std::fs::create_dir(&adapters).unwrap();
-        let adapter = adapters.join(executable_name(bundled(&Claude)));
-        std::fs::write(&adapter, b"adapter").unwrap();
+        let beside = adapters.join(executable_name(bundled(adapter("claude"))));
+        std::fs::write(&beside, b"adapter").unwrap();
 
-        assert_eq!(bundled_beside(&program, bundled(&Claude)), Some(adapter));
+        assert_eq!(bundled_beside(&program, bundled(adapter("claude"))), Some(beside));
     }
 
     #[test]
@@ -173,17 +173,17 @@ mod tests {
         std::fs::write(&program, b"app").unwrap();
         let adapters = root.path().join("bin").join("atelier-adapters");
         std::fs::create_dir_all(&adapters).unwrap();
-        let adapter = adapters.join(executable_name(bundled(&Claude)));
-        std::fs::write(&adapter, b"adapter").unwrap();
+        let beside = adapters.join(executable_name(bundled(adapter("claude"))));
+        std::fs::write(&beside, b"adapter").unwrap();
 
-        assert_eq!(bundled_beside(&program, bundled(&Claude)), Some(adapter));
+        assert_eq!(bundled_beside(&program, bundled(adapter("claude"))), Some(beside));
     }
 
     #[test]
     fn versions_are_release_pinned() {
-        assert_eq!(bundled(&Claude).version, "0.73.0");
-        assert_eq!(bundled(&Codex).version, "1.8.0");
-        assert_eq!(bundled(&Local).version, "1.41.0");
+        assert_eq!(bundled(adapter("claude")).version, "0.73.0");
+        assert_eq!(bundled(adapter("codex")).version, "1.8.0");
+        assert_eq!(bundled(adapter("local")).version, "1.41.0");
     }
 
     /// What the bundled program is started with on an account.
@@ -213,7 +213,7 @@ mod tests {
     /// agent tells the user there is no checklist tool at all (bw-t26l.20).
     #[test]
     fn claude_adapter_keeps_the_checklist_tools_the_plan_panel_is_drawn_from() {
-        let environment = environment(&Claude, "/user-bin/claude", &Account::System);
+        let environment = environment(adapter("claude"), "/user-bin/claude", &Account::System);
         assert_eq!(environment.get(OsStr::new("CLAUDE_CODE_ENABLE_TODO_TOOLS")), Some(&OsString::from("1")));
     }
 
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn local_adapter_requires_an_explicit_runtime_model() {
-        let start = |model| run_with(&Local, Some("/bundled".into()), None, model, None);
+        let start = |model| run_with(adapter("local"), Some("/bundled".into()), None, model, None);
         assert!(start(None).is_err());
         assert!(start(Some("ollama::qwen")).is_ok());
     }

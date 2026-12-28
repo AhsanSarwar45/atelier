@@ -698,33 +698,6 @@ pub async fn read_thread(
     Ok(result.get("thread").cloned().unwrap_or(Value::Null))
 }
 
-pub async fn thread_usage(
-    transport: &CodexTransport,
-    thread_id: &str,
-) -> Result<Option<(i64, i64, i64)>, CodexTransportError> {
-    let result = transport
-        .call(
-            "account/usage/read",
-            json!({"threadId": thread_id}),
-            REQUEST_TIMEOUT,
-        )
-        .await?;
-    let Some(usage) = result.get("threadUsage").filter(|usage| !usage.is_null()) else {
-        return Ok(None);
-    };
-    let (mut input, mut output, mut total) = (0, 0, 0);
-    for group in usage["groups"].as_array().into_iter().flatten() {
-        let group_input = group["inputTokens"].as_i64().unwrap_or_default();
-        let group_output = group["outputTokens"].as_i64().unwrap_or_default();
-        input += group_input;
-        output += group_output;
-        total += group["totalTokens"]
-            .as_i64()
-            .unwrap_or(group_input + group_output);
-    }
-    Ok(Some((input, output, total)))
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThreadSettings {
     pub model: String,
@@ -740,15 +713,6 @@ impl Default for ThreadSettings {
             collaboration_mode: None,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct RolloutUsage {
-    pub input: i64,
-    pub output: i64,
-    pub total: i64,
-    pub context_used: i64,
-    pub context_window: i64,
 }
 
 fn tail(path: &Path, limit: u64) -> Option<String> {
@@ -796,34 +760,6 @@ pub fn thread_settings(path: Option<&Path>) -> ThreadSettings {
         };
     }
     fallback
-}
-
-pub fn rollout_usage(path: Option<&Path>) -> Option<RolloutUsage> {
-    let text = path.and_then(|path| tail(path, 512 * 1024))?;
-    for line in text.lines().rev() {
-        let Ok(row) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let payload = row.get("payload").unwrap_or(&row);
-        let total = payload
-            .get("info")
-            .and_then(|info| info.get("total_token_usage"));
-        if payload["type"] != "token_count" || total.is_none() {
-            continue;
-        }
-        let total = total.unwrap();
-        let last = &payload["info"]["last_token_usage"];
-        return Some(RolloutUsage {
-            input: total["input_tokens"].as_i64().unwrap_or_default(),
-            output: total["output_tokens"].as_i64().unwrap_or_default(),
-            total: total["total_tokens"].as_i64().unwrap_or_default(),
-            context_used: last["total_tokens"].as_i64().unwrap_or_default(),
-            context_window: payload["info"]["model_context_window"]
-                .as_i64()
-                .unwrap_or_default(),
-        });
-    }
-    None
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1356,7 +1292,7 @@ mod tests {
     }
 
     #[test]
-    fn native_codex_history_reads_latest_settings_and_usage_from_the_rollout_tail() {
+    fn native_codex_history_reads_latest_settings_from_the_rollout_tail() {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         writeln!(
             file,
@@ -1371,16 +1307,6 @@ mod tests {
         assert_eq!(settings.model, "gpt-5.4");
         assert_eq!(settings.permission_mode, "on-request");
         assert_eq!(settings.collaboration_mode.as_deref(), Some("plan"));
-        assert_eq!(
-            rollout_usage(Some(file.path())).unwrap(),
-            RolloutUsage {
-                input: 10,
-                output: 20,
-                total: 30,
-                context_used: 7,
-                context_window: 200000
-            }
-        );
     }
 
     #[test]

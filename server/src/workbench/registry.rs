@@ -5273,7 +5273,7 @@ mod tests {
         database
             .create_session(crate::workbench::store::Session {
                 id: "waiting".into(),
-                provider: crate::provider_cli::adapters::local::PROVIDER.into(),
+                provider: "local".into(),
                 external_id: None,
                 project_id: "project".into(),
                 project_path: "/project".into(),
@@ -5350,7 +5350,7 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let chat = |id: &str, state: &str| crate::workbench::store::Session {
             id: id.into(),
-            provider: crate::provider_cli::adapters::local::PROVIDER.into(),
+            provider: "local".into(),
             external_id: None,
             project_id: "project".into(),
             project_path: "/project".into(),
@@ -5445,7 +5445,7 @@ mod tests {
     async fn a_message_to_a_chat_with_no_model_is_refused_before_it_is_kept() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        for (id, provider) in [("waiting", crate::provider_cli::adapters::local::PROVIDER), ("on-its-default", "claude")] {
+        for (id, provider) in [("waiting", "local"), ("on-its-default", "claude")] {
             let session = serde_json::from_value(json!({
                 "id":id, "provider":provider, "externalId":Value::Null, "projectId":"project",
                 "projectPath":"/project", "cwd":"/project", "model":Value::Null, "permissionMode":"default",

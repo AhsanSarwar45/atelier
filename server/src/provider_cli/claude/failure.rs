@@ -1,8 +1,5 @@
 //! How Claude tells of a failure: a limit, or a sign-in that has ended.
 
-use chrono::{DateTime, Utc};
-use serde_json::{json, Value};
-
 use crate::provider_cli::failure::{flat, has_any, in_words, opens_with, Failure, Kind};
 
 /// The words Claude writes before the time a limit resets: "You've hit your
@@ -27,31 +24,10 @@ pub fn refused(answer: &str) -> Option<Failure> {
     read(&opens_with(answer, "you've hit your")?).filter(|failure| failure.kind == Kind::Limit)
 }
 
-/// The SDK's own message about a limit, which has the reset as an instant.
-/// Claude's agent does not send it on.
-pub fn usage_limit(message: &Value) -> Value {
-    let info = &message["rate_limit_info"];
-    let state = if info["errorCode"] == "credits_required" {
-        "credits_required"
-    } else {
-        info["status"].as_str().unwrap_or("allowed")
-    };
-    let blocked = state != "allowed" || info["overageStatus"] == "rejected";
-    let window = info["rateLimitType"].as_str().unwrap_or("session");
-    let retry = info["resetsAt"]
-        .as_i64()
-        .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0).map(|at| at.to_rfc3339()));
-    json!({
-        "id":format!("usage:{window}"), "kind":"usage_limit",
-        "phase":if blocked{"active"}else{"resolved"},
-        "severity":if blocked{"blocking"}else{"info"}, "scope":"session",
-        "retryAt":retry, "detail":if blocked{message.clone()}else{Value::Null}
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
 
     fn signal(text: &str) -> Value {
         read(text).unwrap_or_else(|| panic!("{text:?} was not read")).signal()
@@ -114,12 +90,5 @@ mod tests {
     #[test]
     fn native_workbench_services_each_kit_is_read_in_its_own_words() {
         assert_eq!(signal("You've hit your session limit · try again at 9pm")["resets"], Value::Null);
-    }
-
-    #[test]
-    fn native_workbench_services_open_allowance_resolves_the_stable_condition() {
-        let signal = usage_limit(&json!({"rate_limit_info":{"status":"allowed","rateLimitType":"weekly"}}));
-        assert_eq!(signal["id"], "usage:weekly");
-        assert_eq!(signal["phase"], "resolved");
     }
 }

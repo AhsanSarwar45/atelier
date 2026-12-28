@@ -356,49 +356,6 @@ impl CodexNormalizer {
         self.item_started_for(item, None, events);
     }
 
-    pub fn message_delta_for(
-        &mut self,
-        id: &str,
-        text: Value,
-        actor_agent_id: Option<&str>,
-        events: &mut Vec<DriverEvent>,
-    ) -> bool {
-        let opened = !self.messages.contains(id);
-        self.open_message(id, "assistant", actor_agent_id, events);
-        let parent = self
-            .message_parents
-            .get(id)
-            .cloned()
-            .or_else(|| self.parent_tool_call(actor_agent_id));
-        events.push(self.contextual_event(
-            "text.delta",
-            [("messageId", json!(id)), ("text", text)],
-            actor_agent_id,
-            id,
-            parent.as_deref(),
-            false,
-        ));
-        opened && parent.is_none()
-    }
-
-    pub fn thinking_delta_for(
-        &self,
-        id: &str,
-        text: Value,
-        actor_agent_id: Option<&str>,
-        events: &mut Vec<DriverEvent>,
-    ) {
-        let parent = self.parent_tool_call(actor_agent_id);
-        events.push(self.contextual_event(
-            "thinking.delta",
-            [("messageId", json!(id)), ("text", text)],
-            actor_agent_id,
-            id,
-            parent.as_deref(),
-            parent.is_some(),
-        ));
-    }
-
     pub fn item_started_for(
         &mut self,
         item: &Value,

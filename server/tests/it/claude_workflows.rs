@@ -6,7 +6,7 @@
 //! two-agent workflow on 2026-12-26: the chat's transcript, the run's own
 //! file and each agent's transcript.
 
-use atelier::provider_cli::adapters::claude::history;
+use atelier::provider_cli::{self, records::{Records, SavedChat}, ProviderId};
 use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
     acp::normalize::AcpNormalizer,
@@ -33,6 +33,10 @@ const FIRST_AGENT: &str = "a8216c0683aae7548";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-workflow")
+}
+
+fn its_records() -> &'static dyn Records {
+    provider_cli::find(&ProviderId::stored("claude")).unwrap().records().yes().unwrap()
 }
 
 /// Lays the recorded chat out as Claude does; its transcript.
@@ -166,10 +170,13 @@ async fn a_finished_workflow_ends_with_its_totals_and_agents() {
     assert_eq!(agents(&row["workflow"]), both_done());
 }
 
-#[test]
-fn an_imported_chat_has_its_workflow() {
+#[tokio::test]
+async fn an_imported_chat_has_its_workflow() {
     let directory = tempfile::tempdir().unwrap();
-    let events = history::read_history(&recorded(directory.path())).events;
+    recorded(directory.path());
+    let session = chat();
+    let saved = SavedChat { session: &session, id: CHAT, account: directory.path() };
+    let events = its_records().read(saved).await.unwrap().unwrap().events;
     let of_run: Vec<&Value> = events.iter().filter(|event| event["agentId"] == RUN).collect();
     assert_eq!(of_run.first().map(|event| &event["type"]), Some(&json!("agent.started")), "{of_run:?}");
     let last = of_run.iter().rev().find(|event| event["type"] == "agent.finished").expect("the workflow never ends");
@@ -241,7 +248,7 @@ fn a_moved_chats_current_transcript_is_the_one_read() {
     let current = transcript(config, "-work-two", CHAT, Duration::ZERO);
     let other_current = transcript(config, "-work-one", other, Duration::ZERO);
     transcript(config, "-work-two", other, 6 * DAY);
-    let found = (history::find_record(config, CHAT), history::find_record(config, other));
+    let found = (its_records().find(config, CHAT), its_records().find(config, other));
     assert_eq!(found, (Some(current), Some(other_current)), "a stale transcript was read");
 }
 

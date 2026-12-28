@@ -5897,14 +5897,14 @@ mod tests {
     /// Goose names modes of its own, and a new local chat is saved in neither.
     #[test]
     fn a_chat_is_told_of_a_lost_mode_only_where_its_adapter_said_what_the_mode_asks() {
-        use crate::provider_cli::adapters::{claude::Claude, local::Local};
-        assert_eq!(mode_lost(&Local, "on-request", "auto"), None);
+        let (claude, local) = (provider_cli::adapter("claude"), provider_cli::adapter("local"));
+        assert_eq!(mode_lost(local, "on-request", "auto"), None);
         assert_eq!(
-            mode_lost(&Local, "approve", "auto").as_deref(),
+            mode_lost(local, "approve", "auto").as_deref(),
             Some("This chat can't use the permission mode \"approve\": a local model doesn't offer it. The chat uses \"auto\".")
         );
         assert_eq!(
-            mode_lost(&Claude, "auto", "default").as_deref(),
+            mode_lost(claude, "auto", "default").as_deref(),
             Some("This chat can't use the permission mode \"Auto\": Claude doesn't offer it. The chat uses \"Default\".")
         );
     }
@@ -5997,7 +5997,7 @@ mod tests {
     #[test]
     fn a_menu_lists_every_model_the_provider_serves() {
         let menu = menu_with_served_models(
-            crate::provider_cli::adapters::local::PROVIDER,
+            "local",
             Path::new(""),
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),

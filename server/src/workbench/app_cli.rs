@@ -939,6 +939,6 @@ mod tests {
     #[tokio::test]
     async fn an_account_flag_names_the_account() {
         let rest = vec!["list".to_string(), "--account".to_string(), "work".to_string()];
-        assert_eq!(account(&rest, &crate::provider_cli::adapters::claude::Claude).await.unwrap(), "work");
+        assert_eq!(account(&rest, crate::provider_cli::adapter("claude")).await.unwrap(), "work");
     }
 }
