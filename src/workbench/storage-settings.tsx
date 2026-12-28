@@ -616,7 +616,8 @@ function RuleCard({
               aria-label="Age"
               aria-invalid={!ok}
               data-testid="storage-rule-amount"
-              className={cn('w-20 tabular-nums', !ok && 'border-danger focus-visible:ring-danger')}
+              containerClassName="w-20"
+              className={cn('tabular-nums', !ok && 'border-danger focus-visible:ring-danger')}
               value={amount}
               onChange={(e) => {
                 setAmount(e.target.value);

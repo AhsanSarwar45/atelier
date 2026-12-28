@@ -100,6 +100,17 @@ impl Supports {
     }
 }
 
+/// How large a model a feature needs, for a provider that has several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelSize {
+    /// Judges and compares.
+    Large,
+    /// Sorts and picks.
+    Medium,
+    /// Rewrites, many times over.
+    Small,
+}
+
 /// How a provider's program answers one prompt.
 ///
 /// Other users of the computer can read a command line, so the prompt, the
@@ -108,6 +119,11 @@ impl Supports {
 pub trait OneShot: Send + Sync {
     /// A run that needs more is refused before it starts.
     fn supports(&self) -> Supports;
+    /// The model of that size, by the name the provider keeps for its latest.
+    /// `None` leaves the choice to the user.
+    fn model(&self, size: ModelSize) -> Option<&'static str>;
+    /// Names in the IDs of its models that have no effort levels.
+    fn without_effort(&self) -> &'static [&'static str];
     /// Give `run` what was asked, and return what it reads on stdin.
     fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input>;
     /// Read one line of what it prints.

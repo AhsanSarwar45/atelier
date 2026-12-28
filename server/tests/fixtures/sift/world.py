@@ -13,6 +13,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -33,7 +34,10 @@ STATE = {
     "search": {},          # phrase, or "*": the ids found
     "uploads": {},         # channel id: the ids found
     "refuse": [],          # yt-dlp identities that YouTube refuses, or "*"
+    "refuseLinks": [],     # yt-dlp identities whose links are refused
+    "withoutCaptions": ["ios_producer"], # yt-dlp identities that are given no captions
     "slow": {},            # yt-dlp identity: seconds
+    "slowLinks": 0,        # seconds before a YouTube link answers
     "ytdlp": "2026.12.20", # the version that the download server offers
     "badYtdlp": [],        # versions whose lookups fail with an error of their own
     "stops": [],           # ids whose first link stops after 1 MB
@@ -62,18 +66,19 @@ def merge(old, new):
             old[key] = value
 
 
-def clock():
-    """Sift's own time. The test writes `OFFSET RATE SINCE`: since then it runs RATE times as fast, OFFSET seconds ahead."""
+def clock(now=None):
+    """Sift's own time, now or at another time of the computer's clock. The test writes `OFFSET RATE SINCE`: since then it runs RATE times as fast, OFFSET seconds ahead."""
     try:
         with open(os.path.join(FOLDER, "..", "clock"), encoding="utf-8") as file:
             offset, rate, since = map(float, file.read().split())
-        return since + (time.time() - since) * rate + offset
+        return since + ((now or time.time()) - since) * rate + offset
     except (OSError, ValueError):
-        return time.time()
+        return now or time.time()
 
 
-def log(kind, **more):
-    now = clock()
+def log(kind, started=None, **more):
+    """`started` is when a program was started: on a busy computer it reports later."""
+    now = clock(started)
     with LOCK:
         LOG.append({"kind": kind, "at": now, **more})
         return sum(one["kind"] == kind for one in LOG)
@@ -115,10 +120,12 @@ def media(seconds, track):
         if not os.path.exists(path):
             if track in SIZES:
                 width, height, rate = SIZES[track]
-                what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate=10:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
-                        "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", "20", "-pix_fmt", "yuv420p"]
+                # Hours of video are made in seconds and stay small.
+                fps, rate = (10, rate) if seconds <= 600 else (1, max(rate // 10, 10))
+                what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", str(2 * fps), "-pix_fmt", "yuv420p"]
             else:
-                what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k"]
+                what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k" if seconds <= 600 else "16k"]
             subprocess.run(["ffmpeg", "-v", "error", "-y", *what, "-movflags", "+dash+global_sidx+frag_keyframe" if track in SIZES else "+dash+global_sidx",
                             "-frag_duration", "2000000", path + ".part.mp4"], check=True)
             os.replace(path + ".part.mp4", path)
@@ -155,18 +162,18 @@ def links(name):
         return sum(one["kind"] == "yt-dlp" and one.get("id") == name for one in LOG)
 
 
-def details(name):
+def details(name, identity):
     one, turn = video(name), links(name)
     formats = []
     for track in [*SIZES, "140"]:
         width, height, rate = SIZES.get(track, (None, None, 96))
         formats.append({
             "format_id": track, "ext": "mp4" if track in SIZES else "m4a", "protocol": "https", "tbr": rate, "width": width, "height": height,
-            "url": f"https://rr1.googlevideo.com/videoplayback?id={name}&itag={track}&turn={turn}", "fps": 10 if track in SIZES else None,
+            "url": f"https://rr1.googlevideo.com/videoplayback?id={name}&itag={track}&turn={turn}&as={identity}", "fps": 10 if track in SIZES else None,
             "vcodec": "avc1.64001f" if track in SIZES else "none", "acodec": "none" if track in SIZES else "mp4a.40.2",
             "filesize": len(media(one["duration"], track)) if one["duration"] <= 120 else None, "language": one["language"], "http_headers": {"User-Agent": "stub"},
         })
-    captions = {code: [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?v={name}&lang={code}&fmt=json3"}] for code in one["captions"] or {}}
+    captions = {code: [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?v={name}&lang={code}&fmt=json3"}] for code in (one["captions"] or {} if identity not in STATE["withoutCaptions"] else {})}
     return {"id": name, "extractor": "youtube", "extractor_key": "Youtube", "webpage_url": f"https://www.youtube.com/watch?v={name}", **{k: v for k, v in one.items() if k != "captions"},
             "uploader": one["channel"], "thumbnail": f"https://i.ytimg.com/vi/{name}/hqdefault.jpg", "formats": formats, "subtitles": captions, "automatic_captions": {}}
 
@@ -177,18 +184,18 @@ def flat(ids):
              "timestamp": time.mktime(time.strptime(video(name)["upload_date"], "%Y%m%d"))} for name in ids]
 
 
-def yt_dlp(args, version):
+def yt_dlp(args, version, started):
     text = " ".join(args)
     identity = (re.search(r"player_client=([a-z_,]+)", text) or [None, "default"])[1]
     if "--version" in args:
-        log("yt-dlp", what="version", argv=args)
+        log("yt-dlp", started, what="version", argv=args)
         return {"out": version + "\n"}
     target = next((arg for arg in reversed(args) if re.search(r"ytsearch|youtube\.com|youtu\.be|bilibili\.com|^BV", arg)), "")
     name = re.search(r"(?:v=|youtu\.be/|/shorts/)([\w-]{4,})", target)
     whose = re.search(r"/channel/([\w-]+)", target)
     bili = re.search(r"BV\w+", target)
     what = "bilibili" if bili else "lookup" if name else "uploads" if whose else "search"
-    log("yt-dlp", what=what, id=(name or whose or bili or [None, None])[1 if name or whose else 0] if name or whose or bili else None,
+    log("yt-dlp", started, what=what, id=(name or whose or bili or [None, None])[1 if name or whose else 0] if name or whose or bili else None,
         target=unquote(target), identity=identity, argv=args, version=version, cookies="--cookies" in text)
     time.sleep(STATE["slow"].get(identity, 0))
     if version in STATE["badYtdlp"]:
@@ -196,7 +203,7 @@ def yt_dlp(args, version):
     if not bili and ("*" in STATE["refuse"] or identity in STATE["refuse"]):
         return {"err": "ERROR: [youtube] Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.", "code": 1}
     if name:
-        return {"out": json.dumps(details(name[1])) + "\n"}
+        return {"out": json.dumps(details(name[1], identity)) + "\n"}
     if bili:
         page = STATE["videos"].get(bili[0], {})
         formats = [{"format_id": track, "ext": "mp4", "protocol": "https", "url": f"https://upos-a.bilivideo.com/{bili[0]}/1/{track}.m4s?by=yt-dlp",
@@ -246,9 +253,10 @@ def bilibili_api(path, query, cookie):
         if "details" in given.get("unreadable", []):
             return {"code": 0, "data": {"renamed": True}}
         parts = one.get("parts", [30])
+        # Bilibili states lengths in whole seconds, rounded up.
         return {"code": 0, "data": {"bvid": name, "aid": 1, "cid": 1, "title": one.get("title", f"Video {name}"), "desc": "Text", "owner": {"mid": one.get("mid", 77), "name": one.get("channel", "Maker")},
-                                    "duration": sum(parts), "pubdate": int(time.time()) - 86400 * 3, "stat": {"view": 14140}, "pic": f"https://i2.hdslb.com/{name}.jpg",
-                                    "pages": [{"cid": at + 1, "page": at + 1, "part": f"Part {at + 1}", "duration": length} for at, length in enumerate(parts)]}}
+                                    "duration": sum(map(math.ceil, parts)), "pubdate": int(time.time()) - 86400 * 3, "stat": {"view": 14140}, "pic": f"https://i2.hdslb.com/{name}.jpg",
+                                    "pages": [{"cid": at + 1, "page": at + 1, "part": f"Part {at + 1}", "duration": math.ceil(length)} for at, length in enumerate(parts)]}}
     if path.endswith("/playurl"):
         if "streams" in given.get("unreadable", []):
             return {"code": 0, "data": {"renamed": True}}
@@ -261,7 +269,7 @@ def bilibili_api(path, query, cookie):
             spare = [f"https://upos-b.bilivideo.com/{name}/{part}/{track}.m4s", f"https://upos-c.bilivideo.com/{name}/{part}/{track}.m4s"]
             return {"id": number, "baseUrl": f"https://upos-a.bilivideo.com/{name}/{part}/{track}.m4s", "base_url": f"https://upos-a.bilivideo.com/{name}/{part}/{track}.m4s", "backupUrl": spare, "backup_url": spare,
                     "bandwidth": rate * 1000, "codecs": codecs, "width": width, "height": height, "SegmentBase": {"Initialization": init, "indexRange": index}}
-        return {"code": 0, "data": {"timelength": length * 1000, "dash": {"duration": length, "video": [stream("137", 80, "avc1.640028"), stream("136", 64, "avc1.64001f"), stream("160", 16, "avc1.64000c")],
+        return {"code": 0, "data": {"timelength": round(length * 1000), "dash": {"duration": math.ceil(length), "video": [stream("137", 80, "avc1.640028"), stream("136", 64, "avc1.64001f"), stream("160", 16, "avc1.64000c")],
                                                                            "audio": [stream("140", 30280, "mp4a.40.2")]}}}
     if "/player/" in path:
         lists = given.get("captions", {}).get(name) if "SESSDATA" in (cookie or "") else None
@@ -306,8 +314,10 @@ def answer(given):
     made = made_up(schema)
     numbered = [json.loads(line) for line in prompt.splitlines() if re.match(r'\{"n": ?\d+', line)]
     if step == "plan":
+        # The topic is in every phrase, so each topic can find videos of its own.
+        topic = (re.search(r"^Topic: (.*)$", prompt, re.M) or [None, ""])[1]
         for at, one in enumerate(made["subjects"]):
-            one.update({key: f"{key} phrase {at}" for key in one if key != "name"}, name=f"Subject {at}")
+            one.update({key: f"{topic} {key} phrase {at}" for key in one if key != "name"}, name=f"Subject {at}")
     if step == "reading":
         made["sections"] = [{**made_up(schema["properties"]["sections"]["items"]), "at": 0, "name": "All of it"}]
         made["claims"] = [{**made_up(schema["properties"]["claims"]["items"]), "claim": "Prices rose in spring", "at": 1}]
@@ -357,7 +367,9 @@ def speech(given):
         if str(given.get(key, "")).startswith("/"):
             # Each sound has a tone of its own, so a test can tell which were mixed.
             tone = {"voice": 440, "rest": 880, "out": 1320}[key]
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={30 if key != 'out' else 3}", "-af", "volume=0.5", "-ar", "44100", given[key]], check=True)
+            ran = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={tone}:duration={30 if key != 'out' else 3}", "-af", "volume=0.5", "-ar", "44100", given[key]])
+            if ran.returncode:
+                return {"id": given.get("id"), "error": f"{given[key]} could not be written"}
     return {"id": given.get("id"), **made, **STATE["speech"].get(do, {})}
 
 
@@ -414,6 +426,8 @@ class Handler(BaseHTTPRequestHandler):
         given = json.loads(body or b"{}")
         if path == "/_state":
             with LOCK:
+                if list(given.get("search", {})) == ["*"]:
+                    STATE["search"] = {}  # From now on every phrase finds the same.
                 merge(STATE, given)
             self.send({})
         elif path == "/_reset":
@@ -423,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.clear()
             self.send({})
         elif path == "/yt-dlp":
-            self.send(yt_dlp(given["args"], given["version"]))
+            self.send(yt_dlp(given["args"], given["version"], given["started"]))
         elif path == "/ai":
             self.send(answer(given))
         elif path == "/speech":
@@ -472,8 +486,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"events": [{"tStartMs": a * 1000, "dDurationMs": (b - a) * 1000, "segs": [{"utf8": text}]} for a, b, text in lines]})
         if host.endswith("googlevideo.com"):
             name, track, turn = query["id"][0], query["itag"][0], int(query["turn"][0])
-            if turn <= STATE["expired"].get(name, 0):
+            if turn <= STATE["expired"].get(name, 0) or query["as"][0] in STATE["refuseLinks"]:
                 return self.send(b"", 403)
+            time.sleep(STATE["slowLinks"])
             data = media(video(name)["duration"], track)
             if name in STATE["stops"] and turn == 1:
                 first = int((re.match(r"bytes=(\d+)", self.headers.get("Range", "")) or [0, 0])[1])

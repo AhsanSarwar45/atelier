@@ -4,7 +4,7 @@ use futures::future::BoxFuture;
 use serde_json::Value;
 
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use crate::provider_cli::capabilities::Defaults;
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
@@ -28,6 +28,15 @@ impl OneShot for CodexOnce {
     fn supports(&self) -> Supports {
         // No real run has shown the pages of a search yet.
         Supports { images: true, web: true, sources: false, server: true, schema: true }
+    }
+
+    fn model(&self, _: ModelSize) -> Option<&'static str> {
+        // Its models are named by version.
+        None
+    }
+
+    fn without_effort(&self) -> &'static [&'static str] {
+        &[]
     }
 
     fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {

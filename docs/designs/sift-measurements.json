@@ -1,0 +1,76 @@
+{
+  "youtube-playback": {
+    "date": "2026-12-28",
+    "how": "Chrome 137, headless and muted, 1440×900, original sound. 8 videos opened from a list and 23 jumps to new places. Without prepared links: 7 videos opened for the first time.",
+    "videos": 8,
+    "first_frame": 0.19,
+    "first_frame_without_links": 4.53,
+    "seek": 0.78
+  },
+  "bilibili-playback": {
+    "date": "2026-12-28",
+    "how": "Chrome 137, headless and muted, 1440×900, original sound. 8 videos opened from a list and 24 jumps to new places.",
+    "videos": 8,
+    "first_frame": 1.1,
+    "seek": 0.6
+  },
+  "zen-playback": {
+    "date": "2026-12-28",
+    "how": "Zen 1.24.3b, headless and muted, 8 Bilibili and 8 YouTube videos. The values are those of Bilibili, or of YouTube where it is slower. YouTube: first frame 0.20 s, jump 0.67 s. Bilibili: first frame 1.21 s, jump 0.37 s.",
+    "videos": 16,
+    "first_frame": 1.21,
+    "seek": 0.67
+  },
+  "real-import": {
+    "date": "2026-12-28",
+    "how": "A copy of the folder of the old app was imported into a new instance without network. Its settings, 9 topics, 698 phrases, 16,899 videos, 339 transcripts, 77,424 translated lines, 338 scores and 282 creators were compared field by field with the old database, and with what the code of the old app computes from it. An estimate above 100 marks a request to score at once; none was still waiting. All 615 files of the folder had the same checksum, size and date afterwards.",
+    "videos": 16899,
+    "scores_exactly_the_same": 338,
+    "seconds": 8.0,
+    "differences": 0,
+    "old_folder_unchanged": true
+  },
+  "footprint": {
+    "date": "2026-12-28",
+    "how": "Release builds of the merge base (44.81 MB) and of commit e6f536cf (49.01 MB). Idle memory: resident memory of two servers with copies of the same database of 16,063 videos, one with Sift enabled and used once (lists, a creator, a video), one with it disabled, after a minute without use: 46.3, 46.2 and 45.1 MB against 35.8, 35.3 and 35.5 MB, one process each. The release build had no speech program, which only runs while it is needed. JavaScript: the largest growth of a page while Sift is disabled, compressed with gzip, is 909 bytes (index); its style sheet grew by 3.6 kB. Speech memory: the sound of a 3.5-hour video with every model loaded, tagged, separated, spoken and recognised in a scope with a limit of 3,072 MB: the scope used at most 2,946 MB with its file cache, the program itself 1,996 MB. Idle speech memory: the program ended 325 s after its last work, and no process was left.",
+    "idle_memory": 11,
+    "binary_growth": 4.2,
+    "javascript_while_disabled": 0.0009,
+    "speech_memory_3_5_hours": 2946,
+    "speech_memory_idle": 0
+  },
+  "bilibili-live": {
+    "date": "2026-12-28",
+    "how": "A disposable instance searched Bilibili for 9 topics without an account: 213 videos came from phrases and 8 from the new uploads of creators within 45 seconds. 11 of them and two older uploads with 9 and 2 parts were then opened: details, and the first 64 kB of the video and audio stream of each (13 of 13 answered, in 2.3 to 8.8 s). Sift has no code that starts a browser.",
+    "videos": 13,
+    "search": true,
+    "uploads": true,
+    "details": true,
+    "streams": true,
+    "several_parts": true,
+    "without_chrome": true
+  },
+  "youtube-live": {
+    "date": "2026-12-28",
+    "how": "A disposable instance searched YouTube for the topics without an account: 11 videos came from phrases and 3 from the new uploads of creators within 70 seconds. 10 of them and one older video were then opened: details, and the first 64 kB of video and audio of each (11 of 11 answered, in 2.4 to 4 s). 6 of the 10 have captions, from the uploader or from YouTube's recognition; yt-dlp confirmed that the other 4 have none. The captions of 5 videos were loaded with the first identity, and of 4 with the identity that has none, where they came from another one.",
+    "videos": 11,
+    "search": true,
+    "uploads": true,
+    "details": true,
+    "captions": true,
+    "streams": true
+  },
+  "english-audio": {
+    "date": "2026-12-28",
+    "how": "Chrome 137, headless and muted, 1440×900, English audio. 12 jumps to new places in 3 translated videos: median 1.84 s, the slowest 2.31 s. Then a Bilibili video of 58 minutes played for 30.9 minutes from minute 10 without a touch: its clock never moved more than 0.25 s away from the time that passed, and it never waited.",
+    "videos": 3,
+    "start_after_seeking": 1.84,
+    "minutes_without_a_jump": 30.9
+  },
+  "long-playback": {
+    "date": "2026-12-28",
+    "how": "Firefox 153, headless and silent, 1440×900, 720p, original voice. A YouTube video played for 31 minutes from minute 10 without a touch, with a load of 2 to 12 on 16 cores: its clock never moved more than 0.25 s away from the time that passed, it never waited, no frames were skipped, and 5 of 55,895 frames were dropped. An earlier run of 16 minutes with a load of about 40 also had no jump of the clock and no wait, but 3 parts of 0.3 s were not drawn.",
+    "browser": "Firefox",
+    "minutes_without_a_jump": 31
+  }
+}

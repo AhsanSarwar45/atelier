@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "properties": {
+    "videos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "promise": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "subject": {
+            "type": "integer"
+          },
+          "title_en": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "promise",
+          "subject",
+          "title_en"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "videos"
+  ],
+  "additionalProperties": false
+}

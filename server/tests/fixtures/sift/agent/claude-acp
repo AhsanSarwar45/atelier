@@ -18,8 +18,13 @@ def say(message):
         print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
 
 
+# The folder each session was given to work in, as the adapter gets it.
+FOLDERS = {}
+
+
 def tell(what, given):
-    body = json.dumps({"what": what, "given": given, "pid": os.getpid(), "cwd": os.getcwd()}).encode()
+    folder = given.get("cwd") or FOLDERS.get(given.get("sessionId"))
+    body = json.dumps({"what": what, "given": given, "pid": os.getpid(), "cwd": folder}).encode()
     urllib.request.urlopen(urllib.request.Request(os.environ["ATELIER_SIFT_TEST_SERVER"] + "/agent", body), timeout=10)
 
 
@@ -42,8 +47,11 @@ for line in sys.stdin:
         say({"id": number, "result": {"protocolVersion": 1, "authMethods": [], "agentCapabilities": {
             "loadSession": True, "promptCapabilities": {"embeddedContext": True, "image": True}, "sessionCapabilities": {"list": {}, "resume": {}}}}})
     elif method == "session/new":
-        say({"id": number, "result": {"sessionId": f"sift-chat-{os.getpid()}-{number}", "modes": MODES}})
+        session = f"sift-chat-{os.getpid()}-{number}"
+        FOLDERS[session] = given["cwd"]
+        say({"id": number, "result": {"sessionId": session, "modes": MODES}})
     elif method in ("session/load", "session/resume"):
+        FOLDERS[given["sessionId"]] = given["cwd"]
         say({"id": number, "result": {"modes": MODES}})
     elif method == "session/list":
         say({"id": number, "result": {"sessions": []}})

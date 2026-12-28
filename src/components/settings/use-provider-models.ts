@@ -6,7 +6,7 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import type { Choice } from '@/components/settings/provider-schema';
 import type { EffortChoice, ModelChoice, Provider } from '@/workbench/protocol';
@@ -16,9 +16,13 @@ import { sendCommand } from '@/workbench/use-session';
 export interface ProviderModels {
   models: Choice[];
   efforts: Choice[];
+  /** Why the list could not be loaded. */
+  error: string | null;
+  /** Asks for the list again. */
+  retry: () => void;
 }
 
-const NONE: ProviderModels = { models: [], efforts: [] };
+const NONE: Omit<ProviderModels, 'retry'> = { models: [], efforts: [], error: null };
 
 const asChoices = (rows: (ModelChoice | EffortChoice)[] | undefined): Choice[] =>
   (rows ?? []).filter((row) => !('unavailable' in row && row.unavailable)).map((row) => ({ value: row.value, label: row.displayName || row.value }));
@@ -35,7 +39,8 @@ export function useProviderModels(
   projectPath?: string,
   model?: string | null,
 ): ProviderModels {
-  const [offer, setOffer] = useState<ProviderModels>(NONE);
+  const [offer, setOffer] = useState(NONE);
+  const [attempt, setAttempt] = useState(0);
   const revision = useModelsRevision(provider);
   useEffect(() => {
     if (!provider) {
@@ -51,14 +56,17 @@ export function useProviderModels(
       ...(model ? { model } : {}),
     })
       .then((answer) => {
-        if (!gone) setOffer({ models: asChoices(answer.models), efforts: asChoices(answer.efforts) });
+        const models = asChoices(answer.models);
+        // The server answers with an empty list when the provider did not give one.
+        if (!gone) setOffer({ models, efforts: asChoices(answer.efforts), error: models.length > 0 ? null : 'The provider returned no models.' });
       })
-      .catch(() => {
-        if (!gone) setOffer(NONE);
+      .catch((error: unknown) => {
+        if (!gone) setOffer({ ...NONE, error: error instanceof Error ? error.message : String(error) });
       });
     return () => {
       gone = true;
     };
-  }, [provider, profileId, projectPath, model, revision]);
-  return offer;
+  }, [provider, profileId, projectPath, model, revision, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { ...offer, retry };
 }

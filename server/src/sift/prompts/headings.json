@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          },
+          "en": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "en"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "names"
+  ],
+  "additionalProperties": false
+}

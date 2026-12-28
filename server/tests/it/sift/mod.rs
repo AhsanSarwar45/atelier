@@ -42,8 +42,17 @@ fn write_clock(file: &Path, offset: f64, rate: f64) {
     std::fs::write(file, format!("{offset} {rate} {since}")).unwrap();
 }
 
+/// A port below those the system gives out, so that no test running beside
+/// this one takes it before the program listens there.
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    loop {
+        let step = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let port = 20_000 + ((std::process::id() * 31 + step) % 12_000) as u16;
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// The first line of a program's output that contains `what`.
@@ -265,7 +274,7 @@ impl Sift {
 
     /// A topic whose searches find the videos `ids`.
     pub async fn topic(&self, name: &str, ids: &[&str]) -> i64 {
-        self.world(json!({"search": {"*": ids}})).await;
+        self.world(json!({"search": {name: ids, "*": ids}})).await;
         self.post("topics", json!({"name": name, "notes": ""})).await["id"].as_i64().unwrap()
     }
 

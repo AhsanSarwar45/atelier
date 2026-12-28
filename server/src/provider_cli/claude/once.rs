@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct ClaudeOnce;
@@ -13,6 +13,18 @@ pub struct ClaudeOnce;
 impl OneShot for ClaudeOnce {
     fn supports(&self) -> Supports {
         Supports { images: true, web: true, sources: true, server: true, schema: true }
+    }
+
+    fn model(&self, size: ModelSize) -> Option<&'static str> {
+        Some(match size {
+            ModelSize::Large => "opus",
+            ModelSize::Medium => "sonnet",
+            ModelSize::Small => "haiku",
+        })
+    }
+
+    fn without_effort(&self) -> &'static [&'static str] {
+        &["haiku"]
     }
 
     fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {

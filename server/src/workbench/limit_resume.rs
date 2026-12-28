@@ -193,7 +193,7 @@ static DAY: LazyLock<Regex> = LazyLock::new(|| {
 /// When the limit a notice names lifts, if it says so in a way that can be
 /// read. `local` is the zone of a time that names none, which is this
 /// machine's: the zone the agent's program wrote it in.
-fn lifts_at(signal: &Value, noticed: DateTime<Utc>, local: &impl TimeZone) -> Option<DateTime<Utc>> {
+pub(crate) fn lifts_at(signal: &Value, noticed: DateTime<Utc>, local: &impl TimeZone) -> Option<DateTime<Utc>> {
     if let Some(at) = signal["retryAt"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok()) {
         return Some(at.to_utc());
     }

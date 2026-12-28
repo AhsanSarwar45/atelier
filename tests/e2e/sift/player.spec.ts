@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 
 import { restartInstance } from '../restart';
-import { alert, asked, at, button, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
+import { alert, analysis, asked, at, button, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
 
 const slider = (page: Parameters<typeof player>[0], name: string) => player(page).getByRole('slider', { name });
 
@@ -64,6 +64,34 @@ test('playback never jumps', async ({ page, request }) => {
   expect(await page.evaluate(() => (window as unknown as { jumps: string[] }).jumps)).toEqual([]);
 });
 
+/// given: a video in two parts, the first with 12.3 seconds of media in the 13 seconds that its site states
+/// when: playback at normal or double speed goes from the first part to the second
+/// then: only the time without media is left out, not the last words before it
+[1, 2].forEach((speed) => test(`the end of a part is played at speed ${speed}`, async ({ page, request }) => {
+  await sift(request, { BV1edges0001: { platform: 'bilibili', level: 70, duration: 33, creator: 'bl:77' } }, { videos: { BV1edges0001: { parts: [12.3, 20] } } });
+  await page.goto('/sift/video?id=bl:BV1edges0001&t=6');
+  await playing(page);
+  await page.evaluate((speed) => {
+    const video = document.querySelector('video')!;
+    video.playbackRate = speed;
+    const skipped: number[] = [];
+    let [last, when] = [video.currentTime, performance.now()];
+    const look = () => {
+      const [now, clock] = [video.currentTime, performance.now()];
+      const more = now - last - ((clock - when) / 1000) * speed;
+      if (more > 0.3) skipped.push(more);
+      [last, when] = [now, clock];
+      setTimeout(look, 10);
+    };
+    look();
+    Object.assign(window, { skipped });
+  }, speed);
+  await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(15);
+  const skipped = await page.evaluate(() => (window as unknown as { skipped: number[] }).skipped);
+  expect(skipped).toHaveLength(1);
+  expect(skipped[0]).toBeLessThan(0.7 + 0.15 * speed);
+}));
+
 /// given: a playing 4-minute video whose links expire
 /// when: playback reaches a part that is not loaded yet
 /// then: the server gets new links and playback goes on without an error message
@@ -89,11 +117,14 @@ test('playback survives a restart of the server', async ({ page, request }) => {
   await watch(page, 'restart001');
   const run = process.env.WORKBENCH_E2E_RUN!;
   const before = await time(page);
+  const began = Date.now();
   await restartInstance({
     binary: process.env.ATELIER_BINARY!, serverPort: Number(process.env.BEADS_WEB_PORT), sidecarPort: Number(process.env.BEADS_WORKBENCH_PORT),
     env: process.env, healthUrl: `${process.env.BEADS_E2E_URL}/api/health`, logFile: join(run, 'server.log'),
   });
-  expect(await time(page), 'it played during the restart').toBeGreaterThan(before + 1);
+  const moved = (await time(page)) - before;
+  expect(moved, 'it played during the whole restart').toBeGreaterThan((Date.now() - began) / 1000 - 0.5);
+  await at(page, before + 3, 1);
   await slider(page, 'Seek').press('8');
   await at(page, 192, 4);
   await playing(page);
@@ -106,9 +137,14 @@ test('playback survives a restart of the server', async ({ page, request }) => {
 test('an update waits while a video page is open', async ({ page, request }) => {
   await sift(request, { update0001: { level: 70 } });
   let version = 'first';
+  let named = 0;
   await page.routeWebSocket(/\/api\//, (socket) => {
     const server = socket.connectToServer();
-    server.onMessage((message) => socket.send(typeof message === 'string' ? message.replace(/("version":\s*)"[^"]*"/, `$1"${version}"`) : message));
+    server.onMessage((message) => {
+      const frame = typeof message === 'string' ? JSON.parse(message) as { tag: string } : null;
+      if (frame?.tag === 'server') named += 1;
+      socket.send(frame?.tag === 'server' ? JSON.stringify({ tag: 'server', data: JSON.stringify({ version }) }) : message);
+    });
     socket.onMessage((message) => server.send(message));
     sockets.push(() => socket.close());
   });
@@ -122,7 +158,9 @@ test('an update waits while a video page is open', async ({ page, request }) => 
   await expect(button(page, 'Reload')).toBeVisible({ timeout: 20_000 });
   await playing(page);
   expect(await marked(), 'the video page was not reloaded').toBe(1);
+  named = 0;
   await page.goto('/sift?view=all');
+  await expect.poll(() => named, 'the page heard the second version').toBeGreaterThan(0);
   await mark();
   version = 'third';
   sockets.splice(0).forEach((close) => close());
@@ -193,6 +231,20 @@ test('a foreign video has English captions and audio', async ({ page, request })
   await expect(page.getByRole('menuitemradio', { name: 'Original' })).toBeChecked();
 });
 
+/// given: a foreign video without a translation, and an account at its usage limit
+/// when: it is opened
+/// then: the page says that the translation waits, not that it goes on, and no caption promises one
+test('a translation that cannot start says that it waits', async ({ page, request }) => {
+  const lines = [[0, 14, '春天价格上涨了。'], [14, 29, '然后又下降了。']];
+  await sift(request, { waiting001: { level: 70, language: 'zh', title_en: 'Prices rise', subtitle_status: 'wanted', transcript: JSON.stringify(lines) } },
+    { aiFails: { translate: ['limit'] }, videos: { waiting001: { language: 'zh', captions: { zh: lines } } } });
+  await watch(page, 'waiting001');
+  await expect(page.getByText('Waiting to translate from Chinese')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/reached its usage limit/)).toBeVisible();
+  await playing(page);
+  await expect(page.getByText(/Translating/)).toHaveCount(0);
+});
+
 /// given: a held 30-second video with two sections
 /// when: the shortcuts of the old app are pressed
 /// then: each does what it did there, and ? lists them
@@ -207,9 +259,9 @@ test('the keyboard controls the player', async ({ page, request }) => {
   }
   const rate = () => page.evaluate(() => document.querySelector('video')!.playbackRate);
   await page.keyboard.press('Shift+>');
-  expect(await rate()).toBe(1.25);
+  await expect.poll(rate).toBe(1.25);
   await page.keyboard.press('Shift+<');
-  expect(await rate()).toBe(1);
+  await expect.poll(rate).toBe(1);
   await page.keyboard.press('m');
   await expect(button(player(page), 'Unmute')).toBeVisible();
   await page.keyboard.press('c');
@@ -220,13 +272,16 @@ test('the keyboard controls the player', async ({ page, request }) => {
   await expect(button(player(page), 'Theater')).toHaveAttribute('aria-pressed', 'true');
   expect(await width()).toBeGreaterThanOrEqual(usual);
   await page.keyboard.press('f');
-  await expect.poll(async () => (await player(page).boundingBox())!.height).toBe(page.viewportSize()!.height);
+  // A headless Firefox has a screen of its own size.
+  await expect.poll(async () => (await player(page).boundingBox())!.height - await page.evaluate(() => window.innerHeight)).toBe(0);
+  expect(await page.evaluate(() => window.innerHeight)).toBeGreaterThan(700);
   await page.keyboard.press('f');
-  await expect.poll(async () => (await player(page).boundingBox())!.height).toBeLessThan(page.viewportSize()!.height);
+  await expect.poll(async () => (await player(page).boundingBox())!.height - await page.evaluate(() => window.innerHeight)).toBeLessThan(0);
   await page.keyboard.press('Space');
   await playing(page);
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Theater');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Search/');
 });
 
 /// given: a held video with two sections
@@ -246,6 +301,49 @@ test('the seek bar names the time and the section', async ({ page, request }) =>
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
   await expect(player(page).getByRole('tooltip')).toContainText(/0:1[45].*The fall/);
   await page.screenshot({ path: SHOT('player') });
+});
+
+/// given: a video with a claim that is made after 6 seconds, checked on the web
+/// when: the video plays to it, the claim is opened, closed and made again, and claims are turned off
+/// then: a box in the corner shows the claim and its verdict when it is made, stays while it is open, goes away when it is closed, and does not come back once claims are off, also after a reload; the seek bar marks the claim
+test('a claim is shown when it is made', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const claim = { claim: 'Prices rose in spring', at: 6, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'false', finding: 'The report says they fell', links: [{ title: 'Report', url: 'https://example.com/found' }] } };
+  await sift(request, { claiming01: { analysis: analysis(70, { claims: [claim] }), duration: 60 } });
+  await watch(page, 'claiming01');
+  const box = page.getByRole('complementary', { name: 'Claim', exact: true });
+  await expect(box).toBeHidden();
+  await expect(box).toBeVisible({ timeout: 15_000 });
+  expect(await time(page)).toBeGreaterThanOrEqual(5.9);
+  expect(await time(page)).toBeLessThan(8);
+  await expect(box).toContainText(/False.*Prices rose in spring/s);
+  await page.screenshot({ path: SHOT('claim-box') });
+  await button(box, /Prices rose in spring/).click();
+  await expect(box).toContainText('The report says they fell');
+  await expect(box.getByRole('link', { name: 'Report' })).toHaveAttribute('href', 'https://example.com/found');
+  await expect.poll(() => time(page), { timeout: 25_000, message: 'the claim is long over' }).toBeGreaterThan(20);
+  await expect(box).toBeVisible();
+  await button(box, 'Close claim').click();
+  await expect(box).toBeHidden();
+  await hold(page);
+
+  const bar = (await slider(page, 'Seek').boundingBox())!;
+  const mark = (await page.getByTestId('seek-point').boundingBox())!;
+  expect(Math.abs(mark.x + mark.width / 2 - (bar.x + bar.width * 0.1)), 'the mark is where the claim is made').toBeLessThan(bar.width * 0.02);
+  await page.mouse.move(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await expect(player(page).getByText(/False: Prices rose in spring/)).toBeVisible();
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await page.mouse.move(5, 5);
+  if ((await time(page)) < 6) await page.keyboard.press('ArrowRight');
+  await expect(box).toBeVisible();
+  await button(player(page), 'Claims').click();
+  await expect(box).toBeHidden();
+  await page.goto('/sift/video?id=yt:claiming01&t=7');
+  await playing(page);
+  await expect(button(player(page), 'Claims')).toHaveAttribute('aria-pressed', 'false');
+  await expect(box).toBeHidden();
+  await button(player(page), 'Claims').click();
+  await expect(box).toBeVisible();
 });
 
 /// given: a video whose lookups YouTube refuses

@@ -36,6 +36,52 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 
 use crate::provider_cli::launch::AgentProcess;
 
+/// A process and every process it started, ended when this is dropped. Its
+/// command must have been given a group of its own with `process_group(0)`.
+#[derive(Debug)]
+pub(crate) struct Group(pub tokio::process::Child);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        // `id` is `None` once the process was read as ended. Its group is
+        // then ended by `end_group`, before its number can be given again.
+        #[cfg(unix)]
+        if let Some(id) = self.0.id() {
+            end_group(id);
+        }
+    }
+}
+
+/// End every process of the group that `leader` leads.
+#[cfg(unix)]
+pub(crate) fn end_group(leader: u32) {
+    if let Ok(leader) = i32::try_from(leader) {
+        // SAFETY: `kill` takes two numbers and touches no memory. The process
+        // was made the leader of a group of its own.
+        unsafe { libc::kill(-leader, libc::SIGKILL) };
+    }
+}
+
+/// Make the program `command` starts, and what that starts, the first the
+/// system ends when memory runs out, before this server.
+pub(crate) fn first_to_stop(command: &mut tokio::process::Command) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: between fork and exec only `open`, `write` and `close` are
+    // called, which are async-signal-safe, on data that lives in the program.
+    unsafe {
+        command.pre_exec(|| {
+            let file = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+            if file >= 0 {
+                libc::write(file, c"900".as_ptr().cast(), 3);
+                libc::close(file);
+            }
+            Ok(())
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
 /// What a launch is for. The count and the log are kept under these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Purpose {

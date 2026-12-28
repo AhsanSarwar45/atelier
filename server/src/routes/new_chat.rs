@@ -218,6 +218,14 @@ fn as_it_stands(db: &AppState) -> Result<NewChatDefaults, Refusal> {
     })
 }
 
+/// The provider a new chat starts with and the account chosen for it, when
+/// the user chose one.
+pub(crate) fn default_account(db: &crate::db::Database) -> Option<(String, Option<String>)> {
+    let provider = db.setting(PROVIDER).ok()??;
+    let profile = db.setting(&profile_key(&provider)).ok().flatten();
+    Some((provider, profile))
+}
+
 /// Whether a new chat starts with auto-approve on.
 ///
 /// Until it is set here, a default an older build starred is still honoured.

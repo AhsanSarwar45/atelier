@@ -1,5 +1,6 @@
 # file	word	what it means there
 server/src/routes/fs.rs	opus	an audio format
+server/src/sift/sources/youtube.rs	opus	an audio format
 src/workbench/attachment-look.ts	opus	an audio format
 src/components/footer.tsx	claude	the address of the project this one began as
 scripts/sift-e2e.sh	claude	the variables one provider's stand-in is set with, in a check of Sift

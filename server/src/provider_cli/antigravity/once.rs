@@ -13,12 +13,12 @@ use base64::Engine;
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
-use super::models::{default_is_offered, takes_effort};
+use super::models::{default_is_offered, takes_effort, ORCHESTRATOR};
 use super::{calls, conversations, failure, files, signin, Antigravity};
 use crate::ai_run::{FailureKind, Request, Tokens, Tools};
 use crate::provider_cli::account::{Account, Run};
 use crate::provider_cli::models::Models;
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, Next, OneShot, Supports};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, Next, OneShot, Supports};
 use crate::provider_cli::tools::{self, Call};
 
 const AGENT: &str = "atelier-answer";
@@ -27,6 +27,15 @@ impl OneShot for Antigravity {
     fn supports(&self) -> Supports {
         // It names no pages of a search.
         Supports { images: true, web: true, sources: false, server: true, schema: true }
+    }
+
+    fn model(&self, _: ModelSize) -> Option<&'static str> {
+        // Its models are named by version.
+        None
+    }
+
+    fn without_effort(&self) -> &'static [&'static str] {
+        &[ORCHESTRATOR]
     }
 
     fn prepare(&self, run: &mut Run, asked: &Asked) -> io::Result<Input> {

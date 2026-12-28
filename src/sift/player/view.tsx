@@ -1,0 +1,216 @@
+/** The player of a video: the image, what lies on it, and the controls below it. */
+'use client';
+
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+
+import { Headphones } from 'lucide-react';
+
+import { FloatingLayer } from '@/components/ui/floating';
+import { ON_BLACK } from '@/components/ui/media-controls';
+import { useFillsWindow } from '@/hooks/use-fills-window';
+import { useSteadyCallback } from '@/hooks/use-steady-callback';
+import { cn } from '@/lib/utils';
+import { api, type Claim, type Video } from '@/sift/api';
+import type { Spoken } from '@/sift/captions';
+import { thumbnail } from '@/sift/card';
+import { ClaimNote } from '@/sift/player/claim-note';
+import { Controls, type MenuName } from '@/sift/player/controls';
+import { lightOf, usePlayer, type Player, type Segment } from '@/sift/player/player';
+import { useMediaSession } from '@/sift/player/session';
+import { ShortcutList, shortcutsOf, useShortcuts } from '@/sift/player/shortcuts';
+import { Captions, Failed, hasSubstitute, Said, SegmentNote, SoundOff, Substitute, SubstituteNote, Waiting } from '@/sift/player/stage';
+import { Surface } from '@/sift/player/surface';
+
+/** Below this width the controls share one menu. */
+const NARROW = 640;
+/** In full screen the controls go away after this long without a movement. */
+const IDLE = 2600;
+const NO_CLAIMS: Claim[] = [];
+
+/** Whether an element is narrower than `width`. */
+function useNarrow(element: HTMLElement | null, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!element) return;
+    const watcher = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < width));
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, [element, width]);
+  return narrow;
+}
+
+/** True after a while without `wake`, as long as `may` allows it. */
+function useIdle(may: boolean) {
+  const [idle, setIdle] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const wake = useSteadyCallback(() => {
+    clearTimeout(timer.current);
+    setIdle(false);
+    if (may) timer.current = setTimeout(() => setIdle(true), IDLE);
+  });
+  useEffect(() => {
+    wake();
+    return () => clearTimeout(timer.current);
+  }, [may, wake]);
+  return { idle: may && idle, wake, rest: () => setIdle(true) };
+}
+
+interface VideoPlayerProps {
+  player: Player;
+  video: Video | null;
+  spoken: Spoken;
+  onNext: (() => void) | null;
+  onSave: () => void;
+  /** Told when the player covers the whole window. */
+  onFull: (full: boolean) => void;
+}
+
+export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: VideoPlayerProps) {
+  const [region, setRegion] = useState<HTMLElement | null>(null);
+  const [menu, setMenu] = useState<MenuName | null>(null);
+  const [help, setHelp] = useState(false);
+  const [segments, setSegments] = useState<Segment[]>([]);
+  const [stopped, setStopped] = useState(false);
+  const { full, toggle, leave } = useFillsWindow(region);
+  const narrow = useNarrow(region, NARROW);
+  const paused = usePlayer(player, (state) => state.paused);
+  const failure = usePlayer(player, (state) => state.failure);
+  const drawn = usePlayer(player, (state) => state.drawn);
+  const listening = usePlayer(player, (state) => state.listening);
+  const light = usePlayer(player, (state) => lightOf(state.brightness));
+  const { idle, wake, rest } = useIdle(full && !paused && !menu && !help && !failure);
+  const id = video?.id ?? null;
+  const foreign = video !== null && video.subtitleStatus !== null;
+  const chapters = video?.chapters ?? [];
+  const claims = video?.claims ?? NO_CLAIMS;
+  const substitute = video !== null && hasSubstitute(video, failure);
+  const noCaptions = spoken.lines !== null && spoken.lines.length === 0;
+
+  useEffect(() => onFull(full), [full, onFull]);
+  useEffect(() => setStopped(false), [id, failure]);
+
+  useEffect(() => {
+    setSegments([]);
+    if (!id) return;
+    let here = true;
+    api.segments(id).then(
+      (found) => {
+        if (!here) return;
+        setSegments(found);
+        player.setSegments(found);
+      },
+      // The video plays without them.
+      () => {},
+    );
+    return () => {
+      here = false;
+    };
+  }, [player, id]);
+
+  useMediaSession(player, video, onNext);
+
+  const shortcuts = shortcutsOf(player, chapters, {
+    captions: () => {
+      const { foreignCaptions, captions } = player.state();
+      const shown = !(foreign ? foreignCaptions : captions);
+      player.setCaptions(shown, foreign);
+      player.say(noCaptions ? 'No captions' : shown ? 'Captions on' : 'Captions off');
+    },
+    voice: () => {
+      if (!player.state().dubbed) return;
+      const voice = player.state().voice === 'english' ? 'original' : 'english';
+      player.setVoice(voice);
+      player.say(voice === 'english' ? 'English audio' : 'Original audio');
+    },
+    quality: () => setMenu((now) => (now ? null : narrow ? 'settings' : 'quality')),
+    full: toggle,
+    theater: () => player.setTheater(!player.state().theater),
+    next: () => onNext?.(),
+    save: onSave,
+    help: () => setHelp(true),
+  });
+  useShortcuts(shortcuts, () => {
+    if (full) leave();
+    return full;
+  });
+
+  // After a press with the pointer the keys belong to the player again.
+  const giveBackFocus = (event: MouseEvent<HTMLElement>) => {
+    const pressed = (event.target as Element).closest('button');
+    if (event.detail > 0 && pressed && !pressed.hasAttribute('aria-haspopup')) region?.focus({ preventScroll: true });
+  };
+
+  const press = () => {
+    region?.focus({ preventScroll: true });
+    player.toggle();
+  };
+  // A finger has nothing to move over the image, so in full screen it shows the controls first.
+  const showControls = () => {
+    region?.focus({ preventScroll: true });
+    if (idle) wake();
+    else rest();
+  };
+
+  const poster = video && thumbnail(video, true);
+  return (
+    <section
+      ref={setRegion}
+      tabIndex={-1}
+      aria-label="Video player"
+      data-full={full || undefined}
+      className={cn(ON_BLACK.bar, 'relative flex w-full flex-col outline-none', full && 'fixed inset-0 z-50 h-full', idle && 'cursor-none')}
+      onPointerMove={(event) => event.pointerType === 'mouse' && wake()}
+      onKeyDown={wake}
+      onFocus={wake}
+      onClick={giveBackFocus}
+    >
+      <FloatingLayer container={full ? region : null}>
+        <div className={cn('relative w-full overflow-hidden', full ? 'min-h-0 flex-1' : 'mx-auto aspect-video max-h-[var(--stage-height)]')}>
+          <div className="absolute inset-0" style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
+            {poster && (listening || !drawn) && !substitute && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />
+            )}
+            <div ref={player.attach} className={cn('absolute inset-0 [&>video]:size-full [&>video]:object-contain', !drawn && 'opacity-0')} />
+          </div>
+          {listening && <Headphones aria-hidden="true" className="absolute inset-0 m-auto size-16 text-white/80" />}
+          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} />
+          {video && (
+            <>
+              <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
+              <Waiting player={player} card={video} />
+              <SegmentNote player={player} raised={full && !idle} />
+              {!failure && !idle && <SoundOff player={player} always={narrow} />}
+              {!failure && <ClaimNote key={video.id} player={player} claims={claims} />}
+              {failure && !substitute && <Failed player={player} card={video} failure={failure} />}
+              {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}
+            </>
+          )}
+          <Said player={player} />
+        </div>
+        {video && substitute && failure ? (
+          <SubstituteNote player={player} card={video} failure={failure} stopped={stopped} />
+        ) : (
+          <div className={cn(full ? cn(ON_BLACK.over, 'absolute inset-x-0 bottom-0 pt-10 transition-opacity duration-200') : ON_BLACK.bar, idle && 'pointer-events-none opacity-0')}>
+            {video && (
+              <Controls
+                player={player}
+                card={video}
+                chapters={chapters}
+                segments={segments}
+                claims={claims}
+                noCaptions={noCaptions}
+                narrow={narrow}
+                full={full}
+                menus={{ open: menu, setOpen: setMenu }}
+                onFull={toggle}
+                onNext={onNext}
+              />
+            )}
+          </div>
+        )}
+        <ShortcutList shortcuts={shortcuts} open={help} onOpenChange={setHelp} />
+      </FloatingLayer>
+    </section>
+  );
+}

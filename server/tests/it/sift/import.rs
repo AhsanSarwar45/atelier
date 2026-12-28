@@ -62,6 +62,20 @@ async fn everything_moves() {
     drop(old);
 }
 
+/// given: an old app whose settings were never changed, so that they are only in its code
+/// when: it is imported
+/// then: the languages, the search interval, the daily limit, the points and the ad segments are those it used
+#[tokio::test(flavor = "multi_thread")]
+async fn unchanged_settings_move_too() {
+    let app = paused().await;
+    app.put("settings", json!({"searchMinutes": 240, "dailyLimit": 10, "segments": {"sponsor": "off"}, "criteria": {"title": {"low": -50}}})).await;
+    let _old = app.old_app();
+    app.post("import", json!({})).await;
+    let settings = app.get("settings").await;
+    assert_eq!((&settings["languages"], &settings["searchMinutes"], &settings["dailyLimit"]), (&json!(["en", "hi", "pa", "ur"]), &json!(60), &json!(120)));
+    assert_eq!((&settings["segments"]["sponsor"], &settings["criteria"]["title"]["low"]), (&json!("skip"), &json!(-5)));
+}
+
 /// given: the old app's folder, with its database open in the old app
 /// when: it is imported
 /// then: every file in it is the same as before

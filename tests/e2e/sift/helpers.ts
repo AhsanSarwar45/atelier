@@ -9,8 +9,14 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { expect, test as base, type APIRequestContext, type LaunchOptions, type Locator, type Page } from '@playwright/test';
 
-/** Every test is silent, and a video may start without a click, as it may for a site in regular use. */
+/** Every test is silent, and a video may start without a click, as it may for a site in regular use. An error that a page throws fails its test. */
 export const test = base.extend<object, { launchOptions: LaunchOptions }>({
+  page: async ({ page }, use) => {
+    const thrown: string[] = [];
+    page.on('pageerror', (error) => thrown.push(error.stack ?? error.message));
+    await use(page);
+    expect(thrown, 'errors thrown by the page').toEqual([]);
+  },
   launchOptions: [
     async ({ browserName }, use) =>
       use(
@@ -45,7 +51,7 @@ export class Api {
   constructor(private readonly request: APIRequestContext) {}
 
   async ask(method: string, path: string, data?: Json) {
-    const answer = await this.request.fetch(path.startsWith('/') ? path : `/api/sift/${path}`, { method, data });
+    const answer = await this.request.fetch(path.startsWith('/') ? path : `/api/sift/${path}`, { method, data, timeout: 90_000 });
     const text = await answer.text();
     expect(answer.ok(), `${method} ${path}: ${answer.status()} ${text.slice(0, 400)}`).toBe(true);
     return text ? JSON.parse(text) : null;
@@ -82,6 +88,8 @@ function oldApp(videos: Record<string, Old>): DatabaseSync {
   db.exec(readFileSync(SCHEMA, 'utf8'));
   db.exec("INSERT INTO topics VALUES(1,'Economy','Prices and work',1,1766000000)");
   db.exec("INSERT INTO queries(topic_id,text,platform,angle,subject,runs,last_run) VALUES(1,'village shop day','youtube','field','Villages',3,1766700000)");
+  // The import brings these settings: Sift searches nothing by itself.
+  db.exec("INSERT INTO settings VALUES('interval_minutes','0')");
   const now = Date.now() / 1000;
   db.exec('BEGIN');
   for (const [id, { level, analysis: given, ...more }] of Object.entries(videos)) {
@@ -137,7 +145,7 @@ export async function untouched(request: APIRequestContext, state: Json = {}): P
 
 /** Sift enabled and ready, with these videos in it. Nothing is searched or scored by itself. */
 export async function sift(request: APIRequestContext, videos: Record<string, Old> = {}, state: Json = {}): Promise<Api> {
-  const api = await untouched(request, { videos: Object.fromEntries(Object.entries(videos).map(([id, one]) => [id, { duration: one.duration ?? 30, title: one.title ?? `Video ${id}` }])) });
+  const api = await untouched(request, { videos: Object.fromEntries(Object.entries(videos).map(([id, one]) => [id, { duration: one.duration ?? 30, title: one.title ?? `Video ${id}`, ...(one.channel !== undefined && { channel: one.channel }) }])) });
   await world(state);
   await api.put('/api/settings/sift', { enabled: true });
   await expect.poll(async () => (await api.get('status')).install.state, { timeout: 30_000 }).toBe('ready');
@@ -163,8 +171,9 @@ export async function watch(page: Page, id: string, more = ''): Promise<void> {
   await playing(page);
 }
 
-/** Playback's own time moves on. */
+/** Playback's own time moves on. A player that is still loading has no element yet, or one that stands at 0. */
 export async function playing(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => { const media = document.querySelector<HTMLMediaElement>('video, audio'); return !!media && !media.paused && media.playbackRate > 0 && media.readyState > 2; }), { timeout: 20_000, message: 'playback begins' }).toBe(true);
   const from = await time(page);
   await expect.poll(() => time(page), { timeout: 20_000, message: 'the video plays' }).toBeGreaterThan(from + 0.2);
 }

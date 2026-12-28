@@ -22,9 +22,19 @@ fn json(cwd: &Path, data: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// The built-in library items by ID, as a chat in a plain folder gets them.
+/// The built-in library items by ID, as a chat in a plain folder gets them
+/// with every optional part of Atelier enabled.
 fn library() -> BTreeMap<String, Value> {
+    library_with(&["sift/enabled"])
+}
+
+fn library_with(enabled: &[&str]) -> BTreeMap<String, Value> {
     let scratch = tempfile::tempdir().unwrap();
+    for file in enabled {
+        let file = scratch.path().join("data").join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
     let snapshot = json(scratch.path(), &scratch.path().join("data"), &["tool", "skills", "list"]);
     snapshot["items"].as_array().unwrap().iter()
         .map(|row| (row["item"]["id"].as_str().unwrap().to_string(), row["item"].clone()))
@@ -55,6 +65,12 @@ fn every_agent_command_is_taught_by_the_item_it_names() {
         let item = library.get(guide).unwrap_or_else(|| panic!("{path}: guide {guide} is not in the library"));
         assert!(text(item).contains(&format!("atelier {path}")), "{guide} does not teach `atelier {path}`");
     }
+}
+
+#[test]
+fn the_guide_of_a_disabled_part_is_not_offered() {
+    assert!(library().contains_key("atelier-sift"));
+    assert!(!library_with(&[]).contains_key("atelier-sift"));
 }
 
 #[test]

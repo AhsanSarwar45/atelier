@@ -10,6 +10,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use super::{Failure, FailureKind};
+#[cfg(unix)]
+use crate::launch::end_group;
 use crate::provider_cli::one_shot::{Heard, Input, Next, OneShot};
 
 /// How long a provider may wait for a connection. One of them has no limit
@@ -26,6 +28,8 @@ const MOST_ERRORS: u64 = 64 * 1024;
 
 pub(super) struct Status {
     pub success: bool,
+    /// Something else ended it, such as the system when memory ran out.
+    pub killed: bool,
     pub errors: String,
 }
 
@@ -61,15 +65,6 @@ impl Drop for Group {
                 drop(ended);
             });
         }
-    }
-}
-
-#[cfg(unix)]
-fn end_group(leader: u32) {
-    if let Ok(leader) = i32::try_from(leader) {
-        // SAFETY: `kill` takes two numbers and touches no memory. The process
-        // was made the leader of a group of its own.
-        unsafe { libc::kill(-leader, libc::SIGKILL) };
     }
 }
 
@@ -194,8 +189,9 @@ pub(super) async fn talk(
             };
             answered?;
             // An exchange that is over has its answer, however its program ends.
-            let success = *over.borrow() || status.is_some_and(|status| status.is_ok_and(|status| status.success()));
-            Ok(Status { success, errors })
+            let status = status.and_then(Result::ok);
+            let success = *over.borrow() || status.is_some_and(|status| status.success());
+            Ok(Status { success, killed: !success && status.is_some_and(was_killed), errors })
         };
         match tokio::time::timeout_at(deadline, whole).await {
             Ok(ended) => ended,
@@ -204,4 +200,16 @@ pub(super) async fn talk(
     };
     drop(group);
     ended
+}
+
+#[cfg(unix)]
+fn was_killed(status: std::process::ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    // A program that starts the agent passes its end on as 128 + the signal.
+    status.signal() == Some(libc::SIGKILL) || status.code() == Some(128 + libc::SIGKILL)
+}
+
+#[cfg(not(unix))]
+fn was_killed(_: std::process::ExitStatus) -> bool {
+    false
 }

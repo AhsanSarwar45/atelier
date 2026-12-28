@@ -1337,6 +1337,114 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-projects"
   },
   {
+    "path": "sift videos",
+    "args": "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]",
+    "summary": "List or search Sift's videos with their scores",
+    "example": "atelier sift videos --search rice prices",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift show",
+    "args": "ID",
+    "summary": "Show a video's score, summary, points, claims and chapters",
+    "example": "atelier sift show yt:dQw4w9WgXcQ",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift transcript",
+    "args": "ID [--original]",
+    "summary": "Print a video's transcript with the time of each line",
+    "example": "atelier sift transcript yt:dQw4w9WgXcQ",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift rate",
+    "args": "ID like|dislike|none",
+    "summary": "Like or dislike a video, or remove the rating",
+    "example": "atelier sift rate yt:dQw4w9WgXcQ like",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift save",
+    "args": "ID [--remove]",
+    "summary": "Save a video to the library, or remove it from there",
+    "example": "atelier sift save yt:dQw4w9WgXcQ",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift score",
+    "args": "ID",
+    "summary": "Score a video now, ahead of the queue",
+    "example": "atelier sift score yt:dQw4w9WgXcQ",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift topic list",
+    "args": "",
+    "summary": "List the topics Sift searches",
+    "example": "atelier sift topic list",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift topic add",
+    "args": "NAME [--notes TEXT]",
+    "summary": "Add a topic to search",
+    "example": "atelier sift topic add Railways --notes Freight only",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift topic edit",
+    "args": "NAME [--name NEW] [--notes TEXT] [--enable | --disable]",
+    "summary": "Rename a topic, change its notes, or enable or disable its search",
+    "example": "atelier sift topic edit Railways --disable",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift topic delete",
+    "args": "NAME",
+    "summary": "Delete a topic and its unscored videos",
+    "example": "atelier sift topic delete Railways",
+    "effect": "delete",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift settings show",
+    "args": "",
+    "summary": "Print Sift's settings as JSON",
+    "example": "atelier sift settings show",
+    "effect": "read",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
+    "path": "sift settings set",
+    "args": "[--input FILE]",
+    "summary": "Change the Sift settings named in the JSON on stdin",
+    "example": "atelier sift settings set < changes.json",
+    "effect": "write",
+    "audience": "agent",
+    "guide": "atelier-sift"
+  },
+  {
     "path": "library list",
     "args": "[--scope global|project]",
     "summary": "List instructions, skills and styles",

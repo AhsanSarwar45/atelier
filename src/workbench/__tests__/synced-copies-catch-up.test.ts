@@ -8,6 +8,7 @@
  * numbers its changes, remembers where each connection asked to start from,
  * and answers a read with what it holds now.
  */
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { tagged } from './tagged';
@@ -139,4 +140,31 @@ describe('a synced copy of server data', () => {
     }
     expect(wrong, 'the copy never caught up with the server').toEqual([]);
   }, 60_000);
+
+  it('is drawn at once by a screen that is opened again, and read again behind it', async () => {
+    server = new FakeServer();
+    vi.resetModules();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const { useSynced } = await import('@/workbench/synced');
+    const { forgetEverything } = await import('@/workbench/live-wire');
+    const open = (key: string, keep: boolean) =>
+      renderHook(() => useSynced(key, (change) => change.kind === 'tasks', server.read, -1, { keep }));
+    const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+
+    for (const keep of [true, false]) {
+      server.value = 1;
+      const first = open(`a copy ${keep}`, keep);
+      expect(first.result.current.data).toBe(-1);
+      await settle();
+      expect(first.result.current.data).toBe(1);
+      first.unmount();
+      server.value = 2;
+      const second = open(`a copy ${keep}`, keep);
+      expect(second.result.current.data).toBe(keep ? 1 : -1);
+      await settle();
+      expect(second.result.current.data).toBe(2);
+      second.unmount();
+    }
+    forgetEverything();
+  });
 });

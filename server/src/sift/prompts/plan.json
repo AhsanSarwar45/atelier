@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "subjects": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "analysis": {
+            "type": "string"
+          },
+          "native": {
+            "type": "string"
+          },
+          "bilibili_field": {
+            "type": "string"
+          },
+          "bilibili_analysis": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "field",
+          "analysis",
+          "native",
+          "bilibili_field",
+          "bilibili_analysis"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "subjects"
+  ],
+  "additionalProperties": false
+}

@@ -9,9 +9,10 @@
 
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
 import { type Mentions } from '@/components/markdown-body';
 import { ReferenceBadge } from '@/components/reference-badge';
@@ -57,6 +58,7 @@ import { AgentView } from '@/workbench/agent-view';
 import { opens } from '@/workbench/attachment-look';
 import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
+import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
@@ -80,7 +82,7 @@ import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
 import { MemoryBadge } from '@/workbench/memory-badge';
-import { openableAsks, openableIn } from '@/workbench/mentions';
+import { openableAsks, openableIn, timesIn } from '@/workbench/mentions';
 import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
 import { MessageRepliesContext, messageAsDraft, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
@@ -213,6 +215,8 @@ interface ChatTabProps {
   projectPath: string | null;
   /** Attach to this existing session instead of offering a new one. */
   openSessionId?: string | null;
+  /** The page that shows this chat in a panel of its own. Absent on a project's page. */
+  host?: ChatHost;
 }
 
 /** A prompt remains editable only until the agent puts anything of its own after it. */
@@ -1271,7 +1275,7 @@ interface Written {
   images: DraftImage[];
 }
 
-export default function ChatTab({ projectId, projectPath, openSessionId }: ChatTabProps) {
+export default function ChatTab({ projectId, projectPath, openSessionId, host }: ChatTabProps) {
   // One set of handlers for every file chip in the conversation, wherever it
   // was drawn: in a message, in a command, or on a tool row's own line.
   const paths = usePathActions();
@@ -1488,8 +1492,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // for, and asking reshapes the one live connection — a reconnect in the
   // middle of a launch is what kept the new chat's own row out of the list for
   // as long as the launch took (bw-akk9.1, live-wire.ts `open`).
-  const reading = starting ? null : sessionId;
-  const view = useSession(reading, { shape: true });
+  const fresh = host?.fresh ?? false;
+  const reading = starting || fresh ? null : sessionId;
+  const loadedView = useSession(reading, { shape: true });
+  // A chat that its first message will create waits for that message, not for an agent.
+  const view = useMemo(() => (fresh ? { ...loadedView, state: 'idle' as const, stateLabel: '', loading: false } : loadedView), [fresh, loadedView]);
   const [movedCount, setMovedCount] = useState(0);
   // Read again when the chat's folder changes under it: an agent, Create task
   // or an @task message can move the chat, not only the folder chip's menu.
@@ -1580,19 +1587,28 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // A chat, a skill, a diff or a task named as a reference is the one
   // reference badge, here and in the box it was written in (bw-mi3s.1).
   const describe = useDescribeReference(view.menu.commands);
+  const times = host?.times;
   const mentions = useMemo<Mentions>(() => {
+    const files = (text: string) => openableIn(text, where, disk);
     const reference = (kind: AtelierKind, id: string) => (
       <ReferenceBadge reference={describe(kind, id)} projectId={projectId} testId={`mention-${kind}`} className="mx-0.5" />
     );
     return {
-      split: (text) => openableIn(text, where, disk),
+      split: times ? (text) => timesIn(text, times.until, files) : files,
+      ...(times && {
+        time: (seconds, text) => (
+          <Button variant="ghost" size="inherit" data-reach="own" className="font-medium text-primary underline decoration-dotted underline-offset-4 hover:decoration-solid" onClick={() => times.go(seconds)}>
+            {text}
+          </Button>
+        ),
+      }),
       // A badge in the words, the plain link inside code (bw-lolf.1).
       path: (absolute, raw, line, endLine, inCode) => (
         <PathChip absolute={absolute} raw={raw} line={line} endLine={endLine} look={inCode ? 'link' : 'badge'} />
       ),
       reference,
     };
-  }, [projectId, where, disk, describe]);
+  }, [projectId, where, disk, describe, times]);
   // Both are stored under THIS chat's id, outside this component: leaving the
   // chat for another tab unmounts this whole screen, and switching chats does
   // not unmount it at all (src/workbench/drafts.ts).
@@ -1663,7 +1679,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
    * A phone has no room for two panes, so there the diff still takes the
    * conversation's place, with the way back on the bar and in its header.
    */
-  const showDiff = Boolean(sessionId) && diffOpen;
+  const showDiff = Boolean(sessionId) && diffOpen && !host;
   /** The diff put away: its header's ×, Esc inside it, or the bar's way back on a phone. */
   const closeDiff = useCallback(() => {
     if (diffOpen) rememberDiff();
@@ -2104,13 +2120,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
   // chat's own facts are a query away and the box must refuse from the
   // first frame it draws (live.ts, LiveSession.externalId).
   const live = useLiveSessionWhere((s) => s.id === sessionId);
-  // Empty until either has answered: no provider may be guessed.
-  const sessionProvider = live?.provider ?? facts?.provider ?? '';
+  // Empty until one has answered: no provider may be guessed.
+  const sessionProvider = live?.provider ?? facts?.provider ?? (fresh ? newChatDefaults.provider : null) ?? '';
   const sessionInfo = providerInfo(providers, sessionProvider);
   /** Whether a pick can be starred as the default of the account this chat runs on. */
   const keepsDefaults = providerCan(providers, sessionProvider, 'defaults');
   /** The stop level this chat's account reached, while it is stopped there. */
-  const stoppedAt = useStoppedLevel(sessionProvider, view.profile);
+  const stoppedAt = useStoppedLevel(sessionProvider, fresh ? newChatDefaults.profiles[sessionProvider] ?? null : view.profile);
   // What a chat can be set to is the server's to say, for a stopped chat as
   // much as a woken one; nothing is made up here while it is on its way
   // (bw-2m8so.1).
@@ -2199,7 +2215,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       : (accounts[sessionProvider]?.find((p) => p.id === view.profile)?.name ?? view.profile);
   useEffect(() => {
     let current = true;
-    if (!keepsDefaults) return () => { current = false; };
+    // These mark the defaults in the pickers, which a chat that does not exist
+    // yet has none of. Reading them can start the agent's program.
+    if (!keepsDefaults || fresh) return () => { current = false; };
     void sendCommand<ProviderDefaultsReply>({
       type: 'provider-defaults.read', provider: sessionProvider, profileId: view.profile ?? undefined,
     })
@@ -2211,7 +2229,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
       })
       .catch((e: unknown) => current && setSteerError(e instanceof Error ? e.message : String(e)));
     return () => { current = false; };
-  }, [keepsDefaults, sessionProvider, view.profile, modelsRevision]);
+  }, [keepsDefaults, sessionProvider, view.profile, modelsRevision, fresh]);
   const makeProviderDefault = useCallback((kind: 'model' | 'effort' | 'permission', value: string) => {
     setSteerError(null);
     void sendCommand<ProviderDefaultsReply>({
@@ -2364,6 +2382,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     return false;
   }
 
+  /** Hands a message to whoever carries this chat's messages. */
+  const carry = <T,>(message: ChatMessage): Promise<T> => (host ? (host.send(message) as Promise<T>) : sendCommand<T>(message));
+
   /**
    * Send what is in the box — or, for a message sent again from its menu,
    * what that message contained (bw-drvtr.2). A message sent again goes the same
@@ -2398,7 +2419,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     // An `@task` message carries where its task is worked on (work-in.tsx).
     const workIn = ASKS_FOR_TASK.test(text) ? workInNow(composerWorkInKey(sessionId)) : undefined;
     try {
-      const sent = sendCommand<{ messageId?: string; queued?: QueuedMessage }>({
+      const sent = carry<{ messageId?: string; queued?: QueuedMessage }>({
         type: 'prompt.send',
         sessionId,
         messageId,
@@ -2458,7 +2479,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
     }
     setSendError(null);
     try {
-      await sendCommand({
+      await carry({
         type: 'prompt.queue',
         sessionId,
         messageId: newId(),
@@ -3086,6 +3107,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             </Badge>
           </Tooltip>
         )}
+        {facts?.page && (
+          <Badge asChild variant="secondary" appearance="light" size="sm" shape="circle" className="max-w-60 gap-1 truncate">
+            <Link href={facts.page.href} data-testid="chat-page">
+              <AppWindow className="size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">{facts.page.title}</span>
+            </Link>
+          </Badge>
+        )}
         {/* The stage a workflow run has this chat on. Shown on a phone too:
             it says what the chat is doing, which the folder does not. */}
         {workflowStage && (
@@ -3151,7 +3180,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
-            <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
+            {/* A chat that does not exist yet has nothing to set. */}
+            {!fresh && <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
             <Picker
               icon={<ModeMark provider={sessionProvider} mode={view.permissionMode} className="h-3.5 w-3.5" />}
               label="Permission mode"
@@ -3317,8 +3347,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
                 />
               </PopoverContent>
             </Popover>
-            </div>
-            <Tooltip label="Chat settings">
+            </div>}
+            {!fresh && <Tooltip label="Chat settings">
               <Button
                 variant="ghost"
                 mode="icon"
@@ -3330,7 +3360,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </Button>
-            </Tooltip>
+            </Tooltip>}
             {view.menu.agentDefinitions.length > 0 && (
               <Tooltip label={view.menu.agentDefinitions.map((agent) => `${agent.name}${agent.description ? ` — ${agent.description}` : ''}`).join('\n')}>
                 <Badge
@@ -3387,12 +3417,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             />
           </div>
     </>
-  ), [asleep, busy, cannotSend, chatId, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [asleep, busy, cannotSend, chatId, fresh, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   const mobileSettings = useMemo(() => (
     <>
         <Dialog open={composerSettingsOpen} onOpenChange={setComposerSettingsOpen}>
-          <DialogContent className="max-w-[calc(100vw-2rem)] md:hidden" data-testid="mobile-composer-settings-dialog">
+          <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md" data-testid="mobile-composer-settings-dialog">
             <DialogHeader>
               <DialogTitle>Chat settings</DialogTitle>
             </DialogHeader>
@@ -3602,27 +3632,27 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           chat list is not a tool of this tab, it opens a whole other
           pane, the same reason the right rail's own way in sits on the bar and
           not inside either pane (bw-81wt.5). */}
-      {barLead}
+      {!host && barLead}
 
-      {barTools}
+      {!host && barTools}
 
       {/* The far right of the bar, mirroring the chat list's button on the far
           left: the two panels of this screen, each reached from its own edge.
           Both toggles are icons a user learns once; a bar of words for six
           controls is the bar that put "New Chat" off the edge of a 390px
           screen (bw-81wt.5, .8). */}
-      {barTrail}
+      {!host && barTrail}
 
-      {panels}
+      {!host && panels}
 
       {/* The library's sheet, contained in the work area on a phone, with its own
           dimming beside it; on a wide screen (`docked`) a column of the row.
           Kept drawn while shut, so it slides rather than snaps. */}
-      {chatList}
+      {!host && chatList}
       <div className="flex min-w-0 flex-1 flex-col">{inner}</div>
       {/* The chat's own column. Only when there IS a chat: an empty rail beside
           an empty screen says nothing and takes width to say it. */}
-      {rail}
+      {!host && rail}
     </div>
     </ComposerPrefillContext.Provider>
     </LiveTasksContext.Provider>
@@ -3704,7 +3734,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           `overflow-hidden` used to make the wire's own model name push the
           plan chip and its number straight off a 390px screen with no way
           back to them (bw-81wt.5). */}
-      {statusLine}
+      {!host && statusLine}
 
       <SplitPaths.Provider value={splitPaths}>
       {/* What this chat's own worktree has changed, standing where the
@@ -3770,6 +3800,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
         {/* Only when what is hidden is their own doing: a chat that has said
             nothing yet holds the machine's own start-up lines and nothing else,
             and the quiet start hides those for them (bw-aqpc). */}
+        {drawn.length === 0 && !view.loading && host?.empty}
         {rows.length === 0 && hisDoing(view.items, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
@@ -3804,6 +3835,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
             still loading: the page has not heard from it yet, and a chat it
             has not heard from reads as the blank one, whose word is
             "Starting" — a second spinner under the loading line (bw-721t.1). */}
+        {fresh && pendingSends.length > 0 && <Spinner size="xs" label="Starting…" />}
         {atWork && !view.loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
         </div>
       </div>

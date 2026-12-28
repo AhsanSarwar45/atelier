@@ -7,7 +7,7 @@
 
 use super::grids::prints_for;
 use super::tell::{tell_chat, When};
-use super::{decoded, presentation_directory, ApiError, WorkbenchState};
+use super::{decoded, discard_chat, presentation_directory, ApiError, WorkbenchState};
 use crate::workbench::grids;
 use crate::workbench::tasks::{self, checks, types, Request, TaskError};
 use axum::{
@@ -1146,22 +1146,6 @@ async fn start_chat(
         .await
         .map_err(|error| failed(format!("the new chat could not be named: {error}")))?;
     Ok(())
-}
-
-/// Remove a chat `owner_create` started for a task it then failed to
-/// make: close it if it is running, then delete it as the user's own delete
-/// does, or, where that is refused, the app's copy of it.
-async fn discard_chat(state: &WorkbenchState, id: &str) {
-    use crate::workbench::protocol::{Command, CommandKind};
-    let named = || serde_json::Map::from_iter([("sessionId".into(), json!(id))]);
-    if state.registry.has_driver(id).await {
-        let _ = state.registry.execute(&Command { kind: CommandKind::SessionClose, fields: named() }).await;
-    }
-    let deleted = state.registry.execute(&Command { kind: CommandKind::SessionDelete, fields: named() }).await;
-    if deleted.is_err() {
-        let _ = state.database().delete_session(id.to_string()).await;
-    }
-    state.publish_external_sessions().await;
 }
 
 fn refused_or<T>(outcome: Result<T, TaskError>) -> Result<T, ApiError> {

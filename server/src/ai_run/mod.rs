@@ -53,6 +53,8 @@ pub struct Request {
     pub time_limit: Duration,
     /// The user is waiting for the answer.
     pub waited_for: bool,
+    /// When memory runs out, the system ends this run before Atelier.
+    pub first_to_stop: bool,
 }
 
 impl Request {
@@ -71,6 +73,7 @@ impl Request {
             tools: Tools::None,
             time_limit: Duration::from_secs(120),
             waited_for: false,
+            first_to_stop: false,
         }
     }
 
@@ -151,6 +154,8 @@ pub enum FailureKind {
     Refused,
     /// The agent is not installed, or cannot do what was asked.
     Unavailable,
+    /// Something else ended its process, such as the system when memory ran out.
+    Stopped,
     Failed,
 }
 
@@ -166,7 +171,7 @@ pub struct Record {
     pub model: Option<String>,
     /// `running`, `done`, `cancelled`, or what it failed on: `usage-limit`,
     /// `stop-level`, `signed-out`, `model-unavailable`, `offline`,
-    /// `timed-out`, `wrong-format`, `refused`, `failed`.
+    /// `timed-out`, `wrong-format`, `refused`, `stopped`, `failed`.
     pub outcome: String,
     pub tokens: Option<Tokens>,
     pub cost: Option<f64>,
@@ -253,6 +258,9 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     command.current_dir(folder.path());
 
     let named = profile.unwrap_or(profiles::SYSTEM);
+    if request.first_to_stop {
+        crate::launch::first_to_stop(&mut command);
+    }
     let record = records::Open::new(records, &request, provider, named);
     let (mut listening, ended) = Listening::new(chosen.once, runs_as);
     let ended = tokio::select! {
@@ -301,6 +309,9 @@ fn chosen(request: &Request) -> Result<Chosen, Failure> {
 fn reply(provider: &str, request: &Request, heard: Heard, status: process::Status) -> Result<Reply, Failure> {
     if let Some(failed) = heard.failed {
         return Err(told(provider, failed.kind, &failed.message));
+    }
+    if status.killed {
+        return Err(Failure::new(FailureKind::Stopped, "The agent's process was ended from outside."));
     }
     if !status.success {
         return Err(told(provider, None, &status.errors));

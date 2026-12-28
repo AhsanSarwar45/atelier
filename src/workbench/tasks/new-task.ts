@@ -36,6 +36,11 @@ export function takeNewChatLine(): string {
   return line;
 }
 
+/** Has a chat's composer take the focus once it is drawn. */
+export function focusComposer(sessionId: string): void {
+  focusFor = sessionId;
+}
+
 /** Whether this chat's composer was asked to take focus; answers yes once. */
 export function takeComposerFocus(sessionId: string | null): boolean {
   if (!sessionId || focusFor !== sessionId) return false;

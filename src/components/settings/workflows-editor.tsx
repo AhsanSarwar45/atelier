@@ -277,7 +277,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
             value={draft.max_concurrent ?? ''}
             placeholder="1"
             onChange={(e) => edit((w) => ({ ...w, max_concurrent: e.target.value ? Number(e.target.value) : undefined }))}
-            className="w-24"
+            containerClassName="w-24"
           />
         </SettingRow>
       </SettingsGroup>
@@ -305,7 +305,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
                 inputMode="numeric"
                 value={draft.trigger.every_minutes ?? ''}
                 onChange={(e) => edit((w) => ({ ...w, trigger: { ...w.trigger, every_minutes: e.target.value ? Number(e.target.value) : undefined } }))}
-                className="w-24"
+                containerClassName="w-24"
               />
               <span className="text-sm text-t-muted">minutes</span>
             </div>
@@ -513,6 +513,7 @@ function StageCard({ stage, number, last, stages, completions, describe, picked,
               extra={extra}
               describe={describe}
               placeholder={kind.placeholder}
+              label={kind.prompt}
               testId={`stage-prompt-input-${stage.id}`}
               className={cn('w-full leading-6', stage.kind === 'command' || stage.kind === 'wait' ? 'font-mono text-xs' : undefined)}
             />

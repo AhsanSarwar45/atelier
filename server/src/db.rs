@@ -68,6 +68,24 @@ pub struct Project {
     /// True when this project was registered by the e2e test suite rather
     /// than a real user. Kept out of the default project listing.
     pub is_test: bool,
+    /// Atelier itself keeps this project for one of its features, so the user
+    /// can neither delete nor archive it.
+    #[serde(default)]
+    pub managed: bool,
+}
+
+fn a_project(row: &rusqlite::Row) -> SqliteResult<Project> {
+    Ok(Project {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        path: row.get(2)?,
+        local_path: row.get(3)?,
+        last_opened: row.get(4)?,
+        created_at: row.get(5)?,
+        archived_at: row.get(6)?,
+        is_test: row.get(7)?,
+        managed: row.get(8)?,
+    })
 }
 
 /// A project with its associated tags
@@ -85,6 +103,9 @@ pub struct ProjectWithTags {
     /// True when this project was registered by the e2e test suite rather
     /// than a real user. Kept out of the default project listing.
     pub is_test: bool,
+    /// Atelier itself keeps this project for one of its features, so the user
+    /// can neither delete nor archive it.
+    pub managed: bool,
 }
 
 /// A tag stored in the local database
@@ -333,6 +354,7 @@ impl Database {
             (8, "ALTER TABLE projects DROP COLUMN uses_beads"),
             // The board has been removed, and with it the counts the home screen drew.
             (9, "DROP TABLE IF EXISTS project_bead_counts"),
+            (10, "ALTER TABLE projects ADD COLUMN managed INTEGER NOT NULL DEFAULT 0"),
         ];
 
         let now = Utc::now().to_rfc3339();
@@ -487,6 +509,7 @@ impl Database {
                 created_at: project.created_at,
                 archived_at: project.archived_at,
                 is_test: project.is_test,
+                managed: project.managed,
             });
         }
 
@@ -504,28 +527,17 @@ impl Database {
             conditions.push("is_test = 0");
         }
         let sql = if conditions.is_empty() {
-            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test FROM projects ORDER BY last_opened DESC".to_string()
+            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test, managed FROM projects ORDER BY last_opened DESC".to_string()
         } else {
             format!(
-                "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test FROM projects WHERE {} ORDER BY last_opened DESC",
+                "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test, managed FROM projects WHERE {} ORDER BY last_opened DESC",
                 conditions.join(" AND ")
             )
         };
         let mut stmt = conn.prepare(&sql)?;
 
         let projects = stmt
-            .query_map([], |row| {
-                Ok(Project {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    path: row.get(2)?,
-                    local_path: row.get(3)?,
-                    last_opened: row.get(4)?,
-                    created_at: row.get(5)?,
-                    archived_at: row.get(6)?,
-                    is_test: row.get(7)?,
-                })
-            })?
+            .query_map([], a_project)?
             .collect::<SqliteResult<Vec<_>>>()?;
 
         Ok(projects)
@@ -566,6 +578,7 @@ impl Database {
             created_at: now,
             archived_at: None,
             is_test: input.is_test,
+            managed: false,
         })
     }
 
@@ -615,20 +628,9 @@ impl Database {
 
         // Fetch and return updated project
         let project = conn.query_row(
-            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test FROM projects WHERE id = ?1",
+            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test, managed FROM projects WHERE id = ?1",
             params![id],
-            |row| {
-                Ok(Project {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    path: row.get(2)?,
-                    local_path: row.get(3)?,
-                    last_opened: row.get(4)?,
-                    created_at: row.get(5)?,
-                    archived_at: row.get(6)?,
-                    is_test: row.get(7)?,
-                })
-            },
+            a_project,
         )?;
 
         Ok(project)
@@ -637,12 +639,9 @@ impl Database {
     pub fn get_project(&self, id: &str) -> Result<Project, DbError> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
-            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test FROM projects WHERE id = ?1",
+            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test, managed FROM projects WHERE id = ?1",
             params![id],
-            |row| Ok(Project {
-                id: row.get(0)?, name: row.get(1)?, path: row.get(2)?, local_path: row.get(3)?,
-                last_opened: row.get(4)?, created_at: row.get(5)?, archived_at: row.get(6)?, is_test: row.get(7)?,
-            }),
+            a_project,
         ).optional()?.ok_or_else(|| DbError::ProjectNotFound(id.to_string()))
     }
 
@@ -656,6 +655,17 @@ impl Database {
         }
 
         Ok(())
+    }
+
+    /// List the project at `path` as one Atelier itself keeps, under `name`.
+    /// It is created when there is none and shown again when it was hidden.
+    pub fn show_managed_project(&self, name: &str, path: &str) -> Result<Project, DbError> {
+        let project = match self.get_project_by_path(path)? {
+            Some(project) => project,
+            None => self.create_project(CreateProjectInput { name: name.into(), path: path.into(), local_path: None, is_test: false })?,
+        };
+        self.conn.lock().unwrap().execute("UPDATE projects SET managed = 1, archived_at = NULL WHERE id = ?1", params![project.id])?;
+        self.get_project(&project.id)
     }
 
     /// Archives a project by setting archived_at timestamp
@@ -711,21 +721,10 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         let alt_path = path.replace('/', "\\");
         let row = conn.query_row(
-            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test
+            "SELECT id, name, path, local_path, last_opened, created_at, archived_at, is_test, managed
              FROM projects WHERE path = ?1 OR path = ?2",
             params![path, alt_path],
-            |row| {
-                Ok(Project {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    path: row.get(2)?,
-                    local_path: row.get(3)?,
-                    last_opened: row.get(4)?,
-                    created_at: row.get(5)?,
-                    archived_at: row.get(6)?,
-                    is_test: row.get(7)?,
-                })
-            },
+            a_project,
         );
 
         match row {

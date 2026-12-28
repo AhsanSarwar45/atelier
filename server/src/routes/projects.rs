@@ -181,7 +181,7 @@ pub async fn initialize_project(
     Ok((StatusCode::CREATED, Json(ProjectWithTags {
         id: project.id, name: project.name, path: project.path, local_path: project.local_path,
         tags: vec![], last_opened: project.last_opened, created_at: project.created_at,
-        archived_at: project.archived_at, is_test: project.is_test,
+        archived_at: project.archived_at, is_test: project.is_test, managed: project.managed,
     })))
 }
 
@@ -296,6 +296,7 @@ pub async fn create_project(
         created_at: project.created_at,
         archived_at: project.archived_at,
         is_test: project.is_test,
+        managed: project.managed,
     };
 
     Ok((StatusCode::CREATED, Json(project_with_tags)))
@@ -320,6 +321,7 @@ pub async fn update_project(
         created_at: project.created_at,
         archived_at: project.archived_at,
         is_test: project.is_test,
+        managed: project.managed,
     }))
 }
 
@@ -329,6 +331,7 @@ pub async fn delete_project(
     workbench: Option<axum::Extension<crate::routes::workbench::WorkbenchState>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    not_managed(&db, &id)?;
     // Before the project goes, and not after: its chats are found by its id,
     // and once the row has been removed there is nothing left to find them by. Failing
     // to tidy them is logged rather than refused — the user asked for the
@@ -348,8 +351,19 @@ pub async fn archive_project(
     State(db): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    not_managed(&db, &id)?;
     db.archive_project(&id).map_err(db_error_response)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refuse to remove or hide a project that Atelier keeps for a feature.
+fn not_managed(db: &AppState, id: &str) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
+    match db.get_project(id) {
+        Ok(project) if project.managed => {
+            Err((StatusCode::CONFLICT, Json(ErrorResponse { error: format!("{} is managed by Atelier. Disable the feature in Settings instead.", project.name) })))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// PATCH /api/projects/:id/unarchive - Unarchive a project
@@ -464,6 +478,7 @@ mod tests {
             created_at: "2026-04-22T09:00:00Z".to_string(),
             archived_at: None,
             is_test: false,
+            managed: false,
         }
     }
 

@@ -43,7 +43,10 @@ self.addEventListener('notificationclick', (event) => {
   const href = event.notification.data?.href || '/';
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-      const open = windows[0];
+      const already = windows.find((one) => one.url === new URL(href, self.location.origin).href);
+      if (already) return already.focus();
+      // The page of a video keeps playing: its window is left alone.
+      const open = windows.find((one) => !new URL(one.url).pathname.endsWith('/video'));
       if (open) return open.focus().then(() => open.navigate(href));
       return clients.openWindow(href);
     }),

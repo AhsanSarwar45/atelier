@@ -32,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
+import { SiftLink, SiftMenuItem } from '@/sift/menu';
 import { useTerminalShells } from '@/workbench/terminal-shells';
 
 interface Slot {
@@ -69,6 +70,11 @@ function TerminalButton() {
   return <ToolButton icon={<SquareTerminal />} label="Terminal" onClick={show} data-testid="open-terminal" />;
 }
 
+/** The links to the app's own pages, for every bar. */
+export function AppLinks() {
+  return <SiftLink />;
+}
+
 /**
  * The same two ways out, folded into one button on a phone.
  *
@@ -78,19 +84,71 @@ function TerminalButton() {
  * there is room for both and the pair stays in plain sight, so this is drawn
  * only under the `md` break and the pair only above it.
  */
-function ShellMenu() {
+function ShellMenu({ settings, pages }: { settings: string; pages: boolean }) {
   const { show } = useTerminalShells();
   return (
     <HamburgerMenu data-testid="shell-menu" contentTestId="shell-menu-items" className="w-44">
+      {pages && <SiftMenuItem />}
       <DropdownMenuItem data-testid="shell-menu-terminal" onSelect={() => show()}>
         <SquareTerminal aria-hidden="true" /> Terminal
       </DropdownMenuItem>
       <DropdownMenuItem asChild data-testid="shell-menu-settings">
-        <Link href="/settings">
+        <Link href={settings}>
           <Settings aria-hidden="true" /> Settings
         </Link>
       </DropdownMenuItem>
     </HamburgerMenu>
+  );
+}
+
+/**
+ * The way to a shell and the way out to settings end every bar, drawn here
+ * rather than by each page: a control the pages hand in themselves is one a new
+ * page forgets, and one every page places differently. The pair is pushed to
+ * the right edge together — one `ml-auto` between them and the page's own
+ * contents, because two of them would share out the free space and leave the
+ * two buttons at opposite ends of the bar.
+ */
+export function ShellLinks({
+  settings = '/settings',
+  pages = true,
+}: {
+  /** The settings that belong to this page. */
+  settings?: string;
+  /** The links to the app's own pages, which such a page leaves out itself. */
+  pages?: boolean;
+}) {
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div className="hidden items-center gap-1 md:flex">
+        {pages && <AppLinks />}
+        <TerminalButton />
+        <GlobalSettingsButton href={settings} />
+      </div>
+      <div className="md:hidden">
+        <ShellMenu settings={settings} pages={pages} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The window itself, for a page with a bar of its own.
+ *
+ * It is the height of the window less whatever the keyboard is standing on.
+ * `100dvh` alone is the whole window on a phone whether the keyboard is up or
+ * not, which is how the composer — the last thing in the box of work — came to
+ * be drawn underneath it (bw-e3dw.6).
+ */
+export function ShellFrame({ children }: { children: ReactNode }) {
+  useEffect(watchKeyboard, []);
+  return (
+    <div
+      data-testid="shell"
+      className="flex h-[calc(100dvh-var(--keyboard-inset,0px))] flex-col overflow-hidden bg-surface-base"
+    >
+      {children}
+    </div>
   );
 }
 
@@ -165,35 +223,11 @@ export function Shell({
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [trail, setTrail] = useState<HTMLElement | null>(null);
 
-  // The shell is the height of the window less whatever the keyboard is
-  // standing on. `100dvh` alone is the whole window on a phone whether the
-  // keyboard is up or not, which is how the composer — the last thing in the
-  // box of work — came to be drawn underneath it (bw-e3dw.6).
-  useEffect(watchKeyboard, []);
-
   return (
-    <div
-      data-testid="shell"
-      className="flex h-[calc(100dvh-var(--keyboard-inset,0px))] flex-col overflow-hidden bg-surface-base"
-    >
+    <ShellFrame>
       <div data-shell-bar data-testid="project-bar" className={cn(BAR, barClassName)}>
         {bar}
-        {/* The way to a shell and the way out to settings end every bar, drawn
-            here rather than by each page: a control the pages hand in
-            themselves is one a new page forgets, and one every page places
-            differently. The pair is pushed to the right edge together — one
-            `ml-auto` between them and the page's own contents, because two of
-            them would share out the free space and leave the two buttons at
-            opposite ends of the bar. */}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <div className="hidden items-center gap-1 md:flex">
-            <TerminalButton />
-            <GlobalSettingsButton />
-          </div>
-          <div className="md:hidden">
-            <ShellMenu />
-          </div>
-        </div>
+        <ShellLinks />
       </div>
       {/* One line on a wide screen. On a phone the tab selector alone fills it,
           so the row is allowed to grow and the tools drop to a second line of
@@ -235,7 +269,7 @@ export function Shell({
       <ToolSlot.Provider value={{ node, lead, trail, activeTab: activeTab ?? null }}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
       </ToolSlot.Provider>
-    </div>
+    </ShellFrame>
   );
 }
 

@@ -11,8 +11,9 @@ import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /*
- * Two looks for a row of tabs. `default` is the pill of choices on a settings
- * page. `strip` is an editor's row of open things — files, shells — flush
+ * Three looks for a row of tabs. `default` is the pill of choices on a settings
+ * page. `underline` is the sections of a page: names on a line, the current one
+ * underlined. `strip` is an editor's row of open things — files, shells — flush
  * under a pane's bar, one tab against the next, the current one lifted to the
  * page's own colour. The open-files strip and the terminal's tab strip each
  * drew that manually; the list says which look it is and every trigger in it
@@ -25,6 +26,7 @@ const tabsListVariants = cva("", {
         "inline-flex h-12 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground sm:h-9",
       strip:
         "flex shrink-0 items-stretch overflow-x-auto border-b border-b-default bg-surface-inset/40",
+      underline: "flex items-stretch",
     },
   },
   defaultVariants: {
@@ -41,6 +43,8 @@ const tabsTriggerVariants = cva(
           "h-10 justify-center rounded-md px-3 py-1 text-sm font-medium focus-visible:ring-offset-2 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow sm:h-7",
         strip:
           "min-w-0 gap-1.5 px-2.5 py-1.5 text-xs focus-visible:ring-inset data-[state=active]:bg-surface-base data-[state=active]:text-t-primary data-[state=inactive]:text-t-muted data-[state=inactive]:hover:bg-surface-raised/60 data-[state=inactive]:hover:text-t-secondary [&_svg]:size-3.5 [&_svg]:shrink-0",
+        underline:
+          "relative justify-center gap-1.5 px-3 text-sm font-medium text-t-tertiary after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-200 hover:text-t-primary focus-visible:ring-inset data-[state=active]:text-t-primary data-[state=active]:after:scale-x-100 motion-reduce:after:transition-none",
       },
     },
     defaultVariants: {

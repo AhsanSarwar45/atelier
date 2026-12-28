@@ -43,6 +43,7 @@ vi.mock('@/components/shell', () => ({
   Toolbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   // A closed menu draws none of its items.
   HamburgerMenu: () => null,
+  AppLinks: () => null,
 }));
 
 const replaceMock = vi.fn();

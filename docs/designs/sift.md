@@ -41,9 +41,10 @@ it must cost them nothing.
 12. When YouTube refuses requests, the video the user opened comes first, and
     the page says what is happening.
 13. Sift works on the phone through Atelier's remote access.
-14. Four additions to today's Sift: listening with the phone locked (Android), a
-    transcript beside the video, notifications for very high scores, and places
-    in For you for good videos that disagree with the common view.
+14. Additions to today's Sift: listening with the phone locked (Android), a
+    transcript beside the video, notifications for very high scores, places in
+    For you for good videos that disagree with the common view, claims shown in
+    the video when they are made, and touch gestures in the player.
 15. Topics, scores, ratings and history move over. The old app is retired only
     after a side-by-side comparison shows that the new one matches.
 16. Speech runs in its own process with its own memory limit, outside
@@ -161,11 +162,33 @@ Closed (default)                      Open
 |                              |     |                   |          |
 +------------------------------+     +-------------------+          |
 | title, creator, actions      |     | title, actions    |          |
-+------------------+-----------+     +---------+---------+          |
-| verdict, summary | score     |     | verdict | score   |          |
-| sections, claims | Up next   |     | claims  | Up next | message  |
+| score, verdict   |           |     | verdict |         |          |
++------------------+  Up next  |     +---------+ Up next |          |
+| Overview  Claims |           |     | tabs    |         | message  |
+| Sources  Score   |           |     |         |         |          |
 +------------------+-----------+     +---------+---------+----------+
 ```
+
+Below the video come the score and the verdict: whether the video is worth the
+time. Four tabs hold the rest, one question each:
+
+| Tab | Content |
+|---|---|
+| Overview | Summary, speaker, viewpoint, sections |
+| Claims | How many are confirmed, partly true, disputed or false, then each claim in the order in which it is made |
+| Sources | Each source, with how far it can be trusted |
+| Score | What raised and lowered the score, the signs of an AI-written script, the sound |
+
+A row shows one line and opens for the rest; its time plays the video from
+there, and the row of what is playing is marked. "Why this score" and the claim
+counts beside the verdict open their tab. The address keeps the open tab. On a
+phone the tabs stay below the player while the page scrolls.
+
+**Claims in the video.** When a claim is made, a box in the top right corner
+shows it with its verdict for 12 seconds of the user's time. Pressing it shows
+what the web check found and its links, and keeps it open until it is closed.
+The seek bar marks every claim in the colour of its verdict. The Claims button,
+"Show claims" on a phone, turns the box off for all videos.
 
 The side panel is closed until the user presses Chat or Transcript, so the
 video keeps its full width by default. On a phone the player stays at the top
@@ -181,7 +204,7 @@ to find it and the detailed list of its behaviour.
 | Feature | Decision | In Atelier |
 |---|---|---|
 | **Frame** | Keep | Five sections: For you, All videos, Library, Creators, Topics |
-| Own header, home link and hash addresses | Change | Atelier's toolbar and phone menu, `/sift` and `/sift/video?id=` |
+| Own header, home link and hash addresses | Change | Sift's own top bar in place of Atelier's toolbar: back to Atelier, the sections, search, status, terminal and settings. On a phone the sections are at the lower edge. The addresses are `/sift` and `/sift/video?id=` |
 | Icons with labels and tooltips | Keep | Atelier's tooltip component |
 | Toast messages | Keep | Atelier's toast |
 | Theme follows the system | Change | Follows Atelier's theme setting |
@@ -197,9 +220,10 @@ to find it and the detailed list of its behaviour.
 | Topic and date filters | Keep | Same, and kept after a reload |
 | Empty states | Keep | A new shared empty state component |
 | **Video card:** thumbnail, duration, resume bar, title, creator, age, views | Keep | Same, including images loaded directly from the video site |
-| Score, score bar and icons for what changed it | Keep | Same |
+| Score, score bar and icons for what changed it | Change | In lists the bar is a ring of one size on every card, so that scores compare at a glance; the points it lost follow it as a fainter arc |
 | Titles stay in their language when the user understands it | Keep | Same |
 | Original title below the English title | Keep | Same |
+| Like, dislike and save without opening the video | Change | New: buttons on each card, and Undo after a card leaves the list |
 | 30 videos at a time while scrolling | Keep | In a new shared virtual grid |
 | **All videos:** search and sort by score, date and time added | Keep | Same |
 | Scored videos and the whole queue in one list | Change | A filter: Scored, Queued, Failed, Not queued |
@@ -215,10 +239,10 @@ to find it and the detailed list of its behaviour.
 | Like, dislike, save, watched, open on the site | Keep | Same; dislike still removes the video from For you |
 | Score now | Keep | Same; it also works after the daily limit is reached |
 | Creator reputation badge | Keep | Same |
-| Score breakdown by criterion, with reasons | Keep | Also names the model and date |
+| Score breakdown by criterion, with reasons | Keep | In the Score tab. Also names the model and date |
 | Verdict and summary | Keep | Same |
 | Sections with relevance, or the uploader's chapters | Keep | Same |
-| Claims with web check, verdict and links | Keep | Same, for every scored video |
+| Claims with web check, verdict and links | Change | For every scored video, in the Claims tab, and in the corner of the video when the claim is made |
 | Who speaks in the video and who funds them | Keep | Same, from the web check |
 | Viewpoint note, marked as not part of the score | Keep | Same |
 | Source list with trust and use | Keep | Same |
@@ -242,6 +266,8 @@ to find it and the detailed list of its behaviour.
 | Theater and full screen | Keep | Same; on an iPhone the player fills the window |
 | Picture-in-picture | Keep | Where the browser supports it |
 | Volume and mute | Keep | Same |
+| Two taps on a side of the video jump 10 seconds | Change | New: on a touch screen, see The player |
+| Slides for brightness and volume in full screen | Change | New: on a touch screen, see The player |
 | Media keys and lock-screen controls | Change | Also seek position and next video |
 | Listening with the phone locked | Change | New: an audio-only mode, see The player |
 | Errors with a reason, Retry and a link to the site at the same time | Keep | Adds "YouTube is refusing requests" with the next attempt |
@@ -390,7 +416,8 @@ row in `sift.db`, so a restart continues it.
 
 - **Searches** work as today: three phrases per topic and site from different
   subjects, mostly from the last year and month, and new uploads of creators
-  with a good reputation.
+  with a good reputation. A search waits for the downloads and for its turn. A
+  topic that was paused or deleted in that time is not searched.
 - **Order:** what the user is waiting for, then new topics, then the queue. The
   first 8 videos of a new topic are scored even after the daily limit. Topics and
   sites take turns.
@@ -418,7 +445,8 @@ row in `sift.db`, so a restart continues it.
   runs short of memory, Sift's background processes stop before any
   chat, and their jobs return to the queue.
 - **Waiting:** when an account is at its limit or signed out, scoring pauses
-  until the reset time the provider gives, or for 30 minutes.
+  until the reset time the provider gives, or for 30 minutes. A video without a
+  translation says that it is waiting for one.
 
 ## Sources
 
@@ -449,12 +477,17 @@ yt-dlp users report the same refusals. Sift then works like this:
    is used up.
 3. **Several app identities.** yt-dlp can ask as several of YouTube's own apps.
    For an opened video, Sift tries up to four in turn, each for at most 10
-   seconds, starting with the one that worked last.
+   seconds, starting with the one that worked last. When YouTube refuses the links
+   that one of them received, the next lookup starts with another. After 6 hours
+   Sift starts with the first again, because the later ones give less: one has no
+   captions and one has no more than 360p.
 4. **Less preparation.** Sift prepares the video the user points at and the
    first 6 of For you when that page opens. Today it prepares 24 all day.
 5. **One lookup for everything.** Details, captions, audio and stream links come
    from the same lookup. Today audio and stream links each need their own. Links
-   expire after some hours, so a video opened later needs a new lookup.
+   expire after some hours, so a video opened later needs a new lookup. Only when
+   the identity that gave the streams has no captions, another one is asked for
+   them.
 6. **A visible state.** After a refusal, background work pauses for 30 minutes,
    then up to 6 hours. The page says "YouTube is refusing requests" and when
    Sift tries again.
@@ -529,14 +562,30 @@ Settings.
   audio tracks, and works in Chrome and in Zen, a browser based on Firefox.
 - **New shared components:** seek bar, player controls, a "fill the window"
   mode and a small set of colours for controls on black.
-- **English audio** is made in 10-second pieces from the user's position. The
-  original voice is removed and the other sounds stay.
+- **English audio** is made in 5-second pieces from the user's position. The
+  original voice is removed and the other sounds stay. The English is spoken while
+  the original sound loads, at a speed chosen from the length of the text, so that
+  most sentences are spoken only once. A sentence that cannot be translated, because
+  that failed or no account can do it now, keeps its original voice, so the video
+  always plays.
+- **Touch.** Two taps on the left or right third of the video jump 10 seconds back
+  or ahead, and each further tap adds 10. In full screen, one tap shows or hides
+  the controls, a slide up or down on the left half changes the brightness, and
+  one on the right half the volume. Both show the same bar with its value. A page
+  cannot change the light of the screen, so brightness changes the image: 50% is
+  the video as it was made. It is not kept, and applies in full screen only. The
+  volume is kept; where no volume control is shown, an Unmute button says that the
+  sound is off. An iPhone lets only its buttons change the volume, and Sift says so.
 - **Listening with the phone locked.** Chrome on Android pauses a video when the
   screen locks, but not audio. A Listen button therefore switches to the audio
   alone, English or original as selected, at the same position. The lock screen
   shows play, pause, 10-second jumps, seeking and next video. If a test on a phone
   shows that Sift can switch by itself when the screen locks, it does. An iPhone
   restricts this more and is not promised.
+- **Ends of parts.** The video and audio tracks of a part rarely end at the same
+  time. While it plays, the player passes over a gap only when it is shorter than
+  0.1 seconds, so the end of each part is played. While it waits, it passes over
+  gaps of up to 1 second.
 - **Atelier updates.** Atelier reloads its windows after an update. While a video
   page is open, the reload waits until the user leaves it, and the page offers a
   Reload button. While the server restarts, playback continues from the loaded
@@ -605,6 +654,9 @@ its whole process on an error, so it must not be inside the server.
   update, the server downloads the matching version before the next speech job.
   A local build uses the program built from `speech/`.
 - It starts when needed and stops after 5 minutes without work.
+- English audio comes first. The background uses the program only when the user has
+  not needed it for a minute. A request that the player drops, because the user
+  jumped on, is finished, so that the models stay loaded.
 - `systemd-run --user --scope` starts it outside Atelier's service, with a
   limit of 3 GB and no swap. It ends when Atelier ends. Without systemd, a limit
   on the process itself is used.
@@ -698,8 +750,9 @@ Measured on the user's computer. "Today" is the old app.
 When YouTube refuses the first identity, the start takes longer, at most 40 s
 until the fallback, and the page says that Sift is trying again.
 
-First paint may be slower than today, because an Atelier page loads about 220
-KB of compressed code and the old one 24 KB. The 300 ms has not been measured.
+First paint is slower than in the old app, 84 ms instead of 62 ms, because an
+Atelier page loads more code. [sift-comparison.md](sift-comparison.md) has the
+values of both apps for every budget.
 
 ## Decisions
 
@@ -727,9 +780,8 @@ KB of compressed code and the old one 24 KB. The 300 ms has not been measured.
   browser marks only with `Sec-Fetch-Site`.
 - **Images come directly from the video site,** as today. Through Atelier they
   would be downloaded again on every visit and slow the video down.
-- **Hidden until the pages work.** Build tasks merge as they finish. Until the
-  pages task is done, the switch appears only when the server starts with
-  `ATELIER_SIFT_PREVIEW=1`. Tasks 11 to 16 add the remaining features after that.
+- **Built as one task.** The 17 parts below were built together on one branch, so
+  the switch appears only once everything works.
 
 ## Choices made without asking
 
@@ -873,6 +925,7 @@ Type `feature`. Needs task 2.
 - An opened video is looked up at once while background work is running.
 - When one identity is refused, the next is tried; when all are, the state and
   the next attempt are reported.
+- When the identity that works has no captions, they come from another one.
 - Background work never makes more than 60 searches and lookups an hour, of which
   at most 30 are searches, counted by the test server.
 - A link that stops after 1 MB is found and replaced before playback.

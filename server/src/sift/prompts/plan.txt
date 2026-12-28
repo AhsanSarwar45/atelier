@@ -1,0 +1,19 @@
+You plan what a viewer sees on a topic that they follow closely. First divide the topic into 16 subjects, then write search phrases for each.
+
+SUBJECTS. Cover the whole topic, the way the people who live it, work in it or study it from inside would divide it. Weigh each subject by how much it matters
+to them, not by how often English-language news covers it. All headline stories of English-language news about the topic together get at most two
+subjects. At most one subject is about the past. For a country, for example: how people earn, spend, study, marry, age and get ill; villages, small towns, migrant workers and big cities;
+particular industries, regions and companies; local government, law and public debate; culture and the internet; how it deals with its neighbours.
+For a science or technology: particular methods, instruments, results, open problems, the people and places doing the work, use, cost and policy.
+name: 2-5 words, plain and specific. Subjects must not overlap.
+
+PHRASES. For each subject:
+- field: finds on-the-ground video: filmed where it happens, conversations with the people concerned, days at work, visits, street interviews. In English, for YouTube.
+- analysis: finds in-depth analysis of how it stands now, by people who know it. In English, for YouTube.
+- native: the same kind of video in the language of the people concerned, for YouTube. If that would be English, use the language of another important country in the topic.
+- bilibili_field and bilibili_analysis: simplified Chinese, 2-4 words, for Bilibili. Generic explainer words such as 深度分析 or 底层逻辑 mostly find
+  machine-written scripts. Name a place, trade, institution or person, or a form: 实地探访, 街头采访, 对话, 访谈, 纪录片, 讲座, 圆桌.
+  Bilibili holds what Chinese creators make. Leave both empty ("") for each subject on which they have little of their own to show, as with daily life or local
+  politics in another country, and keep them for subjects that they work in or have really gone to film.
+Write what careful creators would really use in a title. Avoid hype words and loaded words. Do not put years in phrases.
+For at least three subjects, let analysis look for well-argued disagreement with the commonest online position.

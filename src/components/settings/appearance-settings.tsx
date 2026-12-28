@@ -63,7 +63,8 @@ export function AppearanceSettings() {
             max={MAX_FONT_SIZE}
             value={fontSize}
             onChange={(e) => change(Number(e.target.value))}
-            className="w-20 tabular-nums"
+            containerClassName="w-20"
+            className="tabular-nums"
             aria-label="Font size in pixels"
           />
           <Button

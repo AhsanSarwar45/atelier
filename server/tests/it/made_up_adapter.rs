@@ -16,7 +16,7 @@ use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
-use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
+use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
 use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Said, TokenTally};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
@@ -447,6 +447,14 @@ impl Reader for MadeUpReader {
 impl OneShot for MadeUp {
     fn supports(&self) -> Supports {
         Supports::default()
+    }
+
+    fn model(&self, _: ModelSize) -> Option<&'static str> {
+        None
+    }
+
+    fn without_effort(&self) -> &'static [&'static str] {
+        &[]
     }
 
     fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {

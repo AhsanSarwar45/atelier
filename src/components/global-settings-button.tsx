@@ -17,7 +17,7 @@ import { Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-export function GlobalSettingsButton() {
+export function GlobalSettingsButton({ href = "/settings" }: { href?: string }) {
   return (
     // The ink is named from the app's own text scale, which all eleven themes
     // spell out — the button's own quiet variants are written in the borrowed
@@ -33,7 +33,7 @@ export function GlobalSettingsButton() {
       className="ml-auto shrink-0 text-t-tertiary hover:bg-surface-overlay hover:text-t-primary"
       asChild
     >
-      <Link href="/settings" aria-label="Settings">
+      <Link href={href} aria-label="Settings">
         <Settings className="opacity-100" aria-hidden="true" />
       </Link>
     </Button>

@@ -5,7 +5,7 @@
 
 import * as React from 'react';
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Search } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -222,6 +222,54 @@ describe('Input', () => {
     expect(field).toHaveClass('h-7', 'text-xs', 'pl-7', 'pr-7');
     expect(screen.getByTestId('icon').closest('[data-slot="input-start"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Clear' }).closest('[data-slot="input-end"]')).not.toBeNull();
+  });
+
+  describe('of numbers', () => {
+    function Amount(props: Partial<React.ComponentProps<typeof Input>>) {
+      const [value, setValue] = React.useState('1');
+      return (
+        <Input type="number" aria-label="Amount" min={0} max={3} value={value} onChange={(e) => setValue(e.target.value)} {...props} />
+      );
+    }
+    const arrows = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-slot="step-arrows"] button'));
+    const field = () => screen.getByRole('spinbutton', { name: 'Amount' });
+
+    it('steps with its own arrows, within its limits, and keeps the focus', () => {
+      render(<Amount />);
+      const [up, down] = arrows();
+      fireEvent.pointerDown(up, { button: 0 });
+      fireEvent.pointerUp(up);
+      expect(field()).toHaveValue(2);
+      expect(field()).toHaveFocus();
+      for (let i = 0; i < 4; i++) {
+        fireEvent.pointerDown(down, { button: 0 });
+        fireEvent.pointerUp(down);
+      }
+      expect(field()).toHaveValue(0);
+    });
+
+    it('goes on while an arrow is held, and stops when it is released', () => {
+      vi.useFakeTimers();
+      try {
+        render(<Amount max={100} />);
+        const [up] = arrows();
+        fireEvent.pointerDown(up, { button: 0 });
+        act(() => void vi.advanceTimersByTime(700));
+        const reached = Number((field() as HTMLInputElement).value);
+        expect(reached).toBeGreaterThan(4);
+        fireEvent.pointerUp(up);
+        act(() => void vi.advanceTimersByTime(700));
+        expect(field()).toHaveValue(reached);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the arrows out of the tab order and away from assistive technology', () => {
+      render(<Amount />);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(arrows().map((arrow) => arrow.tabIndex)).toEqual([-1, -1]);
+    });
   });
 });
 

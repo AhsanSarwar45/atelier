@@ -1,15 +1,19 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
 import { Pause, Play, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+
 import { Button } from '@/components/ui/button';
-import { Panel } from '@/components/ui/panel';
-import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
+import { Panel } from '@/components/ui/panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import type { RenderArtifact } from './render-model';
+
 import { displayRender, renderPixel, type RenderFrames } from './render-engine';
+
+import type { RenderArtifact } from './render-model';
 
 type Pixel = { x: number; y: number };
 const format = (n: number) => Number(n.toPrecision(7)).toString();
@@ -125,8 +129,8 @@ export function RenderView({ artifact: model }: { artifact: RenderArtifact }) {
         <h3 className="text-sm font-medium">Pixel inspector</h3>
         <p className="text-xs text-muted-foreground">Click any image or use arrow keys. Selection is shared across all panes. Values below are raw buffer samples.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">X<Input className="w-20" type="number" aria-label="Pixel X" min={0} max={model.width - 1} value={pixel.x} onChange={e => { if (e.target.value !== '') setPixel(p => ({ ...p, x: Math.max(0, Math.min(model.width - 1, Math.floor(Number(e.target.value)))) })); }} /></label>
-          <label className="flex items-center gap-2 text-sm">Y<Input className="w-20" type="number" aria-label="Pixel Y" min={0} max={model.height - 1} value={pixel.y} onChange={e => { if (e.target.value !== '') setPixel(p => ({ ...p, y: Math.max(0, Math.min(model.height - 1, Math.floor(Number(e.target.value)))) })); }} /></label>
+          <label className="flex items-center gap-2 text-sm">X<Input containerClassName="w-20" type="number" aria-label="Pixel X" min={0} max={model.width - 1} value={pixel.x} onChange={e => { if (e.target.value !== '') setPixel(p => ({ ...p, x: Math.max(0, Math.min(model.width - 1, Math.floor(Number(e.target.value)))) })); }} /></label>
+          <label className="flex items-center gap-2 text-sm">Y<Input containerClassName="w-20" type="number" aria-label="Pixel Y" min={0} max={model.height - 1} value={pixel.y} onChange={e => { if (e.target.value !== '') setPixel(p => ({ ...p, y: Math.max(0, Math.min(model.height - 1, Math.floor(Number(e.target.value)))) })); }} /></label>
           <Select value={inspect} onValueChange={setInspect}><SelectTrigger aria-label="Inspect buffer" className="w-auto"><SelectValue /></SelectTrigger><SelectContent>{model.buffers.map(b => <SelectItem key={b.id} value={b.id}>{b.label}</SelectItem>)}</SelectContent></Select>
         </div>
         <div className="max-w-xs"><BufferImage model={model} data={data[inspectIndex]!} buffer={inspectIndex} view={inspectView} pixel={pixel} onPixel={setPixel} /></div>

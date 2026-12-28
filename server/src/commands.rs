@@ -50,6 +50,7 @@ const CHATS: &str = "atelier-chats";
 const PROJECTS: &str = "atelier-projects";
 const SETTINGS: &str = "atelier-settings";
 const SUDO: &str = "atelier-sudo";
+const SIFT: &str = "atelier-sift";
 
 pub const COMMANDS: &[Spec] = &[
     owner("run", "[--no-browser]", "Start Atelier and open it", "atelier run --no-browser", "run"),
@@ -200,6 +201,18 @@ pub const COMMANDS: &[Spec] = &[
     agent(PROJECTS, "project show", "", "Show the current project", "atelier project show", "read"),
     agent(PROJECTS, "worktree list", "", "List this project's worktrees", "atelier worktree list", "read"),
     agent(PROJECTS, "worktree delete", "PATH [--force]", "Delete a worktree and its folder", "atelier worktree delete ../repo-job", "delete"),
+    agent(SIFT, "sift videos", "[--search TEXT] [--list LIST] [--topic NAME] [--limit N]", "List or search Sift's videos with their scores", "atelier sift videos --search rice prices", "read"),
+    agent(SIFT, "sift show", "ID", "Show a video's score, summary, points, claims and chapters", "atelier sift show yt:dQw4w9WgXcQ", "read"),
+    agent(SIFT, "sift transcript", "ID [--original]", "Print a video's transcript with the time of each line", "atelier sift transcript yt:dQw4w9WgXcQ", "read"),
+    agent(SIFT, "sift rate", "ID like|dislike|none", "Like or dislike a video, or remove the rating", "atelier sift rate yt:dQw4w9WgXcQ like", "write"),
+    agent(SIFT, "sift save", "ID [--remove]", "Save a video to the library, or remove it from there", "atelier sift save yt:dQw4w9WgXcQ", "write"),
+    agent(SIFT, "sift score", "ID", "Score a video now, ahead of the queue", "atelier sift score yt:dQw4w9WgXcQ", "run"),
+    agent(SIFT, "sift topic list", "", "List the topics Sift searches", "atelier sift topic list", "read"),
+    agent(SIFT, "sift topic add", "NAME [--notes TEXT]", "Add a topic to search", "atelier sift topic add Railways --notes Freight only", "write"),
+    agent(SIFT, "sift topic edit", "NAME [--name NEW] [--notes TEXT] [--enable | --disable]", "Rename a topic, change its notes, or enable or disable its search", "atelier sift topic edit Railways --disable", "write"),
+    agent(SIFT, "sift topic delete", "NAME", "Delete a topic and its unscored videos", "atelier sift topic delete Railways", "delete"),
+    agent(SIFT, "sift settings show", "", "Print Sift's settings as JSON", "atelier sift settings show", "read"),
+    agent(SIFT, "sift settings set", "[--input FILE]", "Change the Sift settings named in the JSON on stdin", "atelier sift settings set < changes.json", "write"),
     agent(LIBRARY, "library list", "[--scope global|project]", "List instructions, skills and styles", "atelier library list", "read"),
     agent(LIBRARY, "library show", "ID", "Show a library item", "atelier library show deploy-notes", "read"),
     agent(LIBRARY, "library save", "--scope global|project [--input FILE]", "Add or replace a library item from JSON on stdin", "atelier library save --scope project < item.json", "write"),

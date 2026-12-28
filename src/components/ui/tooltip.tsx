@@ -5,6 +5,7 @@ import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
 import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 
+import { useFloatingContainer } from "@/components/ui/floating"
 import { cn } from "@/lib/utils"
 
 /**
@@ -159,7 +160,7 @@ const TooltipContent = React.forwardRef<
   // sliver against the edge of the screen (bw-81wt.31). Every other floating
   // thing in this app already goes out to the document this way; this was the
   // one that did not.
-  <TooltipPrimitive.Portal>
+  <TooltipPrimitive.Portal container={useFloatingContainer()}>
     <TooltipPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}

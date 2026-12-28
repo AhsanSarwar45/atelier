@@ -10,7 +10,7 @@ use super::Antigravity;
 use crate::provider_cli::models::{Models, Switch};
 
 /// The model that has two others plan and do the work.
-const ORCHESTRATOR: &str = "gemini-pro-orchestrator";
+pub(super) const ORCHESTRATOR: &str = "gemini-pro-orchestrator";
 
 impl Models for Antigravity {
     fn one_to_start(&self) -> bool {

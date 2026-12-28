@@ -3,10 +3,23 @@
 It answers each JSON line on stdin with one on stdout; world.py decides what."""
 import json
 import os
+import select
 import sys
+import threading
 import urllib.request
 
 SERVER = os.environ["ATELIER_SIFT_TEST_SERVER"]
+
+
+def end_without():
+    """Like the real one, it ends at once when nobody can read its answers any more."""
+    answers = select.poll()
+    answers.register(1, 0)
+    answers.poll()
+    os._exit(0)
+
+
+threading.Thread(target=end_without, daemon=True).start()
 for line in sys.stdin:
     given = json.loads(line)
     if given.get("do") == "recognise" and os.environ.get("ATELIER_SIFT_TEST_SPEECH_ENDS"):

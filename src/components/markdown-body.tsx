@@ -69,6 +69,8 @@ export interface Mentions {
    * `@skill:…` — drawn as the one reference badge (bw-mi3s.1).
    */
   reference?: (kind: AtelierKind, id: string) => ReactNode;
+  /** A position in what the page plays, as it was written. */
+  time?: (seconds: number, text: string) => ReactNode;
 }
 
 /**
@@ -107,6 +109,8 @@ function chipFor(marks: Record<string, string | undefined>, children: ReactNode,
   if (attached !== undefined && mentions?.attachment) {
     return mentions.attachment(Number(attached));
   }
+  const time = marks['data-time-mention'];
+  if (time !== undefined && mentions?.time) return mentions.time(Number(time), textOf(children));
   const path = marks['data-path-mention'];
   if (path && mentions?.path) {
     const line = marks['data-path-line'];

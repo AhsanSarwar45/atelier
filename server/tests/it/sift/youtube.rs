@@ -50,20 +50,71 @@ fn ids_of(list: &Value) -> Vec<String> {
     ids(list).into_iter().map(str::to_string).collect()
 }
 
-/// given: YouTube refuses the identity that Sift tries first
-/// when: the user opens a video
+/// given: a video whose links have expired, and YouTube refuses the identity that Sift tries first for new ones
+/// when: the user opens it
 /// then: the next identity is tried and the video can play
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_identity_is_followed_by_the_next() {
     let app = sift(json!({})).await;
     app.topic("Economy", &["identity01"]).await;
     app.scored("yt:identity01").await;
-    let first = app.asked(json!({"kind": "yt-dlp", "what": "lookup"})).await[0]["identity"].clone();
-    app.world(json!({"refuse": [first], "expired": {"identity01": 1}})).await;
+    app.world(json!({"refuse": ["visionos"], "expired": {"identity01": 1}})).await;
     app.post("videos/yt:identity01/prepare", json!({"opened": true})).await;
     let asked = app.until_asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "identity01"}), 3).await;
+    assert_eq!(asked[1]["identity"], "visionos", "{asked:?}");
     assert_ne!(asked[1]["identity"], asked[2]["identity"], "{asked:?}");
     assert_eq!(app.get("status").await["sources"]["youtube"]["state"], "ok");
+}
+
+/// given: YouTube gives the identity that Sift tries first links that it then refuses
+/// when: the user opens a video
+/// then: the next lookup is made as another identity, and the video can play
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_links_are_followed_by_another_identity() {
+    let app = sift(json!({})).await;
+    app.topic("Economy", &["links00001"]).await;
+    app.scored("yt:links00001").await;
+    let before = app.asked(json!({"kind": "yt-dlp", "what": "lookup"})).await;
+    app.world(json!({"refuseLinks": [before[0]["identity"]]})).await;
+    let first = app.get("videos/yt:links00001/manifest").await;
+    assert!(first.to_string().contains("Representation"), "{first}");
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "links00001"})).await;
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_ne!(asked[0]["identity"], asked[1]["identity"]);
+}
+
+/// given: YouTube refuses every identity but those that Sift tries last, and the first of them is given no captions
+/// when: a video is scored, and another one 6 hours after YouTube stopped refusing
+/// then: the captions come from an identity that is given them, no speech is recognised, and the later lookup starts with the first identity again
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_without_captions_is_not_the_end_of_them() {
+    let app = sift(json!({"refuse": ["tv_samsung", "visionos"]})).await;
+    app.topic("Economy", &["caption001"]).await;
+    app.scored("yt:caption001").await;
+    let captions = app.get("videos/yt:caption001/captions").await;
+    assert_eq!((&captions["source"], &captions["lines"][0]["text"]), (&json!("captions"), &json!("Prices rose in the spring.")), "{captions}");
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "caption001"})).await;
+    let identities: Vec<&str> = asked.iter().filter_map(|one| one["identity"].as_str()).collect();
+    assert_eq!(identities, ["tv_samsung", "visionos", "ios_producer", "tv_samsung", "visionos", "web_embedded"]);
+    app.world(json!({"refuse": []})).await;
+    app.later(6.0 * 3600.0 + 60.0, 20.0);
+    app.topic("Prices", &["caption002"]).await;
+    app.scored("yt:caption002").await;
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "caption002"})).await;
+    assert_eq!((asked.len(), &asked[0]["identity"]), (1, &json!("tv_samsung")), "{asked:?}");
+}
+
+/// given: YouTube refuses every identity but those that Sift tries last, and the first of them is given no captions
+/// when: the user opens a Chinese video that was never scored
+/// then: its manifest offers the English audio at once
+#[tokio::test(flavor = "multi_thread")]
+async fn english_audio_is_offered_when_another_identity_has_the_captions() {
+    let app = sift(json!({"refuse": ["tv_samsung", "visionos"], "videos": {"foreign001": {"language": "zh", "captions": {"zh": [[0, 4, "春天价格上涨了。"]]}}}})).await;
+    app.put("settings", json!({"paused": true})).await;
+    app.topic("Economy", &["foreign001"]).await;
+    app.until("videos/yt:foreign001", "it is found", |now| now["id"] == "yt:foreign001").await;
+    let (status, manifest) = app.ask("GET", "videos/yt:foreign001/manifest", Value::Null).await;
+    assert!(status == 200 && manifest.as_str().unwrap().contains("value=\"dub\""), "{manifest}");
 }
 
 /// given: YouTube refuses every identity
@@ -72,8 +123,12 @@ async fn a_refused_identity_is_followed_by_the_next() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_is_visible_and_pauses_the_background() {
     let app = sift(json!({})).await;
+    // They are found, and none is looked up before YouTube refuses.
+    app.put("settings", json!({"paused": true})).await;
     app.topic("Economy", &["refused001", "refused002"]).await;
+    app.until("videos/yt:refused001", "it is found", |now| now["id"] == "yt:refused001").await;
     app.world(json!({"refuse": ["*"]})).await;
+    app.put("settings", json!({"paused": false})).await;
     app.post("videos/yt:refused001/prepare", json!({"opened": true})).await;
     let now = app.until("status", "the refusal is shown", |now| now["sources"]["youtube"]["state"] == "refusing").await;
     assert!(now["sources"]["youtube"]["retryAt"].is_string(), "{now}");
@@ -152,7 +207,6 @@ async fn an_update_is_used_when_both_are_refused() {
     app.world(json!({"ytdlp": "2026.12.28", "refuse": ["*"]})).await;
     app.later(90_000.0, 20.0);
     app.until_asked(json!({"kind": "yt-dlp", "version": "2026.12.28"}), 1).await;
-    app.world(json!({"refuse": []})).await;
-    app.post("videos/yt:both000001/prepare", json!({"opened": true})).await;
+    // Refused until then: the version in use is asked after the new one.
     app.until("status", "the new version is in use", |now| now["ytDlp"] == "2026.12.28").await;
 }

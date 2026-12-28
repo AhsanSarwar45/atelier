@@ -221,6 +221,7 @@ function TextControl({
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      containerClassName="w-56"
       className={cn('w-56', (control.kind === 'number' || (control.kind === 'text' && control.mono)) && 'font-mono text-xs')}
     />
   );

@@ -42,12 +42,20 @@ export interface DrawnRows {
   /** Goes on the pane that scrolls. */
   paneRef: (node: HTMLDivElement | null) => void;
   /** Goes on each drawn row, so its real height is learned. */
-  rowRef: (key: string) => (node: HTMLDivElement | null) => void;
+  rowRef: (key: string) => (node: HTMLElement | null) => void;
+  /** Scrolls a row to the middle of the pane, whether or not it is drawn. */
+  center: (key: string, smooth?: boolean) => void;
+}
+
+/** Where a list was scrolled to and how tall its rows were, for when it is opened again. */
+export interface ListPlace {
+  top: number;
+  heights: Map<string, number>;
 }
 
 export interface DrawnRowsOptions {
   /** What a row is worth before it has been drawn once. */
-  estimate: number;
+  estimate: number | ((key: string) => number);
   /** The space between one row and the next. */
   gap?: number;
   /** How far past the pane's edges to keep drawing. */
@@ -60,34 +68,48 @@ export interface DrawnRowsOptions {
    * moved to it here, which draws it, and the walking finds it there.
    */
   show?: string | null;
+  /** Where the list was left. It opens there, and this is kept up to date. */
+  place?: ListPlace;
+  /**
+   * Keep what is on the screen where it is when rows above it turn out taller
+   * or shorter than `estimate`. For a list that is opened in its middle.
+   */
+  steady?: boolean;
 }
 
 export function useDrawnRows(
   keys: readonly string[],
-  { estimate, gap = 0, overscan = OVERSCAN, show = null }: DrawnRowsOptions,
+  { estimate, gap = 0, overscan = OVERSCAN, show = null, place, steady = false }: DrawnRowsOptions,
 ): DrawnRows {
   // What each row turned out to be, and the node it is drawn in. Both are refs:
   // a measurement is not a fact the screen is drawn from until it changes one,
   // and `again` is what says it did.
-  const tall = useRef(new Map<string, number>());
-  const drawn = useRef(new Map<string, HTMLDivElement>());
-  const refs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
+  const tall = useRef(place?.heights ?? new Map<string, number>());
+  const drawn = useRef(new Map<string, HTMLElement>());
+  const refs = useRef(new Map<string, (node: HTMLElement | null) => void>());
   const [, again] = useReducer((n: number) => n + 1, 0);
 
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
-  const [look, setLook] = useState({ top: 0, height: 0 });
+  const [look, setLook] = useState({ top: place?.top ?? 0, height: 0 });
+  const guess = typeof estimate === "function" ? estimate : () => estimate;
+  // Whether the pane is where the list was left. Until it is, where it stands
+  // says nothing.
+  const placed = useRef(!place);
 
   // Where the pane has been scrolled to, and how much of it there is. Both come
   // from the pane itself rather than from the window: the columns scroll inside
   // the board, and the board does not scroll at all.
+  const read = useCallback(() => {
+    if (!pane || !placed.current) return;
+    if (place) place.top = pane.scrollTop;
+    setLook((was) =>
+      was.top === pane.scrollTop && was.height === pane.clientHeight
+        ? was
+        : { top: pane.scrollTop, height: pane.clientHeight },
+    );
+  }, [pane, place]);
   useEffect(() => {
     if (!pane) return;
-    const read = () =>
-      setLook((was) =>
-        was.top === pane.scrollTop && was.height === pane.clientHeight
-          ? was
-          : { top: pane.scrollTop, height: pane.clientHeight },
-      );
     read();
 
     // One read per frame at most: a scroll fires far faster than the screen is
@@ -108,21 +130,31 @@ export function useDrawnRows(
       pane.removeEventListener("scroll", scrolled);
       sized.disconnect();
     };
-  }, [pane]);
+  }, [pane, read]);
 
   // Every row's height is learned from the screen after it is drawn. Only a
   // change is worth another pass — otherwise this loops on itself forever.
   useLayoutEffect(() => {
     let moved = false;
+    let above = 0;
     drawn.current.forEach((node, key) => {
       const height = node.offsetHeight;
       if (height <= 0) return;
       if (Math.abs((tall.current.get(key) ?? -1) - height) > 0.5) {
+        if (steady && pane && node.offsetTop < pane.scrollTop) above += height - (tall.current.get(key) ?? guess(key));
         tall.current.set(key, height);
         moved = true;
       }
     });
     if (moved) again();
+    if (!pane) return;
+    if (centered.current !== null) {
+      // The heights around the row are known only now that it is drawn.
+      if (!moved && drawn.current.has(centered.current)) {
+        pane.scrollTop = middleOf(centered.current);
+        centered.current = null;
+      }
+    } else if (above) pane.scrollTop += above;
   });
 
   const paneRef = useCallback((node: HTMLDivElement | null) => setPane(node), []);
@@ -132,7 +164,7 @@ export function useDrawnRows(
   const rowRef = useCallback((key: string) => {
     let callback = refs.current.get(key);
     if (!callback) {
-      callback = (node: HTMLDivElement | null) => {
+      callback = (node: HTMLElement | null) => {
         if (node) drawn.current.set(key, node);
         else drawn.current.delete(key);
       };
@@ -147,9 +179,17 @@ export function useDrawnRows(
   let at = 0;
   for (let i = 0; i < keys.length; i += 1) {
     tops[i] = at;
-    at += (tall.current.get(keys[i]) ?? estimate) + gap;
+    at += (tall.current.get(keys[i]) ?? guess(keys[i])) + gap;
   }
   const height = at > 0 ? at - gap : 0;
+
+  // Before the first paint with rows, so the list never shows its top first.
+  useLayoutEffect(() => {
+    if (placed.current || !pane || height <= 0) return;
+    placed.current = true;
+    pane.scrollTop = place?.top ?? 0;
+    read();
+  }, [pane, place, height, read]);
 
   // A row asked for by name is brought onto the screen once, when it is asked
   // for: doing it on every pass would fight the user's own scrolling.
@@ -164,7 +204,7 @@ export function useDrawnRows(
     const at = keys.indexOf(show);
     if (at < 0) return;
     const top = tops[at];
-    const deep = tall.current.get(show) ?? estimate;
+    const deep = tall.current.get(show) ?? guess(show);
     if (top < pane.scrollTop) {
       pane.scrollTo({ top, behavior: "smooth" });
     } else if (top + deep > pane.scrollTop + pane.clientHeight) {
@@ -172,15 +212,42 @@ export function useDrawnRows(
     }
   });
 
+  // Asked for between two passes, so both are read from the latest one.
+  const centered = useRef<string | null>(null);
+  const middleOf = (key: string): number => {
+    const at = keys.indexOf(key);
+    return at < 0 || !pane ? 0 : Math.max(0, tops[at] - (pane.clientHeight - (tall.current.get(key) ?? guess(key))) / 2);
+  };
+  const latest = useRef(middleOf);
+  useLayoutEffect(() => {
+    latest.current = middleOf;
+  });
+  const center = useCallback(
+    (key: string, smooth = false) => {
+      if (!pane) return;
+      const top = latest.current(key);
+      if (smooth && drawn.current.has(key)) {
+        centered.current = null;
+        pane.scrollTo({ top, behavior: "smooth" });
+        return;
+      }
+      centered.current = key;
+      pane.scrollTop = top;
+      read();
+      again();
+    },
+    [pane, read],
+  );
+
   const from = look.top - overscan;
   const to = look.top + (look.height || UNMEASURED_PANE) + overscan;
   const rows: DrawnRow[] = [];
   for (let i = 0; i < keys.length; i += 1) {
     if (tops[i] > to) break;
-    const bottom = tops[i] + (tall.current.get(keys[i]) ?? estimate);
+    const bottom = tops[i] + (tall.current.get(keys[i]) ?? guess(keys[i]));
     if (bottom < from) continue;
     rows.push({ index: i, key: keys[i], top: tops[i] });
   }
 
-  return { rows, height, paneRef, rowRef };
+  return { rows, height, paneRef, rowRef, center };
 }

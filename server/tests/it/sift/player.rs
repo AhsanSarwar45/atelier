@@ -27,6 +27,8 @@ async fn the_media_routes_refuse_everything_else() {
     let app = sift(json!({})).await;
     app.topic("Economy", &["refuse0001"]).await;
     app.scored("yt:refuse0001").await;
+    // The sound is measured after the score, and its requests would be counted too.
+    app.until("videos/yt:refuse0001", "the sound is measured", |now| !now["soundReport"].is_null()).await;
     app.get("videos/yt:refuse0001/manifest").await;
     let before = app.asked(json!({"kind": "http"})).await.len();
     for path in ["videos/yt:unknown0001/media/1/137", "videos/http%3A%2F%2F192.168.1.1%2F/media/1/137", "videos/yt:refuse0001/media/1/http%3A%2F%2F192.168.1.1%2F", "videos/yt:refuse0001/media/9/137"] {
@@ -37,7 +39,8 @@ async fn the_media_routes_refuse_everything_else() {
         let answer = reqwest::Client::new().get(format!("http://127.0.0.1:{}/api/sift/videos/yt:refuse0001/media/1/137", app.port)).header("Sec-Fetch-Site", site).header("Sec-Fetch-Dest", "video").send().await.unwrap();
         assert_eq!(answer.status(), 403, "{site}");
     }
-    assert_eq!(app.asked(json!({"kind": "http"})).await.len(), before);
+    let after = app.asked(json!({"kind": "http"})).await;
+    assert_eq!(after.len(), before, "{:?}", &after[before..]);
 }
 
 /// given: a video whose links expire while it plays

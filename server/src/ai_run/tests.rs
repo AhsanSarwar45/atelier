@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use futures::future::BoxFuture;
 
 use super::{process, Account, Failure, FailureKind, Heard, Listening, OneShot, Run};
-use crate::provider_cli::one_shot::{Asked, Input, Next, Supports};
+use crate::provider_cli::one_shot::{Asked, Input, ModelSize, Next, Supports};
 
 /// It keeps a conversation of every run, and notes which were removed and
 /// whether the program had ended by then.
@@ -22,6 +22,14 @@ struct Keeps {
 impl OneShot for Keeps {
     fn supports(&self) -> Supports {
         Supports::default()
+    }
+
+    fn model(&self, _: ModelSize) -> Option<&'static str> {
+        None
+    }
+
+    fn without_effort(&self) -> &'static [&'static str] {
+        &[]
     }
 
     fn prepare(&self, _: &mut Run, _: &Asked) -> std::io::Result<Input> {

@@ -7,3 +7,4 @@
 	atelier-root-helper	The installed root helper program path; renaming it would break existing installs
 ^src/workbench/legacy-names\.ts$	workbench-unsent-pictures	The old browser database name, read once to move unsent images
 ^src/workbench/__tests__/concise-copy\.test\.ts$	^\s+'.*',$	A list of old phrases the test bans from the app
+^server/src/sift/library\.rs$	^const COMMON	The English stop words, which include his and her

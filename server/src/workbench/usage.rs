@@ -45,6 +45,8 @@ pub struct Readings {
 #[derive(Clone, Default)]
 struct Kept {
     last: Option<(Instant, Value)>,
+    /// The next caller needs a newer one than `last`, however new that is.
+    outdated: bool,
     /// What its usage was spent on. Only the open view reads it, and every
     /// other reading borrows it.
     driving: Option<(Instant, Value)>,
@@ -94,7 +96,11 @@ impl Readings {
                 usage
             }
         };
-        self.keep(key, |kept| kept.last = Some((Instant::now(), usage.clone()))).await;
+        self.keep(key, |kept| {
+            kept.last = Some((Instant::now(), usage.clone()));
+            kept.outdated = false;
+        })
+        .await;
         Ok(usage)
     }
 
@@ -105,7 +111,7 @@ impl Readings {
         if breakdown && kept.driving.as_ref().is_none_or(|(at, _)| at.elapsed() >= BREAKDOWN_MAX_AGE) {
             return None;
         }
-        let (at, usage) = kept.last.as_ref()?;
+        let (at, usage) = kept.last.as_ref().filter(|_| !kept.outdated)?;
         let mut max_age = reader.provider.max_age();
         if usage_stop::wants_fresh_reading(key, usage) {
             max_age = max_age.min(NEAR_STOP_MAX_AGE);
@@ -155,6 +161,12 @@ impl Readings {
     /// Read the account again next time, whatever the last reading says.
     pub async fn read_again(&self, key: &str) {
         self.keep(key, |kept| kept.last = None).await;
+    }
+
+    /// Read the account again next time, and show the last reading when that
+    /// fails.
+    pub async fn outdate(&self, key: &str) {
+        self.keep(key, |kept| kept.outdated = true).await;
     }
 
     /// Use one reset. Nothing reads the account meanwhile, so no reading taken
@@ -399,6 +411,19 @@ mod tests {
         bench.age_last(Duration::from_secs(130)).await;
         assert_eq!(bench.beat().await.unwrap()["windows"][0]["percent"], 41.0);
         assert_eq!(bench.asked(), ["plan"]);
+    }
+
+    #[tokio::test]
+    async fn an_outdated_reading_is_taken_again_once_and_shown_when_that_fails() {
+        let bench = Bench::new();
+        bench.answers([Ok(at(40.0, EARLIER)), Ok(at(41.0, LATER)), Err(Miss::Failed("no answer".into()))]);
+        for shown in [40.0, 41.0, 41.0] {
+            bench.readings.outdate(KEY).await;
+            assert_eq!(bench.beat().await.unwrap()["windows"][0]["percent"], shown);
+            assert_eq!(bench.asked(), ["plan"]);
+            bench.beat().await.unwrap();
+            assert!(bench.asked().is_empty(), "the newer reading stands");
+        }
     }
 
     #[tokio::test]

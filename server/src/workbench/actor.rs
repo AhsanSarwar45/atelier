@@ -6,7 +6,7 @@
 
 use super::protocol::{Event, EventKind};
 use super::store::{
-    Notice, SearchHit, Session, SessionActivity, SessionPatch, Spend, Store, TokenStats,
+    Notice, SearchHit, Session, SessionActivity, SessionPage, SessionPatch, Spend, Store, TokenStats,
     TranscriptItemPage,
 };
 use serde::{Deserialize, Serialize};
@@ -93,6 +93,8 @@ enum Command {
     SaveAccountHandoff(String, String, Reply<()>),
     SavedAccountHandoff(String, Reply<Option<String>>),
     ClearAccountHandoff(String, Reply<()>),
+    SetSessionPage(String, SessionPage, Reply<()>),
+    SessionPageOf(String, Reply<Option<SessionPage>>),
     Append(Event, Reply<Option<Event>>),
     AppendIfStateAt(Event, Option<i64>, Reply<Option<Event>>),
     AppendMany(Vec<Event>, Batch, Reply<usize>),
@@ -164,6 +166,8 @@ impl Command {
             Command::SaveAccountHandoff(..) => "chat db: SaveAccountHandoff",
             Command::SavedAccountHandoff(..) => "chat db: SavedAccountHandoff",
             Command::ClearAccountHandoff(..) => "chat db: ClearAccountHandoff",
+            Command::SetSessionPage(..) => "chat db: SetSessionPage",
+            Command::SessionPageOf(..) => "chat db: SessionPageOf",
             Command::Append(..) => "chat db: Append",
             Command::AppendIfStateAt(..) => "chat db: AppendIfStateAt",
             Command::AppendMany(..) => "chat db: AppendMany",
@@ -541,8 +545,18 @@ impl ChatDb {
     pub async fn clear_account_handoff(&self, id: String) -> Result<(), String> {
         self.request(|reply| Command::ClearAccountHandoff(id, reply)).await
     }
+    pub async fn set_session_page(&self, id: String, page: SessionPage) -> Result<(), String> {
+        self.request(|reply| Command::SetSessionPage(id, page, reply)).await
+    }
+    pub async fn session_page(&self, id: String) -> Result<Option<SessionPage>, String> {
+        self.request(|reply| Command::SessionPageOf(id, reply)).await
+    }
     pub async fn spend(&self) -> Result<Vec<Spend>, String> {
         self.read(|store, _| store.spend()).await
+    }
+    /// The tokens every chat on an account used since `since`.
+    pub async fn account_tokens(&self, provider: String, profile: Option<String>, since: String) -> Result<i64, String> {
+        self.read(move |store, _| store.account_tokens(&provider, profile.as_deref(), &since)).await
     }
     pub async fn tool_details(
         &self,
@@ -1772,6 +1786,8 @@ fn run(
             Command::SaveAccountHandoff(id, context, reply) => respond(reply, store.save_account_handoff(&id, &context)),
             Command::SavedAccountHandoff(id, reply) => respond(reply, store.saved_account_handoff(&id)),
             Command::ClearAccountHandoff(id, reply) => respond(reply, store.clear_account_handoff(&id)),
+            Command::SetSessionPage(id, page, reply) => respond(reply, store.set_session_page(&id, &page)),
+            Command::SessionPageOf(id, reply) => respond(reply, store.session_page(&id)),
             Command::Append(event, reply) => {
                 let lifecycle_before = agent_lifecycles.clone();
                 let result =
