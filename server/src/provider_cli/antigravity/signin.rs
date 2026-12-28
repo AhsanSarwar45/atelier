@@ -143,6 +143,10 @@ fn needs_the_keyring(args: &[OsString], folder: &Path) -> bool {
 /// Whether a keyring is running or a desktop is there to start one, as it was
 /// a few seconds ago at most.
 fn keyring_runs() -> bool {
+    // Unit tests start no program, and must not depend on this machine's keyring.
+    if cfg!(test) {
+        return true;
+    }
     static LAST: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match *last {
