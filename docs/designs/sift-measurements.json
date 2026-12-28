@@ -38,5 +38,16 @@
     "javascript_while_disabled": 0.0009,
     "speech_memory_3_5_hours": 2946,
     "speech_memory_idle": 0
+  },
+  "bilibili-live": {
+    "date": "2026-12-28",
+    "how": "A disposable instance searched Bilibili for 9 topics without an account: 213 videos came from phrases and 8 from the new uploads of creators within 45 seconds. 11 of them and two older uploads with 9 and 2 parts were then opened: details, and the first 64 kB of picture and sound of each (13 of 13 answered, in 2.3 to 8.8 s). Sift has no code that starts a browser.",
+    "videos": 13,
+    "search": true,
+    "uploads": true,
+    "details": true,
+    "streams": true,
+    "several_parts": true,
+    "without_chrome": true
   }
 }

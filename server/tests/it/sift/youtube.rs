@@ -83,6 +83,40 @@ async fn refused_links_are_followed_by_another_identity() {
     assert_ne!(asked[0]["identity"], asked[1]["identity"]);
 }
 
+/// given: YouTube refuses every identity but those that Sift tries last, and the first of them is given no captions
+/// when: a video is scored, and another one 6 hours after YouTube stopped refusing
+/// then: the captions come from an identity that is given them, no speech is recognised, and the later lookup starts with the first identity again
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_without_captions_is_not_the_end_of_them() {
+    let app = sift(json!({"refuse": ["tv_samsung", "visionos"]})).await;
+    app.topic("Economy", &["caption001"]).await;
+    app.scored("yt:caption001").await;
+    let captions = app.get("videos/yt:caption001/captions").await;
+    assert_eq!((&captions["source"], &captions["lines"][0]["text"]), (&json!("captions"), &json!("Prices rose in the spring.")), "{captions}");
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "caption001"})).await;
+    let identities: Vec<&str> = asked.iter().filter_map(|one| one["identity"].as_str()).collect();
+    assert_eq!(identities, ["tv_samsung", "visionos", "ios_producer", "tv_samsung", "visionos", "web_embedded"]);
+    app.world(json!({"refuse": []})).await;
+    app.later(6.0 * 3600.0 + 60.0, 20.0);
+    app.topic("Prices", &["caption002"]).await;
+    app.scored("yt:caption002").await;
+    let asked = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "caption002"})).await;
+    assert_eq!((asked.len(), &asked[0]["identity"]), (1, &json!("tv_samsung")), "{asked:?}");
+}
+
+/// given: YouTube refuses every identity but those that Sift tries last, and the first of them is given no captions
+/// when: the user opens a Chinese video that was never scored
+/// then: its manifest offers the English audio at once
+#[tokio::test(flavor = "multi_thread")]
+async fn english_audio_is_offered_when_another_identity_has_the_captions() {
+    let app = sift(json!({"refuse": ["tv_samsung", "visionos"], "videos": {"foreign001": {"language": "zh", "captions": {"zh": [[0, 4, "春天价格上涨了。"]]}}}})).await;
+    app.put("settings", json!({"paused": true})).await;
+    app.topic("Economy", &["foreign001"]).await;
+    app.until("videos/yt:foreign001", "it is found", |now| now["id"] == "yt:foreign001").await;
+    let (status, manifest) = app.ask("GET", "videos/yt:foreign001/manifest", Value::Null).await;
+    assert!(status == 200 && manifest.as_str().unwrap().contains("value=\"dub\""), "{manifest}");
+}
+
 /// given: YouTube refuses every identity
 /// when: the background looks videos up
 /// then: at most four are tried, the status names the refusal and the next attempt, and the background waits 30 minutes

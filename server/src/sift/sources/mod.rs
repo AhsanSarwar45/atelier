@@ -126,6 +126,8 @@ pub struct Found {
     pub looked: f64,
     /// The app that YouTube was asked as.
     pub identity: Option<&'static str>,
+    /// The captions that another identity was given, once one was asked.
+    pub elsewhere: tokio::sync::OnceCell<Option<Captions>>,
     /// Whether its links give whole files, once that was tried.
     pub whole: tokio::sync::OnceCell<()>,
 }

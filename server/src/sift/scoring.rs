@@ -167,6 +167,7 @@ async fn score_video(sift: &Arc<Sift>, pick: &Pick) -> Result<(), Stop> {
 /// Get the transcript from the captions, or from the sound when there are none.
 async fn transcribe(sift: &Sift, id: &str, found: &Found, video: &mut Video) -> Result<(), Stop> {
     let captions = sift.captions(id, found).await.map_err(stop)?;
+    let written = captions.is_some();
     let (lines, language, source) = match captions {
         Some((lines, language, automatic)) => (lines, Some(language), if automatic { "automatic captions" } else { "captions" }),
         None => {
@@ -176,7 +177,7 @@ async fn transcribe(sift: &Sift, id: &str, found: &Found, video: &mut Video) -> 
     };
     let source = (!lines.is_empty()).then_some(source);
     // The uploader's captions can be in another language than the speech.
-    video.spoken = if found.captions.is_some() { video.spoken.take().or(language.clone()) } else { language.clone().or(video.spoken.take()) };
+    video.spoken = if written { video.spoken.take().or(language.clone()) } else { language.clone().or(video.spoken.take()) };
     sift.store.write(|db| {
         db.execute(
             "INSERT OR REPLACE INTO transcript (video, description, language, source, lines) VALUES (?1, ?2, ?3, ?4, ?5)",

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::search::heard;
 use super::sources::limiter::{Ask, Turn};
-use super::sources::{bilibili, youtube, Found, Site, Trouble};
+use super::sources::{bilibili, youtube, Captions, Found, Site, Trouble};
 use super::Sift;
 
 /// A line of speech: (start, seconds, text).
@@ -112,9 +112,17 @@ impl Sift {
         })
     }
 
+    /// The captions of a video, which YouTube may have to be asked for again.
+    pub async fn captions_of<'a>(&self, id: &str, found: &'a Found) -> Option<&'a Captions> {
+        match Site::of(id) {
+            Some((Site::YouTube, own)) => youtube::captions_of(self, own, found).await,
+            _ => found.captions.as_ref(),
+        }
+    }
+
     /// The lines of a video's captions, or `None` when it has none.
     pub async fn captions(&self, id: &str, found: &Found) -> Result<Option<(Vec<Line>, String, bool)>, Trouble> {
-        let Some(captions) = &found.captions else { return Ok(None) };
+        let Some(captions) = self.captions_of(id, found).await else { return Ok(None) };
         let mut lines = Vec::new();
         for (start, url) in &captions.urls {
             let mut request = self.web.get(url);

@@ -41,9 +41,10 @@ it must cost them nothing.
 12. When YouTube refuses requests, the video the user opened comes first, and
     the page says what is happening.
 13. Sift works on the phone through Atelier's remote access.
-14. Four additions to today's Sift: listening with the phone locked (Android), a
-    transcript beside the video, notifications for very high scores, and places
-    in For you for good videos that disagree with the common view.
+14. Additions to today's Sift: listening with the phone locked (Android), a
+    transcript beside the video, notifications for very high scores, places in
+    For you for good videos that disagree with the common view, claims shown in
+    the video when they are made, and touch gestures in the player.
 15. Topics, scores, ratings and history move over. The old app is retired only
     after a side-by-side comparison shows that the new one matches.
 16. Speech runs in its own process with its own memory limit, outside
@@ -203,7 +204,7 @@ to find it and the detailed list of its behaviour.
 | Feature | Decision | In Atelier |
 |---|---|---|
 | **Frame** | Keep | Five sections: For you, All videos, Library, Creators, Topics |
-| Own header, home link and hash addresses | Change | Atelier's toolbar and phone menu, `/sift` and `/sift/video?id=` |
+| Own header, home link and hash addresses | Change | Sift's own top bar in place of Atelier's toolbar: back to Atelier, the sections, search, status, terminal and settings. On a phone the sections are at the lower edge. The addresses are `/sift` and `/sift/video?id=` |
 | Icons with labels and tooltips | Keep | Atelier's tooltip component |
 | Toast messages | Keep | Atelier's toast |
 | Theme follows the system | Change | Follows Atelier's theme setting |
@@ -222,6 +223,7 @@ to find it and the detailed list of its behaviour.
 | Score, score bar and icons for what changed it | Change | In lists the bar is a ring of one size on every card, so that scores compare at a glance; the points it lost follow it as a fainter arc |
 | Titles stay in their language when the user understands it | Keep | Same |
 | Original title below the English title | Keep | Same |
+| Like, dislike and save without opening the video | Change | New: buttons on each card, and Undo after a card leaves the list |
 | 30 videos at a time while scrolling | Keep | In a new shared virtual grid |
 | **All videos:** search and sort by score, date and time added | Keep | Same |
 | Scored videos and the whole queue in one list | Change | A filter: Scored, Queued, Failed, Not queued |
@@ -414,7 +416,8 @@ row in `sift.db`, so a restart continues it.
 
 - **Searches** work as today: three phrases per topic and site from different
   subjects, mostly from the last year and month, and new uploads of creators
-  with a good reputation.
+  with a good reputation. A search waits for the downloads and for its turn. A
+  topic that was paused or deleted in that time is not searched.
 - **Order:** what the user is waiting for, then new topics, then the queue. The
   first 8 videos of a new topic are scored even after the daily limit. Topics and
   sites take turns.
@@ -474,12 +477,16 @@ yt-dlp users report the same refusals. Sift then works like this:
 3. **Several app identities.** yt-dlp can ask as several of YouTube's own apps.
    For an opened video, Sift tries up to four in turn, each for at most 10
    seconds, starting with the one that worked last. When YouTube refuses the links
-   that one of them received, the next lookup starts with another.
+   that one of them received, the next lookup starts with another. After 6 hours
+   Sift starts with the first again, because the later ones give less: one has no
+   captions and one has no more than 360p.
 4. **Less preparation.** Sift prepares the video the user points at and the
    first 6 of For you when that page opens. Today it prepares 24 all day.
 5. **One lookup for everything.** Details, captions, audio and stream links come
    from the same lookup. Today audio and stream links each need their own. Links
-   expire after some hours, so a video opened later needs a new lookup.
+   expire after some hours, so a video opened later needs a new lookup. Only when
+   the identity that gave the streams has no captions, another one is asked for
+   them.
 6. **A visible state.** After a refusal, background work pauses for 30 minutes,
    then up to 6 hours. The page says "YouTube is refusing requests" and when
    Sift tries again.
@@ -572,6 +579,10 @@ Settings.
   shows play, pause, 10-second jumps, seeking and next video. If a test on a phone
   shows that Sift can switch by itself when the screen locks, it does. An iPhone
   restricts this more and is not promised.
+- **Ends of parts.** The video and audio tracks of a part rarely end at the same
+  time. While it plays, the player passes over a gap only when it is shorter than
+  0.1 seconds, so the end of each part is played. While it waits, it passes over
+  gaps of up to 1 second.
 - **Atelier updates.** Atelier reloads its windows after an update. While a video
   page is open, the reload waits until the user leaves it, and the page offers a
   Reload button. While the server restarts, playback continues from the loaded
@@ -765,9 +776,8 @@ KB of compressed code and the old one 24 KB. The 300 ms has not been measured.
   browser marks only with `Sec-Fetch-Site`.
 - **Images come directly from the video site,** as today. Through Atelier they
   would be downloaded again on every visit and slow the video down.
-- **Hidden until the pages work.** Build tasks merge as they finish. Until the
-  pages task is done, the switch appears only when the server starts with
-  `ATELIER_SIFT_PREVIEW=1`. Tasks 11 to 16 add the remaining features after that.
+- **Built as one task.** The 17 parts below were built together on one branch, so
+  the switch appears only once everything works.
 
 ## Choices made without asking
 
@@ -911,6 +921,7 @@ Type `feature`. Needs task 2.
 - An opened video is looked up at once while background work is running.
 - When one identity is refused, the next is tried; when all are, the state and
   the next attempt are reported.
+- When the identity that works has no captions, they come from another one.
 - Background work never makes more than 60 searches and lookups an hour, of which
   at most 30 are searches, counted by the test server.
 - A link that stops after 1 MB is found and replaced before playback.

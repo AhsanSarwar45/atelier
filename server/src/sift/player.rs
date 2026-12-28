@@ -307,7 +307,13 @@ pub async fn manifest(Extension(sift): On, Path(id): Path<String>) -> Result<Res
     exists(&sift, &id)?;
     let found = playable(&sift, &id, Turn::Opened).await?;
     let status: Option<String> = sift.store.read(|db| db.query_row("SELECT subtitle_status FROM video WHERE id = ?1", [&id], |row| row.get(0)))?;
-    let foreign = status.is_some() || found.captions.as_ref().is_some_and(|captions| !sift.settings.now().understands(&captions.language));
+    let foreign = |language: &str| !sift.settings.now().understands(language);
+    // Only speech in another language is worth waiting for its captions.
+    let captions = match status.is_none() && found.language.as_deref().is_some_and(foreign) {
+        true => sift.captions_of(&id, &found).await,
+        false => found.captions.as_ref(),
+    };
+    let foreign = status.is_some() || captions.is_some_and(|captions| foreign(&captions.language));
     let headers = [(header::CONTENT_TYPE, "application/dash+xml"), (header::CACHE_CONTROL, "no-store")];
     Ok((headers, written(&id, &found, foreign)).into_response())
 }

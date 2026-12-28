@@ -10,12 +10,18 @@ use super::{chapters, day, ytdlp, Captions, Found, Kind, Part, Row, Sheet, Site,
 use crate::sift::accounts::{Account, Copy};
 use crate::sift::{clock, Sift};
 
-/// The apps yt-dlp can look like that need no token from a browser. YouTube
-/// refuses them one by one, so Sift begins with the one that worked last.
+/// The apps yt-dlp can look like that need no token from a browser, those that
+/// are given the most first. YouTube refuses them one by one, so Sift begins
+/// with the one that worked last.
 pub const IDENTITIES: [&str; 4] = ["tv_samsung", "visionos", "ios_producer", "web_embedded"];
+/// Those that YouTube gives no captions, also when the video has some.
+const WITHOUT_CAPTIONS: [&str; 1] = ["ios_producer"];
 /// Those that work with the user's account.
 const WITH_ACCOUNT: [&str; 2] = ["tv_downgraded", "web"];
 const LAST: &str = "youtube.identity";
+/// How long Sift begins with the one that worked last. Then it begins with the
+/// first again, which YouTube may no longer refuse.
+const STAYS: f64 = 6.0 * 3600.0;
 /// How long one of them has to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
 const SEARCH: Duration = Duration::from_secs(60);
@@ -95,7 +101,8 @@ fn order(last: Option<&str>, account: bool, refused: Option<&str>) -> Vec<&'stat
 /// Look a video up. The identities are tried one after another until one
 /// gives its streams.
 pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>, refused: Option<&str>) -> Result<Found, Trouble> {
-    let last: Option<String> = sift.store.kept(LAST).ok().flatten();
+    let kept: Option<(String, f64)> = sift.store.kept(LAST).ok().flatten();
+    let last = kept.filter(|(_, since)| sift.clock.now() - since < STAYS).map(|(identity, _)| identity);
     let order = order(last.as_deref(), account.is_some(), refused);
     let mut worst = None;
     let mut poor = None;
@@ -111,7 +118,7 @@ pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>
         match ask(sift, None, own, identity, cookies.as_ref().map(Copy::file)).await {
             Ok(found) if found.parts[0].tracks.iter().any(|track| track.kind == Kind::Video) => {
                 if cookies.is_none() && last.as_deref() != Some(identity) {
-                    let _ = sift.store.keep(LAST, &identity);
+                    let _ = sift.store.keep(LAST, &(identity, sift.clock.now()));
                 }
                 return Ok(found);
             }
@@ -127,6 +134,30 @@ pub async fn lookup(sift: &Sift, own: &str, turn: Turn, account: Option<Account>
         }
     }
     poor.map(Ok).unwrap_or_else(|| Err(worst.unwrap_or_else(|| Trouble::Offline("The lookup gave nothing".into()))))
+}
+
+/// The captions of a video. When the identity that gave its streams is given
+/// none, they are asked for once as the others.
+pub async fn captions_of<'a>(sift: &Sift, own: &str, found: &'a Found) -> Option<&'a Captions> {
+    if found.captions.is_some() || !found.identity.is_some_and(|identity| WITHOUT_CAPTIONS.contains(&identity)) {
+        return found.captions.as_ref();
+    }
+    let asked = found.elsewhere.get_or_try_init(|| async {
+        let mut answer = Ok(None);
+        for identity in IDENTITIES.into_iter().filter(|identity| !WITHOUT_CAPTIONS.contains(identity)) {
+            sift.limiter(Site::YouTube).also(&sift.clock, &sift.store, Ask::Lookup);
+            answer = ask(sift, None, own, identity, None).await.map(|found| found.captions);
+            if answer.is_ok() {
+                break;
+            }
+        }
+        answer
+    }).await;
+    asked.unwrap_or_else(|trouble| {
+        // Without captions the speech can still be recognised.
+        tracing::info!("Sift: the captions of {own} were not found: {}", trouble.text());
+        &None
+    }).as_ref()
 }
 
 /// Ask for a video as one identity.
@@ -167,7 +198,7 @@ fn found(info: &Value, now: f64) -> Option<Found> {
         sheets: sheets(formats),
         parts: vec![Part { start: 0.0, seconds: row.duration, name: String::new(), number: 1, tracks }],
         row, description, captions, headers, expires, looked: now,
-        identity: None, whole: Default::default(),
+        identity: None, elsewhere: Default::default(), whole: Default::default(),
     })
 }
 

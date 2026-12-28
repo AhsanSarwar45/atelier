@@ -35,6 +35,7 @@ STATE = {
     "uploads": {},         # channel id: the ids found
     "refuse": [],          # yt-dlp identities that YouTube refuses, or "*"
     "refuseLinks": [],     # yt-dlp identities whose links are refused
+    "withoutCaptions": ["ios_producer"], # yt-dlp identities that are given no captions
     "slow": {},            # yt-dlp identity: seconds
     "slowLinks": 0,        # seconds before a YouTube link answers
     "ytdlp": "2026.12.20", # the version that the download server offers
@@ -172,7 +173,7 @@ def details(name, identity):
             "vcodec": "avc1.64001f" if track in SIZES else "none", "acodec": "none" if track in SIZES else "mp4a.40.2",
             "filesize": len(media(one["duration"], track)) if one["duration"] <= 120 else None, "language": one["language"], "http_headers": {"User-Agent": "stub"},
         })
-    captions = {code: [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?v={name}&lang={code}&fmt=json3"}] for code in one["captions"] or {}}
+    captions = {code: [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?v={name}&lang={code}&fmt=json3"}] for code in (one["captions"] or {} if identity not in STATE["withoutCaptions"] else {})}
     return {"id": name, "extractor": "youtube", "extractor_key": "Youtube", "webpage_url": f"https://www.youtube.com/watch?v={name}", **{k: v for k, v in one.items() if k != "captions"},
             "uploader": one["channel"], "thumbnail": f"https://i.ytimg.com/vi/{name}/hqdefault.jpg", "formats": formats, "subtitles": captions, "automatic_captions": {}}
 
