@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -131,8 +131,8 @@ impl CliAdapter for Claude {
             steer: Support::Yes(&Steer::Method("_session/steering")),
             stop_main: Support::Yes(&()),
             stop_subagent: Support::Yes(&()),
-            context_breakdown: Support::Yes(&()),
-            always_allow: Support::Yes(&()),
+            context_breakdown: Support::Yes(&context::window_now),
+            always_allow: Support::Yes(&AlwaysAllow::Offered),
         }
     }
 

@@ -5,12 +5,13 @@ use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
 use crate::provider_cli::about::Modes;
-use crate::provider_cli::capabilities::{Controls, Steer};
+use crate::provider_cli::capabilities::{AlwaysAllow, Controls, KeptRules, Steer};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
+use crate::provider_cli::reader::Form;
 use crate::provider_cli::tasks::SubagentSettings;
-use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId};
+use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Support};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -84,7 +85,7 @@ const STALLED_TURN_WATCH: u64 = 300;
 ///
 /// This is deliberately the only discovery shape the workbench consumes. An
 /// adapter's `_meta` remains intact for future standardized or extension
-/// fields; no Claude/Codex knowledge belongs in the discovery layer.
+/// fields; nothing one provider alone knows belongs in the discovery layer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListedSession {
     pub session_id: String,
@@ -99,13 +100,11 @@ pub struct ListedSession {
 /// `live` says whether an agent it sends work off to may be handed over as a
 /// session of its own. That is worth having on a chat being driven — a subagent
 /// gets its own transcript, its own clock and its own bill — but it is a
-/// promise about a running agent, and a replay has none: the bundled claude
-/// adapter, told this client takes native subagent sessions, withholds every
-/// `Task` call from a `session/load` and sends nothing in their place, so the
-/// delegation vanishes from a chat read back rather than arriving in a better
-/// shape. Measured against the pinned adapter (claude-agent-acp 0.73.0): the
-/// same load answers with the call and its result once the promise is dropped
-/// (bw-t26l.20).
+/// promise about a running agent, and a replay has none: a bundled agent, told
+/// this client takes native subagent sessions, withholds every subagent's call
+/// from a `session/load` and sends nothing in its place, so the subagent
+/// vanishes from a chat read back. The same load answers with the call and its
+/// result once the promise is dropped.
 /// The seven `fs/*` and `terminal/*` handlers, attached to a builder.
 ///
 /// Every handshake this app makes says `fs` and `terminal` are supported, and
@@ -842,7 +841,34 @@ struct PermissionBroker {
     /// database, and the one thing that has to be known is a single bit that
     /// changes only when the user flips the setting.
     answers_itself: std::sync::atomic::AtomicBool,
+    /// Where Atelier has to remember what the user always allows.
+    rules: Option<RulesHere>,
 }
+
+/// The rules Atelier keeps for the agent of one chat.
+struct RulesHere {
+    of: &'static dyn KeptRules,
+    /// The folder of the account the chat runs as.
+    account: Option<PathBuf>,
+    /// The ones the user made since the agent started, which it has not read.
+    made: std::sync::Mutex<HashSet<String>>,
+}
+
+impl RulesHere {
+    fn allows(&self, rule: &str) -> bool {
+        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(rule)
+    }
+
+    /// Hold to a rule for the rest of this chat, and keep it for later ones.
+    async fn make(&self, rule: String) -> Result<(), String> {
+        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(rule.clone());
+        let (of, account) = (self.of, self.account.clone().ok_or("this computer has no home folder")?);
+        tokio::task::spawn_blocking(move || of.keep(&account, &rule)).await.map_err(|error| error.to_string())?
+    }
+}
+
+/// The option Atelier adds to a permission request to make a rule of it.
+const ALWAYS: &str = "atelier-always-allow";
 
 struct PendingPermission {
     answer: oneshot::Sender<PermissionAnswer>,
@@ -880,11 +906,18 @@ struct PendingElicitation {
     /// When the agent asked, in milliseconds.
     asked_at: i64,
     schema: Option<Value>,
-    custom_fields: HashMap<String, String>,
-    native_questions: bool,
+    form: Form,
 }
 
 impl PermissionBroker {
+    fn of(always_allow: Support<AlwaysAllow>, account: Option<PathBuf>) -> Self {
+        let rules = match always_allow {
+            Support::Yes(AlwaysAllow::Kept(of)) => Some(RulesHere { of: *of, account, made: Default::default() }),
+            _ => None,
+        };
+        Self { rules, ..Self::default() }
+    }
+
     /// Record whether the user has auto-approve on for this chat. It is
     /// independent of the permission mode, so it holds in plan mode too.
     fn set_auto_approve(&self, on: bool) {
@@ -985,17 +1018,13 @@ impl ElicitationBroker {
         Ok(in_transcript)
     }
 
-    async fn question_shape(&self, id: &str) -> Result<(HashMap<String, String>, bool), String> {
+    /// The form a waiting question came with, and what its agent says of it.
+    async fn question_form(&self, id: &str) -> Result<(Value, Form), String> {
         let pending = self.pending.lock().await;
         let question = pending
             .get(id)
             .ok_or_else(|| format!("question {id} is no longer pending"))?;
-        Ok((question.custom_fields.clone(), question.native_questions))
-    }
-
-    /// The form a waiting question came with.
-    async fn question_schema(&self, id: &str) -> Value {
-        self.pending.lock().await.get(id).and_then(|question| question.schema.clone()).unwrap_or_default()
+        Ok((question.schema.clone().unwrap_or_default(), question.form.clone()))
     }
 
     /// End the agent's wait for every answer. A question stays open for the
@@ -1255,13 +1284,13 @@ async fn permission(
     // drawn with no word about who was waiting on the answer, and the subagent's
     // own pane — which finds its rows by that call — never showed the question
     // at all (measured 2026-09-03).
-    let Asking { sent_by, call } = normalizer.lock().await.asking(provider, &raw["toolCall"]);
+    let Asking { sent_by, call, plan } = normalizer.lock().await.asking(provider, &raw["toolCall"]);
     let ask_id = raw["toolCall"]["toolCallId"]
         .as_str()
         .filter(|id| !id.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let options = raw["options"]
+    let mut options = raw["options"]
         .as_array()
         .into_iter()
         .flatten()
@@ -1278,10 +1307,15 @@ async fn permission(
         .as_object()
         .cloned()
         .unwrap_or_default();
-    let plan = raw
-        .pointer("/toolCall/rawInput/plan")
-        .and_then(Value::as_str)
-        .filter(|plan| !plan.trim().is_empty());
+    // The option that lets this one call through, and the rule that lets it
+    // through from now on.
+    let allowed = super::super::answering::allow_option(&options);
+    let rule = broker.rules.as_ref().filter(|_| plan.is_none() && allowed.is_some()).and_then(|rules| rules.of.rule(&raw["toolCall"]));
+    if let Some(rule) = rule.as_ref().filter(|_| options.iter().all(|option| option["kind"] != "allow_always")) {
+        let after = options.iter().position(|option| option["id"] == json!(allowed)).map_or(0, |at| at + 1);
+        options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {rule}"), "kind":"allow_always"}));
+    }
+    let always = rule.as_deref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
     let question = |ask_id: &str| {
         let mut asked = json!({
             "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
@@ -1295,15 +1329,13 @@ async fn permission(
         }
         event(asked)
     };
-    // With auto-approve on the card is not put to the user: it is drawn
-    // already answered, and the agent is told to go ahead before it has
-    // stopped. A plan is not a tool call and is never answered this way — it
+    // With auto-approve on, or a rule of the user's for this call, the card is
+    // not put to the user: it is drawn already answered, and the agent is told
+    // to go ahead before it has stopped. A plan is not a tool call and is never answered this way — it
     // is the one question in the transcript that asks which direction the work
     // should take, and auto-approve is about not being asked to confirm work
     // that has already been decided (bw-0z25.1).
-    let answered_by_app = (plan.is_none() && broker.answers_itself())
-        .then(|| super::super::answering::allow_option(&options))
-        .flatten();
+    let answered_by_app = allowed.clone().filter(|_| always || (plan.is_none() && broker.answers_itself()));
     if let Some(chosen) = answered_by_app {
         database
             .append_many(vec![
@@ -1328,7 +1360,7 @@ async fn permission(
         .lock()
         .await
         .insert(ask_id.clone(), PendingPermission { answer });
-    let asked = if let Some(markdown) = plan {
+    let asked = if let Some(markdown) = &plan {
         let allowed = raw["options"]
             .as_array()
             .into_iter()
@@ -1397,11 +1429,8 @@ async fn permission(
                 ));
             }
         };
-        // Whether the plan was approved is settled by the kind of the option that
-        // was pressed, not by the letters in its id. The ids are the agent's own
-        // vocabulary — Claude approves with "allow-once" and refuses with "reject",
-        // and reading either for the substring "allow" is a guess that happens to
-        // hold for that one agent and for nothing else (bw-t26l.20).
+        // Whether the plan was approved is settled by the kind of the option
+        // that was pressed. Its id is the agent's own word and says nothing.
         let resolved = if is_plan {
             let approved = raw["options"]
                 .as_array()
@@ -1418,55 +1447,30 @@ async fn permission(
             json!({"type":"ask.resolved", "sessionId":local_session_id, "seq":0, "at":now(),
                 "askId":ask_id, "chosen":selected})
         };
-        database.append(event(resolved)?).await.map_err(acp_error)?;
+        let mut said = vec![event(resolved)?];
+        let selected = match (&broker.rules, rule, allowed) {
+            (Some(rules), Some(rule), Some(allowed)) if selected == ALWAYS => {
+                if let Err(why) = rules.make(rule).await {
+                    said.push(event(json!({
+                        "type":"notice", "sessionId":local_session_id, "seq":0, "at":now(),
+                        "text":format!("This is allowed for the rest of this chat only. It could not be saved for later chats: {why}"),
+                        "family":"background", "audience":"you"
+                    }))?);
+                }
+                allowed
+            }
+            _ => selected,
+        };
+        database.append_many(said).await.map_err(acp_error)?;
         Ok::<_, agent_client_protocol::Error>(RequestPermissionResponse::new(
             RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(selected)),
         ))
     }))
 }
 
-fn custom_question_field(property: &Value) -> Option<&str> {
-    property
-        .pointer("/_meta/_askUserQuestionCustomAnswer/questionId")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            (property
-                .pointer("/_meta/codex/isOtherAnswer")
-                .and_then(Value::as_bool)
-                == Some(true))
-            .then(|| {
-                property
-                    .pointer("/_meta/codex/questionId")
-                    .and_then(Value::as_str)
-            })
-            .flatten()
-        })
-}
-
-fn question_schema_shape(schema: &Value) -> (HashMap<String, String>, bool) {
-    let mut custom_fields = HashMap::new();
-    let mut native_questions = false;
-    for (id, property) in schema["properties"]
-        .as_object()
-        .into_iter()
-        .flat_map(|properties| properties.iter())
-    {
-        if let Some(question_id) = custom_question_field(property) {
-            custom_fields.insert(question_id.to_string(), id.to_string());
-            native_questions = true;
-        }
-        native_questions |= property.pointer("/_meta/codex/isOther").is_some();
-    }
-    (custom_fields, native_questions)
-}
-
-fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
-    let (custom_fields, _) = question_schema_shape(schema);
-    let properties = schema["properties"].as_object();
-    let visible = properties
-        .into_iter()
-        .flat_map(|properties| properties.iter())
-        .filter(|(_, property)| custom_question_field(property).is_none())
+fn elicitation_fields(schema: &Value, form: &Form, message: Option<&str>) -> Vec<Value> {
+    let visible = crate::provider_cli::reader::fields(schema)
+        .filter(|(id, _)| form.own_words.values().all(|field| field != *id))
         .collect::<Vec<_>>();
     let one_question = visible.len() == 1;
     visible
@@ -1488,7 +1492,7 @@ fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
                         "id":id,
                         "label":option["title"].as_str().unwrap_or(&id),
                         "description":option["description"],
-                        "preview":option.pointer("/_meta/_claude~1askUserQuestionOption/preview")
+                        "preview":form.preview.and_then(|preview| option.pointer(preview))
                     }))
                 })
                 .chain(choices["enum"].as_array().into_iter().flatten().map(|value| {
@@ -1513,9 +1517,8 @@ fn elicitation_fields(schema: &Value, message: Option<&str>) -> Vec<Value> {
                 "prompt":prompt,
                 "selection":if multiple {"multiple"} else if options.is_empty() {"text"} else {"single"},
                 "options":options,
-                "allowCustom":options.is_empty() || custom_fields.contains_key(id),
-                "secret":property["format"] == "password"
-                    || property.pointer("/_meta/codex/isSecret").and_then(Value::as_bool) == Some(true)
+                "allowCustom":options.is_empty() || form.own_words.contains_key(id),
+                "secret":property["format"] == "password" || form.secrets.contains(id)
             })
         })
         .collect()
@@ -1612,6 +1615,7 @@ async fn elicitation_completed(broker: &ElicitationBroker, method: &str, params:
 async fn elicitation(
     request: CreateElicitationRequest,
     database: ChatDb,
+    provider: &str,
     local_session_id: String,
     broker: Arc<ElicitationBroker>,
 ) -> Result<Answering<CreateElicitationResponse>, agent_client_protocol::Error> {
@@ -1622,18 +1626,17 @@ async fn elicitation(
         .map(str::to_string)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let (answer, receive) = oneshot::channel();
-    let (custom_fields, native_questions) = question_schema_shape(&raw["requestedSchema"]);
+    let form = crate::provider_cli::reader_of(provider).form(&raw["requestedSchema"]);
+    let questions = elicitation_fields(&raw["requestedSchema"], &form, Some(request.message.as_str()));
     broker.pending.lock().await.insert(
         request_id.clone(),
         PendingElicitation {
             answer,
             asked_at: chrono::Utc::now().timestamp_millis(),
             schema: (raw["mode"] == "form").then(|| raw["requestedSchema"].clone()),
-            custom_fields,
-            native_questions,
+            form,
         },
     );
-    let questions = elicitation_fields(&raw["requestedSchema"], Some(request.message.as_str()));
     // A secret is never sent as a message, so nothing can answer a question
     // for one once the agent stops waiting.
     let secret = questions.iter().any(|question| question["secret"] == true);
@@ -1902,9 +1905,9 @@ fn carried_as(attachment: &Value, carries: Carries) -> Result<ContentBlock, Stri
             })
         } else {
             // A binary file is linked, never embedded as a blob. ACP allows a
-            // blob, but the bundled Claude adapter keeps only text resources
-            // and drops a blob without a word, so the agent never got the
-            // file. A link is the one carrier every agent must take.
+            // blob, but one of the bundled agents keeps only text resources
+            // and drops a blob without a word, so it never got the file. A
+            // link is the one carrier every agent must take.
             None
         };
         if let Some(resource) = resource {
@@ -2000,8 +2003,8 @@ fn prompt_content(command: &Command, carries: Carries) -> Result<Vec<ContentBloc
             refused.join("; ")
         ))));
     }
-    // An empty prompt reaches Claude as an empty user turn, which it refuses
-    // as "assistant message prefill"; say so here instead.
+    // An agent may refuse an empty prompt in words the user cannot place; say
+    // so here instead.
     if content.is_empty() {
         return Err("the message is empty".to_string());
     }
@@ -2033,8 +2036,7 @@ fn with_choices_written(schema: &Value, answers: &[Value]) -> Vec<Value> {
 
 fn question_answer_content(
     answers: &[Value],
-    custom_fields: &HashMap<String, String>,
-    native_questions: bool,
+    form: &Form,
 ) -> serde_json::Map<String, Value> {
     let mut content = serde_json::Map::new();
     for answer in answers {
@@ -2052,7 +2054,7 @@ fn question_answer_content(
             .map(str::trim);
         if let Some(custom) = custom {
             content.insert(
-                custom_fields
+                form.own_words
                     .get(key)
                     .cloned()
                     .unwrap_or_else(|| key.to_string()),
@@ -2068,7 +2070,7 @@ fn question_answer_content(
                 },
             );
         }
-        if native_questions {
+        if form.notes {
             if let Some(note) = answer["note"]
                 .as_str()
                 .map(str::trim)
@@ -2659,7 +2661,6 @@ impl AcpDriver {
         let (ended_send, ended) = mpsc::unbounded_channel();
         let (ready, initialized) = oneshot::channel();
         let closing = Arc::new(AtomicBool::new(false));
-        let permissions = Arc::new(PermissionBroker::default());
         let elicitations = Arc::new(ElicitationBroker::default());
         let carries = Arc::new(AtomicU8::new(Carries::default().packed()));
         let task_carries = carries.clone();
@@ -2667,6 +2668,7 @@ impl AcpDriver {
         let task_session = session.clone();
         let account = super::super::profiles::ambient()
             .map(|profiles| profiles.chat_dir(provider, session.profile.as_deref()));
+        let permissions = Arc::new(PermissionBroker::of(cli.controls().always_allow, account.clone()));
         let task_agent_definitions = json!(cli.agent_files().yes().zip(account.as_deref())
             .map_or_else(Vec::new, |(files, account)| files.agents(account, Path::new(&session.cwd))));
         let guidance = cli.guidance();
@@ -2838,6 +2840,7 @@ impl AcpDriver {
                         let answering = elicitation(
                             request,
                             elicitation_db.clone(),
+                            provider,
                             elicitation_session.clone(),
                             elicitation_broker.clone(),
                         )
@@ -3791,20 +3794,14 @@ impl AcpDriver {
                 if !self.elicitations.is_pending(id).await {
                     return Ok(json!({"ok":false,"pending":false}));
                 }
-                let (custom_fields, native_questions) =
-                    self.elicitations.question_shape(id).await?;
+                let (schema, form) = self.elicitations.question_form(id).await?;
                 let answers = command
                     .fields
                     .get("response")
                     .and_then(|response| response["answers"].as_array())
                     .cloned()
                     .unwrap_or_default();
-                let schema = self.elicitations.question_schema(id).await;
-                let content = question_answer_content(
-                    &with_choices_written(&schema, &answers),
-                    &custom_fields,
-                    native_questions,
-                );
+                let content = question_answer_content(&with_choices_written(&schema, &answers), &form);
                 let in_transcript = self
                     .elicitations
                     .answer(
@@ -3844,7 +3841,9 @@ impl AcpDriver {
                 if action == "request_changes" {
                     if let Some(feedback) = feedback {
                         let revise = format!("Revise the plan with this feedback: {feedback}");
-                        let _ = self.steer(vec![ContentBlock::Text(TextContent::new(revise))]).await;
+                        self.steer(vec![ContentBlock::Text(TextContent::new(revise))])
+                            .await
+                            .map_err(|why| format!("The plan was sent back, but your changes did not reach the agent: {why}"))?;
                     }
                 }
                 Ok(json!({"ok":true}))
@@ -4085,8 +4084,9 @@ impl ProviderDriver for AcpDriver {
 
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
         Box::pin(async move {
-            controls_of(self.provider)?.context_breakdown.or_refuse()?;
-            self.control(|reply| Control::WindowNow { reply }).await
+            let read = controls_of(self.provider)?.context_breakdown.or_refuse()?;
+            let said = self.control(|reply| Control::WindowNow { reply }).await?;
+            Ok(read(&said).unwrap_or_default())
         })
     }
 
@@ -5071,8 +5071,7 @@ mod tests {
                 answer: question_answer,
                 asked_at: 0,
                 schema: Some(json!({"type":"object","properties":{},"required":[]})),
-                custom_fields: HashMap::new(),
-                native_questions: true,
+                form: Form { notes: true, ..Form::default() },
             },
         );
         let (sign_in_answer, _sign_in_result) = oneshot::channel();
@@ -5082,8 +5081,7 @@ mod tests {
                 answer: sign_in_answer,
                 asked_at: 0,
                 schema: None,
-                custom_fields: HashMap::new(),
-                native_questions: false,
+                form: Form::default(),
             },
         );
         let driver = AcpDriver {
@@ -5350,6 +5348,85 @@ mod tests {
         );
     }
 
+    /// The rules of an agent that offers no lasting answer.
+    struct Notebook;
+
+    impl KeptRules for Notebook {
+        fn rule(&self, call: &Value) -> Option<String> {
+            Some(format!("run {}", call["rawInput"]["command"].as_str()?))
+        }
+
+        fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
+            std::fs::write(account.join("rules"), rule).map_err(|_| "its folder is gone".into())
+        }
+    }
+
+    fn asks_about_one_command(call: &str, command: &str) -> RequestPermissionRequest {
+        serde_json::from_value(json!({
+            "sessionId":"remote-1",
+            "toolCall":{"toolCallId":call,"title":"Run a command","rawInput":{"command":command}},
+            "options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}, {"optionId":"deny","name":"Deny","kind":"reject_once"}]
+        }))
+        .unwrap()
+    }
+
+    /// The agent is only ever told about the one call; the rest is Atelier's.
+    #[tokio::test]
+    async fn a_rule_the_agent_cannot_keep_is_kept_for_it() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = test_session("working");
+        database.create_session(session.clone()).await.unwrap();
+        let account = root.path().join("account");
+        std::fs::create_dir(&account).unwrap();
+        let broker = Arc::new(PermissionBroker::of(Support::Yes(&AlwaysAllow::Kept(&Notebook)), Some(account.clone())));
+        let ask = |call: &'static str, command: &'static str| {
+            permission(asks_about_one_command(call, command), database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer())
+        };
+        let chosen = |response: RequestPermissionResponse| serde_json::to_value(response).unwrap()["outcome"]["optionId"].clone();
+        let events = async |kind: EventKind| {
+            let events = database.events_since(session.id.clone(), 0).await.unwrap();
+            events.into_iter().filter(|event| event.kind == kind).map(|event| event.fields).collect::<Vec<_>>()
+        };
+
+        let first = ask("call-1", "ls").await.unwrap();
+        let options = events(EventKind::AskPermission).await[0]["options"].clone();
+        assert_eq!(options[1], json!({"id":ALWAYS, "label":"Always allow run ls", "kind":"allow_always"}), "{options}");
+        broker.answer("call-1", ALWAYS).await.unwrap();
+        assert_eq!(chosen(first.await.unwrap()), "allow", "the agent was given an answer it did not offer");
+        assert_eq!(std::fs::read_to_string(account.join("rules")).unwrap(), "run ls", "later chats do not have the rule");
+
+        assert_eq!(chosen(ask("call-2", "ls").await.unwrap().await.unwrap()), "allow");
+        assert_eq!(events(EventKind::AskResolved).await[1]["by"], super::super::super::answering::ANSWERED_BY_APP);
+        assert!(!broker.is_pending("call-2").await, "the same command was asked about again");
+
+        std::fs::remove_dir_all(&account).unwrap();
+        let other = ask("call-3", "pwd").await.unwrap();
+        assert!(broker.is_pending("call-3").await, "a rule for one command allowed another");
+        broker.answer("call-3", ALWAYS).await.unwrap();
+        assert_eq!(chosen(other.await.unwrap()), "allow");
+        let told = events(EventKind::Notice).await;
+        assert!(told[0]["text"].as_str().unwrap().contains("its folder is gone"), "{told:?}");
+    }
+
+    /// `plan` among a tool's arguments is a plan to approve only where the
+    /// agent's adapter says so.
+    #[tokio::test]
+    async fn a_plan_is_one_only_for_the_agent_that_asks_that_way() {
+        for (provider, kind) in [("claude", EventKind::PlanProposed), ("codex", EventKind::AskPermission)] {
+            let root = tempfile::tempdir().unwrap();
+            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let session = test_session("working");
+            database.create_session(session.clone()).await.unwrap();
+            let mut request = serde_json::to_value(asking_to_run_a_tool()).unwrap();
+            request["toolCall"]["rawInput"] = json!({"plan":"1. Write it"});
+            let broker = Arc::new(PermissionBroker::default());
+            let _asked = permission(serde_json::from_value(request).unwrap(), database.clone(), provider, session.id.clone(), broker, normalizer()).await.unwrap();
+            let events = database.events_since(session.id.clone(), 0).await.unwrap();
+            assert!(events.iter().any(|event| event.kind == kind), "{provider}: {events:?}");
+        }
+    }
+
     fn normalizer() -> Arc<Mutex<AcpNormalizer>> {
         Arc::new(Mutex::new(AcpNormalizer::default()))
     }
@@ -5431,8 +5508,7 @@ mod tests {
                 answer: question_answer,
                 asked_at: 0,
                 schema: None,
-                custom_fields: HashMap::new(),
-                native_questions: false,
+                form: Form::default(),
             },
         );
         elicitations.cancel_all().await;
@@ -5452,8 +5528,7 @@ mod tests {
                 // No schema: a URL elicitation asks for no fields, only that the
                 // owner goes and does the thing the link leads to.
                 schema: None,
-                custom_fields: HashMap::new(),
-                native_questions: false,
+                form: Form::default(),
             },
         );
 
@@ -5504,8 +5579,7 @@ mod tests {
                     "type":"object", "properties":{"choice":{"type":"string"}},
                     "required":["choice"]
                 })),
-                custom_fields: HashMap::new(),
-                native_questions: false,
+                form: Form::default(),
             },
         );
 
@@ -5826,6 +5900,10 @@ mod tests {
         assert_eq!(menu["agentControls"], json!([]));
     }
 
+    fn form_of(provider: &str, schema: &Value) -> Form {
+        crate::provider_cli::reader_of(provider).form(schema)
+    }
+
     #[test]
     fn form_elicitation_schema_becomes_the_shared_question_contract() {
         let fields = elicitation_fields(
@@ -5835,6 +5913,7 @@ mod tests {
                 ]},
                 "details":{"title":"Details","type":"string"}
             }}),
+            &Form::default(),
             None,
         );
         assert_eq!(fields[0]["selection"], "single");
@@ -5846,17 +5925,15 @@ mod tests {
     /// Claude puts the choices of a question with several answers in `items`.
     #[test]
     fn a_question_with_several_answers_keeps_its_options() {
-        let fields = elicitation_fields(
-            &json!({"properties":{
-                "question_0":{"type":"array","title":"Checks","description":"Which checks?","items":{"anyOf":[
-                    {"const":"Unit tests","title":"Unit tests","description":"Fast",
-                     "_meta":{"_claude/askUserQuestionOption":{"preview":"**Preview**"}}},
-                    {"const":"Browser tests","title":"Browser tests"}
-                ]}},
-                "levels":{"type":"array","title":"Levels","items":{"type":"integer","enum":[1,2]}}
-            }}),
-            None,
-        );
+        let schema = json!({"properties":{
+            "question_0":{"type":"array","title":"Checks","description":"Which checks?","items":{"anyOf":[
+                {"const":"Unit tests","title":"Unit tests","description":"Fast",
+                 "_meta":{"_claude/askUserQuestionOption":{"preview":"**Preview**"}}},
+                {"const":"Browser tests","title":"Browser tests"}
+            ]}},
+            "levels":{"type":"array","title":"Levels","items":{"type":"integer","enum":[1,2]}}
+        }});
+        let fields = elicitation_fields(&schema, &form_of("claude", &schema), None);
         let options = |at: usize| fields[at]["options"].as_array().unwrap().iter().map(|option| option["id"].clone()).collect::<Vec<_>>();
         let checks = fields.iter().position(|field| field["id"] == "question_0").unwrap();
         assert_eq!(fields[checks]["selection"], "multiple");
@@ -5888,7 +5965,7 @@ mod tests {
                 "requestedSchema":{"type":"object","properties":{"db":field},"required":["db"]}
             }))
             .unwrap();
-            let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone())
+            let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone())
                 .await
                 .expect("the question is taken");
             broker.cancel_all().await;
@@ -5928,7 +6005,7 @@ mod tests {
             }}
         }))
         .unwrap();
-        let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone()).await.expect("the question is taken");
         let id = asked_id(&database, &session.id).await;
         let in_transcript = broker
             .answer(&id, json!({"action":"accept","content":{"token":"hunter2","user":"sam"},"answers":[
@@ -5962,7 +6039,7 @@ mod tests {
             "requestedSchema":{"type":"object","properties":{"db":{"type":"string","title":"Database"}}}
         }))
         .unwrap();
-        let answering = elicitation(request, database.clone(), session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone()).await.expect("the question is taken");
         let id = asked_id(&database, &session.id).await;
         let in_transcript = broker.answer(&id, json!({"action":"accept","content":{"db":"pg"},"answers":[]})).await.unwrap();
         drop(answering);
@@ -5983,8 +6060,7 @@ mod tests {
                 answer,
                 asked_at,
                 schema: Some(json!({"type":"object"})),
-                custom_fields: HashMap::new(),
-                native_questions: false,
+                form: Form::default(),
             });
         }
         broker.dismiss_questions(2_000).await;
@@ -6008,23 +6084,22 @@ mod tests {
                 }}
             }
         }});
-        let fields = elicitation_fields(&schema, Some("Which approach?"));
+        let form = form_of("claude", &schema);
+        let fields = elicitation_fields(&schema, &form, Some("Which approach?"));
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0]["id"], "question_0");
         assert_eq!(fields[0]["prompt"], "Which approach?");
         assert_eq!(fields[0]["allowCustom"], true);
         assert_eq!(fields[0]["options"][0]["preview"], "**Preview**");
 
-        let (custom, native) = question_schema_shape(&schema);
-        assert!(native);
-        assert_eq!(custom["question_0"], "question_0_custom");
+        assert!(form.notes);
+        assert_eq!(form.own_words["question_0"], "question_0_custom");
         let content = question_answer_content(
             &[json!({
                 "questionId":"question_0", "optionIds":["safe"],
                 "customText":"A custom route", "note":"Keep the fallback"
             })],
-            &custom,
-            native,
+            &form,
         );
         assert_eq!(content["question_0_custom"], "A custom route");
         assert_eq!(content["__atelier_note_question_0"], "Keep the fallback");
@@ -6056,7 +6131,7 @@ mod tests {
             "levels":{"title":"Levels","type":"array","items":{"type":"integer"},"enum":[1,2]},
             "choice":{"title":"Choice","oneOf":[{"const":7,"title":"Seven"},{"const":"auto","title":"Automatic"}]}
         }});
-        let fields = elicitation_fields(&schema, None);
+        let fields = elicitation_fields(&schema, &Form::default(), None);
         let field = |id: &str| fields.iter().find(|field| field["id"] == id).unwrap();
         assert_eq!(
             field("enabled")["options"],

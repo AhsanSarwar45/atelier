@@ -54,6 +54,8 @@ pub struct Asking {
     /// The call that started the subagent that asks. None when the chat asks.
     pub sent_by: Option<String>,
     pub call: Option<Call>,
+    /// The plan to approve, when the call is one.
+    pub plan: Option<String>,
 }
 
 /// A message while it is written.
@@ -241,7 +243,7 @@ impl AcpNormalizer {
      */
     pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
         let said = self.reader(provider).read(call);
-        Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call }
+        Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call, plan: said.plan }
     }
 
     /// The reader of this chat's agent, made when it first says something. An

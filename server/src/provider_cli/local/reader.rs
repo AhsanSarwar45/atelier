@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::provider_cli::failure::{self, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Ended, Reader, Said, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Ended, Form, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tools::Call;
 use crate::workbench::acp::normalize::content_words;
 
@@ -77,6 +77,10 @@ impl Reader for GooseReader {
 
     fn turn_ended(&self, _: &Value, _: &str) -> Option<Failure> {
         None
+    }
+
+    fn form(&self, _: &Value) -> Form {
+        Form::default()
     }
 }
 

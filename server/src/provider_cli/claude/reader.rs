@@ -1,11 +1,13 @@
 //! What Claude's agent says beyond ACP: its additions are under `claudeCode`.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 
 use super::{failure, history, lines, workflows};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Reader, Said, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{Call, Mcp};
 use crate::workbench::acp::normalize::content_words;
@@ -26,6 +28,7 @@ impl Reader for ClaudeReader {
             started_agent: words(&answer["agentId"]),
             left_running: history::handed_off(answer),
             failure: reported(update, failure::read),
+            plan: words(&update["rawInput"]["plan"]).filter(|plan| !plan.trim().is_empty()),
             ..reader::shared(update)
         };
         // A permission request says the tool in its title alone.
@@ -79,6 +82,12 @@ impl Reader for ClaudeReader {
 
     fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure> {
         reported(answer, failure::read).or_else(|| failure::refused(said))
+    }
+
+    fn form(&self, schema: &Value) -> Form {
+        let question = |field: &Value| words(&field["_meta"]["_askUserQuestionCustomAnswer"]["questionId"]);
+        let own_words: HashMap<_, _> = reader::fields(schema).filter_map(|(id, field)| Some((question(field)?, id.clone()))).collect();
+        Form { notes: !own_words.is_empty(), own_words, preview: Some("/_meta/_claude~1askUserQuestionOption/preview"), ..Form::default() }
     }
 }
 

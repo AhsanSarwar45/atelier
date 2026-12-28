@@ -17,7 +17,7 @@ use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
-use atelier::provider_cli::reader::{Plain, Reader, Said, TokenTally};
+use atelier::provider_cli::reader::{Form, Plain, Reader, Said, TokenTally};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
@@ -391,6 +391,10 @@ impl Reader for MadeUpReader {
 
     fn turn_ended(&self, _: &Value, said: &str) -> Option<Failure> {
         self.failure(said)
+    }
+
+    fn form(&self, schema: &Value) -> Form {
+        Plain.form(schema)
     }
 }
 

@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, TerminalChats, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, TerminalChats, Usage};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -86,7 +86,7 @@ impl CliAdapter for Local {
             stop_main: Support::No("Goose stops a turn only as a whole."),
             stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
             context_breakdown: Support::No("Local models do not say what fills the context window."),
-            always_allow: Support::Yes(&()),
+            always_allow: Support::Yes(&AlwaysAllow::Offered),
         }
     }
 

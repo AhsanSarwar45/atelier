@@ -8,6 +8,8 @@
 use serde_json::{json, Value};
 
 pub const AGENT: &str = "Agent";
+/// Asks the user something.
+pub const ASK: &str = "AskUserQuestion";
 pub const BASH: &str = "Bash";
 pub const CLOSE_AGENT: &str = "CloseAgent";
 pub const EDIT: &str = "Edit";

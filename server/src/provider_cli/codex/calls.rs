@@ -66,7 +66,7 @@ fn known(name: &str) -> Option<&'static str> {
         "wait_agent" => tools::WAIT_FOR_AGENT,
         "list_agents" => tools::LIST_AGENTS,
         "write_stdin" => tools::WAIT,
-        "request_user_input" => "AskUserQuestion",
+        "request_user_input" => tools::ASK,
         "view_image" | "View image" => tools::READ,
         "Web search" => tools::WEB_SEARCH,
         _ => return None,

@@ -1129,23 +1129,16 @@ async fn tokens(
         json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
             "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
     }));
-    let (window, window_note) = match state.window_now(&session.id).await {
-        None => (
-            Value::Null,
-            json!("Context details are unavailable for archived chats."),
-        ),
-        Some(Ok(raw)) => match provider_cli::adapters::claude::context::window_now(&raw) {
-            Some(window) => (window, Value::Null),
-            None => (
-                Value::Null,
-                json!("The program driving this chat did not say what is in its window."),
-            ),
-        },
-        Some(Err(_)) => (
-            Value::Null,
-            json!("This chat could not be asked what is in its window just now."),
-        ),
+    let never_says = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.controls().context_breakdown.or_refuse().err());
+    let window = state.window_now(&session.id).await;
+    let missing = match (&never_says, &window) {
+        (Some(why), _) => why,
+        (_, None) => "Context details are unavailable for archived chats.",
+        (_, Some(Ok(_))) => "The program driving this chat did not say what is in its window.",
+        (_, Some(Err(_))) => "This chat could not be asked what is in its window just now.",
     };
+    let window = window.and_then(Result::ok).filter(Value::is_object);
+    let window_note = window.is_none().then_some(missing);
     Ok(Json(json!({"window":window,"windowNote":window_note,
         "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be loaded.")}})))
 }

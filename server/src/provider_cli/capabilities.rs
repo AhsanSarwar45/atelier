@@ -118,9 +118,9 @@ pub trait AgentFiles: Send + Sync {
     fn agents(&self, account: &Path, project: &Path) -> Vec<Value>;
 }
 
-/// What the user can do with a running chat. The three without a type of their
-/// own are Atelier's own requests, `_atelier/session/stop-main`,
-/// `subagent-control` and `context-breakdown`: yes means its agent answers it.
+/// What the user can do with a running chat. Three of these are Atelier's own
+/// requests, `_atelier/session/stop-main`, `subagent-control` and
+/// `context-breakdown`: yes means its agent answers it.
 pub struct Controls {
     /// Say something to the agent while it works. Without it, the message
     /// waits for the end of the turn.
@@ -129,10 +129,11 @@ pub struct Controls {
     /// message that cannot wait ends the whole turn.
     pub stop_main: Support<()>,
     pub stop_subagent: Support<()>,
-    /// Ask what fills the context window.
-    pub context_breakdown: Support<()>,
+    /// Ask what fills the context window. This turns the agent's answer into
+    /// what the screen draws, or none when it does not say.
+    pub context_breakdown: Support<dyn Fn(&Value) -> Option<Value> + Sync>,
     /// Answer a permission request for every later one like it.
-    pub always_allow: Support<()>,
+    pub always_allow: Support<AlwaysAllow>,
 }
 
 /// How a message reaches the turn that is running.
@@ -142,4 +143,23 @@ pub enum Steer {
     /// A second `session/prompt`. The agent leaves what it was doing for it:
     /// the first one is answered, and the turn goes on in the second.
     SecondPrompt,
+}
+
+pub enum AlwaysAllow {
+    /// One of the answers the agent offers, which it remembers itself.
+    Offered,
+    /// The agent only asks about the one call. Atelier offers the answer, gives
+    /// it for the rest of the chat, and keeps it for later chats.
+    Kept(&'static dyn KeptRules),
+}
+
+/// The provider's own list of calls its agent need not ask about. An agent may
+/// read it only when it starts.
+pub trait KeptRules: Send + Sync {
+    /// The rule that allows the call of a permission request, as the provider
+    /// writes it, or none for a call no rule can allow. The user reads it on
+    /// the button.
+    fn rule(&self, call: &Value) -> Option<String>;
+    /// Add the rule to the settings in an account's folder.
+    fn keep(&self, account: &Path, rule: &str) -> Result<(), String>;
 }

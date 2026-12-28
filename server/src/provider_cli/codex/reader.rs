@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{calls, failure, plans};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Reader, Said, Standing, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Said, Standing, Subagent, TokenTally};
 
 pub struct CodexReader;
 
@@ -42,6 +42,22 @@ impl Reader for CodexReader {
 
     fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure> {
         reported(answer, failure::read).or_else(|| failure::refused(said))
+    }
+
+    fn form(&self, schema: &Value) -> Form {
+        let mut form = Form::default();
+        for (id, field) in reader::fields(schema) {
+            let codex = &field["_meta"]["codex"];
+            if let Some(question) = codex["questionId"].as_str().filter(|_| codex["isOtherAnswer"] == true) {
+                form.own_words.insert(question.into(), id.clone());
+            }
+            if codex["isSecret"] == true {
+                form.secrets.insert(id.clone());
+            }
+            form.notes |= !codex["isOther"].is_null();
+        }
+        form.notes |= !form.own_words.is_empty();
+        form
     }
 }
 

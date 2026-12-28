@@ -6,6 +6,8 @@
 //! provider. `workbench/acp/normalize.rs` reads ACP itself and decides what to
 //! do with a fact.
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{json, Value};
 
 use super::failure::{self, Failure};
@@ -29,6 +31,8 @@ pub trait Reader: Send {
     /// when it did. `said` is the last message of the turn, where an agent that
     /// ends a failed turn like any other tells of the failure.
     fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure>;
+    /// What a form the agent has the user fill in says beyond ACP.
+    fn form(&self, schema: &Value) -> Form;
 }
 
 /// What one update says beyond ACP. Empty for an update that says no more.
@@ -46,6 +50,9 @@ pub struct Said {
     pub call: Option<Call>,
     /// The call starts a subagent, or says more about the one it started.
     pub subagent: Option<Subagent>,
+    /// The plan the call asks the user to approve. The user answers it as a
+    /// plan, and Atelier never approves one by itself.
+    pub plan: Option<String>,
     /// The subagent goes on after the call that started it is over.
     pub in_background: bool,
     /// The agent id of the subagent this call started.
@@ -80,6 +87,26 @@ pub struct Subagent {
     pub agent_type: Value,
     pub model: Value,
     pub effort: Value,
+}
+
+/// A form of the agent's: every question is a field of one JSON schema.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Form {
+    /// The field that takes an answer in the user's own words, by the question
+    /// it belongs to. It is not a question itself.
+    pub own_words: HashMap<String, String>,
+    /// The questions whose answer is a secret, where the agent does not say so
+    /// with `format: password`.
+    pub secrets: HashSet<String>,
+    /// Where a choice has its preview, as a JSON pointer.
+    pub preview: Option<&'static str>,
+    /// The agent reads the notes the user adds to the answers.
+    pub notes: bool,
+}
+
+/// The fields of a form, by id.
+pub fn fields(schema: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    schema["properties"].as_object().into_iter().flatten()
 }
 
 /// A subagent that is over, said by a call other than the one that started it.
@@ -186,6 +213,10 @@ impl Reader for Plain {
 
     fn turn_ended(&self, answer: &Value, _: &str) -> Option<Failure> {
         failure::reported(answer, |title| self.failure(title))
+    }
+
+    fn form(&self, _: &Value) -> Form {
+        Form::default()
     }
 }
 
