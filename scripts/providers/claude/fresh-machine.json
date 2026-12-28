@@ -1,7 +1,7 @@
 {
   "program": "CLAUDE_PATH",
   "fake": "ATELIER_FAKE_CLAUDE",
-  "test": "workbench::claude::transport::tests::native_claude_fake_program",
+  "test": "provider_cli::adapters::claude::transport::tests::native_claude_fake_program",
   "stream": "CLAUDE_NATIVE_STREAM",
   "approval": "permission-1"
 }
