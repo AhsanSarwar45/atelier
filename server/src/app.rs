@@ -367,7 +367,7 @@ pub async fn serve(open_browser: bool) {
     provider_cli::adapters::claude::history::keep_summaries_in(data_dir.join("claude-summaries.json"));
     provider_cli::adapters::codex::history::keep_answers_in(data_dir.join("codex-rollouts.json"));
     // The transcript scan results, so opening a chat again reads only the
-    // lines written since (workbench/claude/record_scan.rs).
+    // lines written since (`record_scan.rs`).
     provider_cli::adapters::claude::record_scan::keep_in(data_dir.join("transcript-scans.json"));
     maintenance_jobs.push(provider_cli::adapters::claude::record_scan::job());
     let mut workbench_state =
