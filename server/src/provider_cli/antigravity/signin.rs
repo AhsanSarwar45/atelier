@@ -10,13 +10,13 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::launch::{blocking, Purpose};
 use crate::provider_cli::account::{Account, Run, Standing};
-use crate::provider_cli::capabilities::{Accounts, SignIn, Who};
+use crate::provider_cli::capabilities::{Accounts, Choice, ChoiceOption, SignIn, Who};
+use crate::provider_cli::plain;
 
 use super::Antigravity;
 
@@ -50,7 +50,34 @@ pub static SIGN_IN: SignIn = SignIn {
     page: "https://accounts.google.com/",
     one_time_code: |_| None,
     asks_for_code: Some("Paste the authorization code"),
+    choice: plan_to_choose,
 };
+
+/// The plans it lists after the code, while it waits for the number of one:
+///
+/// ```text
+/// Select a plan for someone@example.com:
+///   1. g1-pro-tier
+/// Enter plan number (1-1, or q to cancel):
+/// ```
+///
+/// An answer shows up behind the last line, so nothing is waited for then.
+fn plan_to_choose(said: &str) -> Option<Choice> {
+    if !said.trim_end().ends_with("or q to cancel):") {
+        return None;
+    }
+    let mut lines = said.lines().map(str::trim).skip_while(|line| !line.starts_with("Select a plan"));
+    let question = lines.next()?.trim_end_matches(':').to_string();
+    let options: Vec<ChoiceOption> = lines
+        .take_while(|line| !line.starts_with("Enter plan number"))
+        .filter_map(|line| {
+            let (number, plan) = line.split_once(". ")?;
+            number.parse::<u32>().ok()?;
+            Some(ChoiceOption { answer: number.to_string(), label: plan.trim().to_string() })
+        })
+        .collect();
+    (!options.is_empty()).then_some(Choice { question, options })
+}
 
 pub static WHO: Who = Who { args: &["login", "--status"], in_a_terminal: false, read };
 
@@ -121,24 +148,40 @@ fn keyring_runs() -> bool {
     match *last {
         Some((at, runs)) if at.elapsed() < Duration::from_secs(5) => runs,
         _ => {
-            let runs = answers(
-                "busctl",
-                &["--user", "call", "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", "s", "org.freedesktop.secrets"],
-                "b true",
-            ) || answers("systemctl", &["--user", "is-active", "graphical-session.target"], "active");
+            let running = &["--user", "call", "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner", "s", "org.freedesktop.secrets"];
+            let runs = asked("busctl", running).is_none_or(|said| said == "b true") || at_the_computer();
             *last = Some((Instant::now(), runs));
             runs
         }
     }
 }
 
-/// Whether a program answers this. One that cannot be asked counts as yes: it
-/// is then Antigravity that says what is wrong.
-fn answers(program: &str, args: &[&str], wanted: &str) -> bool {
-    match blocking(Purpose::Probe, program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output() {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).trim() == wanted,
-        Err(_) => true,
-    }
+/// Whether the user is logged in at the computer itself, where a keyring is
+/// started when it is needed.
+fn at_the_computer() -> bool {
+    let Some(session) = user().and_then(|user| asked("loginctl", &["show-user", &user, "--property=Display", "--value"])) else { return true };
+    !session.is_empty() && asked("loginctl", &["show-session", &session, "--property=Remote", "--value"]).is_none_or(|remote| remote == "no")
+}
+
+#[cfg(unix)]
+fn user() -> Option<String> {
+    // SAFETY: it only reads the id of this process's user, and cannot fail.
+    Some(unsafe { libc::getuid() }.to_string())
+}
+
+#[cfg(not(unix))]
+fn user() -> Option<String> {
+    None
+}
+
+/// What a program of the system says. None when it cannot be asked or does not
+/// answer soon: that counts as yes, and it is then Antigravity that says what
+/// is wrong.
+fn asked(program: &str, args: &[&str]) -> Option<String> {
+    const WITHIN: Duration = Duration::from_secs(1);
+    let mut command = blocking(Purpose::Probe, program);
+    command.args(args);
+    Some(String::from_utf8_lossy(&plain::answered(command, WITHIN)?.stdout).trim().to_string())
 }
 
 #[cfg(test)]
@@ -157,6 +200,23 @@ mod tests {
         assert_eq!(read("Signed in as someone@example.com.\n", &added()), someone);
         assert_eq!(read("\nError: not signed in; run agy login\n", &added()), Standing::SignedOut);
         assert!(matches!(read("command not found", &added()), Standing::Unknown(_)));
+    }
+
+    #[test]
+    fn the_plans_are_asked_for_until_one_is_entered() {
+        let asked = "Paste the authorization code (or full callback URL) and press Enter:\n\ncode\n\n\n\n\
+            Select a plan for someone@example.com:\n\n  1. g1-pro-tier\n\n  2. standard-tier\n\nEnter plan number (1-2, or q to cancel): ";
+        let option = |answer: &str, label: &str| ChoiceOption { answer: answer.into(), label: label.into() };
+        let choice = Choice {
+            question: "Select a plan for someone@example.com".into(),
+            options: vec![option("1", "g1-pro-tier"), option("2", "standard-tier")],
+        };
+        assert_eq!(plan_to_choose(asked), Some(choice.clone()));
+        let wrong = format!("{asked}9\n\nInvalid selection \"9\". Enter a number between 1 and 2, or q to cancel.\n\nEnter plan number (1-2, or q to cancel): ");
+        assert_eq!(plan_to_choose(&wrong), Some(choice));
+        for said in [&format!("{asked}1"), &format!("{asked}1\n\nSigned in as someone@example.com (g1-pro-tier).\n"), "Paste the authorization code"] {
+            assert_eq!(plan_to_choose(said), None, "{said}");
+        }
     }
 
     #[test]
@@ -191,6 +251,16 @@ mod tests {
         for args in [&["--version"][..], &["conversations", "clean", "--yes", "x"], &["plugin", "list", "--json"]] {
             assert!(!needs(args), "{args:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_does_not_answer_is_not_waited_for() {
+        assert_eq!(asked("echo", &["b true"]).as_deref(), Some("b true"));
+        assert_eq!(asked("there-is-no-such-program", &[]), None);
+        let begun = Instant::now();
+        assert_eq!(asked("sleep", &["20"]), None);
+        assert!(begun.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

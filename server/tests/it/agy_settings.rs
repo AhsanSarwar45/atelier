@@ -77,3 +77,79 @@ async fn its_instruction_files_can_be_written_and_reach_the_right_folder() {
     app.command(json!({"type": "agent-files.write", "path": personal, "content": "Be brief.", "projectPath": project})).await;
     assert_eq!(std::fs::read_to_string(personal).unwrap(), "Be brief.");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_mcp_servers_are_kept_in_the_project() {
+    let app = app().await;
+    let (file, of_account) = (app.work().join(".agents/mcp_config.json"), app.gemini().join("config/mcp_config.json"));
+    app.in_project("mcp.add", json!({"source": "project", "id": "notes", "config": {"command": "true"}})).await;
+    assert_eq!(read_json(&file), json!({"mcpServers": {"notes": {"command": "true"}}}));
+    assert!(!of_account.exists(), "other projects do not get it");
+    app.in_project("mcp.set-enabled", json!({"source": "project", "id": "notes", "enabled": false})).await;
+    assert_eq!(read_json(&file)["mcpServers"]["notes"]["disabled"], true);
+    app.in_project("mcp.set-enabled", json!({"source": "project", "id": "notes", "enabled": true})).await;
+    let listed = app.in_project("mcp.list", json!({})).await;
+    assert_eq!((listed["servers"][0]["id"].as_str(), listed["servers"][0]["source"].as_str(), listed["servers"][0]["enabled"].as_bool()), (Some("notes"), Some("project"), Some(true)), "{listed}");
+    app.in_project("mcp.remove", json!({"source": "project", "id": "notes"})).await;
+    assert_eq!(read_json(&file), json!({"mcpServers": {}}));
+}
+
+const MARKETPLACE: &str = r#"# Marketplace
+
+### Greeter
+
+Google
+
+Developer Tools
+
+Says hello.
+
+[Open in Antigravity](antigravity://customizations/marketplaces/antigravity-plugins-official/plugins/greeter "Open Greeter")
+
+### Sentry
+
+Partner
+
+Monitoring
+
+Find and fix errors.
+
+[Open in Antigravity](antigravity://customizations/marketplaces/antigravity-plugins-partners/plugins/sentry "Open Sentry")
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_of_the_marketplace_is_shown_and_installed() {
+    let app = app_with(|root| write(&root.join("agy/marketplace.md"), MARKETPLACE)).await;
+    let offered = async || {
+        let catalogue = app.account("plugin.catalogue", json!({})).await;
+        catalogue["entries"].as_array().unwrap().iter().map(|entry| (entry["id"].as_str().unwrap().to_string(), entry["installed"] == true)).collect::<Vec<_>>()
+    };
+    let (greeter, sentry) = ("greeter@antigravity-plugins-official".to_string(), "sentry@antigravity-plugins-partners".to_string());
+    assert_eq!(offered().await, [(greeter.clone(), false), (sentry.clone(), false)]);
+    app.account("plugin.install-from-catalogue", json!({"id": greeter, "known": true})).await;
+    assert_eq!(app.events("plugin")[0]["target"], greeter);
+    assert_eq!(offered().await, [(greeter.clone(), true), (sentry, false)]);
+    let detail = app.account("plugin.detail", json!({"id": greeter})).await;
+    let detail = detail.get("plugin").unwrap_or(&detail);
+    assert_eq!((detail["title"].as_str(), detail["description"].as_str(), detail["installed"].as_bool()), (Some("Greeter"), Some("Says hello."), Some(true)), "{detail}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_marketplace_out_of_reach_is_said() {
+    let app = app().await;
+    let catalogue = app.account("plugin.catalogue", json!({})).await;
+    assert_eq!(catalogue["entries"], json!([]));
+    assert!(catalogue["unreachable"][0].as_str().unwrap().contains("marketplace"), "{catalogue}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_own_plugins_are_listed_there_only() {
+    let app = app_with(|root| write(&root.join("home/project/.agents/plugins/local/plugin.json"), r#"{"name":"local","version":"0.1.0"}"#)).await;
+    let named = |listed: Value| {
+        let kinds = listed["kinds"].as_array().unwrap().clone();
+        let plugins = kinds.into_iter().find(|kind| kind["kind"] == "plugins").expect("its plugins");
+        plugins["items"].as_array().unwrap().iter().map(|item| item["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(named(app.in_project("extensions.list", json!({})).await), ["local"]);
+    assert!(named(app.account("extensions.list", json!({})).await).is_empty());
+}

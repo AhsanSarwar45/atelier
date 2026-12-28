@@ -2766,6 +2766,7 @@ impl AcpDriver {
         task_normalizer.seed_usage(task_saved_cost.as_ref());
         let normalizer = Arc::new(Mutex::new(task_normalizer));
         let driver_normalizer = normalizer.clone();
+        let chat_normalizer = normalizer.clone();
         let in_flight = super::super::status::Requests::default();
         let driver_in_flight = in_flight.clone();
         let status_in_flight = in_flight.clone();
@@ -3100,6 +3101,7 @@ impl AcpDriver {
                             }
                         };
                         io.set_session(remote_id.clone()).await;
+                        chat_normalizer.lock().await.in_chat(&task_session.provider, &remote_id);
                         match guidance {
                             Guidance::AfterConnect(method, asks) => {
                                 connection.send_request(UntypedMessage::new(method, asks(&remote_id, &task_policy))?).block_task().await?;

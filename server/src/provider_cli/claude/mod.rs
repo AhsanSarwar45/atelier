@@ -38,7 +38,8 @@ use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter, Failure};
-use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
+use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
+use crate::workbench::provider_settings::rewrite_json;
 
 pub struct Claude;
 
@@ -357,27 +358,25 @@ impl Defaults for Claude {
     }
 
     fn write(&self, account: &Path, kind: &str, value: Option<&str>, _models: &[Value]) -> Result<(), String> {
-        let file = &account.join(SETTINGS);
-        let mut settings = json_settings(file)?;
-        let (section, key) = match kind {
-            "permission" => (
-                settings
-                    .entry("permissions")
-                    .or_insert_with(|| Value::Object(Map::new()))
-                    .as_object_mut()
-                    .ok_or("Claude permissions setting is not an object")?,
-                "defaultMode",
-            ),
-            "model" => (&mut settings, "model"),
-            _ => (&mut settings, "effortLevel"),
-        };
-        match value {
-            Some(value) => { section.insert(key.into(), Value::String(value.into())); }
-            None => { section.remove(key); }
-        }
-        let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        atomic_write(file, &bytes)
+        rewrite_json(&account.join(SETTINGS), |settings| {
+            let (section, key) = match kind {
+                "permission" => (
+                    settings
+                        .entry("permissions")
+                        .or_insert_with(|| Value::Object(Map::new()))
+                        .as_object_mut()
+                        .ok_or("Claude permissions setting is not an object")?,
+                    "defaultMode",
+                ),
+                "model" => (settings, "model"),
+                _ => (settings, "effortLevel"),
+            };
+            match value {
+                Some(value) => section.insert(key.into(), Value::String(value.into())),
+                None => section.remove(key),
+            };
+            Ok(())
+        })
     }
 
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {

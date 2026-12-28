@@ -72,9 +72,16 @@ plan.
   folder. If that is another Google account, the chat does not start and offers
   Sign in. The keyring is there only while you are logged in to the desktop. An
   account you add works without it.
+- **Signing in:** Google's page gives you a code. Select **Enter a sign-in code**
+  and paste it. If Antigravity then lists your plans, select one.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.
+- **Workflows:** a workflow run shows its phases, its agents and what each agent
+  does now. What an agent runs is listed under the run.
+- **AI credits:** the usage page shows how many are left when your plan has them.
+  **Use AI credits** in Settings lets Antigravity use them after a limit is
+  reached.
 - **Repository code:** Antigravity runs a repository's hooks and MCP servers
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository

@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
 use crate::provider_cli::failure::Kind;
-use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Run, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::Failure;
 use crate::workbench::provider_messages::AUTH_REQUIRED;
@@ -160,6 +161,8 @@ pub struct AcpNormalizer {
     left_running: HashSet<String>,
     /// The calls that may go on after the turn, as the work each one is then.
     outlive_turn: HashMap<String, LeftRunning>,
+    /// The runs of workflows that go on, as they were last told.
+    runs: HashMap<String, Run>,
     /// The subagents that are over with the turn, whatever they said.
     end_with_turn: HashSet<String>,
     /// The checklist as it was last sent on.
@@ -226,6 +229,7 @@ impl Default for AcpNormalizer {
             agent_doing: HashMap::new(),
             left_running: HashSet::new(),
             outlive_turn: HashMap::new(),
+            runs: HashMap::new(),
             end_with_turn: HashSet::new(),
             checklist: Value::Null,
             turn_plan: None,
@@ -269,6 +273,16 @@ impl AcpNormalizer {
         self.account = folder;
     }
 
+    /// The agent's own id of the chat, from before its first prompt on. A chat
+    /// that is read from its record has none.
+    pub fn in_chat(&mut self, provider: &str, chat: &str) {
+        if self.chat.as_deref() != Some(chat) {
+            self.chat = Some(chat.to_string());
+            let account = self.account.clone();
+            self.reader(provider).kept_in(&account, chat);
+        }
+    }
+
     /// What the subagents did, by the call that started each one, for the turn
     /// that ends next.
     pub fn on_record(&mut self, reports: HashMap<String, Report>) {
@@ -295,7 +309,11 @@ impl AcpNormalizer {
     /// agent whose provider is no longer here is read as plain ACP.
     fn reader(&mut self, provider: &str) -> &mut dyn Reader {
         if self.reader.as_ref().is_none_or(|(known, _)| known != provider) {
-            self.reader = Some((provider.to_string(), crate::provider_cli::reader_of(provider)));
+            let mut reader = crate::provider_cli::reader_of(provider);
+            if let Some(chat) = &self.chat {
+                reader.kept_in(&self.account, chat);
+            }
+            self.reader = Some((provider.to_string(), reader));
         }
         self.reader.as_mut().expect("made above").1.as_mut()
     }
@@ -1711,8 +1729,8 @@ impl AcpNormalizer {
 
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         let mut events = Vec::new();
-        if let Some(chat) = raw["sessionId"].as_str().filter(|chat| self.chat.as_deref() != Some(*chat)) {
-            self.chat = Some(chat.to_string());
+        if let Some(chat) = raw["sessionId"].as_str() {
+            self.in_chat(provider, chat);
         }
         let said = self.reader(provider).read(&raw["update"]);
         if said.turn == Some(Turn::AtWork) {
@@ -1735,6 +1753,41 @@ impl AcpNormalizer {
                     "type":"session.state", "state":state, "label":label
                 })));
             }
+        }
+        if let Some(run) = &said.run {
+            events.extend(self.run(session_id, provider, raw, run));
+        }
+        events
+    }
+
+    /// The row of a workflow's run, which begins with the first news of it.
+    pub fn run(&mut self, session_id: &str, provider: &str, raw: &Value, run: &Run) -> Vec<Event> {
+        let Run { call, what, state, result, workflow, usage } = run;
+        let mut events = Vec::new();
+        match self.runs.insert(call.clone(), run.clone()) {
+            Some(before) if before == *run => return events,
+            Some(_) => {}
+            None => {
+                let row = LeftRunning { id: call.clone(), kind: "run", what: what.clone(), task_type: tasks::WORKFLOW.into() };
+                events.push(self.envelope(session_id, provider, raw, row.row(call, "Workflow")));
+            }
+        }
+        let over = *state != "running";
+        let mut event = json!({
+            "type":if over { "agent.finished" } else { "agent.progress" }, "agentId":call, "state":state,
+            "seconds":usage.seconds, "tokens":usage.tokens, "calls":usage.calls, "workflow":workflow
+        });
+        let (field, said) = if over { ("result", json!(result.as_deref().unwrap_or_default())) } else { ("doing", Value::Null) };
+        event[field] = said;
+        if over {
+            event["model"] = usage.model.clone();
+            self.runs.remove(call);
+        }
+        events.push(self.envelope(session_id, provider, raw, event));
+        if over && self.add_agent_usage(call, usage.tokens, usage.in_prompt_usage) {
+            events.push(self.envelope(session_id, provider, raw, json!({
+                "type":"cost", "cost":self.cumulative_usage.value(), "source":"acp-subagent"
+            })));
         }
         events
     }
@@ -2134,6 +2187,9 @@ impl AcpNormalizer {
                     };
                     events.push(self.envelope(session_id, provider, raw, cost));
                 }
+                if said.compacted {
+                    events.push(self.compacted_note(session_id, provider, raw));
+                }
                 events
             }
             Some("current_mode_update") => {
@@ -2502,12 +2558,15 @@ impl AcpNormalizer {
                 "output":"The turn ended before this tool returned."
             })));
         }
+        for run in std::mem::take(&mut self.runs).into_values() {
+            self.runs.insert(run.call.clone(), run.clone());
+            events.extend(self.run(session_id, provider, raw, &Run { state: "stopped", ..run }));
+        }
 
         let mut reports = std::mem::take(&mut self.reports);
         let silent: Vec<String> = self.deferred_agents.keys().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
-        if let Some(chat) = self.chat.clone().filter(|_| !silent.is_empty()) {
-            let account = self.account.clone();
-            reports.extend(self.reader(provider).subagents(&silent, &account, &chat));
+        if self.chat.is_some() && !silent.is_empty() {
+            reports.extend(self.reader(provider).subagents(&silent));
         }
         let finished = |agent: &str, state: &str, result: &str| {
             let AgentUsage { seconds, tokens, calls, model, .. } = reports.get(agent).map(|report| report.usage.clone()).unwrap_or_default();

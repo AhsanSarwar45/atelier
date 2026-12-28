@@ -203,6 +203,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
                 used: number(&extra["used_credits"]).map(|n| n / scale),
                 limit: number(&extra["monthly_limit"]).map(|n| n / scale),
                 currency: text(&extra["currency"]),
+                left: None,
             }
         });
     PlanUsage {
@@ -662,7 +663,7 @@ mod tests {
         assert!(read.windows.iter().all(|window| window.severity == Severity::Normal));
         assert_eq!(read.windows[0].resets_at.as_deref(), Some("2026-08-20T09:49:59.833280+00:00"));
         assert_eq!(read.windows[1].resets_at.as_deref(), Some("2026-08-23T07:59:59.833299+00:00"));
-        assert_eq!(read.credits, Some(PlanCredits { enabled: false, percent: None, used: None, limit: None, currency: None }));
+        assert_eq!(read.credits, Some(PlanCredits { enabled: false, percent: None, used: None, limit: None, currency: None, left: None }));
     }
 
     #[test]
@@ -690,7 +691,7 @@ mod tests {
         let credits = usage(&raw, AT.into()).credits.unwrap();
         assert_eq!(
             credits,
-            PlanCredits { enabled: true, percent: Some(24.33), used: Some(24.33), limit: Some(100.0), currency: Some("USD".into()) }
+            PlanCredits { enabled: true, percent: Some(24.33), used: Some(24.33), limit: Some(100.0), currency: Some("USD".into()), left: None }
         );
     }
 

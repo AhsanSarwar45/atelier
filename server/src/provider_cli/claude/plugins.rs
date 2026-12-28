@@ -28,8 +28,7 @@ use crate::provider_cli::plugins::{
 };
 use crate::provider_cli::{Run, Site, Support};
 use crate::workbench::item_detail::{self, entry_place, fill_from_entry, fill_from_folder, github_repo, Place, PluginDetail};
-use crate::workbench::provider_defaults::atomic_write;
-use crate::workbench::provider_settings::backup_of;
+use crate::workbench::provider_settings::rewrite_json;
 
 const MANIFEST: &str = ".claude-plugin/plugin.json";
 const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
@@ -501,36 +500,15 @@ fn declared_marketplaces(files: &[PathBuf], account_dir: &Path) -> Vec<Item> {
 
 /// Switches one plugin on or off in a settings file. The file's other keys are kept as they are.
 fn set_enabled_in_settings(settings: &Path, id: &str, enabled: bool) -> Result<(), String> {
-    let existing = match fs::read_to_string(settings) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be loaded: {error}", settings.display())),
-    };
-    let mut object = match existing.as_deref().map(str::trim) {
-        None | Some("") => Map::new(),
-        Some(text) => match serde_json::from_str::<Value>(text) {
-            Ok(Value::Object(map)) => map,
-            _ => {
-                return Err(format!(
-                    "{} is not valid JSON; skipped",
-                    settings.display()
-                ))
-            }
-        },
-    };
-    if !matches!(object.get("enabledPlugins"), Some(Value::Object(_))) {
-        object.insert("enabledPlugins".into(), Value::Object(Map::new()));
-    }
-    if let Some(Value::Object(plugins)) = object.get_mut("enabledPlugins") {
-        plugins.insert(id.to_string(), Value::Bool(enabled));
-    }
-    let mut bytes = serde_json::to_vec_pretty(&Value::Object(object)).map_err(|e| e.to_string())?;
-    bytes.push(b'\n');
-    if existing.is_some() {
-        fs::copy(settings, backup_of(settings))
-            .map_err(|error| format!("{} could not be backed up: {error}", settings.display()))?;
-    }
-    atomic_write(settings, &bytes)
+    rewrite_json(settings, |settings| {
+        if !matches!(settings.get("enabledPlugins"), Some(Value::Object(_))) {
+            settings.insert("enabledPlugins".into(), Value::Object(Map::new()));
+        }
+        if let Some(Value::Object(plugins)) = settings.get_mut("enabledPlugins") {
+            plugins.insert(id.to_string(), Value::Bool(enabled));
+        }
+        Ok(())
+    })
 }
 
 /// Where a marketplace's manifest is fetched from, given `owner/repo`.
@@ -819,7 +797,7 @@ mod tests {
     use super::*;
     use crate::provider_cli::account::{Account, Added};
     use crate::provider_cli::plugins::Kind;
-    use crate::workbench::provider_settings::Scope;
+    use crate::workbench::provider_settings::{backup_of, Scope};
     use serde_json::json;
 
     fn account() -> Scope {

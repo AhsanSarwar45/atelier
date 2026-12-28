@@ -34,10 +34,13 @@ pub trait Reader: Send {
     fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure>;
     /// What a form the agent has the user fill in says beyond ACP.
     fn form(&self, schema: &Value) -> Form;
+    /// The agent's own id of the chat, once it is known, and the folder of the
+    /// account it runs on. An agent may write in its records there what it does
+    /// not say. A chat that is read from its record has no such id here.
+    fn kept_in(&mut self, account: &Path, chat: &str);
     /// What the subagents did that these calls started, where the agent tells
-    /// it only in its records. It is asked when their turn is over. `chat` is
-    /// the agent's own id of the chat, and `account` the folder it runs on.
-    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report>;
+    /// it only in its records. It is asked when their turn is over.
+    fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report>;
 }
 
 /// What one update says beyond ACP. Empty for an update that says no more.
@@ -46,7 +49,8 @@ pub struct Said {
     /// A compaction the agent reports as words of its own, as the
     /// `compaction_update` ACP has for it.
     pub compaction: Option<Value>,
-    /// This call was a compaction, and it is done.
+    /// A compaction is done, which this call was or which this size of the
+    /// context shows.
     pub compacted: bool,
     /// The call that started the subagent this came from.
     pub parent_call: Option<String>,
@@ -90,6 +94,9 @@ pub struct Said {
     pub task_type: Option<&'static str>,
     /// How far a workflow's run is: its phases and its agents.
     pub workflow: Option<Value>,
+    /// How far the run of a workflow is that a call waits for. Any update may
+    /// say it, and not only one about the call.
+    pub run: Option<Run>,
     /// The update as the chat's record keeps it, where it is too long to keep.
     pub kept: Option<Value>,
     pub turn: Option<Turn>,
@@ -160,6 +167,20 @@ impl LeftRunning {
             "model":Value::Null, "agentType":self.task_type
         })
     }
+}
+
+/// The run of a workflow whose call is over when the run is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Run {
+    /// The call that started it.
+    pub call: String,
+    pub what: Option<String>,
+    /// `running`, `done`, `failed` or `stopped`.
+    pub state: &'static str,
+    pub result: Option<String>,
+    /// Its phases and its agents, as far as they are known.
+    pub workflow: Value,
+    pub usage: AgentUsage,
 }
 
 /// What a command the agent runs in a terminal of its own has done. Each
@@ -253,7 +274,9 @@ impl Reader for Plain {
         Form::default()
     }
 
-    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+    fn kept_in(&mut self, _: &Path, _: &str) {}
+
+    fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
     }
 }

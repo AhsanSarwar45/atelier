@@ -29,6 +29,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import type { Provider, ExtensionItem, ExtensionKind, ExtensionKindList, ExtensionList } from '@/workbench/protocol';
+import { ProviderCannot } from '@/workbench/provider-cannot';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -373,6 +374,7 @@ export function ExtensionsPanel({
           </SettingsGroup>
         );
       })}
+      <ProviderCannot provider={provider} ability="marketplaces" />
     </div>
   );
 }

@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::support::Support;
+use crate::workbench::projection::fold_all;
+use crate::workbench::protocol::Event;
 use crate::workbench::store::Session;
 
 /// The records a provider keeps of its chats, which Atelier can import.
@@ -64,7 +66,8 @@ pub trait Records: Send + Sync {
     /// The commands and choices of a chat that is imported and has no agent.
     fn menu<'a>(&'a self, chat: SavedChat<'a>) -> BoxFuture<'a, Result<Value, String>>;
     /// What turns the lines written to a record from now on into events.
-    fn follow(&self, record: &Path) -> Box<dyn Follower>;
+    /// `driven_here`: the chat was not imported, its agent ran in Atelier.
+    fn follow(&self, record: &Path, driven_here: bool) -> Box<dyn Follower>;
     /// What a record says that the chat's agent never does.
     fn notes(&self) -> Support<dyn Notes>;
     /// How the tokens a chat used are read from its record. None when only the
@@ -208,6 +211,18 @@ pub trait Notes: Send + Sync {
     fn reply_ended_at(&self, record: &Path) -> Option<DateTime<Utc>>;
     /// When a subagent's reply ended, and its last words.
     fn subagent_ended(&self, record: &Path, agent: &str) -> Option<(DateTime<Utc>, Option<String>)>;
+}
+
+/// The rows of a chat's page that these events of a record make.
+pub fn rows(chat: &str, events: Vec<Value>) -> Vec<Value> {
+    let events: Vec<Event> = events.into_iter().enumerate().filter_map(|(seq, mut event)| {
+        let fields = event.as_object_mut()?;
+        fields.insert("sessionId".into(), json!(chat));
+        fields.insert("seq".into(), json!(seq + 1));
+        fields.entry("at").or_insert_with(|| json!(""));
+        serde_json::from_value(event).ok()
+    }).collect();
+    fold_all(&events).items().to_vec()
 }
 
 /// The first of these near the start of a record of JSON lines, which is read

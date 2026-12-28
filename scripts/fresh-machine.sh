@@ -171,7 +171,7 @@ else
 fi
 
 post() {
-  curl -fsS -H 'content-type: application/json' --data "$1" "$URL/api/workbench/command"
+  curl -sS --fail-with-body -H 'content-type: application/json' --data "$1" "$URL/api/workbench/command"
 }
 events() {
   curl -sN --max-time 2 "$URL/api/workbench/events?session=$1&since=0" 2>/dev/null || true

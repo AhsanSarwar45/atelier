@@ -36,12 +36,42 @@ pub fn folder_of(account: &Path, conversation: &str) -> Option<String> {
     read(account, " WHERE conversation_id = ?1", [conversation]).ok()?.remove(conversation)?.cwd
 }
 
-fn read(account: &Path, which: &str, of: impl rusqlite::Params) -> rusqlite::Result<HashMap<String, Summary>> {
+/// Which conversation started which other one: the subagents, and the agents of
+/// workflows, which the program describes nowhere else.
+pub fn started(account: &Path) -> rusqlite::Result<Vec<(String, String)>> {
+    let Some(list) = open(account)? else { return Ok(Vec::new()) };
+    let mut query = list.prepare(
+        "SELECT lower(COALESCE(NULLIF(spawner_conversation_id, ''), parent_conversation_id)) AS by, lower(conversation_id) \
+         FROM conversation_summaries WHERE COALESCE(by, '') != ''",
+    )?;
+    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect()
+}
+
+/// Whether a conversation, or an agent it started, waits for the user's answer.
+/// Its transcript does not say so.
+pub fn waits(account: &Path, conversation: &str) -> bool {
+    let asked = || {
+        let Some(list) = open(account)? else { return Ok(false) };
+        let mut query = list.prepare(
+            "SELECT 1 FROM conversation_summaries WHERE has_waiting_steps = 1 \
+             AND ?1 IN (lower(conversation_id), lower(parent_conversation_id), lower(spawner_conversation_id))",
+        )?;
+        query.exists([conversation.to_lowercase()])
+    };
+    asked().unwrap_or_else(|error: rusqlite::Error| {
+        tracing::debug!(%error, "could not read whether an Antigravity conversation waits");
+        false
+    })
+}
+
+fn open(account: &Path) -> rusqlite::Result<Option<Connection>> {
     let list = account.join("antigravity-cli/conversation_summaries.db");
-    if !list.is_file() {
-        return Ok(HashMap::new());
-    }
-    let list = Connection::open_with_flags(list, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    list.is_file().then(|| Connection::open_with_flags(list, OpenFlags::SQLITE_OPEN_READ_ONLY)).transpose()
+}
+
+fn read(account: &Path, which: &str, of: impl rusqlite::Params) -> rusqlite::Result<HashMap<String, Summary>> {
+    let Some(list) = open(account)? else { return Ok(HashMap::new()) };
     let mut query = list.prepare(&format!("SELECT {COLUMNS} FROM conversation_summaries{which}"))?;
     let rows = query.query_map(of, summary)?;
     rows.collect()
@@ -68,16 +98,25 @@ fn time(written: &str) -> Option<String> {
 }
 
 /// A list with these conversations: the id, title, preview, folders, last
-/// change, last message and parent of each.
+/// change, last message and starter of each.
 #[cfg(test)]
 pub fn write(account: &Path, rows: &[[&str; 7]]) {
     std::fs::create_dir_all(account.join("antigravity-cli")).unwrap();
     let list = Connection::open(account.join("antigravity-cli/conversation_summaries.db")).unwrap();
     list.execute_batch("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, workspace_uris TEXT, \
-        last_modified_time datetime, last_user_input_time datetime, parent_conversation_id TEXT, spawner_conversation_id TEXT)").unwrap();
+        last_modified_time datetime, last_user_input_time datetime, parent_conversation_id TEXT, \
+        spawner_conversation_id TEXT, has_waiting_steps INTEGER DEFAULT 0)").unwrap();
     for row in rows {
-        list.execute("INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)", row).unwrap();
+        list.execute("INSERT INTO conversation_summaries VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, 0)", row).unwrap();
     }
+}
+
+/// Have a conversation of the list wait for the user's answer, or no longer.
+#[cfg(test)]
+pub fn wait(account: &Path, conversation: &str, waits: bool) {
+    let list = Connection::open(account.join("antigravity-cli/conversation_summaries.db")).unwrap();
+    let changed = list.execute("UPDATE conversation_summaries SET has_waiting_steps = ?2 WHERE conversation_id = ?1", (conversation, waits)).unwrap();
+    assert_eq!(changed, 1);
 }
 
 #[cfg(test)]
@@ -99,5 +138,18 @@ mod tests {
         });
         assert_eq!(known["b"], Summary { name: Some("Look for a kiwi".into()), active: Some("2026-12-27T14:52:00.000Z".into()), of_subagent: true, ..Summary::default() });
         assert_eq!([folder_of(account.path(), "a").as_deref(), folder_of(account.path(), "b").as_deref()], [Some("/work/my shed"), None]);
+    }
+
+    #[test]
+    fn a_conversation_waits_when_an_agent_it_started_does() {
+        let account = tempfile::tempdir().unwrap();
+        let waiting = || ["a", "b", "c"].map(|id| waits(account.path(), id));
+        assert_eq!(waiting(), [false; 3], "an account that ran nothing yet");
+        write(account.path(), &[["a", "", "", "", "", "", ""], ["b", "", "", "", "", "", "a"], ["c", "", "", "", "", "", ""]]);
+        assert_eq!(waiting(), [false; 3]);
+        wait(account.path(), "b", true);
+        assert_eq!(waiting(), [true, true, false]);
+        wait(account.path(), "b", false);
+        assert_eq!(waiting(), [false; 3]);
     }
 }

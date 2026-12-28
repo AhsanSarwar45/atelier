@@ -39,6 +39,10 @@ sentence for the user. There is no third answer. A screen shows that sentence in
 place of the control, so a missing feature is always explained and never looks
 broken.
 
+Providers keep their settings in files that the user also edits. One function,
+`provider_settings::rewrite`, makes every change to them. It takes one change at
+a time, keeps a backup, follows a link and keeps the file's permissions.
+
 The screens hold no list of providers. `providers.list` tells them the name,
 icon, colour, modes and capabilities of each one. A provider that is stored in a
 chat but is no longer in the app keeps its own name in that chat. It is never
@@ -97,6 +101,17 @@ how every chat in use today starts, so their adapters give that as their answer.
   The adapter takes it for a failure only when the answer has no usage figures
   and its last message opens with the program's warning sign. A good answer may
   open with that sign, but it always has usage figures.
+- **A workflow is read from its files.** Over ACP the program says only that a
+  workflow began and ended, and what its agents call. The phases, the agents and
+  their results are in the log of the run, and each agent has a transcript. The
+  adapter reads both while the run is open. Deleting a chat names these agents
+  too, because the program deletes only the subagents by itself.
+- **A chat open in a terminal can be waiting.** The program notes in its list of
+  conversations when one waits for an answer. The chat then says that it waits,
+  and not that it works.
+- **The sign-in can ask for a plan.** The program lists the plans on its terminal
+  and waits for a number. A `SignIn` says how such a question is read, and the
+  dialog shows the answers as buttons.
 - **Short AI requests leave nothing behind.** Each run of the program leaves a
   conversation in the account. The adapter deletes it after the answer.
 

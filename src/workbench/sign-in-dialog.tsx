@@ -145,15 +145,16 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
     setTyping(false);
   }, [signing, done]);
 
-  const hand = useCallback(async () => {
-    if (!signing || !code.trim()) return;
+  /** Send the program the line it waits for: a code, or the answer to a choice. */
+  const hand = useCallback(async (line: string) => {
+    if (!signing || !line.trim()) return;
     setBusy(true);
     try {
       const progress = await sendCommand<SignInProgress>({
         type: 'profile.signin.paste',
         provider: signing.provider,
         profileId: signing.profile.id,
-        code: code.trim(),
+        code: line.trim(),
       });
       setSigning((was) => (was ? { ...was, progress } : was));
       setCode('');
@@ -162,7 +163,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
     } finally {
       setBusy(false);
     }
-  }, [signing, code]);
+  }, [signing]);
 
   const dialog = (
     <Dialog open={signing !== null} onOpenChange={(open) => !open && close()}>
@@ -178,7 +179,9 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               : ''}
           </DialogDescription>
         </DialogHeader>
-        {signing && <SignInSteps progress={signing.progress} />}
+        {signing && (
+          <SignInSteps progress={signing.progress} busy={busy} onChoose={(answer) => void hand(answer)} />
+        )}
         {/* A program that can take a code asks for one the moment it starts,
             though most sign-in pages sign the person in by themselves and
             hand nothing back. Drawing a box for a
@@ -206,14 +209,14 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void hand();
+                  if (e.key === 'Enter') void hand(code);
                 }}
                 placeholder="Paste sign-in code"
                 aria-label="Sign-in code"
                 className="flex-1 font-mono"
                 data-testid="account-signin-code"
               />
-              <Button size="sm" disabled={busy || !code.trim()} onClick={() => void hand()}>
+              <Button size="sm" disabled={busy || !code.trim()} onClick={() => void hand(code)}>
                 Submit
               </Button>
             </div>
@@ -232,7 +235,15 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
 }
 
 /** What the sign-in is waiting on, in the words for the step it is at. */
-function SignInSteps({ progress }: { progress: SignInProgress }) {
+function SignInSteps({
+  progress,
+  busy,
+  onChoose,
+}: {
+  progress: SignInProgress;
+  busy: boolean;
+  onChoose: (answer: string) => void;
+}) {
   const [copied, setCopied] = useState(false);
   if (progress.state === 'signed-in') {
     return (
@@ -257,6 +268,27 @@ function SignInSteps({ progress }: { progress: SignInProgress }) {
             {progress.said}
           </pre>
         )}
+      </div>
+    );
+  }
+  if (progress.state === 'choose' && progress.choice) {
+    return (
+      <div role="group" aria-label={progress.choice.question} data-testid="account-signin-state">
+        <p className="text-sm text-t-primary">{progress.choice.question}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {progress.choice.options.map((option) => (
+            <Button
+              key={option.answer}
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => onChoose(option.answer)}
+              data-testid="account-signin-choice"
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
       </div>
     );
   }

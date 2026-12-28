@@ -5,7 +5,7 @@
 //! same list to `<session>/workflows/wf_*.json` when it ends. Each agent's
 //! transcript is `<session>/subagents/workflows/<run>/agent-<id>.jsonl`.
 
-use crate::workbench::protocol::Event;
+use crate::provider_cli::records::rows;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -133,16 +133,5 @@ pub fn agent_items(record: &Path, agent_id: &str) -> Option<Vec<Value>> {
         .flat_map(|folder| entries(&folder.join("subagents/workflows")))
         .map(|run| run.join(&name))
         .find(|path| path.is_file())?;
-    let events: Vec<Event> = super::history::subagent_transcript(&path, agent_id)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(seq, mut event)| {
-            let fields = event.as_object_mut()?;
-            fields.insert("sessionId".into(), json!(agent_id));
-            fields.insert("seq".into(), json!(seq + 1));
-            fields.entry("at").or_insert_with(|| json!(""));
-            serde_json::from_value(event).ok()
-        })
-        .collect();
-    Some(crate::workbench::projection::fold_all(&events).items().to_vec())
+    Some(rows(agent_id, super::history::subagent_transcript(&path, agent_id)))
 }

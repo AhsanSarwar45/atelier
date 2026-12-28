@@ -161,3 +161,31 @@ async fn a_chat_moves_here_from_another_provider_and_goes_on() {
     assert!(prompt["text"].as_str().unwrap().contains("Remember marzipan"), "{prompt}");
     assert_eq!(app.saved(&chat.id).await["provider"], PROVIDER);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_plans_it_lists_during_the_sign_in_can_be_chosen() {
+    let app = app().await;
+    let made = app.command(json!({"type": "profile.create", "provider": PROVIDER, "name": "Second"})).await;
+    let step = |kind: &str| json!({"type": kind, "provider": PROVIDER, "profileId": made["profile"]["id"]});
+    let read = async || app.command(step("profile.signin.read")).await;
+    app.command(step("profile.signin.start")).await;
+    eventually("the box for the code", async || read().await["state"] == "paste-the-code").await;
+    let enter = async |line: &str| {
+        let mut paste = step("profile.signin.paste");
+        paste["code"] = json!(line);
+        app.command(paste).await;
+    };
+    enter("code-for-second").await;
+    eventually("the question", async || read().await["state"] == "choose").await;
+    let choice = read().await["choice"].clone();
+    assert_eq!(choice, json!({"question": "Select a plan for second@example.com", "options": [
+        {"answer": "1", "label": "g1-pro-tier"}, {"answer": "2", "label": "standard-tier"}]}));
+    enter("7").await;
+    eventually("the question again", async || {
+        let now = read().await;
+        now["state"] == "choose" && now["said"].as_str().unwrap().contains("Invalid selection") && now["choice"] == choice
+    }).await;
+    enter("2").await;
+    eventually("the account signed in", async || read().await["state"] == "signed-in").await;
+    assert_eq!(app.events("plan")[0]["chosen"], "standard-tier");
+}

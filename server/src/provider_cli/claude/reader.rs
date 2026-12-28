@@ -91,7 +91,9 @@ impl Reader for ClaudeReader {
         Form { notes: !own_words.is_empty(), own_words, preview: Some("/_meta/_claude~1askUserQuestionOption/preview"), ..Form::default() }
     }
 
-    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+    fn kept_in(&mut self, _: &Path, _: &str) {}
+
+    fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
     }
 }

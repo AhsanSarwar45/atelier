@@ -1059,12 +1059,15 @@ export interface SignInProgress {
   /**
    * `starting` while the program is still coming up, `open-the-link` once
    * there is an address to open, `paste-the-code` while the provider waits for
-   * the code the browser handed back, then `signed-in` or `failed`.
+   * the code the browser handed back, `choose` while it waits for the answer
+   * to a question of its own, then `signed-in` or `failed`.
    */
-  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'signed-in' | 'failed';
+  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'choose' | 'signed-in' | 'failed';
   url: string | null;
   /** The one-time code to type into the page, for the flow that uses one. */
   code: string | null;
+  /** The question to answer, while the program waits for a choice. */
+  choice?: { question: string; options: { answer: string; label: string }[] } | null;
   /** The last of what the program printed, for when the state is not enough. */
   said: string;
   standing: ProfileStanding | null;

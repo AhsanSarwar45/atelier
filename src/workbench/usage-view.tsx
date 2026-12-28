@@ -35,8 +35,8 @@ import {
   clearsReads,
   clockReads,
   expiryReads,
+  creditsRead,
   inSentence,
-  moneyReads,
   percentReads,
   type Driving,
   type PlanUsage,
@@ -49,6 +49,7 @@ import {
   windowReads,
 } from '@/workbench/plan-usage';
 import { newId, type Provider } from '@/workbench/protocol';
+import { ProviderCannot } from '@/workbench/provider-cannot';
 import { useProvider } from '@/workbench/providers';
 
 /* ------------------------------------------------------------------ *
@@ -509,13 +510,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
           <Panel inset="md" className="text-sm" data-testid="usage-credits" data-enabled={usage.credits.enabled}>
             <h3 className="text-sm font-semibold text-foreground">Overage</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              {usage.credits.enabled
-                ? `${usage.credits.percent === null ? 'Available' : `${percentReads(usage.credits.percent)} used`}${
-                    usage.credits.limit !== null
-                      ? ` · ${moneyReads(usage.credits.used ?? 0, usage.credits.currency)} of ${moneyReads(usage.credits.limit, usage.credits.currency)}`
-                      : ''
-                  }`
-                : 'Off'}
+              {creditsRead(usage.credits)}
             </p>
           </Panel>
         )}
@@ -528,10 +523,11 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
           <Spending key={d.span} driving={d} />
         ))}
 
-        {can?.usage === true && typeof can.usageBreakdown === 'string' && (
-          <p className="text-xs text-muted-foreground" data-testid="usage-no-breakdown">
-            {can.usageBreakdown}
-          </p>
+        {can?.usage === true && (
+          <>
+            <ProviderCannot provider={provider} ability="usageReset" />
+            <ProviderCannot provider={provider} ability="usageBreakdown" />
+          </>
         )}
 
         </div>

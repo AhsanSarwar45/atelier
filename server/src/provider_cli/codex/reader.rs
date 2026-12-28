@@ -63,7 +63,9 @@ impl Reader for CodexReader {
         form
     }
 
-    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+    fn kept_in(&mut self, _: &Path, _: &str) {}
+
+    fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
     }
 }

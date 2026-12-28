@@ -44,6 +44,42 @@ pub fn keep(account: &Path, id: &str, lines: &str) -> PathBuf {
     transcript
 }
 
+/// Write these lines after those that a transcript has.
+pub fn add(transcript: &Path, lines: &str) {
+    let written = std::fs::read_to_string(transcript).unwrap();
+    std::fs::write(transcript, written + lines).unwrap();
+}
+
+/// The log of a workflow with one agent, [`CHILD`]: before the agent begins,
+/// while it is at work, and at the end.
+pub const LOG: [&str; 3] = [
+    "- [phase] Look\n",
+    "- [phase] Look\n- [agent:self] lions: running (5972f633-5bbb-4f47-a683-b09cdcc92e27)\n",
+    "- [phase] Look\n- [agent:self] lions: done (5972f633-5bbb-4f47-a683-b09cdcc92e27): \"cat\"\nOutput:\nall cats\n",
+];
+
+/// Write the log of the task that a call of the conversation became.
+pub fn keep_log(account: &Path, id: &str, step: usize, text: &str) {
+    let tasks = conversations::brain(account, id).join(".system_generated/tasks");
+    std::fs::create_dir_all(&tasks).unwrap();
+    std::fs::write(tasks.join(format!("task-{step}.log")), text).unwrap();
+}
+
+/// The transcript of an agent of a workflow, which has done its work.
+pub fn keep_agent(account: &Path, id: &str) -> PathBuf {
+    keep(account, id, &lines(&[
+        asks("Which animal? When you are done, call the finish tool with your result."),
+        answers("", &[("run_command", json!({"CommandLine": "ls", "toolSummary": "Reading about lions"}))]),
+        result("DONE", "Completed At: 2026-12-27T19:00:31+05:00\nCommand exited with code 0.\n\nCommand output:\na"),
+        answers("", &[("finish", json!({"result": "cat"}))]),
+    ]))
+}
+
+/// An answer that runs a workflow.
+pub fn workflow(what: &str) -> Value {
+    answers("", &[("run_workflow", json!({"Description": what, "Script": "agent('x')", "WaitMsBeforeAsync": 500}))])
+}
+
 /// These steps as the lines of a transcript, one second apart.
 pub fn lines(steps: &[Value]) -> String {
     let line = |(index, step): (usize, &Value)| {

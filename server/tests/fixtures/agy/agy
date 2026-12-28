@@ -15,6 +15,7 @@ one does not have, so nothing can come to depend on an invented one.
 
 A prompt picks what happens by the scene it names, such as `SCENE-WORK`.
 """
+import base64
 import fcntl
 import json
 import os
@@ -392,7 +393,8 @@ class Server:
             running.steered.set()
         saved = held['saved']
         log(event='prompt', email=self.account.email(), sessionId=session, text=text, mode=held['mode'], model=held['model'],
-            effort=held['effort'], images=sum(block.get('type') == 'image' for block in blocks), steers=bool(running))
+            effort=held['effort'], images=sum(block.get('type') == 'image' for block in blocks), steers=bool(running),
+            attached=[attachment(block) for block in blocks if block.get('type') != 'text'])
         saved.asked(text)
         if not saved.read()['title']:
             saved.change(title=f'About {text.splitlines()[0][:30]}')
@@ -442,10 +444,10 @@ class Server:
         self.sessions[session]['saved'].keep({'sessionUpdate': 'tool_call', **ended})
         return True
 
-    def command(self, session, line, code=0, printed='', ask=True):
+    def command(self, session, line, code=0, printed='', ask=True, call=None):
         words = f'Command exited with code {code}.\n\nCommand output:\n{printed}\r\n'
         return self.call(session, 'run_command', {'CommandLine': line, 'WaitMsBeforeAsync': 5000, 'toolSummary': 'Run'}, 'execute', line,
-                         output={'output': words, 'exit_code': code}, content=[{'type': 'content', 'content': {'type': 'text', 'text': words}}], ask=ask)
+                         output={'output': words, 'exit_code': code}, content=[{'type': 'content', 'content': {'type': 'text', 'text': words}}], ask=ask, call=call)
 
     def write(self, session, path, text, ask=True, **extra):
         done = self.call(session, 'write_file', {'Content': text, 'Overwrite': True, 'Path': str(path), **extra}, 'edit', f'File {Path(path).name}',
@@ -504,6 +506,35 @@ class Server:
         self.call(session, 'read_file', {'Path': 'README.md'}, 'read', 'Read README.md', output={}, call=f'{child}:{uuid.uuid4()}')
         self.say(session, 'The helper found them.')
 
+    def scene_helperasks(self, session, held, turn, text):
+        """A subagent runs a command that the user is asked about."""
+        self.call(session, 'invoke_subagent', {'Prompt': 'Run the tests', 'Role': 'Tester', 'TypeName': 'self'}, 'other', 'Run invoke_subagent')
+        ran = self.command(session, 'npm test', printed='4 passed', call=f'{uuid.uuid4()}:{uuid.uuid4()}')
+        self.say(session, 'The tests pass.' if ran else 'The tests did not run.')
+
+    def scene_workflow(self, session, held, turn, text):
+        """A script that runs one agent. While it runs, how far it is stands only in its log."""
+        saved, agent = held['saved'], Saved(self.account, str(uuid.uuid4()), held['cwd'])
+        script = {'Description': 'Survey the animals', 'Script': "phase('Look')\nprint(agent('Look at lions'))", 'WaitMsBeforeAsync': 500}
+        row = {'toolCallId': f'call_{uuid.uuid4().int % 10**18}', 'name': 'run_workflow', 'args': script, 'kind': 'other', 'title': 'Run run_workflow', 'rawInput': script}
+        self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
+        saved.said('', tool_calls=[{'name': 'run_workflow', 'args': {key: json.dumps(value) for key, value in script.items()}}])
+        task = f'task-{saved.step}'
+        progress = saved.brain / '.system_generated' / 'tasks' / f'{task}.log'
+        progress.parent.mkdir(parents=True)
+        saved.write('MODEL', 'GENERIC', status='RUNNING', content=(
+            f'Created At: {now()}\nTool is running as a background task with task id: {session}/{task}\n'
+            f'Task Description: Survey the animals\nTask logs are available at: file://{progress}'))
+        progress.write_text(f'- [phase] Look\n- [agent:self] lions reader: running ({agent.id})\n')
+        agent.asked('Look at lions\n\nWhen you are done, call the finish tool with your result.')
+        agent.said('', tool_calls=[{'name': 'run_command', 'args': {'CommandLine': json.dumps('ls'), 'toolSummary': json.dumps('Looking at lions')}}])
+        self.command(session, 'ls', printed='lions', call=f'{agent.id}:{uuid.uuid4()}')
+        agent.write('MODEL', 'GENERIC', content=f'Created At: {now()}\nCommand exited with code 0.\n\nCommand output:\nlions')
+        agent.said('', tool_calls=[{'name': 'finish', 'args': {'result': json.dumps('cat')}}])
+        progress.write_text(f'- [phase] Look\n- [agent:self] lions reader: done ({agent.id}): "cat"\nOutput:\nall cats\n')
+        self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'completed'})
+        self.say(session, 'The survey is done.')
+
     def scene_question(self, session, held, turn, text):
         if not self.forms:
             raise Refused(-32603, 'the client cannot show a form')
@@ -543,6 +574,14 @@ class Server:
 
     def scene_careful(self, session, held, turn, text):
         self.say(session, '⚠ Careful: this deletes the folder.')
+
+
+def attachment(block):
+    """How a file came with a prompt, and what is in it."""
+    came = block.get('resource') or block
+    place = came.get('uri', '')
+    return {'type': block['type'], 'mimeType': came.get('mimeType'), 'text': came.get('text'),
+            'data': came.get('data') or (base64.b64encode(Path(place.removeprefix('file://')).read_bytes()).decode() if place.startswith('file://') else None)}
 
 
 def call_server(server, tool, arguments):
@@ -671,7 +710,21 @@ def login(account, args):
     code = sys.stdin.readline().strip()
     if not code.startswith('code-for-'):
         fail('login cancelled: no authorization code was entered')
-    account.sign_in({'email': f"{code[len('code-for-'):]}@example.com", 'plan': 'Google AI Pro'})
+    email = f"{code[len('code-for-'):]}@example.com"
+    plans = ['g1-pro-tier', 'standard-tier']
+    print(f'\nSelect a plan for {email}:')
+    for number, plan in enumerate(plans, 1):
+        print(f'  {number}. {plan}')
+    while True:
+        print(f'Enter plan number (1-{len(plans)}, or q to cancel): ', end='', flush=True)
+        chosen = sys.stdin.readline().strip()
+        if chosen in ('', 'q'):
+            fail('login cancelled')
+        if chosen in ('1', '2'):
+            break
+        print(f'Invalid selection "{chosen}". Enter a number between 1 and {len(plans)}, or q to cancel.')
+    log(event='plan', chosen=plans[int(chosen) - 1], email=email)
+    account.sign_in({'email': email, 'plan': 'Google AI Pro'})
     log(event='signed-in', email=account.email())
     print(f'\nSigned in as {account.email()} (Google OAuth).')
 

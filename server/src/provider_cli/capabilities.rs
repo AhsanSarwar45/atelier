@@ -66,6 +66,23 @@ pub struct SignIn {
     pub one_time_code: fn(&str) -> Option<String>,
     /// What it prints when it waits for a code from that page.
     pub asks_for_code: Option<&'static str>,
+    /// The question it waits on in what it printed, where it has the user
+    /// choose something before the sign-in is complete.
+    pub choice: fn(&str) -> Option<Choice>,
+}
+
+/// A question the program asks during a sign-in, with the answers it takes.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub question: String,
+    pub options: Vec<ChoiceOption>,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct ChoiceOption {
+    /// What is entered in the program to choose this one.
+    pub answer: String,
+    pub label: String,
 }
 
 /// How an account is signed out.

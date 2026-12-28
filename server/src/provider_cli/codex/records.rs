@@ -122,7 +122,7 @@ impl Records for Codex {
         })
     }
 
-    fn follow(&self, _record: &Path) -> Box<dyn Follower> {
+    fn follow(&self, _: &Path, _: bool) -> Box<dyn Follower> {
         Box::new(Following::default())
     }
 

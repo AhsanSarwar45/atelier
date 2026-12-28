@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use super::super::recorded::{account, answers, asks, fails, keep, lines, result, tells, CHILD, PARENT, WORK};
+use super::super::conversations;
+use super::super::recorded::{account, add, answers, asks, fails, keep, keep_agent, keep_log, lines, result, tells, workflow, CHILD, LOG, PARENT, WORK};
 use super::*;
 
 const CHAT: &str = "00000000-0000-4000-8000-000000000001";
@@ -33,9 +34,10 @@ fn brief(events: &[Value]) -> Vec<String> {
                 names.insert(text("toolCallId"), text("name"));
                 format!("{under}{} begins", text("name"))
             }
-            "tool.completed" => format!("{} {}: {}", names[&text("toolCallId")], if event["ok"] == true { "is done" } else { "failed" }, text("output")),
+            "tool.completed" => format!("{} {}: {}", names.get(&text("toolCallId")).map_or("the call", String::as_str), if event["ok"] == true { "is done" } else { "failed" }, text("output")),
             "todo" => format!("todo: {}", event["items"].as_array().unwrap().iter().map(|item| item["status"].as_str().unwrap()).collect::<Vec<_>>().join(", ")),
             "agent.started" => format!("{} starts: {}", text("kind"), text("what")),
+            "agent.progress" => format!("agents: {}", event["workflow"]["agents"].as_array().unwrap().iter().map(|agent| agent["state"].as_str().unwrap()).collect::<Vec<_>>().join(", ")),
             "agent.finished" => format!("{}: {}, {} s, {} tokens, {} calls", text("state"), text("result"), event["seconds"], event["tokens"], event["calls"]),
             "cost" => format!("{} tokens", event["cost"]["total"]),
             "provider.message" => format!("{}: {}", text("severity"), event["signal"]["detail"].as_str().unwrap()),
@@ -100,7 +102,7 @@ fn the_record_says_what_a_subagent_did() {
     let record = transcript::of(&conversations::brain(account.path(), PARENT)).unwrap();
     let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
     let did = |begun: &[&str], calls: &[&str]| {
-        let did = subagents(&record, &ids(begun), &ids(calls));
+        let did = subagents(&record, 0, &ids(begun), &ids(calls));
         did.into_iter().map(|(call, report)| (call, report.answer, report.usage.seconds, report.usage.tokens, report.usage.calls)).collect::<Vec<_>>()
     };
     let kiwi = [("call_2".to_string(), "kiwi".to_string(), 2, 22949, 1)];
@@ -113,8 +115,13 @@ fn the_record_says_what_a_subagent_did() {
 #[test]
 fn a_running_chat_says_what_its_subagent_did_when_the_turn_ends() {
     let account = account();
+    let record = transcript::of(&conversations::brain(account.path(), PARENT)).unwrap();
+    let written = std::fs::read(&record).unwrap();
+    std::fs::write(&record, "").unwrap();
     let mut chat = AcpNormalizer::new("/work".into());
     chat.on_account(account.path().to_path_buf());
+    chat.in_chat(ABOUT.id, PARENT);
+    std::fs::write(&record, written).unwrap();
     let mut told = Vec::new();
     for (kind, status) in [("tool_call", "in_progress"), ("tool_call_update", "completed")] {
         let input = json!({"Role": "Kiwi Responder", "TypeName": "self", "Prompt": "Reply with the word kiwi"});
@@ -189,6 +196,201 @@ fn a_plan_is_answered_by_the_next_message() {
     };
     assert_eq!(proposed("Proceed"), ["plan: Paint the shed.", "plan approved: "]);
     assert_eq!(proposed("In blue"), ["plan: Paint the shed.", "plan changes_requested: In blue"]);
+}
+
+#[test]
+fn only_the_next_message_answers_a_plan() {
+    let plan = json!({"Path": format!("/home/user/.gemini/antigravity-cli/brain/{CHAT}/implementation_plan.md"), "Content": "Paint the shed.", "Overwrite": true, "ArtifactMetadata": {"RequestFeedback": true}});
+    let told = told_of(&[
+        asks("Plan it"), answers("", &[("write_file", plan)]), result("DONE", "Created file."), answers("Is that right?", &[]),
+        asks("Proceed"), answers("Painted.", &[]), asks("And the door"), answers("Painted too.", &[]),
+    ]);
+    assert_eq!(told.iter().filter(|told| told.starts_with("plan")).collect::<Vec<_>>(), ["plan: Paint the shed.", "plan approved: "]);
+}
+
+/// The last run that the events tell of.
+fn run_in(events: &[Value]) -> &Value {
+    &events.iter().rfind(|event| !event["workflow"].is_null()).unwrap()["workflow"]
+}
+
+#[test]
+fn a_workflow_goes_on_in_the_background_with_its_agents() {
+    let account = tempfile::tempdir().unwrap();
+    let task = format!("{CHAT}/task-2");
+    let mut steps = vec![
+        asks("Look at the animals"), workflow("Look at animals"),
+        result("RUNNING", &format!("Tool is running as a background task with task id: {task}")), answers("It runs.", &[]),
+    ];
+    let record = keep(account.path(), CHAT, &lines(&steps));
+    keep_agent(account.path(), CHILD);
+    let [_, running, done] = LOG;
+    keep_log(account.path(), CHAT, 2, running);
+    let mut replay = Replay::new(&record, "/work".into());
+    let first = replay.read(&transcript::steps(&record));
+    assert_eq!(brief(&first), ["user: Look at the animals", "Workflow begins", "assistant: It runs.", "run starts: Look at animals", "agents: running"]);
+    assert_eq!(run_in(&first), &json!({"phases": [{"index": 1, "title": "Look"}], "agents": [{
+        "id": CHILD, "label": "lions", "phase": 1, "state": "running", "model": "gemini-4-neon", "startedAt": 1798380000000_i64,
+        "seconds": 3, "tokens": 200, "calls": 1, "doing": "Reading about lions", "result": null,
+    }]}));
+    assert!(replay.read_new(&[]).is_empty(), "nothing is new");
+
+    keep_log(account.path(), CHAT, 2, done);
+    steps.extend([tells(&task, &format!("Task id \"{task}\" finished with result:\nDuration: 6s\n{done}\nLog: file:///log")), answers("Cats.", &[])]);
+    let last = replay.read_new(&transcript::steps(&keep(account.path(), CHAT, &lines(&steps)))[4..]);
+    assert_eq!(brief(&last), [
+        "the call is done: all cats", "done: all cats, 3 s, 200 tokens, 1 calls", "200 tokens",
+        "assistant: Cats.", "stops: end_turn", "500 tokens",
+    ]);
+    let agent = &run_in(&last)["agents"][0];
+    assert_eq!((&agent["state"], &agent["result"], &agent["doing"]), (&json!("done"), &json!("cat"), &Value::Null));
+}
+
+#[test]
+fn a_workflow_that_is_over_soon_or_does_not_start() {
+    let ran = told_of(&[asks("Quick"), workflow("Quick one"), result("DONE", "Workflow \"Quick one\" completed.\nOutput:\ndone"), answers("Yes.", &[])]);
+    assert_eq!(ran, ["user: Quick", "Workflow begins", "Workflow is done: done", "run starts: Quick one", "done: done, 0 s, 0 tokens, 0 calls", "assistant: Yes.", "stops: end_turn", "200 tokens"]);
+    let wrong = told_of(&[asks("Bad"), workflow("Bad one"), result("ERROR", "Encountered error in step execution: line 3: no"), answers("No.", &[])]);
+    assert_eq!(wrong, ["user: Bad", "Workflow begins", "Workflow failed: line 3: no", "assistant: No.", "stops: end_turn", "200 tokens"], "there was no run");
+}
+
+#[test]
+fn a_workflow_in_the_background_fails_with_the_reason() {
+    let account = tempfile::tempdir().unwrap();
+    let task = format!("{CHAT}/task-2");
+    keep_agent(account.path(), CHILD);
+    keep_log(account.path(), CHAT, 2, LOG[1]);
+    let record = keep(account.path(), CHAT, &lines(&[
+        asks("Go"), workflow("Late"), result("RUNNING", &format!("Tool is running as a background task with task id: {task}")), answers("It runs.", &[]),
+        tells(&task, &format!("Task id \"{task}\" failed with result:\nEncountered error in tool execution: line 4: late\nLog: file:///log")), answers("No.", &[]),
+    ]));
+    let told = brief(&told(&record));
+    assert_eq!(told[3..], ["Workflow failed: line 4: late", "run starts: Late", "failed: line 4: late, 3 s, 200 tokens, 1 calls", "200 tokens", "assistant: No.", "stops: end_turn", "500 tokens"]);
+}
+
+/// Nobody is told that a worker of a swarm has answered.
+#[test]
+fn a_worker_of_a_swarm_ends_the_turn_with_its_answer() {
+    let account = tempfile::tempdir().unwrap();
+    let record = keep(account.path(), CHAT, &lines(&[
+        asks("Swarm it"), answers("", &[("swarm", json!({"action": "add", "name": "kiwi", "brief": "Reply with kiwi"}))]),
+        result("DONE", &json!({"status": "added", "workers": [{"name": "kiwi", "conversation_id": CHILD}]}).to_string()), answers("It works.", &[]),
+    ]));
+    let work = [tells("chat", "Reply with kiwi"), answers("", &[("run_command", json!({"CommandLine": "ls"}))]), result("DONE", "Command exited with code 0.\n\nCommand output:\na"), answers("kiwi", &[])];
+    keep(account.path(), CHILD, &lines(&work[..2]));
+    let mut replay = Replay::new(&record, "/work".into());
+    let first = replay.read(&transcript::steps(&record));
+    assert_eq!(brief(&first), ["user: Swarm it", "Agent begins", "subagent starts: kiwi", "Agent is done: ", "subagent Bash begins", "assistant: It works."]);
+    keep(account.path(), CHILD, &lines(&work));
+    let last = replay.read_new(&[]);
+    let ends: Vec<_> = last.iter().filter(|event| ["agent.finished", "message.completed"].contains(&event["type"].as_str().unwrap())).collect();
+    assert_eq!((&ends[0]["result"], &ends[0]["at"]), (&json!("kiwi"), &json!("2026-12-27T14:00:03.000Z")), "{last:?}");
+}
+
+/// The chat of an agent at work, and what the reader of it is told.
+struct Live {
+    account: tempfile::TempDir,
+    chat: AcpNormalizer,
+}
+
+impl Live {
+    fn new() -> Self {
+        let account = tempfile::tempdir().unwrap();
+        let mut chat = AcpNormalizer::new("/work".into());
+        chat.on_account(account.path().to_path_buf());
+        chat.in_chat(ABOUT.id, CHAT);
+        Self { account, chat }
+    }
+
+    fn hears(&mut self, update: Value) -> Vec<Value> {
+        let told = self.chat.update("", ABOUT.id, &json!({"sessionId": CHAT, "update": update}));
+        told.into_iter().map(|event| serde_json::to_value(event).unwrap()).filter(|event| event["type"] != "session.state").collect()
+    }
+
+    fn call(&mut self, kind: &str, id: &str, name: &str, status: &str, input: Value) -> Vec<Value> {
+        self.hears(json!({"sessionUpdate": kind, "toolCallId": id, "name": name, "status": status, "rawInput": input}))
+    }
+
+    fn ends(&mut self) -> Vec<Value> {
+        let answer = json!({"stopReason": "end_turn"});
+        let failure = self.chat.turn_failure(ABOUT.id, &answer);
+        let ended = self.chat.finish_turn_with("", ABOUT.id, &answer, failure);
+        ended.into_iter().map(|event| serde_json::to_value(event).unwrap()).collect()
+    }
+}
+
+fn parent_of(events: &[Value], call: &str) -> Value {
+    events.iter().find(|event| event["type"] == "tool.started" && event["toolCallId"] == call).unwrap()["parentToolCallId"].clone()
+}
+
+#[test]
+fn a_running_workflow_says_how_far_it_is() {
+    let mut live = Live::new();
+    let input = workflow("Look at animals")["tool_calls"][0]["args"].clone();
+    let runs = |events: &[Value]| brief(&events.iter().filter(|event| event["type"].as_str().unwrap().starts_with("agent.")).cloned().collect::<Vec<_>>());
+    assert_eq!(runs(&live.call("tool_call", "call_1", "run_workflow", "in_progress", input.clone())), [""; 0], "not before it runs");
+    let steps = [
+        asks("Look"), workflow("Look at animals"), result("RUNNING", &format!("Tool is running as a background task with task id: {CHAT}/task-2")),
+    ];
+    keep(live.account.path(), CHAT, &lines(&steps));
+    keep_agent(live.account.path(), CHILD);
+    keep_log(live.account.path(), CHAT, 2, LOG[1]);
+    let call = format!("{CHILD}:1");
+    let first = live.call("tool_call", &call, "run_command", "in_progress", json!({"CommandLine": "ls"}));
+    assert_eq!(runs(&first), ["run starts: Look at animals", "agents: running"]);
+    assert_eq!(parent_of(&first, &call), "call_1", "what the agent does belongs to the workflow");
+    keep_log(live.account.path(), CHAT, 2, LOG[2]);
+    let last = live.call("tool_call_update", "call_1", "run_workflow", "completed", input);
+    assert_eq!(runs(&last), ["done: all cats, 3 s, 200 tokens, 1 calls"]);
+    assert!(last.iter().any(|event| event["type"] == "tool.completed" && event["output"] == "all cats"), "{last:?}");
+    assert_eq!(runs(&live.ends()), [""; 0], "it is over once");
+}
+
+#[test]
+fn a_workflow_that_the_user_stops_is_over_with_the_turn() {
+    let mut live = Live::new();
+    let input = workflow("Look at animals")["tool_calls"][0]["args"].clone();
+    keep(live.account.path(), CHAT, &lines(&[asks("Look"), workflow("Look at animals"), result("RUNNING", &format!("Tool is running as a background task with task id: {CHAT}/task-2"))]));
+    keep_agent(live.account.path(), CHILD);
+    keep_log(live.account.path(), CHAT, 2, LOG[1]);
+    live.call("tool_call", "call_1", "run_workflow", "in_progress", input.clone());
+    let ended = live.ends();
+    let run = ended.iter().find(|event| event["type"] == "agent.finished").unwrap();
+    assert_eq!((&run["state"], &run["tokens"]), (&json!("stopped"), &json!(200)));
+    assert!(live.call("tool_call_update", "call_1", "run_workflow", "failed", input).iter().all(|event| event["type"] != "agent.finished"), "the agent says it again after the turn");
+}
+
+/// Of two that begin at the same time, any one may be the first to call.
+#[test]
+fn a_subagent_belongs_to_the_call_that_the_program_wrote_down() {
+    let mut live = Live::new();
+    let of = |role: &str| json!({"Role": role, "TypeName": "research", "Prompt": "Look"});
+    for (id, role) in [("call_1", "Lions"), ("call_2", "Tigers")] {
+        live.call("tool_call", id, "invoke_subagent", "in_progress", of(role));
+        live.call("tool_call_update", id, "invoke_subagent", "completed", of(role));
+    }
+    live.call("tool_call", "call_3", "swarm", "in_progress", json!({"action": "add", "name": "kiwi", "brief": "Look"}));
+    let mut all = Vec::new();
+    for (child, kind, role) in [(CHILD, "research", "Tigers"), (WORK, "worker", "Swarm Worker (kiwi)"), (PARENT, "research", "Lions")] {
+        let kept = conversations::brain(live.account.path(), CHAT).join(".system_generated/subagents");
+        std::fs::create_dir_all(&kept).unwrap();
+        let about = json!({"conversationId": child, "subagentDescriptor": {"typeName": kind, "role": role}});
+        std::fs::write(kept.join(format!("{child}.json")), about.to_string()).unwrap();
+        let call = format!("{child}:1");
+        all.push(parent_of(&live.call("tool_call", &call, "read_file", "in_progress", json!({"Path": "/a"})), &call));
+    }
+    assert_eq!(all, ["call_2", "call_3", "call_1"]);
+}
+
+#[test]
+fn a_chat_that_the_agent_compacted_by_itself_says_so() {
+    let mut live = Live::new();
+    let record = keep(live.account.path(), CHAT, &lines(&[asks("On")]));
+    let mut uses = |used: i64| brief(&live.hears(json!({"sessionUpdate": "usage_update", "used": used, "size": CONTEXT_WINDOW})));
+    assert_eq!(uses(900_000), [""; 0]);
+    assert_eq!(uses(800_000), [""; 0], "the context may also be smaller for another reason");
+    add(&record, &lines(&[json!({"source": "SYSTEM", "type": "CHECKPOINT", "content": "What was said so far."})]));
+    assert_eq!(uses(20_000), ["note: compacted"]);
+    assert_eq!(uses(10_000), [""; 0]);
 }
 
 #[test]

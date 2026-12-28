@@ -399,7 +399,8 @@ pub(crate) async fn follow_native_record(
     }
     // Starting one can read through the whole record, which is hundreds of
     // megabytes on a long chat; that is file work, kept off the async workers.
-    let Ok(mut follower) = tokio::task::spawn_blocking(move || reader.follow(&record)).await else {
+    let driven_here = state.database().was_driven_here(session.id.clone()).await.unwrap_or(true);
+    let Ok(mut follower) = tokio::task::spawn_blocking(move || reader.follow(&record, driven_here)).await else {
         state.finish_chat_follow(&session_id, &control).await;
         return;
     };
@@ -469,7 +470,20 @@ pub(crate) async fn follow_native_record(
                     follower.start_again();
                 }
             }
-            for value in follower.read(growth.lines) {
+            // This too can read whole records.
+            let read = tokio::task::spawn_blocking(move || {
+                let events = follower.read(growth.lines);
+                (follower, events)
+            });
+            let events;
+            (follower, events) = match read.await {
+                Ok(read) => read,
+                Err(error) => {
+                    tracing::warn!(%error, chat = %session_id, "stopped following a chat's record");
+                    break;
+                }
+            };
+            for value in events {
                 let Some(event) = record_event(&session.provider, &session.id, session.external_id.as_deref(), value) else { continue };
                 if let Ok(Some(event)) = state.database().append(event).await {
                     state.registry().read_elsewhere(&event).await;

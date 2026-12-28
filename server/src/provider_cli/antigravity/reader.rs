@@ -1,12 +1,15 @@
 //! What Antigravity's agent says beyond ACP. Every call has the tool's own name
 //! and arguments, so what a call does is read from those.
 
-use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{calls, conversations, failure, replay, transcript};
+use super::reading::Reading;
+use super::workflows::{State, Watch};
+use super::{calls, conversations, failure, replay, workflows};
 use crate::provider_cli::failure::Failure;
 use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Report, Said, Subagent, Terminal, TokenTally, Turn};
@@ -20,15 +23,50 @@ const PRINTED: &str = "Command output:\n";
 /// Where a replayed call that started subagents names their conversations.
 pub const BEGUN: &str = "conversationIds";
 
+/// How often the files of a run are read.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+
 #[derive(Default)]
 pub struct AntigravityReader {
-    /// The calls that started a subagent none of whose own calls has come yet,
-    /// oldest first.
-    starting: VecDeque<String>,
+    /// None for a chat that is read from its record.
+    chat: Option<Chat>,
+    /// The calls that started a subagent of which nothing has come yet, oldest
+    /// first.
+    starting: Vec<Starting>,
     /// The call that started each subagent, by the subagent's conversation.
     subagents: HashMap<String, String>,
     /// All calls that started one, or should have.
     begun: Vec<String>,
+    /// The runs of workflows that are not over.
+    runs: Vec<Running>,
+    /// How much of the context was used the last time.
+    used: i64,
+}
+
+/// The chat in the program's files.
+struct Chat {
+    account: PathBuf,
+    id: String,
+    /// The transcripts of the chat, and of its subagents that run a workflow.
+    watched: HashMap<String, Watch>,
+    /// How long the chat's transcript was when the last two turns ended.
+    turns: [u64; 2],
+}
+
+struct Starting {
+    call: String,
+    /// The conversation that has the call. None for the chat's own.
+    of: Option<String>,
+    /// The type and the role of each subagent that nothing has come of yet.
+    agents: Vec<(String, String)>,
+}
+
+struct Running {
+    run: workflows::Run,
+    input: Value,
+    /// What its call gave, as far as the transcript has it.
+    gave: Option<workflows::Begun>,
+    looked: Option<Instant>,
 }
 
 /// The subagent's conversation that a call or a message belongs to, by its id.
@@ -53,7 +91,7 @@ impl Reader for AntigravityReader {
         let name = calls::name_of(update).filter(|_| kind.starts_with("tool_call"));
         match name {
             Some(calls::CHECKLIST) => said.checklist = Some(steps(&input["steps"])),
-            Some(calls::SUBAGENT) => self.subagent(id, update, &mut said),
+            Some(name) if self.begun.iter().any(|call| call == id) || !calls::started(name, input).is_empty() => self.subagent(id, name, update, &mut said),
             Some(calls::COMMAND) if input["IsDaemon"] == true => {
                 said.outlives_turn = Some(LeftRunning {
                     id: id.to_string(),
@@ -64,11 +102,22 @@ impl Reader for AntigravityReader {
             }
             _ => {}
         }
-        if status == Some("completed") && name.is_some() {
+        if matches!(status, Some("completed" | "failed")) && name.is_some() {
             answered(update, &mut said);
-            if input["ArtifactMetadata"]["RequestFeedback"] == true {
-                said.turn_plan = document(input);
-            }
+        }
+        if status == Some("completed") && name.is_some() && input["ArtifactMetadata"]["RequestFeedback"] == true {
+            said.turn_plan = document(input);
+        }
+        if name == Some(calls::WORKFLOW) {
+            self.workflow(id, update, &mut said);
+        }
+        if said.run.is_none() {
+            said.run = self.progress();
+        }
+        if kind == "usage_update" {
+            let used = update["used"].as_i64().unwrap_or_default();
+            // It does not say that it compacted the chat by itself.
+            said.compacted |= std::mem::replace(&mut self.used, used) > used && self.chat.as_mut().is_some_and(Chat::was_compacted);
         }
         said
     }
@@ -88,6 +137,10 @@ impl Reader for AntigravityReader {
     fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure> {
         // A subagent of an earlier turn has no calls to come.
         self.starting.clear();
+        self.runs.clear();
+        if let Some(chat) = &mut self.chat {
+            chat.turns = [chat.turns[1], chat.size()];
+        }
         failure::ended(answer, said)
     }
 
@@ -102,32 +155,144 @@ impl Reader for AntigravityReader {
         Form { own_words, asks_in_titles: true, ..Form::default() }
     }
 
-    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report> {
-        let record = transcript::of(&conversations::brain(account, chat));
-        record.map(|record| replay::subagents(&record, &self.begun, calls)).unwrap_or_default()
+    fn kept_in(&mut self, account: &Path, chat: &str) {
+        let own = Reading::new(account, chat).after_now();
+        let mut chat = Chat { account: account.to_path_buf(), id: chat.to_string(), watched: HashMap::from([(chat.to_string(), Watch::new(own))]), turns: [0; 2] };
+        chat.turns = [chat.size(); 2];
+        self.chat = Some(chat);
+    }
+
+    fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report> {
+        let Some(chat) = &mut self.chat else { return HashMap::new() };
+        let from = chat.turns[0];
+        chat.own().reading.record().map(|record| replay::subagents(record, from, &self.begun, calls)).unwrap_or_default()
+    }
+}
+
+impl Chat {
+    fn own(&mut self) -> &mut Watch {
+        self.watched.get_mut(&self.id).expect("watched from the start")
+    }
+
+    fn size(&mut self) -> u64 {
+        self.own().reading.size()
+    }
+
+    fn was_compacted(&mut self) -> bool {
+        let account = self.account.clone();
+        self.own().compacted(&account)
+    }
+
+    /// Look for what the call of a workflow gave, in the transcript of the
+    /// conversation that has the call.
+    fn look_at(&mut self, running: &mut Running) {
+        if running.gave.is_some() {
+            return;
+        }
+        let of = conversation_of(&running.run.call).unwrap_or(&self.id);
+        if !self.watched.contains_key(of) {
+            self.watched.insert(of.to_string(), Watch::new(Reading::new(&self.account, of)));
+        }
+        running.gave = self.watched.get_mut(of).and_then(|watch| watch.begun(&self.account, &running.input));
+        running.run.log = running.gave.as_ref().and_then(|gave| gave.log.clone());
     }
 }
 
 impl AntigravityReader {
     /// The call that started the subagent which `id`, of a call or a message,
-    /// belongs to. It then begins with the subagent's conversation. The agent
-    /// does not say which call started that: subagents begin in the order they
-    /// were started in. A replayed chat says it in the answer to the call.
+    /// belongs to. It then begins with the subagent's conversation. A replayed
+    /// chat says in the answer to a call which ones that started.
     fn started_by(&mut self, id: &str) -> Option<String> {
         let conversation = conversation_of(id)?;
         if let Some(call) = self.subagents.get(conversation) {
             return Some(call.clone());
         }
-        let call = self.starting.pop_front()?;
+        let call = self.starter(conversation)?;
         self.subagents.insert(conversation.to_string(), call.clone());
         Some(call)
     }
 
-    fn subagent(&mut self, id: &str, update: &Value, said: &mut Said) {
+    /// The call that started a subagent which nothing has come of yet. The agent
+    /// does not say it. The program writes for each subagent who has started it
+    /// and as what, and the log of a workflow names its agents. Others begin in
+    /// the order they were started in.
+    fn starter(&mut self, conversation: &str) -> Option<String> {
+        let (mut of, mut role) = (None, None);
+        if let Some(chat) = &self.chat {
+            let all = std::iter::once(None).chain(self.subagents.keys().map(Some));
+            for parent in all {
+                if let Some(about) = conversations::subagent(&chat.account, parent.unwrap_or(&chat.id), conversation) {
+                    (of, role) = (Some(parent.cloned()), Some(about));
+                    break;
+                }
+            }
+        }
+        if of.is_none() {
+            if let Some(running) = self.runs.iter().find(|running| running.run.has(conversation)).or(self.runs.last()) {
+                return Some(running.run.call.clone());
+            }
+        }
+        let is_of = |starting: &Starting| of.as_ref().is_none_or(|of| *of == starting.of);
+        let place_in = |starting: &Starting| starting.agents.iter().position(|agent| role.as_ref() == Some(agent));
+        let exact = self.starting.iter().position(|starting| is_of(starting) && place_in(starting).is_some());
+        let place = exact.or_else(|| self.starting.iter().position(is_of))?;
+        let starting = &mut self.starting[place];
+        let agent = place_in(starting).unwrap_or(0);
+        starting.agents.remove(agent);
+        let call = starting.call.clone();
+        if starting.agents.is_empty() {
+            self.starting.remove(place);
+        }
+        Some(call)
+    }
+
+    /// A workflow's call, which is over when its run is.
+    fn workflow(&mut self, id: &str, update: &Value, said: &mut Said) {
+        let Some(chat) = &mut self.chat else { return };
+        let place = self.runs.iter().position(|running| running.run.call == id);
+        let ended = update["status"].as_str().filter(|status| ["completed", "failed"].contains(status));
+        match (place, ended) {
+            (None, None) if update["sessionUpdate"] == "tool_call" => {
+                let input = update["rawInput"].clone();
+                self.runs.push(Running { run: workflows::Run::new(&chat.account, id, &input), input, gave: None, looked: None });
+            }
+            (Some(place), Some(ended)) => {
+                let mut running = self.runs.remove(place);
+                chat.look_at(&mut running);
+                let words = running.gave.as_ref().map(|gave| gave.said.clone());
+                // One that was stopped fails without a reason.
+                let state = match update["rawOutput"].as_str() {
+                    _ if ended == "completed" => State::Done(words.as_deref().unwrap_or_default()),
+                    Some(why) => State::Failed(why),
+                    None => State::Stopped,
+                };
+                said.run = running.run.told(state);
+                if ended == "completed" {
+                    said.answer = said.run.as_ref().and_then(|run| run.result.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// How far a run is that was not looked at for a while.
+    fn progress(&mut self) -> Option<reader::Run> {
+        let chat = self.chat.as_mut()?;
+        let running = self.runs.iter_mut().find(|running| running.looked.is_none_or(|looked| looked.elapsed() >= LOOK_EVERY))?;
+        chat.look_at(running);
+        running.looked = running.run.log.is_some().then(Instant::now);
+        running.run.told(State::Running)
+    }
+
+    fn subagent(&mut self, id: &str, name: &str, update: &Value, said: &mut Said) {
         let status = update["status"].as_str();
         if update["sessionUpdate"] == "tool_call" {
-            self.starting.push_back(id.to_string());
-            self.begun.push(id.to_string());
+            // A question about the call comes with the call again.
+            if !self.begun.iter().any(|call| call == id) {
+                let agents = calls::started(name, &update["rawInput"]);
+                self.starting.push(Starting { call: id.to_string(), of: conversation_of(id).map(str::to_string), agents });
+                self.begun.push(id.to_string());
+            }
             let input = said.call.as_ref().map(|call| &call.input).unwrap_or(&Value::Null);
             said.subagent = Some(Subagent {
                 task: [&input["description"], &input["prompt"]].into_iter().find_map(Value::as_str).map(str::to_string),
@@ -136,13 +301,13 @@ impl AntigravityReader {
             });
         }
         if status == Some("failed") {
-            self.starting.retain(|call| call != id);
+            self.starting.retain(|starting| starting.call != id);
         }
         // The call is over once the subagent has begun, and the turn once the
         // subagent has answered.
         said.ends_with_turn = status == Some("completed");
         if let Some(begun) = update["rawOutput"][BEGUN].as_array() {
-            self.starting.retain(|call| call != id);
+            self.starting.retain(|starting| starting.call != id);
             let begun = begun.iter().filter_map(Value::as_str);
             self.subagents.extend(begun.map(|conversation| (conversation.to_string(), id.to_string())));
             said.answer = Some(String::new());

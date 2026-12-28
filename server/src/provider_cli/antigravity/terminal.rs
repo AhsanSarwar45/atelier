@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::transcript::{self, About, Kind, Step};
-use super::{calls, conversations, Antigravity, ABOUT};
+use super::{calls, conversations, summaries, Antigravity, ABOUT};
 use crate::launch::{self, Purpose};
 use crate::provider_cli::terminal_chats::TerminalChats;
 use crate::workbench::external::{short_detail, stamp_ms, ActivityAtEnd, ExternalClient, ExternalDoing, ExternalSession, ProviderActivity};
@@ -31,7 +31,11 @@ impl TerminalChats for Antigravity {
         open.filter_map(|(account, id, file)| {
             let pids = locks.owners(&file).filter(|pids| !pids.is_empty())?;
             let record = transcript::of(&conversations::brain(account, &id));
-            let activity = record.map_or_else(ProviderActivity::unknown, |record| activity(&record, now_ms));
+            let mut activity = record.map_or_else(ProviderActivity::unknown, |record| activity(&record, now_ms));
+            // A call that is not answered runs, or waits for the user's permission.
+            if matches!(activity.doing, ExternalDoing::Running | ExternalDoing::Helping) && summaries::waits(account, &id) {
+                activity.doing = ExternalDoing::Waiting;
+            }
             Some(ExternalSession {
                 provider: ABOUT.id,
                 id,
@@ -244,6 +248,13 @@ mod tests {
         assert!(is_open(account.path(), CHAT));
         let [found] = &open()[..] else { panic!("one conversation is open") };
         assert_eq!((found.id.as_str(), found.doing, &found.pids), (CHAT, ExternalDoing::Thinking, &BTreeSet::from([std::process::id()])));
+
+        keep(account.path(), CHAT, &lines(&[asks("Build"), answers("", &[("run_command", json!({"CommandLine": "make"}))])]));
+        summaries::write(account.path(), &[[CHAT, "Build", "", "", "", "", ""]]);
+        let now = || (open()[0].doing, open()[0].detail.clone());
+        assert_eq!(now(), (ExternalDoing::Running, Some("make".into())));
+        summaries::wait(account.path(), CHAT, true);
+        assert_eq!(now(), (ExternalDoing::Waiting, Some("make".into())), "the user is asked whether it may run");
         locked.unlock().unwrap();
         assert!(open().is_empty());
     }

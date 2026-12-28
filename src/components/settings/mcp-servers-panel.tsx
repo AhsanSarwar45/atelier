@@ -28,6 +28,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSource, SettingsScope } from '@/workbench/protocol';
+import { ProviderCannot } from '@/workbench/provider-cannot';
 import { useProviderName } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
@@ -495,6 +496,7 @@ export function McpServersPanel({
             </div>
           );
         })}
+        {servers.some((s) => s.transport !== 'stdio') && <ProviderCannot provider={provider} ability="mcpSignIn" className="p-3" />}
       </SettingsGroup>
       {elsewhere.length > 0 && (
         <SettingsGroup

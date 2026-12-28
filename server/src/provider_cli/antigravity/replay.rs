@@ -10,13 +10,15 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use super::reader::{conversation_of, BEGUN};
+use super::reading::Reading;
 use super::transcript::{self, About, Kind, Step};
-use super::{calls, conversations, failure, terminal, ABOUT, PLAN};
+use super::workflows::{self, State};
+use super::{calls, failure, terminal, ABOUT, PLAN};
 use crate::provider_cli::failure::{Failure, Kind as FailureKind};
-use crate::provider_cli::reader::{Report, TokenTally};
+use crate::provider_cli::reader::{self, Report, TokenTally};
+use crate::provider_cli::records::{each_line, Place};
 use crate::workbench::acp::normalize::AcpNormalizer;
 use crate::workbench::acp::plans::PlanAnswer;
-use crate::workbench::external::LineTail;
 use crate::workbench::protocol::Event;
 
 /// The size of the context window, which the agent says of every model.
@@ -29,7 +31,11 @@ pub struct Replay {
     normalizer: AcpNormalizer,
     /// The conversation itself, and then its subagents.
     lanes: Vec<Lane>,
+    /// The runs of workflows that go on, by their task.
+    runs: HashMap<String, workflows::Run>,
     turn: Option<Turn>,
+    /// The last answer of the conversation itself called nothing.
+    rests: bool,
     /// The plan that the user has not answered yet.
     plan: Option<String>,
     /// The last step of the conversation itself, and when it began.
@@ -37,34 +43,34 @@ pub struct Replay {
     /// When a call began that no result tells the time of yet: now, when the
     /// steps are read as they are written.
     now: Option<String>,
-    events: Vec<Value>,
+    /// Which of the lanes is read.
+    speaking: usize,
+    /// What is not handed out yet, with the lane it is from.
+    events: Vec<(usize, Value)>,
 }
 
 /// One conversation of the chat.
 #[derive(Default)]
 struct Lane {
-    /// Its id, and the call that began it, when it is a subagent's.
-    begun: Option<(String, String)>,
+    /// A subagent, and the call that began it.
+    begun: Option<(Reading, String)>,
+    /// It belongs to a swarm. Nobody is told when such an agent has answered,
+    /// and others may write to it later.
+    in_swarm: bool,
     shortened: bool,
     /// The calls of the last answer that have no result yet, in order.
     waiting: VecDeque<Asked>,
     /// The commands that run in the background, by their task.
     tasks: HashMap<String, Asked>,
-    /// The transcript of a subagent, and the rest of it. None until there is
-    /// one.
-    transcript: Option<PathBuf>,
-    rest: Option<LineTail>,
     answered: bool,
-    spent: TokenTally,
-    calls: i64,
-    model: Option<String>,
-    times: Option<(String, String)>,
 }
 
 struct Asked {
     id: String,
     name: String,
     input: Value,
+    /// What was said when it began, as long as nothing tells the time of it.
+    told: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -86,23 +92,60 @@ impl Replay {
             conversation,
             normalizer,
             lanes: vec![Lane { shortened: transcript::is_shortened(record), ..Lane::default() }],
+            runs: HashMap::new(),
             turn: None,
+            rests: false,
             plan: None,
             last: None,
             now: None,
+            speaking: 0,
             events: Vec::new(),
         }
     }
 
     /// The events of these steps, and of what the subagents did meanwhile.
     pub fn read(&mut self, steps: &[Step]) -> Vec<Value> {
+        self.go_on(steps);
+        self.look_around()
+    }
+
+    /// Read steps that are in the chat already. What the subagents that are
+    /// still at work did is told again: how much of it the chat has, nobody
+    /// knows. An event that it has is the same one, and is left out there.
+    pub fn read_again(&mut self, steps: &[Step]) -> Vec<Value> {
+        self.go_on(steps);
+        let lanes = &self.lanes;
+        self.events.retain(|(lane, _)| *lane > 0 && (lanes[*lane].in_swarm || !lanes[*lane].answered));
+        self.look_around()
+    }
+
+    fn go_on(&mut self, steps: &[Step]) {
         self.steps(0, steps);
         for lane in 1..self.lanes.len() {
-            if !self.lanes[lane].answered {
+            if !self.lanes[lane].answered || self.lanes[lane].in_swarm {
                 self.catch_up(lane);
             }
         }
-        std::mem::take(&mut self.events)
+    }
+
+    /// Say what no step of the conversation itself tells: how far the workflows
+    /// are, and that the last thing it waited for is over.
+    fn look_around(&mut self) -> Vec<Value> {
+        let at = self.now.clone().or_else(|| self.last.clone().map(|(_, at)| at)).unwrap_or_default();
+        let far: Vec<_> = self.runs.values_mut().filter_map(|run| run.told(State::Running)).collect();
+        for run in far {
+            self.run(&run, &at);
+        }
+        if self.rests && !self.works_in_the_background() {
+            let ended = self.lanes.iter().filter_map(|lane| lane.begun.as_ref()?.0.ended());
+            let at = ended.chain(self.last.as_ref().map(|(_, at)| at.as_str())).max().unwrap_or_default().to_string();
+            self.end_turn(&at);
+        }
+        self.hand_out()
+    }
+
+    fn hand_out(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.events).into_iter().map(|(_, event)| event).collect()
     }
 
     /// The same for steps that were written just now.
@@ -115,13 +158,14 @@ impl Replay {
     /// or no program has the conversation open any more.
     pub fn close_if_over(&mut self) -> Vec<Value> {
         let (Some(turn), Some((_, at))) = (&self.turn, self.last.clone()) else { return Vec::new() };
-        let transcripts = self.lanes.iter().filter_map(|lane| lane.transcript.as_deref()).chain([&*self.record]);
-        let quiet = transcripts.filter_map(|transcript| transcript.metadata().ok()?.modified().ok()?.elapsed().ok()).min();
+        let subagents = self.lanes.iter_mut().filter_map(|lane| lane.begun.as_mut()?.0.record().map(Path::to_path_buf));
+        let written = subagents.chain(self.runs.values().filter_map(|run| run.log.clone())).chain([self.record.clone()]);
+        let quiet = written.filter_map(|file| file.metadata().ok()?.modified().ok()?.elapsed().ok()).min();
         if quiet.is_none_or(|quiet| quiet < terminal::GIVES_UP_AFTER) || (turn.failed.is_none() && terminal::is_open(&self.account, &self.conversation)) {
             return Vec::new();
         }
         self.end_turn(&at);
-        std::mem::take(&mut self.events)
+        self.hand_out()
     }
 
     pub fn last_step(&self) -> Option<i64> {
@@ -129,6 +173,7 @@ impl Replay {
     }
 
     fn steps(&mut self, lane: usize, steps: &[Step]) {
+        let spoke = std::mem::replace(&mut self.speaking, lane);
         for (place, step) in steps.iter().enumerate() {
             let at = step.at();
             match step.kind() {
@@ -148,13 +193,15 @@ impl Replay {
                 Kind::Failure if lane == 0 => self.turn.get_or_insert_default().failed = Some(step.failure().to_string()),
                 _ => {}
             }
+            let answered = step.kind() == Kind::Answer && self.lanes[lane].waiting.is_empty();
             if lane == 0 {
+                self.rests = answered;
                 self.last = Some((step.index(), at));
-            } else {
-                let times = self.lanes[lane].times.get_or_insert_with(|| (at.clone(), String::new()));
-                times.1 = step.result().1.unwrap_or(at);
+            } else if self.lanes[lane].in_swarm {
+                self.lanes[lane].answered = answered;
             }
         }
+        self.speaking = spoke;
     }
 
     fn message(&mut self, step: &Step, at: &str) {
@@ -172,10 +219,10 @@ impl Replay {
         }
         if let Some(plan) = self.plan.take() {
             let answer = if words.trim().eq_ignore_ascii_case(PLAN.approved) { PlanAnswer::Approved } else { PlanAnswer::Changes(words.to_string()) };
-            self.events.push(json!({
+            self.events.push((self.speaking, json!({
                 "type": "plan.resolved", "proposalId": plan, "status": answer.status(),
                 "actionId": answer.action(), "feedback": answer.feedback(), "at": at,
-            }));
+            })));
         }
         self.turn = Some(Turn::default());
     }
@@ -184,33 +231,35 @@ impl Replay {
     /// say it.
     fn answer(&mut self, lane: usize, step: &Step, at: &str, began: Vec<Option<String>>) {
         let id = |rest: String| match &self.lanes[lane].begun {
-            Some((conversation, _)) => format!("{conversation}:{rest}"),
+            Some((subagent, _)) => format!("{}:{rest}", subagent.conversation),
             None => rest,
         };
         let message = id(format!("step-{}", step.index()));
         let asked = step.calls(self.lanes[lane].shortened).into_iter();
-        let asked: Vec<Asked> = asked.map(|(call, name, input)| Asked { id: id(call), name, input }).collect();
+        let mut asked: Vec<Asked> = asked.map(|(call, name, input)| Asked { id: id(call), name, input, told: Vec::new() }).collect();
         for (kind, field) in [("agent_thought_chunk", "thinking"), ("agent_message_chunk", "content")] {
             if !step.field(field).is_empty() {
                 self.tell(json!({"sessionUpdate": kind, "messageId": message, "content": {"type": "text", "text": step.field(field)}}), at);
             }
         }
-        for (place, asked) in asked.iter().enumerate() {
+        for (place, asked) in asked.iter_mut().enumerate() {
             let (kind, title, path) = transcript::shown(&asked.name, &asked.input);
-            let began = began.get(place).cloned().flatten().or_else(|| self.now.clone());
+            let known = began.get(place).cloned().flatten();
+            let is_known = known.is_some();
+            let began = known.or_else(|| self.now.clone());
+            let before = self.events.len();
             self.tell(json!({
                 "sessionUpdate": "tool_call", "toolCallId": asked.id, "name": asked.name, "status": "in_progress",
                 "kind": kind, "title": title, "rawInput": asked.input,
                 "locations": path.map(|path| json!([{"path": path}])),
             }), began.as_deref().unwrap_or(at));
+            if lane > 0 && !is_known {
+                asked.told = self.events[before..].iter().map(|(_, event)| event.clone()).collect();
+            }
             self.works_again(asked);
         }
         let (spent, last) = (step.tokens(), asked.is_empty());
-        let of = &mut self.lanes[lane];
-        of.spent.add(&spent);
-        of.calls += asked.len() as i64;
-        of.model = Some(step.model().0.to_string()).filter(|model| !model.is_empty()).or(of.model.take());
-        of.waiting = asked.into();
+        self.lanes[lane].waiting = asked.into();
         if lane > 0 {
             return;
         }
@@ -228,7 +277,7 @@ impl Replay {
     /// Whether the agent is told of something that it waits for.
     fn works_in_the_background(&self) -> bool {
         self.lanes[1..].iter().any(|subagent| !subagent.answered)
-            || self.lanes[0].tasks.values().any(|command| command.input["IsDaemon"] != true)
+            || self.lanes[0].tasks.values().any(|task| task.input["IsDaemon"] != true)
     }
 
     /// A subagent that has answered goes on once it is written to, and one that
@@ -241,17 +290,30 @@ impl Replay {
         };
         let is_named = |id: &str| named == id || named.as_array().is_some_and(|all| all.iter().any(|named| named == id));
         for lane in &mut self.lanes[1..] {
-            if lane.begun.as_ref().is_some_and(|(id, _)| is_named(id)) {
+            if lane.begun.as_ref().is_some_and(|(subagent, _)| is_named(&subagent.conversation)) {
                 lane.answered = answered;
             }
         }
     }
 
     fn result(&mut self, lane: usize, step: &Step, at: &str) {
-        let Some(asked) = self.lanes[lane].waiting.pop_front() else { return };
-        let (_, ended, text) = step.result();
+        let Some(mut asked) = self.lanes[lane].waiting.pop_front() else { return };
+        let (began, ended, text) = step.result();
+        // Whoever reads these steps again later knows the time from the start,
+        // and must say the same then.
+        if let Some(began) = began {
+            for mut event in std::mem::take(&mut asked.told) {
+                event["at"] = json!(began);
+                self.events.push((lane, event));
+            }
+        }
         if step.is("RUNNING") {
             if let Some(task) = transcript::task(text) {
+                if asked.name == calls::WORKFLOW {
+                    let mut run = workflows::Run::new(&self.account, &asked.id, &asked.input);
+                    run.log = workflows::log_of(&self.account, task);
+                    self.runs.insert(task.to_string(), run);
+                }
                 self.lanes[lane].tasks.insert(task.to_string(), asked);
             }
             return;
@@ -261,31 +323,63 @@ impl Replay {
         if lane == 0 && step.is("CANCELED") {
             self.turn.get_or_insert_default().canceled = true;
         }
-        if asked.name != calls::SUBAGENT || !done {
-            let text = if text.trim().is_empty() { step.field("error") } else { text };
+        let text = if text.trim().is_empty() { step.field("error") } else { text };
+        if asked.name == calls::WORKFLOW {
+            let run = workflows::Run::new(&self.account, &asked.id, &asked.input);
+            let state = match done {
+                true => State::Done(text),
+                false if step.is("CANCELED") => State::Stopped,
+                false => State::Failed(text),
+            };
+            return self.run_over(&asked, run, state, at);
+        }
+        if !done || calls::started(&asked.name, &asked.input).is_empty() {
             return self.over(&asked, done, text, at);
         }
         let begun = transcript::begun(text);
         self.tell_result(&asked, json!({"status": "completed", "rawOutput": {BEGUN: begun}}), at);
         for conversation in begun {
-            self.lanes.push(Lane { begun: Some((conversation.to_string(), asked.id.clone())), ..Lane::default() });
+            let subagent = Reading::new(&self.account, conversation);
+            self.lanes.push(Lane { begun: Some((subagent, asked.id.clone())), in_swarm: asked.name == calls::SWARM, ..Lane::default() });
             self.catch_up(self.lanes.len() - 1);
         }
+    }
+
+    /// Say that a workflow's call is over, and with it the run.
+    fn run_over(&mut self, asked: &Asked, mut run: workflows::Run, state: State, at: &str) {
+        let told = run.told(state);
+        let result = told.as_ref().and_then(|run| run.result.as_deref());
+        match state {
+            State::Failed(why) => self.over(asked, false, why, at),
+            State::Stopped => self.over(asked, false, "", at),
+            _ => self.over(asked, true, result.unwrap_or_default(), at),
+        }
+        if let Some(run) = told {
+            self.run(&run, at);
+        }
+    }
+
+    fn run(&mut self, run: &reader::Run, at: &str) {
+        let events = self.normalizer.run("", ABOUT.id, &Value::Null, run);
+        self.keep(events, at);
     }
 
     fn notices(&mut self, lane: usize, step: &Step, at: &str) {
         for notice in step.notices() {
             match notice.about {
                 About::Subagent(id) => {
-                    let named = |lane: &Lane| lane.begun.as_ref().is_some_and(|(conversation, _)| conversation == id);
+                    let named = |lane: &Lane| lane.begun.as_ref().is_some_and(|(subagent, _)| subagent.conversation == id);
                     if let Some(subagent) = self.lanes.iter().position(named) {
                         self.catch_up(subagent);
-                        self.lanes[subagent].answered = true;
+                        self.lanes[subagent].answered |= !self.lanes[subagent].in_swarm;
                     }
                 }
                 About::Task { id, finished, output } => {
-                    if let Some(asked) = self.lanes[lane].tasks.remove(id) {
-                        self.over(&asked, finished, output, notice.at.as_deref().unwrap_or(at));
+                    let Some(asked) = self.lanes[lane].tasks.remove(id) else { continue };
+                    let at = notice.at.as_deref().unwrap_or(at);
+                    match self.runs.remove(id) {
+                        Some(run) => self.run_over(&asked, run, if finished { State::Done(output) } else { State::Failed(transcript::why(output)) }, at),
+                        None => self.over(&asked, finished, output, at),
                     }
                 }
             }
@@ -294,15 +388,9 @@ impl Replay {
 
     /// Read what a subagent wrote since the last time.
     fn catch_up(&mut self, lane: usize) {
-        let Some((conversation, _)) = &self.lanes[lane].begun else { return };
-        if self.lanes[lane].rest.is_none() {
-            let Some(found) = transcript::of(&conversations::brain(&self.account, conversation)) else { return };
-            self.lanes[lane].shortened = transcript::is_shortened(&found);
-            self.lanes[lane].rest = Some(LineTail::new(&found));
-            self.lanes[lane].transcript = Some(found);
-        }
-        let lines = self.lanes[lane].rest.as_mut().and_then(|rest| rest.grown().ok()).unwrap_or_default().lines;
-        let steps: Vec<Step> = lines.iter().filter_map(|line| Step::read(line)).collect();
+        let Some((subagent, _)) = &mut self.lanes[lane].begun else { return };
+        let steps = subagent.new_steps();
+        self.lanes[lane].shortened = subagent.is_shortened();
         self.steps(lane, &steps);
     }
 
@@ -326,11 +414,8 @@ impl Replay {
         let before = self.events.len();
         self.tell(update, at);
         // The arguments are told once, when the call begins.
-        let mut place = 0;
-        self.events.retain(|event| {
-            place += 1;
-            place <= before || event["type"] != "tool.started"
-        });
+        let told = self.events.split_off(before);
+        self.events.extend(told.into_iter().filter(|(_, event)| event["type"] != "tool.started"));
     }
 
     fn end_turn(&mut self, at: &str) {
@@ -345,9 +430,10 @@ impl Replay {
         let failed = turn.failed.map(|error| failure::read(&error).unwrap_or_else(|| Failure::new(FailureKind::Other, error)));
         self.normalizer.on_record(self.reports());
         let events = self.normalizer.finish_turn_with("", ABOUT.id, &ended, failed.or(told));
+        let before = self.events.len();
         self.keep(events, at);
-        let proposed = self.events.iter().rev().find(|event| event["type"] == "plan.proposed");
-        self.plan = proposed.and_then(|event| event["proposalId"].as_str()).map(str::to_string).or(self.plan.take());
+        let proposed = self.events[before..].iter().rev().find(|(_, event)| event["type"] == "plan.proposed");
+        self.plan = proposed.and_then(|(_, event)| event["proposalId"].as_str()).map(str::to_string).or(self.plan.take());
     }
 
     fn tell(&mut self, update: Value, at: &str) {
@@ -367,7 +453,7 @@ impl Replay {
                 event.shift_remove(field);
             }
             event.insert("at".into(), json!(at));
-            self.events.push(Value::Object(event));
+            self.events.push((self.speaking, Value::Object(event)));
         }
     }
 
@@ -376,16 +462,13 @@ impl Replay {
     fn reports(&self) -> HashMap<String, Report> {
         let mut reports: HashMap<String, Report> = HashMap::new();
         for lane in &self.lanes {
-            let Some((_, call)) = &lane.begun else { continue };
-            let usage = &mut reports.entry(call.clone()).or_default().usage;
-            let times = lane.times.as_ref().map(|(began, ended)| [began, ended].map(|time| chrono::DateTime::parse_from_rfc3339(time).ok()));
-            if let Some([Some(began), Some(ended)]) = times {
-                usage.seconds = usage.seconds.max((ended - began).num_seconds());
-            }
-            usage.tokens += lane.spent.total;
-            usage.calls += lane.calls;
+            let Some((subagent, call)) = &lane.begun else { continue };
+            let (usage, used) = (&mut reports.entry(call.clone()).or_default().usage, subagent.usage());
+            usage.seconds = usage.seconds.max(used.seconds);
+            usage.tokens += used.tokens;
+            usage.calls += used.calls;
             if usage.model.is_null() {
-                usage.model = json!(lane.model);
+                usage.model = used.model;
             }
         }
         reports
@@ -395,25 +478,15 @@ impl Replay {
 /// What the subagents did that `calls` started. The agent gives a call another
 /// id in its transcript than it does over ACP, but the order is the same there:
 /// `begun` are all the calls that started one since the program runs, and the
-/// last ones of the transcript.
-pub fn subagents(record: &Path, begun: &[String], calls: &[String]) -> HashMap<String, Report> {
-    let is_own = |call: &&String| conversation_of(call).is_none();
-    let Some(first) = begun.iter().position(|call| calls.contains(call)) else { return HashMap::new() };
-    // A subagent may have started one itself.
-    let first = begun[..=first].iter().rposition(|call| is_own(&call)).unwrap_or(first);
-    let mut wanted = begun[first..].iter().filter(is_own).count();
-    let (steps, shortened) = (transcript::steps(record), transcript::is_shortened(record));
-    let mut from = steps.len();
-    while wanted > 0 && from > 0 {
-        from -= 1;
-        let starts = steps[from].calls(shortened).iter().filter(|(_, name, _)| name == calls::SUBAGENT).count();
-        wanted = wanted.saturating_sub(starts);
-    }
+/// last ones of the transcript. `from` is where the turn begins there.
+pub fn subagents(record: &Path, from: u64, begun: &[String], calls: &[String]) -> HashMap<String, Report> {
+    let mut steps = Vec::new();
+    each_line(record, Place { byte: from, line: 0 }, |_, line| steps.extend(Step::read(line)));
     let mut replay = Replay::new(record, PathBuf::new());
-    replay.steps(0, &steps[from..]);
+    replay.steps(0, &steps);
     let reports = replay.reports();
     replay.end_turn("");
-    let of_type = |kind: &'static str| replay.events.iter().filter(move |event| event["type"] == kind);
+    let of_type = |kind: &'static str| replay.events.iter().map(|(_, event)| event).filter(move |event| event["type"] == kind);
     let told: Vec<&str> = of_type("agent.started").filter_map(|event| event["agentId"].as_str()).collect();
     let find = |call: &String| {
         let beside = |other: &str| conversation_of(other) == conversation_of(call);

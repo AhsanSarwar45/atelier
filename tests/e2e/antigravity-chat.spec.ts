@@ -1,0 +1,176 @@
+/**
+ * Antigravity from the first click to a finished turn, and its place in the
+ * settings: the same screens as every other provider, with what is its own.
+ *
+ * Its program is a stand-in that sends the messages the real one sent, so no
+ * network, account or model is needed.
+ *
+ *   mkdir -p "$PWD/tests/.agy-fake"
+ *   AGY_PATH="$PWD/server/tests/fixtures/agy/agy" AGY_FAKE_DIR="$PWD/tests/.agy-fake" \
+ *     scripts/workbench-e2e.sh tests/e2e/antigravity-chat.spec.ts
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+const FAKE = process.env.AGY_FAKE_DIR ?? '';
+const SHOT = (name: string) => join(process.env.SHOTS ?? 'tests/results', `antigravity-${name}.png`);
+const DESKTOP = { width: 1280, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+test.beforeEach(async ({ page }) => {
+  test.skip(!FAKE, 'needs the stand-in for Antigravity; see the comment above');
+  test.setTimeout(150_000);
+  writeFileSync(join(FAKE, 'keyring.json'), JSON.stringify({ email: 'first@example.com', plan: 'Google AI Pro' }));
+  // The run's own home starts signed out, so that no real keyring is asked. The stand-in has its own.
+  const home = resolve(process.env.ATELIER_ANTIGRAVITY_HOME ?? '');
+  expect(home.startsWith(resolve(process.env.WORKBENCH_E2E_RUN ?? 'no-run') + sep), `${home} is the run's own`).toBe(true);
+  rmSync(join(home, 'antigravity-cli/cache/antigravity-keyring-unavailable'), { force: true });
+  await page.setViewportSize(DESKTOP);
+  // This computer's own provider CLIs may be out of date, and that notice covers buttons.
+  await page.route(/\/api\/providers\/updates/, (route) => route.fulfill({ json: [] }));
+  await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    url.searchParams.set('include_test', 'true');
+    await route.continue({ url: url.toString() });
+  });
+});
+
+/** A repository with a hook and an MCP server of its own, as a project of the app. */
+async function withRepository(name: string, request: APIRequestContext, run: (project: { id: string; path: string }) => Promise<void>) {
+  const root = join(__dirname, '..', `.workbench-run-antigravity-${name}`);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(join(root, '.agents'), { recursive: true });
+  writeFileSync(join(root, '.agents/hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo started' }] }] } }));
+  writeFileSync(join(root, '.agents/mcp_config.json'), JSON.stringify({ mcpServers: { notes: { command: 'true', args: ['--stdio'] } } }));
+  execFileSync('git', ['init', '-q', '-b', 'main', root]);
+  const made = await request.post('/api/projects', { data: { name: `antigravity ${name}`, path: root, isTest: true } });
+  expect(made.status(), await made.text()).toBe(201);
+  const project = (await made.json()) as { id: string; path: string };
+  try {
+    await run(project);
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function say(page: Page, text: string) {
+  await page.getByTestId('composer-frame').locator('.cm-content').click();
+  await page.keyboard.type(text);
+  await page.getByTestId('send-button').click();
+}
+
+const transcript = (page: Page) => page.getByTestId('transcript');
+
+test('a chat asks about the repository, works, asks, plans and stops at a limit', async ({ page, request }) => {
+  await withRepository('chat', request, async (project) => {
+    await page.goto(`/project?id=${project.id}&tab=chat`);
+    await page.getByTestId('new-chat').first().click();
+    await page.getByTestId('new-chat-provider-antigravity').click();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: SHOT('new-chat') });
+    await page.getByRole('button', { name: 'Start chat' }).click();
+
+    // Nothing of the repository runs before it is trusted.
+    const trust = page.getByTestId('permission-card');
+    await expect(trust).toContainText('.agents/hooks.json', { timeout: 60_000 });
+    await expect(trust).toContainText('.agents/mcp_config.json');
+    await page.screenshot({ path: SHOT('trust') });
+    await page.setViewportSize(PHONE);
+    await page.screenshot({ path: SHOT('trust-phone') });
+    await page.setViewportSize(DESKTOP);
+    await trust.getByRole('button', { name: 'Trust and start' }).click();
+
+    // Its models are Google's only.
+    await say(page, 'SCENE-HELLO');
+    await expect(transcript(page)).toContainText('Hello from Gemini.', { timeout: 60_000 });
+    await page.getByTestId('model-picker').click();
+    const models = page.getByTestId('model-picker-option');
+    await expect(models.nth(1)).toBeVisible();
+    const names = await models.allInnerTexts();
+    expect(names.join(' ')).toMatch(/Gemini/);
+    expect(names.join(' ')).not.toMatch(/Claude|Opus|Sonnet/);
+    await page.screenshot({ path: SHOT('models') });
+    await page.keyboard.press('Escape');
+
+    // An edit and a command wait for permission, and the checklist follows.
+    await say(page, 'SCENE-WORK');
+    const permission = page.getByTestId('permission-card');
+    await expect(permission).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: SHOT('permission') });
+    await page.getByTestId('permission-allow').click();
+    await expect(permission).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('permission-allow').click();
+    await expect(transcript(page)).toContainText('All done.', { timeout: 30_000 });
+    await page.screenshot({ path: SHOT('turn') });
+
+    // A question is answered with a choice.
+    await say(page, 'SCENE-QUESTION');
+    const question = page.getByTestId('question-card');
+    await expect(question).toContainText('Which color?', { timeout: 30_000 });
+    await page.screenshot({ path: SHOT('question') });
+    await question.getByText('Blue').click();
+    await question.getByRole('button', { name: /^(Send|Submit|Answer)/ }).click();
+    await expect(transcript(page)).toContainText('You chose 2.', { timeout: 30_000 });
+
+    // A subagent has its own row.
+    await say(page, 'SCENE-HELPER');
+    await expect(transcript(page)).toContainText('The helper found them.', { timeout: 30_000 });
+    await page.screenshot({ path: SHOT('subagent') });
+
+    // A plan waits for approval.
+    await say(page, 'SCENE-PLAN');
+    const plan = page.getByTestId('plan-card');
+    await expect(plan).toContainText('Add a.txt', { timeout: 30_000 });
+    await page.screenshot({ path: SHOT('plan') });
+    await plan.getByRole('button').first().click();
+
+    // A reached limit is said as one, with its reset time.
+    await expect(page.getByTestId('send-button')).toBeVisible({ timeout: 30_000 });
+    await say(page, 'SCENE-LIMIT');
+    await expect(transcript(page)).toContainText(/limit/i, { timeout: 60_000 });
+    await page.screenshot({ path: SHOT('limit') });
+
+    // All of it is there after a reload.
+    await page.reload();
+    await expect(transcript(page)).toContainText('All done.', { timeout: 60_000 });
+    await expect(transcript(page)).toContainText('Hello from Gemini.');
+  });
+});
+
+test('accounts, usage, limits and settings show it as they show the others', async ({ page }) => {
+  await page.goto('/settings?section=accounts');
+  const accounts = page.getByTestId('accounts-antigravity');
+  await expect(accounts).toContainText('first@example.com', { timeout: 60_000 });
+  await accounts.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: SHOT('accounts') });
+
+  // A second account signs in beside the first.
+  await page.getByTestId('account-add-antigravity').click();
+  await page.getByTestId('account-new-antigravity').fill('Second');
+  await page.getByTestId('account-new-confirm').click();
+  const dialog = page.getByTestId('account-signin-dialog');
+  await expect(dialog.getByTestId('account-signin-code')).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: SHOT('sign-in') });
+  await dialog.getByTestId('account-signin-code').fill('code-for-second');
+  await page.keyboard.press('Enter');
+  await expect(accounts).toContainText('second@example.com', { timeout: 30_000 });
+  await expect(accounts).toContainText('first@example.com');
+  await page.screenshot({ path: SHOT('accounts-two') });
+
+  for (const section of ['antigravity', 'limits', 'dependencies']) {
+    await page.goto(`/settings?section=${section}`);
+    await expect(page.getByText('Antigravity').first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: SHOT(`settings-${section}`) });
+  }
+  await page.setViewportSize(PHONE);
+  await page.goto('/settings?section=antigravity');
+  await page.waitForLoadState('networkidle');
+  await page.screenshot({ path: SHOT('settings-antigravity-phone') });
+});

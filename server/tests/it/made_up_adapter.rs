@@ -233,6 +233,7 @@ impl Accounts for MadeUp {
             page: "https://example.com/",
             one_time_code: |_| None,
             asks_for_code: Some("type the code here:"),
+            choice: |_| None,
         }
     }
 
@@ -425,8 +426,12 @@ impl Reader for MadeUpReader {
         Plain.form(schema)
     }
 
-    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report> {
-        Plain.subagents(calls, account, chat)
+    fn kept_in(&mut self, account: &Path, chat: &str) {
+        Plain.kept_in(account, chat);
+    }
+
+    fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report> {
+        Plain.subagents(calls)
     }
 }
 

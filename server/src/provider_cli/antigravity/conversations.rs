@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::run;
+use super::{run, summaries, workflows};
 use crate::provider_cli::{plain, Account};
 
 const WITHIN: Duration = Duration::from_secs(30);
@@ -26,11 +26,13 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
         return Err(format!("{conversation} is not the id of an Antigravity conversation."));
     }
     let all = with_subagents(folder, conversation);
-    let ready = run(&["conversations", "clean", "--yes", conversation])?.unconfirmed(account)?;
+    // It deletes the subagents by itself, but not the agents of workflows.
+    let mut command = vec!["conversations", "clean", "--yes", conversation];
+    command.extend(all.iter().map(String::as_str).filter(|id| *id != conversation));
+    let ready = run(&command)?.unconfirmed(account)?;
     let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
     let said = [&ended.stdout[..], &ended.stderr].map(String::from_utf8_lossy).concat();
-    // It leaves out an open one and still succeeds.
-    if said.contains("active conversation") {
+    if left_out(&said) {
         return Err("The chat is open in another terminal. Close it there first.".into());
     }
     if !ended.status.success() && !said.contains("not found") {
@@ -46,32 +48,52 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
     Ok(())
 }
 
+/// Whether the program says that it deleted nothing because the conversation is
+/// open. It succeeds all the same. A line that names a conversation also has
+/// its title, which may be any words.
+fn left_out(said: &str) -> bool {
+    said.lines().any(|line| line.starts_with("Skipped ") && line.contains("open in another process"))
+}
+
 pub fn is_id(conversation: &str) -> bool {
     Uuid::parse_str(conversation).is_ok()
 }
 
-/// The subagents a conversation started, by the id of the conversation each
-/// one has, with what is kept about it.
-fn subagents(folder: &Path, conversation: &str) -> Vec<(String, Value)> {
-    let kept = brain(folder, conversation).join(".system_generated/subagents");
-    std::fs::read_dir(kept)
+/// Where the program describes each subagent of a conversation.
+fn kept(folder: &Path, conversation: &str) -> PathBuf {
+    brain(folder, conversation).join(".system_generated/subagents")
+}
+
+/// The conversations of the subagents that a conversation started.
+fn subagents(folder: &Path, conversation: &str) -> Vec<String> {
+    std::fs::read_dir(kept(folder, conversation))
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|file| {
             let about: Value = serde_json::from_slice(&std::fs::read(file.path()).ok()?).ok()?;
-            let id = about["conversationId"].as_str().filter(|id| is_id(id))?.to_string();
-            Some((id, about))
+            Some(about["conversationId"].as_str().filter(|id| is_id(id))?.to_string())
         })
         .collect()
 }
 
-/// A conversation and those of its subagents, and of theirs.
+/// The type and the role of a subagent, when this conversation started it.
+pub fn subagent(folder: &Path, conversation: &str, subagent: &str) -> Option<(String, String)> {
+    let about: Value = serde_json::from_slice(&std::fs::read(kept(folder, conversation).join(format!("{subagent}.json"))).ok()?).ok()?;
+    let word = |name: &str| about["subagentDescriptor"][name].as_str().unwrap_or_default().to_string();
+    Some((word("typeName"), word("role")))
+}
+
+/// A conversation and those of its subagents, and of theirs. The agents of its
+/// workflows are among them.
 pub fn with_subagents(folder: &Path, conversation: &str) -> BTreeSet<String> {
+    let started = summaries::started(folder).unwrap_or_default();
     let (mut all, mut next) = (BTreeSet::new(), vec![conversation.to_string()]);
     while let Some(conversation) = next.pop() {
         if all.insert(conversation.clone()) {
-            next.extend(subagents(folder, &conversation).into_iter().map(|(id, _)| id));
+            next.extend(started.iter().filter(|(by, _)| *by == conversation).map(|(_, id)| id.clone()));
+            next.extend(workflows::agents(folder, &conversation));
+            next.extend(subagents(folder, &conversation));
         }
     }
     all
@@ -79,6 +101,7 @@ pub fn with_subagents(folder: &Path, conversation: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::recorded::{account, CHILD, WORK};
     use super::*;
     use serde_json::json;
 
@@ -94,6 +117,24 @@ mod tests {
         let kept = brain(account.path(), &chat).join(".system_generated/subagents");
         std::fs::write(kept.join("other.json"), json!({"conversationId": "../../.."}).to_string()).unwrap();
         assert_eq!(with_subagents(account.path(), &chat), BTreeSet::from([chat, first, second]));
+    }
+
+    #[test]
+    fn an_agent_of_a_workflow_is_part_of_a_conversation() {
+        let account = account();
+        summaries::write(account.path(), &[
+            [WORK, "Look", "", "", "", "", ""],
+            [CHILD, "", "", "", "", "", &WORK.to_uppercase()],
+        ]);
+        assert_eq!(with_subagents(account.path(), WORK), BTreeSet::from([WORK, CHILD].map(str::to_string)));
+        assert_eq!(with_subagents(account.path(), CHILD), BTreeSet::from([CHILD.to_string()]));
+    }
+
+    #[test]
+    fn an_open_conversation_is_left_out() {
+        assert!(left_out("No conversations matched.\nSkipped 1 active conversation(s) currently open in another process.\n"));
+        let deleted = "Matched 1 conversation(s):\n  e90c4ce1  Skipped ones currently open in another process  2 MB\nDeleted 1 conversation(s), reclaimed 2 MB.\n";
+        assert!(!left_out(deleted), "a title with the same words");
     }
 
     #[tokio::test]

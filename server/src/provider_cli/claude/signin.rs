@@ -12,6 +12,7 @@ pub static SIGN_IN: SignIn = SignIn {
     page: "https://",
     one_time_code: |_| None,
     asks_for_code: Some("Paste code here"),
+    choice: |_| None,
 };
 
 /// Through a pipe it answers `email`, `orgId` and `orgName` as `null`.

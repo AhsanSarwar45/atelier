@@ -7,7 +7,7 @@ use crate::provider_cli::capabilities::{SignIn, Who};
 /// accounts could not sign in at once, nor one here and one in a terminal. A
 /// device code binds nothing. It expires in fifteen minutes.
 pub static SIGN_IN: SignIn =
-    SignIn { args: &["login", "--device-auth"], page: "https://", one_time_code, asks_for_code: None };
+    SignIn { args: &["login", "--device-auth"], page: "https://", one_time_code, asks_for_code: None, choice: |_| None };
 
 /// It answers on stderr on some computers and on stdout on others.
 pub static WHO: Who = Who { args: &["login", "status"], in_a_terminal: false, read };

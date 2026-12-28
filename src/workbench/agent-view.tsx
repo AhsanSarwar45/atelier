@@ -37,7 +37,8 @@ import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { withPresented } from '@/workbench/presented';
-import type { AgentControl } from '@/workbench/protocol';
+import type { AgentControl, Provider } from '@/workbench/protocol';
+import { ProviderCannot } from '@/workbench/provider-cannot';
 import { useModelName } from '@/workbench/providers';
 import { AgentSteering, effortNamed, forHowLong, isOver, isWorkflow, kindNamed, KINDS, liveSeconds, spend, STATES, steerable, typeNamed, useNow } from '@/workbench/subagent-panel';
 import { InSubagentPane, TranscriptRow } from '@/workbench/transcript-rows';
@@ -331,11 +332,13 @@ export interface AgentViewProps {
   sessionId: string;
   /** Which steering controls this chat's provider has. None is a real answer. */
   controls: AgentControl[];
+  /** The chat's provider, which says why it cannot stop a subagent. */
+  provider?: Provider;
   mentions: Mentions;
   onClose: () => void;
 }
 
-export function AgentView({ row: opened, items, sessionId, controls, mentions, onClose }: AgentViewProps) {
+export function AgentView({ row: opened, items, sessionId, controls, provider, mentions, onClose }: AgentViewProps) {
   // A workflow has no conversation of its own. It opens onto its agents, and
   // each of those onto its transcript.
   const workflow = isWorkflow(opened);
@@ -563,6 +566,9 @@ export function AgentView({ row: opened, items, sessionId, controls, mentions, o
             terminal is an offer it cannot keep. Stopping it still can, and
             that control is in the header where it always was. */}
         {relaying && <RelayBox row={row} sessionId={sessionId} typing={typing} />}
+        {provider && !isShell && !workflow && !isOver(row.state) && !controls.includes('stop') && (
+          <ProviderCannot provider={provider} ability="stopSubagent" className="border-t border-border/60 px-4 py-3" />
+        )}
 
         {/* Its answer, kept where a reader who opened this to find it looks:
             at the end of what it said, not scrolled back into the chat. Never

@@ -40,7 +40,8 @@ use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter, Failure};
-use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
+use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
+use crate::workbench::provider_settings::rewrite;
 
 pub struct Codex;
 
@@ -333,14 +334,12 @@ impl Defaults for Codex {
     }
 
     fn write(&self, account: &Path, kind: &str, value: Option<&str>, _models: &[Value]) -> Result<(), String> {
-        let file = &account.join(CONFIG);
-        let text = fs::read_to_string(file).unwrap_or_default();
         let key = match kind {
             "model" => "model",
             "effort" => "model_reasoning_effort",
             _ => "approval_policy",
         };
-        atomic_write(file, set_top_level_toml(&text, key, value).as_bytes())
+        rewrite(&account.join(CONFIG), |text| Ok(set_top_level_toml(text.unwrap_or_default(), key, value).into_bytes()))
     }
 
     fn refuses(&self, _kind: &str, _value: &str) -> Option<&'static str> {

@@ -10,6 +10,13 @@ use crate::provider_cli::tools::{self, Call, Mcp};
 pub const CHECKLIST: &str = "update_steps";
 /// The tool that starts a subagent.
 pub const SUBAGENT: &str = "invoke_subagent";
+/// The tool that runs a workflow.
+pub const WORKFLOW: &str = "run_workflow";
+/// The tool that starts agents which work beside each other, and that manages
+/// them.
+pub const SWARM: &str = "swarm";
+/// The tool by which an agent of a workflow gives its answer.
+pub const FINISH: &str = "finish";
 pub const COMMAND: &str = "run_command";
 /// The tool that calls a tool of an MCP server.
 pub const TO_MCP: &str = "call_mcp_tool";
@@ -19,6 +26,23 @@ pub const MCP_TITLE: &str = "MCP Tool ";
 /// What the name of an MCP server's tool begins with, where the model is given
 /// the tool itself: `mcp_<server>_<tool>`.
 const MCP_NAME: &str = "mcp_";
+
+/// The type and the role of each agent that a call starts. The agents of a
+/// workflow are not among them: its script starts those.
+pub fn started(name: &str, input: &Value) -> Vec<(String, String)> {
+    let words = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    match name {
+        SUBAGENT => {
+            let several = input["Subagents"].as_array().filter(|several| !several.is_empty());
+            several.map_or(std::slice::from_ref(input), Vec::as_slice).iter().map(|one| (words(&one["TypeName"]), words(&one["Role"]))).collect()
+        }
+        SWARM if input["action"] == "add" => {
+            let count = input["tasks"].as_array().map(Vec::len).or_else(|| input["n"].as_u64().map(|count| count as usize));
+            vec![("worker".to_string(), format!("Swarm Worker ({})", words(&input["name"]))); count.unwrap_or(1).clamp(1, 100)]
+        }
+        _ => Vec::new(),
+    }
+}
 
 /// The call an update is about.
 pub fn told(update: &Value) -> Option<Call> {
@@ -79,7 +103,8 @@ pub fn call(name: &str, input: Value) -> Call {
         "manage_subagents" => (tools::STOP_AGENT, object([("to", one_or_all(given("ConversationIds")))])),
         "send_message" => (tools::SEND_MESSAGE, object([("to", given("Recipient")), ("prompt", given("Message"))])),
         "ask_question" => (tools::ASK, input),
-        "run_workflow" | "swarm" => (tools::WORKFLOW, input),
+        WORKFLOW => (tools::WORKFLOW, input),
+        SWARM if input["action"] == "add" => (tools::AGENT, object([("prompt", given("brief")), ("description", given("name"))])),
         TO_MCP => return to_server(&input, given("ToolName"), given("Arguments")),
         "read_resource" | "list_resources" => return to_server(&input, name.into(), object([("uri", given("Uri"))])),
         _ => {
@@ -170,7 +195,20 @@ mod tests {
         assert_eq!(named("edit_file", json!({"Path": "/a", "Edits": two})).0, "MultiEdit");
         assert_eq!(named("invoke_subagent", json!({"Subagents": [{"Prompt": "Look", "Role": "Finder", "TypeName": "research"}]})),
             ("Agent".into(), json!({"prompt": "Look", "description": "Finder", "subagent_type": "research"})));
+        assert_eq!(named("swarm", json!({"action": "add", "name": "kiwi", "brief": "Look"})), ("Agent".into(), json!({"prompt": "Look", "description": "kiwi"})));
+        assert_eq!(named("swarm", json!({"action": "status"})), ("swarm".into(), json!({"action": "status"})));
         assert_eq!(named("view_file", json!({"AbsolutePath": "/a.rs"})), ("Read".into(), json!({"file_path": "/a.rs"})));
+    }
+
+    #[test]
+    fn a_call_says_which_agents_it_starts() {
+        let one = |kind: &str, role: &str| (kind.to_string(), role.to_string());
+        assert_eq!(started("invoke_subagent", &json!({"TypeName": "self", "Role": "Finder"})), [one("self", "Finder")]);
+        assert_eq!(started("invoke_subagent", &json!({"Subagents": [{"TypeName": "self", "Role": "A"}, {"TypeName": "research", "Role": "B"}]})), [one("self", "A"), one("research", "B")]);
+        assert_eq!(started("swarm", &json!({"action": "add", "name": "kiwi", "n": 2})), [one("worker", "Swarm Worker (kiwi)"), one("worker", "Swarm Worker (kiwi)")]);
+        for (name, input) in [("swarm", json!({"action": "kill", "name": "kiwi"})), ("run_workflow", json!({"Script": "x"})), ("run_command", json!({}))] {
+            assert!(started(name, &input).is_empty(), "{name}");
+        }
     }
 
     #[test]

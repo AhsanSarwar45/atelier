@@ -266,3 +266,79 @@ async fn an_answer_that_opens_with_a_warning_sign_is_an_answer() {
     assert_eq!(signal, Value::Null);
     assert_eq!((answers, state.as_str()), (vec!["⚠ Careful: this deletes the folder.".to_string()], Some("idle")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_of_a_subagent_is_asked_in_the_chat() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELPERASKS").await;
+    let started = chat.event("agent.started").await;
+    let ran = chat.until("the subagent's command", |event| (event["type"] == "tool.started" && event.to_string().contains("npm test")).then(|| event.clone())).await;
+    assert_eq!(ran["parentToolCallId"], started["toolCallId"], "{ran}");
+    let asked = chat.permit("allow_once").await;
+    assert!(asked.to_string().contains("npm test"), "{asked}");
+    let turn = chat.rest().await;
+    assert!(of_type(&turn, "tool.completed").iter().any(|call| call["toolCallId"] == ran["toolCallId"] && call["output"] == "4 passed"), "it ran");
+    assert_eq!(text(&turn), "The tests pass.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_shows_its_phases_and_agents_while_it_runs_and_at_the_end() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORKFLOW").await;
+    let (mut asked, mut running, mut command) = (None, None, Value::Null);
+    chat.until("an agent at work that asks something", |event| {
+        match event["type"].as_str() {
+            Some("ask.permission") => asked = Some(event.clone()),
+            Some("tool.started") => command = event.clone(),
+            Some("agent.progress") if event["workflow"]["agents"][0]["state"] == "running" => running = Some(event.clone()),
+            _ => {}
+        }
+        (asked.is_some() && running.is_some()).then_some(())
+    }).await;
+    let running = running.unwrap();
+    assert_eq!((running["workflow"]["phases"][0]["title"].as_str(), running["workflow"]["agents"][0]["label"].as_str()), (Some("Look"), Some("lions reader")), "{running}");
+    assert_eq!(command["parentToolCallId"], running["agentId"], "its agent's calls are under the run: {command}");
+    chat.answer(&asked.unwrap(), "allow_once").await;
+    let turn = chat.rest().await;
+    let ended = of_type(&turn, "agent.finished")[0];
+    assert_eq!((ended["agentId"].as_str(), ended["state"].as_str(), ended["result"].as_str()), (running["agentId"].as_str(), Some("done"), Some("all cats")), "{ended}");
+    let agent = &ended["workflow"]["agents"][0];
+    assert_eq!((agent["state"].as_str(), agent["result"].as_str(), agent["calls"].as_u64()), (Some("done"), Some("cat"), Some(1)), "{agent}");
+    assert_eq!(text(&turn), "The survey is done.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn its_own_slash_commands_are_offered_and_reach_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    let offered = app.drawn(&chat.id).await["menu"]["commands"].clone();
+    let names: Vec<_> = offered.as_array().unwrap().iter().filter_map(|command| command["name"].as_str()).collect();
+    assert!(names.contains(&"compact") && names.contains(&"plan"), "{offered}");
+    chat.send("/plan the shed").await;
+    chat.rest().await;
+    assert_eq!(app.events("prompt").pop().unwrap()["text"], "/plan the shed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_kind_of_file_reaches_the_agent() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    let files = [("hum.wav", "audio/wav", "UklGRg=="), ("clip.mp4", "video/mp4", "AAAAGA=="), ("plan.pdf", "application/pdf", "JVBERi0="), ("list.txt", "text/plain", "bWFyemlwYW4=")];
+    let mut attached = Vec::new();
+    for (name, mime, data) in files {
+        let kept = app.post("/api/workbench/attachment", json!({"name": name, "data": data})).await;
+        attached.push(json!({"id": name, "mime": mime, "alt": name, "asset": kept["asset"], "size": kept["size"]}));
+    }
+    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": attached})).await;
+    chat.rest().await;
+    let got = app.events("prompt")[0]["attached"].clone();
+    let got: Vec<_> = got.as_array().unwrap().iter().map(|file| (file["mimeType"].as_str().unwrap(), file["data"].as_str().or(file["text"].as_str()).unwrap_or_default())).collect();
+    for (_, mime, data) in &files[..3] {
+        assert!(got.contains(&(mime, data)), "the agent has no {mime}: {got:?}");
+    }
+    assert!(got.iter().any(|(mime, held)| *mime == "text/plain" && ["marzipan", "bWFyemlwYW4="].contains(held)), "{got:?}");
+}

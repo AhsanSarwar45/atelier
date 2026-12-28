@@ -3929,6 +3929,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId }: ChatT
           items={view.items}
           sessionId={sessionId}
           controls={view.menu.agentControls}
+          provider={sessionProvider}
           mentions={mentions}
           onClose={() => setOpenAgent(null)}
         />

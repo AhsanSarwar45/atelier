@@ -36,19 +36,30 @@ pub fn whose(transcript: &Path) -> Option<(&Path, String)> {
 
 /// Every step of a transcript.
 pub fn steps(transcript: &Path) -> Vec<Step> {
-    let mut steps = Vec::new();
-    each_line(transcript, Place::default(), |_, line| steps.extend(Step::read(line)));
-    steps
+    steps_through(transcript).0
 }
+
+/// Every step of a transcript, and where the last one ends in the file.
+pub fn steps_through(transcript: &Path) -> (Vec<Step>, u64) {
+    let mut steps = Vec::new();
+    let place = each_line(transcript, Place::default(), |_, line| steps.extend(Step::read(line)));
+    (steps, place.byte)
+}
+
+/// What the program adds to the message for an agent of a workflow, which it
+/// writes like a message of the user.
+const OF_A_WORKFLOW: &str = "When you are done, call the finish tool with your result.";
 
 /// Who began the conversation with this transcript: its first step is a message
 /// of the user, or what another conversation gave its subagent to do.
 pub fn begun_by(transcript: &Path) -> &'static str {
     let mut first = String::new();
     let read = File::open(transcript).and_then(|file| BufReader::new(file).read_line(&mut first));
-    match read.ok().and_then(|_| Step::read(&first)).map(|step| step.kind()) {
-        Some(Kind::Message) => "person",
-        Some(Kind::Notice) => "agent",
+    let Some(step) = read.ok().and_then(|_| Step::read(&first)) else { return "unknown" };
+    match step.kind() {
+        Kind::Message if step.own_words().trim_end().ends_with(OF_A_WORKFLOW) => "agent",
+        Kind::Message => "person",
+        Kind::Notice => "agent",
         _ => "unknown",
     }
 }
@@ -184,8 +195,7 @@ impl Step {
             text = rest;
             stamp(time)
         });
-        let failed = ["Encountered error in step execution: ", "Error invalid tool call: "];
-        (began, ended, failed.iter().find_map(|told| text.strip_prefix(told)).unwrap_or(text))
+        (began, ended, ["Encountered error in step execution: ", "Error invalid tool call: "].iter().find_map(|told| text.strip_prefix(told)).unwrap_or(text))
     }
 
     /// Why a request to the model failed, in the words of the service.
@@ -224,13 +234,21 @@ fn notice(message: &str) -> Option<Notice<'_>> {
     Some(Notice { at: stamp(at), about })
 }
 
-/// The conversations a call began, from its result.
+/// The conversations a call began, from its result. The two tools that begin
+/// some name them differently.
 pub fn begun(result: &str) -> Vec<&str> {
-    let named = result.split("\"conversationId\":").skip(1);
-    named.filter_map(|rest| rest.split('"').nth(1)).filter(|id| is_id(id)).collect()
+    let named = result.match_indices("\"conversation").map(|(at, name)| &result[at + name.len()..]);
+    let ids = named.filter_map(|rest| rest.strip_prefix("Id\":").or_else(|| rest.strip_prefix("_id\":"))?.split('"').nth(1));
+    ids.filter(|id| is_id(id)).collect()
 }
 
-/// The background task a command became, from its result.
+/// Why a background task failed, in the words of its tool.
+pub fn why(output: &str) -> &str {
+    let why = output.split_once("Encountered error in tool execution: ").map_or(output, |(_, why)| why);
+    why.rsplit_once("\nLog: file://").map_or(why, |(why, _)| why).trim_end()
+}
+
+/// The background task a call became, from its result.
 pub fn task(result: &str) -> Option<&str> {
     result.split_once("task id: ")?.1.split_whitespace().next()
 }
@@ -321,6 +339,14 @@ mod tests {
         assert_eq!(about(&told("x/task-10", "Task id \"x/task-10\" finished with result:\nDuration: 6s\nCommand exited with code 0.")), ["task x/task-10 true Duration: 6s\nCommand exited with code 0."]);
         assert!(about(&told("x/task-10", "Task id \"x/task-10\" printed something:\nready")).is_empty());
         assert!(about(&told("system", "The clock is late.")).is_empty());
+    }
+
+    #[test]
+    fn a_result_names_the_conversations_that_a_call_began() {
+        let (one, two) = ("5972f633-5bbb-4f47-a683-b09cdcc92e27", "021d4552-5f27-47d7-b449-6291bb6853f4");
+        assert_eq!(begun(&format!("Created the following subagents:\n[{{\"conversationId\": \"{one}\"}}, {{\"conversationId\":\"{two}\"}}]")), [one, two]);
+        assert_eq!(begun(&format!("{{\"status\":\"added\",\"name\":\"kiwi\",\"conversation_id\":\"{one}\"}}")), [one]);
+        assert!(begun("{\"conversationId\": \"../..\", \"conversations\": \"none\"}").is_empty());
     }
 
     #[test]

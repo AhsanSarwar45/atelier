@@ -12,6 +12,7 @@ mod once;
 mod plugins;
 mod project_code;
 mod reader;
+mod reading;
 #[cfg(test)]
 mod recorded;
 mod records;
@@ -26,6 +27,7 @@ mod terminal;
 mod transcript;
 mod usage;
 mod words;
+mod workflows;
 
 use std::path::{Path, PathBuf};
 
@@ -108,8 +110,8 @@ impl CliAdapter for Antigravity {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
             stop_main: Support::No("Antigravity stops a turn only as a whole."),
-            stop_subagent: Support::No("Antigravity cannot stop one subagent. Stop the answer instead."),
-            context_breakdown: Support::No("Antigravity does not say what fills the context window."),
+            stop_subagent: Support::No("One subagent can only be stopped or messaged in Antigravity's terminal. Stop the answer instead."),
+            context_breakdown: Support::No("Only /context in Antigravity's terminal shows what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
             plan_by_message: Support::Yes(&PLAN),
         }
@@ -152,7 +154,7 @@ impl CliAdapter for Antigravity {
     }
 
     fn apis(&self) -> Support<dyn Apis> {
-        Support::No("Antigravity answers only from Google's own service.")
+        Support::No("Antigravity's agent has no way to choose another API. Its own settings and environment choose it.")
     }
 
     fn usage(&self) -> Support<dyn Usage> {

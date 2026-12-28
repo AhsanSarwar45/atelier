@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use toml_edit::{DocumentMut, InlineTable, Item, Table};
 
-use super::provider_defaults::atomic_write;
+use super::provider_defaults::{atomic_write, atomic_write_as};
 use crate::provider_cli::capabilities::Settings;
 use crate::provider_cli::files::{Format, SettingsFile, SettingsOf};
 
@@ -139,59 +140,67 @@ pub fn write(
     {
         return Err(format!("\"{}\" is not a settings key", bad.0));
     }
-    let existing = match fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("{} could not be loaded: {error}", path.display())),
-    };
-    let bytes = match format {
-        Format::Json => patch_json(&path, existing.as_deref(), &paths, patch)?,
-        Format::Toml => patch_toml(&path, existing.as_deref(), &paths, patch)?,
-    };
-    if existing.is_some() {
-        fs::copy(&path, backup_of(&path))
-            .map_err(|error| format!("{} could not be backed up: {error}", path.display()))?;
-    }
-    atomic_write(&path, &bytes)?;
+    rewrite(&path, |existing| match format {
+        Format::Json => patch_json(&path, existing, &paths, patch),
+        Format::Toml => patch_toml(&path, existing, &paths, patch),
+    })?;
     read(settings, scope, account_dir)
 }
 
-/// Change one JSON object file in place, with the same backup and atomic
-/// replacement a settings write gets. `edit` sees the parsed object (empty
-/// when the file is missing) and may refuse with a sentence.
+/// Change a settings file. `edit` gets its text, or none when it is missing,
+/// and answers the new contents or refuses with a sentence. The old contents
+/// are kept in a backup. One file is changed at a time, so that of two changes
+/// at once neither undoes the other: `edit` must not change a file itself.
+pub(crate) fn rewrite(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Vec<u8>, String>,
+) -> Result<(), String> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _changing = CHANGING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let existing = read_existing(path)?;
+    let bytes = edit(existing.as_deref())?;
+    if existing.is_none() {
+        return atomic_write(path, &bytes);
+    }
+    fs::copy(path, backup_of(path))
+        .map_err(|error| format!("{} could not be backed up: {error}", path.display()))?;
+    // It may be a symlink to a file that is kept elsewhere.
+    let file = fs::canonicalize(path).map_err(|error| error.to_string())?;
+    let permissions = fs::metadata(&file).map_err(|error| error.to_string())?.permissions();
+    atomic_write_as(&file, &bytes, Some(permissions))
+}
+
+/// Change one JSON object file with [`rewrite`]. `edit` sees the parsed object
+/// (empty when the file is missing) and may refuse with a sentence.
 pub(crate) fn rewrite_json(
     path: &Path,
     edit: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>,
 ) -> Result<(), String> {
-    let existing = read_existing(path)?;
-    let mut object = match existing.as_deref() {
-        Some(text) => parse_json(path, text)?,
-        None => Map::new(),
-    };
-    edit(&mut object)?;
-    let mut bytes =
-        serde_json::to_vec_pretty(&Value::Object(object)).map_err(|error| error.to_string())?;
-    bytes.push(b'\n');
-    replace_file(path, existing.is_some(), &bytes)
+    rewrite(path, |existing| {
+        let mut object = existing.map_or_else(|| Ok(Map::new()), |text| parse_json(path, text))?;
+        edit(&mut object)?;
+        let mut bytes =
+            serde_json::to_vec_pretty(&Value::Object(object)).map_err(|error| error.to_string())?;
+        bytes.push(b'\n');
+        Ok(bytes)
+    })
 }
 
-/// Change one TOML file in place, keeping comments and unrelated tables, with
-/// the same backup and atomic replacement a settings write gets.
+/// Change one TOML file with [`rewrite`], keeping comments and unrelated
+/// tables.
 pub(crate) fn rewrite_toml(
     path: &Path,
     edit: impl FnOnce(&mut DocumentMut) -> Result<(), String>,
 ) -> Result<(), String> {
-    let existing = read_existing(path)?;
-    let mut document = match existing.as_deref() {
-        Some(text) => parse_toml(path, text)?,
-        None => DocumentMut::new(),
-    };
-    edit(&mut document)?;
-    let mut text = document.to_string();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    replace_file(path, existing.is_some(), text.as_bytes())
+    rewrite(path, |existing| {
+        let mut document = existing.map_or_else(|| Ok(DocumentMut::new()), |text| parse_toml(path, text))?;
+        edit(&mut document)?;
+        let mut text = document.to_string();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        Ok(text.into_bytes())
+    })
 }
 
 /// One JSON object file as it is, `{}` when missing.
@@ -216,14 +225,6 @@ fn read_existing(path: &Path) -> Result<Option<String>, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("{} could not be loaded: {error}", path.display())),
     }
-}
-
-fn replace_file(path: &Path, existed: bool, bytes: &[u8]) -> Result<(), String> {
-    if existed {
-        fs::copy(path, backup_of(path))
-            .map_err(|error| format!("{} could not be backed up: {error}", path.display()))?;
-    }
-    atomic_write(path, bytes)
 }
 
 /// `settings.json.bak` beside `settings.json`: the previous contents, kept
@@ -529,6 +530,44 @@ mod tests {
             serde_json::from_value(json!({"scope":"project","projectPath":"/x"})).unwrap();
         assert_eq!(scope, Scope::Project { path: "/x".into() });
         assert!(serde_json::from_value::<Scope>(json!({"scope":"project"})).is_err());
+    }
+
+    #[test]
+    fn of_changes_at_once_none_undoes_another() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("settings.json");
+        std::thread::scope(|threads| {
+            for key in 0..16 {
+                let file = &file;
+                threads.spawn(move || {
+                    rewrite_json(file, |settings| {
+                        settings.insert(key.to_string(), json!(true));
+                        Ok(())
+                    })
+                });
+            }
+        });
+        assert_eq!(load_json(&file).unwrap().len(), 16);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_file_stays_linked_and_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let [link, file] = ["settings.json", "kept/settings.json"].map(|name| home.path().join(name));
+        fs::create_dir(home.path().join("kept")).unwrap();
+        fs::write(&file, "{}").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink("kept/settings.json", &link).unwrap();
+        rewrite_json(&link, |settings| {
+            settings.insert("model".into(), json!("neon"));
+            Ok(())
+        })
+        .unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\n  \"model\": \"neon\"\n}\n");
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o640);
     }
 
     #[test]

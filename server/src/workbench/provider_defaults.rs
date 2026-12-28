@@ -56,6 +56,12 @@ pub fn legacy_auto_approve(directory: &Path) -> bool {
 }
 
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_as(path, bytes, None)
+}
+
+/// Replace a file, with these permissions. Without any, only the user can read
+/// and write it.
+pub(crate) fn atomic_write_as(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> Result<(), String> {
     fs::create_dir_all(path.parent().ok_or("settings path has no parent")?)
         .map_err(|e| e.to_string())?;
     let temporary = path.with_extension(format!(
@@ -70,10 +76,12 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .open(&temporary)
             .map_err(|e| e.to_string())?;
         #[cfg(unix)]
-        {
+        let permissions = {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|e| e.to_string())?;
+            Some(permissions.unwrap_or_else(|| fs::Permissions::from_mode(0o600)))
+        };
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions).map_err(|e| e.to_string())?;
         }
         file.write_all(bytes).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;

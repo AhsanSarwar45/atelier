@@ -61,16 +61,15 @@ pub fn failure(ready: &Ready, ended: &Output) -> String {
 /// What the command prints for one account or project, or none when it cannot
 /// start, fails, or takes longer than `within`.
 pub fn printed(run: Run, site: &Site, within: Duration) -> Option<Vec<u8>> {
-    let mut child = run
-        .on_in_place(&site.account)
-        .ok()?
-        .blocking(crate::launch::Purpose::Tool)
-        .current_dir(site.run_in())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut command = run.on_in_place(&site.account).ok()?.blocking(crate::launch::Purpose::Tool);
+    command.current_dir(site.run_in());
+    answered(command, within).filter(|answer| answer.status.success()).map(|answer| answer.stdout)
+}
+
+/// How the command ended and what it printed, or none when it cannot start or
+/// takes longer than `within`.
+pub fn answered(mut command: std::process::Command, within: Duration) -> Option<Output> {
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
@@ -81,7 +80,7 @@ pub fn printed(run: Run, site: &Site, within: Duration) -> Option<Vec<u8>> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -89,6 +88,5 @@ pub fn printed(run: Run, site: &Site, within: Duration) -> Option<Vec<u8>> {
             }
         }
     };
-    let out = reader.join().ok()?;
-    status.success().then_some(out)
+    Some(Output { status, stdout: reader.join().ok()?, stderr: Vec::new() })
 }

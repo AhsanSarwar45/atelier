@@ -133,7 +133,7 @@ impl Records for Claude {
         Box::pin(ready(Ok(menu())))
     }
 
-    fn follow(&self, record: &Path) -> Box<dyn Follower> {
+    fn follow(&self, record: &Path, _: bool) -> Box<dyn Follower> {
         Box::new(Following {
             record: record.to_path_buf(),
             lines: VecDeque::new(),

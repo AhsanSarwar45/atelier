@@ -120,3 +120,23 @@ async fn a_chat_moved_to_a_worktree_keeps_its_conversation() {
     let moved = log.iter().rev().find(|entry| entry["event"] == "load" || entry["event"] == "resume").expect("the conversation opened again");
     assert_eq!((moved["cwd"].as_str(), &moved["sessionId"]), (there.to_str(), &app.events("new")[0]["sessionId"]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_chat_takes_the_agents_of_its_workflows_with_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-WORKFLOW").await;
+    chat.permit("allow_once").await;
+    let turn = chat.rest().await;
+    let agent = turn.iter().find_map(|event| event["workflow"]["agents"][0]["id"].as_str()).expect("the agent of the run").to_string();
+    let conversation = app.events("new")[0]["sessionId"].as_str().unwrap().to_string();
+    assert!(stored(&app, &agent).iter().all(|place| place.exists()));
+    chat.command("session.close", json!({})).await;
+    chat.command("session.delete", json!({})).await;
+    let mut deleted: Vec<_> = app.events("cleaned").iter().map(|entry| entry["conversation"].as_str().unwrap().to_string()).collect();
+    deleted.sort();
+    let mut both = vec![conversation, agent];
+    both.sort();
+    assert_eq!(deleted, both);
+    assert!(both.iter().all(|id| stored(&app, id).iter().all(|place| !place.exists())));
+}

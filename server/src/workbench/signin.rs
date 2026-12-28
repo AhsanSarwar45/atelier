@@ -31,7 +31,7 @@ use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 
 use crate::launch::Purpose;
-use crate::provider_cli::capabilities::SignOut;
+use crate::provider_cli::capabilities::{Choice, SignOut};
 use crate::provider_cli::{Account, CliAdapter, Run, Standing};
 
 /// How long to wait on a program that answers a question, before deciding it
@@ -53,12 +53,15 @@ const KEEP_LAST: usize = 8 * 1024;
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
-    /// `starting`, `open-the-link`, `paste-the-code`, `signed-in`, `failed`.
+    /// `starting`, `open-the-link`, `paste-the-code`, `choose`, `signed-in`,
+    /// `failed`.
     pub state: &'static str,
     /// The address to open, once the program has printed one.
     pub url: Option<String>,
     /// The one-time code to type into that page, for the flow that uses one.
     pub code: Option<String>,
+    /// The question to answer, while the program waits for a choice.
+    pub choice: Option<Choice>,
     /// The last of what the program printed, plainly, for the user to read
     /// when the state above is not enough to explain itself.
     pub said: String,
@@ -295,7 +298,7 @@ impl SignIns {
         Ok(look(&attempt).await)
     }
 
-    /// Type the code the browser handed back, for a sign-in that asks for one.
+    /// Type the code the browser handed back, or the answer to a choice.
     pub async fn paste(&self, cli: &'static dyn CliAdapter, account: &Account, code: &str) -> Result<Progress, String> {
         let attempt = self.attempt(cli, account)?;
         let line = format!("{}\r", code.trim());
@@ -307,7 +310,7 @@ impl SignIns {
             typing
                 .write_all(line.as_bytes())
                 .and_then(|()| typing.flush())
-                .map_err(|why| format!("The code could not be passed over: {why}"))?;
+                .map_err(|why| format!("The answer could not be sent to the sign-in process: {why}"))?;
         }
         Ok(look(&attempt).await)
     }
@@ -480,9 +483,11 @@ async fn look(attempt: &Attempt) -> Progress {
     let sign_in = attempt.cli.accounts().yes().map(|accounts| accounts.sign_in());
     let url = sign_in.and_then(|sign_in| address_in(&said, sign_in.page));
     let waits_for_code = sign_in.and_then(|sign_in| sign_in.asks_for_code).is_some_and(|asked| said.contains(asked));
+    let choice = sign_in.filter(|_| ended.is_none()).and_then(|sign_in| (sign_in.choice)(&said));
     let state = match &ended {
         Some(standing) if standing.signed_in() => "signed-in",
         Some(_) => "failed",
+        None if choice.is_some() => "choose",
         // Until it asks for the code there is nothing to hand it to.
         None if waits_for_code => "paste-the-code",
         None if url.is_some() => "open-the-link",
@@ -493,6 +498,7 @@ async fn look(attempt: &Attempt) -> Progress {
         state,
         url,
         code: sign_in.and_then(|sign_in| (sign_in.one_time_code)(&said)),
+        choice,
         said: said.trim().to_string(),
         standing: ended,
     }

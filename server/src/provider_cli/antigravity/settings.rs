@@ -41,6 +41,10 @@ impl Settings for Antigravity {
     }
 }
 
+/// Which tool calls the agent asks about, and the value for none of them.
+const CONFIRMS: &str = "toolPermission";
+const NEVER_ASKS: &str = "always-proceed";
+
 /// The settings hold a model by the name it has in the terminal's list, with
 /// its effort: `Gemini Neon (High)`. A model without efforts is only its name,
 /// which may end in brackets too: `Orchestrator (Carbon)`.
@@ -66,11 +70,13 @@ impl Defaults for Antigravity {
     fn read(&self, account: &Path) -> Result<ProviderDefaults, String> {
         let settings = saved_settings(account)?;
         let text = |key| settings.get(key).and_then(Value::as_str);
+        let never_asks = text(CONFIRMS) == Some(NEVER_ASKS);
+        let mode = text("agentMode").map(|mode| if mode.is_empty() { MODES.start } else { mode });
         let (model, effort) = text("model").filter(|label| is_gemini(label)).map(split).unzip();
         Ok(ProviderDefaults {
             model: model.map(str::to_string),
             effort: effort.flatten().map(|(effort, _)| effort.to_string()),
-            permission_mode: text("agentMode").map(|mode| if mode.is_empty() { MODES.start } else { mode }.to_string()),
+            permission_mode: MODES.full_access_mode().filter(|_| never_asks).or(mode).map(str::to_string),
         })
     }
 
@@ -79,7 +85,15 @@ impl Defaults for Antigravity {
         rewrite_json(&settings_file(account), |settings| {
             let saved = settings.get("model").and_then(Value::as_str).filter(|label| is_gemini(label)).map(split);
             let (key, value) = match (kind, value) {
-                ("permission", value) => ("agentMode", value.map(|mode| if mode == MODES.start { "" } else { mode }.to_string())),
+                // The mode that never asks is a setting of its own, over the
+                // other modes.
+                ("permission", mode) if mode.is_some() && mode == MODES.full_access_mode() => (CONFIRMS, Some(NEVER_ASKS.to_string())),
+                ("permission", mode) => {
+                    if settings.get(CONFIRMS).is_some_and(|confirms| confirms == NEVER_ASKS) {
+                        settings.shift_remove(CONFIRMS);
+                    }
+                    ("agentMode", mode.map(|mode| if mode == MODES.start { "" } else { mode }.to_string()))
+                }
                 ("model", None) => ("model", None),
                 ("model", Some(value)) => {
                     let name = model_rows::find(ABOUT.id, models, value).and_then(name_of).unwrap_or_else(|| value.to_string());
@@ -107,9 +121,8 @@ impl Defaults for Antigravity {
         })
     }
 
-    fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
-        (kind == "permission" && Some(value) == MODES.full_access_mode())
-            .then_some("Antigravity has no setting for this mode. Choose it in a chat.")
+    fn refuses(&self, _: &str, _: &str) -> Option<&'static str> {
+        None
     }
 
     fn for_chat(&self, account: &Path, _: &Path) -> OwnerSettings {
@@ -174,6 +187,26 @@ mod tests {
     }
 
     #[test]
+    fn a_default_that_never_asks_ends_with_the_next_default() {
+        let account = tempfile::tempdir().unwrap();
+        let steps = [
+            (Some("plan"), json!({"agentMode": "plan"})),
+            (Some("skip-permissions"), json!({"agentMode": "plan", "toolPermission": "always-proceed"})),
+            (Some("auto"), json!({"agentMode": "auto"})),
+            (Some("skip-permissions"), json!({"agentMode": "auto", "toolPermission": "always-proceed"})),
+            (None, json!({})),
+        ];
+        for (mode, kept) in steps {
+            Defaults::write(&Antigravity, account.path(), "permission", mode, &rows()).unwrap();
+            assert_eq!(Value::Object(saved_settings(account.path()).unwrap()), kept, "{mode:?}");
+            assert_eq!(Defaults::read(&Antigravity, account.path()).unwrap().permission_mode.as_deref(), mode);
+        }
+        std::fs::write(settings_file(account.path()), r#"{"toolPermission": "strict"}"#).unwrap();
+        Defaults::write(&Antigravity, account.path(), "permission", Some("plan"), &rows()).unwrap();
+        assert_eq!(Value::Object(saved_settings(account.path()).unwrap()), json!({"toolPermission": "strict", "agentMode": "plan"}));
+    }
+
+    #[test]
     fn what_the_terminal_chose_is_read_as_the_default() {
         let read = |settings: Value| {
             let account = tempfile::tempdir().unwrap();
@@ -185,6 +218,8 @@ mod tests {
         assert_eq!(read(json!({"model": "Gemini Neon (Extra)", "agentMode": "plan"})), ["Gemini Neon", "xhigh", "plan"]);
         assert_eq!(read(json!({"model": "Orchestrator (Neon)", "agentMode": ""})), ["Orchestrator (Neon)", "", "default"]);
         assert_eq!(read(json!({"model": "Claude Opus 5.5 (High)"})), ["", "", ""]);
+        assert_eq!(read(json!({"agentMode": "plan", "toolPermission": "always-proceed"})), ["", "", "skip-permissions"]);
+        assert_eq!(read(json!({"agentMode": "plan", "toolPermission": "strict"})), ["", "", "plan"]);
         assert_eq!(read(json!({})), ["", "", ""]);
     }
 }

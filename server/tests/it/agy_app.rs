@@ -77,7 +77,7 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
     prepare(&root, &mut program);
 
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let releases = releases(root.join("agy/latest"));
+    let maker = maker(root.join("agy"));
     let other_agent = fixtures.join("provider-models/agent");
     for (name, _) in std::env::vars() {
         if ["ATELIER_", "BEADS_", "CLAUDE", "CODEX", "ANTHROPIC_", "AGY_", "GEMINI_", "GOOGLE_"].iter().any(|prefix| name.starts_with(prefix)) {
@@ -96,7 +96,8 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
         .env("ATELIER_ACP_CODEX_PATH", &other_agent)
         .env("AGY_PATH", root.join("tools/agy"))
         .env("AGY_FAKE_DIR", root.join("agy"))
-        .env("ATELIER_AGY_RELEASES", releases)
+        .env("ATELIER_AGY_RELEASES", format!("{maker}/latest"))
+        .env("ATELIER_AGY_MARKETPLACE", format!("{maker}/marketplace.md"))
         .env("ATELIER_NPM_REGISTRY", "http://127.0.0.1:9")
         .env("BEADS_WEB_HOST", "127.0.0.1")
         .env("BEADS_WEB_PORT", port.to_string())
@@ -118,16 +119,22 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
     Some(app)
 }
 
-/// Answers every request with the newest release, as the maker's address does.
-fn releases(version: PathBuf) -> String {
+/// The maker's addresses: the newest release, and the page of the marketplaces
+/// when the test wrote one.
+fn maker(held: PathBuf) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut stream in listener.incoming().map_while(Result::ok) {
-            let _ = stream.read(&mut [0; 4096]);
-            let newest = std::fs::read_to_string(&version).unwrap_or_else(|_| "1.6.4".into());
-            let body = json!({"version": newest.trim(), "url": "http://127.0.0.1:9/agy", "sha512": ""}).to_string();
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let mut asked = [0; 4096];
+            let length = stream.read(&mut asked).unwrap_or(0);
+            let (kind, body) = if asked[..length].starts_with(b"GET /marketplace.md") {
+                ("text/markdown", std::fs::read_to_string(held.join("marketplace.md")).unwrap_or_default())
+            } else {
+                let newest = std::fs::read_to_string(held.join("latest")).unwrap_or_else(|_| "1.6.4".into());
+                ("application/json", json!({"version": newest.trim(), "url": "http://127.0.0.1:9/agy", "sha512": ""}).to_string())
+            };
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
         }
     });
     address
@@ -191,6 +198,13 @@ impl App {
         self.command(body).await
     }
 
+    /// The same command about the project.
+    pub(crate) async fn in_project(&self, kind: &str, more: Value) -> Value {
+        let mut about = json!({"scope": "project", "projectPath": self.project["path"]});
+        about.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        self.account(kind, about).await
+    }
+
     /// The error a command is refused with.
     pub(crate) async fn refusal(&self, body: Value) -> String {
         let (status, answer) = self.ask(reqwest::Method::POST, "/api/workbench/command", Some(body.clone())).await;
@@ -208,7 +222,6 @@ impl App {
         self.log().into_iter().filter(|entry| entry["event"] == event).collect()
     }
 
-    /// The project's folder.
     /// Read the chats into the search index now. The app does it in the
     /// background, from a minute after it started.
     pub(crate) fn index_chats(&self) {
@@ -217,6 +230,7 @@ impl App {
         index.unwrap().refresh().unwrap();
     }
 
+    /// The project's folder.
     pub(crate) fn work(&self) -> PathBuf {
         self.root.join("home/project")
     }
@@ -288,6 +302,15 @@ impl App {
         let mut paste = step("profile.signin.paste");
         paste["code"] = json!(format!("code-for-{person}"));
         self.command(paste).await;
+        let mut asked = Value::Null;
+        eventually("the question which plan", async || {
+            asked = self.command(step("profile.signin.read")).await;
+            assert_ne!(asked["state"], "failed", "{asked}");
+            asked["state"] == "choose"
+        }).await;
+        let mut choose = step("profile.signin.paste");
+        choose["code"] = asked["choice"]["options"][0]["answer"].clone();
+        self.command(choose).await;
         eventually("the account signed in", async || {
             let now = self.command(step("profile.signin.read")).await;
             assert_ne!(now["state"], "failed", "{now}");
