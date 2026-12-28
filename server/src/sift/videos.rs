@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rusqlite::params;
 use serde_json::{json, Value};
 
-use super::search::asked;
+use super::search::heard;
 use super::sources::limiter::{Ask, Turn};
 use super::sources::{bilibili, youtube, Found, Site, Trouble};
 use super::Sift;
@@ -87,17 +87,11 @@ impl Sift {
                 Site::Bilibili => bilibili::lookup(self, own, account.as_ref().map(|account| account.header.as_str()), opened).await,
             }
         };
-        let found = match turn {
-            Turn::Opened => asked(self, site, turn, Ask::Lookup, request).await?,
-            _ => {
-                let answer = request.await;
-                if self.limiter(site).heard(&self.clock, &self.store, &answer) {
-                    self.tell(super::What::Status);
-                    self.stir();
-                }
-                answer?
-            }
-        };
+        // The others had their turn before.
+        if turn == Turn::Opened {
+            self.limiter(site).turn(&self.clock, &self.store, turn, Ask::Lookup).await;
+        }
+        let found = heard(self, site, request.await)?;
         let found = Arc::new(found);
         *locked = Some(found.clone());
         self.report_error("a video's details", self.remember(id, &found));

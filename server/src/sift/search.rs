@@ -11,7 +11,7 @@ use super::jobs::Ended;
 use super::queue::{self, MOST};
 use super::settings::Part;
 use super::sources::limiter::{Ask, Turn};
-use super::sources::{bilibili, youtube, Row, Site, Trouble};
+use super::sources::{bilibili, youtube, ytdlp, Row, Site, Trouble};
 use super::{Sift, What};
 
 /// How far back each search of a topic looks, in days, one after the other.
@@ -53,6 +53,9 @@ struct Phrase {
 
 /// Search one site for every topic, for as long as Sift is enabled.
 pub async fn search(sift: Arc<Sift>, site: Site) {
+    if site == Site::YouTube {
+        sift.downloads.wait(&ytdlp::PROGRAMS).await;
+    }
     let mut bell = sift.bell.subscribe();
     loop {
         bell.borrow_and_update();
@@ -82,13 +85,8 @@ fn next_topic(sift: &Sift, site: Site) -> Result<Option<(i64, bool)>, String> {
     })
 }
 
-/// Ask a site for something when it is its turn, and note how it answered.
-pub(super) async fn asked<T>(sift: &Sift, site: Site, turn: Turn, ask: Ask, request: impl std::future::Future<Output = Result<T, Trouble>>) -> Result<T, Trouble> {
-    sift.limiter(site).turn(&sift.clock, &sift.store, turn, ask).await;
-    let answer = request.await;
-    if ask == Ask::Search && answer.is_ok() {
-        tracing::info!("Sift: {} was searched", site.title());
-    }
+/// Note what a site's answer says about the requests to come.
+pub(super) fn heard<T>(sift: &Sift, site: Site, answer: Result<T, Trouble>) -> Result<T, Trouble> {
     if sift.limiter(site).heard(&sift.clock, &sift.store, &answer) {
         sift.tell(What::Status);
         sift.stir();
@@ -96,16 +94,35 @@ pub(super) async fn asked<T>(sift: &Sift, site: Site, turn: Turn, ask: Ask, requ
     answer
 }
 
+/// Search a site for a topic when it is its turn. Nothing is searched when the
+/// topic was paused or deleted, or got another plan, while this waited.
+async fn searched(sift: &Sift, site: Site, turn: Turn, topic: i64, phrase: Option<i64>, request: impl std::future::Future<Output = Result<Vec<Row>, Trouble>>) -> Result<Option<Result<Vec<Row>, Trouble>>, String> {
+    sift.limiter(site).turn(&sift.clock, &sift.store, turn, Ask::Search).await;
+    let wanted: bool = sift.store.read(|db| {
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM topic JOIN phrase ON phrase.topic = topic.id WHERE topic.id = ?1 AND enabled AND phrase.id = ifnull(?2, phrase.id))",
+            (topic, phrase), |row| row.get(0))
+    })?;
+    if !wanted {
+        return Ok(None);
+    }
+    let found = heard(sift, site, request.await);
+    if found.is_ok() {
+        tracing::info!("Sift: {} was searched", site.title());
+    }
+    Ok(Some(found))
+}
+
 async fn search_topic(sift: &Sift, site: Site, topic: i64, first: bool) -> Result<(), String> {
     let turn = if first { Turn::First } else { Turn::Background };
     // New videos of good creators first: they are the most likely to be good.
     for (key, own, name) in pick_creators(sift, site, topic)? {
-        let found = asked(sift, site, turn, Ask::Search, async {
+        let Some(found) = searched(sift, site, turn, topic, None, async {
             match site {
                 Site::YouTube => youtube::uploads(sift, &own).await,
                 Site::Bilibili => bilibili::uploads(sift, &name, &own).await,
             }
-        }).await;
+        }).await? else { return Ok(()) };
         let now = sift.clock.now();
         sift.store.write(|db| db.execute("UPDATE creator SET looked = ?2 WHERE key = ?1", (key, now)))?;
         match found {
@@ -120,19 +137,13 @@ async fn search_topic(sift: &Sift, site: Site, topic: i64, first: bool) -> Resul
     }
     let phrases = pick_phrases(sift, site, topic)?;
     for phrase in phrases {
-        let still: bool = sift.store.read(|db| {
-            db.query_row("SELECT count(*) FROM phrase JOIN topic ON topic.id = phrase.topic WHERE phrase.id = ?1 AND enabled", [phrase.id], |row| row.get(0))
-        })?;
-        if !still {
-            return Ok(());
-        }
         let days = SPANS[phrase.runs as usize % SPANS.len()];
-        let found = asked(sift, site, turn, Ask::Search, async {
+        let Some(found) = searched(sift, site, turn, topic, Some(phrase.id), async {
             match site {
                 Site::YouTube => youtube::search(sift, &phrase.text, days).await,
                 Site::Bilibili => bilibili::search(sift, &phrase.text, days).await,
             }
-        }).await;
+        }).await? else { return Ok(()) };
         let now = sift.clock.now();
         sift.store.write(|db| db.execute("UPDATE phrase SET runs = runs + 1, last_run = ?2 WHERE id = ?1", (phrase.id, now)))?;
         match found {

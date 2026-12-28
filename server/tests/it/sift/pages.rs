@@ -3,8 +3,10 @@ use super::*;
 
 async fn filled(fill: impl Fn(&OldApp)) -> Sift {
     let app = sift(json!({})).await;
-    app.put("settings", json!({"paused": true, "searchMinutes": 0})).await;
+    app.put("settings", json!({"paused": true})).await;
     let old = app.old_app();
+    // The import takes the interval over: nothing is searched by itself.
+    old.setting("interval_minutes", json!(0));
     fill(&old);
     app.post("import", json!({})).await;
     app
@@ -111,6 +113,25 @@ async fn topics_can_be_changed() {
     assert_eq!(app.get("topics").await[0]["name"], "Prices");
     app.ask("DELETE", &format!("topics/{id}"), Value::Null).await;
     assert_eq!((app.get("topics").await, ids(&app.get("videos?view=all").await)), (json!([]), vec!["yt:topical002"]));
+}
+
+/// given: a new topic whose second search waits for its turn
+/// when: the topic is paused, and the turn comes
+/// then: nothing more is searched
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_topic_is_not_searched_on() {
+    let app = sift(json!({})).await;
+    app.put("settings", json!({"paused": true})).await;
+    // The 5 seconds between two searches take 50.
+    app.later(0.0, 0.1);
+    let id = app.topic("Economy", &["village001"]).await;
+    let runs = |now: &Value| now[0]["subjects"].as_array().unwrap().iter().flat_map(|one| one["phrases"].as_array().unwrap())
+        .filter(|phrase| phrase["site"] == "youtube").map(|phrase| phrase["runs"].as_i64().unwrap()).sum::<i64>();
+    app.until("topics", "the first search ended", |now| runs(now) == 1).await;
+    app.put(&format!("topics/{id}"), json!({"enabled": false})).await;
+    app.later(600.0, 20.0);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(app.asked(json!({"kind": "yt-dlp", "what": "search"})).await.len(), 1, "a paused topic was searched on");
 }
 
 /// given: 300,000 videos of which 3,000 are scored

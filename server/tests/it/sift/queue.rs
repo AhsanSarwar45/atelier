@@ -108,8 +108,9 @@ async fn topics_take_turns_and_long_videos_come_last() {
 #[tokio::test(flavor = "multi_thread")]
 async fn untouched_videos_are_removed_after_30_days() {
     let app = sift(json!({})).await;
-    app.put("settings", json!({"paused": true, "searchMinutes": 0})).await;
+    app.put("settings", json!({"paused": true})).await;
     let old = app.old_app();
+    old.setting("interval_minutes", json!(0));
     for at in 0..104 {
         old.video(&format!("month{at:05}"), json!({"priority": 200 - at}));
     }
@@ -133,8 +134,8 @@ async fn untouched_videos_are_removed_after_30_days() {
 #[tokio::test(flavor = "multi_thread")]
 async fn score_now_goes_first() {
     let app = sift(json!({})).await;
-    app.put("settings", json!({"paused": true, "dailyLimit": 0})).await;
-    app.old_app().video("wait000001", json!({"priority": 90})).video("wait000002", json!({"priority": 80})).video("wait000003", json!({"priority": 1}));
+    app.put("settings", json!({"paused": true})).await;
+    app.old_app().setting("daily_limit", json!(0)).video("wait000001", json!({"priority": 90})).video("wait000002", json!({"priority": 80})).video("wait000003", json!({"priority": 1}));
     app.post("import", json!({})).await;
     app.put("settings", json!({"paused": false})).await;
     app.post("videos/yt:wait000003/score", json!({})).await;

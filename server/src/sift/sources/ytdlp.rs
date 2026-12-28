@@ -23,9 +23,12 @@ const NO_CONNECTION: [&str; 7] = ["name resolution", "name or service not known"
 /// What says that yt-dlp itself no longer understands the site.
 const OUTDATED: [&str; 5] = ["unable to extract", "extractorerror", "signature extraction failed", "please report this issue", "nsig extraction failed"];
 
+/// What must be downloaded before yt-dlp runs.
+pub const PROGRAMS: [&str; 2] = [YT_DLP, QUICKJS];
+
 /// Run the yt-dlp in use, once it has been downloaded.
 pub async fn run(sift: &Sift, args: &[&str], limit: Duration) -> Result<Vec<u8>, Trouble> {
-    sift.downloads.wait(&[YT_DLP, QUICKJS]).await;
+    sift.downloads.wait(&PROGRAMS).await;
     let program = sift.downloads.place(YT_DLP).ok_or_else(|| Trouble::Offline("yt-dlp is not downloaded yet".into()))?;
     run_as(sift, &program, args, limit).await
 }
@@ -84,7 +87,7 @@ async fn newest(sift: &Sift) -> Result<Item, String> {
 /// Look for a new yt-dlp once a day, and earlier when the one in use no
 /// longer understands YouTube.
 pub async fn keep_up_to_date(sift: &Sift) {
-    sift.downloads.wait(&[YT_DLP, QUICKJS]).await;
+    sift.downloads.wait(&PROGRAMS).await;
     let mut bell = sift.bell.subscribe();
     loop {
         let now = sift.clock.now();
