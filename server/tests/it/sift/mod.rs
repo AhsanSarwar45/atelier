@@ -131,6 +131,7 @@ impl Sift {
         let agent = fixtures().join("agent");
         let mut app = program
             .args(["run", "--no-browser"])
+            .envs(crate::no_installed_programs())
             .env("ATELIER_DATA_DIR", self.folder("data")).env("XDG_DATA_HOME", self.folder("xdg")).env("HOME", self.folder("home"))
             .env("CLAUDE_CONFIG_DIR", self.folder("home/.claude")).env("CODEX_HOME", self.folder("home/.codex"))
             .env("CLAUDE_PATH", agent.join("claude")).env("CODEX_PATH", agent.join("codex"))

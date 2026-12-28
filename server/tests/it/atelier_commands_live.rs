@@ -76,6 +76,7 @@ async fn app() -> App {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut running = clean(&mut Command::new(env!("CARGO_BIN_EXE_atelier")))
         .args(["run", "--no-browser"])
+        .envs(crate::no_installed_programs())
         .env("ATELIER_DATA_DIR", &data)
         .env("XDG_DATA_HOME", &data)
         .env("HOME", &home)

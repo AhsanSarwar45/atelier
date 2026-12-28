@@ -55,6 +55,7 @@ impl Started {
             }
         }
         let mut running = program
+            .envs(crate::no_installed_programs())
             .env("CLAUDE_CONFIG_DIR", home)
             .env("XDG_DATA_HOME", data)
             .env("BEADS_WEB_HOST", "127.0.0.1")

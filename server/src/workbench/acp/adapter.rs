@@ -100,7 +100,10 @@ pub async fn agent(
         None => None,
         Some(bundled) => Some(find(bundled).ok_or_else(|| not_bundled(cli))?),
     };
-    let (mut run, process) = run_with(cli, bundled, installed_at(cli).as_deref(), model, mode)?;
+    // Not in a unit test: the program would run with the account of whoever
+    // runs the test.
+    let installed = if cfg!(test) { None } else { installed_at(cli) };
+    let (mut run, process) = run_with(cli, bundled, installed.as_deref(), model, mode)?;
     run.args(cleared.leave_out());
     for (name, value) in environment {
         run.env(name, value);

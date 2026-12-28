@@ -84,6 +84,7 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
         }
     }
     program
+        .envs(crate::no_installed_programs())
         .env("ATELIER_DATA_DIR", root.join("data"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("HOME", root.join("home"))

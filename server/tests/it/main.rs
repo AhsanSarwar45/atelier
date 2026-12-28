@@ -89,3 +89,26 @@ mod questions_after_stop;
 mod provider_model_default;
 mod provider_model_lists;
 mod provider_updates;
+
+/// The variable that names each provider's program, naming none. An app that a
+/// test starts would otherwise run the programs of this machine, with the
+/// user's own accounts. A test names its stand-ins after these.
+fn no_installed_programs() -> impl Iterator<Item = (&'static str, &'static str)> {
+    atelier::provider_cli::all().iter().filter_map(|cli| Some((cli.about().program.as_ref()?.variable, "/no/such/program")))
+}
+
+#[test]
+fn no_test_starts_the_app_with_the_programs_of_this_machine() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it");
+    let starting = concat!("\"run\", ", "\"--no-browser\"");
+    let mut started = 0;
+    for entry in std::fs::read_dir(&folder).unwrap().chain(std::fs::read_dir(folder.join("sift")).unwrap()) {
+        let path = entry.unwrap().path();
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        if text.contains(starting) {
+            started += 1;
+            assert!(text.contains("crate::no_installed_programs()"), "{}", path.display());
+        }
+    }
+    assert!(started > 1);
+}

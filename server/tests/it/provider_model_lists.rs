@@ -72,6 +72,7 @@ pub(crate) async fn app() -> App {
     }
     let mut running = program
         .args(["run", "--no-browser"])
+        .envs(crate::no_installed_programs())
         .env("ATELIER_DATA_DIR", &data)
         .env("XDG_DATA_HOME", &data)
         .env("HOME", &home)
