@@ -252,15 +252,14 @@ fn key(of: impl Hash) -> u64 {
     hasher.finish()
 }
 
-fn words(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|letter: char| !letter.is_ascii_alphanumeric()).filter(|word| word.len() >= 3).map(str::to_string).collect()
-}
-
-/// The pairs of neighbouring words that tell what a title is about.
-fn pairs(title: &str, topic: &[String]) -> Vec<u64> {
+/// The pairs of neighbouring words that both tell what a title is about.
+/// `topic` is the name of its topic in lower case.
+fn pairs(title: &str, topic: &str) -> Vec<u64> {
     static LEFT_OUT: LazyLock<HashSet<&str>> = LazyLock::new(|| COMMON.split(' ').collect());
-    let telling: Vec<String> = words(title).into_iter().filter(|word| !topic.contains(word) && !LEFT_OUT.contains(word.as_str())).collect();
-    let pairs: BTreeSet<u64> = telling.windows(2).map(key).collect();
+    let title = title.to_lowercase();
+    let words: Vec<&str> = title.split(|letter: char| !letter.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    let tells = |word: &str| word.len() >= 3 && !LEFT_OUT.contains(word) && !topic.contains(word);
+    let pairs: BTreeSet<u64> = words.windows(2).filter(|pair| pair.iter().all(|word| tells(word))).map(key).collect();
     pairs.into_iter().collect()
 }
 
@@ -275,13 +274,13 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
         side: Option<u64>,
         pairs: Vec<u64>,
     }
-    let topics: BTreeMap<i64, Vec<String>> = topics.iter().map(|(id, name)| (*id, words(name))).collect();
+    let topics: BTreeMap<i64, String> = topics.iter().map(|(id, name)| (*id, name.to_lowercase())).collect();
     let mut left: Vec<Left> = best.iter().map(|good| Left {
         worth: good.score,
         channel: good.channel.as_ref().map(key),
         subject: good.topic.zip(good.subject.as_ref()).map(key),
         side: good.topic.zip(good.stance.as_ref().filter(|stance| matches!(stance.as_str(), "favourable" | "critical"))).map(key),
-        pairs: pairs(&good.title, good.topic.and_then(|topic| topics.get(&topic)).map_or(&[], Vec::as_slice)),
+        pairs: pairs(&good.title, good.topic.and_then(|topic| topics.get(&topic)).map_or("", String::as_str)),
     }).collect();
     let mut telling: HashMap<u64, Vec<usize>> = HashMap::new();
     for (at, one) in left.iter().enumerate() {
@@ -496,6 +495,11 @@ mod tests {
         assert_eq!(ids(&varied(list.clone(), &BTreeMap::new())), ["a", "c", "b"]);
         // The words of the topic itself do not make two videos the same story.
         assert_eq!(ids(&varied(list, &BTreeMap::from([(1, "Rice farm".into())]))), ["a", "b", "c"]);
+        // Nor do two words that are apart in the title, or the start of a word of the topic.
+        let list = vec![story("a", "Artemis II astronauts return", 90.0), story("b", "What Artemis astronauts eat", 89.0), story("c", "Steel towns", 80.0)];
+        assert_eq!(ids(&varied(list, &BTreeMap::new())), ["a", "b", "c"]);
+        let list = vec![story("a", "Robot arms at work", 90.0), story("b", "Why robot arms fail", 89.0), story("c", "Steel towns", 80.0)];
+        assert_eq!(ids(&varied(list, &BTreeMap::from([(1, "Robotics".into())]))), ["a", "b", "c"]);
     }
 
     #[test]
