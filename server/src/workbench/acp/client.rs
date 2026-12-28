@@ -3946,7 +3946,7 @@ impl AcpDriver {
             }
             CommandKind::PlanRespond => {
                 let id = command.at("proposalId").as_str().unwrap_or_default();
-                let answer = PlanAnswer::of(&command)?;
+                let answer = PlanAnswer::of(command)?;
                 // Release the adapter's blocked permission request before sending
                 // any steering notification. Waiting for steering first deadlocks
                 // adapters that serialize requests behind the plan response.
