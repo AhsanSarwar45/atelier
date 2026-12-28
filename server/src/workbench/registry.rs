@@ -1,5 +1,6 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod plans;
 mod questions;
 mod reload;
 use reload::ReloadState;
@@ -3159,6 +3160,7 @@ impl WorkbenchRegistry {
                 self.driver_command(command).await
             }
             CommandKind::QuestionAnswer => self.answer_question(command).await,
+            CommandKind::PlanRespond => self.answer_plan(command).await,
             // Saved by the app whether or not the agent is running; it is not
             // the agent's setting (docs/designs/orchestrator-workers.md).
             CommandKind::SessionWorkers => self.set_workers(command).await,

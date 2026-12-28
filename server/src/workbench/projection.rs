@@ -793,6 +793,12 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     row.insert("parentId".into(), parent.clone());
                     row.insert("askedBy".into(), brief_of(&agents, &parent));
                     copy_if_present(&mut row, event, "execution");
+                    // Answered with a message, so it stays open as a question
+                    // does, until something newer is sent.
+                    if event.fields.get("asMessage") == Some(&json!(true)) {
+                        row.insert("asMessage".into(), json!(true));
+                        row.insert("askedAt".into(), json!(millis(event)));
+                    }
                     items.push(Value::Object(row));
                 }
             }

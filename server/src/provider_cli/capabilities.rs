@@ -150,6 +150,16 @@ pub struct Controls {
     pub context_breakdown: Support<dyn Fn(&Value) -> Option<Value> + Sync>,
     /// Answer a permission request for every later one like it.
     pub always_allow: Support<AlwaysAllow>,
+    /// Answer a plan with the next message, for an agent that ends its turn
+    /// with the plan and does not wait.
+    pub plan_by_message: Support<PlanByMessage>,
+}
+
+pub struct PlanByMessage {
+    /// The mode the agent plans in. An approved plan is carried out in another.
+    pub mode: &'static str,
+    /// What tells the agent that its plan is approved.
+    pub approved: &'static str,
 }
 
 /// How a message reaches the turn that is running.

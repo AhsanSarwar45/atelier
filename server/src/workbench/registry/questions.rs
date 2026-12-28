@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 pub(super) type Answering = Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>;
 
 /// Wait until no other answer is being given to chat `session_id`.
-async fn one_at_a_time(answering: &Answering, session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+pub(super) async fn one_at_a_time(answering: &Answering, session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
     let chat = {
         let mut chats = answering.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         chats.retain(|_, chat| Arc::strong_count(chat) > 1);
@@ -30,7 +30,7 @@ fn is_secret(card: &Value) -> bool {
     card["questions"].as_array().into_iter().flatten().any(|question| question["secret"] == true)
 }
 
-fn id_of(card: &Value) -> Option<String> {
+pub(super) fn id_of(card: &Value) -> Option<String> {
     card["id"].as_str().map(str::to_string)
 }
 
@@ -88,7 +88,7 @@ fn answers_as_message(card: &Value, answers: &[Value]) -> Option<(String, String
 }
 
 /// Record events for one chat, stamped as they are written.
-async fn record(database: &ChatDb, session_id: &str, events: Vec<Value>) -> Result<(), String> {
+pub(super) async fn record(database: &ChatDb, session_id: &str, events: Vec<Value>) -> Result<(), String> {
     if events.is_empty() {
         return Ok(());
     }
@@ -112,13 +112,17 @@ pub(super) fn written_at(command: &Command) -> i64 {
 }
 
 /// The user sent the chat something else instead of an answer: close the
-/// questions it had asked when that message was written, at `written_at`. One
+/// questions, and the plans a message answers, that it had asked when that message was written, at `written_at`. One
 /// asked since, about the message or while it was in the queue, stays open.
 pub(super) async fn moved_on(database: &ChatDb, session_id: &str, written_at: i64) {
     let closed = async {
         let open = database.open_questions(session_id.to_string()).await?;
-        let seen = open.iter().filter(|card| card["askedAt"].as_i64().unwrap_or(0) <= written_at).filter_map(id_of);
-        record(database, session_id, crate::workbench::lifecycle::abandoned_interactions([], seen.collect::<Vec<_>>(), [])).await
+        let plans = plans::answered_by_message(database, session_id).await?;
+        let seen = |cards: &[Value]| cards.iter()
+            .filter(|card| card["askedAt"].as_i64().unwrap_or(0) <= written_at)
+            .filter_map(id_of)
+            .collect::<Vec<_>>();
+        record(database, session_id, crate::workbench::lifecycle::abandoned_interactions([], seen(&open), seen(&plans))).await
     };
     if let Err(error) = closed.await {
         tracing::warn!(session_id, %error, "questions the user moved on from could not be closed");
@@ -128,7 +132,10 @@ pub(super) async fn moved_on(database: &ChatDb, session_id: &str, written_at: i6
 /// The chat's agent ended: close what only that agent could take an answer to.
 pub(super) async fn agent_ended(database: &ChatDb, session_id: &str) -> Result<(), String> {
     let approvals = database.open_approvals(session_id.to_string()).await?;
-    let of = |kind: &str| approvals.iter().filter(|card| card["kind"] == kind).filter_map(id_of).collect::<Vec<_>>();
+    let of = |kind: &str| approvals.iter()
+        .filter(|card| card["kind"] == kind && !plans::is_answered_by_message(card))
+        .filter_map(id_of)
+        .collect::<Vec<_>>();
     let questions = database.open_questions(session_id.to_string()).await?;
     let secrets = questions.iter().filter(|card| is_secret(card)).filter_map(id_of).collect::<Vec<_>>();
     record(database, session_id, crate::workbench::lifecycle::abandoned_interactions(of("ask"), secrets, of("plan"))).await
@@ -162,6 +169,14 @@ impl WorkbenchRegistry {
         }
         let answers = command.at("response")["answers"].as_array().cloned().unwrap_or_default();
         let (text, headers) = answers_as_message(&card, &answers).ok_or("Answer the question first.")?;
+        self.send_answer(session_id, &text, &format!("You answered: {headers}")).await?;
+        record(&self.database, session_id, vec![json!({"type": "question.resolved", "requestId": request_id, "answers": answers})]).await?;
+        Ok(json!({"ok": true}))
+    }
+
+    /// Send an answer nothing waits for as a message. `label` says what the
+    /// user answered.
+    pub(super) async fn send_answer(&self, session_id: &str, text: &str, label: &str) -> Result<(), String> {
         // One id for every attempt below, so the transcript shows it once.
         let id = uuid::Uuid::new_v4().to_string();
         let message = |kind| Command {
@@ -172,7 +187,7 @@ impl WorkbenchRegistry {
                 ("text".into(), json!(text)),
                 ("images".into(), json!([])),
                 // The user's own words, so what they asked for (`Store::asks`).
-                ("from".into(), json!({"kind": "answer", "label": format!("You answered: {headers}"), "asks": true})),
+                ("from".into(), json!({"kind": "answer", "label": label, "asks": true})),
             ]),
         };
         // A turn already running goes on, and reads the answer after its
@@ -184,8 +199,7 @@ impl WorkbenchRegistry {
             let kind = if self.turn_goes_on(session_id).await? { CommandKind::PromptQueue } else { CommandKind::PromptSend };
             Box::pin(self.execute(&message(kind))).await?;
         }
-        record(&self.database, session_id, vec![json!({"type": "question.resolved", "requestId": request_id, "answers": answers})]).await?;
-        Ok(json!({"ok": true}))
+        Ok(())
     }
 
     /// Whether the chat's turn goes on after its agent refused a message. An

@@ -114,6 +114,7 @@ impl CliAdapter for MadeUp {
             stop_subagent: Support::No("Made Up has no subagents."),
             context_breakdown: Support::No("Made Up does not say what fills the context."),
             always_allow: Support::No("Made Up asks every time."),
+            plan_by_message: Support::No("Made Up makes no plans."),
         }
     }
 
@@ -502,6 +503,7 @@ impl CliAdapter for Bare {
             stop_subagent: Support::No("Bare has no subagents."),
             context_breakdown: Support::No("Bare does not say what fills the context."),
             always_allow: Support::No("Bare asks every time."),
+            plan_by_message: Support::No("Bare makes no plans."),
         }
     }
 

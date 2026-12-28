@@ -4,6 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
+use super::plans::PlanAnswer;
 use crate::provider_cli::about::{Asks, Modes};
 use crate::provider_cli::capabilities::{AlwaysAllow, Controls, KeptRules, Steer};
 use crate::provider_cli::guidance::Guidance;
@@ -697,6 +698,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let heard = Arc::new(tokio::sync::Notify::new());
     let (update_announced, update_heard) = (announced.clone(), heard.clone());
     let io = ClientIo::new(cwd.clone())?;
+    let signed_in = account.clone();
     let client = agent_client_protocol::Client
         .builder()
         .on_receive_notification(
@@ -726,6 +728,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
                 .send_request(NewSessionRequest::new(cwd).meta(meta))
                 .block_task()
                 .await?;
+            keep_plan(cli, &signed_in, response.meta.as_ref());
             // The adapters announce their commands a beat after the session
             // exists; one that says nothing in this time has nothing to add.
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), heard.notified()).await;
@@ -771,6 +774,23 @@ pub async fn offer_provider_catalogue(
     database
         .offer_catalogue(session_id.to_string(), menu_event(session_id, menu)?, shared)
         .await
+}
+
+/// Whether the agent has asked the user something and waits for the answer.
+async fn waits_for_the_user(permissions: &PermissionBroker, elicitations: &ElicitationBroker) -> bool {
+    permissions.pending.lock().await.values().any(|ask| !ask.answer.is_closed())
+        || elicitations.pending.lock().await.values().any(|ask| !ask.answer.is_closed())
+}
+
+/// Keep the plan of `account`, where the agent names it in the `_meta` of its
+/// answer when a session is opened.
+fn keep_plan(cli: &dyn CliAdapter, account: &Account, meta: Option<&Meta>) {
+    let Some(plan) = meta
+        .and_then(|meta| cli.accounts().yes()?.plan(&Value::Object(meta.clone())))
+    else {
+        return;
+    };
+    super::super::profiles::keep_plan(cli, account, Some(&plan));
 }
 
 /// Send `content` into the running turn the way this provider's agent takes it.
@@ -1404,10 +1424,7 @@ async fn permission(
             .insert(ask_id.clone(), (allowed, denied));
         event(json!({
             "type":"plan.proposed", "sessionId":local_session_id, "seq":0, "at":now(),
-            "proposalId":ask_id, "markdown":markdown.trim(), "actions":[
-                {"id":"approve","kind":"approve","label":"Approve plan","description":"Approve the plan and continue."},
-                {"id":"request_changes","kind":"request_changes","label":"Request changes","acceptsFeedback":true,"description":"Keep planning and revise it."}
-            ], "acp":raw
+            "proposalId":ask_id, "markdown":markdown.trim(), "actions":super::plans::actions(), "acp":raw
         }))?
     } else {
         question(&ask_id)?
@@ -2694,11 +2711,12 @@ impl AcpDriver {
         // daemon, so the memory report can charge them to it.
         environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
         let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
-            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await,
+            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await
+                .map(|agent| (agent, account)),
             Err(why) => Err(why.into()),
         };
-        let agent = match started {
-            Ok(agent) => agent,
+        let (agent, signed_in) = match started {
+            Ok(started) => started,
             Err(refusal) => {
                 let failure = refusal.sign_in.then(|| Failure::new(Kind::SignIn, refusal.message.clone()).blocking());
                 record_failure(&database, &session, &refusal.message, failure).await;
@@ -2763,6 +2781,9 @@ impl AcpDriver {
             let elicitations = status_elicitations.clone();
             Box::pin(async move {
                 let mut activity = normalizer.lock().await;
+                if waits_for_the_user(&permissions, &elicitations).await {
+                    activity.waits_for_the_user();
+                }
                 if !controls.is_closed() && !activity.turn_is_owned(&requests) && activity.turn_is_open() {
                     permissions.cancel_all().await;
                     elicitations.cancel_all().await;
@@ -2771,8 +2792,7 @@ impl AcpDriver {
                         database.append_many(ended).await?;
                     }
                 }
-                let pending = permissions.pending.lock().await.values().any(|ask| !ask.answer.is_closed())
-                    || elicitations.pending.lock().await.values().any(|ask| !ask.answer.is_closed());
+                let pending = waits_for_the_user(&permissions, &elicitations).await;
                 let facts = activity.runtime_facts(!controls.is_closed(), pending, &requests);
                 super::super::status::reconcile(&database, &session_id, Some(&facts)).await
             })
@@ -2980,6 +3000,7 @@ impl AcpDriver {
                                 )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
                                 .block_task()
                                 .await?;
+                            keep_plan(cli, &signed_in, response.meta.as_ref());
                             (
                                 response.session_id.to_string(),
                                 serde_json::to_value(response.modes).map_err(acp_error)?,
@@ -3003,11 +3024,14 @@ impl AcpDriver {
                                     ).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
                                     .block_task()
                                     .await
-                                    .and_then(|response| Ok((
-                                        remote.clone(),
-                                        serde_json::to_value(response.modes).map_err(acp_error)?,
-                                        serde_json::to_value(response.config_options).map_err(acp_error)?,
-                                    )))
+                                    .and_then(|response| {
+                                        keep_plan(cli, &signed_in, response.meta.as_ref());
+                                        Ok((
+                                            remote.clone(),
+                                            serde_json::to_value(response.modes).map_err(acp_error)?,
+                                            serde_json::to_value(response.config_options).map_err(acp_error)?,
+                                        ))
+                                    })
                             } else if initialized.pointer("/agentCapabilities/loadSession") == Some(&Value::Bool(true)) {
                                 replaying.store(true, Ordering::Release);
                                 let response = connection
@@ -3018,11 +3042,14 @@ impl AcpDriver {
                                     .block_task()
                                     .await;
                                 replaying.store(false, Ordering::Release);
-                                response.and_then(|response| Ok((
-                                    remote.clone(),
-                                    serde_json::to_value(response.modes).map_err(acp_error)?,
-                                    serde_json::to_value(response.config_options).map_err(acp_error)?,
-                                )))
+                                response.and_then(|response| {
+                                    keep_plan(cli, &signed_in, response.meta.as_ref());
+                                    Ok((
+                                        remote.clone(),
+                                        serde_json::to_value(response.modes).map_err(acp_error)?,
+                                        serde_json::to_value(response.config_options).map_err(acp_error)?,
+                                    ))
+                                })
                             } else {
                                 return Err(acp_error("agent supports neither session/resume nor session/load"));
                             };
@@ -3035,6 +3062,7 @@ impl AcpDriver {
                                         )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
                                         .block_task()
                                         .await?;
+                                    keep_plan(cli, &signed_in, response.meta.as_ref());
                                     // The conversation it leaves is kept as
                                     // this chat's when the replacement's id
                                     // is saved below (`update_session`).
@@ -3876,33 +3904,18 @@ impl AcpDriver {
             }
             CommandKind::PlanRespond => {
                 let id = command.at("proposalId").as_str().unwrap_or_default();
-                let response = command.fields.get("response").unwrap_or(&Value::Null);
-                let action = response["actionId"]
-                    .as_str()
-                    .ok_or_else(|| "plan action is required".to_string())?;
-                if !matches!(action, "approve" | "request_changes") {
-                    return Err(format!("unknown plan action {action}"));
-                }
-                let feedback = response["feedback"]
-                    .as_str()
-                    .filter(|text| !text.trim().is_empty())
-                    .map(str::to_owned);
-                if action == "request_changes" && feedback.is_none() {
-                    return Err("plan feedback is required".into());
-                }
+                let answer = PlanAnswer::of(&command)?;
                 // Release the adapter's blocked permission request before sending
                 // any steering notification. Waiting for steering first deadlocks
                 // adapters that serialize requests behind the plan response.
                 self.permissions
-                    .answer_plan(id, action, feedback.clone())
+                    .answer_plan(id, answer.action(), answer.feedback().map(str::to_owned))
                     .await?;
-                if action == "request_changes" {
-                    if let Some(feedback) = feedback {
-                        let revise = format!("Revise the plan with this feedback: {feedback}");
-                        self.steer(vec![ContentBlock::Text(TextContent::new(revise))])
-                            .await
-                            .map_err(|why| format!("The plan was sent back, but your changes did not reach the agent: {why}"))?;
-                    }
+                if let PlanAnswer::Changes(feedback) = answer {
+                    let revise = format!("Revise the plan with this feedback: {feedback}");
+                    self.steer(vec![ContentBlock::Text(TextContent::new(revise))])
+                        .await
+                        .map_err(|why| format!("The plan was sent back, but your changes did not reach the agent: {why}"))?;
                 }
                 Ok(json!({"ok":true}))
             }

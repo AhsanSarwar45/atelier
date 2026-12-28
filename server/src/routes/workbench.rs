@@ -3091,7 +3091,7 @@ mod command_asks_tests {
 /// not go. Other chats' messages go through `tell_chat` instead.
 async fn execute_for_owner(state: &WorkbenchState, command: &Command) -> Result<Value, String> {
     use crate::workbench::protocol::CommandKind;
-    let writes = matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::QuestionAnswer);
+    let writes = matches!(command.kind, CommandKind::PromptSend | CommandKind::PromptPush | CommandKind::QuestionAnswer | CommandKind::PlanRespond);
     let resumed = match command.fields.get("sessionId").and_then(Value::as_str).filter(|_| writes) {
         Some(session) => workflow_runs::resumed_by_owner(state, session).await,
         None => None,
@@ -3126,7 +3126,7 @@ async fn command(
     // already driven does not, and need not pay for a reading.
     let attaches = match command.kind {
         CommandKind::SessionStart | CommandKind::SessionResume => true,
-        CommandKind::PromptSend | CommandKind::QuestionAnswer => match command.fields.get("sessionId").and_then(Value::as_str) {
+        CommandKind::PromptSend | CommandKind::QuestionAnswer | CommandKind::PlanRespond => match command.fields.get("sessionId").and_then(Value::as_str) {
             Some(id) => !state.registry.has_driver(id).await,
             None => false,
         },
@@ -3134,8 +3134,8 @@ async fn command(
     };
     // An answer can start the chat's agent, and what is left of it must not end
     // with a browser that stops waiting: the message would be sent and its
-    // question left open.
-    let reply = if command.kind == CommandKind::QuestionAnswer {
+    // question or plan left open.
+    let reply = if matches!(command.kind, CommandKind::QuestionAnswer | CommandKind::PlanRespond) {
         let (state, command) = (state.clone(), command.clone());
         tokio::spawn(async move { execute_for_owner(&state, &command).await })
             .await

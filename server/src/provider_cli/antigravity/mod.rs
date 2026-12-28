@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -92,6 +92,7 @@ impl CliAdapter for Antigravity {
             stop_subagent: Support::No("Antigravity cannot stop one subagent. Stop the answer instead."),
             context_breakdown: Support::No("Antigravity does not say what fills the context window."),
             always_allow: Support::No("TODO"),
+            plan_by_message: Support::Yes(&PlanByMessage { mode: "plan", approved: "Proceed" }),
         }
     }
 

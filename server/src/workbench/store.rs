@@ -545,6 +545,9 @@ const OPEN_QUESTION: &str = "item_key >= 'question:' AND item_key < 'question;'
      AND json_extract(json,'$.answers') IS NULL AND json_extract(json,'$.unanswered') IS NULL";
 const OPEN_PLAN: &str = "item_key >= 'plan:' AND item_key < 'plan;'
      AND json_extract(json,'$.status') = 'proposed' AND json_array_length(json,'$.actions') > 0";
+/// A plan whose answer is a message. It needs no agent to wait for the answer,
+/// so it stays open when the agent ends.
+const ANSWERED_BY_MESSAGE: &str = "json_extract(json,'$.asMessage') IS NOT NULL";
 
 /// What every connection, the writer and each reader, reads the file with.
 ///
@@ -1275,7 +1278,7 @@ fn belongs_to_its_project(
                 ),
                 "json_set(json, '$.unanswered', json('true'))".to_string(),
             ),
-            (OPEN_PLAN.to_string(), format!("json_set(json, '$.status', 'dismissed', '$.actionId', '{nobody}')")),
+            (format!("{OPEN_PLAN} AND NOT {ANSWERED_BY_MESSAGE}"), format!("json_set(json, '$.status', 'dismissed', '$.actionId', '{nobody}')")),
         ] {
             self.connection.execute(
                 &format!("UPDATE transcript_item SET json = {closed} WHERE session_id IN (SELECT id FROM session) AND {open}"),

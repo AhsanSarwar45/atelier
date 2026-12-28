@@ -7,13 +7,18 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
 use crate::provider_cli::failure::Kind;
-use crate::provider_cli::reader::{AgentUsage, Ended, Reader, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Said, Standing, TokenTally, Turn};
 use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::Failure;
 use crate::workbench::provider_messages::AUTH_REQUIRED;
+
+/// How long an agent that began a turn itself, and never says when it is over,
+/// may say nothing before the turn counts as over.
+const QUIET: Duration = Duration::from_secs(10);
 
 /// A content block as words, for the four ACP kinds that are words.
 ///
@@ -89,6 +94,11 @@ pub struct AcpNormalizer {
     /// thirty-seven commands. The agent says when it begins and ends
     /// ([`Turn`]).
     unprompted: bool,
+    /// The turn the agent began itself is over once it has been quiet
+    /// ([`Turn::AtWork`]).
+    ends_when_quiet: bool,
+    /// When the agent was last seen at work in such a turn.
+    seen_at_work: Option<Instant>,
     event_serial: Cell<u64>,
     stream_id: String,
     active_messages: HashMap<String, (String, String)>,
@@ -148,6 +158,14 @@ pub struct AcpNormalizer {
     agent_word_message: HashMap<String, String>,
     agent_doing: HashMap<String, String>,
     left_running: HashSet<String>,
+    /// The calls that may go on after the turn, as the work each one is then.
+    outlive_turn: HashMap<String, LeftRunning>,
+    /// The subagents that are over with the turn, whatever they said.
+    end_with_turn: HashSet<String>,
+    /// The checklist as it was last sent on.
+    checklist: Value,
+    /// The plan this turn may end with, and the call that made it.
+    turn_plan: Option<(String, String)>,
     agent_reports: HashMap<String, (String, String)>,
     active_signals: HashMap<String, String>,
     suppress_local_user: bool,
@@ -173,6 +191,8 @@ impl Default for AcpNormalizer {
             prompt_generation: 0,
             prompted_at: None,
             unprompted: false,
+            ends_when_quiet: false,
+            seen_at_work: None,
             event_serial: Cell::new(0),
             stream_id: uuid::Uuid::new_v4().to_string(),
             active_messages: HashMap::new(),
@@ -200,6 +220,10 @@ impl Default for AcpNormalizer {
             agent_word_message: HashMap::new(),
             agent_doing: HashMap::new(),
             left_running: HashSet::new(),
+            outlive_turn: HashMap::new(),
+            end_with_turn: HashSet::new(),
+            checklist: Value::Null,
+            turn_plan: None,
             agent_reports: HashMap::new(),
             active_signals: HashMap::new(),
             suppress_local_user: false,
@@ -824,12 +848,7 @@ impl AcpNormalizer {
             // agent began itself. One inside our prompt, including the
             // followups of a turn waiting for its subagents, belongs to that
             // prompt and changes nothing.
-            Some(Turn::Began) if !self.suppress_local_user && !self.unprompted => {
-                self.unprompted = true;
-                self.turn_finished = false;
-                self.waiting_for_agents = false;
-                self.prompted_at = Some(Utc::now());
-            }
+            Some(Turn::Began) if !self.suppress_local_user && !self.unprompted => self.begin_own_turn(false),
             // Only the agent's own turn ends on this: a prompt waiting for its
             // subagents sees one per followup and is still running.
             Some(Turn::Over) if self.unprompted => {
@@ -1216,9 +1235,30 @@ impl AcpNormalizer {
     /// Whether something stands behind the open turn: our prompt's request,
     /// or the agent's own word that it began one. A turn the agent began has
     /// no request; it ends on the CLI's idle, failing that on the record
-    /// ending its reply (status::resolve), or with the process.
+    /// ending its reply (status::resolve), with the process, or by the agent
+    /// being quiet ([`Turn::AtWork`]).
     pub fn turn_is_owned(&self, requests: &super::super::status::Requests) -> bool {
-        self.request_is_active(requests) || self.unprompted
+        self.request_is_active(requests) || (self.unprompted && !self.has_gone_quiet())
+    }
+
+    /// The agent waits for the user, which is not being quiet.
+    pub fn waits_for_the_user(&mut self) {
+        self.seen_at_work = Some(Instant::now());
+    }
+
+    fn has_gone_quiet(&self) -> bool {
+        self.ends_when_quiet
+            && self.running_calls.iter().all(|call| self.outlive_turn.contains_key(call))
+            && self.seen_at_work.is_none_or(|at| at.elapsed() >= QUIET)
+    }
+
+    /// A turn that begins with no prompt of ours behind it.
+    fn begin_own_turn(&mut self, ends_when_quiet: bool) {
+        self.unprompted = true;
+        self.ends_when_quiet = ends_when_quiet;
+        self.turn_finished = false;
+        self.waiting_for_agents = false;
+        self.prompted_at = Some(Utc::now());
     }
 
     pub fn runtime_facts(&self, connected: bool, pending_answer: bool, requests: &super::super::status::Requests) -> super::super::status::RuntimeFacts {
@@ -1659,6 +1699,12 @@ impl AcpNormalizer {
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         let mut events = Vec::new();
         let said = self.reader(provider).read(&raw["update"]);
+        if said.turn == Some(Turn::AtWork) {
+            self.seen_at_work = Some(Instant::now());
+            if !self.suppress_local_user && !self.unprompted {
+                self.begin_own_turn(true);
+            }
+        }
         for event in self.update_inner(session_id, provider, raw, &said) {
             let status = (event.kind == EventKind::ProviderMessage)
                 .then(|| event.fields.get("signal"))
@@ -1683,6 +1729,15 @@ impl AcpNormalizer {
         // it would have sent.
         if let Some(compaction) = &said.compaction {
             return self.compaction_update(session_id, provider, raw, compaction);
+        }
+        if let Some(steps) = &said.checklist {
+            let items = json!(Self::plan_items(steps));
+            // The chat shows one checklist, and it is not a subagent's.
+            if self.parent_tool_call(raw, said).is_some() || items == self.checklist {
+                return Vec::new();
+            }
+            self.checklist = items.clone();
+            return vec![self.envelope(session_id, provider, raw, json!({"type":"todo","items":items,"acp":update}))];
         }
         match update["sessionUpdate"].as_str() {
             Some("user_message_chunk") if self.suppress_local_user => Vec::new(),
@@ -1722,6 +1777,14 @@ impl AcpNormalizer {
                     None => Self::read_as_a_known_call(&mut started),
                 }
                 self.tool_starts.insert(id.clone(), started.clone());
+                if let Some(work) = &said.outlives_turn {
+                    self.outlive_turn.insert(id.clone(), work.clone());
+                }
+                // An agent that goes on to change files does not wait for an
+                // answer to its plan.
+                if parent.is_none() && matches!(update["kind"].as_str(), Some("edit" | "delete" | "move")) {
+                    self.turn_plan = None;
+                }
                 let mut events = vec![self.envelope(session_id, provider, raw, started)];
                 // A subagent's own call is the subagent's business: it is drawn on
                 // the card that stands for it, and naming it here would have
@@ -1847,13 +1910,13 @@ impl AcpNormalizer {
                         refinements.push(self.envelope(session_id, provider, raw, json!({"type":"agent.identified","agentId":id,"agentType":subagent.agent_type})));
                     }
                 }
-                let summary = update["content"]
+                let summary = said.answer.clone().unwrap_or_else(|| update["content"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|row| row.get("content").and_then(content_words))
                     .collect::<Vec<_>>()
-                    .join("\n");
+                    .join("\n"));
                 let started_title = self.tool_starts.get(&id)
                     .and_then(|started| started["title"].as_str())
                     .unwrap_or_default()
@@ -1918,7 +1981,11 @@ impl AcpNormalizer {
                             run.insert("running".into(), json!(false));
                         }
                     }
-                    let output = Self::display_text(&update["rawOutput"]);
+                    let ok = status == "completed" && !said.failed;
+                    let output = match &said.answer {
+                        Some(answer) => answer.clone(),
+                        None => Self::display_text(&update["rawOutput"]),
+                    };
                     let output = if output.is_empty() { summary.clone() } else { output };
                     // A command whose answer is its terminal has no words of
                     // its own left over: the screen reads the terminal, but
@@ -1935,7 +2002,7 @@ impl AcpNormalizer {
                     events.extend(diffs);
                     events.extend(images);
                     let written_to = crate::provider_cli::background_output(provider, &output);
-                    let mut completed = json!({"type":"tool.completed","toolCallId":id,"ok":status=="completed","output":output,"summary":summary,"terminal":terminal,"acp":update});
+                    let mut completed = json!({"type":"tool.completed","toolCallId":id,"ok":ok,"output":output,"summary":summary,"terminal":terminal,"acp":update});
                     if let Some(file) = written_to {
                         completed["backgroundOutput"] = json!(file);
                     }
@@ -1943,11 +2010,24 @@ impl AcpNormalizer {
                     if let Some(left) = left_running {
                         events.push(self.envelope(session_id, provider, raw, left));
                     }
+                    if let Some(work) = self.outlive_turn.remove(&id).filter(|work| self.left_running.contains(&work.id)) {
+                        let state = if ok { "done" } else { "failed" };
+                        events.push(self.envelope(session_id, provider, raw, json!({
+                            "type":"agent.finished", "agentId":work.id, "state":state, "result":output,
+                            "seconds":0, "tokens":0, "calls":0, "model":Value::Null
+                        })));
+                    }
+                    if let Some(plan) = said.turn_plan.clone().filter(|_| self.parent_tool_call(raw, said).is_none()) {
+                        self.turn_plan = Some((id.clone(), plan));
+                    }
                     // What the chat is doing now the call has moved on —
                     // thinking, answering, or the call underneath this one.
                     let standing = self.says_standing(session_id, provider, raw);
                     events.extend(standing);
-                    if self.subagent_tools.contains(&id) && said.in_background {
+                    if said.ends_with_turn {
+                        self.end_with_turn.insert(id.clone());
+                    }
+                    if self.subagent_tools.contains(&id) && (said.in_background || said.ends_with_turn) {
                         self.deferred_agents.entry(id.clone()).or_default();
                     } else if self.subagent_tools.remove(&id) {
                         let AgentUsage { seconds, tokens, calls, model, in_prompt_usage } = said.usage.clone().unwrap_or_default();
@@ -2374,6 +2454,7 @@ impl AcpNormalizer {
     ) -> Vec<Event> {
         self.suppress_local_user = false;
         self.unprompted = false;
+        self.ends_when_quiet = false;
         self.turn_finished = true;
         self.waiting_for_agents = false;
         self.said_standing = None;
@@ -2388,9 +2469,18 @@ impl AcpNormalizer {
         // cannot become the next turn's activity or keep its old card spinning.
         for id in std::mem::take(&mut self.running_calls) {
             self.open_tools.remove(&id);
-            self.tool_starts.remove(&id);
+            let started = self.tool_starts.remove(&id);
             self.tool_images.remove(&id);
             self.terminals.remove(&id);
+            if let Some(work) = self.outlive_turn.get(&id).cloned() {
+                let title = started.as_ref().and_then(|started| started["title"].as_str()).unwrap_or_default();
+                events.push(self.envelope(session_id, provider, raw, json!({
+                    "type":"tool.completed", "toolCallId":id, "ok":true, "output":"Running in the background."
+                })));
+                self.left_running.insert(work.id.clone());
+                events.push(self.envelope(session_id, provider, raw, work.row(&id, title)));
+                continue;
+            }
             events.push(self.envelope(session_id, provider, raw, json!({
                 "type":"tool.completed", "toolCallId":id, "ok":false,
                 "output":"The turn ended before this tool returned."
@@ -2405,7 +2495,7 @@ impl AcpNormalizer {
                 Some(said) if !said.is_empty() => said.clone(),
                 _ => chunks,
             };
-            if result.is_empty() {
+            if !self.end_with_turn.remove(&agent) && result.is_empty() {
                 continue;
             }
             self.subagent_tools.remove(&agent);
@@ -2506,6 +2596,12 @@ impl AcpNormalizer {
                 json!({"type":"provider.message","signal":signal}),
             ));
         }
+        if let Some((call, markdown)) = self.turn_plan.take().filter(|_| !failed && raw["stopReason"] == "end_turn") {
+            events.push(self.envelope(session_id, provider, raw, json!({
+                "type":"plan.proposed", "proposalId":call, "markdown":markdown.trim(),
+                "actions":super::plans::actions(), "asMessage":true
+            })));
+        }
         let (state, label) = events.iter()
             .filter(|event| event.kind == EventKind::ProviderMessage)
             .filter_map(|event| event.fields.get("signal"))
@@ -2597,6 +2693,7 @@ impl AcpNormalizer {
         self.signal_standing = None;
         self.suppress_local_user = true;
         self.unprompted = false;
+        self.ends_when_quiet = false;
         self.turn_finished = false;
         self.waiting_for_agents = false;
     }

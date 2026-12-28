@@ -89,6 +89,7 @@ impl CliAdapter for Local {
             stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
             context_breakdown: Support::No("Local models do not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
+            plan_by_message: Support::No("Local models have no plan mode."),
         }
     }
 

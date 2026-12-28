@@ -134,6 +134,7 @@ impl CliAdapter for Claude {
             stop_subagent: Support::Yes(&()),
             context_breakdown: Support::Yes(&context::window_now),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
+            plan_by_message: Support::No("Claude waits for the answer to a plan."),
         }
     }
 

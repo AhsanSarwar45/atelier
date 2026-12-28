@@ -53,13 +53,29 @@ pub struct Said {
     /// The plan the call asks the user to approve. The user answers it as a
     /// plan, and Atelier never approves one by itself.
     pub plan: Option<String>,
+    /// The plan the agent ends its turn with, where it does not wait for the
+    /// answer: that is the next message
+    /// ([`super::capabilities::PlanByMessage`]).
+    pub turn_plan: Option<String>,
+    /// The steps of the agent's checklist, as the `entries` of an ACP `plan`.
+    /// The call does nothing else, so it has no row of its own.
+    pub checklist: Option<Value>,
+    /// The call did not do its work, though its status is `completed`.
+    pub failed: bool,
+    /// What the call answered, where the update has it among other words.
+    pub answer: Option<String>,
     /// The subagent goes on after the call that started it is over.
     pub in_background: bool,
+    /// The same, and nothing says when it is over. It is over with the turn.
+    pub ends_with_turn: bool,
     /// The agent id of the subagent this call started.
     pub started_agent: Option<String>,
     pub ended: Option<Ended>,
     /// Work the call started that goes on after it.
     pub left_running: Option<LeftRunning>,
+    /// The turn does not wait for this call. One that still runs when the turn
+    /// ends goes on as this work.
+    pub outlives_turn: Option<LeftRunning>,
     pub terminal: Option<Terminal>,
     pub usage: Option<AgentUsage>,
     /// A finished subagent runs again.
@@ -172,6 +188,9 @@ pub enum Turn {
     Over,
     /// Something else about a turn that goes on.
     GoesOn,
+    /// The agent is at work, and does not say when it begins or ends a turn of
+    /// its own. Such a turn is over when the agent has been quiet for a while.
+    AtWork,
 }
 
 /// What the agent's program says the whole chat is doing.

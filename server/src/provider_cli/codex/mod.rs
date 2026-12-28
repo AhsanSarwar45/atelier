@@ -132,6 +132,7 @@ impl CliAdapter for Codex {
             stop_subagent: Support::Yes(&()),
             context_breakdown: Support::No("Codex does not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
+            plan_by_message: Support::No("A plan of Codex is part of its answer."),
         }
     }
 
