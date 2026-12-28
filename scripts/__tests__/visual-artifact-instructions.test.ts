@@ -14,7 +14,7 @@ describe('visual artifact agent guidance', () => {
   it('explains the decision boundary and provider-neutral presenter path', () => {
     for (const kind of ['`mermaid`', '`flow`', '`scene`', '`mockup`', '`render`', '`mesh`']) expect(skill).toContain(kind);
     expect(skill).toContain('atelier tool present artifact --file FILE');
-    expect(skill).toMatch(/Codex, Claude, and other\s+shell-capable agents/i);
+    expect(skill).toMatch(/the same for the agents of every provider/i);
     expect(skill).toMatch(/cannot contain JavaScript, HTML/i);
   });
   it('keeps every reference example valid against the actual contract', () => {

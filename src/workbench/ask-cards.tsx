@@ -32,6 +32,18 @@ function OpenCard({ pinned, children, ...card }: { pinned: boolean; children: Re
   return <Panel tone="attention" inset="md" {...card}>{children}</Panel>;
 }
 
+/** What a permission is for. Where it takes several lines, the first is a sentence and the others are the files and commands. */
+function AskedFor({ title }: { title: string }) {
+  const [sentence, ...lines] = title.split('\n');
+  if (lines.length === 0) return <div className="break-all font-mono text-xs text-muted-foreground">{title}</div>;
+  return (
+    <div className="space-y-1 text-muted-foreground">
+      <p className="text-sm">{sentence}</p>
+      <div className="whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{lines.join('\n')}</div>
+    </div>
+  );
+}
+
 /** Sends a card's answer. A failure is kept until the next attempt. */
 function useAnswer() {
   const [sending, setSending] = useState(false);
@@ -154,7 +166,7 @@ export const PermissionCard = memo(function PermissionCard({
           {answered}
         </span>
         {' · '}
-        {title}
+        {title.includes('\n') ? <>{toolName}<AskedFor title={title} /></> : title}
       </Panel>
     );
   }
@@ -172,7 +184,7 @@ export const PermissionCard = memo(function PermissionCard({
   // "Allow Edit notes.txt?" and then repeated "Edit notes.txt" underneath
   // it in mono, as though the second line were the file it was about
   // (bw-t26l.20). Agents that do send a bare tool name still get both.
-  const detail = title !== toolName && <div className="break-all font-mono text-xs text-muted-foreground">{title}</div>;
+  const detail = title !== toolName && <AskedFor title={title} />;
   const link = href && (
     <p className="mt-2 break-all text-xs">
       <Button mode="link" underlined="solid" size="inherit" asChild>
