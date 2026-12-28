@@ -8,12 +8,15 @@ import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import type { Chapter } from '@/sift/api';
 import type { Player } from '@/sift/player/player';
 
-export interface Shortcut {
-  /** As the browser names them, with `Shift+` before a letter or an arrow. */
-  keys: string[];
-  /** As the list names them. */
+interface Listed {
+  /** As the list names the keys. */
   shown: string;
   label: string;
+}
+
+export interface Shortcut extends Listed {
+  /** As the browser names them, with `Shift+` before a letter or an arrow. */
+  keys: string[];
   act: (key: string) => void;
   /** Does it again while the key is held. */
   repeats?: boolean;
@@ -109,6 +112,9 @@ export function useShortcuts(shortcuts: Shortcut[], escape: () => boolean): void
   }, [onKeyDown]);
 }
 
+/** The search box listens for its key itself, on every page of Sift. */
+const SEARCH: Listed = { shown: '/', label: 'Search' };
+
 export function ShortcutList({ shortcuts, open, onOpenChange }: { shortcuts: Shortcut[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -118,7 +124,7 @@ export function ShortcutList({ shortcuts, open, onOpenChange }: { shortcuts: Sho
           <DialogDescription className="sr-only">What each key does on this page</DialogDescription>
         </DialogHeader>
         <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-          {shortcuts.map(({ shown, label }) => (
+          {[...shortcuts, SEARCH].map(({ shown, label }) => (
             <div key={shown} className="flex items-baseline justify-between gap-4">
               <dt className="text-t-secondary">{label}</dt>
               <dd className="shrink-0">

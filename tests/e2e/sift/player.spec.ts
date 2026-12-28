@@ -267,6 +267,7 @@ test('the keyboard controls the player', async ({ page, request }) => {
   await playing(page);
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Theater');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Search/');
 });
 
 /// given: a held video with two sections
