@@ -15,8 +15,8 @@ SOURCES = {"server/src": (".rs",), "src": (".ts", ".tsx", ".css"), "public": (".
 USE = re.compile(r"""\b(?:crate|atelier)::sift\b|/api/(?:settings/)?sift\b|@/sift\b|@/app/sift\b|["'`(]/sift\b""")
 # What may use Sift: the file, and what the line does.
 ALLOWED = {
-    "the routes": ("server/src/main.rs", r"atelier::sift::routes\("),
-    "the start with Atelier": ("server/src/main.rs", r"atelier::sift::Switch::new\("),
+    "the routes": ("server/src/app.rs", r"crate::sift::routes\("),
+    "the start with Atelier": ("server/src/app.rs", r"crate::sift::Switch::new\("),
     "the command": ("server/src/rules.rs", r"crate::sift::cli::"),
     "the settings section": ("src/app/settings/page.tsx", r"@/sift/"),
     "the menu entry": ("src/components/shell.tsx", r"""@/sift/"""),

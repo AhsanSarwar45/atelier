@@ -71,6 +71,9 @@ const EXPECTED: &[&str] = &[
     "settings list", "settings get", "settings set",
     "app controls", "app find", "app show", "mcp list", "mcp login", "mcp logout",
     "plugin list", "plugin enable", "plugin disable",
+    "sift videos", "sift show", "sift transcript", "sift rate", "sift save", "sift score",
+    "sift topic list", "sift topic add", "sift topic edit", "sift topic delete",
+    "sift settings show", "sift settings set",
 ];
 
 #[test]
