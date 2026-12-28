@@ -445,7 +445,8 @@ row in `sift.db`, so a restart continues it.
   runs short of memory, Sift's background processes stop before any
   chat, and their jobs return to the queue.
 - **Waiting:** when an account is at its limit or signed out, scoring pauses
-  until the reset time the provider gives, or for 30 minutes.
+  until the reset time the provider gives, or for 30 minutes. A video without a
+  translation says that it is waiting for one.
 
 ## Sources
 
@@ -564,7 +565,9 @@ Settings.
 - **English audio** is made in 5-second pieces from the user's position. The
   original voice is removed and the other sounds stay. The English is spoken while
   the original sound loads, at a speed chosen from the length of the text, so that
-  most sentences are spoken only once.
+  most sentences are spoken only once. A sentence that cannot be translated, because
+  that failed or no account can do it now, keeps its original voice, so the video
+  always plays.
 - **Touch.** Two taps on the left or right third of the video jump 10 seconds back
   or ahead, and each further tap adds 10. In full screen, one tap shows or hides
   the controls, a slide up or down on the left half changes the brightness, and

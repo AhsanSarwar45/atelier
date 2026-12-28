@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { Frame } from '@/sift/bar';
-import { isTranslating, useCaptions, type Spoken } from '@/sift/captions';
+import { isTranslating, isUntranslated, useCaptions, type Spoken } from '@/sift/captions';
 import { CreatorLink, Facts, videoHref, VideoRow } from '@/sift/card';
 import { VideoChats } from '@/sift/chat';
 import { inOrder } from '@/sift/claims';
@@ -41,7 +41,7 @@ import { SectionLinks } from '@/sift/sections';
 import { Status } from '@/sift/status';
 import { Transcript } from '@/sift/transcript';
 import { useTab, VideoTabs, type TabId } from '@/sift/video-tabs';
-import { count, language, SITE, siteAddress, titleOf } from '@/sift/words';
+import { accountPause, count, language, SITE, siteAddress, titleOf } from '@/sift/words';
 import { holdReload, isOutdated, onOutdated } from '@/workbench/live-wire';
 import { useSynced } from '@/workbench/synced';
 
@@ -166,21 +166,23 @@ function Unscored({ video, refetch }: { video: Video; refetch: () => unknown }) 
 }
 
 function Translation({ video, spoken, refetch }: { video: Video; spoken: Spoken; refetch: () => unknown }) {
+  const { data: status } = useStatus();
   if (video.subtitleStatus === 'failed') {
     const again = () => void api.translate(video.id).then(refetch, (error: unknown) => toast({ title: 'Couldn’t start the translation.', description: why(error), variant: 'destructive' }));
     return <ReadFailed what="Couldn’t translate this video." why={video.subtitleError ?? undefined} onRetry={again} />;
   }
-  if (!isTranslating(video)) return null;
+  if (!isUntranslated(video)) return null;
+  const now = isTranslating(video);
+  const reason = !status ? '' : status.ready ? (accountPause(status) ?? '') : ': no scoring model is selected.';
   const lines = spoken.lines ?? [];
   const percent = lines.length > 0 ? Math.floor((lines.filter((line) => line.en).length / lines.length) * 100) : 0;
   const from = video.language ? ` from ${language(video.language)}` : '';
   return (
     <div className="flex flex-col gap-1.5 text-sm text-t-secondary">
       <p role="status">
-        Translating{from}
-        {percent > 0 ? `, ${percent}%` : '…'}
+        {now ? `Translating${from}${percent > 0 ? `, ${percent}%` : '…'}` : `Waiting to translate${from}${reason}`}
       </p>
-      <Progress value={percent} indeterminate={percent === 0} size="xs" aria-label="Translation" />
+      <Progress value={percent} indeterminate={now && percent === 0} size="xs" aria-label="Translation" />
     </div>
   );
 }

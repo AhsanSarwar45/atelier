@@ -231,6 +231,20 @@ test('a foreign video has English captions and audio', async ({ page, request })
   await expect(page.getByRole('menuitemradio', { name: 'Original' })).toBeChecked();
 });
 
+/// given: a foreign video without a translation, and an account at its usage limit
+/// when: it is opened
+/// then: the page says that the translation waits, not that it goes on, and no caption promises one
+test('a translation that cannot start says that it waits', async ({ page, request }) => {
+  const lines = [[0, 14, '春天价格上涨了。'], [14, 29, '然后又下降了。']];
+  await sift(request, { waiting001: { level: 70, language: 'zh', title_en: 'Prices rise', subtitle_status: 'wanted', transcript: JSON.stringify(lines) } },
+    { aiFails: { translate: ['limit'] }, videos: { waiting001: { language: 'zh', captions: { zh: lines } } } });
+  await watch(page, 'waiting001');
+  await expect(page.getByText('Waiting to translate from Chinese')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/reached its usage limit/)).toBeVisible();
+  await playing(page);
+  await expect(page.getByText(/Translating/)).toHaveCount(0);
+});
+
 /// given: a held 30-second video with two sections
 /// when: the shortcuts of the old app are pressed
 /// then: each does what it did there, and ? lists them

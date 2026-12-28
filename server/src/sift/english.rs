@@ -272,15 +272,16 @@ impl Part {
     }
 
     /// The transcript, once the lines around the time from `from` to `to` are
-    /// translated. The user is there, so they are translated next.
+    /// translated. The user is there, so they are translated next. While no
+    /// account can translate, the original voice is heard at the other lines.
     async fn translated(&self, sift: &Arc<Sift>, from: f64, to: f64) -> Result<Transcript, Trouble> {
         let begun = tokio::time::Instant::now();
         let mut asked = false;
         loop {
             let transcript = sift.transcript(&self.id).map_err(trouble)?.ok_or_else(|| trouble("This video has no transcript"))?;
-            let ready = self.lines(&transcript).filter(|(_, start, seconds)| *start < to + REACH && start + seconds > from - REACH).all(|(n, ..)| transcript.english.contains_key(&n));
+            let translated = self.lines(&transcript).filter(|(_, start, seconds)| *start < to + REACH && start + seconds > from - REACH).all(|(n, ..)| transcript.english.contains_key(&n));
             let status: Option<String> = sift.store.read(|db| db.query_row("SELECT subtitle_status FROM video WHERE id = ?1", [&self.id], |row| row.get(0))).map_err(trouble)?;
-            if ready || matches!(status.as_deref(), Some("done" | "failed")) {
+            if translated || matches!(status.as_deref(), Some("done" | "failed")) || !sift.ready(super::settings::Part::Translation, true).await {
                 return Ok(transcript);
             }
             if !std::mem::replace(&mut asked, true) {

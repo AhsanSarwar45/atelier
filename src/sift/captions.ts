@@ -18,14 +18,16 @@ export interface Spoken {
 const TRANSLATING = 4000;
 const NOTHING = { id: '', lines: null, language: null, error: null };
 
-export const isTranslating = (video: Pick<Video, 'subtitleStatus'>): boolean => video.subtitleStatus === 'waiting' || video.subtitleStatus === 'translating';
+/** Whether lines are being translated now. A translation that waits has no account that can start it. */
+export const isTranslating = (video: Pick<Video, 'subtitleStatus'>): boolean => video.subtitleStatus === 'translating';
+export const isUntranslated = (video: Pick<Video, 'subtitleStatus'>): boolean => video.subtitleStatus === 'waiting' || isTranslating(video);
 
 export function useCaptions(video: Video | null): Spoken {
   const [spoken, setSpoken] = useState<Omit<Spoken, 'refetch'> & { id: string }>(NOTHING);
   const [again, setAgain] = useState(0);
   const id = video?.id ?? '';
   const status = video?.subtitleStatus ?? null;
-  const translating = !!video && isTranslating(video);
+  const translating = !!video && isUntranslated(video);
   // New lines exist after the video was scored, too.
   const source = video?.transcriptSource ?? null;
 

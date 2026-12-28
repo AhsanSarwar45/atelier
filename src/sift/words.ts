@@ -114,23 +114,30 @@ export const language = (code: string): string => {
 
 export const titleOf = (video: Pick<Card, 'title' | 'titleEn' | 'id'>): string => video.titleEn || video.title || video.id;
 
+/** Why the account does nothing right now, as the end of a sentence; null while it works. */
+export function accountPause({ notice }: SiftStatus): string | null {
+  const until = notice?.until ? ` until ${moment(notice.until)}` : '';
+  switch (notice?.kind) {
+    case 'usageLimit':
+      return `${until}: the account reached its usage limit.`;
+    case 'weeklyShare':
+      return `${until}: Sift reached its weekly usage limit.`;
+    case 'stopLevel':
+      return `${until}: the account reached its stop level.`;
+    case 'signedOut':
+      return ': the account is signed out.';
+    case 'offline':
+      return ': the AI provider cannot be reached.';
+    default:
+      return null;
+  }
+}
+
 /** Why nothing is scored right now, for the badge and the pages; null while work goes on. */
 export function pauseReason(status: SiftStatus): string | null {
-  const until = status.notice?.until ? ` until ${moment(status.notice.until)}` : '';
-  switch (status.notice?.kind) {
-    case 'usageLimit':
-      return `Scoring is paused${until}: the account reached its usage limit.`;
-    case 'weeklyShare':
-      return `Scoring is paused${until}: Sift reached its weekly usage limit.`;
-    case 'stopLevel':
-      return `Scoring is paused${until}: the account reached its stop level.`;
-    case 'signedOut':
-      return 'Scoring is paused: the account is signed out.';
-    case 'offline':
-      return 'Scoring is paused: the AI provider cannot be reached.';
-    default:
-      return status.paused && status.ready ? 'Scoring is paused in Settings.' : null;
-  }
+  const pause = accountPause(status);
+  if (pause) return `Scoring is paused${pause}`;
+  return status.paused && status.ready ? 'Scoring is paused in Settings.' : null;
 }
 
 /** The site of a link without a title. */
