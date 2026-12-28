@@ -13,7 +13,7 @@ use super::provider::reset_event;
 use super::provider_reconciliation::{complete_history_choice, HistoryChoice};
 use super::protocol::{record_event_id_at, Event};
 use super::store::{Session, SessionPatch};
-use super::{library, records};
+use super::{library, records, repository_trust};
 use crate::provider_cli::records::{CallTimes, Records, SavedChat};
 use crate::provider_cli::{self, ProviderId};
 
@@ -64,7 +64,9 @@ async fn ask_the_agent(database: &ChatDb, session: &Session, times: &CallTimes, 
     if client::adapter_refused_recently(&session.provider, session.profile.as_deref()).await {
         return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
-    let loaded = client::load_history(database, session, times, elsewhere).await;
+    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+    let cleared = repository_trust::look(database, cli, Path::new(&session.cwd)).await?.cleared()?;
+    let loaded = client::load_history(database, session, times, elsewhere, &cleared).await;
     client::note_adapter_answer(&session.provider, session.profile.as_deref(), client::is_refusal(&loaded)).await;
     loaded
 }

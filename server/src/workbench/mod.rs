@@ -61,6 +61,7 @@ pub mod mention;
 pub mod records;
 pub mod references;
 pub mod registry;
+pub mod repository_trust;
 pub mod screen_check;
 pub mod search_index;
 pub mod search_query;

@@ -15,6 +15,7 @@ use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Suppor
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
+use crate::workbench::repository_trust::{self, Cleared};
 use crate::workbench::session_policy;
 use crate::workbench::metadata::{added_by_atelier, GUIDANCE, HANDOFF};
 use crate::workbench::store::{Session, SessionPatch};
@@ -284,7 +285,8 @@ pub async fn list_sessions(
     cwd: Option<&Path>,
     account: &Account,
 ) -> Result<Vec<ListedSession>, String> {
-    let agent = adapter::agent(provider, None, None, account, &[]).await?;
+    let cleared = repository_trust::outside_a_project(provider_cli::find(&ProviderId::stored(provider))?)?;
+    let agent = adapter::agent(&cleared, None, None, account, &[]).await?;
     let filter = cwd.map(Path::to_path_buf);
     let client = declining_prompts!(agent_client_protocol::Client.builder());
     client
@@ -343,14 +345,14 @@ pub async fn list_sessions(
 /// still whole: its code and data say what it was, which text no longer can.
 /// The outer error is this app's own: no adapter to start.
 async fn one_shot_call(
-    provider: &str,
+    cleared: Cleared,
     model: Option<&str>,
     account: &Account,
     capability: Option<&str>,
     method: &str,
     params: Value,
 ) -> Result<Result<Value, agent_client_protocol::Error>, String> {
-    let agent = adapter::agent(provider, model, None, account, &[]).await?;
+    let agent = adapter::agent(&cleared, model, None, account, &[]).await?;
     let capability = capability.map(str::to_string);
     let method = method.to_string();
     Ok(agent_client_protocol::Client
@@ -382,7 +384,8 @@ async fn one_shot_call(
 }
 
 pub async fn authenticate(provider: &str, method_id: &str) -> Result<Value, String> {
-    one_shot_call(provider, None, &Account::System, None, "authenticate", json!({"methodId":method_id}))
+    let cleared = repository_trust::outside_a_project(provider_cli::find(&ProviderId::stored(provider))?)?;
+    one_shot_call(cleared, None, &Account::System, None, "authenticate", json!({"methodId":method_id}))
         .await?
         .map_err(|error| error.to_string())
 }
@@ -398,7 +401,7 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let outcome = one_shot_call(
-        &session.provider,
+        repository_trust::outside_a_project(provider_cli::find(&ProviderId::stored(&session.provider))?)?,
         session.model.as_deref(),
         &super::super::profiles::account(&session.provider, profile)?,
         Some("/agentCapabilities/sessionCapabilities/delete"),
@@ -428,13 +431,14 @@ fn provider_delete_outcome(
     }
 }
 
-pub async fn fork_session(session: &Session) -> Result<Value, String> {
+pub async fn fork_session(database: &ChatDb, session: &Session) -> Result<Value, String> {
     let external_id = session
         .external_id
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
+    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
     one_shot_call(
-        &session.provider,
+        repository_trust::look(database, cli, Path::new(&session.cwd)).await?.cleared()?,
         session.model.as_deref(),
         &super::super::profiles::account(&session.provider, session.profile.as_deref())?,
         Some("/agentCapabilities/sessionCapabilities/fork"),
@@ -476,6 +480,7 @@ pub async fn load_history(
     session: &Session,
     times: &crate::provider_cli::records::CallTimes,
     external_session: bool,
+    cleared: &Cleared,
 ) -> Result<(), String> {
     match super::super::provider_reconciliation::complete_history_choice(database, &session.id)
         .await?
@@ -492,11 +497,11 @@ pub async fn load_history(
         .clone()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
-    let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
+    let agent = adapter::agent(cleared, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
-    let meta = session_meta(provider_cli::find(&ProviderId::stored(&session.provider))?, &policy);
+    let meta = session_meta(cleared.cli(), &policy);
     let local_id = session.id.clone();
     let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
@@ -669,8 +674,9 @@ pub async fn load_history(
 /// A stopped chat lists the commands its provider last announced, kept beside
 /// the provider's catalogue; one whose provider has never announced any under
 /// this build (a catalogue kept before commands were) listed none until a chat
-/// woke. This opens a throwaway session in the chat's folder, keeps what the
-/// adapter announces, and closes it. The chat itself is not touched: its own
+/// woke. This opens a throwaway session in the chat's folder, or in an empty
+/// one where the agent would run a repository's code, keeps what the adapter
+/// announces, and closes it. The chat itself is not touched: its own
 /// conversation is neither loaded nor resumed, and no prompt is sent. An
 /// adapter that names no commands in time is an error, so it is asked again
 /// later (bw-zldt.2).
@@ -680,12 +686,13 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     }
     let cli_build = super::super::provider_build::current(&session.provider);
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
-    let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
+    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+    let cleared = repository_trust::outside_a_project(cli)?;
+    let agent = adapter::agent(&cleared, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
     let meta = session_meta(cli, &policy);
-    let cwd = PathBuf::from(&session.cwd);
+    let cwd = cleared.folder().unwrap_or(Path::new(&session.cwd)).to_path_buf();
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
     let (update_announced, update_heard) = (announced.clone(), heard.clone());
@@ -1243,7 +1250,7 @@ fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (S
 /// A chat that could not go on, written as a failed turn is written: the
 /// condition as a notice in the transcript, and the chat wearing that
 /// condition's word. Only a failure nothing could name is a bare error.
-async fn record_failure(
+pub(in crate::workbench) async fn record_failure(
     database: &ChatDb,
     session: &Session,
     message: &str,
@@ -2631,8 +2638,8 @@ impl AcpDriver {
         Ok(())
     }
 
-    pub async fn connect(database: ChatDb, session: Session, create: bool) -> Result<Self, String> {
-        let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+    pub async fn connect(database: ChatDb, session: Session, create: bool, cleared: &Cleared) -> Result<Self, String> {
+        let cli = cleared.cli();
         let provider = cli.about().id;
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
         // The chat's open tasks, read now: each connection is told them
@@ -2677,7 +2684,7 @@ impl AcpDriver {
         // daemon, so the memory report can charge them to it.
         environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
         let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
-            Ok(account) => adapter::agent(provider, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await,
+            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await,
             Err(why) => Err(why.into()),
         };
         let agent = match started {

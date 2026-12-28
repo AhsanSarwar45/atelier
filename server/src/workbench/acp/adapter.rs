@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use crate::launch::{acp_agent, AcpAgent, Purpose};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled};
-use crate::provider_cli::{self, installed_at, Account, Availability, CliAdapter, ProviderId, Refusal, Run};
+use crate::provider_cli::{self, installed_at, Account, Availability, CliAdapter, Refusal, Run};
+use crate::workbench::repository_trust::Cleared;
 
 /// The file a release ships it in.
 pub fn executable_name(bundled: &Bundled) -> String {
@@ -88,22 +89,27 @@ fn run_with(
 /// speaks ACP; it is pinned, because that is part of the wire contract. What
 /// it drives is the user's own program, which the user keeps current.
 pub async fn agent(
-    provider: &str,
+    cleared: &Cleared,
     model: Option<&str>,
     mode: Option<&str>,
     account: &Account,
     environment: &[(&str, String)],
 ) -> Result<AcpAgent, Refusal> {
-    let cli = provider_cli::find(&ProviderId::stored(provider))?;
+    let cli = cleared.cli();
     let bundled = match cli.bundled() {
         None => None,
         Some(bundled) => Some(find(bundled).ok_or_else(|| not_bundled(cli))?),
     };
     let (mut run, process) = run_with(cli, bundled, installed_at(cli).as_deref(), model, mode)?;
+    run.args(cleared.leave_out());
     for (name, value) in environment {
         run.env(name, value);
     }
-    Ok(acp_agent(run.on(account).await?.command(Purpose::Agent), process))
+    let mut command = run.on(account).await?.command(Purpose::Agent);
+    if let Some(folder) = cleared.folder() {
+        command.current_dir(folder);
+    }
+    Ok(acp_agent(command, process))
 }
 
 fn not_bundled(cli: &dyn CliAdapter) -> String {

@@ -3,7 +3,8 @@
 use super::actor::ChatDb;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
-use super::registry::{LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
+use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
+use super::repository_trust::{self, question::Asking, Gate};
 use super::store::{Session, SessionPatch};
 use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
@@ -308,7 +309,7 @@ fn reply(session: &Session) -> Result<Value, String> {
     serde_json::to_value(session).map_err(|error| error.to_string())
 }
 
-async fn append_state(
+pub(super) async fn append_state(
     database: &ChatDb,
     session_id: &str,
     state: &str,
@@ -487,21 +488,31 @@ impl SessionFactory for NativeProviderFactory {
                     driver: None,
                 });
             }
-            let mut driver: Box<dyn ProviderDriver> =
-                Box::new(super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create).await?);
-            if !create && command.at("reload") != true {
-                append_notice(&database, &session.id, "Continuing this chat.").await?;
-            }
+            let notice = (!create && command.at("reload") != true).then_some("Continuing this chat.");
+            let brief = command.at("brief")["text"].as_str().filter(|text| !text.is_empty());
+            let gate = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
+            let mut driver: Box<dyn ProviderDriver> = match gate {
+                Gate::Cleared(cleared) => {
+                    let driver = super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await?;
+                    if let Some(notice) = notice {
+                        append_notice(&database, &session.id, notice).await?;
+                    }
+                    Box::new(driver)
+                }
+                Gate::Ask(question) => {
+                    if create {
+                        database.create_session(session.clone()).await?;
+                        append_started(&database, &session, false).await?;
+                    }
+                    Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?)
+                }
+            };
             let stored = database
                 .get_session(session.id.clone())
                 .await?
                 .unwrap_or(session);
-            if let Some(brief) = command
-                .fields
-                .get("brief")
-                .filter(|brief| brief.is_object())
-            {
-                if let Some(text) = brief["text"].as_str().filter(|text| !text.is_empty()) {
+            match brief {
+                Some(text) if driver.has_agent() => {
                     let prompt = Command {
                         kind: CommandKind::PromptSend,
                         fields: serde_json::Map::from_iter([
@@ -511,6 +522,8 @@ impl SessionFactory for NativeProviderFactory {
                     };
                     driver.command(&prompt).await?;
                 }
+                Some(text) => leave_queued(&database, &stored.id, text, Value::Null).await?,
+                None => {}
             }
             Ok(LaunchedSession {
                 session_id: stored.id.clone(),

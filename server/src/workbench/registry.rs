@@ -49,6 +49,11 @@ pub type LaunchFuture<'a> =
 /// A live provider behind the browser's existing command vocabulary.
 pub trait ProviderDriver: Send {
     fn provider(&self) -> &'static str;
+    /// Whether there is an agent to reload. One that has not started reads
+    /// everything when it does.
+    fn has_agent(&self) -> bool {
+        true
+    }
     /// Ask an active agent to yield without cancelling a tool or answering a question.
     fn prepare_reload(&self) {}
     fn reconciler(&self) -> Option<super::status::Reconciler> {
@@ -293,7 +298,7 @@ pub(super) fn message_id(command: &Command) -> String {
 }
 
 /// Note that a message is waiting; `first` when it now leads the queue.
-async fn note_queued(
+pub(super) async fn note_queued(
     database: &ChatDb,
     session_id: &str,
     queued: &Value,
@@ -305,6 +310,21 @@ async fn note_queued(
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await.map(|_| ())
+}
+
+/// Leave a message from Atelier or another chat in a chat's queue, to go when
+/// the chat can take it.
+pub(super) async fn leave_queued(database: &ChatDb, session_id: &str, text: &str, from: Value) -> Result<(), String> {
+    let message = Command {
+        kind: CommandKind::PromptQueue,
+        fields: serde_json::Map::from_iter([
+            ("sessionId".into(), json!(session_id)),
+            ("text".into(), json!(text)),
+            ("from".into(), from),
+        ]),
+    };
+    let queued = WorkbenchRegistry::queue_prompt(database, &message).await?;
+    note_queued(database, session_id, &queued, false).await
 }
 
 /// Record that a queued message has left the queue, sent or dropped.
@@ -670,6 +690,10 @@ async fn supervise_driver(
         }
 
         match tokio::time::timeout(Duration::from_millis(50), driver.next()).await {
+            Ok(Ok(said)) if said["detached"] == true => {
+                requests.close();
+                return;
+            }
             Ok(Ok(_)) => {}
             // A closed provider stream is terminal for this process handle.
             // Retire it; the registry's lazy prompt path will attach one fresh
@@ -740,37 +764,52 @@ pub struct WorkbenchRegistry {
     answering: questions::Answering,
 }
 
-/// Notes queued for each chat until its next message, oldest first.
-type QueuedNotes = Arc<std::sync::Mutex<HashMap<String, Vec<String>>>>;
+/// What each chat is told with its next message.
+type QueuedNotes = Arc<std::sync::Mutex<HashMap<String, Queued>>>;
+
+#[derive(Default)]
+struct Queued {
+    /// About the other chats of its project, oldest first.
+    notes: Vec<String>,
+    /// What the ledger filed the chat under, from a message that had to wait.
+    filing: Option<Value>,
+}
 
 /// The most notes queued for one chat; older ones give way.
 const QUEUED_NOTES: usize = 8;
 
-/// `command` with the notes queued for its chat, when it is a prompt and there
-/// are any: they go with it as `teamNotes`, for the driver to add as a block.
-fn with_queued_notes(queued: &QueuedNotes, session_id: &str, command: Command) -> (Command, Vec<String>) {
+/// `command` with what is queued for its chat, when it is a prompt and there
+/// is any: the notes go with it as `teamNotes`, for the driver to add as a block.
+fn with_queued_notes(queued: &QueuedNotes, session_id: &str, command: Command) -> (Command, Queued) {
     if command.kind != CommandKind::PromptSend {
-        return (command, Vec::new());
+        return (command, Queued::default());
     }
-    let Some(notes) = queued.lock().unwrap().remove(session_id) else {
-        return (command, Vec::new());
+    let Some(waiting) = queued.lock().unwrap().remove(session_id) else {
+        return (command, Queued::default());
     };
     let mut command = command;
-    command.fields.insert("teamNotes".into(), json!(notes));
-    (command, notes)
+    if !waiting.notes.is_empty() {
+        command.fields.insert("teamNotes".into(), json!(waiting.notes));
+    }
+    if let Some(filing) = &waiting.filing {
+        command.fields.entry("ledgerFiling").or_insert_with(|| filing.clone());
+    }
+    (command, waiting)
 }
 
-/// Queue `notes` for chat `session_id` again, in front of any queued since.
-fn queue_again(queued: &QueuedNotes, session_id: &str, notes: Vec<String>) {
-    if notes.is_empty() {
+/// Queue what a refused message took with it again, in front of what was
+/// queued since.
+fn queue_again(queued: &QueuedNotes, session_id: &str, taken: Queued) {
+    if taken.notes.is_empty() && taken.filing.is_none() {
         return;
     }
     let mut queued = queued.lock().unwrap();
     let waiting = queued.entry(session_id.to_string()).or_default();
-    let newer = std::mem::replace(waiting, notes);
-    waiting.extend(newer);
-    let over = waiting.len().saturating_sub(QUEUED_NOTES);
-    waiting.drain(..over);
+    let newer = std::mem::replace(&mut waiting.notes, taken.notes);
+    waiting.notes.extend(newer);
+    let over = waiting.notes.len().saturating_sub(QUEUED_NOTES);
+    waiting.notes.drain(..over);
+    waiting.filing = waiting.filing.take().or(taken.filing);
 }
 
 type Supervising = Arc<tokio::sync::Mutex<HashMap<String, usize>>>;
@@ -1347,15 +1386,7 @@ impl WorkbenchRegistry {
             .and_then(|brief| brief["text"].as_str())
             .filter(|text| !text.trim().is_empty())
         {
-            let brief = Command {
-                kind: CommandKind::PromptQueue,
-                fields: serde_json::Map::from_iter([
-                    ("sessionId".into(), json!(session_id)),
-                    ("text".into(), json!(text)),
-                ]),
-            };
-            let queued = self.queue_prompt(&brief).await?;
-            note_queued(&self.database, &session_id, &queued, false).await?;
+            leave_queued(&self.database, &session_id, text, Value::Null).await?;
         }
         Ok(Some(launched.reply))
     }
@@ -1827,10 +1858,9 @@ impl WorkbenchRegistry {
         }
     }
 
-    async fn pin_saved_session(&self, command: &Command) -> Result<Value, String> {
+    pub(super) async fn pin_saved_session(database: &ChatDb, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
-        let mut session = self
-            .database
+        let mut session = database
             .get_session(session_id.to_string())
             .await?
             .ok_or_else(|| format!("session {session_id} does not exist"))?;
@@ -1847,7 +1877,7 @@ impl WorkbenchRegistry {
                     "effort":Value::Null, "collaborationMode":Value::Null
                 }))
                 .map_err(|error| error.to_string())?;
-                self.database.append(event).await?;
+                database.append(event).await?;
                 return Ok(json!({"ok":true}));
             }
             CommandKind::SessionMode => {
@@ -1855,7 +1885,7 @@ impl WorkbenchRegistry {
                 let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
                 // What its agent offered last, or before any agent, the modes
                 // of its provider.
-                let menu = self.database.offered_menu(session_id.to_string()).await?;
+                let menu = database.offered_menu(session_id.to_string()).await?;
                 let offered = menu["permissionModes"].as_array().filter(|modes| !modes.is_empty());
                 let known = offered.map_or_else(|| cli.modes().find(mode).is_some(), |modes| modes.iter().any(|offered| offered == mode));
                 if !known {
@@ -1865,7 +1895,7 @@ impl WorkbenchRegistry {
             }
             CommandKind::SessionModel => {
                 let model = Self::field(command, "model")?;
-                let menu = self.database.offered_menu(session_id.to_string()).await?;
+                let menu = database.offered_menu(session_id.to_string()).await?;
                 let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
                 let chosen = model_rows::chosen(&session.provider, model);
                 if chosen.is_some_and(|model| !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model)) {
@@ -1888,7 +1918,7 @@ impl WorkbenchRegistry {
                     .ok_or_else(|| {
                         "a session config value must be a boolean or string".to_string()
                     })?;
-                let menu = self.database.offered_menu(session_id.to_string()).await?;
+                let menu = database.offered_menu(session_id.to_string()).await?;
                 let option = menu["configOptions"]
                     .as_array()
                     .into_iter()
@@ -1926,7 +1956,7 @@ impl WorkbenchRegistry {
                     "configOptions":[{"id":config_id,"currentValue":value}]
                 }))
                 .map_err(|error| error.to_string())?;
-                self.database.append(event).await?;
+                database.append(event).await?;
                 return Ok(json!({"ok":true}));
             }
             _ => return Err("command is not a session setting".into()),
@@ -1939,7 +1969,7 @@ impl WorkbenchRegistry {
             "effort":session.effort, "collaborationMode":session.collaboration_mode
         }))
         .map_err(|error| error.to_string())?;
-        self.database.append(event).await?;
+        database.append(event).await?;
         // Choosing a model makes a chat that needs one usable, and this says
         // so. It said it whatever the chat was doing, so picking a model in the
         // middle of a turn drew that turn as finished — the clock stopped, the
@@ -1962,7 +1992,7 @@ impl WorkbenchRegistry {
                 "at":chrono::Utc::now().to_rfc3339(), "state":"idle", "label":"Ready"
             }))
             .map_err(|error| error.to_string())?;
-            self.database.append(ready).await?;
+            database.append(ready).await?;
         }
         Ok(json!({"ok":true}))
     }
@@ -2931,7 +2961,7 @@ impl WorkbenchRegistry {
                     .get_session(session_id.to_string())
                     .await?
                     .ok_or_else(|| format!("no session {session_id}"))?;
-                let response = super::acp::client::fork_session(&source).await?;
+                let response = super::acp::client::fork_session(&self.database, &source).await?;
                 let external_id = response["sessionId"]
                     .as_str()
                     .filter(|id| !id.is_empty())
@@ -2982,7 +3012,7 @@ impl WorkbenchRegistry {
             // the ordinary prompt it would have got anyway, once its turn is
             // over (bw-r54j.1).
             CommandKind::PromptQueue => {
-                let queued = self.queue_prompt(command).await?;
+                let queued = Self::queue_prompt(&self.database, command).await?;
                 note_queued(&self.database, Self::field(command, "sessionId")?, &queued, false).await?;
                 Ok(json!({"ok":true,"queued":queued}))
             }
@@ -2991,8 +3021,11 @@ impl WorkbenchRegistry {
             CommandKind::PromptSend
                 if self.mid_turn(Self::field(command, "sessionId")?).await? =>
             {
-                let queued = self.queue_prompt(command).await?;
+                let queued = Self::queue_prompt(&self.database, command).await?;
                 let session_id = Self::field(command, "sessionId")?;
+                if let Some(filing) = command.fields.get("ledgerFiling") {
+                    self.queued.lock().unwrap().entry(session_id.to_string()).or_default().filing = Some(filing.clone());
+                }
                 let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
                 // Announced once, by `send_now`, already pushed: never drawn
                 // as waiting on its way to being sent.
@@ -3072,6 +3105,13 @@ impl WorkbenchRegistry {
                             .await?;
                         return Err(error);
                     }
+                    // Its agent waits for an answer first.
+                    if self.mid_turn(session_id).await? {
+                        let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+                        self.database.release_queued(queued_id.clone()).await?;
+                        let queued = self.send_now(session_id, &queued_id).await?;
+                        return Ok(json!({"ok":true,"queued":queued}));
+                    }
                 }
                 send_queued(&self.database, &self.drivers, session_id, &queued).await
             }
@@ -3098,6 +3138,10 @@ impl WorkbenchRegistry {
                 self.prepare_unattached(command, command.at("takeover") == &json!(true))
                     .await?;
                 self.launch(command).await?;
+                // Its agent waits for an answer first, and the message with it.
+                if self.mid_turn(Self::field(command, "sessionId")?).await? {
+                    return Box::pin(self.execute_inner(command)).await;
+                }
                 self.driver_command(command).await
             }
             CommandKind::QuestionAnswer => self.answer_question(command).await,
@@ -3116,7 +3160,7 @@ impl WorkbenchRegistry {
             }
             CommandKind::SessionMode if self.mode_needs_restart(command).await? => {
                 let session_id = Self::field(command, "sessionId")?;
-                self.pin_saved_session(command).await?;
+                Self::pin_saved_session(&self.database, command).await?;
                 if self.has_driver(session_id).await {
                     self.restart_agent(session_id).await?;
                 }
@@ -3130,7 +3174,7 @@ impl WorkbenchRegistry {
             | CommandKind::SessionConfigOption
                 if !self.has_driver(Self::field(command, "sessionId")?).await =>
             {
-                self.pin_saved_session(command).await
+                Self::pin_saved_session(&self.database, command).await
             }
             _ => self.driver_command(command).await,
         }
@@ -3138,7 +3182,7 @@ impl WorkbenchRegistry {
 
     /// Queue what the user wrote, at the back of the queue, until the chat
     /// can take it. Returns the queued row; the caller announces it.
-    async fn queue_prompt(&self, command: &Command) -> Result<Value, String> {
+    async fn queue_prompt(database: &ChatDb, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let text = command.at("text").as_str().unwrap_or_default().to_string();
         let images = match command.at("images") {
@@ -3148,7 +3192,7 @@ impl WorkbenchRegistry {
         if text.trim().is_empty() && images.as_array().is_some_and(Vec::is_empty) {
             return Err("there is nothing in the message to hold".into());
         }
-        let Some(session) = self.database.get_session(session_id.to_string()).await? else {
+        let Some(session) = database.get_session(session_id.to_string()).await? else {
             return Err(format!("no session {session_id}"));
         };
         super::usage_stop::hold(&session.provider, session.profile.as_deref(), session_id);
@@ -3157,7 +3201,7 @@ impl WorkbenchRegistry {
             _ => None,
         };
         let from = command.fields.get("from").filter(|from| from.is_object()).cloned();
-        self.database
+        database
             .queue_message(
                 session_id.to_string(),
                 message_id(command),
@@ -3187,7 +3231,7 @@ impl WorkbenchRegistry {
     /// note is queued once; past `QUEUED_NOTES` the oldest give way.
     pub(crate) fn hold_note(&self, session_id: &str, text: String) {
         let mut queued = self.queued.lock().unwrap();
-        let notes = queued.entry(session_id.to_string()).or_default();
+        let notes = &mut queued.entry(session_id.to_string()).or_default().notes;
         if notes.contains(&text) {
             return;
         }

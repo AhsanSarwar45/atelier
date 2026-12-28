@@ -5,6 +5,8 @@ use super::*;
 use crate::workbench::{profiles::SYSTEM, status, usage_stop};
 use std::sync::Weak;
 
+const CONTINUE: &str = "Guidance and tools reloaded. Continue unfinished work from the last completed action. Check prior results before retrying anything. If the request was already complete, do not repeat it.";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReloadState {
     Ready,
@@ -173,6 +175,10 @@ impl Reload {
                 return Ok(json!({"ok":true,"pending":true}));
             }
         }
+        if !driver.has_agent() {
+            self.cancel(id).await;
+            return Ok(json!({"ok":true,"pending":false}));
+        }
         let session = database
             .get_session(id.to_string())
             .await?
@@ -250,12 +256,17 @@ impl Reload {
             let id = id.to_string();
             tokio::spawn(async move { drain_queue(&db, &live, &id).await });
         } else if self.continue_work {
+            let from = json!({"kind":"reload","label":"Agent reloaded"});
+            if !driver.has_agent() {
+                leave_queued(database, id, CONTINUE, from).await?;
+                return Ok(json!({"ok":true,"pending":false}));
+            }
             let prompt = Command {
                 kind: CommandKind::PromptSend,
                 fields: serde_json::Map::from_iter([
                     ("sessionId".into(), json!(id)),
-                    ("text".into(), json!("Guidance and tools reloaded. Continue unfinished work from the last completed action. Check prior results before retrying anything. If the request was already complete, do not repeat it.")),
-                    ("from".into(), json!({"kind":"reload","label":"Agent reloaded"})),
+                    ("text".into(), json!(CONTINUE)),
+                    ("from".into(), from),
                 ]),
             };
             driver.command(&prompt).await?;

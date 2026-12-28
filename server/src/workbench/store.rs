@@ -4275,6 +4275,8 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     super::waiting::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
     super::workflows::ensure_schema(transaction)?;
+    // The repositories an agent may start in (`repository_trust.rs`).
+    super::repository_trust::ensure_schema(transaction)?;
     // Topic ledgers and watchers (`ledger.rs`).
     super::ledger::ensure_schema(transaction)?;
     // What changed when, for every window's copies (`changes.rs`). Last: its

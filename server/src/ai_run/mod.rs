@@ -16,7 +16,7 @@ use crate::db::Database;
 use crate::provider_cli::failure::Kind;
 use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Run, Support};
-use crate::workbench::{profiles, usage_stop};
+use crate::workbench::{profiles, repository_trust, usage_stop};
 
 mod places;
 mod process;
@@ -242,6 +242,7 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     #[cfg(unix)]
     folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let folder = folder.prefix(FOLDER).tempdir().map_err(failed)?;
+    repository_trust::free_of_code(chosen.cli, folder.path()).map_err(|refused| Failure::new(FailureKind::Failed, refused))?;
     let home = accounts.chat_dir(provider, profile);
     let mut prompted = Run::of(chosen.cli, chosen.program);
     let input = chosen.once.prepare(&mut prompted, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
