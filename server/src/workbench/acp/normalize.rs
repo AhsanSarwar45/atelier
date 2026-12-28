@@ -1673,9 +1673,6 @@ impl AcpNormalizer {
                 })));
             }
         }
-        if said.compacted {
-            events.push(self.compacted_note(session_id, provider, raw));
-        }
         events
     }
 
@@ -1982,6 +1979,9 @@ impl AcpNormalizer {
                             raw,
                             json!({"type":"agent.finished","agentId":agent,"state":state,"result":summary,"seconds":0,"tokens":0,"calls":0,"model":Value::Null}),
                         ));
+                    }
+                    if said.compacted {
+                        events.push(self.compacted_note(session_id, provider, raw));
                     }
                     events
                 } else {
@@ -3103,6 +3103,19 @@ mod tests {
         }));
         assert_eq!(normalizer.standing_now().map(|s| s.0), None);
         assert!(normalizer.message_text.is_empty());
+    }
+
+    /// A chat that is loaded again sends each of its calls once, already done.
+    #[test]
+    fn a_compaction_that_arrives_done_is_counted_once() {
+        let call = json!({
+            "sessionUpdate":"tool_call","toolCallId":"fold","kind":"think","title":"Compact conversation",
+            "status":"completed","_meta":{"contextCompaction":{"version":1}}
+        });
+        let mut normalizer = AcpNormalizer::default();
+        let loaded = sent(&mut normalizer, "codex", call);
+        assert_eq!(kinds(&loaded), vec!["tool.started", "session.state", "tool.completed", "note"]);
+        assert_eq!(serde_json::to_value(&loaded[3]).unwrap()["kind"], lines::COMPACTED);
     }
 
     /// An adapter that dies mid-compaction sends no terminal update. The chat must
