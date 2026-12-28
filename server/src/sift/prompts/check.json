@@ -52,6 +52,9 @@
                 },
                 "basis": {
                   "type": "string"
+                },
+                "own": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -59,7 +62,8 @@
                 "url",
                 "type",
                 "shows",
-                "basis"
+                "basis",
+                "own"
               ],
               "additionalProperties": false
             }

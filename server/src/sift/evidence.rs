@@ -65,12 +65,19 @@ pub fn verdict(pages: &[Value]) -> &'static str {
     }
 }
 
-/// The check of a claim of this kind: its pages with those that decide it first.
+/// The check of a claim of this kind: its pages with those that decide it
+/// first. The work of somebody who speaks in the video repeats what the video
+/// says, so alone it supports a claim only partly. A document proves its own
+/// words, whoever wrote it.
 pub fn check(kind: &str, mut pages: Vec<Value>, finding: &str) -> Value {
     if kind != "fact" {
         for page in pages.iter_mut().filter(|page| !page["type"].as_str().is_some_and(|kind| MEASURED.contains(&kind))) {
             page["shows"] = json!("context");
         }
+    }
+    let independent = pages.iter().any(|page| decides(page) && page["own"] != true && page["shows"] == "supports");
+    for page in pages.iter_mut().filter(|page| !independent && decides(page) && page["own"] == true && page["type"] != "document" && page["shows"] == "supports") {
+        page["shows"] = json!("partly");
     }
     pages.sort_by_key(|page| (!decides(page), !is_primary(page)));
     pages.truncate(PAGES);
@@ -217,6 +224,21 @@ mod tests {
         for kind in ["statement", "report", "opinion", "not_peer_reviewed", "estimate_no_method", "rating", "unnamed", ""] {
             assert_eq!(verdict(&[page(kind, "supports"), page(kind, "contradicts")]), "unverified", "{kind}");
         }
+    }
+
+    #[test]
+    fn the_speakers_own_work_confirms_nothing_alone() {
+        let own = |kind: &str, shows: &str| {
+            let mut page = page(kind, shows);
+            page["own"] = json!(true);
+            page
+        };
+        for kind in ["data", "peer_reviewed", "estimate", "first_hand"] {
+            assert_eq!(check("fact", vec![own(kind, "supports")], "")["verdict"], "partly", "{kind}");
+            assert_eq!(check("fact", vec![own(kind, "supports"), page("data", "supports")], "")["verdict"], "confirmed", "{kind}");
+            assert_eq!(check("fact", vec![own(kind, "contradicts")], "")["verdict"], "false", "{kind}");
+        }
+        assert_eq!(check("fact", vec![own("document", "supports")], "")["verdict"], "confirmed", "a law stays a law");
     }
 
     #[test]

@@ -25,7 +25,8 @@ links: up to 5 pages, those that decide the claim first. Give the page that you 
   document: the law, contract, court record, company filing, budget, or the record of what somebody said or decided, for a claim about exactly that: that it was written, decided, paid, signed or said.
   statement: what a government, ministry, authority, court, company or organisation asserts about anything beyond its own acts: why something happened, what others did, how things are. Also in an official
   report, testimony, white paper or press release, and also when it is very likely. It proves only that they said it. The same paper can be a document for one claim and a statement for another.
-  peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name.
+  peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name, and that
+  the journal itself says it reviews by peers. The author's word for it is not enough: then it is not_peer_reviewed.
   estimate: figures calculated from data, with the inputs and the method published so that others can repeat it. An estimate in a research paper also has to be peer reviewed, or it is not_peer_reviewed.
   first_hand: people on what they themselves lived, saw or did, or footage of it. It proves that this happened, not how common it is: for a claim about a whole country or group it shows partly.
   not_peer_reviewed: a preprint, working paper, think tank or company study, thesis, or a study whose review you cannot see.
@@ -36,8 +37,9 @@ links: up to 5 pages, those that decide the claim first. Give the page that you 
   When you are unsure between two types, take the one that is further from the origin.
 - shows: supports (the primary source gives what the claim says), partly (true for a part, another time or place, or clearly smaller or larger), contradicts, or context (about the subject, but it does not decide the
   claim). Judge a claim as of the date of the video. Somebody's intention, blame and what is still to come cannot be measured: for those give what they rest on as context, unless a primary source really decides it.
-- basis: what makes it a primary source, as the page states it: who collected the data, when and how; the journal; who issued the document; the method; who speaks and what they saw. Say so when it is the work of somebody who speaks in the video. At most 25 words. An empty
-  string for a report or an opinion.
+- basis: what makes it a primary source, as the page states it: who collected the data, when and how; the journal; who issued the document; the method; who speaks and what they saw. At most 25 words. An empty string for a report or an
+  opinion.
+- own: true when the page is the work of somebody who speaks in the video or who made it, alone or with others. Then also say so in basis. Search for independent evidence for such a claim, in favour and against.
 Do not search for what nobody could have published, such as a person's own experience or how the maker built something.
 
 speaker: at most 30 words on who makes this channel or speaks in the video, what they did in this subject, and who employs or funds them, as far as the web shows it, in the same neutral words for every country. An

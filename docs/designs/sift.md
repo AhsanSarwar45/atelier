@@ -330,7 +330,7 @@ the same rules for every country and every side.
 |---|---|
 | Data, published by the body that collected it | Yes |
 | Document: law, court record, contract, filing, record of what somebody said | Yes, for a claim about what was written, decided or said |
-| Study in a peer-reviewed journal | Yes |
+| Study in a peer-reviewed journal. The journal has to say that it is, not only the author | Yes |
 | Estimate from data with a published method. One in a research paper also has to be peer reviewed | Yes |
 | First-hand: people on what they lived, saw or did | Yes |
 | Study without peer review, such as a preprint or a think tank's report | No |
@@ -348,6 +348,9 @@ These rules are counted in code:
 - An interpretation or a prediction is decided only by data, a peer-reviewed study
   or an estimate with a published method. Documents and witnesses are context for
   it, because they prove what was decided or lived, and not why.
+- The work of somebody who speaks in the video, or who made it, supports a claim
+  only partly until an independent page supports it too. A document is excepted: it
+  proves its own words.
 - A report is never evidence and never ignored. It shows that a primary source may
   exist, and the second web check follows it there.
 - Without a primary source a claim is "unverified". That is neither true nor false.

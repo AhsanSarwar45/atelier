@@ -53,7 +53,7 @@ fn claim(text: &str, support: &str) -> Value {
 
 fn link(name: &str, kind: &str, shows: &str) -> Value {
     let basis = if kind == "report" { "" } else { "Counted by the statistics office in 2026" };
-    json!({"title": name, "url": format!("https://example.com/{name}"), "type": kind, "shows": shows, "basis": basis})
+    json!({"title": name, "url": format!("https://example.com/{name}"), "type": kind, "shows": shows, "basis": basis, "own": false})
 }
 
 fn page(name: &str, opened: bool) -> Value {
