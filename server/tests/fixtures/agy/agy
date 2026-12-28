@@ -540,10 +540,16 @@ class Server:
     def scene_question(self, session, held, turn, text):
         if not self.forms:
             raise Refused(-32603, 'the client cannot show a form')
-        answer = self.ask('elicitation/create', {'sessionId': session, 'toolCallId': str(uuid.uuid4()), 'mode': 'form',
+        asked = {'questions': [{'is_multi_select': False, 'options': ['(Recommended) Red', 'Blue'], 'question': 'Which color?'}]}
+        row = {'toolCallId': f'call_{uuid.uuid4().int % 10**18}', 'name': 'ask_question', 'args': asked, 'kind': 'other', 'title': 'Run ask_question', 'rawInput': asked}
+        self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
+        self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'pending'})
+        answer = self.ask('elicitation/create', {'sessionId': session, 'toolCallId': row['toolCallId'], 'mode': 'form',
             'message': 'The agent has a question.', 'requestedSchema': {'type': 'object', 'properties': {
                 'q1': {'type': 'string', 'title': 'Which color?', 'oneOf': [{'const': '1', 'title': '(Recommended) Red'}, {'const': '2', 'title': 'Blue'}]},
                 'q1_other': {'type': 'string', 'title': 'Other', 'description': 'Optional free-form answer to: Which color?'}}}})
+        for status in ('in_progress', 'completed'):
+            self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': status})
         given = (answer or {}).get('content') or {}
         log(event='question', answer=answer, email=self.account.email())
         self.say(session, f"You chose {given.get('q1_other') or given.get('q1') or 'nothing'}.")
