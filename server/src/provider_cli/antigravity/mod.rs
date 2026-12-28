@@ -5,6 +5,7 @@ mod calls;
 mod conversations;
 mod failure;
 mod files;
+mod keyring;
 mod maintenance;
 mod mcp;
 mod models;
@@ -218,13 +219,13 @@ impl Accounts for Antigravity {
     }
 
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
-        signin::keep_login_in(folder)?;
+        keyring::keep_login_in(folder)?;
         signin::use_folder(folder, run);
         Ok(())
     }
 
     fn point_at_system(&self, run: &mut Run) -> Result<(), String> {
-        signin::unreachable(run)?;
+        keyring::unreachable(run)?;
         if let Some(folder) = std::env::var_os(signin::HOME) {
             signin::use_folder(Path::new(&folder), run);
         }
@@ -240,7 +241,7 @@ impl Accounts for Antigravity {
     fn sign_out(&self, account: &Account) -> SignOut {
         match account {
             Account::System => SignOut::Run(&["logout"]),
-            Account::Added(_) => SignOut::Remove(signin::TOKEN),
+            Account::Added(_) => SignOut::Remove(keyring::TOKEN),
         }
     }
 
