@@ -1904,7 +1904,8 @@ impl WorkbenchRegistry {
                 let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
                 let chosen = model_rows::chosen(&session.provider, model);
                 if chosen.is_some_and(|model| !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model)) {
-                    return Err(format!("{} doesn't offer the model \"{model}\" in this chat.", provider_cli::name_of(&session.provider)));
+                    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+                    return Err(format!("This chat can't use the model \"{model}\": {} doesn't offer it.", cli.about().spoken));
                 }
                 session.model = chosen.map(|model| model_rows::exact(&session.provider, rows, model));
             }

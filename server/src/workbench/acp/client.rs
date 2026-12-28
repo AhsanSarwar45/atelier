@@ -4,7 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
-use crate::provider_cli::about::Modes;
+use crate::provider_cli::about::{Asks, Modes};
 use crate::provider_cli::capabilities::{AlwaysAllow, Controls, KeptRules, Steer};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
@@ -2339,7 +2339,17 @@ fn offers_mode(modes: &Value, mode: &str) -> bool {
 
 /// Said of a mode the agent does not offer.
 pub(crate) fn mode_not_offered(cli: &dyn CliAdapter, mode: &str) -> String {
-    format!("{} doesn't offer the permission mode \"{}\" in this chat.", cli.about().name, cli.modes().label(mode))
+    format!("This chat can't use the permission mode \"{}\": {} doesn't offer it.", cli.modes().label(mode), cli.about().spoken)
+}
+
+/// What a chat is told when its agent lacks the mode it was saved in and is in
+/// `current`. A mode that its adapter promised nothing about is not missed.
+fn mode_lost(cli: &dyn CliAdapter, wanted: &str, current: &str) -> Option<String> {
+    let modes = cli.modes();
+    if modes.find(wanted).is_some_and(|mode| mode.asks == Asks::NotKnown) {
+        return None;
+    }
+    Some(format!("{} The chat uses \"{}\".", mode_not_offered(cli, wanted), modes.label(modes.from_agent(current))))
 }
 
 /// The permission modes of this provider.
@@ -3097,12 +3107,10 @@ impl AcpDriver {
                                     .is_ok();
                             if taken {
                                 modes["currentModeId"] = json!(desired_mode);
-                            } else {
-                                let current = mode_table.from_agent(modes["currentModeId"].as_str().unwrap_or_default());
+                            } else if let Some(text) = mode_lost(cli, wanted_mode, modes["currentModeId"].as_str().unwrap_or_default()) {
                                 task_database.append(event(json!({
                                     "type":"notice", "sessionId":task_session.id, "seq":0, "at":now(),
-                                    "text":format!("{} It uses \"{}\".", mode_not_offered(cli, wanted_mode), mode_table.label(current)),
-                                    "family":"background", "audience":"you"
+                                    "text":text, "family":"background", "audience":"you"
                                 }))?).await.map_err(acp_error)?;
                             }
                         }
@@ -5866,6 +5874,21 @@ mod tests {
         let goose = json!({"currentModeId":Value::Null});
         assert!(!offers_mode(&goose, modes_of("local").to_agent("on-request")));
         assert!(!offers_mode(&json!({"availableModes":[]}), "on-request"));
+    }
+
+    /// Goose names modes of its own, and a new local chat is saved in neither.
+    #[test]
+    fn a_chat_is_told_of_a_lost_mode_only_where_its_adapter_said_what_the_mode_asks() {
+        use crate::provider_cli::adapters::{claude::Claude, local::Local};
+        assert_eq!(mode_lost(&Local, "on-request", "auto"), None);
+        assert_eq!(
+            mode_lost(&Local, "approve", "auto").as_deref(),
+            Some("This chat can't use the permission mode \"approve\": a local model doesn't offer it. The chat uses \"auto\".")
+        );
+        assert_eq!(
+            mode_lost(&Claude, "auto", "default").as_deref(),
+            Some("This chat can't use the permission mode \"Auto\": Claude doesn't offer it. The chat uses \"Default\".")
+        );
     }
 
     #[test]
