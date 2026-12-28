@@ -100,7 +100,8 @@ pub trait Defaults: Send + Sync {
     /// The defaults saved in an account's folder.
     fn read(&self, account: &Path) -> Result<ProviderDefaults, String>;
     /// Save one default. `None` removes it, so the provider's own applies.
-    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String>;
+    /// `models` are the rows of the account's model list.
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>, models: &[Value]) -> Result<(), String>;
     /// Why the provider would not keep this value as a default, if it wouldn't.
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str>;
     /// The defaults a new chat starts with in a project: the account's, and

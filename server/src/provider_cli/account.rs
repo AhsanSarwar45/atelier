@@ -193,7 +193,8 @@ impl Run {
                 }
             }
         }
-        Ok(Ready { program: self.program, args: self.args, env: self.env })
+        let always = self.cli.about().program.as_ref().map_or(&[][..], |program| program.env);
+        Ok(Ready { program: self.program, args: self.args, env: self.env, always })
     }
 }
 
@@ -220,6 +221,8 @@ pub struct Ready {
     program: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, Option<OsString>)>,
+    /// Set on every start but an update.
+    always: &'static [(&'static str, &'static str)],
 }
 
 /// The command line, for a message.
@@ -238,19 +241,23 @@ impl Ready {
     /// To be awaited.
     pub fn command(&self, purpose: Purpose) -> tokio::process::Command {
         let mut command = crate::launch::command(purpose, &self.program);
-        self.fill(command.as_std_mut());
+        self.fill(command.as_std_mut(), purpose);
         command
     }
 
     /// For code that waits on it in place.
     pub fn blocking(&self, purpose: Purpose) -> std::process::Command {
         let mut command = crate::launch::blocking(purpose, &self.program);
-        self.fill(&mut command);
+        self.fill(&mut command, purpose);
         command
     }
 
-    fn fill(&self, command: &mut std::process::Command) {
-        command.args(&self.args);
+    fn always(&self, purpose: Purpose) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.always.iter().copied().filter(move |_| purpose != Purpose::Update)
+    }
+
+    fn fill(&self, command: &mut std::process::Command, purpose: Purpose) {
+        command.args(&self.args).envs(self.always(purpose));
         for (name, value) in &self.env {
             match value {
                 Some(value) => command.env(name, value),
@@ -263,6 +270,9 @@ impl Ready {
     pub fn in_a_terminal(&self, purpose: Purpose) -> CommandBuilder {
         let mut command = crate::launch::in_a_terminal(purpose, &self.program);
         command.args(&self.args);
+        for (name, value) in self.always(purpose) {
+            command.env(name, value);
+        }
         for (name, value) in &self.env {
             match value {
                 Some(value) => command.env(name, value),

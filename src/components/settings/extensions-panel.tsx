@@ -29,7 +29,6 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import type { Provider, ExtensionItem, ExtensionKind, ExtensionKindList, ExtensionList } from '@/workbench/protocol';
-import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -161,7 +160,6 @@ export function ExtensionsPanel({
   const [refreshing, setRefreshing] = useState(false);
   // Plugins that belong to the account: a project shows the account's, fixed.
   const [fixed, setFixed] = useState(false);
-  const catalogued = useProvider(provider)?.can.marketplaces === true;
   const { toast } = useToast();
   const scopeKey = JSON.stringify(scope);
   const wire = wireScope(scope);
@@ -288,7 +286,7 @@ export function ExtensionsPanel({
           </Button>
         ) : kind === 'plugins' ? (
           <div className="flex items-center gap-2">
-            {catalogued && <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />}
+            <PluginCatalogue provider={provider} scope={scope} onInstalled={setKinds} />
             {add && (
               <AddOne
                 {...add}

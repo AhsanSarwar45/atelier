@@ -27,6 +27,17 @@ static ASKED: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::d
 /// asks, and the answer is kept for that build. When asking fails, an older
 /// list is still better than none. Empty lists when nothing is known.
 pub async fn lists(database: &ChatDb, provider: &str, profile: &str, project_path: &str) -> Value {
+    let mut lists = told(database, provider, profile, project_path).await;
+    // The account's settings may have changed since the list was told.
+    let account = super::profiles::ambient().map(|profiles| profiles.chat_dir(provider, Some(profile).filter(|id| !id.is_empty())));
+    let cli = crate::provider_cli::find(&ProviderId::stored(provider));
+    if let (Ok(cli), Some(account), Some(models)) = (cli, account, lists["models"].as_array_mut()) {
+        models.retain(|row| row["value"].as_str().is_none_or(|model| cli.models().switch(&account, None, model).is_ok()));
+    }
+    lists
+}
+
+async fn told(database: &ChatDb, provider: &str, profile: &str, project_path: &str) -> Value {
     let build = super::provider_build::current(provider);
     let kept = database
         .account_lists(provider.to_string(), profile.to_string(), project_path.to_string())

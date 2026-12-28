@@ -31,7 +31,7 @@ use toml_edit::{value, DocumentMut, Item as TomlItem, Table};
 
 use super::Codex;
 use crate::provider_cli::plugins::{
-    run_cli, run_cli_json, shelves, Item, KindList, Kinds, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source, QUICK_CLI, SLOW_CLI,
+    run_cli, run_cli_json, shelves, Item, KindList, Kinds, Layout, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source, QUICK_CLI, SLOW_CLI,
 };
 use crate::provider_cli::{program, Run, Site, Support};
 use crate::workbench::item_detail::{entry_place, fill_from_entry, fill_from_folder, Place, PluginDetail};
@@ -39,9 +39,11 @@ use crate::workbench::provider_settings;
 
 const MANIFEST: &str = ".codex-plugin/plugin.json";
 
+static LAYOUT: Layout = Layout { manifest: MANIFEST, servers: ".mcp.json", server_url: "url", hooks: "hooks/hooks.json" };
+
 impl Plugins for Codex {
-    fn manifest(&self) -> &'static str {
-        MANIFEST
+    fn layout(&self) -> &'static Layout {
+        &LAYOUT
     }
 
     fn kinds<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Kinds, String>> {

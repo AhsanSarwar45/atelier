@@ -48,7 +48,7 @@ static ABOUT: About = About {
     name: "Codex",
     spoken: "Codex",
     cli_name: "Codex CLI",
-    program: Some(Program { name: "codex", variable: PROGRAM, ran: RAN }),
+    program: Some(Program { name: "codex", variable: PROGRAM, ran: RAN, env: &[] }),
     install_page: "https://developers.openai.com/codex/cli",
     icon: include_str!("icon.svg"),
     hue: 160,
@@ -326,7 +326,7 @@ impl Defaults for Codex {
         })
     }
 
-    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>, _models: &[Value]) -> Result<(), String> {
         let file = &account.join(CONFIG);
         let text = fs::read_to_string(file).unwrap_or_default();
         let key = match kind {

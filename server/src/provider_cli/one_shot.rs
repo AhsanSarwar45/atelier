@@ -112,7 +112,8 @@ pub trait OneShot: Send + Sync {
     fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input>;
     /// Read one line of what it prints.
     fn read(&self, line: &str, heard: &mut Heard);
-    /// Remove the [`Heard::conversation`] a run left on `account`. Called once
+    /// Remove the [`Heard::conversation`] a run left on `account`, or the one
+    /// a chat's agent was started with only to say what it offers. Called once
     /// the program has ended, also when the run failed or was cancelled.
     fn forget(&self, account: Account, conversation: String) -> BoxFuture<'static, ()>;
 }

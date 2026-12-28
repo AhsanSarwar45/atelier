@@ -1869,7 +1869,7 @@ impl WorkbenchRegistry {
                 let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
                 let chosen = model_rows::chosen(&session.provider, model);
                 if chosen.is_some_and(|model| !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model)) {
-                    return Err("that model is not in the session's advertised catalog".into());
+                    return Err(format!("{} doesn't offer the model \"{model}\" in this chat.", provider_cli::name_of(&session.provider)));
                 }
                 session.model = chosen.map(|model| model_rows::exact(&session.provider, rows, model));
             }
@@ -2736,14 +2736,11 @@ impl WorkbenchRegistry {
                 let kind = Self::field(command, "kind")?;
                 let value = Self::field(command, "value")?;
                 let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
+                let rows = self.account_models(command, provider).await;
                 // A row can be an alias the provider moves. The star is kept
                 // on the model it was put on.
-                let exact = if kind == "model" {
-                    model_rows::exact(provider, &self.account_models(command, provider).await, value)
-                } else {
-                    value.to_string()
-                };
-                self.with_default_model(command, provider, files.write(provider, kind, &exact)?).await
+                let exact = if kind == "model" { model_rows::exact(provider, &rows, value) } else { value.to_string() };
+                self.with_default_model(command, provider, files.write(provider, kind, &exact, &rows)?).await
             }
             CommandKind::ProviderAuthenticate => {
                 let provider = Self::field(command, "provider")?;

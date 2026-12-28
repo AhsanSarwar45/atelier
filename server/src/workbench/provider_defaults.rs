@@ -106,7 +106,8 @@ impl ProviderDefaultFiles {
         Self::of(provider)?.read(&self.directory)
     }
 
-    pub fn write(&self, provider: &str, kind: &str, value: &str) -> Result<ProviderDefaults, String> {
+    /// `models` are the rows of the account's model list.
+    pub fn write(&self, provider: &str, kind: &str, value: &str, models: &[Value]) -> Result<ProviderDefaults, String> {
         if !matches!(kind, "model" | "effort" | "permission")
             || value.is_empty()
             || value.len() > 200
@@ -122,7 +123,7 @@ impl ProviderDefaultFiles {
         }
         // The provider's own default model is what applies with none saved.
         let value = if kind == "model" { super::model_rows::chosen(provider, value) } else { Some(value) };
-        defaults.write(&self.directory, kind, value)?;
+        defaults.write(&self.directory, kind, value, models)?;
         self.read(provider)
     }
 }
@@ -157,19 +158,19 @@ mod tests {
         .unwrap();
         let codex_defaults = ProviderDefaultFiles::in_directory(&codex);
         let defaults = ProviderDefaultFiles::in_directory(&claude);
-        codex_defaults.write("codex", "model", "gpt-5").unwrap();
+        codex_defaults.write("codex", "model", "gpt-5", &[]).unwrap();
         let text = fs::read_to_string(codex.join("config.toml")).unwrap();
         assert!(text.contains("model = \"gpt-5\""));
         assert!(text.contains("approval_policy = \"ask\""));
         assert!(text.contains("[projects.x]"));
-        defaults.write("claude", "effort", "high").unwrap();
+        defaults.write("claude", "effort", "high", &[]).unwrap();
         assert_eq!(
             defaults.read("claude").unwrap().effort.as_deref(),
             Some("high")
         );
-        defaults.write("claude", "permission", "bypassPermissions").unwrap();
+        defaults.write("claude", "permission", "bypassPermissions", &[]).unwrap();
         assert_eq!(defaults.read("claude").unwrap().permission_mode.as_deref(), Some("bypassPermissions"));
-        codex_defaults.write("codex", "permission", "never").unwrap();
+        codex_defaults.write("codex", "permission", "never", &[]).unwrap();
         assert_eq!(codex_defaults.read("codex").unwrap().permission_mode.as_deref(), Some("never"));
     }
 
@@ -181,8 +182,8 @@ mod tests {
         let claude = root.path().join("claude");
         fs::create_dir_all(&claude).unwrap();
         let defaults = ProviderDefaultFiles::in_directory(&claude);
-        defaults.write("claude", "effort", "high").unwrap();
-        assert!(defaults.write("claude", "effort", "ultracode").is_err());
+        defaults.write("claude", "effort", "high", &[]).unwrap();
+        assert!(defaults.write("claude", "effort", "ultracode", &[]).is_err());
         assert_eq!(defaults.read("claude").unwrap().effort.as_deref(), Some("high"));
     }
 
@@ -193,8 +194,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let claude = root.path().join("claude");
         let defaults = ProviderDefaultFiles::in_directory(&claude);
-        assert!(defaults.write("claude", "autoApprove", "on").is_err());
-        assert!(defaults.write("claude", "permission", super::super::answering::ATELIER_AUTO).is_err());
+        assert!(defaults.write("claude", "autoApprove", "on", &[]).is_err());
+        assert!(defaults.write("claude", "permission", super::super::answering::ATELIER_AUTO, &[]).is_err());
         assert!(!claude.join(OUR_DEFAULTS).exists());
     }
 

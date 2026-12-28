@@ -19,7 +19,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::provider_cli;
+use crate::provider_cli::{self, plugins::Layout};
 
 /// How long to wait on GitHub for a README before showing the page without it.
 const PATIENCE: Duration = Duration::from_secs(8);
@@ -234,7 +234,7 @@ fn markdown_files(places: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-fn named_markdown(path: &Path) -> Named {
+pub(crate) fn named_markdown(path: &Path) -> Named {
     let body = fs::read_to_string(path).unwrap_or_default();
     let (name, description) = front_matter(&body);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
@@ -266,8 +266,15 @@ fn skills(places: &[PathBuf]) -> Vec<Named> {
     out
 }
 
+/// The files the layouts name for one purpose, each read once.
+fn files(dir: &Path, layouts: &[&Layout], of: impl Fn(&Layout) -> &'static str) -> Vec<Value> {
+    let mut names: Vec<&str> = layouts.iter().map(|layout| of(layout)).collect();
+    names.dedup();
+    names.into_iter().filter_map(|name| read_json(&dir.join(name))).collect()
+}
+
 /// The events a hooks file (or inline hooks object) runs on.
-fn hook_events(dir: &Path, field: Option<&Value>) -> Vec<String> {
+fn hook_events(dir: &Path, field: Option<&Value>, layouts: &[&Layout]) -> Vec<String> {
     let mut sources: Vec<Value> = Vec::new();
     match field {
         Some(Value::Object(_)) => sources.push(field.cloned().unwrap_or_default()),
@@ -283,15 +290,18 @@ fn hook_events(dir: &Path, field: Option<&Value>) -> Vec<String> {
         }
         _ => {}
     }
-    sources.extend(read_json(&dir.join("hooks/hooks.json")));
+    sources.extend(files(dir, layouts, |layout| layout.hooks));
     let mut events: Vec<String> = Vec::new();
     for source in sources {
         let table = source.get("hooks").unwrap_or(&source);
-        if let Some(object) = table.as_object() {
-            for key in object.keys() {
-                if !events.contains(key) {
-                    events.push(key.clone());
-                }
+        // Either the events, or hooks by name, each with its events.
+        let named = table.as_object().into_iter().flatten().flat_map(|(key, value)| match value {
+            Value::Object(hook) => hook.iter().filter(|(_, runs)| runs.is_array()).map(|(event, _)| event).collect(),
+            _ => vec![key],
+        });
+        for event in named {
+            if !events.contains(event) {
+                events.push(event.clone());
             }
         }
     }
@@ -299,7 +309,7 @@ fn hook_events(dir: &Path, field: Option<&Value>) -> Vec<String> {
 }
 
 /// The servers in an MCP file or inline object, bare or under `mcpServers`.
-fn servers_in(value: &Value) -> Vec<Bundled> {
+fn servers_in(value: &Value, layouts: &[&Layout]) -> Vec<Bundled> {
     let table = value
         .get("mcpServers")
         .or_else(|| value.get("mcp_servers"))
@@ -311,7 +321,8 @@ fn servers_in(value: &Value) -> Vec<Bundled> {
         .iter()
         .filter(|(_, config)| config.is_object())
         .map(|(name, config)| {
-            let url = text(config.get("url"));
+            let addresses = layouts.iter().map(|layout| layout.server_url).chain(["url"]);
+            let url = addresses.map(|key| text(config.get(key))).find(|url| !url.is_empty()).unwrap_or_default();
             let command = text(config.get("command"));
             let args = words(config.get("args"));
             let declared = text(config.get("type"));
@@ -338,19 +349,19 @@ fn servers_in(value: &Value) -> Vec<Bundled> {
     out
 }
 
-fn bundled_servers(dir: &Path, field: Option<&Value>) -> Vec<Bundled> {
+fn bundled_servers(dir: &Path, field: Option<&Value>, layouts: &[&Layout]) -> Vec<Bundled> {
     let mut out = Vec::new();
     match field {
         Some(Value::String(file)) => {
             if let Some(value) = read_json(&dir.join(file)) {
-                out.extend(servers_in(&value));
+                out.extend(servers_in(&value, layouts));
             }
         }
-        Some(Value::Object(_)) => out.extend(servers_in(field.unwrap())),
+        Some(Value::Object(_)) => out.extend(servers_in(field.unwrap(), layouts)),
         _ => {}
     }
-    if let Some(value) = read_json(&dir.join(".mcp.json")) {
-        for server in servers_in(&value) {
+    for value in files(dir, layouts, |layout| layout.servers) {
+        for server in servers_in(&value, layouts) {
             if !out.iter().any(|one| one.name == server.name) {
                 out.push(server);
             }
@@ -400,18 +411,26 @@ fn apps(dir: &Path, field: Option<&Value>) -> Vec<Named> {
     }
 }
 
+/// How providers lay out their plugins.
+fn layouts() -> impl Iterator<Item = &'static Layout> {
+    provider_cli::all().iter().filter_map(|cli| cli.plugins().yes()).map(|plugins| plugins.layout())
+}
+
+/// The layouts a folder has the manifest of, or all of them when it has none.
+fn layouts_of(dir: &Path) -> Vec<&'static Layout> {
+    let own: Vec<_> = layouts().filter(|layout| dir.join(layout.manifest).is_file()).collect();
+    if own.is_empty() { layouts().collect() } else { own }
+}
+
 /// A plugin's own manifest, whichever provider's layout it is in.
 pub fn plugin_manifest(dir: &Path) -> Value {
-    provider_cli::all()
-        .iter()
-        .filter_map(|cli| cli.plugins().yes())
-        .find_map(|plugins| read_json(&dir.join(plugins.manifest())))
-        .unwrap_or(Value::Null)
+    layouts().find_map(|layout| read_json(&dir.join(layout.manifest))).unwrap_or(Value::Null)
 }
 
 /// What a plugin folder adds to a chat.
 pub fn contents(dir: &Path) -> Contents {
     let manifest = plugin_manifest(dir);
+    let layouts = layouts_of(dir);
     let field = |key: &str| manifest.get(key);
     let mut contents = Contents {
         commands: markdown_files(&places(dir, field("commands"), "commands"))
@@ -423,8 +442,8 @@ pub fn contents(dir: &Path) -> Contents {
             .iter()
             .map(|path| named_markdown(path))
             .collect(),
-        hooks: hook_events(dir, field("hooks")),
-        mcp_servers: bundled_servers(dir, field("mcpServers").or_else(|| field("mcp_servers"))),
+        hooks: hook_events(dir, field("hooks"), &layouts),
+        mcp_servers: bundled_servers(dir, field("mcpServers").or_else(|| field("mcp_servers")), &layouts),
         apps: apps(dir, field("apps")),
     };
     contents.commands.truncate(MAX_LISTED);

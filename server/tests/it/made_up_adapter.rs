@@ -59,7 +59,7 @@ static MADE_UP: About = About {
     name: "Made Up",
     spoken: "Made Up",
     cli_name: "Made Up CLI",
-    program: Some(Program { name: "mkup", variable: "MKUP_PATH", ran: RAN }),
+    program: Some(Program { name: "mkup", variable: "MKUP_PATH", ran: RAN, env: &[] }),
     install_page: "https://example.com/made-up",
     icon: r#"<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>"#,
     hue: 300,
@@ -350,7 +350,7 @@ impl Defaults for MadeUp {
         Ok(ProviderDefaults { model: shop(account)?["model"].as_str().map(str::to_string), effort: None, permission_mode: None })
     }
 
-    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>, _: &[Value]) -> Result<(), String> {
         let mut settings = shop(account)?;
         let all = settings.as_object_mut().ok_or("shop.json holds no settings.")?;
         match value {
@@ -438,7 +438,7 @@ static BARE: About = About {
     name: "Bare",
     spoken: "Bare",
     cli_name: "Bare CLI",
-    program: Some(Program { name: "bare", variable: "BARE_PATH", ran: RAN }),
+    program: Some(Program { name: "bare", variable: "BARE_PATH", ran: RAN, env: &[] }),
     install_page: "https://example.com/bare",
     icon: r#"<svg viewBox="0 0 24 24"><path d="M12 2v20"/></svg>"#,
     hue: 60,

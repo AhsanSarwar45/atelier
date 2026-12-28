@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 
 use super::Claude;
 use crate::provider_cli::plugins::{
-    run_cli, shelves, Item, KindList, Kinds, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source, QUICK_CLI, SLOW_CLI,
+    run_cli, shelves, Item, KindList, Kinds, Layout, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source, QUICK_CLI, SLOW_CLI,
 };
 use crate::provider_cli::{Run, Site, Support};
 use crate::workbench::item_detail::{self, entry_place, fill_from_entry, fill_from_folder, github_repo, Place, PluginDetail};
@@ -54,9 +54,11 @@ const PUBLISHED: [&str; 3] = [
 /// How long a fetched marketplace is reused before it is asked for again.
 const KEEP: Duration = Duration::from_secs(10 * 60);
 
+static LAYOUT: Layout = Layout { manifest: MANIFEST, servers: ".mcp.json", server_url: "url", hooks: "hooks/hooks.json" };
+
 impl Plugins for Claude {
-    fn manifest(&self) -> &'static str {
-        MANIFEST
+    fn layout(&self) -> &'static Layout {
+        &LAYOUT
     }
 
     fn kinds<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Kinds, String>> {

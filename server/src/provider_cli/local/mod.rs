@@ -9,6 +9,7 @@ mod reader;
 use futures::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -208,7 +209,7 @@ impl Models for Local {
     }
 
     /// Goose lists the models of the runtime it is on now.
-    fn shown(&self, options: &Value, model: Option<&str>) -> Value {
+    fn shown(&self, _: &Path, options: &Value, model: Option<&str>) -> Value {
         let mut options = options.clone();
         let Some((runtime, _)) = model.and_then(decode_model) else {
             return options;
@@ -230,7 +231,7 @@ impl Models for Local {
         options
     }
 
-    fn switch(&self, from: Option<&str>, to: &str) -> Result<Switch, String> {
+    fn switch(&self, _: &Path, from: Option<&str>, to: &str) -> Result<Switch, String> {
         let (runtime, model) = decode_model(to).ok_or_else(|| format!("{to} is not a model of a local runtime."))?;
         let now = from.and_then(decode_model).map(|(runtime, _)| runtime);
         Ok(Switch { first: (now != Some(runtime)).then(|| ("provider", runtime.provider())), model: model.into() })
@@ -655,23 +656,23 @@ mod tests {
             {"id":"model","currentValue":"qwen3","options":[{"value":"qwen3","name":"qwen3"},{"value":"gemma","name":"gemma"}]},
             {"id":"mode","currentValue":"auto","options":[{"value":"auto"}]}
         ]);
-        let shown = Local.shown(&options, Some("ollama::qwen3"));
+        let shown = Local.shown(Path::new(""), &options, Some("ollama::qwen3"));
         assert_eq!(shown[0]["currentValue"], "ollama::qwen3");
         assert_eq!(shown[0]["options"][1], serde_json::json!({"value":"ollama::gemma","name":"gemma"}));
         assert_eq!(shown[1], options[1]);
-        assert_eq!(Local.shown(&options, None), options);
+        assert_eq!(Local.shown(Path::new(""), &options, None), options);
     }
 
     #[test]
     fn a_model_of_the_other_runtime_is_reached_by_changing_the_runtime_first() {
-        let to = |from, to| Local.switch(from, to).unwrap();
+        let to = |from, to| Local.switch(Path::new(""), from, to).unwrap();
         assert_eq!(to(Some("ollama::qwen3"), "ollama::gemma"), Switch { first: None, model: "gemma".into() });
         assert_eq!(
             to(Some("ollama::qwen3"), "openai-compatible::gemma"),
             Switch { first: Some(("provider", "openai")), model: "gemma".into() }
         );
         assert_eq!(to(None, "ollama::gemma").first, Some(("provider", "ollama")));
-        assert!(Local.switch(None, "gemma").unwrap_err().contains("gemma"));
+        assert!(Local.switch(Path::new(""), None, "gemma").unwrap_err().contains("gemma"));
     }
 
     #[test]

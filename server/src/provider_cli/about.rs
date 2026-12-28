@@ -33,6 +33,8 @@ pub struct Program {
     pub variable: &'static str,
     /// What a command that runs it did, for its row in a chat.
     pub ran: Ran,
+    /// Set whenever Atelier starts it, except to update it.
+    pub env: &'static [(&'static str, &'static str)],
 }
 
 #[derive(Serialize)]

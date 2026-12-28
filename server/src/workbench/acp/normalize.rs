@@ -155,6 +155,8 @@ pub struct AcpNormalizer {
     shared_commands: Vec<Value>,
     shared_library: Value,
     cwd: PathBuf,
+    /// The folder of the account this chat runs on.
+    account: PathBuf,
     cumulative_usage: TokenTally,
     agent_usage_tokens: HashMap<String, i64>,
 }
@@ -205,6 +207,7 @@ impl Default for AcpNormalizer {
             shared_library: Value::Null,
             menu: json!({"commands":[],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}),
             cwd: PathBuf::from("."),
+            account: PathBuf::new(),
             cumulative_usage: TokenTally::default(),
             agent_usage_tokens: HashMap::new(),
         }
@@ -229,6 +232,10 @@ impl AcpNormalizer {
             cwd,
             ..Self::default()
         }
+    }
+
+    pub fn on_account(&mut self, folder: PathBuf) {
+        self.account = folder;
     }
 
     /**
@@ -2050,6 +2057,7 @@ impl AcpNormalizer {
             Some("config_option_update") => {
                 let translated = super::client::menu_fields(
                     provider,
+                    &self.account,
                     self.menu["currentModel"].as_str(),
                     &json!({}),
                     &update["configOptions"],

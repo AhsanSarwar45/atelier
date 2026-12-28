@@ -46,7 +46,7 @@ static ABOUT: About = About {
     name: "Claude",
     spoken: "Claude",
     cli_name: "Claude Code",
-    program: Some(Program { name: "claude", variable: "CLAUDE_PATH", ran: Ran { kind: "agent", says: &[] } }),
+    program: Some(Program { name: "claude", variable: "CLAUDE_PATH", ran: Ran { kind: "agent", says: &[] }, env: &[] }),
     install_page: "https://docs.anthropic.com/en/docs/claude-code",
     icon: include_str!("icon.svg"),
     hue: 25,
@@ -350,7 +350,7 @@ impl Defaults for Claude {
         })
     }
 
-    fn write(&self, account: &Path, kind: &str, value: Option<&str>) -> Result<(), String> {
+    fn write(&self, account: &Path, kind: &str, value: Option<&str>, _models: &[Value]) -> Result<(), String> {
         let file = &account.join(SETTINGS);
         let mut settings = json_settings(file)?;
         let (section, key) = match kind {

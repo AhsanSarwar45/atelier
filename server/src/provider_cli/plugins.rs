@@ -3,20 +3,18 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::account::Ready;
-use super::{Run, Site, Support};
+use super::{plain, Run, Site, Support};
 use crate::workbench::item_detail::PluginDetail;
 
 pub trait Plugins: Send + Sync {
-    /// The file in a plugin's folder that describes the plugin.
-    fn manifest(&self) -> &'static str;
+    /// Where the files of a plugin are.
+    fn layout(&self) -> &'static Layout;
     /// What is there now, kind by kind.
     fn kinds<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Kinds, String>>;
     fn switch<'a>(&'a self, site: &'a Site, id: &'a str, on: bool) -> BoxFuture<'a, Result<Outcome, String>>;
@@ -30,6 +28,18 @@ pub trait Plugins: Send + Sync {
     fn detail<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<PluginDetail, String>>;
     /// Adding and removing the marketplaces plugins come from.
     fn marketplaces(&self) -> Support<dyn Marketplaces>;
+}
+
+/// The files of a plugin, from its own folder.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// What describes the plugin.
+    pub manifest: &'static str,
+    /// The MCP servers it brings.
+    pub servers: &'static str,
+    /// What holds the address of a remote server there.
+    pub server_url: &'static str,
+    pub hooks: &'static str,
 }
 
 pub trait Marketplaces: Send + Sync {
@@ -248,7 +258,7 @@ impl Outcome {
 /// together, trimmed, with terminal colour off.
 pub async fn run_cli(run: Run, site: &Site, within: Duration) -> Result<Outcome, String> {
     let ready = without_colour(run).on(&site.account).await?;
-    let finished = cli_output(&ready, site, within).await?;
+    let finished = plain::output(&ready, &site.run_in(), within).await?;
     let mut output = String::from_utf8_lossy(&finished.stdout).trim().to_string();
     let errors = String::from_utf8_lossy(&finished.stderr).trim().to_string();
     if !errors.is_empty() {
@@ -278,14 +288,9 @@ pub async fn run_cli(run: Run, site: &Site, within: Duration) -> Result<Outcome,
 /// run to megabytes.
 pub async fn run_cli_json(run: Run, site: &Site, within: Duration) -> Result<Value, String> {
     let ready = without_colour(run).on(&site.account).await?;
-    let finished = cli_output(&ready, site, within).await?;
+    let finished = plain::output(&ready, &site.run_in(), within).await?;
     if !finished.status.success() {
-        let said = String::from_utf8_lossy(&finished.stderr).trim().to_string();
-        return Err(if said.is_empty() {
-            format!("{ready} failed")
-        } else {
-            said
-        });
+        return Err(plain::failure(&ready, &finished));
     }
     serde_json::from_slice(&finished.stdout).map_err(|error| format!("{ready} did not respond in JSON: {error}"))
 }
@@ -293,22 +298,4 @@ pub async fn run_cli_json(run: Run, site: &Site, within: Duration) -> Result<Val
 fn without_colour(mut run: Run) -> Run {
     run.env("NO_COLOR", "1").env("FORCE_COLOR", "0");
     run
-}
-
-async fn cli_output(ready: &Ready, site: &Site, within: Duration) -> Result<std::process::Output, String> {
-    let mut command = ready.command(crate::launch::Purpose::Tool);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .current_dir(site.run_in());
-    let child = command
-        .spawn()
-        .map_err(|error| format!("{} could not be started: {error}", ready.program().display()))?;
-    let finished = tokio::time::timeout(within, child.wait_with_output())
-        .await
-        .map_err(|_| format!("{ready} did not finish within {} seconds", within.as_secs()))?
-        .map_err(|error| format!("{} could not be waited for: {error}", ready.program().display()))?;
-    Ok(finished)
 }

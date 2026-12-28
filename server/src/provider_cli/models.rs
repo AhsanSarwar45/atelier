@@ -1,6 +1,8 @@
 //! The models of a provider's chats: which one a chat starts on, how its
 //! agent's list is shown, and how the agent is told to use another.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 pub trait Models: Send + Sync {
@@ -14,11 +16,11 @@ pub trait Models: Send + Sync {
     /// never on the model it stands for that day.
     fn recommended(&self) -> Option<&'static str>;
     /// The options an agent offered, with its models as Atelier shows and
-    /// stores them, in a chat on `model`.
-    fn shown(&self, options: &Value, model: Option<&str>) -> Value;
+    /// stores them, in a chat on `model` in this account's folder.
+    fn shown(&self, account: &Path, options: &Value, model: Option<&str>) -> Value;
     /// What a chat on `from` tells its agent so that `to` answers, or why it
     /// cannot.
-    fn switch(&self, from: Option<&str>, to: &str) -> Result<Switch, String>;
+    fn switch(&self, account: &Path, from: Option<&str>, to: &str) -> Result<Switch, String>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -43,11 +45,11 @@ impl Models for AsOffered {
         self.recommended
     }
 
-    fn shown(&self, options: &Value, _: Option<&str>) -> Value {
+    fn shown(&self, _: &Path, options: &Value, _: Option<&str>) -> Value {
         options.clone()
     }
 
-    fn switch(&self, _: Option<&str>, to: &str) -> Result<Switch, String> {
+    fn switch(&self, _: &Path, _: Option<&str>, to: &str) -> Result<Switch, String> {
         Ok(Switch { first: None, model: to.into() })
     }
 }

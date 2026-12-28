@@ -207,10 +207,12 @@ pub(super) fn new_session(
     // What was starred on the account the chat runs on, read from the same
     // files the star writes (`Profiles::default_files`). A saved model is
     // resolved against the account's model list when the chat connects.
-    let owner = cli
-        .defaults()
-        .yes()
-        .map(|defaults| defaults.for_chat(&accounts.chat_dir(&provider, profile), Path::new(&project_path)));
+    let account = accounts.chat_dir(&provider, profile);
+    let owner = cli.defaults().yes().map(|defaults| defaults.for_chat(&account, Path::new(&project_path)));
+    let model = field(command, "model").and_then(|model| super::model_rows::chosen(&provider, model));
+    if let (CommandKind::SessionStart, Some(model)) = (command.kind, model) {
+        cli.models().switch(&account, None, model)?;
+    }
     Ok(Session {
         id,
         provider: provider.clone(),
@@ -230,8 +232,7 @@ pub(super) fn new_session(
             Some(asked) => asked.to_string(),
             None => project_path,
         },
-        model: field(command, "model")
-            .and_then(|model| super::model_rows::chosen(&provider, model))
+        model: model
             .map(str::to_string)
             .or_else(|| owner.as_ref().and_then(|settings| settings.model.clone())),
         permission_mode: field(command, "permissionMode")
@@ -860,7 +861,7 @@ mod tests {
                 ("effort", "high"),
                 ("permission", permission),
             ] {
-                files.write(provider, kind, value).unwrap();
+                files.write(provider, kind, value, &[]).unwrap();
             }
             let start = |profile: Option<&str>| {
                 let command: Command = serde_json::from_value(json!({

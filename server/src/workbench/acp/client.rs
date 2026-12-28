@@ -500,7 +500,9 @@ pub async fn load_history(
     let local_id = session.id.clone();
     let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
+    let folder = account_folder(&session.provider, session.profile.as_deref());
     let mut history_normalizer = AcpNormalizer::new(cwd.clone());
+    history_normalizer.on_account(folder.clone());
     history_normalizer.shared_library(&shared_library);
     let normalizer = Arc::new(Mutex::new(history_normalizer));
     let collected = Arc::new(Mutex::new(Vec::<Event>::new()));
@@ -599,6 +601,7 @@ pub async fn load_history(
     }
     let menu = menu_fields(
         &session.provider,
+        &folder,
         session.model.as_deref(),
         &modes,
         &config_options,
@@ -680,7 +683,8 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let meta = session_meta(provider_cli::find(&ProviderId::stored(&session.provider))?, &policy);
+    let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+    let meta = session_meta(cli, &policy);
     let cwd = PathBuf::from(&session.cwd);
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
@@ -728,13 +732,18 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
                 serde_json::to_value(response.modes).map_err(acp_error)?,
                 serde_json::to_value(response.config_options).map_err(acp_error)?,
                 agent_controls,
+                response.session_id.to_string(),
             ))
         })
         .await
         .map_err(|error| error.to_string());
     note_adapter_answer(&session.provider, is_refusal(&answered)).await;
-    let (modes, config_options, agent_controls) = answered?;
-    let mut menu = menu_fields(&session.provider, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
+    let (modes, config_options, agent_controls, opened) = answered?;
+    if let Some(one_shot) = cli.one_shot().yes() {
+        one_shot.forget(account, opened).await;
+    }
+    let folder = account_folder(&session.provider, session.profile.as_deref());
+    let mut menu = menu_fields(&session.provider, &folder, session.model.as_deref(), &modes, &config_options, &agent_controls, &json!([]));
     let commands = std::mem::take(&mut *announced.lock().await);
     if commands.as_array().is_none_or(|list| list.is_empty()) {
         return Err(format!("{} didn't list its commands before the timeout", provider_cli::name_of(&session.provider)));
@@ -2332,6 +2341,11 @@ pub(super) fn modes_of(provider: &str) -> &'static Modes {
     provider_cli::find(&ProviderId::stored(provider)).map_or(&NONE, |cli| cli.modes())
 }
 
+/// The folder of the account a chat runs on.
+fn account_folder(provider: &str, profile: Option<&str>) -> PathBuf {
+    super::super::profiles::ambient().map(|profiles| profiles.chat_dir(provider, profile)).unwrap_or_default()
+}
+
 /// How this provider's models are shown, stored and switched.
 fn models_of(provider: &str) -> &'static dyn Models {
     provider_cli::find(&ProviderId::stored(provider)).map_or(&AsOffered { recommended: None } as &'static dyn Models, |cli| cli.models())
@@ -2339,13 +2353,14 @@ fn models_of(provider: &str) -> &'static dyn Models {
 
 pub(super) fn menu_fields(
     provider: &str,
+    account: &Path,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
     agent_controls: &Value,
     agent_definitions: &Value,
 ) -> Value {
-    let options = models_of(provider).shown(options, seed_model);
+    let options = models_of(provider).shown(account, options, seed_model);
     let table = modes_of(provider);
     let mut permission_modes = modes["availableModes"]
         .as_array()
@@ -2381,6 +2396,7 @@ pub(super) fn exact_current_model(provider: &str, menu: &Value) -> Value {
 
 fn menu_with_served_models(
     provider: &str,
+    account: &Path,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
@@ -2391,6 +2407,7 @@ fn menu_with_served_models(
 ) -> Value {
     let mut menu = menu_fields(
         provider,
+        account,
         seed_model,
         modes,
         options,
@@ -2680,11 +2697,13 @@ impl AcpDriver {
         let task_carries = carries.clone();
         let task_database = database.clone();
         let task_session = session.clone();
-        let account = super::super::profiles::ambient()
-            .map(|profiles| profiles.chat_dir(provider, session.profile.as_deref()));
-        let permissions = Arc::new(PermissionBroker::of(cli.controls().always_allow, account.clone()));
-        let task_agent_definitions = json!(cli.agent_files().yes().zip(account.as_deref())
-            .map_or_else(Vec::new, |(files, account)| files.agents(account, Path::new(&session.cwd))));
+        let account = account_folder(provider, session.profile.as_deref());
+        let permissions = Arc::new(PermissionBroker::of(
+            cli.controls().always_allow,
+            Some(account.clone()).filter(|folder| !folder.as_os_str().is_empty()),
+        ));
+        let task_agent_definitions = json!(cli.agent_files().yes()
+            .map_or_else(Vec::new, |files| files.agents(&account, Path::new(&session.cwd))));
         let guidance = cli.guidance();
         let pending_guidance = guidance.in_first_message(create_remote).then(|| task_policy.clone());
         let task_session_meta = session_meta(cli, &task_policy);
@@ -2702,6 +2721,7 @@ impl AcpDriver {
             _ => json!(cli.availability().await.models),
         };
         let mut task_normalizer = AcpNormalizer::new(PathBuf::from(&task_session.cwd));
+        task_normalizer.on_account(account.clone());
         task_normalizer.told_by(cli_build);
         task_normalizer.shared_library(&shared_library);
         task_normalizer.seed_usage(task_saved_cost.as_ref());
@@ -2753,8 +2773,8 @@ impl AcpDriver {
             let updates_replaying = replaying.clone();
             // The subagents' own records, in this account's folder, say which
             // model and effort each subagent runs on.
-            let subagent_settings = cli.records().yes().and_then(|records| records.subagent_settings()).zip(account)
-                .map(|(read, folder)| (Arc::new(std::sync::Mutex::new(SubagentSettings::new(read))), folder));
+            let subagent_settings = cli.records().yes().and_then(|records| records.subagent_settings())
+                .map(|read| (Arc::new(std::sync::Mutex::new(SubagentSettings::new(read))), account.clone()));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();
             let permission_provider = task_session.provider.clone();
@@ -3116,14 +3136,14 @@ impl AcpDriver {
                                 let desired = if matches!(target, ConfigTarget::Model) {
                                     // Kept as the exact model; the agent takes
                                     // the row that runs it.
-                                    let rows = model_values(&models.shown(&config_options, Some(desired)));
+                                    let rows = model_values(&models.shown(&account, &config_options, Some(desired)));
                                     let row = model_rows::find(provider, &rows, desired)
                                         .and_then(|row| row["value"].as_str())
                                         .unwrap_or(desired);
-                                    match models.switch(Some(desired), row) {
+                                    match models.switch(&account, Some(desired), row) {
                                         Ok(switch) => switch.model,
-                                        Err(_) => {
-                                            refused_model = Some(desired.to_string());
+                                        Err(why) => {
+                                            refused_model = Some((desired.to_string(), Some(why)));
                                             continue;
                                         }
                                     }
@@ -3131,7 +3151,7 @@ impl AcpDriver {
                                 let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired.as_str())).block_task().await;
                                 let response = match sent {
                                     Err(_) if checks_models && matches!(target, ConfigTarget::Model) => {
-                                        refused_model = Some(desired);
+                                        refused_model = Some((desired, None));
                                         continue;
                                     }
                                     sent => sent?,
@@ -3140,31 +3160,37 @@ impl AcpDriver {
                             }
                         }
                         // The agent can also come up on an unlisted model by
-                        // itself, from the account's own configuration.
+                        // itself, from the account's own configuration, and on
+                        // one Atelier does not show.
                         if let Some(key) = config_option_id(&config_options, &ConfigTarget::Model).filter(|_| checks_models) {
-                            let shown = models.shown(&config_options, chat_model.as_deref());
+                            let shown = models.shown(&account, &config_options, chat_model.as_deref());
                             let current = current_option(&shown, &["model"]).as_str().map(str::to_string);
                             let stranded = current.as_deref().is_some_and(|model| !lists_config_choice(&shown, &key, model));
-                            let missing = refused_model.or_else(|| current.clone().filter(|_| stranded));
-                            if let Some(missing) = missing {
-                                if let Some(fallback) = fallback_model(provider, &shown, &key)
-                                    .filter(|model| current.as_ref() != Some(model))
-                                    .and_then(|model| models.switch(current.as_deref(), &model).ok())
-                                    .map(|switch| switch.model)
-                                {
-                                    let response = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key.clone(), fallback.as_str())).block_task().await?;
-                                    config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
-                                }
-                                let shown = models.shown(&config_options, chat_model.as_deref());
+                            let missing = refused_model.or_else(|| Some((current.clone().filter(|_| stranded)?, None)));
+                            let running = current_option(&config_options, &["model"]).as_str().map(str::to_string);
+                            if let Some(to) = if missing.is_some() { fallback_model(provider, &shown, &key) } else { current.clone() }
+                                .and_then(|model| models.switch(&account, current.as_deref(), &model).ok())
+                                .map(|switch| switch.model)
+                                .filter(|model| running.as_ref() != Some(model))
+                            {
+                                let response = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key.clone(), to.as_str())).block_task().await?;
+                                config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
+                            }
+                            if let Some((missing, why)) = missing {
+                                let shown = models.shown(&account, &config_options, chat_model.as_deref());
                                 let now_on = current_option(&shown, &["model"]).as_str()
                                     .filter(|model| lists_config_choice(&shown, &key, model))
                                     .map(|model| config_choice_name(&shown, &key, model));
                                 // Theirs to know, so drawn by default: an aside
                                 // with no audience starts hidden.
                                 if let Some(now_on) = now_on {
+                                    let text = match why {
+                                        Some(why) => format!("{why} This chat uses {now_on}."),
+                                        None => format!("This account doesn't offer {missing}, so this chat uses {now_on}."),
+                                    };
                                     task_database.append(event(json!({
                                         "type":"notice", "sessionId":task_session.id, "seq":0, "at":now(),
-                                        "text":format!("This account doesn't offer {missing}, so this chat uses {now_on}."),
+                                        "text":text,
                                         "family":"background", "audience":"you"
                                     }))?).await.map_err(acp_error)?;
                                 }
@@ -3186,7 +3212,7 @@ impl AcpDriver {
                             .map_or(wanted_mode, |mode| mode_table.from_agent(mode))
                             .to_string();
                         task_permissions.set_auto_approve(task_session.auto_approve);
-                        let shown = models.shown(&config_options, chat_model.as_deref());
+                        let shown = models.shown(&account, &config_options, chat_model.as_deref());
                         let pinned_model = current_option(&shown, &["model"]).as_str().map(|model| model_rows::exact(provider, &model_values(&shown), model));
                         chat_model = pinned_model.clone();
                         let pinned_effort = current_option(&config_options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]).as_str().map(str::to_string);
@@ -3209,6 +3235,7 @@ impl AcpDriver {
                             .map_err(acp_error)?;
                         let menu = menu_with_served_models(
                             provider,
+                            &account,
                             chat_model.as_deref(),
                             &modes,
                             &config_options,
@@ -3399,7 +3426,7 @@ impl AcpDriver {
                                     let wanted = value.as_str().filter(|_| matches!(&target, ConfigTarget::Model));
                                     let mut option_value = config_option_value(&value);
                                     if let Some(wanted) = wanted {
-                                        let switch = match models.switch(chat_model.as_deref(), wanted) {
+                                        let switch = match models.switch(&account, chat_model.as_deref(), wanted) {
                                             Ok(switch) => switch,
                                             Err(why) => {
                                                 let _ = reply.send(Err(why));
@@ -3421,6 +3448,7 @@ impl AcpDriver {
                                                     chat_model = Some(wanted.to_string());
                                                     normalizer.lock().await.set_menu(menu_with_served_models(
                                                         provider,
+                                                        &account,
                                                         chat_model.as_deref(),
                                                         &modes,
                                                         &config_options,
@@ -3458,6 +3486,7 @@ impl AcpDriver {
                                             }
                                             let menu = menu_with_served_models(
                                                 provider,
+                                                &account,
                                                 chat_model.as_deref(),
                                                 &modes,
                                                 &config_options,
@@ -4214,7 +4243,7 @@ mod tests {
         let options = json!([{"id": "effort", "category": "thought_level", "options": [
             {"value": "high", "name": "High"}, {"value": "max", "name": "Max"}
         ]}]);
-        let efforts = |provider: &str| menu_fields(provider, None, &json!({}), &options, &json!([]), &json!([]))["efforts"].clone();
+        let efforts = |provider: &str| menu_fields(provider, Path::new(""), None, &json!({}), &options, &json!([]), &json!([]))["efforts"].clone();
         let claude = efforts("claude");
         assert!(claude[0].get("cannotBeDefault").is_none(), "{claude}");
         assert_eq!(claude[1]["cannotBeDefault"], "Claude supports Max for the current session only; it cannot be saved as the system default");
@@ -5256,7 +5285,7 @@ mod tests {
     #[test]
     fn auto_approve_is_not_offered_as_a_mode() {
         let menu = |modes: Value| {
-            menu_fields("codex", None, &modes, &json!([]), &json!([]), &json!([]))
+            menu_fields("codex", Path::new(""), None, &modes, &json!([]), &json!([]), &json!([]))
                 ["permissionModes"]
                 .clone()
         };
@@ -5819,6 +5848,7 @@ mod tests {
     fn acp_config_options_fill_the_existing_provider_neutral_menu() {
         let menu = menu_with_served_models(
             "codex",
+            Path::new(""),
             None,
             &json!({
                 "currentModeId":"agent", "availableModes":[
@@ -5903,6 +5933,7 @@ mod tests {
     fn a_menu_lists_every_model_the_provider_serves() {
         let menu = menu_with_served_models(
             crate::provider_cli::adapters::local::PROVIDER,
+            Path::new(""),
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),
             &json!([
