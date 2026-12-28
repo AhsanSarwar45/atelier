@@ -34,8 +34,8 @@ const PROVIDER_KEYS: &[(&str, &str, &str)] = &[
 ];
 
 /// The old name of the `compacting` chat state. Older builds of `atelier hook
-/// doing` wrote it into the status files of external sessions, and
-/// `external::marker_doing` still reads it.
+/// doing` wrote it into the status files of external sessions, where it is
+/// still read.
 pub(crate) const OLD_COMPACTING_STATE: &str = "summarising";
 
 fn columns(connection: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {

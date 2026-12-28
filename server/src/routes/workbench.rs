@@ -257,16 +257,20 @@ impl WorkbenchState {
     pub(crate) fn account_dir(&self, session: &Session) -> std::path::PathBuf {
         self.registry.account_dir(&session.provider, session.profile.as_deref())
     }
-    fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ExternalSession) {
+    /// Say what a chat open in another program is doing from its record, where
+    /// the program's process does not say it.
+    fn enrich_unknown_hold(&self, hold: &mut crate::workbench::external::ExternalSession) {
         if hold.doing != crate::workbench::external::ExternalDoing::Unknown {
             return;
         }
+        let Ok(cli) = provider_cli::find(&ProviderId::stored(hold.provider)) else { return };
+        let Some(doing) = cli.terminal_chats().yes().and_then(|chats| chats.doing()) else { return };
         // Under whichever account stores it. A chat open in a terminal on
-        // the work account has its rollout there and nowhere else, and looking
+        // the work account has its record there and nowhere else, and looking
         // only under the system account left it reading "Unknown" (bw-5ihw.8).
-        let found = records::find_in_any_account(self.registry.accounts(), "codex", &hold.id);
-        if let Some(path) = found {
-            let activity = crate::workbench::external::codex_activity_from_path(&path);
+        let found = records::find_in_any_account(self.registry.accounts(), hold.provider, &hold.id);
+        if let Some(record) = found {
+            let activity = doing(&record);
             hold.doing = activity.doing;
             hold.detail = activity.detail;
             hold.since = activity.since;
@@ -555,13 +559,10 @@ impl WorkbenchState {
         let mut holds = self
             .registry
             .external_sessions(std::path::Path::new("/proc"), now);
-        // `codex resume` usually has neither the thread id in argv nor its
-        // rollout file open. Its process log supplies ownership, and the
-        // indexed rollout path supplies the rich activity word. Keep the path
-        // after the first lookup so the two-second hold beat stays a bounded
-        // tail read rather than a repeated history scan.
+        // The record's path is kept after the first lookup, so the two-second
+        // beat stays a read of the record's end rather than a repeated search.
         for hold in &mut holds {
-            self.enrich_unknown_codex_hold(hold);
+            self.enrich_unknown_hold(hold);
         }
         // Only a hold needs its chat looked up, and on most beats no chat is
         // open in another program; reading every chat ever kept every two seconds to match none
@@ -4055,6 +4056,7 @@ mod tests {
             .await
             .unwrap();
         let working = crate::workbench::external::ExternalSession {
+            provider: "codex",
             id: "thread-1".into(),
             client: crate::workbench::external::ExternalClient::Terminal,
             doing: crate::workbench::external::ExternalDoing::Working,
@@ -4085,6 +4087,7 @@ mod tests {
         // A chat with no row of ours is not followed: there is nowhere to put
         // what it says.
         let stranger = crate::workbench::external::ExternalSession {
+            provider: "codex",
             id: "thread-nobody-knows".into(),
             client: crate::workbench::external::ExternalClient::Terminal,
             doing: crate::workbench::external::ExternalDoing::Working,
@@ -4258,6 +4261,7 @@ mod tests {
         )
         .unwrap();
         let mut hold = crate::workbench::external::ExternalSession {
+            provider: "codex",
             id: id.into(),
             client: crate::workbench::external::ExternalClient::Terminal,
             doing: crate::workbench::external::ExternalDoing::Unknown,
@@ -4269,7 +4273,7 @@ mod tests {
             pids: std::collections::BTreeSet::from([42]),
         };
 
-        state.enrich_unknown_codex_hold(&mut hold);
+        state.enrich_unknown_hold(&mut hold);
 
         assert_eq!(hold.doing, crate::workbench::external::ExternalDoing::Thinking);
         assert_eq!(

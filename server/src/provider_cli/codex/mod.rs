@@ -11,6 +11,7 @@ mod reader;
 mod records;
 mod script;
 mod signin;
+mod terminal;
 pub mod transport;
 mod usage;
 
@@ -22,7 +23,7 @@ use serde_json::Value;
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
@@ -187,8 +188,8 @@ impl CliAdapter for Codex {
         Support::Yes(&Codex)
     }
 
-    fn terminal_chats(&self) -> Support<()> {
-        Support::Yes(&())
+    fn terminal_chats(&self) -> Support<dyn TerminalChats> {
+        Support::Yes(&Codex)
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {

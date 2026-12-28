@@ -218,7 +218,7 @@ fn init_with(
     crate::join::tidy(&root)?;
     // Older versions wrote the `doing` hook into the user's global Claude
     // settings at every startup (bw-t26l.20).
-    match crate::doing::unwire_global() {
+    match crate::provider_cli::adapters::claude::doing_hook::unwire_global() {
         Ok((taken, settings)) if taken > 0 => {
             writeln!(
                 output,
@@ -340,10 +340,15 @@ pub fn hook(name: &str, _rest: &[String]) -> Result<i32, String> {
     }
     let mut heard = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut heard);
-    if crate::doing::is_ours(name) {
-        return Ok(crate::doing::run(&heard));
+    if let Some(run) = provider_hook(name) {
+        run(&heard);
     }
     Ok(0)
+}
+
+/// What a hook does that a provider's settings run while a chat is open.
+fn provider_hook(name: &str) -> Option<fn(&str)> {
+    crate::provider_cli::all().iter().find_map(|cli| cli.terminal_chats().yes()?.hook(name))
 }
 
 /// Run one deliberately public workflow command from the installed rules.
@@ -539,8 +544,8 @@ mod tests {
 
     #[test]
     fn executable_hooks_are_not_looked_for_on_disk() {
-        assert!(crate::doing::is_ours("doing"));
-        assert!(!crate::doing::is_ours("project-hook.py"));
+        assert!(provider_hook("doing").is_some());
+        assert!(provider_hook("project-hook.py").is_none());
     }
 
     #[test]

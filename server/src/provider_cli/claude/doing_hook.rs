@@ -1,52 +1,26 @@
-//! What a chat says it is doing, written by the program itself.
+//! `atelier hook doing`, which writes down what a chat in a terminal is doing.
 //!
-//! The screens draw five states — compacting, thinking, waiting on a
-//! permission prompt, retrying, a subagent working — and two of them cannot be
-//! read off a chat's own record at all. A compaction and a permission prompt
-//! are only visible from inside the session, as events, so the session has to
-//! say so itself: a line beside the marker Claude Code already writes, naming
-//! the state at the moment it begins and gone at the moment it ends.
+//! Claude Code writes a marker for each process, and a chat's record says most
+//! of what the chat is doing. Two states are in neither: a compaction and a
+//! permission prompt. They are only events inside the session, so the session
+//! says so itself, on a line beside its marker:
 //!
 //! ```text
 //! <CLAUDE_CONFIG_DIR>/sessions/<session_id>.doing.json
 //! {"doing":"compacting","since":1787138400000,"detail":"auto"}
 //! ```
 //!
-//! That line used to be written by `workbench/hooks/session-doing.py`, which
-//! only runs where python3 is on the path. This product ships as one binary
-//! with the screens inside it and no interpreter beside it, and its releases
-//! target Windows, where python3 usually is not there — so on every computer
-//! but the one this was built on the hook was registered and never ran, and
-//! every chat read Working forever. The binary is the one thing that is always
-//! present, so the binary writes the line (bw-14ij.1).
-//!
-//! Two parts, joined by the hook name:
-//!
-//!   * `atelier hook doing` is the hook, fed one event on standard input.
-//!   * `join::install` writes that command into the project's own
-//!     `.claude/settings.json` when `atelier init` runs, beside every other
-//!     hook this program registers, and `join::remove` removes it again.
-//!
-//! It used to write itself into the user's global `~/.claude/settings.json`
-//! at every startup instead. That is one file for every project on the
-//! computer, edited by a program the user only started, and it outlived the
-//! app — so `unwire_global` now takes those registrations back out, and
-//! nothing here writes there again (bw-t26l.20).
-//!
-//! The user of what this writes is `src/workbench/doing-told.ts`, which
-//! distrusts every byte: a half-written, abandoned or nonsensical line reads as
-//! "nothing said" and the screen falls back to what it can work out for itself.
-//! That contract is what lets this be as small as it is.
+//! A project's `.claude/settings.json` runs the hook, which gets one event on
+//! standard input. `super::terminal` reads the line, and takes anything that is
+//! half-written or makes no sense as nothing said.
 //!
 //! Two rules hold throughout:
 //!
 //! **Never fail.** A hook that exits non-zero or writes to standard output
-//! interrupts the session it reports on, and no status line is worth that.
-//! Every path through the hook exits 0 with no output.
+//! interrupts the session it reports on. Every path exits 0 with no output.
 //!
 //! **Never widen.** Only a state the app has a word for is written, and only
-//! when this event is the moment it begins. Everything else is left to the
-//! reader, which can work it out from the record.
+//! when this event is the moment it begins. The rest is read from the record.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -54,9 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The hook name a settings file uses, and the one hook this program runs
-/// itself rather than looking for on disk.
-pub const HOOK_NAME: &str = "doing";
+/// The hook name a settings file uses.
+pub(super) const HOOK_NAME: &str = "doing";
 
 /// The states this hook may report. The app has more states (thinking,
 /// retrying, a subagent working), but those are read from the transcript, and
@@ -79,39 +52,11 @@ const ASKING: &str = "needs your permission to use ";
 /// A detail is a few words on a chip, never a paragraph.
 const MOST: usize = 80;
 
-/// The two events this hook handles.
-///
-/// One per state, and no event whose only job is to take a state back. A
-/// claim ends when the conversation writes its next line, which the user
-/// already watches for (`workbench::external::told`) — the record is the
-/// authority on "something happened", and asking a session to report it a
-/// second time bought nothing but five more registrations in somebody's
-/// settings file (bw-t26l.20).
-///
-/// `join::install` is what registers them, in the project's own settings; this
-/// list is here because this module decides which events it needs, and
-/// `join`'s table lists them beside every other hook.
-pub const EVENTS: [(&str, bool); 2] = [
-    // A compaction begins. It ends when the record's boundary line lands.
-    ("PreCompact", true),
-    // A permission prompt is the one wait that is a state. It ends when the
-    // answer — approved, denied, or typed past — writes the next line.
-    ("Notification", true),
-];
-
-/// Is this the hook the program runs itself?
-pub fn is_ours(name: &str) -> bool {
-    name == HOOK_NAME
-}
-
 /// Run the hook: one event on standard input, one line written or removed.
-///
-/// Gives back what to exit with, which is always 0.
-pub fn run(heard: &str) -> i32 {
+pub(super) fn run(heard: &str) {
     if let Some(dir) = sessions_dir() {
         note(heard, &dir);
     }
-    0
 }
 
 /// Where the tool keeps its markers, resolved the way the tool resolves it.
@@ -342,6 +287,18 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The two events a project's settings run it on: one per state, and no
+    /// event whose only job is to take a state back. A claim ends when the
+    /// conversation writes its next line (`super::terminal::told`,
+    /// bw-t26l.20).
+    const EVENTS: [&str; 2] = [
+        // A compaction begins. It ends when the record's boundary line lands.
+        "PreCompact",
+        // A permission prompt is the one wait that is a state. It ends when the
+        // answer, whether approved, denied or typed past, writes the next line.
+        "Notification",
+    ];
+
     /// A chat's name, which is what the line is filed under.
     const CHAT: &str = "a-conversation";
 
@@ -509,7 +466,7 @@ mod tests {
         let home = tempfile::tempdir().expect("a folder");
         let sessions = home.path().join("sessions");
 
-        for (event, _) in EVENTS {
+        for event in EVENTS {
             fire(
                 &sessions,
                 json!({"hook_event_name": event, "session_id": CHAT,
@@ -535,7 +492,7 @@ mod tests {
 
         for gone in ["PostCompact", "Stop", "SessionEnd", "PostToolUse", "UserPromptSubmit"] {
             assert!(
-                !EVENTS.iter().any(|(event, _)| *event == gone),
+                !EVENTS.contains(&gone),
                 "{gone} is still registered"
             );
             fire(&sessions, json!({"hook_event_name": gone, "session_id": CHAT}));

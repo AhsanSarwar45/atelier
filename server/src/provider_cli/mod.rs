@@ -35,6 +35,7 @@ pub mod records;
 pub mod releases;
 pub mod site;
 pub mod support;
+pub mod terminal_chats;
 pub mod tasks;
 pub mod tools;
 pub mod usage;
@@ -77,8 +78,8 @@ pub trait CliAdapter: Send + Sync {
     fn agent_files(&self) -> Support<dyn capabilities::AgentFiles>;
     /// The records it keeps of its chats, which Atelier can import.
     fn records(&self) -> Support<dyn capabilities::Records>;
-    /// Opening a chat with its program in a terminal.
-    fn terminal_chats(&self) -> Support<()>;
+    /// Its chats that another program has open, such as a terminal.
+    fn terminal_chats(&self) -> Support<dyn capabilities::TerminalChats>;
     /// Answering one prompt with no chat (`crate::ai_run`).
     fn one_shot(&self) -> Support<dyn one_shot::OneShot>;
 }

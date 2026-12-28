@@ -1,6 +1,7 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
 pub mod context;
+pub mod doing_hook;
 mod endings;
 pub mod history;
 mod lines;
@@ -11,6 +12,7 @@ mod reader;
 mod records;
 pub mod record_scan;
 mod signin;
+mod terminal;
 pub mod transport;
 mod usage;
 pub mod workflows;
@@ -23,7 +25,7 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -189,8 +191,8 @@ impl CliAdapter for Claude {
         Support::Yes(&Claude)
     }
 
-    fn terminal_chats(&self) -> Support<()> {
-        Support::Yes(&())
+    fn terminal_chats(&self) -> Support<dyn TerminalChats> {
+        Support::Yes(&Claude)
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {

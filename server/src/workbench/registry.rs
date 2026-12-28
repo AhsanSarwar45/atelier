@@ -1039,12 +1039,10 @@ impl WorkbenchRegistry {
     /// with meant a chat open in a terminal on the work account read as
     /// nobody's (bw-5ihw.8).
     pub fn provider_ownership(&self, proc_root: &Path, now_ms: i64) -> ProviderOwnership {
-        let claude = self.account_directories("claude");
-        let codex = self.account_directories("codex");
         let mut ownership = ProviderOwnership::default();
         let mut owned = self.owned.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut present = std::collections::HashSet::new();
-        for hold in external::external_sessions(&claude, proc_root, &codex, now_ms) {
+        for hold in external::external_sessions(|provider| self.account_directories(provider), proc_root, now_ms) {
             let pids = hold.pids.clone();
             let mut ours = hold.clone();
             let mut outside = hold;

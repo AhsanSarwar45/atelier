@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, Usage};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, TerminalChats, Usage};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{Models, Switch};
@@ -164,7 +164,7 @@ impl CliAdapter for Local {
         Support::No("Chats with local models are kept only in Atelier.")
     }
 
-    fn terminal_chats(&self) -> Support<()> {
+    fn terminal_chats(&self) -> Support<dyn TerminalChats> {
         Support::No("Chats with local models cannot be opened in a terminal.")
     }
 

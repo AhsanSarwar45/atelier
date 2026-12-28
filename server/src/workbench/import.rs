@@ -13,7 +13,7 @@ use super::provider::reset_event;
 use super::provider_reconciliation::{complete_history_choice, HistoryChoice};
 use super::protocol::{record_event_id_at, Event};
 use super::store::{Session, SessionPatch};
-use super::{external, library, records};
+use super::{library, records};
 use crate::provider_cli::records::{CallTimes, Records, SavedChat};
 use crate::provider_cli::{self, ProviderId};
 
@@ -73,10 +73,13 @@ async fn ask_the_agent(database: &ChatDb, session: &Session, times: &CallTimes, 
 /// yet is still running rather than over.
 fn open_elsewhere(account: &Path, session: &Session) -> bool {
     let Some(id) = session.external_id.as_deref() else { return false };
-    session.provider == "claude"
-        && external::claude_external_sessions(account, Path::new("/proc"), Utc::now().timestamp_millis())
-            .iter()
-            .any(|hold| hold.id.eq_ignore_ascii_case(id))
+    let Some(chats) = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.terminal_chats().yes()) else {
+        return false;
+    };
+    chats
+        .open_now(&[account.to_path_buf()], Path::new("/proc"), Utc::now().timestamp_millis())
+        .iter()
+        .any(|open| open.id.eq_ignore_ascii_case(id))
 }
 
 /// A reopened chat lists the models that its provider serves now.

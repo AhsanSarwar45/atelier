@@ -13,6 +13,7 @@ use super::support::Support;
 pub use super::mcp::Mcp;
 pub use super::plugins::Plugins;
 pub use super::records::{Records, SubagentSettingsOf};
+pub use super::terminal_chats::TerminalChats;
 pub use super::usage::Usage;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
