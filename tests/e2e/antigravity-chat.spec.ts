@@ -85,9 +85,11 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     await expect(trust).toContainText('.agents/hooks.json', { timeout: 60_000 });
     await expect(trust).toContainText('.agents/mcp_config.json');
     await shoot(page, 'trust');
+    await page.getByTestId('chat-right-rail-toggle').click();
     await page.setViewportSize(PHONE);
     await shoot(page, 'trust-phone');
     await page.setViewportSize(DESKTOP);
+    await page.getByTestId('chat-right-rail-toggle').click();
     await trust.getByRole('button', { name: 'Trust and start' }).click();
 
     // Its models are Google's only.
@@ -147,7 +149,8 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     const plan = page.getByTestId('plan-card');
     await expect(plan).toContainText('Add a.txt', { timeout: 30_000 });
     await shoot(page, 'plan');
-    await plan.getByRole('button').first().click();
+    await plan.getByText('Approve plan', { exact: true }).click();
+    await plan.getByRole('button', { name: 'Continue' }).click();
 
     // A reached limit is said as one, with its reset time.
     await expect(page.getByTestId('send-button')).toBeVisible({ timeout: 30_000 });
@@ -157,8 +160,11 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
 
     // All of it is there after a reload.
     await page.reload();
-    await expect(transcript(page)).toContainText('All done.', { timeout: 60_000 });
-    await expect(transcript(page)).toContainText('Hello from Gemini.');
+    await expect(transcript(page)).toContainText('You approved the plan', { timeout: 60_000 });
+    await expect(async () => {
+      await transcript(page).evaluate((rows) => rows.scrollTo(0, 0));
+      await expect(transcript(page)).toContainText('SCENE-HELLO', { timeout: 500 });
+    }).toPass({ timeout: 30_000 });
   });
 });
 
@@ -192,8 +198,21 @@ test('accounts, usage, limits and settings show it as they show the others', asy
     await page.waitForLoadState('networkidle');
     await shoot(page, `settings-${section}`);
   }
+
+  // The model and its effort are chosen from lists.
+  await page.goto('/settings?section=antigravity');
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
+  await page.getByRole('option', { name: /Carbon$/ }).click();
+  const effort = page.getByRole('combobox', { name: 'Effort', exact: true });
+  await expect(effort).toHaveText('High');
+  await effort.click();
+  await shoot(page, 'settings-effort');
+  await page.getByRole('option', { name: 'Low' }).click();
+  await expect(effort).toHaveText('Low');
+
   await page.setViewportSize(PHONE);
   await page.goto('/settings?section=antigravity');
+  await expect(effort).toHaveText('Low');
   await page.waitForLoadState('networkidle');
   await shoot(page, 'settings-antigravity-phone');
 });

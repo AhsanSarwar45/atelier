@@ -301,7 +301,11 @@ impl AcpNormalizer {
      * naming nobody (bw-t26l.20).
      */
     pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
-        let said = self.reader(provider).read(call);
+        let mut said = self.reader(provider).read(call);
+        // A path under the chat's folder is shown from that folder.
+        if let Some(title) = said.call.as_mut().and_then(|call| call.title.as_mut()) {
+            *title = title.replacen(&format!("{}/", self.cwd.display()), "", 1);
+        }
         Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call, plan: said.plan }
     }
 

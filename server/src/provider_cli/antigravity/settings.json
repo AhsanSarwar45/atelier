@@ -12,7 +12,8 @@
           "id": "model",
           "title": "Model",
           "settings": [
-            { "key": "model", "label": "Model", "description": "Used when a chat does not choose another model; written with its effort, as in the terminal's model list", "control": { "kind": "text", "placeholder": "Gemini Neon (High)" } },
+            { "key": "model", "label": "Model", "description": "Used when a chat does not choose another model", "control": { "kind": "choice", "choices": [], "plus": "models" }, "default": "model" },
+            { "key": "effort", "label": "Effort", "description": "How much reasoning the model uses by default", "control": { "kind": "choice", "choices": [], "plus": "efforts" }, "default": "effort" },
             { "key": "orchestrator.planner", "label": "Orchestrator's planner", "description": "Model that plans the work when an orchestrator is chosen", "control": { "kind": "choice", "choices": [], "plus": "models" } },
             { "key": "orchestrator.executor", "label": "Orchestrator's executor", "description": "Model that does the work when an orchestrator is chosen", "control": { "kind": "choice", "choices": [], "plus": "models" } }
           ]

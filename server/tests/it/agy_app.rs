@@ -76,7 +76,6 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
     assert!(git.success(), "the project is a repository");
     prepare(&root, &mut program);
 
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let maker = maker(root.join("agy"));
     let other_agent = fixtures.join("provider-models/agent");
     for (name, _) in std::env::vars() {
@@ -84,7 +83,7 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
             program.env_remove(name);
         }
     }
-    let mut running = program
+    program
         .env("ATELIER_DATA_DIR", root.join("data"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("HOME", root.join("home"))
@@ -100,10 +99,27 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
         .env("ATELIER_AGY_MARKETPLACE", format!("{maker}/marketplace.md"))
         .env("ATELIER_NPM_REGISTRY", "http://127.0.0.1:9")
         .env("BEADS_WEB_HOST", "127.0.0.1")
-        .env("BEADS_WEB_PORT", port.to_string())
-        .env("ATELIER_PORT", port.to_string())
-        .stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().unwrap();
+        .stdout(Stdio::piped());
+    let (running, port) = loop {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let log = root.join("app.log");
+        program.env("BEADS_WEB_PORT", port.to_string()).env("ATELIER_PORT", port.to_string()).stderr(std::fs::File::create(&log).unwrap());
+        if let Some(running) = ready(program.spawn().unwrap()) {
+            break (running, port);
+        }
+        // Another test can take the port before the app does.
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            eprintln!("the app ended: {}", std::fs::read_to_string(log).unwrap_or_default());
+            return None;
+        }
+    };
+    let mut app = App { running, port, root, project: Value::Null, _scratch: scratch };
+    app.project = app.post("/api/projects", json!({"name": "Antigravity", "path": app.work(), "isTest": true})).await;
+    Some(app)
+}
+
+/// The app once it says it is ready, or nothing when it ends before that.
+fn ready(mut running: Child) -> Option<Child> {
     let out = running.stdout.take().unwrap();
     let (tell, said) = mpsc::channel();
     std::thread::spawn(move || {
@@ -113,10 +129,17 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
             }
         }
     });
-    let mut app = App { running, port, root, project: Value::Null, _scratch: scratch };
-    while !said.recv_timeout(Duration::from_secs(60)).ok()?.contains("Ready.") {}
-    app.project = app.post("/api/projects", json!({"name": "Antigravity", "path": app.work(), "isTest": true})).await;
-    Some(app)
+    loop {
+        match said.recv_timeout(Duration::from_secs(60)) {
+            Ok(line) if line.contains("Ready.") => return Some(running),
+            Ok(_) => {}
+            Err(_) => {
+                let _ = running.kill();
+                let _ = running.wait();
+                return None;
+            }
+        }
+    }
 }
 
 /// The maker's addresses: the newest release, and the page of the marketplaces

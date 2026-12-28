@@ -100,6 +100,9 @@ pub struct ProviderDefaultFiles {
     directory: PathBuf,
 }
 
+/// The defaults an account's own files hold.
+const KINDS: [&str; 3] = ["model", "effort", "permission"];
+
 impl ProviderDefaultFiles {
     /// The files inside one account's directory.
     pub fn in_directory(directory: &Path) -> Self {
@@ -116,7 +119,7 @@ impl ProviderDefaultFiles {
 
     /// `models` are the rows of the account's model list.
     pub fn write(&self, provider: &str, kind: &str, value: &str, models: &[Value]) -> Result<ProviderDefaults, String> {
-        if !matches!(kind, "model" | "effort" | "permission")
+        if !KINDS.contains(&kind)
             || value.is_empty()
             || value.len() > 200
         {
@@ -132,6 +135,15 @@ impl ProviderDefaultFiles {
         // The provider's own default model is what applies with none saved.
         let value = if kind == "model" { super::model_rows::chosen(provider, value) } else { Some(value) };
         defaults.write(&self.directory, kind, value, models)?;
+        self.read(provider)
+    }
+
+    /// Leaves one default to the provider again.
+    pub fn clear(&self, provider: &str, kind: &str, models: &[Value]) -> Result<ProviderDefaults, String> {
+        if !KINDS.contains(&kind) {
+            return Err("provider default is invalid".into());
+        }
+        Self::of(provider)?.write(&self.directory, kind, None, models)?;
         self.read(provider)
     }
 }

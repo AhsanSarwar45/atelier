@@ -85,7 +85,7 @@ import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as st
 import { MessageRepliesContext, messageAsDraft, quoted, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { CHIP_GAP, ModeMark } from '@/workbench/model-mode-chips';
-import { modelRow, starredRow, type DefaultModel } from '@/workbench/model-rows';
+import { modelRow, starredRow, type DefaultModel, type ProviderDefaultsReply } from '@/workbench/model-rows';
 import { loadNewChatDefaults, NO_DEFAULTS, saveNewChatAutoApprove, saveNewChatProfile, saveNewChatProvider, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import { PathChip } from '@/workbench/path-chip';
 import { usePathActions } from '@/workbench/path-menu';
@@ -383,9 +383,6 @@ function ChoiceWithStar({
     </ButtonGroup>
   );
 }
-
-type ProviderDefaultsReply = { defaultModel?: DefaultModel | null; effort: string | null; permissionMode: string | null };
-
 
 export function Picker({
   icon,

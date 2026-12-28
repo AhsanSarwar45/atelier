@@ -15,7 +15,9 @@ import type { Control, ProviderPageDef, ProviderSchema, SettingDef } from '@/com
 import {
   effective,
   getPath,
+  readDefaults,
   readSettings,
+  writeDefault,
   writeSettings,
   type Layer,
   type Scope,
@@ -33,6 +35,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { savedModel, type ProviderDefaultsReply } from '@/workbench/model-rows';
 import type { Provider } from '@/workbench/protocol';
 
 const UNSET = '__unset__';
@@ -340,6 +343,8 @@ function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>;
   );
 }
 
+const savedDefault = (defaults: ProviderDefaultsReply, kind: 'model' | 'effort') => (kind === 'model' ? savedModel(defaults) : defaults.effort);
+
 export function ProviderSettingsPanel({
   provider,
   schema,
@@ -356,30 +361,38 @@ export function ProviderSettingsPanel({
   layer: Layer;
 }) {
   const [view, setView] = useState<SettingsView | null>(null);
+  const [defaults, setDefaults] = useState<ProviderDefaultsReply | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const scopeKey = JSON.stringify(scope);
+  const drawn = useMemo(() => schema.pages.find((p) => p.id === page), [schema, page]);
+  const hasDefaults = drawn?.groups.some((group) => group.settings.some((def) => def.default)) ?? false;
 
   useEffect(() => {
     let live = true;
     setUnread(null);
-    readSettings(provider, scope)
-      .then((v) => live && setView(v))
+    Promise.all([readSettings(provider, scope), hasDefaults ? readDefaults(provider, scope) : null])
+      .then(([v, d]) => {
+        if (!live) return;
+        setView(v);
+        setDefaults(d);
+      })
       .catch((e: unknown) => live && setUnread(said(e)));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, scopeKey, attempt]);
+  }, [provider, scopeKey, hasDefaults, attempt]);
 
   const change = useCallback(
-    async (key: string, value: unknown) => {
-      setBusy(key);
+    async (def: SettingDef, value: unknown) => {
+      setBusy(def.key);
       setRefused(null);
       try {
-        setView(await writeSettings(provider, scope, layer, { [key]: value }));
+        if (def.default) setDefaults(await writeDefault(provider, scope, def.default, value === null ? null : asText(value)));
+        else setView(await writeSettings(provider, scope, layer, { [def.key]: value }));
       } catch (e) {
         setRefused(said(e));
       } finally {
@@ -390,7 +403,6 @@ export function ProviderSettingsPanel({
     [provider, scopeKey, layer],
   );
 
-  const drawn = useMemo(() => schema.pages.find((p) => p.id === page), [schema, page]);
   const target = view?.files.find((f) => f.layer === layer);
 
   if (unread) {
@@ -418,7 +430,7 @@ export function ProviderSettingsPanel({
         return (
           <SettingsGroup key={group.id} title={group.title} description={group.description} data-testid={`settings-group-${group.id}`}>
             {rows.map((def) => {
-              const own = target ? getPath(target.value, def.key) : undefined;
+              const own = def.default ? (defaults && savedDefault(defaults, def.default)) : target ? getPath(target.value, def.key) : undefined;
               const inForce = effective(view, schema.layers, def.key);
               const elsewhere = inForce.layer !== null && inForce.layer.id !== layer;
               const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;
@@ -448,7 +460,7 @@ export function ProviderSettingsPanel({
                     </>
                   }
                 >
-                  <SettingControl def={def} value={own} onChange={(v) => change(def.key, v)} id={id} scope={scope} provider={provider} />
+                  <SettingControl def={def} value={own} onChange={(v) => change(def, v)} id={id} scope={scope} provider={provider} />
                 </SettingRow>
               );
             })}

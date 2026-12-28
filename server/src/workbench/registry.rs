@@ -2772,9 +2772,12 @@ impl WorkbenchRegistry {
             CommandKind::ProviderDefaultsWrite => {
                 let provider = Self::field(command, "provider")?;
                 let kind = Self::field(command, "kind")?;
-                let value = Self::field(command, "value")?;
                 let files = self.profiles.default_files(provider, Self::maybe(command, "profileId"));
                 let rows = self.account_models(command, provider).await;
+                if command.fields.get("value").is_some_and(Value::is_null) {
+                    return self.with_default_model(command, provider, files.clear(provider, kind, &rows)?).await;
+                }
+                let value = Self::field(command, "value")?;
                 // A row can be an alias the provider moves. The star is kept
                 // on the model it was put on.
                 let exact = if kind == "model" { model_rows::exact(provider, &rows, value) } else { value.to_string() };

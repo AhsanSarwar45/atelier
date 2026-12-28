@@ -103,6 +103,7 @@ impl Defaults for Antigravity {
                     };
                     ("model", Some(if has_efforts(&name) { format!("{name} ({effort})") } else { name }))
                 }
+                (_, None) if saved.is_none() => return Ok(()),
                 (_, value) => {
                     let name = saved.map(|(name, _)| name.to_string()).or_else(|| model_rows::fallback(ABOUT.id, models).and_then(name_of));
                     let name = name.ok_or("Choose a default model first. Antigravity keeps the effort with it.")?;
@@ -152,7 +153,8 @@ mod tests {
     #[test]
     fn a_default_model_is_kept_by_its_name_with_its_effort() {
         let account = tempfile::tempdir().unwrap();
-        let steps: [(&str, Option<&str>, Value); 9] = [
+        let steps: [(&str, Option<&str>, Value); 10] = [
+            ("effort", None, Value::Null),
             ("effort", Some("xhigh"), json!("Gemini Neon (Extra)")),
             ("model", Some("gemini-4-neon"), json!("Gemini Neon (Extra)")),
             // Not every model has this effort.

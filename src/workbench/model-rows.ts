@@ -24,6 +24,21 @@ export interface DefaultModel {
   displayName: string;
 }
 
+/** An account's defaults, as `provider-defaults` answers them. */
+export interface ProviderDefaultsReply {
+  /** The saved model as the provider's file names it. */
+  model: string | null;
+  /** The model a new chat runs: the saved one, or the provider's own default. */
+  defaultModel?: DefaultModel | null;
+  effort: string | null;
+  permissionMode: string | null;
+}
+
+/** The value of the saved model in the account's list, or its saved name when the list lacks it. */
+export function savedModel({ model, defaultModel: row }: ProviderDefaultsReply): string | null {
+  return row && [row.value, row.resolvedModel, row.displayName].includes(model ?? '') ? row.value : model;
+}
+
 /**
  * The value of the starred row. This list and the one the star was answered from
  * can be from either side of a CLI update, where the same model has another

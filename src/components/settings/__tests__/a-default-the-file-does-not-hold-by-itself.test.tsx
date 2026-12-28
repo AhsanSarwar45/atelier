@@ -1,0 +1,105 @@
+/**
+ * A provider can keep a model and its effort in one value of its file. Both are
+ * still two settings here, read and saved as the account's defaults.
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { ProviderSchema } from '@/components/settings/provider-schema';
+import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
+
+const schema: ProviderSchema = {
+  layers: [{ id: 'user', name: 'Account' }],
+  writes: { account: [{ layer: 'user', label: 'Account' }], project: [] },
+  pages: [
+    {
+      id: 'defaults',
+      label: 'Defaults',
+      groups: [
+        {
+          id: 'model',
+          title: 'Model',
+          settings: [
+            { key: 'model', label: 'Model', description: '', control: { kind: 'choice', choices: [], plus: 'models' }, default: 'model' },
+            { key: 'effort', label: 'Effort', description: '', control: { kind: 'choice', choices: [], plus: 'efforts' }, default: 'effort' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+const models = [
+  { value: 'big-4', displayName: 'Big' },
+  { value: 'small-4', displayName: 'Small' },
+];
+const efforts = [
+  { value: 'low', displayName: 'Low' },
+  { value: 'high', displayName: 'High' },
+];
+
+let saved: { model: string | null; effort: string | null };
+let written: unknown[];
+
+beforeEach(() => {
+  written = [];
+  vi.stubGlobal('fetch', async (_url: string, init?: { body?: string }) => {
+    const { type, kind, value } = JSON.parse(init?.body ?? '{}') as { type: string; kind: string; value: string | null };
+    if (type === 'provider.models') return new Response(JSON.stringify({ models, efforts }));
+    if (type === 'provider-settings.read') {
+      return new Response(JSON.stringify({ files: [{ layer: 'user', path: '/s', exists: true, writable: true, value: { model: 'Big (Low)' } }] }));
+    }
+    if (type === 'provider-defaults.write') {
+      written.push({ kind, value });
+      if (kind === 'effort') saved.effort = value;
+      else saved = value ? { model: models.find((row) => row.value === value)!.displayName, effort: 'high' } : { model: null, effort: null };
+    }
+    const row = models.find((model) => model.displayName === saved.model) ?? models[0];
+    return new Response(JSON.stringify({ ...saved, permissionMode: null, defaultModel: { ...row, resolvedModel: row.value } }));
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const setting = (name: string) => screen.findByRole('combobox', { name });
+const draw = () => render(<ProviderSettingsPanel provider="made-up" schema={schema} scope={{ kind: 'account', profileId: 'system' }} page="defaults" layer="user" />);
+
+async function pick(name: string, choice: string) {
+  fireEvent.keyDown(await setting(name), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: choice }));
+}
+
+it('shows the saved model and its effort by their names in the lists', async () => {
+  saved = { model: 'Big', effort: 'low' };
+  draw();
+  await waitFor(async () => expect(await setting('Model')).toHaveTextContent('Big'));
+  expect(await setting('Effort')).toHaveTextContent('Low');
+});
+
+it('shows nothing chosen as not set, not as the model that runs then', async () => {
+  saved = { model: null, effort: null };
+  draw();
+  expect(await setting('Model')).toHaveTextContent('Not set');
+  expect(await setting('Effort')).toHaveTextContent('Not set');
+});
+
+it('names a saved model the account no longer offers', async () => {
+  saved = { model: 'Old', effort: null };
+  draw();
+  expect(await setting('Model')).toHaveTextContent('Old');
+});
+
+it('saves a choice as the default, and takes it back', async () => {
+  saved = { model: null, effort: null };
+  draw();
+  await pick('Model', 'Small');
+  await waitFor(async () => expect(await setting('Effort')).toHaveTextContent('High'));
+  expect(await setting('Model')).toHaveTextContent('Small');
+  await pick('Model', 'Not set');
+  await waitFor(async () => expect(await setting('Effort')).toHaveTextContent('Not set'));
+  expect(written).toEqual([
+    { kind: 'model', value: 'small-4' },
+    { kind: 'model', value: null },
+  ]);
+});

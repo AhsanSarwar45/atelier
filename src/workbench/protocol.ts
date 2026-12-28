@@ -1379,7 +1379,8 @@ export type WbpCommand =
       type: 'provider-defaults.write';
       provider: Provider;
       kind: 'model' | 'effort' | 'permission' | 'autoApprove';
-      value: string;
+      /** Null leaves it to the provider again. */
+      value: string | null;
       profileId?: string;
     }
   | { type: 'providers.list' }

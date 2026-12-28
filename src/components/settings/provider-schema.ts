@@ -63,6 +63,12 @@ export interface SettingDef {
   control: Control;
   /** Where the setting is honoured. Both when omitted. */
   scopes?: ScopeKind[];
+  /**
+   * The account's default this setting is. Named when the provider's file does
+   * not hold it as a value of its own, such as a model and its effort in one
+   * key. It is then read and saved with the `provider-defaults` commands.
+   */
+  default?: 'model' | 'effort';
 }
 
 export interface SettingGroupDef {

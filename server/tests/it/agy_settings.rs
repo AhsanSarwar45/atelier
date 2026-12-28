@@ -13,6 +13,24 @@ async fn a_changed_setting_leaves_the_rest_of_the_file_alone() {
     assert_eq!(read_json(&app.gemini().join("antigravity-cli/settings.json")), json!({"model": "gemini-4-carbon", "someday": {"new": true}}));
 }
 
+/// The settings file holds both in one value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_model_and_its_effort_are_two_settings() {
+    let app = app().await;
+    let file = app.gemini().join("antigravity-cli/settings.json");
+    let set = async |kind: &str, value: Value| {
+        app.command(json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": kind, "value": value})).await
+    };
+    set("model", json!("gemini-4-neon")).await;
+    let now = set("effort", json!("low")).await;
+    assert_eq!((&now["model"], &now["effort"]), (&json!("Gemini Neon"), &json!("low")), "{now}");
+    assert_eq!(read_json(&file)["model"], "Gemini Neon (Low)");
+    let now = set("model", Value::Null).await;
+    assert_eq!((&now["model"], &now["effort"], &now["defaultModel"]["value"]), (&Value::Null, &Value::Null, &json!("gemini-4-neon")), "{now}");
+    assert_eq!(read_json(&file)["model"], Value::Null);
+    assert!(app.refusal(json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": "model"})).await.contains("value"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broken_settings_file_is_reported_and_not_replaced() {
     let app = app_with(|root| write(&root.join("home/.gemini/antigravity-cli/settings.json"), "{ not json")).await;
