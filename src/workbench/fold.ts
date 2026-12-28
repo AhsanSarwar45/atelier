@@ -49,7 +49,7 @@ import type {
   ImagePayload,
   ImageComparison,
   MachineFamily,
-  MachineWords,
+  SystemMessageText,
   McpCall,
   MessageFrom,
   ModelChoice,
@@ -95,7 +95,7 @@ export interface TranscriptMessage {
   /** Set on the row that draws a presenter call's widgets: that call's id (bw-yh4nu). */
   presentedBy?: string;
   /** Set when the provider's program wrote these words, so they draw as a system message. */
-  machine?: MachineWords;
+  machine?: SystemMessageText;
   execution?: ExecutionContext;
 }
 

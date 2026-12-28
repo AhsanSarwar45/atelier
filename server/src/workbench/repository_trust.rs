@@ -77,12 +77,12 @@ impl Cleared {
     }
 }
 
-pub enum Gate {
+pub enum TrustCheck {
     Cleared(Cleared),
     Ask(Question),
 }
 
-impl Gate {
+impl TrustCheck {
     /// For a start that has no chat to ask in.
     pub fn cleared(self) -> Result<Cleared, String> {
         match self {
@@ -108,9 +108,9 @@ pub struct Question {
 }
 
 /// Whether an agent of this provider may start in `folder`.
-pub async fn look(database: &ChatDb, cli: &'static dyn CliAdapter, folder: &Path) -> Result<Gate, String> {
+pub async fn look(database: &ChatDb, cli: &'static dyn CliAdapter, folder: &Path) -> Result<TrustCheck, String> {
     let Support::Yes(code) = cli.project_code() else {
-        return Ok(Gate::Cleared(Cleared::anywhere(cli)));
+        return Ok(TrustCheck::Cleared(Cleared::anywhere(cli)));
     };
     // Before the look, so that trust given during it is not missed.
     let trusted = TRUSTED.subscribe();
@@ -134,9 +134,9 @@ pub async fn look(database: &ChatDb, cli: &'static dyn CliAdapter, folder: &Path
         });
     }
     if files.is_empty() {
-        return Ok(Gate::Cleared(Cleared { folder: Some(folder), ..Cleared::anywhere(cli) }));
+        return Ok(TrustCheck::Cleared(Cleared { folder: Some(folder), ..Cleared::anywhere(cli) }));
     }
-    Ok(Gate::Ask(Question { cli, folder, checkout, repository, files, trusted_before, trusted }))
+    Ok(TrustCheck::Ask(Question { cli, folder, checkout, repository, files, trusted_before, trusted }))
 }
 
 /// Leave to start an agent that needs no repository, in an empty folder.

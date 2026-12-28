@@ -562,9 +562,9 @@ export type WbpEvent = EventBase &
     | { type: 'thinking.progress'; tokens: number }
     /**
      * `machine` is set when the finished message turned out to be the
-     * program's words and not the model's or the user's (see {@link MachineWords}).
+     * program's words and not the model's or the user's (see {@link SystemMessageText}).
      */
-    | { type: 'message.completed'; messageId: string; machine?: MachineWords }
+    | { type: 'message.completed'; messageId: string; machine?: SystemMessageText }
     /** The user pulled an unanswered, locally echoed prompt back into the composer. */
     | { type: 'message.retracted'; messageId: string }
     | { type: 'prompt.queued'; message: QueuedMessage; first?: boolean }
@@ -987,7 +987,7 @@ export type Audience = 'you' | 'machine';
  * sentences, so it marks them, and the message is drawn as a system message
  * instead (bw-iiv6.12, bw-iiv6.18).
  */
-export interface MachineWords {
+export interface SystemMessageText {
   kind: string;
   /** What its switch is called in the message filter; `kind` is read when absent. */
   label?: string;

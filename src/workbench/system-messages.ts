@@ -127,7 +127,7 @@ export const NEEDS_SIGNING_IN: ReadonlySet<string> = new Set(['provider/authenti
  *
  * One thing can arrive twice: the provider's program says it in a sentence, and
  * a moment later its adapter says what it MEANS. The sentence names the
- * condition it states (`MachineWords.signal`), and the notice wins: it carries
+ * condition it states (`SystemMessageText.signal`), and the notice wins: it carries
  * the time the limit lifts (`provider-messages.ts`) and keeps its own detail
  * behind a chevron (bw-gao7).
  */

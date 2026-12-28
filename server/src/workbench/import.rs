@@ -227,7 +227,7 @@ async fn menu_event(session: &Session, mut menu: Value) -> Result<Event, String>
 /// stored once.
 fn event(session: &Session, version: i64, mut value: Value) -> Result<Event, String> {
     let event_id = record_event_id_at(&value, version);
-    let fields = value.as_object_mut().ok_or("A record held an event that is no object.")?;
+    let fields = value.as_object_mut().ok_or("An event in a record is not an object.")?;
     fields.insert(
         "providerEvent".into(),
         json!({"provider":session.provider, "threadId":session.external_id, "eventId":event_id, "delivery":"replay"}),

@@ -105,7 +105,7 @@ pub fn plan(cli: &dyn CliAdapter, account: &Account) -> Option<String> {
 /// Keep the plan of an account, or forget it once it is signed out.
 pub fn keep_plan(cli: &dyn CliAdapter, account: &Account, plan: Option<&str>) {
     if let Some(Err(why)) = ambient().map(|profiles| profiles.keep_plan(cli.about().id, account, plan)) {
-        tracing::warn!("The plan of an account could not be kept: {why}");
+        tracing::warn!("Couldn't save the plan of an account: {why}");
     }
 }
 
@@ -161,7 +161,7 @@ impl Profiles {
     /// No index means no profiles have been created. One that is there and
     /// cannot be read is an error: written over, it would lose every account.
     fn read_index(&self) -> Result<Index, String> {
-        let unreadable = |error: &dyn std::fmt::Display| format!("The list of accounts could not be read: {error}");
+        let unreadable = |error: &dyn std::fmt::Display| format!("Couldn't load the list of accounts: {error}");
         match fs::read(self.index_path()) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| unreadable(&error)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Index::default()),
@@ -608,7 +608,7 @@ mod tests {
         fs::write(profiles.index_path(), b"{\"profiles\": [").unwrap();
 
         let refused = profiles.account("claude", Some("work")).unwrap_err();
-        assert!(refused.starts_with("The list of accounts could not be read"), "{refused}");
+        assert!(refused.starts_with("Couldn't load the list of accounts"), "{refused}");
         assert!(profiles.create("claude", "Home").is_err());
         assert!(profiles.rename("claude", "work", "Day job").is_err());
         assert!(profiles.delete("claude", "work").is_err());

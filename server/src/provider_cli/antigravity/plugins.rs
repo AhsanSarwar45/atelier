@@ -102,9 +102,9 @@ impl Plugins for Antigravity {
         Box::pin(async move {
             let (name, marketplace) = id.split_once('@').unwrap_or((id, ""));
             let mut detail = PluginDetail { id: id.into(), name: name.into(), marketplace: marketplace.into(), ..PluginDetail::default() };
-            let mut held = installed(site).await?;
-            held.extend(site.project().map(in_project).unwrap_or_default());
-            let held = held.into_iter().find(|item| item.name == name);
+            let mut all = installed(site).await?;
+            all.extend(site.project().map(in_project).unwrap_or_default());
+            let plugin = all.into_iter().find(|item| item.name == name);
             // The catalogue only adds to what the plugin's own files say.
             let offered = catalogue().await.ok();
             let offered = offered.iter().flat_map(|all| all.iter()).find(|entry| entry.id == id || (marketplace.is_empty() && entry.name == name));
@@ -116,9 +116,9 @@ impl Plugins for Antigravity {
                 detail.homepage = entry.homepage.clone();
                 detail.marketplace = entry.marketplace.clone();
             }
-            if let Some(held) = held {
+            if let Some(plugin) = plugin {
                 detail.installed = true;
-                fill_from_folder(&mut detail, &held.path);
+                fill_from_folder(&mut detail, &plugin.path);
             } else if let Some((repo, path)) = github_repo(&detail.homepage) {
                 detail.repository = detail.homepage.clone();
                 detail.readme = github_readme(&repo, &path).await.ok().flatten();
@@ -212,8 +212,8 @@ pub fn servers(site: &Site) -> Vec<Server> {
     let of_project = site.project().map(|project| folders(&project.join(".agents/plugins"))).unwrap_or_default();
     let read = |dir: PathBuf| {
         let (plugin, file) = (name_of(&dir), dir.join(LAYOUT.servers));
-        let held = read_json(&file).unwrap_or_default();
-        entries(held.get("mcpServers")).map(|(name, config)| mcp::of_plugin(&plugin, name, &file, config)).collect::<Vec<_>>()
+        let servers = read_json(&file).unwrap_or_default();
+        entries(servers.get("mcpServers")).map(|(name, config)| mcp::of_plugin(&plugin, name, &file, config)).collect::<Vec<_>>()
     };
     of_account.chain(of_project).flat_map(read).collect()
 }

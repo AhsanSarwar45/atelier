@@ -4,7 +4,7 @@ use super::actor::ChatDb;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
-use super::repository_trust::{self, question::Asking, Gate};
+use super::repository_trust::{self, question::Asking, TrustCheck};
 use super::store::{Session, SessionPatch};
 use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
@@ -490,16 +490,16 @@ impl SessionFactory for NativeProviderFactory {
             }
             let notice = (!create && command.at("reload") != true).then_some("Continuing this chat.");
             let brief = command.at("brief")["text"].as_str().filter(|text| !text.is_empty());
-            let gate = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
-            let mut driver: Box<dyn ProviderDriver> = match gate {
-                Gate::Cleared(cleared) => {
+            let trust = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
+            let mut driver: Box<dyn ProviderDriver> = match trust {
+                TrustCheck::Cleared(cleared) => {
                     let driver = super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await?;
                     if let Some(notice) = notice {
                         append_notice(&database, &session.id, notice).await?;
                     }
                     Box::new(driver)
                 }
-                Gate::Ask(question) => {
+                TrustCheck::Ask(question) => {
                     if create {
                         database.create_session(session.clone()).await?;
                         append_started(&database, &session, false).await?;

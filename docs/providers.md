@@ -69,9 +69,9 @@ plan.
 - **Account folder:** `~/.gemini`. Antigravity keeps one sign-in in the system
   keyring, so Atelier gives each account you add its own folder and keeps the
   keyring out of it. Before each start Atelier checks who is signed in to that
-  folder. If it is not the person who signed in to that account, the chat does
-  not start and offers Sign in. The keyring is there only while you are logged
-  in to the desktop. An account you add works without it.
+  folder. If that is another Google account, the chat does not start and offers
+  Sign in. The keyring is there only while you are logged in to the desktop. An
+  account you add works without it.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.

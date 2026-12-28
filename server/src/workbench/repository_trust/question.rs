@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
-use super::{look, Cleared, Gate, Question, DECLINE, TRUST, WITHOUT};
+use super::{look, Cleared, TrustCheck, Question, DECLINE, TRUST, WITHOUT};
 use crate::provider_cli::CliAdapter;
 use crate::workbench::acp::client::{record_failure, AcpDriver};
 use crate::workbench::actor::ChatDb;
@@ -83,9 +83,9 @@ impl Asking {
                 let (chat, folder) = (self.chat.clone(), question.folder.clone());
                 self.stage = Stage::Moving(tokio::spawn(async move {
                     match look(&chat.database, chat.cli, &folder).await {
-                        Ok(Gate::Cleared(cleared)) => chat.start(cleared).await,
+                        Ok(TrustCheck::Cleared(cleared)) => chat.start(cleared).await,
                         // Something was added since the question was asked.
-                        Ok(Gate::Ask(question)) => match chat.asked(question).await {
+                        Ok(TrustCheck::Ask(question)) => match chat.asked(question).await {
                             Ok(asked) => asked,
                             Err(error) => chat.failed(&error).await,
                         },
@@ -164,7 +164,7 @@ impl Asking {
             let chat = self.chat.clone();
             self.stage = Stage::Moving(tokio::spawn(async move {
                 match look(&chat.database, chat.cli, &question.folder).await {
-                    Ok(Gate::Cleared(cleared)) => match chat.starts(&ask_id, TRUST).await {
+                    Ok(TrustCheck::Cleared(cleared)) => match chat.starts(&ask_id, TRUST).await {
                         Ok(()) => chat.start(cleared).await,
                         Err(error) => chat.failed(&error).await,
                     },

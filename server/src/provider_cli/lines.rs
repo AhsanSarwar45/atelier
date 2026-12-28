@@ -53,7 +53,7 @@ impl Rank {
     }
 }
 
-/// `MachineWords` in `src/workbench/protocol.ts`.
+/// `SystemMessageText` in `src/workbench/protocol.ts`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line {
     pub kind: Cow<'static, str>,
