@@ -151,6 +151,7 @@ async fn lists_are_quick_with_300000_videos() {
         drop(add);
         old.db.execute_batch("COMMIT").unwrap();
     }).await;
+    quiet().await;
     for query in ["view=forYou", "view=all&sort=score", "view=all&sort=date&days=30", "view=all&sort=added&filter=notQueued&offset=3000", "view=all&q=number 77", "view=library&filter=saved"] {
         let mut spent = Vec::new();
         for _ in 0..7 {

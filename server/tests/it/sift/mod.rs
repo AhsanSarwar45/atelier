@@ -32,6 +32,27 @@ mod youtube;
 /// What every test of an installed Sift says until there is one.
 const MISSING: &str = "Sift is not in this build";
 
+/// How long a test waits for what must happen before it says that it did not.
+/// Long enough for a busy computer; no test measures time with it.
+const HUNG: Duration = Duration::from_secs(90);
+
+/// Waits until the processors are mostly idle, so that a measured time is not
+/// that of the tests running beside it. Measures anyway after three minutes.
+async fn quiet() {
+    let ticks = || {
+        let stat = std::fs::read_to_string("/proc/stat").ok()?;
+        let ticks: Vec<u64> = stat.lines().next()?.split_whitespace().skip(1).take(8).filter_map(|part| part.parse().ok()).collect();
+        Some((ticks.iter().sum::<u64>(), ticks.get(3)? + ticks.get(4)?))
+    };
+    let begun = Instant::now();
+    while let Some((all, idle)) = ticks().filter(|_| begun.elapsed() < Duration::from_secs(180)) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if ticks().is_some_and(|now| (now.1 - idle) * 4 >= (now.0 - all) * 3) {
+            return;
+        }
+    }
+}
+
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sift")
 }
@@ -246,7 +267,7 @@ impl Sift {
         self.put("/api/settings/sift", json!({"enabled": false})).await;
     }
 
-    /// Reads `path` until `is` holds, for at most 30 seconds.
+    /// Reads `path` until `is` holds.
     pub async fn until(&self, path: &str, what: &str, is: impl Fn(&Value) -> bool) -> Value {
         let begun = Instant::now();
         loop {
@@ -254,7 +275,7 @@ impl Sift {
             if is(&now) {
                 return now;
             }
-            assert!(begun.elapsed() < Duration::from_secs(30), "{what}: still {}", now.to_string().chars().take(900).collect::<String>());
+            assert!(begun.elapsed() < HUNG, "{what}: still {}", now.to_string().chars().take(900).collect::<String>());
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
@@ -267,7 +288,7 @@ impl Sift {
             if asked.len() >= count {
                 return asked;
             }
-            assert!(begun.elapsed() < Duration::from_secs(30), "asked {} of {count} times: {like}", asked.len());
+            assert!(begun.elapsed() < HUNG, "asked {} of {count} times: {like}", asked.len());
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }

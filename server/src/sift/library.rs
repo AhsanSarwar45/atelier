@@ -1,6 +1,6 @@
 //! The lists of videos.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -259,8 +259,11 @@ fn pairs(title: &str, topic: &str) -> Vec<u64> {
     let title = title.to_lowercase();
     let words: Vec<&str> = title.split(|letter: char| !letter.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect();
     let tells = |word: &str| word.len() >= 3 && !LEFT_OUT.contains(word) && !topic.contains(word);
-    let pairs: BTreeSet<u64> = words.windows(2).filter(|pair| pair.iter().all(|word| tells(word))).map(key).collect();
-    pairs.into_iter().collect()
+    let telling: Vec<bool> = words.iter().map(|word| tells(word)).collect();
+    let mut pairs: Vec<u64> = (1..words.len()).filter(|&at| telling[at - 1] && telling[at]).map(|at| key(&words[at - 1..=at])).collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    pairs
 }
 
 /// The best first, but not one after the other of the same creator, subject,
@@ -273,6 +276,8 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
         subject: Option<u64>,
         side: Option<u64>,
         pairs: Vec<u64>,
+        /// The last chosen video that tells the same story.
+        same_story_as: Option<usize>,
     }
     let topics: BTreeMap<i64, String> = topics.iter().map(|(id, name)| (*id, name.to_lowercase())).collect();
     let mut left: Vec<Left> = best.iter().map(|good| Left {
@@ -281,6 +286,7 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
         subject: good.topic.zip(good.subject.as_ref()).map(key),
         side: good.topic.zip(good.stance.as_ref().filter(|stance| matches!(stance.as_str(), "favourable" | "critical"))).map(key),
         pairs: pairs(&good.title, good.topic.and_then(|topic| topics.get(&topic)).map_or("", String::as_str)),
+        same_story_as: None,
     }).collect();
     let mut telling: HashMap<u64, Vec<usize>> = HashMap::new();
     for (at, one) in left.iter().enumerate() {
@@ -296,9 +302,13 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
     while let Some(at) = first.filter(|_| order.len() < SHOWN) {
         let next = waiting.remove(at);
         order.push(next);
-        let same_story: BTreeSet<usize> = left[next].pairs.iter().flat_map(|pair| &telling[pair]).copied().collect();
-        for other in same_story {
-            left[other].worth -= 12.0;
+        for pair in std::mem::take(&mut left[next].pairs) {
+            for &other in &telling[&pair] {
+                if left[other].same_story_as != Some(next) {
+                    left[other].same_story_as = Some(next);
+                    left[other].worth -= 12.0;
+                }
+            }
         }
         let (channel, subject, side) = (left[next].channel, left[next].subject, left[next].side);
         first = None;
