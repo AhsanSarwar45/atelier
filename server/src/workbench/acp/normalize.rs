@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::provider_cli::reader::{AgentUsage, Ended, Plain, Reader, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::ProviderId;
 
 /// A content block as words, for the four ACP kinds that are words.
@@ -42,6 +43,14 @@ pub fn content_words(content: &Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The call a permission request is about, as far as the agent says.
+#[derive(Default)]
+pub struct Asking {
+    /// The call that started the subagent that asks. None when the chat asks.
+    pub sent_by: Option<String>,
+    pub call: Option<Call>,
 }
 
 pub struct AcpNormalizer {
@@ -207,7 +216,8 @@ impl AcpNormalizer {
     }
 
     /**
-     * Which subagent a call belongs to, for permission requests.
+     * Which subagent a call belongs to and which server it goes to, for
+     * permission requests.
      *
      * A question arrives on a request of its own rather than in the update
      * stream, but it is stamped with the same call the subagent's work is, so it is the same join and it is made the same way — a subagent's
@@ -215,8 +225,9 @@ impl AcpNormalizer {
      * waited for the work to prove the binding would be drawn before the
      * binding existed, naming nobody (bw-t26l.20).
      */
-    pub fn agent_asking(&mut self, call: &str) -> String {
-        self.agent_for_call(call.to_string())
+    pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
+        let said = self.reader(provider).read(call);
+        Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call }
     }
 
     /// The reader of this chat's agent, made when it first says something. An
@@ -979,11 +990,11 @@ impl AcpNormalizer {
 
     /// The name of a call: the agent's own where it says one, else the title.
     fn tool_name(update: &Value, said: &Said) -> String {
-        said.call.name.clone().unwrap_or_else(|| update["title"].as_str().unwrap_or("Tool").to_string())
+        said.call.as_ref().map_or_else(|| update["title"].as_str().unwrap_or("Tool"), |call| &call.name).to_string()
     }
 
     fn tool_title(update: &Value, said: &Said) -> Value {
-        said.call.title.as_ref().map_or_else(|| update["title"].clone(), |title| json!(title))
+        said.call.as_ref().and_then(|call| call.title.as_ref()).map_or_else(|| update["title"].clone(), |title| json!(title))
     }
 
     /// What a call is, for an agent that names its tools in prose.
@@ -1016,12 +1027,12 @@ impl AcpNormalizer {
                 .and_then(Value::as_str)
                 .is_some_and(|path| !path.is_empty());
         match kind? {
-            "execute" if said("command") => Some("Bash"),
-            "read" if a_place => Some("Read"),
-            "edit" if a_place => Some("Edit"),
-            "search" if said("query") => Some("WebSearch"),
-            "search" if said("pattern") => Some("Grep"),
-            "fetch" if said("url") => Some("WebFetch"),
+            "execute" if said("command") => Some(tools::BASH),
+            "read" if a_place => Some(tools::READ),
+            "edit" if a_place => Some(tools::EDIT),
+            "search" if said("query") => Some(tools::WEB_SEARCH),
+            "search" if said("pattern") => Some(tools::GREP),
+            "fetch" if said("url") => Some(tools::WEB_FETCH),
             _ => None,
         }
     }
@@ -1032,17 +1043,14 @@ impl AcpNormalizer {
     /// read as `path`, and the file a call touched arrives more often in
     /// `locations` than in the arguments at all, so a row named `Read` with
     /// neither would say "Read a file" about a file it could name.
-    fn read_as_a_known_call(started: &mut Value, provider_named: bool) {
-        if provider_named {
-            return;
-        }
+    fn read_as_a_known_call(started: &mut Value) {
         let Some(name) =
             Self::call_named_by_acp(started["acpKind"].as_str(), &started["input"], &started["locations"])
         else {
             return;
         };
         started["name"] = json!(name);
-        if !matches!(name, "Read" | "Edit") || started["input"]["file_path"].is_string() {
+        if !matches!(name, tools::READ | tools::EDIT) || started["input"]["file_path"].is_string() {
             return;
         }
         let path = started["input"]["path"]
@@ -1071,24 +1079,13 @@ impl AcpNormalizer {
     /// the whole transcript down on the first row that had no arguments yet
     /// (bw-t26l.20).
     fn tool_input(&self, update: &Value, said: &Said) -> Value {
-        let mut input = match update["rawInput"].clone() {
-            Value::Object(fields) => Value::Object(fields),
-            _ => json!({}),
-        };
-        if said.call.name.as_deref() == Some("wait_agent") {
-            let missing_target = input
-                .get("target")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .is_empty()
-                && input
-                    .get("receiverThreadIds")
-                    .and_then(Value::as_array)
-                    .is_none_or(Vec::is_empty);
-            if missing_target && self.subagent_tools.len() == 1 {
-                if let Some(agent) = self.subagent_tools.iter().next() {
-                    input["target"] = json!(self.agent_names.get(agent).unwrap_or(agent));
-                }
+        let given = said.call.as_ref().map_or(&update["rawInput"], |call| &call.input);
+        let mut input = if given.is_object() { given.clone() } else { json!({}) };
+        // A wait that names no subagent is for the only one there is.
+        let waits = said.call.as_ref().is_some_and(|call| call.name == tools::WAIT_FOR_AGENT);
+        if waits && input["to"].is_null() && self.subagent_tools.len() == 1 {
+            if let Some(agent) = self.subagent_tools.iter().next() {
+                input["to"] = json!(self.agent_names.get(agent).unwrap_or(agent));
             }
         }
         input
@@ -1812,7 +1809,10 @@ impl AcpNormalizer {
                 // nobody (bw-t26l.20).
                 let mut started = json!({"type":"tool.started","toolCallId":id,"name":name,"title":title.clone(),"parentToolCallId":parent.clone(),"input":input,
                     "acpKind":update["kind"], "locations":Self::locations(update), "acp":update});
-                Self::read_as_a_known_call(&mut started, said.call.name.is_some());
+                match &said.call {
+                    Some(call) => call.mark(&mut started),
+                    None => Self::read_as_a_known_call(&mut started),
+                }
                 self.tool_starts.insert(id.clone(), started.clone());
                 let mut events = vec![self.envelope(session_id, provider, raw, started)];
                 // A subagent's own call is the subagent's business: it is drawn on
@@ -1907,8 +1907,9 @@ impl AcpNormalizer {
                         // alone gave a call whose second ping carried no title
                         // the literal word "Tool", overwriting the name the
                         // opening ping had already settled (bw-rg6p).
-                        if let Some(named) = &said.call.name {
-                            started["name"] = json!(named);
+                        if let Some(call) = &said.call {
+                            started["name"] = json!(call.name);
+                            call.mark(&mut started);
                         } else if let Some(title) = update["title"].as_str() {
                             started["name"] = json!(title);
                         }
@@ -1916,7 +1917,9 @@ impl AcpNormalizer {
                         // Read again, not once: the arguments and the places a
                         // call touched are exactly what arrives late, and they
                         // are what a call is named from.
-                        Self::read_as_a_known_call(&mut started, said.call.name.is_some());
+                        if said.call.is_none() {
+                            Self::read_as_a_known_call(&mut started);
+                        }
                         started["acp"] = update.clone();
                         self.tool_starts.insert(id.clone(), started.clone());
                         // A subagent's command arrives twice: once as a bare
@@ -2297,7 +2300,7 @@ impl AcpNormalizer {
                     session_id,
                     provider,
                     raw,
-                    json!({"type":"tool.started","toolCallId":child,"name":"spawn_agent","title":"Spawn child agent","parentToolCallId":Value::Null,"input":{"task_name":name,"description":update["task"]},"acp":update}),
+                    json!({"type":"tool.started","toolCallId":child,"name":tools::AGENT,"title":"Spawn child agent","parentToolCallId":Value::Null,"input":{"subagent_type":name,"description":update["task"]},"acp":update}),
                 ), self.envelope(
                     session_id,
                     provider,
@@ -3952,7 +3955,7 @@ mod tests {
         assert_eq!(kinds(&spawned), vec!["tool.started", "agent.started"]);
         assert_eq!(
             serde_json::to_value(&spawned[0]).unwrap()["name"],
-            "spawn_agent"
+            "Agent"
         );
         assert_eq!(serde_json::to_value(&spawned[1]).unwrap()["kind"], "subagent");
         let child = normalizer.update(
@@ -4111,9 +4114,9 @@ mod tests {
             }),
         );
         let tool = serde_json::to_value(&waited[0]).unwrap();
-        assert_eq!(tool["name"], "wait_agent");
-        assert_eq!(tool["title"], "wait_agent");
-        assert_eq!(tool["input"]["target"], "Researcher");
+        assert_eq!(tool["name"], "WaitForAgent");
+        assert_eq!(tool["title"], "WaitForAgent");
+        assert_eq!(tool["input"]["to"], "Researcher");
     }
 
     #[test]
@@ -4666,7 +4669,12 @@ mod tests {
             "subagentSessionId":"agent-1","name":"Count","task":"Count the rows","capabilities":{}}
         }));
 
-        assert_eq!(normalizer.agent_asking("task-call"), "agent-1");
+        let asked = normalizer.asking("claude", &json!({
+            "toolCallId":"call-ask","title":"mcp__claude_ai_Linear__get_issue","rawInput":{"id":"KEY-1"},
+            "_meta":{"claudeCode":{"parentToolUseId":"task-call"}}
+        }));
+        assert_eq!(asked.sent_by.as_deref(), Some("agent-1"));
+        assert_eq!(asked.call.and_then(|call| call.mcp), Some(tools::Mcp::new("Linear", "get_issue")));
 
         let read = normalizer.update("local", "claude", &json!({
             "sessionId":"root", "update":{"sessionUpdate":"tool_call",

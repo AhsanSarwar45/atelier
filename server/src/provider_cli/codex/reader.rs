@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::calls;
 use crate::provider_cli::reader::{self, Reader, Said, Standing, Subagent, TokenTally};
 
 pub struct CodexReader;
@@ -9,17 +10,7 @@ pub struct CodexReader;
 impl Reader for CodexReader {
     fn read(&mut self, update: &Value) -> Said {
         let codex = &update["_meta"]["codex"];
-        let mut said = Said { standing: standing(codex), ..reader::shared(update) };
-        if let Some(tool) = codex["collaboration"]["tool"].as_str() {
-            let name = match tool {
-                "spawn" => "spawn_agent",
-                "wait" => "wait_agent",
-                "sendMessage" => "send_message",
-                other => other,
-            };
-            said.call.name = Some(name.into());
-            said.call.title = said.call.name.clone();
-        }
+        let mut said = Said { standing: standing(codex), call: calls::told(update), ..reader::shared(update) };
         let input = &update["rawInput"];
         let agent = &codex["subagent"];
         if update["sessionUpdate"] == "tool_call" && !agent.is_null() {

@@ -8,6 +8,8 @@
 
 use serde_json::{json, Value};
 
+use super::tools::Call;
+
 /// Reads one chat's agent. It is asked once for every update, in order, so it
 /// may remember what an earlier one said.
 pub trait Reader: Send {
@@ -25,7 +27,9 @@ pub struct Said {
     pub compaction: Option<Value>,
     /// The call that started the subagent this came from.
     pub parent_call: Option<String>,
-    pub call: Call,
+    /// The call it is about, where the agent names its tool. ACP itself has
+    /// only a title in prose.
+    pub call: Option<Call>,
     /// The call starts a subagent, or says more about the one it started.
     pub subagent: Option<Subagent>,
     /// The subagent goes on after the call that started it is over.
@@ -51,13 +55,6 @@ pub struct Said {
     pub note: Option<Note>,
     /// The models among these options are not the ones the chat offers.
     pub other_models: bool,
-}
-
-/// The call an update is about, where the agent says more of it than ACP asks.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Call {
-    pub name: Option<String>,
-    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

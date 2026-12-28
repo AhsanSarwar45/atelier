@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use super::{history, workflows};
 use crate::provider_cli::reader::{self, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tasks;
+use crate::provider_cli::tools::{Call, Mcp};
 use crate::workbench::acp::normalize::content_words;
 
 /// Where a workflow's phases and agents are
@@ -24,7 +25,9 @@ impl Reader for ClaudeReader {
             left_running: history::handed_off(answer),
             ..reader::shared(update)
         };
-        said.call.name = words(&claude["toolName"]);
+        // A permission request says the tool in its title alone.
+        let named = words(&claude["toolName"]).or_else(|| words(&update["title"]).filter(|title| title.starts_with("mcp__")));
+        said.call = named.map(|name| call(&name, update["rawInput"].clone()));
         match update["sessionUpdate"].as_str() {
             Some("agent_message_chunk") => said.compaction = compaction(&update["content"]),
             Some("tool_call") if claude["subagent"] == true => {
@@ -62,6 +65,13 @@ impl Reader for ClaudeReader {
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
         reader::quota(answer)
     }
+}
+
+/// A call by the name Claude has for its tool, which Atelier shares. A tool of
+/// an MCP server is `mcp__<server>__<method>`.
+pub fn call(name: &str, input: Value) -> Call {
+    let mcp = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, method)| Mcp::new(server, method));
+    Call { mcp, ..Call::new(name, input) }
 }
 
 fn words(value: &Value) -> Option<String> {

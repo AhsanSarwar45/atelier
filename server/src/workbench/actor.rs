@@ -1134,8 +1134,7 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
 }
 
 /**
- * Name the subagent a call addresses by id (Claude's `SendMessage` `to`,
- * Codex's `send_message`, `close_agent` … `target`) as `addressee`.
+ * Name the subagent a call addresses by id in its `to` as `addressee`.
  *
  * Decided here, while the event is stored, because the id alone reads as
  * nothing ("Messaged ad9933d27173998ba") and a reopened chat does not load
@@ -1152,12 +1151,12 @@ fn name_the_addressed_agent(store: &Store, session_id: &str, event: &mut Event) 
     Ok(())
 }
 
-/// The subagent id a call names in its `to` or `target` argument.
+/// The subagent id a call names in its `to` argument.
 fn addressed_agent(event: &Event) -> Option<String> {
-    let input = event.fields.get("input")?;
-    ["to", "target"]
-        .iter()
-        .find_map(|key| input.get(*key).and_then(serde_json::Value::as_str))
+    event
+        .fields
+        .get("input")?["to"]
+        .as_str()
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .map(str::to_string)

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::provider_cli::reader::{self, Ended, Reader, Said, Subagent, TokenTally};
+use crate::provider_cli::tools::Call;
 use crate::workbench::acp::normalize::content_words;
 
 #[derive(Default)]
@@ -22,12 +23,12 @@ impl Reader for GooseReader {
     fn read(&mut self, update: &Value) -> Said {
         let mut said = reader::shared(update);
         said.other_models = update["sessionUpdate"] == "config_option_update";
-        said.call.name = update["_meta"]["goose"]["toolCall"]["toolName"].as_str().map(str::to_string);
+        said.call = update["_meta"]["goose"]["toolCall"]["toolName"].as_str().map(|name| Call::new(name, update["rawInput"].clone()));
         let id = update["toolCallId"].as_str().unwrap_or_default();
         let input = &update["rawInput"];
         match update["sessionUpdate"].as_str() {
             Some("tool_call") => {
-                let name = said.call.name.as_deref().or_else(|| update["title"].as_str());
+                let name = said.call.as_ref().map(|call| call.name.as_str()).or_else(|| update["title"].as_str());
                 if !matches!(name, Some("delegate" | "load")) {
                     return said;
                 }

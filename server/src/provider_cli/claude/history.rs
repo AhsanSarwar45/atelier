@@ -1600,11 +1600,9 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                 continue;
             };
             let input = trim_value(&block["input"], 4, "");
-            events.push(json!({
-                "type":"tool.started", "toolCallId":call_id, "name":name,
-                "input": input.as_object().cloned().unwrap_or_default(),
-                "title":name, "parentToolCallId":parent
-            }));
+            let mut started = json!({"type":"tool.started", "toolCallId":call_id, "title":name, "parentToolCallId":parent});
+            super::reader::call(name, input.as_object().cloned().unwrap_or_default().into()).put(&mut started);
+            events.push(started);
             // A record being written can end at `tool_use`. No result means
             // the command is still running, not that it failed with empty
             // output. The follower will append the completion when the

@@ -6,6 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use uuid::Uuid;
 
+use super::calls;
+use crate::provider_cli::tools::{self, Call};
+
 pub type DriverEvent = Value;
 
 fn event(kind: &str, fields: impl IntoIterator<Item = (&'static str, Value)>) -> DriverEvent {
@@ -324,12 +327,7 @@ impl CodexNormalizer {
         if self.agents.contains_key(agent_id) || self.finished_agents.contains(agent_id) {
             return;
         }
-        let agent_type = item["agentPath"].as_str().and_then(|path| {
-            Path::new(path)
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .map(str::to_string)
-        });
+        let agent_type = agent_type(item);
         let what = agent_type.clone().unwrap_or_else(|| {
             item["prompt"]
                 .as_str()
@@ -463,24 +461,11 @@ impl CodexNormalizer {
             "subAgentActivity" => {
                 self.start_agent(item, actor_agent_id, events);
                 if item["kind"] == "started" {
-                    self.start_tool(
-                        id,
-                        "spawn_agent",
-                        json!({"task_name": item["agentThreadId"], "prompt": ""}),
-                        actor_agent_id,
-                        events,
-                    );
+                    let input = agent_type(item).map_or_else(|| json!({}), |name| json!({"subagent_type":name}));
+                    self.start_tool(id, Call::new(tools::AGENT, input), actor_agent_id, events);
                 }
             }
             "collabAgentToolCall" => {
-                let name = match item["tool"].as_str().unwrap_or_default() {
-                    "spawnAgent" => "spawn_agent",
-                    "sendInput" => "send_message",
-                    "resumeAgent" => "resume_agent",
-                    "wait" => "wait_agent",
-                    "closeAgent" => "close_agent",
-                    other => other,
-                };
                 let ids = item["receiverThreadIds"]
                     .as_array()
                     .cloned()
@@ -494,7 +479,11 @@ impl CodexNormalizer {
                         );
                     }
                 }
-                self.start_tool(id, name, json!({"target": ids}), actor_agent_id, events);
+                let mut input = json!({"receiverThreadIds":ids});
+                if item["prompt"].is_string() {
+                    input["prompt"] = item["prompt"].clone();
+                }
+                self.start_tool(id, calls::collaboration(item["tool"].as_str().unwrap_or_default(), input), actor_agent_id, events);
             }
             "hookPrompt" => {
                 let text = item["fragments"]
@@ -536,17 +525,17 @@ impl CodexNormalizer {
                     .unwrap_or_else(|| json!({}));
                 let name = match kind {
                     "commandExecution" => match action["type"].as_str() {
-                        Some("read") => "Read",
-                        Some("listFiles") => "Glob",
-                        Some("search") => "Grep",
-                        _ => "Bash",
+                        Some("read") => tools::READ,
+                        Some("listFiles") => tools::GLOB,
+                        Some("search") => tools::GREP,
+                        _ => tools::BASH,
                     },
-                    "fileChange" => "Edit",
+                    "fileChange" => tools::EDIT,
                     "mcpToolCall" => return self.start_mcp(item, actor_agent_id, events),
                     "dynamicToolCall" => item["tool"].as_str().unwrap_or("Tool"),
                     "webSearch" => "Web search",
                     "imageView" => "View image",
-                    "sleep" => "Wait",
+                    "sleep" => tools::WAIT,
                     "imageGeneration" => "Generate image",
                     _ => {
                         events.push(event(
@@ -567,7 +556,7 @@ impl CodexNormalizer {
                     "pattern": action["query"], "path": action.get("path").unwrap_or(&item["path"]), "file_path": action["path"],
                     "durationMs": item["durationMs"]
                 }));
-                self.start_tool(id, name, input, actor_agent_id, events);
+                self.start_tool(id, calls::call(name, input), actor_agent_id, events);
                 if kind == "fileChange" {
                     for change in item["changes"].as_array().into_iter().flatten() {
                         let mut fields =
@@ -592,11 +581,7 @@ impl CodexNormalizer {
         events: &mut Vec<DriverEvent>,
     ) {
         let id = item["id"].as_str().unwrap_or_default();
-        let name = format!(
-            "{}/{}",
-            item["server"].as_str().unwrap_or_default(),
-            item["tool"].as_str().unwrap_or_default()
-        );
+        let (server, tool) = (item["server"].as_str().unwrap_or_default(), item["tool"].as_str().unwrap_or_default());
         let mut input = item.get("arguments").cloned().unwrap_or_else(|| json!({}));
         input["readOnlyHint"] = item
             .get("readOnlyHint")
@@ -608,35 +593,31 @@ impl CodexNormalizer {
             .or_else(|| item.get("destructive_hint"))
             .cloned()
             .unwrap_or(Value::Null);
-        self.start_tool(id, &name, input, actor_agent_id, events);
+        self.start_tool(id, calls::mcp(&format!("{server}/{tool}"), server, tool, input), actor_agent_id, events);
     }
 
     fn start_tool(
         &mut self,
         id: &str,
-        name: &str,
-        input: Value,
+        call: Call,
         actor_agent_id: Option<&str>,
         events: &mut Vec<DriverEvent>,
     ) {
         if self.tools.contains_key(id) || self.completed_tools.contains(id) {
             return;
         }
-        self.tools.insert(id.to_string(), name.to_string());
+        self.tools.insert(id.to_string(), call.name.clone());
         let parent = self.parent_tool_call(actor_agent_id);
-        events.push(self.contextual_event(
+        let mut started = self.contextual_event(
             "tool.started",
-            [
-                ("toolCallId", json!(id)),
-                ("name", json!(name)),
-                ("input", input.clone()),
-                ("title", json!(tool_title(name, &input))),
-            ],
+            [("toolCallId", json!(id)), ("title", json!(tool_title(&call.name, &call.input)))],
             actor_agent_id,
             id,
             parent.as_deref(),
             true,
-        ));
+        );
+        call.put(&mut started);
+        events.push(started);
     }
 
     pub fn item_completed(&mut self, item: &Value, events: &mut Vec<DriverEvent>) {
@@ -1078,14 +1059,11 @@ impl CodexNormalizer {
                 .or_else(|| payload.get("id"))
                 .cloned()
                 .unwrap_or(Value::Null);
-            let tool = rollout_tool(
-                payload["name"].as_str().unwrap_or_default(),
-                payload.get("input"),
-            );
-            if tool["name"] == "Edit" {
+            let name = payload["name"].as_str().unwrap_or_default();
+            self.item_started(&json!({"id":id,"type":"dynamicToolCall","tool":name,"arguments":rollout_input(payload)}),&mut events);
+            if events.last().is_some_and(|started| started["name"] == tools::EDIT) {
                 self.rollout_apply = id.as_str().map(str::to_string);
             }
-            self.item_started(&json!({"id":id,"type":"dynamicToolCall","tool":tool["name"],"arguments":tool["arguments"]}),&mut events);
         } else if row["type"] == "response_item"
             && matches!(
                 payload["type"].as_str(),
@@ -1131,29 +1109,17 @@ fn rollout_text(item: &Value) -> String {
         .join("\n")
 }
 
-fn rollout_tool(name: &str, input: Option<&Value>) -> Value {
-    let input = input.cloned().unwrap_or(Value::Null);
-    let text = input
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| input.to_string());
-    if name == "apply_patch"
-        || text.contains("tools.apply_patch(")
-        || text.contains("*** Begin Patch")
-    {
-        let path = text.lines().find_map(|line| {
-            ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
-                .iter()
-                .find_map(|prefix| line.strip_prefix(prefix))
-        });
-        json!({"name":"Edit","arguments":path.map_or_else(||json!({}),|path|json!({"file_path":path,"files":[path]}))})
-    } else if name == "exec" || name == "exec_command" {
-        json!({"name":"Bash","arguments":{"command":input.as_str().unwrap_or(&text).chars().take(500).collect::<String>()}})
-    } else if name == "wait" {
-        json!({"name":"Wait","arguments":{}})
-    } else {
-        json!({"name":name,"arguments":if input.is_object(){input}else{json!({"input":input})}})
-    }
+/// The kind of subagent, which is the name of the file that describes it.
+fn agent_type(item: &Value) -> Option<String> {
+    Path::new(item["agentPath"].as_str()?).file_stem()?.to_str().map(str::to_string)
+}
+
+/// What a call in a rollout was given: a function's arguments are JSON written
+/// as text, and a custom tool's input is text of its own.
+fn rollout_input(payload: &Value) -> Value {
+    let given = payload.get("input").or_else(|| payload.get("arguments")).unwrap_or(&Value::Null);
+    let read = given.as_str().and_then(|text| serde_json::from_str(text).ok()).filter(Value::is_object);
+    read.unwrap_or_else(|| given.clone())
 }
 
 fn tool_title(name: &str, input: &Value) -> String {

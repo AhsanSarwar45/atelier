@@ -33,6 +33,7 @@ pub mod releases;
 pub mod site;
 pub mod support;
 pub mod tasks;
+pub mod tools;
 
 pub use about::About;
 pub use account::{Account, Refusal, Run, Standing};

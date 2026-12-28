@@ -1,0 +1,84 @@
+//! The calls an agent makes, named as Atelier names them.
+//!
+//! The screens have one sentence for each of these names and the stored rows
+//! are written with them. Every agent has names of its own; its adapter turns
+//! them into these, for the live chat, for an imported one and for the rows an
+//! older build stored.
+
+use serde_json::{json, Value};
+
+pub const AGENT: &str = "Agent";
+pub const BASH: &str = "Bash";
+pub const CLOSE_AGENT: &str = "CloseAgent";
+pub const EDIT: &str = "Edit";
+pub const FOLLOW_UP_AGENT: &str = "FollowUpAgent";
+pub const GLOB: &str = "Glob";
+pub const GREP: &str = "Grep";
+pub const LIST_AGENTS: &str = "ListAgents";
+pub const READ: &str = "Read";
+pub const RESUME_AGENT: &str = "ResumeAgent";
+pub const SEND_MESSAGE: &str = "SendMessage";
+pub const STOP_AGENT: &str = "StopAgent";
+pub const WAIT: &str = "Wait";
+pub const WAIT_FOR_AGENT: &str = "WaitForAgent";
+pub const WEB_FETCH: &str = "WebFetch";
+pub const WEB_SEARCH: &str = "WebSearch";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Call {
+    /// One of the names above, or the agent's own for a tool Atelier has no
+    /// name for.
+    pub name: String,
+    pub title: Option<String>,
+    pub input: Value,
+    pub mcp: Option<Mcp>,
+    /// The calls this one made, in order, when it did the work of several.
+    pub carries: Vec<Carried>,
+}
+
+/// The MCP server a call went to, and the method it asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mcp {
+    server: String,
+    method: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Carried {
+    pub name: &'static str,
+    pub input: Value,
+}
+
+impl Call {
+    pub fn new(name: impl Into<String>, input: Value) -> Self {
+        Self { name: name.into(), input, ..Self::default() }
+    }
+
+    /// Writes what the call is on its event or its row.
+    pub fn put(&self, row: &mut Value) {
+        row["name"] = json!(self.name);
+        row["input"] = self.input.clone();
+        self.mark(row);
+    }
+
+    /// Only the server it went to and the calls it carries, where it has any.
+    pub fn mark(&self, row: &mut Value) {
+        if let Some(Mcp { server, method }) = &self.mcp {
+            row["mcp"] = json!({"server":server, "method":method});
+        }
+        if !self.carries.is_empty() {
+            row["carries"] = self.carries.iter().map(|call| json!({"name":call.name, "input":call.input})).collect();
+        }
+    }
+}
+
+impl Mcp {
+    /// A server added by an account or a plugin has that in front of its own
+    /// name, which is not part of what the user called it.
+    pub fn new(server: &str, method: &str) -> Self {
+        let owner = ["claude_ai_", "plugin_"]
+            .into_iter()
+            .find(|owner| server.get(..owner.len()).is_some_and(|start| start.eq_ignore_ascii_case(owner)));
+        Self { server: server[owner.map_or(0, str::len)..].into(), method: method.into() }
+    }
+}

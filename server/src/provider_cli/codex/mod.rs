@@ -1,11 +1,13 @@
 //! Codex CLI: its releases, and its `config.toml`.
 
+mod calls;
 pub mod history;
 mod mcp;
 pub mod normalize;
 mod once;
 mod plugins;
 mod reader;
+mod script;
 mod signin;
 pub mod transport;
 

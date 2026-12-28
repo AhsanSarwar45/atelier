@@ -3,7 +3,7 @@
 use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
-use super::normalize::AcpNormalizer;
+use super::normalize::{AcpNormalizer, Asking};
 use crate::provider_cli::tasks::SubagentSettings;
 use crate::provider_cli::{self, Account, ProviderId};
 use crate::workbench::actor::ChatDb;
@@ -1248,24 +1248,19 @@ async fn record_failure(
 async fn permission(
     request: RequestPermissionRequest,
     database: ChatDb,
+    provider: &str,
     local_session_id: String,
     broker: Arc<PermissionBroker>,
-    normalizer: Option<Arc<Mutex<AcpNormalizer>>>,
+    normalizer: Arc<Mutex<AcpNormalizer>>,
 ) -> Result<Answering<RequestPermissionResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
     // A question a subagent raised is stamped with the call that sent
-    // it, in the same place the subagent's work is: `_meta.claudeCode`. Without
+    // it, in the same place the subagent's work is. Without
     // it every question read as the chat's own, so a subagent's question was
     // drawn with no word about who was waiting on the answer, and the subagent's
     // own pane — which finds its rows by that call — never showed the question
-    // at all (measured against the pinned claude adapter, 2026-09-03).
-    let sent_by = match raw.pointer("/toolCall/_meta/claudeCode/parentToolUseId") {
-        Some(Value::String(call)) if !call.is_empty() => match normalizer.as_ref() {
-            Some(state) => Value::String(state.lock().await.agent_asking(call)),
-            None => Value::String(call.clone()),
-        },
-        _ => Value::Null,
-    };
+    // at all (measured 2026-09-03).
+    let Asking { sent_by, call } = normalizer.lock().await.asking(provider, &raw["toolCall"]);
     let ask_id = raw["toolCall"]["toolCallId"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -1292,6 +1287,19 @@ async fn permission(
         .pointer("/toolCall/rawInput/plan")
         .and_then(Value::as_str)
         .filter(|plan| !plan.trim().is_empty());
+    let question = |ask_id: &str| {
+        let mut asked = json!({
+            "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
+            "askId":ask_id, "toolName":tool_title,
+            "title":tool_title, "input":tool_input,
+            "parentToolCallId":sent_by,
+            "options":options, "acp":raw
+        });
+        if let Some(call) = &call {
+            call.mark(&mut asked);
+        }
+        event(asked)
+    };
     // With auto-approve on the card is not put to the user: it is drawn
     // already answered, and the agent is told to go ahead before it has
     // stopped. A plan is not a tool call and is never answered this way — it
@@ -1304,13 +1312,7 @@ async fn permission(
     if let Some(chosen) = answered_by_app {
         database
             .append_many(vec![
-                event(json!({
-                    "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
-                    "askId":ask_id, "toolName":tool_title,
-                    "title":tool_title, "input":tool_input,
-                    "parentToolCallId":sent_by,
-                    "options":options, "acp":raw
-                }))?,
+                question(&ask_id)?,
                 event(json!({
                     "type":"ask.resolved", "sessionId":local_session_id, "seq":0, "at":now(),
                     "askId":ask_id, "chosen":chosen,
@@ -1365,13 +1367,7 @@ async fn permission(
             ], "acp":raw
         }))?
     } else {
-        event(json!({
-            "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
-            "askId":ask_id, "toolName":tool_title,
-            "title":tool_title, "input":tool_input,
-            "parentToolCallId":sent_by,
-            "options":options, "acp":raw
-        }))?
+        question(&ask_id)?
     };
     // Waiting for the answer is the status decision's to say: it counts the
     // open question, and the question being asked is what sets it deciding.
@@ -2798,6 +2794,7 @@ impl AcpDriver {
                 .map(|(read, folder)| (Arc::new(std::sync::Mutex::new(SubagentSettings::new(read))), folder));
             let permission_db = task_database.clone();
             let permission_session = task_session.id.clone();
+            let permission_provider = task_session.provider.clone();
             let permission_broker = task_permissions.clone();
             let permission_normalizer = normalizer.clone();
             let elicitation_db = task_database.clone();
@@ -2870,9 +2867,10 @@ impl AcpDriver {
                         let answering = permission(
                             request,
                             permission_db.clone(),
+                            &permission_provider,
                             permission_session.clone(),
                             permission_broker.clone(),
-                            Some(permission_normalizer.clone()),
+                            permission_normalizer.clone(),
                         )
                         .await?;
                         // Waiting for the user happens off the reading loop;
@@ -5300,9 +5298,10 @@ mod tests {
         let answering = permission(
             asking_to_run_a_tool(),
             database.clone(),
+            &session.provider,
             session.id.clone(),
             broker.clone(),
-            None,
+            normalizer(),
         )
         .await
         .expect("the question is taken");
@@ -5344,9 +5343,10 @@ mod tests {
         let _answering = permission(
             asking_to_run_a_tool(),
             database.clone(),
+            &session.provider,
             session.id.clone(),
             broker.clone(),
-            None,
+            normalizer(),
         )
         .await
         .expect("the question is taken");
@@ -5380,7 +5380,7 @@ mod tests {
             "options":[{"optionId":"reject","name":"No","kind":"reject_once"}]
         }))
         .unwrap();
-        let _answering = permission(request, database.clone(), session.id.clone(), broker.clone(), None)
+        let _answering = permission(request, database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer())
             .await
             .expect("the question is taken");
 
@@ -5388,6 +5388,10 @@ mod tests {
             broker.pending.lock().await.contains_key("call-1"),
             "a refuse-only card was settled by the app"
         );
+    }
+
+    fn normalizer() -> Arc<Mutex<AcpNormalizer>> {
+        Arc::new(Mutex::new(AcpNormalizer::default()))
     }
 
     fn asking_to_run_a_tool() -> RequestPermissionRequest {

@@ -404,6 +404,8 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 row.insert("parentId".into(), value(event, "parentToolCallId"));
                 copy_if_present(&mut row, event, "execution");
                 copy_if_present(&mut row, event, "addressee");
+                copy_if_present(&mut row, event, "mcp");
+                copy_if_present(&mut row, event, "carries");
                 row.insert("diff".into(), Value::Null);
                 row.insert("input".into(), arguments(event, "input"));
                 row.insert("output".into(), Value::Null);
@@ -589,7 +591,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     }
                 }
             }
-            // A finished subagent restarted (Claude's `SendMessage`): its row
+            // A finished subagent restarted: its row
             // runs again, and its answer will be only what it says this time.
             // Its call reads as running again until the second finish.
             EventKind::AgentResumed => {
@@ -714,6 +716,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 let mut row = item("ask", string(event, "askId"));
                 for field in [
                     "toolName",
+                    "mcp",
                     "title",
                     "options",
                     "question",
