@@ -368,6 +368,10 @@ mod tests {
                 | "turn/interrupt"
                 | "thread/settings/update"
                 | "thread/compact/start" => json!({}),
+                "account/usage/read" => json!({"threadUsage":{"groups":[
+                    {"inputTokens":2,"outputTokens":3,"totalTokens":5},
+                    {"inputTokens":7,"outputTokens":11}
+                ]}}),
                 "account/rateLimits/read" => {
                     json!({"rateLimits":{"primary":{"windowDurationMins":300,"usedPercent":42,"resetsAt":1800000000}}})
                 }

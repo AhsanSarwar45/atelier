@@ -18,11 +18,13 @@ the adapter's words.
 | Usage limits and stop levels | yes | yes | yes | no limits |
 | Settings pages | yes | yes | yes | no |
 | MCP servers and plugins | yes | yes | yes | no |
-| Marketplaces | yes | yes | no | no |
+| Adding a marketplace | yes | yes | no, it has two of its own | no |
 | Instruction files, skills, hooks | yes | yes | yes | no |
 | Continue a chat begun in a terminal | yes | yes | yes | no |
 | Send a message during a turn | yes | yes | yes | no |
 | Stop one subagent | yes | yes | no | no |
+| What fills the context window | yes | no | no | no |
+| Sign in to an MCP server | yes | yes | in its terminal | no |
 | Commit messages, AI search, workers | yes | yes | yes | chats only |
 | Update from Settings → Dependencies | yes | yes | yes | updated with Atelier |
 
@@ -68,7 +70,8 @@ plan.
   keyring, so Atelier gives each account you add its own folder and keeps the
   keyring out of it. Before each start Atelier checks who is signed in to that
   folder. If it is not the person who signed in to that account, the chat does
-  not start and offers Sign in.
+  not start and offers Sign in. The keyring is there only while you are logged
+  in to the desktop. An account you add works without it.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.
@@ -76,9 +79,11 @@ plan.
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository
   you trust are trusted too.
+- **Plugins:** from its maker's two marketplaces, a URL or a folder. It takes no
+  other marketplace.
 - **Not available:** stopping one subagent, cost, what the usage was spent on,
-  and signing in to an MCP server. Use `/mcp` in Antigravity's terminal for
-  that.
+  what fills the context window, a reset of a usage limit, and signing in to an
+  MCP server. Use `/mcp` in Antigravity's terminal for that.
 
 ## Local models (`local`)
 
@@ -129,9 +134,12 @@ What the methods answer:
 | `modes` | Which permission modes does it have, and how often does each one ask? |
 | `models` | Must a chat name a model before it starts, which models are shown, and how is a model switched? |
 | `controls` | Can a turn be steered, can a subagent be stopped, can a permission be given for always? |
+| `guidance` | How does Atelier's own guidance reach its agent? |
 | `bundled` | Which program does Atelier ship that speaks ACP for it, if any? |
 | `launch` | How is its agent started for a chat? |
 | `reader` | What does its agent say beyond ACP? |
+| `after_turn` | What can only be found out by asking once a turn is over, such as when a limit resets? |
+| `stored` | How is an item that an older version of Atelier saved written now? |
 | `releases` | What is the newest version, and how is it updated? |
 | `accounts` | Where does an account live, how is a command pointed at it, how does a person sign in and out, and who is signed in? |
 | `apis` | Which other addresses can its agent use instead of an account? |
@@ -141,6 +149,7 @@ What the methods answer:
 | `mcp` | How are its MCP servers listed, added, removed and signed in to? |
 | `plugins` | How are its plugins listed, installed and removed? |
 | `agent_files` | Where does it read instructions, skills, commands and hooks? |
+| `project_code` | Which commands of a repository does its agent run without asking? Atelier asks about them first. |
 | `records` | Where does it keep its chats, and how are they read? |
 | `terminal_chats` | Which chats are open in a terminal, and what is each one doing? |
 | `maintenance` | What maintenance do its files need, and what does a deleted chat leave behind? |

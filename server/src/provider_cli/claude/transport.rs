@@ -409,6 +409,42 @@ pub(crate) mod tests {
         let mut stdout = std::io::stdout().lock();
         for line in stdin.lock().lines() {
             let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            if message["type"] == "control_response" {
+                if message["response"]["request_id"] == "permission-1" {
+                    writeln!(
+                        stdout,
+                        "{}",
+                        json!({"type":"system","subtype":"permission_recorded"})
+                    )
+                    .unwrap();
+                    stdout.flush().unwrap();
+                }
+                continue;
+            }
+            if message["type"] == "user" {
+                writeln!(
+                    stdout,
+                    "{}",
+                    json!({"type":"system","subtype":"user_received"})
+                )
+                .unwrap();
+                writeln!(
+                    stdout,
+                    "{}",
+                    json!({
+                        "type":"assistant", "session_id":"claude-thread", "uuid":"claude-message",
+                        "message":{"id":"claude-message","role":"assistant","model":"sonnet",
+                            "content":[{"type":"text","text":"CLAUDE_NATIVE_STREAM"}]}
+                    })
+                )
+                .unwrap();
+                writeln!(stdout, "{}", json!({
+                    "type":"control_request", "request_id":"permission-1",
+                    "request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"cargo test"}}
+                })).unwrap();
+                stdout.flush().unwrap();
+                continue;
+            }
             let request_id = message["request_id"].clone();
             let request = &message["request"];
             let subtype = request["subtype"].as_str().unwrap_or_default();
