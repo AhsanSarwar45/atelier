@@ -73,12 +73,9 @@ impl Call {
 }
 
 impl Mcp {
-    /// A server added by an account or a plugin has that in front of its own
-    /// name, which is not part of what the user called it.
+    /// `server` is the name the user gave it, without what a provider puts in
+    /// front of it.
     pub fn new(server: &str, method: &str) -> Self {
-        let owner = ["claude_ai_", "plugin_"]
-            .into_iter()
-            .find(|owner| server.get(..owner.len()).is_some_and(|start| start.eq_ignore_ascii_case(owner)));
-        Self { server: server[owner.map_or(0, str::len)..].into(), method: method.into() }
+        Self { server: server.into(), method: method.into() }
     }
 }

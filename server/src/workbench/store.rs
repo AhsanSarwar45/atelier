@@ -2856,7 +2856,7 @@ fn belongs_to_its_project(
     /// recorded: what the chat has now, less what it has already been charged
     /// for here.
     ///
-    /// A provider that names no dollars — Claude speaks tokens, and a
+    /// A provider that names no dollars — it speaks tokens, and a
     /// subscription has no per-turn price to report — leaves `usd` null rather
     /// than claiming zero, which is a different statement.
     pub fn remember_turn_cost(

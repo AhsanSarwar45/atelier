@@ -191,8 +191,8 @@ pub fn bound_event(event: &mut Event) {
             // (bw-yh4nu) — no longer leaves the user without the widget. As
             // with a diff's hunks, the second bounding finds the field set.
             //
-            // Codex hands its output back as JSON (`formatted_output`), which
-            // escapes the fence; the terminal's own copy is the plain text.
+            // Some agents hand their output back as JSON, which escapes the
+            // fence; the terminal's own copy is the plain text.
             if !event.fields.contains_key("presented") {
                 let printed = [
                     event.fields.get("output"),

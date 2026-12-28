@@ -54,8 +54,8 @@ impl AgentLifecycle {
                         accepted.push(event)
                     }
                 }
-                // Only an explicit resume runs a finished row again (Claude
-                // restarts a finished subagent the main agent messages). Its
+                // Only an explicit resume runs a finished row again (an agent
+                // may restart a finished subagent it messages). Its
                 // totals keep counting up from the first run.
                 "agent.resumed" if row.started && row.finished => {
                     row.finished = false;

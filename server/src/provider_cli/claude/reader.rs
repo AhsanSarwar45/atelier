@@ -75,8 +75,16 @@ impl Reader for ClaudeReader {
 /// A call by the name Claude has for its tool, which Atelier shares. A tool of
 /// an MCP server is `mcp__<server>__<method>`.
 pub fn call(name: &str, input: Value) -> Call {
-    let mcp = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, method)| Mcp::new(server, method));
+    let mcp = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, method)| Mcp::new(own_name(server), method));
     Call { mcp, ..Call::new(name, input) }
+}
+
+/// A server from claude.ai or from a plugin has that in front of its own name.
+fn own_name(server: &str) -> &str {
+    let owner = ["claude_ai_", "plugin_"]
+        .into_iter()
+        .find(|owner| server.get(..owner.len()).is_some_and(|start| start.eq_ignore_ascii_case(owner)));
+    &server[owner.map_or(0, str::len)..]
 }
 
 fn words(value: &Value) -> Option<String> {

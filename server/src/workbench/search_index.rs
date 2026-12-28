@@ -1626,12 +1626,14 @@ impl<'a> Words<'a> {
 }
 
 /// What a tool call was given that someone would remember it by: the command,
-/// the file, the pattern, the address — and the call's own title.
+/// the file, the pattern, the address — and the call's own title. The
+/// adapters give the arguments these names; `cmd` is in rows older than that.
 fn tool_words(event: &Value) -> String {
     const NAMING: &[&str] = &[
         "command",
         "cmd",
         "file_path",
+        "files",
         "path",
         "notebook_path",
         "pattern",
