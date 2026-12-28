@@ -29,5 +29,14 @@
     "seconds": 8.0,
     "differences": 0,
     "old_folder_unchanged": true
+  },
+  "footprint": {
+    "date": "2026-12-28",
+    "how": "Release builds of the merge base (44.81 MB) and of commit e6f536cf (49.01 MB). Idle memory: resident memory of two servers with copies of the same database of 16,063 videos, one with Sift enabled and used once (lists, a creator, a video), one with it disabled, after a minute without use: 46.3, 46.2 and 45.1 MB against 35.8, 35.3 and 35.5 MB, one process each. The release build had no speech program, which only runs while it is needed. JavaScript: the largest growth of a page while Sift is disabled, compressed with gzip, is 909 bytes (index); its style sheet grew by 3.6 kB. Speech memory: the sound of a 3.5-hour video with every model loaded, tagged, separated, spoken and recognised in a scope with a limit of 3,072 MB: the scope used at most 2,946 MB with its file cache, the program itself 1,996 MB. Idle speech memory: the program ended 325 s after its last work, and no process was left.",
+    "idle_memory": 11,
+    "binary_growth": 4.2,
+    "javascript_while_disabled": 0.0009,
+    "speech_memory_3_5_hours": 2946,
+    "speech_memory_idle": 0
   }
 }
