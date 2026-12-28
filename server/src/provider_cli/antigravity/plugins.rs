@@ -79,7 +79,7 @@ impl Plugins for Antigravity {
             let have: HashSet<String> = installed(site).await?.into_iter().map(|item| item.name).collect();
             let (mut entries, unreachable) = match catalogue().await {
                 Ok(offered) => (offered.as_ref().clone(), Vec::new()),
-                Err(why) => (Vec::new(), vec![format!("Antigravity's marketplace could not be loaded: {why}")]),
+                Err(why) => (Vec::new(), vec![format!("Couldn't load Antigravity's marketplace: {why}")]),
             };
             for entry in &mut entries {
                 entry.installed = have.contains(&entry.name);

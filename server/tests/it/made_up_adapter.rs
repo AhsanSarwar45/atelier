@@ -18,12 +18,13 @@ use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
-use atelier::provider_cli::reader::{Form, Plain, Reader, Said, TokenTally};
+use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Said, TokenTally};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -422,6 +423,10 @@ impl Reader for MadeUpReader {
 
     fn form(&self, schema: &Value) -> Form {
         Plain.form(schema)
+    }
+
+    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report> {
+        Plain.subagents(calls, account, chat)
     }
 }
 

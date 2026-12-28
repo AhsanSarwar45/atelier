@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use serde_json::{json, Value};
 
-use super::reader::BEGUN;
+use super::reader::{conversation_of, BEGUN};
 use super::transcript::{self, About, Kind, Step};
 use super::{calls, conversations, failure, terminal, ABOUT, PLAN};
 use crate::provider_cli::failure::{Failure, Kind as FailureKind};
-use crate::provider_cli::reader::TokenTally;
+use crate::provider_cli::reader::{Report, TokenTally};
 use crate::workbench::acp::normalize::AcpNormalizer;
 use crate::workbench::acp::plans::PlanAnswer;
 use crate::workbench::external::LineTail;
@@ -309,10 +309,13 @@ impl Replay {
     /// Say that a call is over, and what it gave.
     fn over(&mut self, asked: &Asked, done: bool, text: &str, at: &str) {
         let status = if done { "completed" } else { "failed" };
-        let answer = match transcript::exit_code(text).filter(|_| asked.name == calls::COMMAND) {
-            Some(code) => json!({"status": status, "rawOutput": {"output": text, "exit_code": code}}),
-            None => json!({"status": status, "rawOutput": {}, "content": [{"type": "content", "content": {"type": "text", "text": text}}]}),
+        let content = json!([{"type": "content", "content": {"type": "text", "text": text}}]);
+        let output = match transcript::exit_code(text).filter(|_| asked.name == calls::COMMAND) {
+            Some(code) => json!({"output": text, "exit_code": code}),
+            None if done => json!({}),
+            None => json!(text),
         };
+        let answer = json!({"status": status, "rawOutput": output, "content": content});
         self.tell_result(asked, answer, at);
     }
 
@@ -337,9 +340,10 @@ impl Replay {
             "inputTokens": spent.input, "outputTokens": spent.output, "cachedReadTokens": spent.cache_read, "totalTokens": spent.total,
         }));
         let ended = json!({"stopReason": if turn.canceled { "cancelled" } else { "end_turn" }, "usage": usage});
-        // The reader forgets what belongs to the turn when it is asked this.
+        // This also ends the turn for the adapter's reader.
         let told = self.normalizer.turn_failure(ABOUT.id, &ended);
         let failed = turn.failed.map(|error| failure::read(&error).unwrap_or_else(|| Failure::new(FailureKind::Other, error)));
+        self.normalizer.on_record(self.reports());
         let events = self.normalizer.finish_turn_with("", ABOUT.id, &ended, failed.or(told));
         self.keep(events, at);
         let proposed = self.events.iter().rev().find(|event| event["type"] == "plan.proposed");
@@ -363,28 +367,63 @@ impl Replay {
                 event.shift_remove(field);
             }
             event.insert("at".into(), json!(at));
-            let mut event = Value::Object(event);
-            if event["type"] == "agent.finished" {
-                self.count(&mut event);
-            }
-            self.events.push(event);
+            self.events.push(Value::Object(event));
         }
     }
 
-    /// What the subagents of one call used, which their transcripts say.
-    fn count(&self, finished: &mut Value) {
-        let of_call = |lane: &&Lane| lane.begun.as_ref().is_some_and(|(_, call)| finished["agentId"] == *call);
-        let subagents: Vec<&Lane> = self.lanes.iter().filter(of_call).collect();
-        let Some(first) = subagents.first() else { return };
-        let seconds = |lane: &&Lane| {
-            let (began, ended) = lane.times.as_ref()?;
-            let [began, ended] = [began, ended].map(|time| chrono::DateTime::parse_from_rfc3339(time).ok());
-            Some((ended? - began?).num_seconds().max(0))
-        };
-        let (seconds, model) = (subagents.iter().filter_map(seconds).max(), first.model.clone());
-        let (tokens, calls) = subagents.iter().fold((0, 0), |(tokens, calls), lane| (tokens + lane.spent.total, calls + lane.calls));
-        for (field, value) in [("seconds", json!(seconds.unwrap_or(0))), ("tokens", json!(tokens)), ("calls", json!(calls)), ("model", json!(model))] {
-            finished[field] = value;
+    /// What the subagents of each call used, which their transcripts say. Their
+    /// answers are among the events.
+    fn reports(&self) -> HashMap<String, Report> {
+        let mut reports: HashMap<String, Report> = HashMap::new();
+        for lane in &self.lanes {
+            let Some((_, call)) = &lane.begun else { continue };
+            let usage = &mut reports.entry(call.clone()).or_default().usage;
+            let times = lane.times.as_ref().map(|(began, ended)| [began, ended].map(|time| chrono::DateTime::parse_from_rfc3339(time).ok()));
+            if let Some([Some(began), Some(ended)]) = times {
+                usage.seconds = usage.seconds.max((ended - began).num_seconds());
+            }
+            usage.tokens += lane.spent.total;
+            usage.calls += lane.calls;
+            if usage.model.is_null() {
+                usage.model = json!(lane.model);
+            }
         }
+        reports
     }
 }
+
+/// What the subagents did that `calls` started. The agent gives a call another
+/// id in its transcript than it does over ACP, but the order is the same there:
+/// `begun` are all the calls that started one since the program runs, and the
+/// last ones of the transcript.
+pub fn subagents(record: &Path, begun: &[String], calls: &[String]) -> HashMap<String, Report> {
+    let is_own = |call: &&String| conversation_of(call).is_none();
+    let Some(first) = begun.iter().position(|call| calls.contains(call)) else { return HashMap::new() };
+    // A subagent may have started one itself.
+    let first = begun[..=first].iter().rposition(|call| is_own(&call)).unwrap_or(first);
+    let mut wanted = begun[first..].iter().filter(is_own).count();
+    let (steps, shortened) = (transcript::steps(record), transcript::is_shortened(record));
+    let mut from = steps.len();
+    while wanted > 0 && from > 0 {
+        from -= 1;
+        let starts = steps[from].calls(shortened).iter().filter(|(_, name, _)| name == calls::SUBAGENT).count();
+        wanted = wanted.saturating_sub(starts);
+    }
+    let mut replay = Replay::new(record, PathBuf::new());
+    replay.steps(0, &steps[from..]);
+    let reports = replay.reports();
+    replay.end_turn("");
+    let of_type = |kind: &'static str| replay.events.iter().filter(move |event| event["type"] == kind);
+    let told: Vec<&str> = of_type("agent.started").filter_map(|event| event["agentId"].as_str()).collect();
+    let find = |call: &String| {
+        let beside = |other: &str| conversation_of(other) == conversation_of(call);
+        let after = begun.iter().rev().filter(|other| beside(other)).position(|other| other == call)?;
+        let id = *told.iter().rev().filter(|other| beside(other)).nth(after)?;
+        let answer = of_type("agent.finished").rfind(|event| event["agentId"] == id)?["result"].as_str()?.to_string();
+        Some((call.clone(), Report { answer, ..reports.get(id)?.clone() }))
+    };
+    calls.iter().filter_map(find).collect()
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
 use crate::provider_cli::failure::Kind;
-use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Said, Standing, TokenTally, Turn};
 use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::Failure;
 use crate::workbench::provider_messages::AUTH_REQUIRED;
@@ -175,6 +175,11 @@ pub struct AcpNormalizer {
     cwd: PathBuf,
     /// The folder of the account this chat runs on.
     account: PathBuf,
+    /// The agent's own id of the chat, once it has said something in it.
+    chat: Option<String>,
+    /// What the subagents did by the chat's record, where the chat is read
+    /// from that ({@link AcpNormalizer::on_record}).
+    reports: HashMap<String, Report>,
     cumulative_usage: TokenTally,
     agent_usage_tokens: HashMap<String, i64>,
 }
@@ -232,6 +237,8 @@ impl Default for AcpNormalizer {
             menu: json!({"commands":[],"skills":[],"models":[],"efforts":[],"permissionModes":[],"collaborationModes":[],"agentDefinitions":[],"agentControls":[],"configOptions":[]}),
             cwd: PathBuf::from("."),
             account: PathBuf::new(),
+            chat: None,
+            reports: HashMap::new(),
             cumulative_usage: TokenTally::default(),
             agent_usage_tokens: HashMap::new(),
         }
@@ -260,6 +267,12 @@ impl AcpNormalizer {
 
     pub fn on_account(&mut self, folder: PathBuf) {
         self.account = folder;
+    }
+
+    /// What the subagents did, by the call that started each one, for the turn
+    /// that ends next.
+    pub fn on_record(&mut self, reports: HashMap<String, Report>) {
+        self.reports = reports;
     }
 
     /**
@@ -1698,6 +1711,9 @@ impl AcpNormalizer {
 
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         let mut events = Vec::new();
+        if let Some(chat) = raw["sessionId"].as_str().filter(|chat| self.chat.as_deref() != Some(*chat)) {
+            self.chat = Some(chat.to_string());
+        }
         let said = self.reader(provider).read(&raw["update"]);
         if said.turn == Some(Turn::AtWork) {
             self.seen_at_work = Some(Instant::now());
@@ -2487,12 +2503,26 @@ impl AcpNormalizer {
             })));
         }
 
+        let mut reports = std::mem::take(&mut self.reports);
+        let silent: Vec<String> = self.deferred_agents.keys().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
+        if let Some(chat) = self.chat.clone().filter(|_| !silent.is_empty()) {
+            let account = self.account.clone();
+            reports.extend(self.reader(provider).subagents(&silent, &account, &chat));
+        }
+        let finished = |agent: &str, state: &str, result: &str| {
+            let AgentUsage { seconds, tokens, calls, model, .. } = reports.get(agent).map(|report| report.usage.clone()).unwrap_or_default();
+            json!({
+                "type":"agent.finished", "agentId":agent, "state":state, "result":result,
+                "seconds":seconds, "tokens":tokens, "calls":calls, "model":model
+            })
+        };
         for (agent, chunks) in std::mem::take(&mut self.deferred_agents) {
             // Its words as the user saw them, message breaks and all, rather
             // than the raw run of chunks; the two say the same thing, and
             // reporting the spaced one keeps the correction below quiet.
             let result = match self.agent_words.get(&agent) {
                 Some(said) if !said.is_empty() => said.clone(),
+                _ if chunks.is_empty() => reports.get(&agent).map(|report| report.answer.clone()).unwrap_or_default(),
                 _ => chunks,
             };
             if !self.end_with_turn.remove(&agent) && result.is_empty() {
@@ -2501,15 +2531,16 @@ impl AcpNormalizer {
             self.subagent_tools.remove(&agent);
             self.agent_reports
                 .insert(agent.clone(), ("done".to_string(), result.clone()));
-            events.push(self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"agent.finished", "agentId":agent, "state":"done", "result":result,
-                    "seconds":0, "tokens":0, "calls":0, "model":Value::Null
-                }),
-            ));
+            events.push(self.envelope(session_id, provider, raw, finished(&agent, "done", &result)));
+        }
+        let mut counted = false;
+        for (agent, Report { usage, .. }) in &reports {
+            counted |= self.add_agent_usage(agent, usage.tokens, usage.in_prompt_usage);
+        }
+        if counted {
+            events.push(self.envelope(session_id, provider, raw, json!({
+                "type":"cost", "cost":self.cumulative_usage.value(), "source":"acp-subagent"
+            })));
         }
         // A subagent that finished before it had finished speaking. Its ending
         // said what it had said by then; this says the whole of it, now that
@@ -2536,15 +2567,7 @@ impl AcpNormalizer {
             // only what is new rather than saying this again.
             self.agent_reports
                 .insert(agent.clone(), (state.clone(), said.clone()));
-            events.push(self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"agent.finished", "agentId":agent, "state":state, "result":said,
-                    "seconds":0, "tokens":0, "calls":0, "model":Value::Null
-                }),
-            ));
+            events.push(self.envelope(session_id, provider, raw, finished(&agent, &state, &said)));
         }
         for (_, (_, id)) in std::mem::take(&mut self.active_messages) {
             events.extend(self.complete_message(

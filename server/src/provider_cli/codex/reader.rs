@@ -1,11 +1,14 @@
 //! What Codex's agent says beyond ACP: its additions are under `codex`.
 
+use std::collections::HashMap;
+use std::path::Path;
+
 use serde_json::Value;
 
 use super::{calls, failure, plans};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Form, Reader, Said, Standing, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Standing, Subagent, TokenTally};
 
 pub struct CodexReader;
 
@@ -58,6 +61,10 @@ impl Reader for CodexReader {
         }
         form.notes |= !form.own_words.is_empty();
         form
+    }
+
+    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+        HashMap::new()
     }
 }
 

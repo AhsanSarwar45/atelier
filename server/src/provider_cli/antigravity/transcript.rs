@@ -175,7 +175,8 @@ impl Step {
         }
     }
 
-    /// When the call of a result began, when it ended, and what it gave.
+    /// When the call of a result began, when it ended, and what it gave. What
+    /// failed is told here in a sentence that the agent does not say.
     pub fn result(&self) -> (Option<String>, Option<String>, &str) {
         let mut text = self.field("content");
         let [began, ended] = ["Created At: ", "Completed At: "].map(|name| {
@@ -183,7 +184,8 @@ impl Step {
             text = rest;
             stamp(time)
         });
-        (began, ended, text)
+        let failed = ["Encountered error in step execution: ", "Error invalid tool call: "];
+        (began, ended, failed.iter().find_map(|told| text.strip_prefix(told)).unwrap_or(text))
     }
 
     /// Why a request to the model failed, in the words of the service.
@@ -290,6 +292,8 @@ mod tests {
         assert_eq!((began.as_deref(), ended.as_deref()), (Some("2026-12-27T14:52:04.000Z"), Some("2026-12-27T14:52:09.000Z")));
         assert_eq!(exit_code(text), Some(2));
         let running = step("GENERIC", "MODEL", "Created At: 2026-12-27T19:52:04+05:00\nTool is running as a background task with task id: 021d4552-5f27-47d7-b449-6291bb6853f4/task-10\nTask Description: sleep 6");
+        let failed = step("GENERIC", "MODEL", "Created At: 2026-12-27T19:52:04+05:00\nCompleted At: 2026-12-27T19:52:04+05:00\nEncountered error in step execution: no such file");
+        assert_eq!(failed.result().2, "no such file");
         assert_eq!((running.result().1, task(running.result().2)), (None, Some("021d4552-5f27-47d7-b449-6291bb6853f4/task-10")));
     }
 

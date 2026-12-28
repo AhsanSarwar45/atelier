@@ -4,12 +4,13 @@
 //! background is a task, and its answer comes with a later call of `load`.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde_json::Value;
 
 use crate::provider_cli::failure::{self, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Ended, Form, Reader, Said, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Ended, Form, Reader, Report, Said, Subagent, TokenTally};
 use crate::provider_cli::tools::Call;
 use crate::workbench::acp::normalize::content_words;
 
@@ -81,6 +82,10 @@ impl Reader for GooseReader {
 
     fn form(&self, _: &Value) -> Form {
         Form::default()
+    }
+
+    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+        HashMap::new()
     }
 }
 

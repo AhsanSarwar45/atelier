@@ -12,6 +12,8 @@ mod once;
 mod plugins;
 mod project_code;
 mod reader;
+#[cfg(test)]
+mod recorded;
 mod records;
 mod releases;
 mod replay;

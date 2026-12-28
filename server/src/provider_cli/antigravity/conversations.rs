@@ -39,7 +39,7 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
     // It leaves these.
     for conversation in all {
         match std::fs::remove_dir_all(brain(folder, &conversation)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(format!("The files of the chat could not be deleted: {error}")),
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(format!("Couldn't delete the chat's files: {error}")),
             _ => {}
         }
     }

@@ -7,6 +7,7 @@
 //! do with a fact.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use serde_json::{json, Value};
 
@@ -33,6 +34,10 @@ pub trait Reader: Send {
     fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure>;
     /// What a form the agent has the user fill in says beyond ACP.
     fn form(&self, schema: &Value) -> Form;
+    /// What the subagents did that these calls started, where the agent tells
+    /// it only in its records. It is asked when their turn is over. `chat` is
+    /// the agent's own id of the chat, and `account` the folder it runs on.
+    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report>;
 }
 
 /// What one update says beyond ACP. Empty for an update that says no more.
@@ -182,6 +187,13 @@ pub struct AgentUsage {
     pub in_prompt_usage: bool,
 }
 
+/// What a subagent answered, and what it used for that.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    pub answer: String,
+    pub usage: AgentUsage,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Turn {
     /// The answer is over, and the turn waits for its subagents.
@@ -213,7 +225,7 @@ pub struct Note {
     pub body: Value,
 }
 
-/// The reader of an agent that adds nothing of its own.
+/// Reads an agent that adds nothing of its own.
 pub struct Plain;
 
 impl Reader for Plain {
@@ -239,6 +251,10 @@ impl Reader for Plain {
 
     fn form(&self, _: &Value) -> Form {
         Form::default()
+    }
+
+    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+        HashMap::new()
     }
 }
 

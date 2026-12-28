@@ -203,12 +203,12 @@ impl Following {
     /// Read what the transcript says before a step, or all of it.
     fn catch_up(&mut self, before: Option<i64>) {
         let steps: Vec<Step> = transcript::steps(&self.record).into_iter().filter(|step| before.is_none_or(|before| step.index() < before)).collect();
-        let mut replay = self.from_the_start();
+        let mut replay = self.replay_of_the_start();
         replay.read(&steps);
         self.so_far = Some(replay);
     }
 
-    fn from_the_start(&self) -> Replay {
+    fn replay_of_the_start(&self) -> Replay {
         let whose = transcript::whose(&self.record);
         let cwd = whose.and_then(|(account, conversation)| summaries::folder_of(account, &conversation));
         Replay::new(&self.record, cwd.unwrap_or_else(|| ".".into()).into())
@@ -236,6 +236,85 @@ impl Follower for Following {
     }
 
     fn start_again(&mut self) {
-        self.so_far = Some(self.from_the_start());
+        self.so_far = Some(self.replay_of_the_start());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::recorded::{account, keep, lines, asks, answers, CHILD, PARENT, WORK};
+    use super::*;
+
+    fn rows(account: &Path) -> Vec<Listed> {
+        let mut rows = Antigravity.list(account).unwrap();
+        rows.sort_by(|one, other| one.id.cmp(&other.id));
+        rows
+    }
+
+    #[test]
+    fn a_conversation_is_listed_by_its_transcript_and_by_the_agents_list() {
+        let account = account();
+        let begun = |account| rows(account).into_iter().map(|row| (row.id, row.begun_by)).collect::<Vec<_>>();
+        let of = |rows: &[(&str, &'static str)]| rows.iter().map(|(id, by)| (id.to_string(), *by)).collect::<Vec<_>>();
+        assert_eq!(begun(account.path()), of(&[(PARENT, "person"), (CHILD, "agent"), (WORK, "person")]), "without a list");
+        assert!(rows(account.path()).iter().all(|row| row.last_active_at.is_some()));
+
+        let (gone, short) = ("f0000000-0000-4000-8000-000000000001", "f0000000-0000-4000-8000-000000000002");
+        let time = "2026-12-27 14:52:06+00:00";
+        summaries::write(account.path(), &[
+            [WORK, "Say hi", "", "[\"file:///work\"]", time, "2026-12-27 14:51:09+00:00", ""],
+            [CHILD, "", "kiwi", "null", time, time, PARENT],
+            [gone, "An old one", "", "[\"file:///work\"]", time, time, ""],
+            [short, "Name it", "", &format!("[\"file:///tmp/{}x\"]", ai_run::FOLDER), time, time, ""],
+        ]);
+        assert_eq!(begun(account.path()), of(&[(PARENT, "person"), (CHILD, "agent"), (WORK, "person"), (gone, "person"), (short, "agent")]));
+        let work = rows(account.path()).into_iter().find(|row| row.id == WORK).unwrap();
+        assert_eq!([work.name.as_deref(), work.cwd.as_deref(), work.last_active_at.as_deref(), work.last_spoke_at.as_deref()], [Some("Say hi"), Some("/work"), Some("2026-12-27T14:52:06.000Z"), Some("2026-12-27T14:51:09.000Z")]);
+        let record = Antigravity.find(account.path(), WORK).unwrap();
+        let owner = Antigravity.owner(&Antigravity.folders(account.path())[0], &record).unwrap();
+        assert_eq!((owner.chat.as_deref(), Antigravity.working_folder(&owner.place).as_deref()), (Some(WORK), Some("/work")));
+    }
+
+    #[test]
+    fn the_search_reads_every_chat_but_not_the_subagents_apart() {
+        let account = account();
+        let mut every: Vec<String> = Antigravity.every(account.path()).into_iter().map(|(id, _)| id).collect();
+        every.sort();
+        assert_eq!(every, [PARENT, WORK]);
+        assert_eq!(Antigravity.find(account.path(), "../../.."), None);
+    }
+
+    #[test]
+    fn a_chat_goes_on_with_its_model_unless_that_is_another_makers() {
+        let account = account();
+        let set = |record: &Path| {
+            let settings = past(record, "/work".into()).settings;
+            (settings.model, settings.effort)
+        };
+        assert_eq!(set(&Antigravity.find(account.path(), WORK).unwrap()), (Some("gemini-4-neon".into()), Some("low".into())));
+        let mut answer = answers("Hi.", &[]);
+        answer["model"] = json!("claude-opus-5-5-high");
+        let other = keep(account.path(), "f0000000-0000-4000-8000-000000000003", &lines(&[asks("Hello"), answer]));
+        assert_eq!(set(&other), (None, None));
+    }
+
+    #[test]
+    fn a_followed_chat_says_only_what_is_new() {
+        let account = tempfile::tempdir().unwrap();
+        let all = lines(&[asks("One"), answers("First.", &[]), asks("Two"), answers("Second.", &[])]);
+        let written: Vec<String> = all.lines().map(str::to_string).collect();
+        let record = keep(account.path(), "f0000000-0000-4000-8000-000000000004", &format!("{}\n", written[..2].join("\n")));
+        let ids = |events: &[Value]| events.iter().filter(|event| event["type"] == "text.delta").map(|event| event["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let mut follower = Antigravity.follow(&record);
+        assert!(follower.read(Vec::new()).is_empty());
+        assert_eq!(ids(&follower.read(written[2..3].to_vec())), ["Two"]);
+        // What an agent of this app wrote meanwhile was not followed.
+        std::fs::write(&record, &all).unwrap();
+        follower.forget();
+        let more = lines(&[asks(""), answers("", &[]), asks(""), answers("", &[]), asks("Three")]);
+        assert_eq!(ids(&follower.read(more.lines().skip(4).map(str::to_string).collect())), ["Three"]);
+        // The file was written anew.
+        follower.start_again();
+        assert_eq!(ids(&follower.read(written)), ["One", "First.", "Two", "Second."]);
     }
 }

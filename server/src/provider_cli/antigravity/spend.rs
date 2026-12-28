@@ -77,3 +77,22 @@ fn split(tokens: &TokenTally) -> Value {
         "output": tokens.output, "thinking": tokens.thinking, "total": tokens.total,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::recorded::{account, PARENT, WORK};
+    use super::*;
+
+    #[test]
+    fn the_tokens_of_the_subagents_are_counted_apart() {
+        let account = account();
+        let spent = |id: &str| all(&transcript::of(&conversations::brain(account.path(), id)).unwrap()).unwrap();
+        let with_a_subagent = spent(PARENT);
+        let totals = ["own", "subagents", "total"].map(|part| with_a_subagent[part]["total"].as_i64().unwrap());
+        assert_eq!(totals, [37877, 22949, 60826]);
+        assert_eq!(["turns", "toolCalls", "subagentCount"].map(|count| with_a_subagent[count].as_i64().unwrap()), [3, 1, 1]);
+        assert_eq!(with_a_subagent["models"][0]["model"], "gemini-4-hydrogen");
+        let own = &spent(WORK)["own"];
+        assert_eq!(["input", "cacheRead", "output", "total"].map(|part| own[part].as_i64().unwrap()), [18440, 29130, 445, 48015]);
+    }
+}

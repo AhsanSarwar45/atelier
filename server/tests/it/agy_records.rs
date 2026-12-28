@@ -67,8 +67,8 @@ async fn a_conversation_open_in_a_terminal_says_so() {
     let conversation = in_a_terminal(&app.root);
     let lock = app.gemini().join(format!("antigravity-cli/presence/{conversation}.lock"));
     std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
-    let held = std::fs::File::create(&lock).unwrap();
-    held.lock().unwrap();
+    let locked = std::fs::File::create(&lock).unwrap();
+    locked.lock().unwrap();
     let row = listed(&app).await.into_iter().find(|row| row["externalId"] == conversation).expect("the terminal's chat in the list");
     assert_eq!(row["runningElsewhere"], true, "{row}");
 }

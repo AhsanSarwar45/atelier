@@ -1,13 +1,14 @@
 //! What Claude's agent says beyond ACP: its additions are under `claudeCode`.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde_json::{json, Value};
 
 use super::{failure, history, lines, workflows};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Form, Reader, Said, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Subagent, TokenTally};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{Call, Mcp};
 use crate::workbench::acp::normalize::content_words;
@@ -88,6 +89,10 @@ impl Reader for ClaudeReader {
         let question = |field: &Value| words(&field["_meta"]["_askUserQuestionCustomAnswer"]["questionId"]);
         let own_words: HashMap<_, _> = reader::fields(schema).filter_map(|(id, field)| Some((question(field)?, id.clone()))).collect();
         Form { notes: !own_words.is_empty(), own_words, preview: Some("/_meta/_claude~1askUserQuestionOption/preview"), ..Form::default() }
+    }
+
+    fn subagents(&mut self, _: &[String], _: &Path, _: &str) -> HashMap<String, Report> {
+        HashMap::new()
     }
 }
 

@@ -2,13 +2,14 @@
 //! and arguments, so what a call does is read from those.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{calls, failure};
+use super::{calls, conversations, failure, replay, transcript};
 use crate::provider_cli::failure::Failure;
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Said, Subagent, Terminal, TokenTally, Turn};
+use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Report, Said, Subagent, Terminal, TokenTally, Turn};
 use crate::workbench::acp::normalize::content_words;
 
 /// What a question's field for the user's own words is called after it.
@@ -26,6 +27,14 @@ pub struct AntigravityReader {
     starting: VecDeque<String>,
     /// The call that started each subagent, by the subagent's conversation.
     subagents: HashMap<String, String>,
+    /// All calls that started one, or should have.
+    begun: Vec<String>,
+}
+
+/// The subagent's conversation that a call or a message belongs to, by its id.
+/// None for the chat's own.
+pub fn conversation_of(id: &str) -> Option<&str> {
+    id.split_once(':').map(|(conversation, _)| conversation).filter(|conversation| conversations::is_id(conversation))
 }
 
 impl Reader for AntigravityReader {
@@ -92,6 +101,11 @@ impl Reader for AntigravityReader {
             .collect();
         Form { own_words, asks_in_titles: true, ..Form::default() }
     }
+
+    fn subagents(&mut self, calls: &[String], account: &Path, chat: &str) -> HashMap<String, Report> {
+        let record = transcript::of(&conversations::brain(account, chat));
+        record.map(|record| replay::subagents(&record, &self.begun, calls)).unwrap_or_default()
+    }
 }
 
 impl AntigravityReader {
@@ -100,7 +114,7 @@ impl AntigravityReader {
     /// does not say which call started that: subagents begin in the order they
     /// were started in. A replayed chat says it in the answer to the call.
     fn started_by(&mut self, id: &str) -> Option<String> {
-        let (conversation, _) = id.split_once(':').filter(|(conversation, _)| uuid::Uuid::parse_str(conversation).is_ok())?;
+        let conversation = conversation_of(id)?;
         if let Some(call) = self.subagents.get(conversation) {
             return Some(call.clone());
         }
@@ -113,6 +127,7 @@ impl AntigravityReader {
         let status = update["status"].as_str();
         if update["sessionUpdate"] == "tool_call" {
             self.starting.push_back(id.to_string());
+            self.begun.push(id.to_string());
             let input = said.call.as_ref().map(|call| &call.input).unwrap_or(&Value::Null);
             said.subagent = Some(Subagent {
                 task: [&input["description"], &input["prompt"]].into_iter().find_map(Value::as_str).map(str::to_string),

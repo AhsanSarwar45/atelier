@@ -30,9 +30,9 @@ impl KeptRules for Antigravity {
     fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
         rewrite_json(&settings_file(account), |settings| {
             let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
-            let permissions = permissions.as_object_mut().ok_or("The permissions in Antigravity's settings could not be read.")?;
+            let permissions = permissions.as_object_mut().ok_or("Couldn't read the permissions in Antigravity's settings.")?;
             let allow = permissions.entry("allow").or_insert_with(|| json!([]));
-            let allow = allow.as_array_mut().ok_or("The allowed calls in Antigravity's settings could not be read.")?;
+            let allow = allow.as_array_mut().ok_or("Couldn't read the allowed calls in Antigravity's settings.")?;
             if !allow.iter().any(|kept| kept == rule) {
                 allow.push(rule.into());
             }

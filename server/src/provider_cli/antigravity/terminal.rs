@@ -29,7 +29,7 @@ impl TerminalChats for Antigravity {
             of_conversations.map(move |(id, file)| (account, id, file))
         });
         open.filter_map(|(account, id, file)| {
-            let pids = locks.holders(&file).filter(|pids| !pids.is_empty())?;
+            let pids = locks.owners(&file).filter(|pids| !pids.is_empty())?;
             let record = transcript::of(&conversations::brain(account, &id));
             let activity = record.map_or_else(ProviderActivity::unknown, |record| activity(&record, now_ms));
             Some(ExternalSession {
@@ -65,7 +65,7 @@ const PRESENCE: &str = "antigravity-cli/presence";
 /// Whether a program has a conversation open.
 pub fn is_open(account: &Path, conversation: &str) -> bool {
     let file = account.join(PRESENCE).join(format!("{conversation}.lock"));
-    file.is_file() && Locks::read(Path::new("/proc")).holders(&file).is_some()
+    file.is_file() && Locks::read(Path::new("/proc")).owners(&file).is_some()
 }
 
 /// The locks that Linux lists: which processes hold a file, by its inode.
@@ -77,25 +77,25 @@ struct Locks(Option<HashMap<u64, BTreeSet<u32>>>);
 impl Locks {
     fn read(proc_root: &Path) -> Self {
         Self(std::fs::read_to_string(proc_root.join("locks")).ok().map(|list| {
-            let mut holders: HashMap<u64, BTreeSet<u32>> = HashMap::new();
+            let mut owners: HashMap<u64, BTreeSet<u32>> = HashMap::new();
             for line in list.lines() {
                 // `1: FLOCK  ADVISORY  WRITE 1234 103:06:3829894711 0 EOF`. One
                 // that waits for a lock has `->` after its number.
                 let [_, "FLOCK", _, _, pid, file, ..] = line.split_whitespace().collect::<Vec<_>>()[..] else { continue };
                 let inode = file.rsplit(':').next().and_then(|inode| inode.parse().ok());
                 if let (Ok(pid), Some(inode)) = (pid.parse(), inode) {
-                    holders.entry(inode).or_default().insert(pid);
+                    owners.entry(inode).or_default().insert(pid);
                 }
             }
-            holders
+            owners
         }))
     }
 
     /// The processes that have a file locked, as far as the system says which.
     /// None when nobody has.
-    fn holders(&self, file: &Path) -> Option<BTreeSet<u32>> {
+    fn owners(&self, file: &Path) -> Option<BTreeSet<u32>> {
         let listed = match &self.0 {
-            Some(holders) => Some(holders.get(&inode(file)?)?),
+            Some(owners) => Some(owners.get(&inode(file)?)?),
             None => None,
         };
         // Another file system may have a file of the same number.
@@ -191,4 +191,68 @@ fn runs((name, input): &(String, Value), doing: impl Fn(ExternalDoing, Option<St
     }
     let about = ["description", "command", "file_path", "pattern", "query", "url"].iter().find_map(|field| call.input[field].as_str());
     doing(ExternalDoing::Running, short_detail(about.unwrap_or(&transcript::shown(name, input).1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::recorded::{answers, asks, fails, keep, lines, result, tells, CHILD};
+    use super::*;
+
+    const CHAT: &str = "00000000-0000-4000-8000-000000000001";
+
+    fn doing(steps: &[Value]) -> (ExternalDoing, Option<String>) {
+        let activity = at_end(&lines(steps).lines().map(str::to_string).collect::<Vec<_>>());
+        (activity.doing, activity.detail)
+    }
+
+    #[test]
+    fn the_last_steps_say_what_a_conversation_is_doing() {
+        let make = ("run_command", json!({"CommandLine": "make"}));
+        assert_eq!(doing(&[]).0, ExternalDoing::Idle);
+        assert_eq!(doing(&[asks("Build")]).0, ExternalDoing::Thinking);
+        assert_eq!(doing(&[asks("Build"), answers("", std::slice::from_ref(&make))]), (ExternalDoing::Running, Some("make".into())));
+        let done = result("DONE", "Completed At: 2026-12-27T19:00:31+05:00\nCommand exited with code 0.");
+        assert_eq!(doing(&[asks("Build"), answers("", std::slice::from_ref(&make)), done.clone()]).0, ExternalDoing::Thinking);
+        assert_eq!(doing(&[asks("Build"), answers("", std::slice::from_ref(&make)), done, answers("Built.", &[])]).0, ExternalDoing::Idle);
+        assert_eq!(doing(&[asks("Build"), answers("", &[make]), result("CANCELED", "")]).0, ExternalDoing::Idle);
+        assert_eq!(doing(&[asks("Build"), fails("API error (attempt 1): connection reset")]).0, ExternalDoing::Retrying);
+    }
+
+    #[test]
+    fn a_conversation_waits_for_its_subagents() {
+        let begun = result("DONE", &format!("Completed At: 2026-12-27T19:00:31+05:00\nCreated the following subagent:\n{{\n  \"conversationId\":  \"{CHILD}\"\n}}"));
+        let mut steps = vec![asks("Ask it"), answers("", &[("invoke_subagent", json!({"Prompt": "Kiwi", "Role": "Researcher", "TypeName": "self"}))]), begun, answers("It works on it.", &[])];
+        assert_eq!(doing(&steps).0, ExternalDoing::Helping);
+        steps.extend([tells(CHILD, "kiwi"), answers("Kiwi.", &[])]);
+        assert_eq!(doing(&steps).0, ExternalDoing::Idle);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_conversation_is_open_while_its_file_is_locked() {
+        let account = tempfile::tempdir().unwrap();
+        let open = || Antigravity.open_now(&[account.path().to_path_buf()], Path::new("/proc"), 0);
+        keep(account.path(), CHAT, &lines(&[asks("Build")]));
+        assert!(open().is_empty(), "no program has run");
+        let file = account.path().join(PRESENCE).join(format!("{CHAT}.lock"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let locked = File::create(&file).unwrap();
+        assert!(open().is_empty() && !is_open(account.path(), CHAT), "a program that ended leaves the file");
+        locked.lock().unwrap();
+        assert!(is_open(account.path(), CHAT));
+        let [found] = &open()[..] else { panic!("one conversation is open") };
+        assert_eq!((found.id.as_str(), found.doing, &found.pids), (CHAT, ExternalDoing::Thinking, &BTreeSet::from([std::process::id()])));
+        locked.unlock().unwrap();
+        assert!(open().is_empty());
+    }
+
+    #[test]
+    fn a_program_that_waits_for_a_lock_does_not_hold_it() {
+        let proc = tempfile::tempdir().unwrap();
+        std::fs::write(proc.path().join("locks"), "1: FLOCK  ADVISORY  WRITE 1234 103:06:77 0 EOF\n1: -> FLOCK  ADVISORY  WRITE 5678 103:06:77 0 EOF\n2: POSIX  ADVISORY  READ 9 103:06:78 0 EOF\n").unwrap();
+        assert_eq!(Locks::read(proc.path()).0, Some(HashMap::from([(77, BTreeSet::from([1234]))])));
+        assert_eq!(Locks::read(Path::new("/nowhere")).0, None);
+    }
 }
