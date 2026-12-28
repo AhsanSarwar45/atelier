@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
+use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes};
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, TerminalChats, Usage};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -43,8 +43,8 @@ static ABOUT: About = About {
 static MODES: Modes = Modes {
     start: "on-request",
     known: &[
-        Mode { id: "on-request", label: "On request", asks: Asks::NotKnown },
-        Mode { id: "never", label: "Never", asks: Asks::NotKnown },
+        Mode { id: "on-request", label: "On request", asks: Asks::NotKnown, by: ModeBy::Request("on-request") },
+        Mode { id: "never", label: "Never", asks: Asks::NotKnown, by: ModeBy::Request("never") },
     ],
 };
 

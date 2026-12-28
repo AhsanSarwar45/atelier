@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran, Said};
+use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -66,9 +66,9 @@ const RAN: Ran = Ran {
 static MODES: Modes = Modes {
     start: "on-request",
     known: &[
-        Mode { id: "untrusted", label: "Untrusted", asks: Asks::Always },
-        Mode { id: "on-request", label: "On request", asks: Asks::Some },
-        Mode { id: "never", label: "Never", asks: Asks::Never },
+        Mode { id: "untrusted", label: "Untrusted", asks: Asks::Always, by: ModeBy::Request("read-only") },
+        Mode { id: "on-request", label: "On request", asks: Asks::Some, by: ModeBy::Request("agent") },
+        Mode { id: "never", label: "Never", asks: Asks::Never, by: ModeBy::Request("agent-full-access") },
     ],
 };
 

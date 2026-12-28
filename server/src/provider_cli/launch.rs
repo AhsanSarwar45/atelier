@@ -17,6 +17,9 @@ pub struct Ask<'a> {
     /// The user's own program, where the provider has one.
     pub program: Option<&'a Path>,
     pub model: Option<&'a str>,
+    /// The permission mode the user wants. One the agent is asked for once it
+    /// runs may be left out of the start.
+    pub mode: Option<&'a str>,
 }
 
 /// What the started program is given. The account is added by shared code.

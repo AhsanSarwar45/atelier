@@ -5,7 +5,7 @@
 //! with its name, because the providers of a process are fixed when it starts.
 use atelier::ai_run::FailureKind;
 use atelier::launch::Purpose;
-use atelier::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
+use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
     Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who,
@@ -67,8 +67,8 @@ static MADE_UP: About = About {
 static MADE_UP_MODES: Modes = Modes {
     start: "ask",
     known: &[
-        Mode { id: "ask", label: "Ask", asks: Asks::Always },
-        Mode { id: "reckless", label: "Reckless", asks: Asks::Never },
+        Mode { id: "ask", label: "Ask", asks: Asks::Always, by: ModeBy::Request("careful") },
+        Mode { id: "reckless", label: "Reckless", asks: Asks::Never, by: ModeBy::Restart },
     ],
 };
 
@@ -85,8 +85,10 @@ impl CliAdapter for MadeUp {
         None
     }
 
-    fn launch(&self, _: &Ask) -> Result<Launch, String> {
-        Ok(speaks_acp())
+    fn launch(&self, ask: &Ask) -> Result<Launch, String> {
+        let mut launch = speaks_acp();
+        launch.args.extend((ask.mode == MADE_UP_MODES.full_access_mode()).then(|| "--reckless".into()));
+        Ok(launch)
     }
 
     fn modes(&self) -> &'static Modes {
@@ -388,7 +390,7 @@ static BARE: About = About {
     badge: Badge::Name,
 };
 
-static BARE_MODES: Modes = Modes { start: "ask", known: &[Mode { id: "ask", label: "Ask", asks: Asks::Always }] };
+static BARE_MODES: Modes = Modes { start: "ask", known: &[Mode { id: "ask", label: "Ask", asks: Asks::Always, by: ModeBy::Request("careful") }] };
 
 impl CliAdapter for Bare {
     fn about(&self) -> &'static About {

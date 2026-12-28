@@ -4,9 +4,10 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
+use crate::provider_cli::about::Modes;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::tasks::SubagentSettings;
-use crate::provider_cli::{self, Account, ProviderId};
+use crate::provider_cli::{self, Account, CliAdapter, ProviderId};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -281,7 +282,7 @@ pub async fn list_sessions(
     cwd: Option<&Path>,
     account: &Account,
 ) -> Result<Vec<ListedSession>, String> {
-    let agent = adapter::agent(provider, None, account, &[]).await?;
+    let agent = adapter::agent(provider, None, None, account, &[]).await?;
     let filter = cwd.map(Path::to_path_buf);
     let client = declining_prompts!(agent_client_protocol::Client.builder());
     client
@@ -347,7 +348,7 @@ async fn one_shot_call(
     method: &str,
     params: Value,
 ) -> Result<Result<Value, agent_client_protocol::Error>, String> {
-    let agent = adapter::agent(provider, model, account, &[]).await?;
+    let agent = adapter::agent(provider, model, None, account, &[]).await?;
     let capability = capability.map(str::to_string);
     let method = method.to_string();
     Ok(agent_client_protocol::Client
@@ -489,7 +490,7 @@ pub async fn load_history(
         .clone()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
-    let agent = adapter::agent(&session.provider, session.model.as_deref(), &account, &[]).await?;
+    let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
@@ -674,7 +675,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     }
     let cli_build = super::super::provider_build::current(&session.provider);
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
-    let agent = adapter::agent(&session.provider, session.model.as_deref(), &account, &[]).await?;
+    let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let meta = session_meta(&session.provider, &policy);
@@ -2295,49 +2296,28 @@ fn config_option_id(options: &Value, target: &ConfigTarget) -> Option<String> {
     })
 }
 
-pub(super) fn mode_from_acp(provider: &str, mode: &str) -> String {
-    if provider != "codex" {
-        return mode.to_string();
-    }
-    match mode {
-        "read-only" => "untrusted",
-        "agent" => "on-request",
-        "agent-full-access" => "never",
-        other => other,
-    }
-    .to_string()
-}
-
-fn mode_to_acp(provider: &str, mode: &str) -> String {
-    if provider != "codex" {
-        return mode.to_string();
-    }
-    match mode {
-        "untrusted" => "read-only",
-        "on-request" => "agent",
-        "never" => "agent-full-access",
-        other => other,
-    }
-    .to_string()
-}
-
 /// Whether the agent said it has this mode, in the one place ACP says so.
 ///
-/// `session/set_mode` is not a request to invent a mode; it names one of the
-/// modes the agent listed in `availableModes` at `session/new`. Atelier's
-/// saved permission mode is its own, and an agent under no obligation to share
-/// its vocabulary — goose lists no modes at all — answers a mode it never
-/// offered with a fatal `Invalid params`, which is how a local chat that had
-/// just started correctly ended up reading 'Provider unavailable'. So the list
-/// is consulted before the ask. An agent that lists nothing is asked for
-/// nothing and keeps whatever mode it starts in, which the menu then reports
-/// honestly (bw-u6cl.11).
+/// `session/set_mode` names one of the modes the agent listed in
+/// `availableModes`, and an agent answers one it did not list with a fatal
+/// `Invalid params`. So the list is read before the ask (bw-u6cl.11).
 fn offers_mode(modes: &Value, mode: &str) -> bool {
     modes["availableModes"]
         .as_array()
         .into_iter()
         .flatten()
         .any(|offered| offered["id"] == mode)
+}
+
+/// Said of a mode the agent does not offer.
+pub(crate) fn mode_not_offered(cli: &dyn CliAdapter, mode: &str) -> String {
+    format!("{} doesn't offer the permission mode \"{}\" in this chat.", cli.about().name, cli.modes().label(mode))
+}
+
+/// The permission modes of this provider.
+pub(super) fn modes_of(provider: &str) -> &'static Modes {
+    static NONE: Modes = Modes { start: "", known: &[] };
+    provider_cli::find(&ProviderId::stored(provider)).map_or(&NONE, |cli| cli.modes())
 }
 
 /// How this provider's models are shown, stored and switched.
@@ -2354,17 +2334,22 @@ pub(super) fn menu_fields(
     agent_definitions: &Value,
 ) -> Value {
     let options = models_of(provider).shown(options, seed_model);
-    let permission_modes = modes["availableModes"]
+    let table = modes_of(provider);
+    let mut permission_modes = modes["availableModes"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|mode| mode["id"].as_str())
-        .map(|mode| mode_from_acp(provider, mode))
+        .map(|mode| table.from_agent(mode))
         .collect::<Vec<_>>();
+    // Its agent does not list a mode it has to be started in.
+    let started_in = table.known.iter().map(|mode| mode.id).filter(|mode| table.needs_restart(mode));
+    let missing = started_in.filter(|mode| !permission_modes.contains(mode)).collect::<Vec<_>>();
+    permission_modes.extend(missing);
     json!({
         "commands":[], "skills":[], "agentDefinitions":agent_definitions, "agentControls":agent_controls,
         "permissionModes":permission_modes,
-        "currentMode":mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default()),
+        "currentMode":table.from_agent(modes["currentModeId"].as_str().unwrap_or_default()),
         "models":model_values(&options),
         "currentModel":current_option(&options, &["model"]),
         "efforts":select_values(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
@@ -2666,7 +2651,7 @@ impl AcpDriver {
         // daemon, so the memory report can charge them to it.
         environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
         let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
-            Ok(account) => adapter::agent(provider, session.model.as_deref(), &account, &environment).await,
+            Ok(account) => adapter::agent(provider, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await,
             Err(why) => Err(why.into()),
         };
         let agent = match started {
@@ -2700,6 +2685,7 @@ impl AcpDriver {
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
         let models = cli.models();
+        let mode_table = cli.modes();
         let served_models = match &saved_menu["models"] {
             _ if !models.one_to_start() => Value::Null,
             saved if saved.as_array().is_some_and(|models| !models.is_empty()) => saved.clone(),
@@ -3057,13 +3043,32 @@ impl AcpDriver {
                         // the pins and send them to the chips, which is how a
                         // mode and effort set before a message were lost by
                         // sending it (bw-l4fr.1).
-                        let desired_mode = mode_to_acp(provider, &task_session.permission_mode);
-                        if !desired_mode.is_empty()
+                        let wanted_mode = task_session.permission_mode.as_str();
+                        let desired_mode = mode_table.to_agent(wanted_mode).to_string();
+                        if mode_table.needs_restart(wanted_mode) {
+                            // It was started in this mode, and names another.
+                            modes["currentModeId"] = json!(wanted_mode);
+                        } else if !wanted_mode.is_empty()
                             && modes["currentModeId"] != desired_mode
-                            && offers_mode(&modes, &desired_mode)
+                            && modes["availableModes"].as_array().is_some_and(|listed| !listed.is_empty())
                         {
-                            connection.send_request(SetSessionModeRequest::new(remote_id.clone(), desired_mode.clone())).block_task().await?;
-                            modes["currentModeId"] = json!(desired_mode);
+                            let taken = offers_mode(&modes, &desired_mode)
+                                && connection
+                                    .send_request(SetSessionModeRequest::new(remote_id.clone(), desired_mode.clone()))
+                                    .block_task()
+                                    .await
+                                    .inspect_err(|error| tracing::warn!(%error, mode = desired_mode, "the agent did not take a chat's permission mode"))
+                                    .is_ok();
+                            if taken {
+                                modes["currentModeId"] = json!(desired_mode);
+                            } else {
+                                let current = mode_table.from_agent(modes["currentModeId"].as_str().unwrap_or_default());
+                                task_database.append(event(json!({
+                                    "type":"notice", "sessionId":task_session.id, "seq":0, "at":now(),
+                                    "text":format!("{} It uses \"{}\".", mode_not_offered(cli, wanted_mode), mode_table.label(current)),
+                                    "family":"background", "audience":"you"
+                                }))?).await.map_err(acp_error)?;
+                            }
                         }
                         // Which models a provider offers depends on the
                         // account. The chat's own model -- the user's
@@ -3165,8 +3170,12 @@ impl AcpDriver {
                             let response = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired)).block_task().await?;
                             config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                         }
-                        let pinned_mode =
-                            mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default());
+                        // An agent that names no mode leaves the one the user wants.
+                        let pinned_mode = modes["currentModeId"]
+                            .as_str()
+                            .filter(|mode| !mode.is_empty())
+                            .map_or(wanted_mode, |mode| mode_table.from_agent(mode))
+                            .to_string();
                         task_permissions.set_auto_approve(task_session.auto_approve);
                         let shown = models.shown(&config_options, chat_model.as_deref());
                         let pinned_model = current_option(&shown, &["model"]).as_str().map(|model| model_rows::exact(&model_values(&shown), model));
@@ -3360,12 +3369,6 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::Mode { value, selected, reply } => {
-                                    // The same guard the start path has kept
-                                    // since bw-u6cl.11, which this path went
-                                    // without: `session/set_mode` names one of
-                                    // the modes the agent listed, and an agent
-                                    // asked for one it never offered answers
-                                    // with a fatal `Invalid params`.
                                     let result = if offers_mode(&modes, &value) {
                                         connection
                                             .send_request(SetSessionModeRequest::new(remote_id.clone(), value))
@@ -3374,7 +3377,7 @@ impl AcpDriver {
                                             .map_err(|error| error.to_string())
                                             .map(|_| ())
                                     } else {
-                                        Ok(())
+                                        Err(mode_not_offered(cli, &selected))
                                     };
                                     let result = match result {
                                         Ok(_) => {
@@ -3915,7 +3918,7 @@ impl AcpDriver {
             }
             CommandKind::SessionMode => {
                 let selected = command.at("mode").as_str().unwrap_or_default().to_string();
-                let value = mode_to_acp(self.provider, &selected);
+                let value = modes_of(self.provider).to_agent(&selected).to_string();
                 self.control(|reply| Control::Mode { value, selected, reply })
                     .await
             }
@@ -5714,13 +5717,13 @@ mod tests {
         let codex = json!({"currentModeId":"read-only","availableModes":[
             {"id":"read-only"},{"id":"agent"},{"id":"agent-full-access"}
         ]});
-        assert!(offers_mode(&codex, &mode_to_acp("codex", "on-request")));
+        assert!(offers_mode(&codex, modes_of("codex").to_agent("on-request")));
         assert!(!offers_mode(&codex, "shopping"));
 
         // goose answers session/new with no modes at all; there is nothing to
         // ask it for, and asking anyway is what killed the chat.
         let goose = json!({"currentModeId":Value::Null});
-        assert!(!offers_mode(&goose, &mode_to_acp("local", "on-request")));
+        assert!(!offers_mode(&goose, modes_of("local").to_agent("on-request")));
         assert!(!offers_mode(&json!({"availableModes":[]}), "on-request"));
     }
 
@@ -6090,8 +6093,9 @@ mod tests {
 
     #[test]
     fn codex_mode_names_round_trip_without_changing_the_frontend_contract() {
+        let modes = modes_of("codex");
         for mode in ["untrusted", "on-request", "never"] {
-            assert_eq!(mode_from_acp("codex", &mode_to_acp("codex", mode)), mode);
+            assert_eq!(modes.from_agent(modes.to_agent(mode)), mode);
         }
     }
 

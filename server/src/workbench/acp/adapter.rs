@@ -69,8 +69,9 @@ fn run_with(
     bundled: Option<PathBuf>,
     installed: Option<&Path>,
     model: Option<&str>,
+    mode: Option<&str>,
 ) -> Result<(Run, AgentProcess), String> {
-    let launch = cli.launch(&Ask { program: installed, model })?;
+    let launch = cli.launch(&Ask { program: installed, model, mode })?;
     let program = match bundled {
         Some(program) => program,
         None => installed.ok_or_else(|| format!("{} is not installed.", cli.about().name))?.to_path_buf(),
@@ -89,6 +90,7 @@ fn run_with(
 pub async fn agent(
     provider: &str,
     model: Option<&str>,
+    mode: Option<&str>,
     account: &Account,
     environment: &[(&str, String)],
 ) -> Result<AcpAgent, Refusal> {
@@ -97,7 +99,7 @@ pub async fn agent(
         None => None,
         Some(bundled) => Some(find(bundled).ok_or_else(|| not_bundled(cli))?),
     };
-    let (mut run, process) = run_with(cli, bundled, installed_at(cli).as_deref(), model)?;
+    let (mut run, process) = run_with(cli, bundled, installed_at(cli).as_deref(), model, mode)?;
     for (name, value) in environment {
         run.env(name, value);
     }
@@ -180,7 +182,7 @@ mod tests {
 
     /// What the bundled program is started with on an account.
     fn environment(cli: &'static dyn CliAdapter, installed: &str, account: &Account) -> HashMap<OsString, OsString> {
-        let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new(installed)), None).unwrap();
+        let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new(installed)), None, None).unwrap();
         run.unconfirmed(account)
             .unwrap()
             .blocking(Purpose::Agent)
@@ -192,7 +194,7 @@ mod tests {
     #[test]
     fn external_adapter_requires_a_user_provider_runtime() {
         for cli in driven() {
-            assert!(run_with(cli, Some("/bundled".into()), None, None).is_err());
+            assert!(run_with(cli, Some("/bundled".into()), None, None, None).is_err());
         }
     }
 
@@ -225,7 +227,7 @@ mod tests {
 
     #[test]
     fn local_adapter_requires_an_explicit_runtime_model() {
-        let start = |model| run_with(&Local, Some("/bundled".into()), None, model);
+        let start = |model| run_with(&Local, Some("/bundled".into()), None, model, None);
         assert!(start(None).is_err());
         assert!(start(Some("ollama::qwen")).is_ok());
     }
@@ -256,7 +258,7 @@ mod tests {
     fn an_account_without_its_folder_is_an_error() {
         let gone = Added { id: "work".into(), name: "Work".into(), folder: "/no/such/folder".into(), person: None };
         for cli in driven() {
-            let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new("/provider")), None).unwrap();
+            let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new("/provider")), None, None).unwrap();
             let refused = run.unconfirmed(&Account::Added(gone.clone())).unwrap_err();
             assert!(refused.contains("\"Work\""), "{refused}");
         }

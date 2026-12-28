@@ -5,7 +5,8 @@ It resembles no real provider on purpose: the account is a `--home` flag, the
 usage windows have names of their own, and a failure is told in words.
 
   --version | models | whoami | usage | login | logout | update | once
-  serve            an ACP agent on standard input and output
+  serve            an ACP agent on standard input and output. `--reckless`
+                   starts it in a mode it never names, and it asks nothing.
 
 `<home>/who` holds who is signed in, `?` when the program cannot say. The folder
 above this program holds `mkup.jsonl`, one line for each thing that happened,
@@ -61,8 +62,8 @@ def serve():
         return [{'id': 'model', 'name': 'Model', 'category': 'model', 'type': 'select', 'currentValue': model,
                  'options': [{'value': 'small-one', 'name': 'Small One'}, {'value': 'large-one', 'name': 'Large One'}]}]
 
-    def modes(now='ask'):
-        return {'currentModeId': now, 'availableModes': [{'id': 'ask', 'name': 'Ask'}, {'id': 'reckless', 'name': 'Reckless'}]}
+    def modes():
+        return {'currentModeId': 'careful', 'availableModes': [{'id': 'careful', 'name': 'Careful'}]}
 
     for line in sys.stdin:
         message = json.loads(line)
@@ -88,8 +89,8 @@ def serve():
         elif method == 'session/prompt':
             session = params['sessionId']
             text = ''.join(block.get('text', '') for block in params['prompt'])
-            log(event='prompt', text=text, model=model)
-            if 'GRIND' in text:
+            log(event='prompt', text=text, model=model, reckless='--reckless' in words)
+            if 'GRIND' in text and '--reckless' not in words:
                 row = {'toolCallId': 'grind', 'title': 'Grind the coffee', 'kind': 'other', 'rawInput': {'beans': 'all'}}
                 update(session, sessionUpdate='tool_call', status='pending', **row)
                 waiting['ask-1'] = (session, number)

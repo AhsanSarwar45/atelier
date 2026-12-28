@@ -1782,15 +1782,48 @@ impl WorkbenchRegistry {
             "starting" | "thinking" | "streaming" | "running_tool" | "waiting_for_agents" | "waiting_permission"
         );
         if !mid_turn {
-            let driver = self.drivers.write().await.remove(session_id);
-            if let Some(driver) = driver {
-                let (reply, receive) = oneshot::channel();
-                if driver.send(DriverRequest::Retire(reply)).is_ok() {
-                    let _ = receive.await;
-                }
-            }
+            self.retire_agent(session_id).await;
         }
         Ok(json!({"ok":true}))
+    }
+
+    /// Whether this change of mode takes a new start of the agent.
+    async fn mode_needs_restart(&self, command: &Command) -> Result<bool, String> {
+        let Some(session) = self.database.get_session(Self::field(command, "sessionId")?.to_string()).await? else {
+            return Ok(false);
+        };
+        let modes = provider_cli::find(&ProviderId::stored(&session.provider))?.modes();
+        let wanted = Self::field(command, "mode")?;
+        Ok(wanted != session.permission_mode && (modes.needs_restart(wanted) || modes.needs_restart(&session.permission_mode)))
+    }
+
+    /// Start a chat's agent again on what the chat is now set to: when its
+    /// turn ends, or with the next message where no turn is open.
+    async fn restart_agent(&self, session_id: &str) -> Result<(), String> {
+        let session = self.database.get_session(session_id.to_string()).await?;
+        if session.is_some_and(|session| super::status::is_active(&session.state)) {
+            let registry = self.clone();
+            let id = session_id.to_string();
+            tokio::spawn(async move {
+                if let Err(error) = registry.reload(&id, true, true).await {
+                    tracing::warn!(%id, %error, "Could not restart an agent in its new mode");
+                }
+            });
+            return Ok(());
+        }
+        self.retire_agent(session_id).await;
+        Ok(())
+    }
+
+    /// Close a chat's agent. The next message starts another.
+    async fn retire_agent(&self, session_id: &str) {
+        let driver = self.drivers.write().await.remove(session_id);
+        if let Some(driver) = driver {
+            let (reply, receive) = oneshot::channel();
+            if driver.send(DriverRequest::Retire(reply)).is_ok() {
+                let _ = receive.await;
+            }
+        }
     }
 
     async fn pin_saved_session(&self, command: &Command) -> Result<Value, String> {
@@ -1817,7 +1850,17 @@ impl WorkbenchRegistry {
                 return Ok(json!({"ok":true}));
             }
             CommandKind::SessionMode => {
-                session.permission_mode = Self::field(command, "mode")?.to_string();
+                let mode = Self::field(command, "mode")?;
+                let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+                // What its agent offered last, or before any agent, the modes
+                // of its provider.
+                let menu = self.database.offered_menu(session_id.to_string()).await?;
+                let offered = menu["permissionModes"].as_array().filter(|modes| !modes.is_empty());
+                let known = offered.map_or_else(|| cli.modes().find(mode).is_some(), |modes| modes.iter().any(|offered| offered == mode));
+                if !known {
+                    return Err(super::acp::client::mode_not_offered(cli, mode));
+                }
+                session.permission_mode = mode.to_string();
             }
             CommandKind::SessionModel => {
                 let model = Self::field(command, "model")?;
@@ -3078,6 +3121,14 @@ impl WorkbenchRegistry {
                 if command.at("mode") == &json!(super::answering::ATELIER_AUTO) =>
             {
                 Err("Auto-approve is now its own setting. Reload the page to use it.".into())
+            }
+            CommandKind::SessionMode if self.mode_needs_restart(command).await? => {
+                let session_id = Self::field(command, "sessionId")?;
+                self.pin_saved_session(command).await?;
+                if self.has_driver(session_id).await {
+                    self.restart_agent(session_id).await?;
+                }
+                Ok(json!({"ok":true}))
             }
             CommandKind::SessionMode
             | CommandKind::SessionAutoApprove

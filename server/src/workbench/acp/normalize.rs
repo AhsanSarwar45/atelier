@@ -2178,12 +2178,21 @@ impl AcpNormalizer {
                 }
                 events
             }
-            Some("current_mode_update") => vec![self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({"type":"session.pinned","permissionMode":super::client::mode_from_acp(provider, update["currentModeId"].as_str().unwrap_or_default()),"model":Value::Null,"effort":Value::Null,"collaborationMode":Value::Null}),
-            )],
+            Some("current_mode_update") => {
+                let modes = super::client::modes_of(provider);
+                // A mode the agent was started in stays the chat's, whatever
+                // the agent calls itself in it.
+                if self.menu["currentMode"].as_str().is_some_and(|mode| modes.needs_restart(mode)) {
+                    return Vec::new();
+                }
+                let mode = modes.from_agent(update["currentModeId"].as_str().unwrap_or_default());
+                vec![self.envelope(
+                    session_id,
+                    provider,
+                    raw,
+                    json!({"type":"session.pinned","permissionMode":mode,"model":Value::Null,"effort":Value::Null,"collaborationMode":Value::Null}),
+                )]
+            }
             Some("config_option_update") => {
                 let translated = super::client::menu_fields(
                     provider,

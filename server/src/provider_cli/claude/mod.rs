@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
-use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
+use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -54,13 +54,13 @@ static ABOUT: About = About {
 static MODES: Modes = Modes {
     start: "default",
     known: &[
-        Mode { id: "default", label: "Default", asks: Asks::Always },
-        Mode { id: "acceptEdits", label: "Accept edits", asks: Asks::Some },
-        Mode { id: "plan", label: "Plan mode", asks: Asks::Always },
-        Mode { id: "auto", label: "Auto", asks: Asks::Some },
+        Mode { id: "default", label: "Default", asks: Asks::Always, by: ModeBy::Request("default") },
+        Mode { id: "acceptEdits", label: "Accept edits", asks: Asks::Some, by: ModeBy::Request("acceptEdits") },
+        Mode { id: "plan", label: "Plan mode", asks: Asks::Always, by: ModeBy::Request("plan") },
+        Mode { id: "auto", label: "Auto", asks: Asks::Some, by: ModeBy::Request("auto") },
         // It denies what was not approved before, so nothing new runs unasked.
-        Mode { id: "dontAsk", label: "Don't ask", asks: Asks::Some },
-        Mode { id: "bypassPermissions", label: "Bypass permissions", asks: Asks::Never },
+        Mode { id: "dontAsk", label: "Don't ask", asks: Asks::Some, by: ModeBy::Request("dontAsk") },
+        Mode { id: "bypassPermissions", label: "Bypass permissions", asks: Asks::Never, by: ModeBy::Request("bypassPermissions") },
     ],
 };
 

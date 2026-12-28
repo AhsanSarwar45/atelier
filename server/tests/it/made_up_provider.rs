@@ -72,6 +72,30 @@ async fn a_chat_runs_on_it_and_goes_on_after_a_reload() {
     assert_eq!((prompts.len(), prompts[1]["model"].as_str(), prompts[1]["who"].as_str()), (2, Some("small-one"), Some(FIRST)), "{prompts:?}");
 }
 
+/// Its agent never names the mode it was started in, so the chat keeps the one
+/// the user chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mode_it_is_started_in_starts_it_again_and_one_it_lacks_is_refused() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask"})).await;
+    chat.send("Hello").await;
+    chat.rest().await;
+    let refused = app.refusal(json!({"type": "session.mode", "sessionId": chat.id, "mode": "shy"})).await;
+    assert!(refused.contains("Made Up") && refused.contains("shy"), "{refused}");
+    for (mode, says) in [("reckless", "Hello from Made Up."), ("ask", "Ground.")] {
+        chat.command("session.mode", json!({"mode": mode})).await;
+        let mut chat = app.open(&chat.id).await;
+        chat.send("GRIND").await;
+        if mode == "ask" {
+            chat.permit("allow_once").await;
+        }
+        assert_eq!(text(&chat.rest().await), says, "in {mode}");
+        assert_eq!(app.saved(&chat.id).await["permissionMode"], mode);
+    }
+    let started: Vec<_> = log(&app, "prompt").iter().map(|prompt| prompt["reckless"] == true).collect();
+    assert_eq!(started, [false, true, false]);
+}
+
 /// Its adapter reads "The jar is empty until noon." as a usage limit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_only_its_adapter_can_read_is_a_failed_turn() {
