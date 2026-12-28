@@ -31,7 +31,8 @@ use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 
 use crate::launch::Purpose;
-use crate::provider_cli::capabilities::{Choice, SignOut};
+use crate::provider_cli::account::locked_keyring;
+use crate::provider_cli::capabilities::{Choice, LoginUse, SignOut};
 use crate::provider_cli::{Account, CliAdapter, Run, Standing};
 
 /// How long to wait on a program that answers a question, before deciding it
@@ -93,10 +94,10 @@ async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Stan
     run.args(who.args);
     if who.in_a_terminal {
         run.env("NO_COLOR", "1").env("TERM", "xterm-256color");
-        let command = run.unconfirmed(account)?.in_a_terminal(Purpose::Agent);
+        let command = run.unconfirmed(account).await?.in_a_terminal(Purpose::Agent);
         return Ok((who.read)(&asked_on_a_terminal(command, cli.about().name).await?, account));
     }
-    let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
+    let mut command = run.unconfirmed(account).await?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let finished = tokio::time::timeout(ANSWER_WITHIN, command.output())
         .await
@@ -163,7 +164,21 @@ async fn asked_on_a_terminal(command: CommandBuilder, name: &str) -> Result<Stri
 
 /// Sign an account out, the way its provider does it.
 pub async fn sign_out(cli: &'static dyn CliAdapter, account: &Account) -> Result<(), String> {
+    if let Some(keyring) = locked_keyring(cli, account, LoginUse::Remove).await {
+        keyring.unlock().await?;
+    }
+    if let Err(why) = remove_the_login(cli, account).await {
+        // A program can fail once the login is gone, for example at a keyring
+        // it cannot reach and that has no login.
+        if standing(cli, account).await != Standing::SignedOut {
+            return Err(why);
+        }
+    }
     super::profiles::keep_plan(cli, account, None);
+    Ok(())
+}
+
+async fn remove_the_login(cli: &'static dyn CliAdapter, account: &Account) -> Result<(), String> {
     let args = match (cli.accounts().or_refuse()?.sign_out(account), account) {
         (SignOut::Run(args), _) => args,
         (SignOut::Remove(file), Account::Added(added)) => {
@@ -176,7 +191,7 @@ pub async fn sign_out(cli: &'static dyn CliAdapter, account: &Account) -> Result
     };
     let mut run = Run::new(cli)?;
     run.args(args);
-    let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
+    let mut command = run.unconfirmed(account).await?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let name = cli.about().name;
     let finished = tokio::time::timeout(ANSWER_WITHIN, command.output())
@@ -230,6 +245,9 @@ impl SignIns {
     /// on a code that has already scrolled off their screen.
     pub async fn start(&self, cli: &'static dyn CliAdapter, account: &Account) -> Result<Progress, String> {
         let sign_in = cli.accounts().or_refuse()?.sign_in();
+        if let Some(keyring) = locked_keyring(cli, account, LoginUse::Read).await {
+            keyring.unlock().await?;
+        }
         // The directory has to be there before the program is told to keep an
         // identity in it, or the first thing it does is fail to write. The
         // system account names no directory and needs none made.
@@ -242,7 +260,7 @@ impl SignIns {
         // Colour is what the reading below has to undo, and nothing here draws
         // it. Most programs take the hint.
         run.args(sign_in.args).env("NO_COLOR", "1").env("TERM", "xterm-256color");
-        let command = run.unconfirmed(account)?.in_a_terminal(Purpose::Agent);
+        let command = run.unconfirmed(account).await?.in_a_terminal(Purpose::Agent);
 
         let pair = native_pty_system()
             .openpty(PtySize {

@@ -192,7 +192,7 @@ mod tests {
     /// What the bundled program is started with on an account.
     fn environment(cli: &'static dyn CliAdapter, installed: &str, account: &Account) -> HashMap<OsString, OsString> {
         let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new(installed)), None, None).unwrap();
-        run.unconfirmed(account)
+        run.unconfirmed_in_place(account)
             .unwrap()
             .blocking(Purpose::Agent)
             .get_envs()
@@ -268,7 +268,7 @@ mod tests {
         let gone = Added { id: "work".into(), name: "Work".into(), folder: "/no/such/folder".into(), person: None };
         for cli in driven() {
             let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new("/provider")), None, None).unwrap();
-            let refused = run.unconfirmed(&Account::Added(gone.clone())).unwrap_err();
+            let refused = run.unconfirmed_in_place(&Account::Added(gone.clone())).unwrap_err();
             assert!(refused.contains("\"Work\""), "{refused}");
         }
     }

@@ -1,0 +1,8 @@
+#!/bin/sh
+# What `loginctl` says about the user, who is logged in to the desktop of this
+# computer unless `keyring.gone` is there.
+case "$*" in
+  show-user*) if [ -e "$AGY_FAKE_DIR/keyring.gone" ]; then echo; else echo 2; fi ;;
+  show-session*) echo no ;;
+  *) echo "the stand-in for loginctl does not know: $*" >&2; exit 1 ;;
+esac

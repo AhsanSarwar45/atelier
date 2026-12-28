@@ -123,7 +123,13 @@ const PLAINLY: Record<number, string> = {
  * request is given.
  */
 const PASSWORD_WINDOW_DEADLINE_MS = 5 * 60_000;
-const WAITS_FOR_PASSWORD = new Set<WbpCommand['type']>(['sudo.setup', 'sudo.enroll']);
+const WAITS_FOR_PASSWORD = new Set<WbpCommand['type']>([
+  'sudo.setup',
+  'sudo.enroll',
+  // These two may first ask the user to unlock the system keyring.
+  'profile.signin.start',
+  'provider.logout',
+]);
 
 /**
  * Commands that run a provider's own CLI to change plugins, marketplaces or

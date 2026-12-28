@@ -14,6 +14,12 @@ pub(crate) fn from(kind: &str, label: impl Into<String>) -> serde_json::Value {
     json!({"kind": kind, "label": label.into()})
 }
 
+/// `from` for a line that says what the user did just now, such as their answer
+/// to a proposal. A chat it wakes may ask them for something first.
+pub(crate) fn by_the_user(kind: &str, label: impl Into<String>) -> serde_json::Value {
+    json!({"kind": kind, "label": label.into(), "byUser": true})
+}
+
 /// `from` for a line that carries someone's request of the chat, as the
 /// owner's own words do: the main chat's brief and messages to a worker, a
 /// workflow stage's prompt. The drift watcher reads these as what the chat
@@ -134,9 +140,15 @@ async fn deliver(state: &WorkbenchState, session: &str, text: String, from: serd
         }
         let push = Command {
             kind: CommandKind::PromptPush,
-            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session)), ("queuedId".into(), json!(waiting))]),
+            fields: serde_json::Map::from_iter([
+                ("sessionId".into(), json!(session)),
+                ("queuedId".into(), json!(waiting)),
+                ("from".into(), from),
+            ]),
         };
         return match state.registry.execute(&push).await {
+            // Its agent waits for the user first.
+            Ok(reply) if reply["queued"]["pushed"] == false => Delivery::Queued(Some(waiting)),
             Ok(_) => {
                 state.publish_external_sessions().await;
                 Delivery::Sent
@@ -162,9 +174,12 @@ async fn deliver(state: &WorkbenchState, session: &str, text: String, from: serd
             return Delivery::AfterToolCall;
         }
     }
+    let queued = |reply: &serde_json::Value| Delivery::Queued(reply["queued"]["id"].as_str().map(str::to_string));
     if busy && when == When::Urgent {
         // A send during a turn interrupts it, as the user's Send now does.
         match state.registry.execute(&command(CommandKind::PromptSend)).await {
+            // Its agent waits for the user first, and there is no turn.
+            Ok(reply) if reply["queued"]["pushed"] == false => return queued(&reply),
             Ok(_) => {
                 state.publish_external_sessions().await;
                 return Delivery::Interrupted;
@@ -172,11 +187,11 @@ async fn deliver(state: &WorkbenchState, session: &str, text: String, from: serd
             Err(error) => tracing::warn!(chat = session, %error, "a chat's turn could not be interrupted for a message"),
         }
     }
-    let queued = |reply: &serde_json::Value| Delivery::Queued(reply["queued"]["id"].as_str().map(str::to_string));
     let first = if busy { CommandKind::PromptQueue
     } else { CommandKind::PromptSend };
     let error = match state.registry.execute(&command(first)).await {
-        Ok(reply) if busy => return queued(&reply),
+        // A chat between turns queues it when its agent waits for the user first.
+        Ok(reply) if busy || reply["queued"]["pushed"] == false => return queued(&reply),
         Ok(_) => return Delivery::Sent,
         Err(error) => error,
     };

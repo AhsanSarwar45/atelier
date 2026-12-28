@@ -23,7 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use super::provider_defaults::atomic_write;
+use super::store::Session;
 use crate::provider_cli::account::Added;
+use crate::provider_cli::capabilities::{Keyring, LoginUse};
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, SystemFolders};
 
 /// The id of the profile backed by the folder the program uses by itself.
@@ -94,6 +96,17 @@ pub fn account(provider: &str, profile: Option<&str>) -> Result<Account, String>
         return Ok(Account::System);
     }
     ambient().ok_or("The folder that holds the accounts could not be found.")?.account(provider, profile)
+}
+
+/// The keyring this chat's agent waits for before it can start. A user who is
+/// there, and can be `asked` for the password, is told at once that it is gone.
+pub async fn awaited_keyring(session: &Session, asked: bool) -> Option<&'static dyn Keyring> {
+    use crate::provider_cli::account::{locked_keyring, unreadable_keyring};
+    let (cli, account) = (adapter(&session.provider).ok()?, account(&session.provider, session.profile.as_deref()).ok()?);
+    match asked {
+        true => locked_keyring(cli, &account, LoginUse::Read).await,
+        false => unreadable_keyring(cli, &account).await,
+    }
 }
 
 /// The plan kept for an account, whose provider named it when a conversation

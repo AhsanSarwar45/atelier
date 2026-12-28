@@ -2,7 +2,9 @@
 //!
 //! Only the CLI is a stand-in: `tests/fixtures/agy/agy` answers with the
 //! messages the real one sent. No network, account or model is needed, and
-//! nothing outside a temporary folder is read or written.
+//! nothing outside a temporary folder is read or written. The system keyring
+//! is a stand-in as well, so the user of this computer is never asked for its
+//! password.
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -52,9 +54,14 @@ pub(crate) async fn app_with(prepare: impl FnOnce(&Path)) -> App {
 
 /// The app, whichever providers it offers.
 pub(crate) async fn any_app(prepare: impl FnOnce(&Path)) -> App {
+    app_from(this_app(), |root, _| prepare(root)).await.expect("the app says Ready.")
+}
+
+/// The app these tests are built with.
+pub(crate) fn this_app() -> Command {
     let mut program = Command::new(env!("CARGO_BIN_EXE_atelier"));
     program.args(["run", "--no-browser"]);
-    app_from(program, |root, _| prepare(root)).await.expect("the app says Ready.")
+    program
 }
 
 /// The app as `program` starts it, or nothing when it ends before it is ready.
@@ -83,8 +90,10 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
             program.env_remove(name);
         }
     }
+    let path = std::env::join_paths(std::iter::once(fixtures.join("keyring")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
     program
         .envs(crate::no_installed_programs())
+        .env("PATH", path)
         .env("ATELIER_DATA_DIR", root.join("data"))
         .env("XDG_DATA_HOME", root.join("data"))
         .env("HOME", root.join("home"))
