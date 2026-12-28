@@ -49,5 +49,15 @@
     "streams": true,
     "several_parts": true,
     "without_chrome": true
+  },
+  "youtube-live": {
+    "date": "2026-12-28",
+    "how": "A disposable instance searched YouTube for the topics without an account: 11 videos came from phrases and 3 from the new uploads of creators within 70 seconds. 10 of them and one older video were then opened: details, and the first 64 kB of video and audio of each (11 of 11 answered, in 2.4 to 4 s). 6 of the 10 have captions, from the uploader or from YouTube's recognition; yt-dlp confirmed that the other 4 have none. The captions of 5 videos were loaded with the first identity, and of 4 with the identity that has none, where they came from another one.",
+    "videos": 11,
+    "search": true,
+    "uploads": true,
+    "details": true,
+    "captions": true,
+    "streams": true
   }
 }
