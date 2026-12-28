@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -8,8 +8,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const SCRIPTS = resolve(process.cwd(), 'scripts');
 const TARGET = 'x86_64-unknown-linux-gnu';
-const PROVIDERS = readdirSync(join(SCRIPTS, 'providers'), { withFileTypes: true })
-  .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+// A provider whose own program speaks ACP has no adapter to build.
+const PROVIDERS = readdirSync(join(SCRIPTS, 'providers'))
+  .filter(id => existsSync(join(SCRIPTS, 'providers', id, 'adapter'))).sort();
 const PINS = Object.fromEntries(PROVIDERS.map(id => [
   id, JSON.parse(readFileSync(join(SCRIPTS, 'providers', id, 'adapter', 'pin.json'), 'utf8')) as Record<'program' | 'version' | 'commit', string>,
 ]));
