@@ -1117,14 +1117,7 @@ pub fn widget_specs(text: &str) -> Vec<Value> {
 fn image(cwd: &Path, named: &Value, fallback: &str) -> Option<Value> {
     let root = fs::canonicalize(cwd).ok()?;
     let path = fs::canonicalize(root.join(named["path"].as_str()?)).ok()?;
-    let allowed = path.starts_with(&root)
-        || path.parent().and_then(Path::parent) == Some(std::env::temp_dir().as_path())
-            && path
-                .parent()
-                .and_then(Path::file_name)
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("atelier-codex-images-"));
-    if !allowed {
+    if !path.starts_with(&root) {
         return None;
     }
     let bytes = fs::read(path).ok()?;

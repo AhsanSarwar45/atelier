@@ -6,8 +6,8 @@
 //! `LIKE` over the `message` table could not see them (bw-21a2.1).
 //!
 //! So the index reads both. A chat whose events are stored is indexed from
-//! them, a little at a time as they arrive; a chat that is only a Claude record
-//! or a Codex rollout is indexed from that file, again whenever the file
+//! them, a little at a time as they arrive; a chat that only its
+//! provider has a record of is indexed from that file, again whenever the file
 //! changes. What is kept is what a person would search for: the title, what
 //! they said, what the agent said, and the commands and paths its tools were
 //! given — not tool output, which is most of every record and none of what
@@ -22,19 +22,19 @@
 
 use super::search_query::{Field, Query, Term};
 use super::store::SearchHit;
+use crate::provider_cli::records::{Place, Words as Reading};
+use crate::provider_cli;
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The account directories of one provider, `claude` or `codex`, asked again on
-/// every pass so an account added while the app runs is read too.
+/// The account directories of one provider, asked again on every pass so an account added while the app runs is read too.
 pub type AccountDirs = Arc<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
 const SCHEMA: &str = r#"
@@ -1148,6 +1148,31 @@ impl Kind {
     }
 }
 
+/// The record files of every provider, by provider and the chat's id in lower
+/// case.
+struct RecordFiles(HashMap<&'static str, OfProvider>);
+
+struct OfProvider {
+    reading: Reading,
+    paths: HashMap<String, PathBuf>,
+}
+
+impl RecordFiles {
+    fn find(accounts: &AccountDirs) -> Self {
+        let found = provider_cli::all().iter().filter_map(|cli| {
+            let (provider, records) = (cli.about().id, cli.records().yes()?);
+            let paths = unique(accounts(provider)).iter().flat_map(|account| records.every(account)).collect();
+            Some((provider, OfProvider { reading: records.words(), paths }))
+        });
+        Self(found.collect())
+    }
+
+    fn of(&self, provider: &str, external_id: Option<&str>) -> Option<(&Path, Reading)> {
+        let records = self.0.get(provider)?;
+        Some((records.paths.get(&external_id?.to_lowercase())?, records.reading))
+    }
+}
+
 /// Bring one chat's rows up to date. `Some` names where the words came from
 /// when any were read; `None` means nothing had changed.
 fn index_session(
@@ -1193,8 +1218,8 @@ fn index_session(
             .and_then(|mut statement| statement.query_row([&session.id], |row| row.get(0)))
             .map_err(text)?;
         (Some(Kind::Events), seq.to_string(), None)
-    } else if let Some(path) = records.path_for(&session.provider, session.external_id.as_deref()) {
-        (Some(Kind::Record), stamp(path), Some(path))
+    } else if let Some(record) = records.of(&session.provider, session.external_id.as_deref()) {
+        (Some(Kind::Record), stamp(record.0), Some(record))
     } else {
         (None, String::new(), None)
     };
@@ -1205,16 +1230,15 @@ fn index_session(
     let known_stamp = known.map(|known| known.mark.split('@').next().unwrap_or_default());
     let mut words_current = same_kind && known_stamp == Some(mark.as_str());
     let mut mark = mark;
-    // A Claude record is read whole, since a conversation is put in order from
-    // the file entire. One being written to right now would be read whole again
-    // every pass for as long as it runs, so a record already indexed waits
-    // until it has been quiet a minute; its old words stand meanwhile
-    // (bw-69sa.3).
+    // A record that is read whole every time would be read again on every pass
+    // for as long as its chat runs, so one already indexed waits until it has
+    // been quiet a minute; its old words stand meanwhile (bw-69sa.3).
     if !words_current
         && same_kind
         && kind == Some(Kind::Record)
-        && session.provider != "codex"
-        && record.is_some_and(|path| still_being_written(path, RECORD_SETTLES))
+        && record.is_some_and(|(path, reading)| {
+            matches!(reading, Reading::Whole(_)) && still_being_written(path, RECORD_SETTLES)
+        })
     {
         words_current = true;
         mark = known.map(|known| known.mark.clone()).unwrap_or_default();
@@ -1334,28 +1358,27 @@ fn index_session(
                 }
             }
             Some(Kind::Record) => {
-                let path = record.expect("a record kind has its path");
-                let events = if session.provider == "codex" {
-                    // A rollout is only ever appended to, so one that grew is
-                    // read from where the last pass stopped. One that shrank
-                    // was rewritten and is read whole (bw-69sa.3).
-                    let resume = same_kind
-                        .then(|| known.and_then(|known| read_until(&known.mark)))
-                        .flatten()
-                        .filter(|(offset, _)| {
-                            fs::metadata(path).is_ok_and(|meta| meta.len() >= *offset)
-                        });
-                    if resume.is_none() {
+                let (path, reading) = record.expect("a record kind has its record");
+                let events = match reading {
+                    Reading::Whole(read) => {
                         words.reset();
+                        read(path)
                     }
-                    let (offset, line) = resume.unwrap_or((0, 0));
-                    let (events, offset, line) = rollout_events(path, offset, line);
-                    mark = format!("{mark}@{offset}:{line}");
-                    events
-                } else {
-                    // A Claude record is put in order from the whole file.
-                    words.reset();
-                    crate::provider_cli::adapters::claude::history::searchable_events(path)
+                    // One that grew is read from where the last pass stopped.
+                    // One that shrank was rewritten and is read whole
+                    // (bw-69sa.3).
+                    Reading::Onward(read) => {
+                        let stopped = same_kind
+                            .then(|| known.and_then(|known| read_until(&known.mark)))
+                            .flatten()
+                            .filter(|stopped| fs::metadata(path).is_ok_and(|meta| meta.len() >= stopped.byte));
+                        if stopped.is_none() {
+                            words.reset();
+                        }
+                        let (events, stopped) = read(path, stopped.unwrap_or_default());
+                        mark = format!("{mark}@{}:{}", stopped.byte, stopped.line);
+                        events
+                    }
                 };
                 for event in &events {
                     words.apply(event)?;
@@ -1377,6 +1400,13 @@ fn index_session(
     Ok(read)
 }
 
+/// Where the last pass stopped in a record, as a mark holds it after `@`.
+fn read_until(mark: &str) -> Option<Place> {
+    let (_, until) = mark.split_once('@')?;
+    let (byte, line) = until.split_once(':')?;
+    Some(Place { byte: byte.parse().ok()?, line: line.parse().ok()? })
+}
+
 /// How long a record already indexed must be left alone before it is read
 /// whole again.
 const RECORD_SETTLES: Duration = Duration::from_secs(60);
@@ -1387,13 +1417,6 @@ fn still_being_written(path: &Path, settles: Duration) -> bool {
         .ok()
         .and_then(|modified| modified.elapsed().ok())
         .is_some_and(|quiet| quiet < settles)
-}
-
-/// Where the last pass stopped in a rollout: its byte offset and line number.
-fn read_until(mark: &str) -> Option<(u64, usize)> {
-    let (_, until) = mark.split_once('@')?;
-    let (offset, line) = until.split_once(':')?;
-    Some((offset.parse().ok()?, line.parse().ok()?))
 }
 
 /// A file's size and modification time: when neither moved, nothing in it did.
@@ -1669,169 +1692,12 @@ fn tool_words(event: &Value) -> String {
     }
 }
 
-/// Where each provider keeps the record of a chat, found once per pass.
-struct RecordFiles {
-    claude: HashMap<String, PathBuf>,
-    codex: HashMap<String, PathBuf>,
-}
-
-impl RecordFiles {
-    fn find(accounts: &AccountDirs) -> Self {
-        let mut claude = HashMap::new();
-        for directory in unique(accounts("claude")) {
-            for path in crate::provider_cli::adapters::claude::history::record_paths(&directory) {
-                if let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    claude.insert(id.to_lowercase(), path.clone());
-                }
-            }
-        }
-        let mut codex = HashMap::new();
-        for home in unique(accounts("codex")) {
-            for folder in ["sessions", "archived_sessions"] {
-                walk_rollouts(&home.join(folder), &mut codex);
-            }
-        }
-        Self { claude, codex }
-    }
-
-    fn path_for(&self, provider: &str, external_id: Option<&str>) -> Option<&Path> {
-        let id = external_id?.to_lowercase();
-        match provider {
-            "claude" => self.claude.get(&id),
-            "codex" => self.codex.get(&id),
-            _ => None,
-        }
-        .map(PathBuf::as_path)
-    }
-}
-
 fn unique(directories: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     directories
         .into_iter()
         .filter(|directory| seen.insert(directory.clone()))
         .collect()
-}
-
-/// Codex files a rollout by date, `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`;
-/// the id is the last 36 characters of the name.
-fn walk_rollouts(directory: &Path, found: &mut HashMap<String, PathBuf>) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk_rollouts(&path, found);
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-            continue;
-        };
-        if !stem.starts_with("rollout-") || path.extension().is_none_or(|ext| ext != "jsonl") {
-            continue;
-        }
-        if let Some(id) = stem.get(stem.len().saturating_sub(36)..) {
-            if uuid::Uuid::parse_str(id).is_ok() {
-                found.insert(id.to_lowercase(), path);
-            }
-        }
-    }
-}
-
-/// A Codex rollout's words, as the same events a stored chat would hold.
-///
-/// Only `response_item` rows: the user's words are written twice, once there
-/// and once as an `event_msg`, and the rows that are neither are reasoning,
-/// token counts and tool output.
-/// The words in a rollout from byte `offset`, which begins line `line`.
-///
-/// Only whole lines are read: one still being written is left for the next
-/// pass, which starts at the returned offset and line.
-fn rollout_events(path: &Path, offset: u64, line: usize) -> (Vec<Value>, u64, usize) {
-    use std::io::{Seek, SeekFrom};
-    let mut events = Vec::new();
-    let Ok(mut file) = fs::File::open(path) else {
-        return (events, offset, line);
-    };
-    if file.seek(SeekFrom::Start(offset)).is_err() {
-        return (events, offset, line);
-    }
-    let mut reader = BufReader::new(file);
-    let (mut offset, mut number) = (offset, line);
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        match reader.read_until(b'\n', &mut bytes) {
-            Ok(read) if read > 0 && bytes.ends_with(b"\n") => {
-                offset += read as u64;
-                number += 1;
-            }
-            _ => break,
-        }
-        let number = number - 1;
-        let Ok(line) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        if !line.contains("\"response_item\"") {
-            continue;
-        }
-        let Ok(row) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        if row["type"] != "response_item" {
-            continue;
-        }
-        let at = row["timestamp"].as_str().unwrap_or_default();
-        let payload = &row["payload"];
-        let id = format!("rollout:{number}");
-        match payload["type"].as_str().unwrap_or_default() {
-            "message" => {
-                let role = payload["role"].as_str().unwrap_or_default();
-                if role != "user" && role != "assistant" {
-                    continue;
-                }
-                let said = payload["content"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|part| part["text"].as_str())
-                    .filter(|words| {
-                        !words.trim().is_empty()
-                            && (role != "user" || !crate::provider_cli::adapters::codex::history::machine_context(words))
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if said.is_empty() {
-                    continue;
-                }
-                events.push(json!({"type":"message.started","messageId":id,"role":role,"at":at}));
-                events.push(json!({"type":"text.delta","messageId":id,"text":said,"at":at}));
-            }
-            kind @ ("function_call" | "custom_tool_call" | "local_shell_call") => {
-                let input = match (&payload["arguments"], &payload["input"], &payload["action"]) {
-                    (Value::String(arguments), _, _) => serde_json::from_str::<Value>(arguments)
-                        .ok()
-                        .filter(Value::is_object)
-                        .unwrap_or_else(|| json!({"command": arguments})),
-                    (_, Value::String(input), _) => json!({"command": input}),
-                    (_, _, action) if action.is_object() => action.clone(),
-                    _ => json!({}),
-                };
-                let call = payload["call_id"]
-                    .as_str()
-                    .map(str::to_string)
-                    .unwrap_or(id);
-                events.push(json!({
-                    "type":"tool.started", "toolCallId":call,
-                    "name":payload["name"].as_str().unwrap_or(kind),
-                    "input":input, "at":at
-                }));
-            }
-            _ => {}
-        }
-    }
-    (events, offset, number)
 }
 
 #[cfg(test)]

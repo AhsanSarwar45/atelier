@@ -5,6 +5,7 @@ pub mod doing_hook;
 mod endings;
 pub mod history;
 mod lines;
+mod maintenance;
 mod mcp;
 mod once;
 mod plugins;
@@ -25,7 +26,7 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -192,6 +193,10 @@ impl CliAdapter for Claude {
     }
 
     fn terminal_chats(&self) -> Support<dyn TerminalChats> {
+        Support::Yes(&Claude)
+    }
+
+    fn maintenance(&self) -> Support<dyn Maintenance> {
         Support::Yes(&Claude)
     }
 

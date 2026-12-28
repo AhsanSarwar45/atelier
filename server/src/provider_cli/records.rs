@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -30,6 +30,24 @@ pub trait Records: Send + Sync {
     /// The newest copy of a record that was found before, where moving a chat
     /// leaves an old one behind.
     fn newest(&self, record: &Path) -> PathBuf;
+    /// The record of every chat of an account, by the chat's id in lower case.
+    fn every(&self, account: &Path) -> Vec<(String, PathBuf)>;
+    /// The chat goes on in the folder `to` instead of `from`. Put its record
+    /// where the agent looks for it there.
+    fn moved(&self, account: &Path, chat: &str, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// Every chat of an account that its records name, wherever it was started
+    /// and whoever began it.
+    fn list(&self, account: &Path) -> Result<Vec<Listed>, String>;
+    /// Whether the agent, asked for its chats, can name one that `list` does
+    /// not.
+    fn agent_lists_more(&self) -> bool;
+    /// How a record says who began its chat, for a saved chat that `list` no
+    /// longer names. None when `list` names every chat that has a record.
+    fn begun_by(&self) -> Option<BegunByOf>;
+    /// How the words said in a chat are read from its record, for the search.
+    fn words(&self) -> Words;
+
     /// Whose a file is that was written in one of `folders`.
     fn owner(&self, folder: &Path, written: &Path) -> Option<Owner>;
     /// The folder the chats of an [`Owner::place`] work in.
@@ -68,6 +86,46 @@ pub trait Records: Send + Sync {
     /// The file a command goes on writing to, where its answer says that it was
     /// sent to the background.
     fn background_output(&self, answer: &str) -> Option<PathBuf>;
+}
+
+/// A chat that the records of an account name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// Its id at the provider.
+    pub id: String,
+    pub name: Option<String>,
+    /// The folder it was begun in.
+    pub cwd: Option<String>,
+    pub branch: Option<String>,
+    /// When something last happened in it.
+    pub last_active_at: Option<String>,
+    /// When the user last wrote in it.
+    pub last_spoke_at: Option<String>,
+    /// `person`, `agent` or `unknown`.
+    pub begun_by: &'static str,
+}
+
+/// How a record says who began its chat: `person`, `agent` or `unknown`.
+pub type BegunByOf = fn(record: &Path) -> &'static str;
+
+/// How the words said in a chat are read from its record, as the events that a
+/// stored chat holds.
+#[derive(Clone, Copy)]
+pub enum Words {
+    /// The whole record every time, because its lines are not in the order of
+    /// the chat.
+    Whole(fn(record: &Path) -> Vec<Value>),
+    /// From where the last reading stopped, because lines are only ever added
+    /// at its end. Answers where this reading stopped.
+    Onward(fn(record: &Path, from: Place) -> (Vec<Value>, Place)),
+}
+
+/// A place between two lines of a record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub byte: u64,
+    /// The number of lines before it.
+    pub line: usize,
 }
 
 /// Whose a written file is.

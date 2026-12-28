@@ -651,14 +651,12 @@ impl Cleaner {
                 Err(error) => fail(&mut report, error),
             }
         }
-        // Threads Codex's own agents began are no chat of the app's, so no
-        // rule ever matches them; they go at the age the youngest rule that
+        // The chats a provider's own agents began are no chats of the app's, so
+        // no rule ever matches them; they go at the age the youngest rule that
         // removes chats names, and never without such a rule.
         let youngest = rules.iter().filter(|rule| rule.enabled && rule.delete.removes() && rule.conditions.is_none() && rule.project_id.is_none()).map(Rule::days).min();
-        let codex_bytes = match youngest {
-            Some(days) => {
-                super::codex_sweep::sweep_every_home(registry, Duration::from_secs(u64::from(days) * 86_400)).await
-            }
+        let swept_bytes = match youngest {
+            Some(days) => super::maintenance::sweep(registry, Duration::from_secs(u64::from(days) * 86_400)).await,
             None => 0,
         };
         for id in &plan.trim {
@@ -689,9 +687,9 @@ impl Cleaner {
         report.images = images + swept_images;
         report.files = files + swept_files;
         self.reclaim(registry).await;
-        // The Codex homes are not among what `disk_bytes` measures; what the
-        // sweep gave back is measured on their own files and added here.
-        report.bytes = before.saturating_sub(self.disk_bytes()) + codex_bytes;
+        // The providers' folders are not among what `disk_bytes` measures; what
+        // the sweep gave back is measured on their own files and added here.
+        report.bytes = before.saturating_sub(self.disk_bytes()) + swept_bytes;
         self.record(report)
     }
 
@@ -885,24 +883,11 @@ impl Cleaner {
             // provider's record; only the archive goes.
             let reopened = registry
                 .database()
-                .session_by_external_id(external.clone())
+                .session_by_external_id(external)
                 .await?
                 .is_some_and(|live| live.provider == session.provider);
             if !reopened {
-                super::acp::client::delete_session(&session).await?;
-                // As a person's delete does: Codex's own delete leaves the
-                // thread's rows and files, and the archive goes either way.
-                if session.provider == "codex" {
-                    let home = registry.account_dir(&session.provider, session.profile.as_deref());
-                    let thread = external.clone();
-                    let forgotten = tokio::task::spawn_blocking(move || super::codex_sweep::forget_thread(&home, &thread))
-                        .await
-                        .map_err(|error| error.to_string())
-                        .and_then(|forgotten| forgotten);
-                    if let Err(error) = forgotten {
-                        tracing::warn!(%error, id, "Codex thread not removed");
-                    }
-                }
+                super::maintenance::delete(registry, &session).await?;
             }
         }
         let assets: HashSet<String> = chat_store::archived_chats(&self.archive)

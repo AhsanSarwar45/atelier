@@ -2170,8 +2170,8 @@ impl WorkbenchRegistry {
     }
 
     /// Move an idle chat to another checkout of its project. The agent is
-    /// retired so the next message starts it in the new folder, and Claude's
-    /// record of the conversation is copied to where Claude looks for it there.
+    /// retired so the next message starts it in the new folder, where its
+    /// provider has to find the record of the conversation.
     pub(super) async fn move_chat(&self, session: &crate::workbench::store::Session, target: &Path) -> Result<(), String> {
         let session_id = session.id.as_str();
         if Self::working(&session.state) {
@@ -2190,15 +2190,11 @@ impl WorkbenchRegistry {
                 .await
                 .map_err(|_| format!("provider for {session_id} stopped before moving"))??;
         }
-        if let (true, Some(external)) = (session.provider == "claude", session.external_id.as_deref()) {
-            let config = self.account_dir("claude", session.profile.as_deref());
-            let file = format!("{external}.jsonl");
-            let from = super::worktrees::claude_folder(&config, Path::new(&session.cwd)).join(&file);
-            if from.is_file() {
-                let into = super::worktrees::claude_folder(&config, target);
-                std::fs::create_dir_all(&into).map_err(|error| format!("could not copy the conversation: {error}"))?;
-                std::fs::copy(&from, into.join(&file)).map_err(|error| format!("could not copy the conversation: {error}"))?;
-            }
+        if let (Some(records), Some(external)) = (super::records::of(&session.provider), session.external_id.as_deref()) {
+            let account = self.account_dir(&session.provider, session.profile.as_deref());
+            records
+                .moved(&account, external, Path::new(&session.cwd), target)
+                .map_err(|error| format!("could not copy the conversation: {error}"))?;
         }
         self.database.move_session(session_id.to_string(), target.display().to_string()).await?;
         // Says where the chat now works, as a profile switch does: the live
@@ -2909,26 +2905,7 @@ impl WorkbenchRegistry {
                     .get_session(session_id.to_string())
                     .await?
                     .ok_or_else(|| format!("no session {session_id}"))?;
-                // A chat its provider never named has no provider record to
-                // delete; only the app's own copy is left to remove.
-                if let Some(external_id) = session.external_id.clone() {
-                    super::acp::client::delete_session(&session).await?;
-                    // Codex's delete only archives the thread; its rows,
-                    // rollout and images stay unless removed here. The chat
-                    // has been removed either way, so a failure is only logged.
-                    if session.provider == "codex" {
-                        let home = self.account_dir("codex", session.profile.as_deref());
-                        let forgotten = tokio::task::spawn_blocking(move || {
-                            super::codex_sweep::forget_thread(&home, &external_id)
-                        })
-                        .await
-                        .map_err(|error| error.to_string())
-                        .and_then(|forgotten| forgotten);
-                        if let Err(error) = forgotten {
-                            tracing::warn!(%error, session_id, "Codex thread not removed");
-                        }
-                    }
-                }
+                super::maintenance::delete(self, &session).await?;
                 self.database.delete_session(session_id.to_string()).await?;
                 Ok(json!({"ok":true}))
             }
@@ -3244,7 +3221,7 @@ impl WorkbenchRegistry {
      * Send a queued message now, into a chat in the middle of a turn.
      *
      * Nothing is handed to an agent that is busy. A provider given a line
-     * mid-turn only queues it behind what it is running — Claude reads it
+     * mid-turn may only queue it behind what it is running, to be read
      * once a five-minute command has finished — and a queue inside the
      * provider dies with the provider: Stop ends the process, and the line
      * the user was shown as sent was never read (bw-fhyi).
@@ -3287,7 +3264,7 @@ impl WorkbenchRegistry {
     /**
      * Send a queued message into a turn without ending the subagents it started.
      *
-     * The cancel `send_now` ends a turn with also ends, in Claude, every subagent
+     * The cancel `send_now` ends a turn with can also end every subagent
      * the chat started, so a user who only wanted to redirect the main
      * agent lost all of its subagents' work. With subagents open, the main agent's
      * running tools are stopped instead, and the message is steered into the

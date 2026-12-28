@@ -142,7 +142,8 @@ What the methods answer:
 | `plugins` | How are its plugins listed, installed and removed? |
 | `agent_files` | Where does it read instructions, skills, commands and hooks? |
 | `records` | Where does it keep its chats, and how are they read? |
-| `terminal_chats` | Which chats are open in a terminal, and which command opens one? |
+| `terminal_chats` | Which chats are open in a terminal, and what is each one doing? |
+| `maintenance` | What maintenance do its files need, and what does a deleted chat leave behind? |
 | `one_shot` | How does it answer one prompt with no chat, and how is the conversation of such a run removed? |
 
 The tests in `server/tests/it/made_up_provider.rs` add two made-up providers

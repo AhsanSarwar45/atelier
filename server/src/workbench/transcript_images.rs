@@ -1,9 +1,9 @@
 //! Images leave the transcripts of chats an agent ran, once the run is over.
 //!
 //! A provider writes every image it sees or makes into its own record as
-//! base64, and Codex writes each one twice — the tool's answer and the item
-//! that finished. Scripts that run `codex exec` from an Atelier chat use the
-//! app's profile, so their records land in the app's data: one image
+//! base64, some of them twice: in the tool's answer and in the item that
+//! finished. Scripts that run a provider's program from an Atelier chat use
+//! the app's profile, so their records land in the app's data: one image
 //! generator filled 31 GB in a week, every byte of it images nobody reads
 //! again (bw-zubih.1). Nobody opens or resumes those chats; they are out of
 //! the chat list (bw-6usxb). So once a record has been left alone for a while,
@@ -12,11 +12,10 @@
 //! provider wrote, and an image field still holds an image.
 //!
 //! Only records in the app's own profiles are touched, and only ones an agent
-//! began — Codex threads `begun_by` calls the agents', and Claude's subagent
-//! records. A person's chats keep their images.
+//! began (`Maintenance::records_by_agents`). A person's chats keep their images.
 
 use base64::Engine;
-use serde_json::{json, Value};
+use serde_json::Value;
 use crate::maintenance::{Pace, Paced};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
@@ -149,7 +148,7 @@ impl Sweeper {
         if !self.passing {
             self.passing = true;
             self.swept = Swept::default();
-            let records = agent_records(profiles);
+            let records = super::maintenance::records_by_agents(profiles);
             self.waiting = records.iter().cloned().collect();
             self.found = records.into_iter().collect();
             return None;
@@ -209,49 +208,6 @@ impl Sweeper {
         }
         self.passing = false;
         Some(std::mem::take(&mut self.swept))
-    }
-}
-
-/// Every record in the app's profiles that an agent began.
-fn agent_records(profiles: &Path) -> Vec<PathBuf> {
-    let mut records = Vec::new();
-    for account in children(&profiles.join("codex")) {
-        let mut rollouts = Vec::new();
-        jsonl_under(&account.join("sessions"), 4, &mut rollouts);
-        records.extend(rollouts.into_iter().filter(|path| {
-            crate::provider_cli::adapters::codex::history::begun_by(&json!({"path": path.to_string_lossy()})) == "agent"
-        }));
-    }
-    for account in children(&profiles.join("claude")) {
-        for project in children(&account.join("projects")) {
-            for chat in children(&project) {
-                jsonl_under(&chat.join("subagents"), 0, &mut records);
-            }
-        }
-    }
-    records
-}
-
-fn children(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path())
-        .collect()
-}
-
-fn jsonl_under(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() && depth > 0 => jsonl_under(&path, depth - 1, found),
-            Ok(kind) if kind.is_file() && path.extension().is_some_and(|e| e == "jsonl") => {
-                found.push(path)
-            }
-            _ => {}
-        }
     }
 }
 
@@ -372,8 +328,8 @@ fn strip_value(value: &mut Value, depth: usize) -> bool {
             let mut retyped = false;
             for (key, field) in fields.iter_mut() {
                 if let Some(stand_in) = field.as_str().and_then(stand_in_for) {
-                    // Claude names the kind beside the bytes; the stand-in is
-                    // a PNG whatever the original was.
+                    // A record may name the kind beside the bytes; the stand-in
+                    // is a PNG whatever the original was.
                     retyped |= key == "data" && !stand_in.starts_with("data:");
                     *field = Value::String(stand_in);
                     changed = true;
@@ -424,6 +380,7 @@ fn is_image(data: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn image() -> String {
         let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10];

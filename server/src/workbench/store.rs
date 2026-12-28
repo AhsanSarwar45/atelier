@@ -3893,21 +3893,11 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
             )?;
         }
     }
-    // Whether the app approves the chat's tool requests. It used to be a
-    // permission mode of its own, `atelierAuto`, which could not be on while
-    // the chat was in plan mode. A chat that was in it keeps approving, in
-    // the asking mode the provider was actually left in.
     if !columns(transaction, "session")?
         .iter()
         .any(|name| name == "auto_approve")
     {
-        transaction.execute_batch(
-            r#"ALTER TABLE session ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;
-               UPDATE session
-               SET auto_approve = 1,
-                   permission_mode = CASE provider WHEN 'claude' THEN 'default' ELSE 'on-request' END
-               WHERE permission_mode = 'atelierAuto';"#,
-        )?;
+        legacy_names::take_auto_approve_out_of_the_mode(transaction)?;
     }
     // Orchestrator chats and their workers (docs/designs/orchestrator-workers.md).
     if !columns(transaction, "session")?

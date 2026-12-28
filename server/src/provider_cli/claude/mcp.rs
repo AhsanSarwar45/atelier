@@ -161,6 +161,11 @@ impl Mcp for Claude {
         })
     }
 
+    /// A project turns the servers of an account off in `~/.claude.json`.
+    fn in_account(&self, source: &str) -> bool {
+        source == LOCAL || source == USER
+    }
+
     fn changed(&self) {
         loaded_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
     }

@@ -3,16 +3,17 @@
 
 use std::collections::VecDeque;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
-use super::history;
+use super::{history, listing, words};
 use super::normalize::{replay_rollout, CodexNormalizer};
 use super::transport::{CodexTransport, CodexTransportConfig};
 use super::Codex;
-use crate::provider_cli::records::{near_the_start, CallTimes, Follower, Notes, Owner, Past, PastSettings, Records, SavedChat, SpendOf, SubagentSettingsOf};
+use crate::provider_cli::records::{near_the_start, BegunByOf, CallTimes, Follower, Listed, Notes, Owner, Past, PastSettings, Records, SavedChat, SpendOf, SubagentSettingsOf, Words};
 use crate::provider_cli::support::Support;
 use crate::workbench::profiles;
 
@@ -42,6 +43,31 @@ impl Records for Codex {
 
     fn newest(&self, record: &Path) -> PathBuf {
         record.to_path_buf()
+    }
+
+    fn every(&self, account: &Path) -> Vec<(String, PathBuf)> {
+        rollouts(account)
+    }
+
+    /// A thread is found by its id, whichever folder it works in.
+    fn moved(&self, _account: &Path, _chat: &str, _from: &Path, _to: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn list(&self, account: &Path) -> Result<Vec<Listed>, String> {
+        listing::list(account)
+    }
+
+    fn agent_lists_more(&self) -> bool {
+        false
+    }
+
+    fn begun_by(&self) -> Option<BegunByOf> {
+        Some(begun_by)
+    }
+
+    fn words(&self) -> Words {
+        Words::Onward(words::said)
     }
 
     fn owner(&self, _folder: &Path, written: &Path) -> Option<Owner> {
@@ -127,6 +153,59 @@ impl Records for Codex {
     fn background_output(&self, _answer: &str) -> Option<PathBuf> {
         None
     }
+}
+
+/// Every rollout of a home with its thread's id, the archived ones included.
+pub(super) fn rollouts(home: &Path) -> Vec<(String, PathBuf)> {
+    ["sessions", "archived_sessions"]
+        .iter()
+        .flat_map(|folder| records_under(&home.join(folder), DEPTH))
+        .filter_map(|rollout| Some((rollout_id(&rollout)?, rollout)))
+        .collect()
+}
+
+/// Every record under a folder, whatever its name is.
+fn records_under(root: &Path, depth: u8) -> Vec<PathBuf> {
+    if depth == 0 {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for path in fs::read_dir(root).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            found.extend(records_under(&path, depth - 1));
+        } else if path.extension().is_some_and(|extension| extension == "jsonl") {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// The rollouts of a home whose threads agents began.
+pub(super) fn records_by_agents(home: &Path) -> Vec<PathBuf> {
+    records_under(&home.join("sessions"), DEPTH).into_iter().filter(|rollout| begun_by(rollout) == "agent").collect()
+}
+
+fn begun_by(rollout: &Path) -> &'static str {
+    history::begun_by(&json!({"path": rollout.to_string_lossy()}))
+}
+
+/// The thread id in a rollout's name, which Codex writes as
+/// `rollout-<time>-<id>.jsonl`.
+pub(super) fn rollout_id(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    let stem = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let id = stem.get(stem.len().checked_sub(ID_LENGTH)?..)?;
+    is_thread_id(id).then(|| id.to_string())
+}
+
+/// A UUID as Codex writes thread ids, which is also what keeps an id from
+/// naming any path but its own.
+pub(super) fn is_thread_id(id: &str) -> bool {
+    id.len() == ID_LENGTH
+        && id.char_indices().all(|(at, c)| match at {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
 }
 
 fn find_under(root: &Path, id: &str, depth: u8) -> Option<PathBuf> {

@@ -23,6 +23,9 @@ pub trait Mcp: Send + Sync {
     fn remove(&self, site: &Site, source: &str, id: &str) -> Result<(), String>;
     /// Switches a server on or off without removing it.
     fn switch(&self, site: &Site, source: &str, id: &str, on: bool) -> Result<(), String>;
+    /// Whether a project's setting for a server from `source` is kept in the
+    /// account, not in the project's files that every account reads.
+    fn in_account(&self, source: &str) -> bool;
     /// Something changed which servers are loaded: forgets what was kept.
     fn changed(&self);
     /// Signing in to a server from Atelier.

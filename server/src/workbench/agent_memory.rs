@@ -1,8 +1,7 @@
 //! Atelier memory: durable facts every provider and every session shares.
 //!
-//! Provider memory lives in each account's own folder (Claude's
-//! `projects/<slug>/memory`, Codex's `memories/`), so a fact one chat saved is
-//! invisible to a chat on another provider or account. Atelier keeps one store
+//! A provider's own memory lives in each account's folder, so a fact one chat
+//! saved is invisible to a chat on another provider or account. Atelier keeps one store
 //! instead, at two scopes:
 //!
 //! - global: `<data>/memory/<id>.md`, read by every chat;

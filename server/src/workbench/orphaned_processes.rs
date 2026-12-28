@@ -1,9 +1,8 @@
 //! What this Atelier started for its chats goes when it goes.
 //!
 //! Closing a chat kills its adapter's process group, and that is all it can
-//! reach. A provider that runs each command in a session of its own — Codex
-//! does, so that a command's terminal is its own — puts the command outside
-//! that group, and it ran on after the server had stopped (bw-s78t.1).
+//! reach. A provider that runs each command in a session of its own, so that a
+//! command's terminal is its own, puts the command outside that group, and it ran on after the server had stopped (bw-s78t.1).
 //!
 //! What every such process does keep is the environment it was started with,
 //! and every adapter is started with this server's own token (`OWNER_ENV`),

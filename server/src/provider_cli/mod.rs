@@ -24,6 +24,7 @@ pub mod files;
 pub mod id;
 pub mod launch;
 pub mod lines;
+pub mod maintenance;
 pub mod mcp;
 pub mod models;
 pub mod one_shot;
@@ -80,6 +81,8 @@ pub trait CliAdapter: Send + Sync {
     fn records(&self) -> Support<dyn capabilities::Records>;
     /// Its chats that another program has open, such as a terminal.
     fn terminal_chats(&self) -> Support<dyn capabilities::TerminalChats>;
+    /// The work its own files need that no chat asks for.
+    fn maintenance(&self) -> Support<dyn maintenance::Maintenance>;
     /// Answering one prompt with no chat (`crate::ai_run`).
     fn one_shot(&self) -> Support<dyn one_shot::OneShot>;
 }

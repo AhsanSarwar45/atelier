@@ -104,10 +104,13 @@ impl WorkbenchRegistry {
         let folder = Self::maybe(command, "projectPath")
             .filter(|_| command.at("scope") == "project")
             .map(Path::new);
-        // Project files apply across accounts. Claude's user and local
-        // servers store project overrides in the selected account instead.
-        let account_only =
-            folder.is_none() || matches!(command.at("source").as_str(), Some("local" | "user"));
+        // A project's files apply across accounts; what an account keeps about
+        // a project applies to that account only.
+        let in_account = Self::maybe(command, "source").is_some_and(|source| {
+            let cli = provider_cli::find(&ProviderId::stored(provider)).ok();
+            cli.and_then(|cli| cli.mcp().yes()).is_some_and(|mcp| mcp.in_account(source))
+        });
+        let account_only = folder.is_none() || in_account;
         let profile = account_only.then(|| Self::maybe(command, "profileId").unwrap_or(SYSTEM));
         self.reload_matching(folder, Some(provider), profile).await;
     }

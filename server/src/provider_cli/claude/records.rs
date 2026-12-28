@@ -3,15 +3,16 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use futures::future::{ready, BoxFuture};
 use serde_json::{json, Map, Value};
 
-use super::history::{self, SubagentFollower};
+use super::history::{self, ClaudeSessionSummary, SubagentFollower};
 use super::{endings, workflows, Claude};
-use crate::provider_cli::records::{near_the_start, CallTimes, Follower, Notes, Owner, Past, PastSettings, Records, SavedChat, SpendOf, SubagentSettingsOf};
+use crate::provider_cli::records::{near_the_start, BegunByOf, CallTimes, Follower, Listed, Notes, Owner, Past, PastSettings, Records, SavedChat, SpendOf, SubagentSettingsOf, Words};
 use crate::provider_cli::support::Support;
 use crate::provider_cli::tasks;
 
@@ -48,6 +49,49 @@ impl Records for Claude {
             .chain([record.to_path_buf()])
             .max_by_key(|path| written(path))
             .unwrap_or_else(|| record.to_path_buf())
+    }
+
+    fn every(&self, account: &Path) -> Vec<(String, PathBuf)> {
+        let id = |record: &Path| Some(record.file_stem()?.to_str()?.to_lowercase());
+        history::record_files(account).into_iter().filter_map(|record| Some((id(&record)?, record))).collect()
+    }
+
+    /// Claude Code looks for a chat in the folder of the project it is resumed
+    /// in. The copy left behind is never written again.
+    fn moved(&self, account: &Path, chat: &str, from: &Path, to: &Path) -> io::Result<()> {
+        let file = format!("{chat}.jsonl");
+        let record = history::project_folder(account, from).join(&file);
+        if !record.is_file() {
+            return Ok(());
+        }
+        let into = history::project_folder(account, to);
+        fs::create_dir_all(&into)?;
+        fs::copy(&record, into.join(file)).map(drop)
+    }
+
+    fn list(&self, account: &Path) -> Result<Vec<Listed>, String> {
+        let listed = |chat: ClaudeSessionSummary| Listed {
+            id: chat.session_id,
+            name: chat.name,
+            cwd: chat.cwd.map(|cwd| cwd.display().to_string()),
+            branch: chat.git_branch,
+            last_active_at: Some(chat.last_modified),
+            last_spoke_at: chat.last_spoke_at,
+            begun_by: if chat.programmatic { "agent" } else { "person" },
+        };
+        Ok(history::list_sessions(account, None, true).into_iter().map(listed).collect())
+    }
+
+    fn agent_lists_more(&self) -> bool {
+        true
+    }
+
+    fn begun_by(&self) -> Option<BegunByOf> {
+        None
+    }
+
+    fn words(&self) -> Words {
+        Words::Whole(history::searchable_events)
     }
 
     /// A chat writes `<project>/<id>.jsonl`, and its subagents write under

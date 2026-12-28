@@ -18,6 +18,7 @@ use uuid::Uuid;
 use super::endings::output_file;
 use super::lines;
 use crate::provider_cli::reader::LeftRunning;
+use crate::provider_cli::maintenance::folders_in;
 
 const KEPT: usize = 4_000;
 const COMMAND_KEPT: usize = 20_000;
@@ -61,6 +62,13 @@ fn projects_dir(config: &Path) -> PathBuf {
     } else {
         config.join("projects")
     }
+}
+
+/// The folder a conversation is kept under: the working folder with every
+/// character that is not a letter or digit written as `-`.
+pub fn project_folder(config: &Path, cwd: &Path) -> PathBuf {
+    let name: String = cwd.display().to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    projects_dir(config).join(name)
 }
 
 fn valid_session_id(id: &str) -> bool {
@@ -246,7 +254,18 @@ fn seam(path: &Path, len: u64) -> Option<String> {
     Some(format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes)))
 }
 
-fn record_files(config: &Path) -> Vec<PathBuf> {
+/// The records of the subagents of every chat of one account.
+pub(super) fn subagent_record_files(config: &Path) -> Vec<PathBuf> {
+    let chats = folders_in(&projects_dir(config)).into_iter().flat_map(|project| folders_in(&project));
+    chats
+        .flat_map(|chat| fs::read_dir(chat.join("subagents")).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension == "jsonl"))
+        .collect()
+}
+
+/// Every chat record of one account.
+pub(super) fn record_files(config: &Path) -> Vec<PathBuf> {
     let Ok(projects) = fs::read_dir(projects_dir(config)) else {
         return Vec::new();
     };
@@ -265,16 +284,10 @@ fn record_files(config: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Every chat record under one account, for the search index, which reads
-/// them all and would otherwise list the folder once per chat.
-pub(crate) fn record_paths(config: &Path) -> Vec<PathBuf> {
-    record_files(config)
-}
-
 /// The words of a record as the events a stored chat holds, without the
 /// subagent records, costs and notices `read_history` also gathers: the search
 /// index reads every record on the computer and wants only what was said.
-pub(crate) fn searchable_events(record: &Path) -> Vec<Value> {
+pub(super) fn searchable_events(record: &Path) -> Vec<Value> {
     transcript_events(&ordered_conversation(&jsonl(record), false), None)
 }
 

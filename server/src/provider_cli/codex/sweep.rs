@@ -23,7 +23,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 
-use super::registry::WorkbenchRegistry;
+use super::records::{is_thread_id, rollout_id, rollouts};
+use crate::provider_cli::maintenance::Swept;
 
 const STATE: &str = "state_5.sqlite";
 const HISTORY: &str = "thread_history_1.sqlite";
@@ -36,47 +37,6 @@ const VACUUM_STEP: i64 = 4096;
 
 /// How long a write waits for Codex's own lock before giving up.
 const BUSY: Duration = Duration::from_secs(10);
-
-/// What a sweep removed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Swept {
-    /// Threads removed.
-    pub threads: usize,
-    /// Bytes the Codex home is smaller by.
-    pub bytes: u64,
-}
-
-/// Every Codex home the app's accounts use, the booted one always among them.
-pub fn homes(registry: &WorkbenchRegistry) -> Vec<PathBuf> {
-    let mut homes = registry.account_directories("codex");
-    homes.sort();
-    homes.dedup();
-    homes
-}
-
-/// Sweep every Codex home the app uses, each on a blocking thread, and answer
-/// the bytes they are smaller by together. A home that fails is logged and
-/// left for the next run.
-pub async fn sweep_every_home(registry: &WorkbenchRegistry, older_than: Duration) -> u64 {
-    let mut bytes = 0;
-    for home in homes(registry) {
-        let swept = {
-            let home = home.clone();
-            tokio::task::spawn_blocking(move || sweep(&home, Path::new("/proc"), older_than, Utc::now()))
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|swept| swept)
-        };
-        match swept {
-            Ok(swept) => {
-                bytes += swept.bytes;
-                tracing::info!(home = %home.display(), threads = swept.threads, bytes = swept.bytes, "Codex threads swept");
-            }
-            Err(error) => tracing::info!(home = %home.display(), %error, "Codex threads not swept"),
-        }
-    }
-    bytes
-}
 
 /// Remove one deleted chat's thread from a Codex home: its rows in both
 /// databases, its rollout file(s) and its generated images.
@@ -168,7 +128,7 @@ pub fn sweep(
     }
     shrink(codex_home)?;
     Ok(Swept {
-        threads: old.len(),
+        chats: old.len(),
         bytes: before.saturating_sub(database_bytes(codex_home)) + files_bytes,
     })
 }
@@ -266,41 +226,20 @@ fn remove_files(codex_home: &Path, id: &str, rollouts: &[PathBuf]) -> u64 {
         }
     }
     let images = codex_home.join("generated_images").join(id);
-    let size = super::disk_usage::size_of(&images);
+    let size = crate::workbench::disk_usage::size_of(&images);
     if std::fs::remove_dir_all(&images).is_ok() {
         bytes += size;
     }
     bytes
 }
 
-/// Every rollout under `sessions` and `archived_sessions`, by thread id, read
-/// once: Codex names each `rollout-<time>-<id>.jsonl`.
+/// Every rollout by its thread, which can have more than one.
 fn rollout_files(codex_home: &Path) -> HashMap<String, Vec<PathBuf>> {
     let mut found: HashMap<String, Vec<PathBuf>> = HashMap::new();
-    let mut stack = vec![codex_home.join("sessions"), codex_home.join("archived_sessions")];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
-            let path = entry.path();
-            if kind.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if let Some(id) = rollout_id(&path) {
-                found.entry(id).or_default().push(path);
-            }
-        }
+    for (thread, rollout) in rollouts(codex_home) {
+        found.entry(thread).or_default().push(rollout);
     }
     found
-}
-
-/// The thread id in a rollout's name, which Codex writes as
-/// `rollout-<time>-<id>.jsonl`.
-fn rollout_id(path: &Path) -> Option<String> {
-    let name = path.file_name()?.to_string_lossy().to_lowercase();
-    let stem = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
-    let id = stem.get(stem.len().checked_sub(36)?..)?;
-    is_thread_id(id).then(|| id.to_string())
 }
 
 /// Hand both databases' free pages back to the disk a step at a time, then
@@ -348,16 +287,6 @@ fn database_bytes(codex_home: &Path) -> u64 {
         .flat_map(|name| [name.to_string(), format!("{name}-wal"), format!("{name}-shm")])
         .map(|name| std::fs::metadata(codex_home.join(name)).map(|meta| meta.len()).unwrap_or(0))
         .sum()
-}
-
-/// A UUID as Codex writes thread ids, which is also what keeps an id from
-/// naming any path but its own.
-fn is_thread_id(id: &str) -> bool {
-    id.len() == 36
-        && id.char_indices().all(|(at, c)| match at {
-            8 | 13 | 18 | 23 => c == '-',
-            _ => c.is_ascii_hexdigit(),
-        })
 }
 
 fn text(error: rusqlite::Error) -> String {
@@ -690,7 +619,7 @@ mod tests {
             0,
             "the swept subagent's spawn edge is left behind"
         );
-        assert_eq!(swept.threads, 4, "{swept:?}");
+        assert_eq!(swept.chats, 4, "{swept:?}");
         // App chats, whatever their age, are the cleanup rule's to delete
         // through the app; young agent threads may still be wanted.
         for id in [APP_OLD, APP_YOUNG, EXEC_YOUNG] {
@@ -737,7 +666,7 @@ mod tests {
 
         let swept = sweep(&home, &proc_root, MONTH, now).unwrap();
 
-        assert_eq!(swept.threads, 3, "{swept:?}");
+        assert_eq!(swept.chats, 3, "{swept:?}");
         assert!(history_rows(&home, EXEC_OLD) > 0, "the open thread lost its history rows");
         assert_eq!(state_rows(&home, EXEC_OLD), 2, "the open thread lost its state rows");
         assert_eq!(rollouts(&home, EXEC_OLD), 1, "the open thread lost its rollout");

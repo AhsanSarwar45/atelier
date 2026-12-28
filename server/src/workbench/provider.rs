@@ -413,7 +413,7 @@ impl SessionFactory for NativeProviderFactory {
                 append_started(&database, &session, true).await?;
                 // Opening is a read-only UI operation. Return immediately and
                 // stream the one-time import into the event log; awaiting file
-                // parsing or a Codex app-server here regresses open latency.
+                // parsing or a provider's program here regresses open latency.
                 self.schedule_import(database.clone(), session.clone())
                     .await;
                 return Ok(LaunchedSession {

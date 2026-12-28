@@ -216,20 +216,11 @@ fn init_with(
     // What older versions wired into the project for the board goes; the
     // project's own entries stay.
     crate::join::tidy(&root)?;
-    // Older versions wrote the `doing` hook into the user's global Claude
-    // settings at every startup (bw-t26l.20).
-    match crate::provider_cli::adapters::claude::doing_hook::unwire_global() {
-        Ok((taken, settings)) if taken > 0 => {
-            writeln!(
-                output,
-                "Removed {taken} legacy chat-status hook{} from {}.",
-                if taken == 1 { "" } else { "s" },
-                settings.display()
-            )
-            .map_err(|error| error.to_string())?;
+    for tidied in crate::workbench::maintenance::tidy() {
+        match tidied {
+            Ok(removed) => writeln!(output, "{removed}").map_err(|error| error.to_string())?,
+            Err(why) => eprintln!("warning: {why}"),
         }
-        Ok(_) => {}
-        Err(why) => eprintln!("warning: {why}"),
     }
     show_project(&root, &manifest)?;
     Ok(0)

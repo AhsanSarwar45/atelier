@@ -362,14 +362,9 @@ pub async fn serve(open_browser: bool) {
     // indexed in a file of their own by a thread of their own (bw-21a2.1).
     let search_accounts: workbench::search_index::AccountDirs =
         Arc::new(move |provider: &str| accounts.everywhere(provider).into_iter().map(|(_, dir)| dir).collect());
-    // What each Claude record said, kept beside the app's data so a restart
-    // does not read every record again (bw-69sa.3).
-    provider_cli::adapters::claude::history::keep_summaries_in(data_dir.join("claude-summaries.json"));
-    provider_cli::adapters::codex::history::keep_answers_in(data_dir.join("codex-rollouts.json"));
-    // The transcript scan results, so opening a chat again reads only the
-    // lines written since (`record_scan.rs`).
-    provider_cli::adapters::claude::record_scan::keep_in(data_dir.join("transcript-scans.json"));
-    maintenance_jobs.push(provider_cli::adapters::claude::record_scan::job());
+    // What each provider's records say is kept beside the app's data, so a
+    // restart does not read every record again (bw-69sa.3).
+    maintenance_jobs.extend(workbench::maintenance::start(&data_dir));
     let mut workbench_state =
         routes::workbench::WorkbenchState::new(registry).with_projects(database.clone());
     match workbench::search_index::SearchIndex::open(

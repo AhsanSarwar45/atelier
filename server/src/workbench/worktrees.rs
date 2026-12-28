@@ -179,13 +179,6 @@ pub async fn remove(project: &Path, tree: &Path, force: bool) -> Result<(), Stri
     git(project, &args).await.map(|_| ())
 }
 
-/// The folder Claude keeps a conversation under: the working folder with
-/// every character that is not a letter or digit written as `-`.
-pub fn claude_folder(config: &Path, cwd: &Path) -> PathBuf {
-    let name: String = cwd.display().to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    config.join("projects").join(name)
-}
-
 /// A branch name made from some words: lower case letters and digits, joined
 /// by hyphens, at most six words and 48 characters.
 pub fn branch_slug(words: &str) -> String {

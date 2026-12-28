@@ -37,8 +37,9 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
-use crate::provider_cli::{self, usage::ResetOutcome, ProviderId};
+use crate::provider_cli::{self, records::Records, usage::ResetOutcome, ProviderId};
 use crate::workbench::{
+    acp::client::ListedSession,
     actor::ChatDb,
     projection::fold_all,
     protocol::{Command, Event},
@@ -1574,7 +1575,7 @@ const LISTING_REFUSED_FOR: Duration = Duration::from_secs(60);
 ///
 /// A timeout used to be forgotten, so the next discovery started another
 /// adapter at once. Discovery runs every few seconds while chats are busy, and
-/// the Codex adapter reads every rollout on the machine before it answers: one
+/// an adapter may read every record on the machine before it answers: one
 /// fresh scan every few seconds, each dropped at eight seconds, and never an
 /// answer (bw-0xeav.2). The record scan stands in meanwhile.
 const LISTING_SLOW_FOR: Duration = Duration::from_secs(600);
@@ -1593,7 +1594,7 @@ type Listings = Arc<
     tokio::sync::Mutex<
         HashMap<
             (String, Option<std::path::PathBuf>),
-            (std::time::Instant, Vec<crate::workbench::acp::client::ListedSession>),
+            (std::time::Instant, Vec<ListedSession>),
         >,
     >,
 >;
@@ -1604,7 +1605,7 @@ async fn ask_provider_to_list(
     state: &WorkbenchState,
     provider: &str,
     filter: Option<&std::path::Path>,
-) -> Result<Vec<crate::workbench::acp::client::ListedSession>, String> {
+) -> Result<Vec<ListedSession>, String> {
     if let Some(refused) = state.listing_refused.lock().await.get(provider) {
         if refused.elapsed() < LISTING_REFUSED_FOR {
             return Err(format!("{} refused session/list a moment ago", provider_cli::name_of(provider)));
@@ -1625,7 +1626,7 @@ async fn ask_provider_to_list(
     // and the answers put together. One refusal does not speak for the others:
     // an account that is signed out refuses while the signed-in one answers,
     // and the list is only refused when nothing answered (bw-5ihw.8).
-    let mut listed: Result<Vec<crate::workbench::acp::client::ListedSession>, String> =
+    let mut listed: Result<Vec<ListedSession>, String> =
         Err(format!("no {} account answered session/list", provider_cli::name_of(provider)));
     // A provider with no relocatable account — the local one — has no accounts to
     // walk and is asked once, the way it always was.
@@ -1667,8 +1668,8 @@ async fn ask_provider_to_list(
 
 /// Every saved chat a provider knows about, however it is asked.
 ///
-/// ACP `session/list` is the standard way to ask and is asked first, but the
-/// answer is thinner than the record: an id, a folder, a clock, and a title the
+/// ACP `session/list` is the standard way to ask, and is asked wherever the
+/// agent can name a chat its records do not. The answer is thinner than the record: an id, a folder, a clock, and a title the
 /// adapter guessed. The restore list also draws the branch a chat ran on and
 /// names it the app's own way — by what was first asked of it, not by what the
 /// agent answered ("Reply with exactly: READY", where the adapter offers
@@ -1723,70 +1724,24 @@ async fn provider_sessions(state: &WorkbenchState, project: Option<&str>) -> Vec
             }
         }
     };
-    // Codex's chats are its state database's, read directly. Its adapter
-    // answers `session/list` by starting a Codex app-server to read that same
-    // database, and adds nothing the listing uses (bw-xeeqg.19).
-    let mut rows = recorded_sessions(state, "codex").await;
-    {
-        let (provider, result) = ("claude", ask("claude").await);
-        let recorded = recorded_sessions(state, provider).await;
-        match result {
-            Ok(sessions) => {
-                let mut recorded: std::collections::HashMap<String, Value> = recorded
-                    .into_iter()
-                    .filter_map(|row| Some((row["externalId"].as_str()?.to_lowercase(), row)))
-                    .collect();
-                for session in sessions {
-                    let known = recorded.remove(&session.session_id.to_lowercase());
-                    let mut row = json!({
-                        "provider":provider,
-                        "externalId":session.session_id,
-                        "lastActiveAt":session.updated_at,
-                        "lastSpokeAt":Value::Null,
-                        "name":session.title,
-                        "cwd":session.cwd,
-                        "branch":Value::Null,
-                        "acpMeta":session.meta,
-                        // `session/list` has no field for who began a chat.
-                        // The record beside it says, or nobody does.
-                        "begunBy":"unknown",
-                    });
-                    if let Some(known) = known {
-                        // The clocks too, when the record has them. The
-                        // adapter reports what the filesystem says a chat's
-                        // file was last written; the record reports the last
-                        // thing that happened inside it, and knows the one
-                        // clock this list is actually dated by — when the
-                        // person last spoke, which `session/list` has no field
-                        // for at all (bw-zhs9, `whenHeSpoke`). Without it a
-                        // chat whose last word is 10:00 AM sits under 10:14 PM,
-                        // the minute its file happened to be written, and only
-                        // when the adapter is the one answering (bw-t26l.20).
-                        // And the folder: the record names the one the chat
-                        // was begun in, which is the one it is resumed from
-                        // and the project it belongs to (bw-6twt.1).
-                        for field in ["name", "cwd", "branch", "lastActiveAt", "lastSpokeAt", "begunBy"] {
-                            match known.get(field) {
-                                Some(value) if !value.is_null() => {
-                                    row[field] = value.clone();
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    rows.push(row);
-                }
-                // A chat the adapter did not name is still a chat on disk.
-                rows.extend(recorded.into_values());
-            }
+    let of_each = provider_cli::all().iter().filter_map(|cli| Some((cli.about().id, cli.records().yes()?)));
+    let listed = futures::future::join_all(of_each.map(|(provider, records)| async move {
+        if !records.agent_lists_more() {
+            return recorded_sessions(state, provider, records).await;
+        }
+        let (answer, recorded) = tokio::join!(ask(provider), recorded_sessions(state, provider, records));
+        match answer {
+            Ok(sessions) => with_records(provider, sessions, recorded),
             Err(error) => {
-                tracing::warn!(provider = provider, %error, "ACP session/list unavailable; using compatibility discovery");
-                rows.extend(recorded);
+                tracing::warn!(provider, %error, "ACP session/list unavailable; using compatibility discovery");
+                recorded
             }
         }
-    }
+    }))
+    .await;
+    let mut rows: Vec<Value> = listed.into_iter().flatten().collect();
     // `session/list` is asked for one folder, but the answer is the adapter's
-    // to scope and neither provider's honours the ask: measured against the
+    // to scope and not every provider honours the ask: measured against the
     // owner's own machine, 455 of the 643 chats filed under one project were
     // located in other checkouts, in /tmp and in the home folder, and each one
     // was adopted into that project on sight. The folder a chat says it is in
@@ -1853,157 +1808,86 @@ fn registered_roots(state: &WorkbenchState) -> Vec<std::path::PathBuf> {
     }))
 }
 
-/// What the provider's own record says about the saved chats.
+/// What a provider's own records say about its saved chats, in every account
+/// (bw-5ihw.8).
 ///
-/// Neither scan is narrowed to the project's folder here. A worktree outside
-/// that folder is still the project's, and `provider_sessions` drops what is
-/// located in none of its checkouts once, for every source (bw-ggbj.1).
-async fn recorded_sessions(state: &WorkbenchState, provider: &str) -> Vec<Value> {
-    if provider == "claude" {
-        // Every account's record directory. A chat saved on the work account
-        // lives under the work account and was simply missing from this list
-        // before (bw-5ihw.8).
-        let directories = state.registry.account_directories("claude");
-        return tokio::task::spawn_blocking(move || {
-            directories
-            .iter()
-            .flat_map(|claude_config| {
-                crate::provider_cli::adapters::claude::history::list_sessions(
-                    claude_config,
-                    None,
-                    // Everyone's, each saying who began it. The switch is
-                    // applied once by the caller, after the adapter's answer
-                    // is merged in: a chat that is out of the list still has
-                    // to be recognised as the agents' own, or the row saved
-                    // for it before there was such a rule is never corrected,
-                    // and the adapter's answer for it is adopted as a person's
-                    // (bw-p61.17).
-                    true,
-                )
-            })
-            .map(|session| json!({
-                "provider":"claude", "externalId":session.session_id, "lastActiveAt":session.last_modified,
-                "name":session.name, "cwd":session.cwd, "branch":session.git_branch,
-                "lastSpokeAt":session.last_spoke_at,
-                "begunBy": if session.programmatic { "agent" } else { "person" },
-            }))
-            .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
-    }
-    // Each account's own state database, read directly: every thread of the
-    // account wherever it was started; the caller keeps the ones in its
-    // folder. Subagents' threads are listed too, for the same reason as the
-    // Claude record above: a subagent's thread left unlisted is a thread the
-    // adapter's answer then adopts as a person's (bw-p61.17).
-    let mut threads: Vec<Value> = Vec::new();
-    for home in state.registry.account_directories("codex") {
-        let stamp = codex_listing_stamp(&home);
-        if let Some(listed) = listed_threads(&home, &stamp) {
-            threads.extend(listed);
-            continue;
-        }
-        let folder = home.clone();
-        let read = tokio::task::spawn_blocking(move || {
-            crate::provider_cli::adapters::codex::history::state_threads(&folder)
-        })
-        .await
-        .unwrap_or_else(|error| Err(error.to_string()));
-        match read {
-            Ok(listed) => {
-                remember_threads(&home, stamp, &listed);
-                threads.extend(listed)
-            }
-            Err(error) => tracing::warn!(%error, "could not list this Codex account's chats"),
-        }
-    }
-    let rows = threads
-        .into_iter()
-        .filter_map(|thread| {
-            let id = thread["id"].as_str()?;
-            // The record's own last word first, and the user's index only
-            // for a thread whose file we cannot read. The index dates a thread
-            // by when its file was written, which is not when anything
-            // happened in the chat (bw-t26l.22).
-            let updated = thread["path"]
-                .as_str()
-                .and_then(|path| {
-                    crate::provider_cli::adapters::codex::history::last_happened_at(std::path::Path::new(path))
+/// This is not narrowed to the project's folder. A worktree outside that folder
+/// is still the project's, and `provider_sessions` drops what is located in
+/// none of its checkouts once, for every source (bw-ggbj.1).
+///
+/// Nor is it narrowed to the chats a person began: a chat that is out of the
+/// list still has to be recognised as the agents' own, or the row saved for it
+/// is never corrected, and the agent's answer for it is adopted as a person's
+/// (bw-p61.17).
+async fn recorded_sessions(state: &WorkbenchState, provider: &'static str, records: &'static dyn Records) -> Vec<Value> {
+    let accounts = state.registry.account_directories(provider);
+    let read = tokio::task::spawn_blocking(move || {
+        accounts.iter().map(|account| records.list(account)).collect::<Vec<_>>()
+    });
+    let mut rows = Vec::new();
+    for listed in read.await.unwrap_or_default() {
+        match listed {
+            Ok(chats) => rows.extend(chats.into_iter().map(|chat| {
+                json!({
+                    "provider": provider, "externalId": chat.id, "lastActiveAt": chat.last_active_at,
+                    "name": chat.name, "cwd": chat.cwd, "branch": chat.branch,
+                    "lastSpokeAt": chat.last_spoke_at, "begunBy": chat.begun_by,
                 })
-                .or_else(|| {
-                    thread["updatedAt"].as_i64().and_then(|seconds| {
-                        chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.to_rfc3339())
-                    })
-                });
-            let begun_by = crate::provider_cli::adapters::codex::history::begun_by(&thread);
-            Some(json!({"provider":"codex","externalId":id,"lastActiveAt":updated,"begunBy":begun_by,
-                "name":thread.get("name").filter(|v|!v.is_null()).cloned().unwrap_or_else(||thread["title"].clone()),
-                "cwd":thread["cwd"],"branch":thread["gitInfo"]["branch"],"lastSpokeAt":thread["path"].as_str().and_then(|path|crate::provider_cli::adapters::codex::history::last_spoke_at(std::path::Path::new(path)))}))
-        })
-        .collect::<Vec<_>>();
-    let _ = tokio::task::spawn_blocking(crate::provider_cli::adapters::codex::history::saved_answers).await;
+            })),
+            Err(error) => tracing::warn!(provider, %error, "could not list the chats of an account"),
+        }
+    }
     rows
 }
 
-/// How long a Codex thread list stands while nothing it is drawn from moved.
-const THREADS_KEPT: Duration = Duration::from_secs(300);
-
-type ListedThreads =
-    HashMap<std::path::PathBuf, (String, std::time::Instant, Vec<Value>)>;
-
-static LISTED_THREADS: std::sync::LazyLock<std::sync::Mutex<ListedThreads>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// What a Codex account's thread list is drawn from, as sizes and clocks:
-/// its state database and the folders a new thread's rollout lands in. When
-/// none moved there is no new thread, no renamed one and none deleted, and
-/// reading every thread again learns nothing.
-/// A thread's own clocks are read from its rollout on every discovery
-/// regardless (bw-sppo.2).
-fn codex_listing_stamp(home: &std::path::Path) -> String {
-    let mut places: Vec<std::path::PathBuf> = std::fs::read_dir(home)
+/// The chats an agent listed, each completed from its record.
+fn with_records(provider: &str, listed: Vec<ListedSession>, recorded: Vec<Value>) -> Vec<Value> {
+    let mut recorded: HashMap<String, Value> = recorded
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("state") || name.starts_with("session_index"))
-        })
+        .filter_map(|row| Some((row["externalId"].as_str()?.to_lowercase(), row)))
         .collect();
-    let today = chrono::Local::now().date_naive();
-    for day in [today, today - chrono::Days::new(1)] {
-        places.push(home.join("sessions").join(day.format("%Y/%m/%d").to_string()));
+    let mut rows = Vec::with_capacity(listed.len());
+    for session in listed {
+        let known = recorded.remove(&session.session_id.to_lowercase());
+        let mut row = json!({
+            "provider":provider,
+            "externalId":session.session_id,
+            "lastActiveAt":session.updated_at,
+            "lastSpokeAt":Value::Null,
+            "name":session.title,
+            "cwd":session.cwd,
+            "branch":Value::Null,
+            "acpMeta":session.meta,
+            // `session/list` has no field for who began a chat.
+            // The record beside it says, or nobody does.
+            "begunBy":"unknown",
+        });
+        if let Some(known) = known {
+            // The clocks too, when the record has them. The adapter reports
+            // what the filesystem says a chat's file was last written; the
+            // record reports the last thing that happened inside it, and knows
+            // the one clock this list is actually dated by — when the person
+            // last spoke, which `session/list` has no field for at all
+            // (bw-zhs9, `whenHeSpoke`). Without it a chat whose last word is
+            // 10:00 AM sits under 10:14 PM, the minute its file happened to be
+            // written, and only when the adapter is the one answering
+            // (bw-t26l.20). And the folder: the record names the one the chat
+            // was begun in, which is the one it is resumed from and the
+            // project it belongs to (bw-6twt.1).
+            for field in ["name", "cwd", "branch", "lastActiveAt", "lastSpokeAt", "begunBy"] {
+                match known.get(field) {
+                    Some(value) if !value.is_null() => {
+                        row[field] = value.clone();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        rows.push(row);
     }
-    places.sort();
-    places
-        .iter()
-        .map(|place| match std::fs::metadata(place) {
-            Ok(meta) => format!(
-                "{}:{}:{:?}",
-                place.display(),
-                meta.len(),
-                meta.modified().ok()
-            ),
-            Err(_) => format!("{}:-", place.display()),
-        })
-        .collect::<Vec<_>>()
-        .join("|")
-}
-
-fn listed_threads(home: &std::path::Path, stamp: &str) -> Option<Vec<Value>> {
-    let listed = LISTED_THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    let (known, at, threads) = listed.get(home)?;
-    (known == stamp && at.elapsed() < THREADS_KEPT).then(|| threads.clone())
-}
-
-fn remember_threads(home: &std::path::Path, stamp: String, threads: &[Value]) {
-    LISTED_THREADS.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        home.to_path_buf(),
-        (stamp, std::time::Instant::now(), threads.to_vec()),
-    );
+    // A chat the agent did not name is still a chat on disk.
+    rows.extend(recorded.into_values());
+    rows
 }
 
 async fn restore(
@@ -2292,14 +2176,13 @@ async fn restore(
         row["folder"] = json!(checkout.folder);
         row["branch"] = json!(checkout.branch);
     }
-    // A saved Codex chat the index no longer lists is still a chat with a
-    // rollout on disk, and the rollout's first line says who began it: five
-    // of the user's 144 guardian chats were placed this way and no other.
-    // Bounded, because a row with no rollout anywhere is looked for on every
-    // load (bw-p61.17).
+    // A saved chat its provider no longer lists can still have a record on
+    // disk that says who began it (`Records::begun_by`): five of the user's
+    // 144 guardian chats were placed this way and no other. Bounded, because a
+    // row with no record anywhere is looked for on every load (bw-p61.17).
     //
     // A row that could not be placed is not looked for again for a while.
-    // Each look walks every account's whole sessions tree, and the same fifty
+    // Each look walks the records of every account, and the same fifty
     // unplaceable rows were walked for on every load, which a write to any
     // chat triggers (bw-69sa.1).
     const PLACE_AT_MOST: usize = 50;
@@ -2307,18 +2190,21 @@ async fn restore(
     static UNPLACEABLE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> =
         std::sync::LazyLock::new(Default::default);
     let tried = UNPLACEABLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let unplaced: Vec<(String, String)> = rows
+    let unplaced: Vec<_> = rows
         .iter()
-        .filter(|row| row["provider"] == "codex" && row["begunBy"].is_null())
+        .filter(|row| row["begunBy"].is_null())
         .filter(|row| {
             row["sessionId"].as_str().is_none_or(|id| {
                 tried.get(id).is_none_or(|at| at.elapsed() >= UNPLACED_FOR)
             })
         })
         .filter_map(|row| {
+            let provider = row["provider"].as_str()?;
             Some((
                 row["sessionId"].as_str()?.to_string(),
+                provider.to_string(),
                 row["externalId"].as_str()?.to_string(),
+                records::of(provider)?.begun_by()?,
             ))
         })
         .take(PLACE_AT_MOST)
@@ -2328,10 +2214,9 @@ async fn restore(
         let placed = tokio::task::spawn_blocking(move || {
             unplaced
                 .into_iter()
-                .filter_map(|(session_id, external_id)| {
-                    let who = records::find_in_any_account(behind.registry.accounts(), "codex", &external_id)
-                        .map(|path| crate::provider_cli::adapters::codex::history::begun_by(&json!({ "path": path })))
-                        .unwrap_or("unknown");
+                .filter_map(|(session_id, provider, external_id, begun_by)| {
+                    let who = records::find_in_any_account(behind.registry.accounts(), &provider, &external_id)
+                        .map_or("unknown", |record| begun_by(&record));
                     if who == "unknown" {
                         UNPLACEABLE
                             .lock()
@@ -4711,7 +4596,7 @@ mod tests {
     async fn native_workbench_reuses_a_provider_listing_it_just_heard() {
         let (_directory, state) = fixture();
         let folder = std::path::PathBuf::from("/work/project");
-        let heard = crate::workbench::acp::client::ListedSession {
+        let heard = ListedSession {
             session_id: "thread-heard".into(),
             cwd: "/work/project".into(),
             title: Some("Heard".into()),
@@ -4738,38 +4623,6 @@ mod tests {
             ),
         );
         assert!(ask_provider_to_list(&state, "codex", Some(&folder)).await.is_err());
-    }
-
-    /**
-     * A Codex thread list is asked again only when what it is drawn from
-     * moved: a new rollout today, or the state database (bw-sppo.2).
-     */
-    #[test]
-    fn native_workbench_reuses_a_codex_thread_list_until_a_thread_is_added() {
-        let home = tempfile::tempdir().unwrap();
-        let home = home.path();
-        std::fs::write(home.join("state_5.sqlite"), "state").unwrap();
-        let stamp = codex_listing_stamp(home);
-        remember_threads(home, stamp.clone(), &[json!({"id":"thread-one"})]);
-        assert_eq!(
-            listed_threads(home, &codex_listing_stamp(home)),
-            Some(vec![json!({"id":"thread-one"})])
-        );
-
-        // A new rollout lands in today's folder: the old list is not reused.
-        let today = home
-            .join("sessions")
-            .join(chrono::Local::now().date_naive().format("%Y/%m/%d").to_string());
-        std::fs::create_dir_all(&today).unwrap();
-        std::fs::write(today.join("rollout-new.jsonl"), "{}\n").unwrap();
-        let moved = codex_listing_stamp(home);
-        assert_ne!(moved, stamp);
-        assert_eq!(listed_threads(home, &moved), None);
-
-        // Nor when the state database changes.
-        remember_threads(home, moved.clone(), &[]);
-        std::fs::write(home.join("state_5.sqlite"), "state, renamed").unwrap();
-        assert_eq!(listed_threads(home, &codex_listing_stamp(home)), None);
     }
 
     /// The sidebar keeps no rule of its own for which chats are listed: when
@@ -4981,7 +4834,7 @@ mod tests {
         state.database().move_session("chat-1".into(), project.clone()).await.unwrap();
         // What a move leaves: the conversation copied to the project's
         // folder, still saying it began in the deleted worktree.
-        let record = crate::workbench::worktrees::claude_folder(&directory.path().join("claude"), std::path::Path::new(&project))
+        let record = crate::provider_cli::adapters::claude::history::project_folder(&directory.path().join("claude"), std::path::Path::new(&project))
             .join(format!("{external_id}.jsonl"));
         std::fs::create_dir_all(record.parent().unwrap()).unwrap();
         let line = json!({

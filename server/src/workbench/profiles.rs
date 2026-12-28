@@ -257,7 +257,7 @@ impl Profiles {
     /// into: its model, effort and permission mode.
     ///
     /// The one answer for both the star and a new chat. They once resolved
-    /// the folder separately, and a Claude chat on a named account showed the
+    /// the folder separately, and a chat on a named account showed the
     /// star from that account's folder and then started on the computer's
     /// own, so nothing starred there ever reached a new chat.
     pub fn default_files(&self, provider: &str, profile: Option<&str>) -> super::provider_defaults::ProviderDefaultFiles {

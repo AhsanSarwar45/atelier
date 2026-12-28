@@ -120,6 +120,10 @@ impl Mcp for Codex {
         edit(site, source, id, &["mcp_servers", id, "enabled"], &if on { Value::Null } else { json!(false) })
     }
 
+    fn in_account(&self, source: &str) -> bool {
+        source == USER
+    }
+
     fn changed(&self) {}
 
     fn sign_in(&self) -> Support<dyn McpSignIn> {

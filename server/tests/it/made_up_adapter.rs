@@ -8,7 +8,7 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Mcp, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -156,6 +156,10 @@ impl CliAdapter for MadeUp {
 
     fn terminal_chats(&self) -> Support<dyn TerminalChats> {
         Support::No("Made Up has no terminal chats.")
+    }
+
+    fn maintenance(&self) -> Support<dyn Maintenance> {
+        Support::No("Made Up needs no maintenance.")
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {
@@ -474,6 +478,10 @@ impl CliAdapter for Bare {
 
     fn terminal_chats(&self) -> Support<dyn TerminalChats> {
         Support::No("Bare keeps no chats.")
+    }
+
+    fn maintenance(&self) -> Support<dyn Maintenance> {
+        Support::No("Bare needs no maintenance.")
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {

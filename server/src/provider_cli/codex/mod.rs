@@ -2,6 +2,8 @@
 
 mod calls;
 pub mod history;
+mod listing;
+mod maintenance;
 mod mcp;
 pub mod normalize;
 mod once;
@@ -11,9 +13,11 @@ mod reader;
 mod records;
 mod script;
 mod signin;
+mod sweep;
 mod terminal;
 pub mod transport;
 mod usage;
+mod words;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +27,7 @@ use serde_json::Value;
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
@@ -189,6 +193,10 @@ impl CliAdapter for Codex {
     }
 
     fn terminal_chats(&self) -> Support<dyn TerminalChats> {
+        Support::Yes(&Codex)
+    }
+
+    fn maintenance(&self) -> Support<dyn Maintenance> {
         Support::Yes(&Codex)
     }
 

@@ -259,8 +259,8 @@ pub fn process_identity(pid: u32, proc_root: &Path) -> (u32, Option<String>) {
 /// `spawn_process`). The provider process under it — the one that writes the
 /// marker — is therefore in a group whose leader is our own child, and no
 /// process anybody else started is: a chat typed at in this app's own terminal
-/// pane sits in a job-control group of its own, whose leader is the `claude`
-/// itself and whose parent is the shell, not us.
+/// pane sits in a job-control group of its own, whose leader is the
+/// provider itself and whose parent is the shell, not us.
 ///
 /// This is what tells our own freshly spawned process from a stranger's in the
 /// seconds before the driver is registered and the chat's id written down —

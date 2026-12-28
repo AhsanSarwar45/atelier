@@ -402,6 +402,20 @@ pub fn current_column(name: &str) -> &str {
 /// `sql` (a schema that uses the current names) with the provider column
 /// given its old name, for tests that build a database as an older build
 /// left it.
+/// Whether the app approves the chat's tool requests. It used to be a
+/// permission mode of its own, `atelierAuto`, which could not be on while the
+/// chat was in plan mode. A chat that was in it keeps approving, in the asking
+/// mode the provider was actually left in.
+pub fn take_auto_approve_out_of_the_mode(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(
+        "ALTER TABLE session ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;
+         UPDATE session
+         SET auto_approve = 1,
+             permission_mode = CASE provider WHEN 'claude' THEN 'default' ELSE 'on-request' END
+         WHERE permission_mode = 'atelierAuto';",
+    )
+}
+
 #[cfg(test)]
 pub fn with_old_provider_column(sql: &str) -> String {
     sql.replace("provider", OLD_PROVIDER)
