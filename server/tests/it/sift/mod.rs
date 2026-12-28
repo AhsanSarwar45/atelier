@@ -300,7 +300,7 @@ impl Sift {
     }
 
     pub async fn scored(&self, id: &str) -> Value {
-        self.until(&format!("videos/{id}"), "the video is scored", |now| now["status"] == "scored").await
+        self.until(&format!("videos/{id}"), "the video is scored", |now| now["status"] == "scored" && now["score"].is_number()).await
     }
 
     /// Every process below the app, as (pid, command line).

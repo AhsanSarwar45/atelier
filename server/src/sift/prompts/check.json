@@ -37,6 +37,7 @@
                     "estimate_no_method",
                     "rating",
                     "report",
+                    "statement",
                     "opinion"
                   ]
                 },

@@ -31,9 +31,11 @@ it must cost them nothing.
    offers only models that support image input and web search.
 8. Every scored video has its claims checked on the web. Usage is shown as a
    share of the account's weekly limit.
-9. Scoring keeps today's standards: sources judged by subject, bias never
-   scored down, recent videos first, real insight, and speculation presented as
-   fact scored low. No video is rejected outright.
+9. Scoring is objective and leaves no room for the AI's own view. Only a primary
+   source is evidence, and the same rules hold for every country and every side.
+   A viewpoint never changes a score. Recent videos come first, concrete content
+   counts, and speculation presented as fact scores low. No video is rejected
+   outright.
 10. Foreign videos are translated before they appear in For you. English
     speech replaces the original speech and the other sounds stay. Languages
     the user understands are never translated.
@@ -43,8 +45,8 @@ it must cost them nothing.
 13. Sift works on the phone through Atelier's remote access.
 14. Additions to today's Sift: listening with the phone locked (Android), a
     transcript beside the video, notifications for very high scores, places in
-    For you for good videos that disagree with the common view, claims shown in
-    the video when they are made, and touch gestures in the player.
+    the queue for videos that take another view, claims shown in the video when
+    they are made, and touch gestures in the player.
 15. Topics, scores, ratings and history move over. The old app is retired only
     after a side-by-side comparison shows that the new one matches.
 16. Speech runs in its own process with its own memory limit, outside
@@ -175,8 +177,8 @@ time. Four tabs hold the rest, one question each:
 | Tab | Content |
 |---|---|
 | Overview | Summary, speaker, viewpoint, sections |
-| Claims | How many are confirmed, partly true, disputed or false, then each claim in the order in which it is made |
-| Sources | Each source, with how far it can be trusted |
+| Claims | How many are confirmed, partly true, disputed or false, then each claim in the order in which it is made, with the pages that decide it first |
+| Sources | How many are primary sources, then each source with what it is, where its information comes from and who is behind it |
 | Score | What raised and lowered the score, the signs of an AI-written script, the sound |
 
 A row shows one line and opens for the rest; its time plays the video from
@@ -215,7 +217,7 @@ to find it and the detailed list of its behaviour.
 | Page errors with a reason and Try again | Keep | Atelier's error component |
 | **For you:** only scored, unwatched, not disliked videos, foreign ones once translated | Keep | Same |
 | Order by score with variety across creators, viewpoints, subjects and titles | Keep | Same points as today |
-| Places for videos that disagree with the common view | Change | New: one place in five, see Scoring |
+| Places for videos that take another view | Change | New: one video in five of those that are scored, see Scoring |
 | Large first video, smaller rows below | Keep | Same |
 | Topic and date filters | Keep | Same, and kept after a reload |
 | Empty states | Keep | A new shared empty state component |
@@ -245,7 +247,7 @@ to find it and the detailed list of its behaviour.
 | Claims with web check, verdict and links | Change | For every scored video, in the Claims tab, and in the corner of the video when the claim is made |
 | Who speaks in the video and who funds them | Keep | Same, from the web check |
 | Viewpoint note, marked as not part of the score | Keep | Same |
-| Source list with trust and use | Keep | Same |
+| Source list with trust and use | Change | The type of each source, its origin and who is behind it, without an opinion on whom to trust |
 | Sound report with places to listen | Keep | Same |
 | AI-writing evidence with quotes | Keep | Same |
 | Up next: six videos, no autoplay | Keep | Same |
@@ -295,13 +297,12 @@ to find it and the detailed list of its behaviour.
 | Step | What it reads | Default | Result |
 |---|---|---|---|
 | Transcript | Captions, or speech recognition when there are none | On this computer, no AI usage | Text with times |
-| Reading | The whole transcript, up to 450,000 characters (130,000 for Chinese and Japanese). Of a longer one, five passages spread over the video | Opus, high effort | Sections, up to 6 claims, sources |
-| Web check | Only the claims and the video's details, never the transcript | Opus, medium effort, web search only | A verdict and links for each claim, and who made the video |
-| Score | 12 frames, the transcript, the reading, the web check, up to 10 of the user's ratings | Opus, high effort | A level for each criterion, a verdict, a summary, the final English title |
+| Reading | The whole transcript, up to 450,000 characters (130,000 for Chinese and Japanese). Of a longer one, five passages spread over the video | Opus, high effort | Sections, up to 6 claims, and what each source is |
+| Web check | Only the claims, the video's details and its sources, never the transcript | Opus, high effort, web search and web pages only | The pages found for each claim: what each one is and what it shows. Who made the video |
+| Second web check | The claims for which only reports were found, with those reports | As the web check | The primary source behind the reports, when there is one |
+| Score | 12 frames, the transcript, the claims with their verdicts, up to 10 of the user's ratings | Opus, high effort | A level for each criterion that is not counted, a verdict, a summary, the final English title |
 | Sound | Up to three clips of 25 seconds, after the score | On this computer, no AI usage | Points for loud music and sound effects |
 
-The prompts move over word for word, with two exceptions: names tied to one
-provider, and one added question about the common view (see below).
 The arithmetic stays the same: a video starts at 50, each criterion adds or
 removes points, and the total is limited to 0–100.
 
@@ -317,14 +318,50 @@ removes points, and the total is limited to 0–100.
 | AI-written script, off topic | −50 | 0 |
 | Loud music, sound effects | −5 | 0 |
 
-These rules stay:
+### What counts as evidence
 
-- A false main claim keeps research and reasoning at 25 of 100 or below.
-- A prediction gets more than 40 for reasoning only when it argues how likely
-  it is.
-- A viewpoint is described but never scored down.
-- A source is judged by what it is used for. A government or a think tank can
-  support a fact and still be a weak source for a judgement about its opponent.
+The old app asked the AI which sources can be trusted, and so the AI's own view
+went into the scores. It rated 31 news sources as "strong", among them Bloomberg,
+Reuters, NPR and the BBC. Sift does not ask that question. The AI only names what a
+page or a person is and what it shows. `evidence.rs` decides what that proves, with
+the same rules for every country and every side.
+
+| Type | Primary source |
+|---|---|
+| Data, published by the body that collected it | Yes |
+| Document: law, court record, contract, filing, record of what somebody said | Yes, for a claim about what was written, decided or said |
+| Study in a peer-reviewed journal | Yes |
+| Estimate from data with a published method. One in a research paper also has to be peer reviewed | Yes |
+| First-hand: people on what they lived, saw or did | Yes |
+| Study without peer review, such as a preprint or a think tank's report | No |
+| Estimate without a published method, also from experts and officials | No |
+| Index, ranking or score made from judgements, such as a democracy index | No |
+| Statement: what a government, authority or company asserts beyond its own acts, also in an official report or testimony | No |
+| Report: a newspaper, news agency, broadcaster or encyclopedia | No, it is a lead |
+| Opinion | No |
+
+These rules are counted in code:
+
+- A page decides a claim only when it is a primary source, the AI opened it, and it
+  names what makes it one. Pages that support and contradict a claim make it
+  "disputed".
+- An interpretation or a prediction is decided only by data, a peer-reviewed study
+  or an estimate with a published method. Documents and witnesses are context for
+  it, because they prove what was decided or lived, and not why.
+- A report is never evidence and never ignored. It shows that a primary source may
+  exist, and the second web check follows it there.
+- Without a primary source a claim is "unverified". That is neither true nor false.
+- The levels for research, sources and reasoning are calculated from the claims and
+  the types of the sources. The AI cannot change them.
+- A false main claim keeps research at 25 of 100 and reasoning at 10.
+- A prediction gets more than 30 for reasoning only when the video states what
+  speaks against it, and at most 20 when it is presented as certain.
+- A quote that the transcript does not contain is removed.
+
+The AI still rates how a video is made: flow, concrete content, calm, visuals,
+title, and signs of an AI-written script. It is told that its knowledge of the
+subject is no evidence, and that every rating has to stay the same when the sides
+are exchanged. No test proves that nothing of its own view is left there.
 
 ### Web check
 
@@ -336,13 +373,13 @@ These rules stay:
 - A video without claims needs no check, and the page says "No claims to check".
   A video without speech is one of these. It is scored from its title,
   description and frames, as today.
-- A link counts only if the provider's search returned it, as today. Any other
-  link is removed, and a claim without links becomes "unverified".
-- A provider that does not report the links its search returned is not offered
-  for scoring.
-- 158 of the 217 videos scored so far have no web check. They are checked and
-  scored again, best first, taking turns with new videos. Until then they keep
-  their old score with the mark "Claims not checked yet".
+- A link counts only if the provider's search returned it or its page was opened.
+  Any other link is removed.
+- A provider that does not report these links is not offered for scoring.
+- The old app's checks took the word of the media, so they are not imported. All
+  imported videos are checked and scored again, best first, taking turns with new
+  videos. Until then they keep their old score with the mark "Claims not checked
+  yet".
 
 ### The AI settings
 
@@ -351,7 +388,7 @@ effort.
 
 | Setting | Used for | Default |
 |---|---|---|
-| Scoring | Reading, web check, score with the final English title, search plan | Opus, high effort; the web check never uses more than medium |
+| Scoring | Reading, web checks, score with the final English title, search plan | Opus, high effort |
 | Sorting | First look at titles and their translation, own criteria | Sonnet, the model's own default effort |
 | Translation | Transcript, chapter names | Haiku, which has no effort setting |
 
@@ -367,12 +404,9 @@ effort.
   says "The model list could not be loaded" with Try again.
 - Each score stores the provider, model, effort and date. Changing the setting
   affects new videos only.
-- **Codex is not offered for scoring at first.** Images, web search with links and
-  the fixed answer format have not been tested with a real Codex model. The
-  scoring task tests them, and Codex is offered once the test passes. It would run
-  through `codex app-server` with its read-only sandbox. Its patch, subagent and
-  some smaller tools stay visible to the model, but writing is blocked. Claude can
-  be limited to web search.
+- **Codex is not offered for scoring.** In one real run it read an image, returned
+  the links of its search and kept the answer format. How well it follows sources
+  back to their origin has not been tested.
 
 ### Usage
 
@@ -392,22 +426,19 @@ effort.
 - Video chats do not count towards the 5%. If the account is also used outside
   Atelier, the estimate is too high and the pause comes early.
 - Sift also obeys the account's stop level in Settings > Usage limits.
-- **The share per video has not been measured.** If it is high, the 5% pause
-  stops background scoring well before 120 videos a day. The scoring task
-  measures it on 20 real videos and reports it to the user. Daily scoring, and
-  scoring the 158 old videos again, start only after that.
+- The share depends on the account. Settings shows it with the number of videos
+  behind it, and scoring pauses by itself at the 5%.
+- One video used between $1.70 and $3.10 at API prices in real runs with Opus and
+  high effort, nearly all of it for the two web checks. The weekly limit therefore
+  decides how many videos are scored, and not the daily limit. A user who wants more
+  scores raises the 5% or chooses a smaller model or a lower effort.
 
-### Videos that disagree with the common view
+### Videos that take another view
 
-The score request also states whether the video's main conclusion agrees with
-the view that most coverage of that subject takes, disagrees with it, or takes
-no side, with a one-line reason. It does not change the score.
-
-One place in five in For you is reserved for videos that disagree and score 60
-or more. They have a "Different view" badge, and the video page shows the
-reason. If there are none, the place goes to the next video in normal order.
-Imported videos that are not scored again get the field from a small request
-over their saved reading, without a new score.
+When titles are sorted, the AI also marks those that argue against what most other
+titles in the same list say, or look at a side that they leave out. One video in five
+of those that are scored in each topic is one of them. This only decides which
+videos are scored. The score, For you and the video page do not know about it.
 
 ## Background work
 
@@ -634,8 +665,7 @@ Settings.
 
 Sift sends a notification when a video gets its first score and that score is 95
 or more, at most three a day. Both numbers can be changed. Imported scores, videos
-that are scored again and changed points never send one. Of today's 217 scored
-videos, 12 reach 95 and 23 reach 90. A foreign video is announced once it is
+that are scored again and changed points never send one. A foreign video is announced once it is
 translated. The switch is in Settings > Sift, is enabled at first, and uses
 Atelier's existing notifications. Selecting any notification never replaces an
 open video page: it uses another Atelier window or opens a new one. This changes
@@ -741,7 +771,7 @@ Measured on the user's computer. "Today" is the old app.
 | First frame, links not ready | 1.7–5 s for the lookup alone; 5.5 s in one YouTube start | 6 s when the first identity answers, with an indicator after 0.25 s |
 | Seeking | 0.16–1.19 s | 1.2 s |
 | English audio after seeking to a new place | 2–2.5 s | 2.5 s |
-| Scoring one video, with the web check | 52–72 s without it | 180 s |
+| Scoring one video, with the web checks | 52–72 s without them | 20 minutes |
 | Extra memory in the server while Sift is idle | 144 MB, whole app | 50 MB |
 | Memory of the speech program | 2.5 GB for a 3.5-hour video | 3 GB limit, 0 MB when idle |
 | JavaScript added to other pages while disabled | not applicable | 0.002 MB |
@@ -790,12 +820,15 @@ The user did not decide these. Each can be changed before the build starts.
 | Choice | Reason |
 |---|---|
 | At most 100 queued videos per topic. The rest are "Not queued", get a score only through Score now, and are removed after 30 days | 450 are found an hour and 120 are scored a day, so most are judged by their title alone, today as well. The user asked for no outright rejections |
-| Background AI work stops at 5% of the weekly limit until it resets, which can take days. Searching continues, and video chats do not count | The user expects at most 2% for the web checks alone. The total has not been measured. If 120 videos a day need more than 5%, fewer are scored |
+| Background AI work stops at 5% of the weekly limit until it resets, which can take days. Searching continues, and video chats do not count | The web checks use most of it, see Usage. When 120 videos a day need more than 5%, fewer are scored, best first |
+| Web checks with high effort | With medium effort one real video cost a quarter less, but 2 instead of 6 primary sources were opened and 1 instead of 3 claims was decided |
 | A video gets no score until its web check succeeds; after two failed checks it is Failed | Every scored video must be checked |
-| The 158 scored videos without a web check are scored again | Same rule; their scores can change, and they use the same weekly share |
-| New scores may differ from the old app's by 2 points more on average than two runs of the old app differ from each other | The same video never gets exactly the same score twice |
+| Only a primary source is evidence, and code counts what it proves | The user's rule. An AI that decides whom to trust brings its own view into every score |
+| All imported videos are scored again | The old app's checks and trust ratings do not follow that rule |
+| New scores are not compared with the old app's | The old scores are not a standard to reach. The user rejected the comparison |
+| Imported sources count as primary only where the old type makes it certain | The old app did not record a method or a peer review |
 | Three AI settings instead of one | Titles and translation use smaller, faster models today |
-| Scoring offers only Claude until a test with Codex passes. Codex is then offered although its patch and subagent tools stay visible | No real Codex model has been tested yet. Its sandbox blocks writing |
+| Scoring offers only Claude | How well Codex follows sources back to their origin has not been tested |
 | The chat uses no AI until the first message | Opening the panel by mistake uses nothing |
 | A new video chat uses Atelier's default model, not the scoring AI | Same as every other chat |
 | Chat and transcript share one side panel; only one is visible at a time | The video keeps more width |
@@ -803,8 +836,7 @@ The user did not decide these. Each can be changed before the build starts.
 | Transcripts are marked as quoted text in full-access chats | Lowers the risk from instructions spoken in a video |
 | `atelier sift` lets every chat read and change Sift | Chats have full access |
 | Notifications are enabled at first, from 95 points, at most three a day | The user asked for them; 6% of videos reach 95 |
-| One place in five for different views, from 60 points | Visible without filling the page |
-| The AI decides what the common view is, and shows its reason | Counting only the videos Sift found would repeat its own selection |
+| One video in five takes another view, chosen by title before scoring | Other views reach the user, and the score stays objective |
 | Only 6 videos are prepared instead of 24 | Every recorded refusal came during preparation. No other job was looking up videos then, so the cause is not proven. A video that is not prepared starts after about 2 to 6 seconds instead of about 1 |
 | After a refusal, background YouTube work waits 30 minutes, then up to 6 hours | Continuing would probably cause more refusals |
 | Sift downloads its own yt-dlp and a JavaScript runtime, and updates yt-dlp by itself | YouTube changes often; an installed yt-dlp is often old and has no runtime |
@@ -855,18 +887,13 @@ The user did not decide these. Each can be changed before the build starts.
 
 ## Open questions
 
-1. **What share of the weekly limit does scoring use?** Measured in the scoring
-   task.
-2. **Do other app identities avoid YouTube's refusals?** Tested in the YouTube
-   task.
-3. **Does audio continue on the user's phone with the screen locked?** Tested in
-   the phone task, on the user's phone. If it does not, the user is told and
-   decides what happens to Listen.
-4. **Can Codex score videos, and as well as Claude?** All of today's calibration
-   was done with Claude. Tested in the scoring task, once a Codex account with
-   usage left is available.
-5. **How often does Bilibili refuse the new search over days?** Tested in the
-   Bilibili task. If it is often, search through an installed Chrome is added.
+1. **Does audio continue on the user's phone with the screen locked?** Only the
+   user's phone can show it. If it does not, the user decides what happens to
+   Listen.
+2. **Is the old app stopped?** The user decides after reading the comparison.
+3. **How much of the AI's own view is left in the ratings of how a video is made?**
+   A test with pairs of transcripts that differ only in which side is which would
+   show it.
 
 ## Proposed tasks
 
@@ -976,25 +1003,22 @@ Type `feature`. Needs tasks 1, 4 and 5.
 
 **Acceptance criteria**
 
-- 24 videos across all topics and score ranges are scored twice with the old
-  app's scoring code, on a copy of its database, and once with Sift, all with the
-  same model and the web check. The average difference between Sift and the two
-  old runs is at most 2 points larger than between the two old runs.
-- The score request already contains the question about the common view when
-  these videos are compared.
+- Only a primary source that was opened decides a claim. Reports alone leave it
+  unverified, and the second web check follows them to their origin.
+- The levels for research, sources and reasoning are counted in code, by the same
+  rules for every country and every side.
+- A contradicted main claim costs points.
 - A video without captions is transcribed and then scored, and its sound points
   are within 1 point of the old app's.
 - Every scored video with claims has a web check. An invented link is removed.
+- Real videos are scored with the real AI, and their pages, types and verdicts are
+  read against these rules.
 - Changing points orders all videos again without an AI request.
 - Scoring offers no model without stated image input and web search, and no
   provider that does not report the links of its search.
 - The enabling dialog shows the scoring AI, filled in with the user's default
   account, and saves the choice.
-- Codex is offered only after it has read images, returned links from its web
-  search and used the fixed answer format. It then scores the same 24 videos, and
-  the difference is reported.
-- The settings show Sift's share of the weekly limit, and the result of 20 real
-  videos is reported to the user before daily scoring starts.
+- The settings show Sift's share of the weekly limit.
 - Background AI work pauses at the weekly share, and the status says so.
 - When Atelier's service runs short of memory, Sift's jobs stop first and no chat
   is closed.
@@ -1046,8 +1070,9 @@ Type `feature`. Needs tasks 4, 6 and 8.
   YouTube videos.
 - Bilibili videos are left out until task 15. The import says how many and does
   not treat them as a difference.
-- Imported videos without a web check keep their score with the mark "Claims not
-  checked yet", and are then checked and scored again.
+- The old web checks and ratings of sources are left out. Imported videos keep
+  their score with the mark "Claims not checked yet", and are then checked and
+  scored again.
 - Checksums of the old folders are the same before and after, except for what
   the running old app writes itself.
 - Running it twice adds nothing twice and keeps changes made in Atelier.
@@ -1109,7 +1134,7 @@ Type `ui_feature`. Needs tasks 10, 11 and 12.
 - Returning to the video continues at the same position.
 - The player stays visible while the text, transcript or chat scrolls.
 
-### 14. Notifications and different views
+### 14. Notifications and other views
 
 Type `feature`. Needs task 10.
 
@@ -1120,9 +1145,8 @@ Type `feature`. Needs task 10.
   send none.
 - Selecting any Atelier notification never replaces an open video page. Without
   one, Atelier's other notifications behave as before.
-- When enough videos qualify, one place in five has a "Different view" badge and
-  a reason.
-- Without a qualifying video, For you has its normal order.
+- One video in five of those that are scored in a topic takes another view, when
+  one is waiting. Its score, its card and its page do not mention it.
 
 ### 15. Bilibili source
 
@@ -1143,8 +1167,8 @@ Type `feature`. Needs tasks 4, 7 and 9.
 - A refusal marked as a success is shown as a refusal, and background work pauses.
 - Background work never makes more than 60 searches and lookups an hour, counted
   by the test server.
-- 100 real searches over at least two days are recorded with their refusals. Above
-  5% refused, the user is told and search through Chrome is added.
+- At least 100 real searches are recorded with their refusals. Above 5% refused,
+  the user is told and search through Chrome is added.
 - The Bilibili first frame budget is met.
 - The import then adds the old app's 79 scored Bilibili videos.
 
@@ -1159,8 +1183,7 @@ Type `ui_feature`. Needs tasks 3, 10 and 15.
   lines or chats.
 - Background work never uses the YouTube account. With a Bilibili account, it
   requests only captions, inside the request budget.
-- A Bilibili video that has captions uses them instead of speech recognition. Five
-  videos are compared first, and speech recognition stays if the captions are worse.
+- A Bilibili video that has captions uses them instead of speech recognition.
 - Removing an account deletes its data.
 
 ### 17. Comparison and retirement of the old app

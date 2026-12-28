@@ -33,6 +33,7 @@ sources: every source that matters, at most 10, the most used first; an empty li
 - type: where its information begins. What counts is what the source did, never who it is: the same type for the same work, whatever the country, the side, the fame or the reputation.
   data: counts, measurements, statistics, satellite or sensor data, or a survey with its questions and sample, from the body that collected them.
   document: a law, contract, court record, company filing, budget, letter, or a recording or transcript of what somebody said. It proves what was written, decided or said, and nothing more.
+  statement: what a government, authority, company or organisation asserts about anything beyond its own acts, also in an official report, testimony or press release.
   peer_reviewed: a study in a peer-reviewed journal.
   not_peer_reviewed: a preprint, working paper, think tank or company study, thesis, or a study of which the review is not known.
   estimate: figures calculated from data, with the inputs and the method published so that others can repeat it.
@@ -41,7 +42,7 @@ sources: every source that matters, at most 10, the most used first; an empty li
   first_hand: people on what they themselves lived, saw or did, or footage of it.
   report: anyone who passes on what others found or said: a newspaper, news agency, broadcaster, encyclopedia, book or other video, from any country.
   opinion: what somebody thinks, expects or recommends, also an expert, official, institute or former officer.
-  unnamed: "studies show", "experts say", "sources close to".
+  unnamed: "studies show", "experts say", "sources close to", and any data, document, image or witness that the video neither shows nor names well enough to be found.
   When you are unsure between two types, take the one that is further from the origin.
 - origin: the data, document or study that this source passes on, as exactly as the video allows: who made it, what it is called, its year. An empty string when the video does not tell, and for a source
   that is the origin itself.

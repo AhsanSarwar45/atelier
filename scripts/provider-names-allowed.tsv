@@ -4,6 +4,5 @@ server/src/sift/sources/youtube.rs	opus	an audio format
 src/workbench/attachment-look.ts	opus	an audio format
 src/components/footer.tsx	claude	the address of the project this one began as
 scripts/sift-e2e.sh	claude	the variables one provider's stand-in is set with, in a check of Sift
-scripts/sift-measured.py	codex	the id of a measurement in a check of Sift
 scripts/sift-e2e.sh	anthropic	the address one provider's stand-in answers for, in a check of Sift
 scripts/sift-e2e.sh	codex	the variables one provider's stand-in is set with, in a check of Sift

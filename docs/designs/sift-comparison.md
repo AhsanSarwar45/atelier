@@ -12,13 +12,15 @@ can show in a minute name the test that covers them.
 
 - Every row works in Atelier as the Feature list says. The column "Old app" says
   what the old app does.
-- Every measured budget is met by the median. Scoring is still open, see below.
+- Every budget is met by the median.
 - The slowest single values are above the budget in both apps: English audio took up
   to 3.2 s (old app 3.8 s), seeking on Bilibili up to 1.6 s (old app 2.0 s).
-- The 338 scores are the same. Two of them differ by 0.2 and 0.3 points, because the
-  old app takes the age of a video in local time and Sift in UTC.
-- All other details of the 338 videos are the same: title, verdict, summary, claims,
-  sources, sections, viewpoint, speaker, AI-writing evidence and points.
+- The 338 scores move over the same. Two of them differ by 0.2 and 0.3 points, because
+  the old app takes the age of a video in local time and Sift in UTC.
+- Title, verdict, summary, claims, names of sources, sections, viewpoint, speaker,
+  AI-writing evidence and points of the 338 videos are the same.
+- The old app's claim checks and its ratings of whom to trust do not move over, on
+  purpose. Sift checks these videos again by its own rules, see Scoring.
 - Dropped rows, as decided: three topics on first start, the phone address, the
   separate installable app and the interface stored for offline start.
 
@@ -56,7 +58,7 @@ the click.
 | Seeking, YouTube, 12 jumps | 1.2 s | 0.12 s | 0.09 s |
 | Seeking, Bilibili, 12 jumps | 1.2 s | 0.27 s | 0.38 s |
 | English audio after seeking, 3 videos, 12 jumps | 2.5 s | 1.64 s | 1.60 s |
-| Scoring one video, with the web check | 180 s | open | open |
+| Scoring one video, with the web checks | 20 minutes | 52–72 s, from the design, without a web check | see Scoring |
 | Extra memory in the server while Sift is idle | 50 MB | 109 MB, whole app | 10.5 MB |
 | Memory of the speech program | 3 GB, 0 MB when idle | 2.5 GB, never freed | 2.9 GB for a 3.5-hour video, 0 MB when idle |
 | JavaScript added to other pages while disabled | 0.002 MB | not applicable | 0.0009 MB |
@@ -70,8 +72,12 @@ Further measurements of Sift are in [sift-measurements.json](sift-measurements.j
 
 ## Scoring
 
-Open. 24 videos are scored twice by the old app's code and once by Sift, with the
-same model. This needs more of the weekly usage than was left on 28 December.
+The scores of the two apps are not compared, because the old app's scores are not a
+standard. Its AI decided whom to trust, and rated 31 news sources as "strong". Sift
+counts only primary sources, by fixed rules in code, and follows a report to the data
+behind it. The rules are under "What counts as evidence" in [sift.md](sift.md), and the
+real videos read against them are the entry `scoring` of
+[sift-measurements.json](sift-measurements.json).
 
 ## Features
 
@@ -91,7 +97,7 @@ same model. This needs more of the weekly usage than was left on 28 December.
 | Page errors with a reason and Try again | "The database is locked", Try again | Same |
 | **For you:** only scored, unwatched, not disliked videos, foreign ones once translated | Holds for all 100 videos | Holds for the same 100 videos |
 | Order by score with variety across creators, viewpoints, subjects and titles | The first 20 videos are from 20 creators and 7 topics | Same order. Videos with the same score of 100 can change places: the old app has no rule for them |
-| Places for videos that disagree with the common view | None | One place in five. Imported videos have no such judgement yet, so none shows until new ones are scored |
+| Places for videos that take another view | None | One in five of the videos that are scored in a topic. The score and For you do not know about it |
 | Large first video, smaller rows below | Images 593 and 232 pixels wide | 855 and 414 pixels wide |
 | Topic and date filters | Forgotten after a reload | Same results; kept after a reload |
 | Empty states | "No results" | "No results" with Clear filters |
@@ -118,10 +124,10 @@ same model. This needs more of the weekly usage than was left on 28 December.
 | Score breakdown by criterion, with reasons | All criteria with points | The same points with reasons, in the Score tab |
 | Verdict and summary | Shown | Same |
 | Sections with relevance, or the uploader's chapters | 10 sections, 1 most relevant, 2 minor | Same |
-| Claims with web check, verdict and links | 6 claims, 6 checks, 10 links | Same, also marked on the seek bar and shown in the video |
+| Claims with web check, verdict and links | 6 claims, 6 checks, 10 links | The same claims, also marked on the seek bar and shown in the video. The check is new: each link has its type, and only primary sources decide |
 | Who speaks in the video and who funds them | Shown when known | Same |
 | Viewpoint note, marked as not part of the score | Shown | Same |
-| Source list with trust and use | 2 sources | Same |
+| Source list with trust and use | 2 sources | The same sources with their type, origin and who is behind them, without a rating of trust |
 | Sound report with places to listen | Loudness, effects per minute, 5 places | The same values; places close to each other are joined |
 | AI-writing evidence with quotes | 4 quotes | Same |
 | Up next: six videos, no autoplay | 6 | 6 |

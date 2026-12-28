@@ -38,10 +38,7 @@ async fn from_sheets(sift: &Sift, found: &Found, sheets: &[Sheet]) -> Vec<Vec<u8
         }
         let Ok(answer) = request.send().await.and_then(reqwest::Response::error_for_status) else { continue };
         let Ok(bytes) = answer.bytes().await else { continue };
-        let (width, height) = (sheet.width * sheet.columns, sheet.height * sheet.rows);
-        // The last sheet can have fewer rows than the others.
-        let filter = format!("crop='min(iw,{width})':'min(ih,{height})':0:0,pad={width}:{height}:0:0,untile={}x{},scale={WIDTH}:{HEIGHT}", sheet.columns, sheet.rows);
-        match ffmpeg::run(&["-i", "pipe:0", "-vf", &filter, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], Some(bytes.to_vec()), 30).await {
+        match split_sheet(sheet, bytes.to_vec()).await {
             Ok(raw) => tiles.extend(raw.chunks_exact(SIZE).filter(|tile| tile.iter().any(|value| *value > BLACK)).flatten()),
             Err(error) => tracing::info!("Sift: a sheet of images was not read: {error}"),
         }
@@ -57,6 +54,14 @@ async fn from_sheets(sift: &Sift, found: &Found, sheets: &[Sheet]) -> Vec<Vec<u8
     let size = format!("{WIDTH}x{HEIGHT}");
     let made = ffmpeg::run(&["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &size, "-i", "pipe:0", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "pipe:1"], Some(chosen), 30).await;
     split(&made.unwrap_or_default())
+}
+
+/// The images of a sheet one after another, each of `SIZE` bytes.
+async fn split_sheet(sheet: &Sheet, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let (width, height) = (sheet.width * sheet.columns, sheet.height * sheet.rows);
+    // The last sheet can have fewer rows than the others. RGB also has odd widths.
+    let filter = format!("format=rgb24,crop='min(iw,{width})':'min(ih,{height})':0:0,pad={width}:{height}:0:0,untile={}x{},scale={WIDTH}:{HEIGHT}", sheet.columns, sheet.rows);
+    ffmpeg::run(&["-i", "pipe:0", "-vf", &filter, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], Some(bytes), 30).await
 }
 
 /// The images in a row of JPEG files.
@@ -91,6 +96,15 @@ async fn from_stream(sift: &Sift, found: &Found) -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use super::{ffmpeg, split_sheet, Sheet, SIZE};
+
+    #[tokio::test]
+    async fn a_sheet_of_images_with_an_odd_width_is_split() {
+        let sheet = Sheet { url: String::new(), columns: 5, rows: 5, width: 159, height: 90 };
+        let whole = ffmpeg::run(&["-f", "lavfi", "-i", "testsrc=s=800x450", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", "mjpeg", "-strict", "unofficial", "-f", "image2pipe", "pipe:1"], None, 30).await.unwrap();
+        assert_eq!(split_sheet(&sheet, whole).await.map(|images| images.len() / SIZE), Ok(25));
+    }
+
     #[test]
     fn a_row_of_pictures_is_split() {
         let row = [&[0xff, 0xd8, 0xff, 1, 2][..], &[0xff, 0xd8, 0xff, 3][..]].concat();

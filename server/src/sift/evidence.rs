@@ -11,8 +11,12 @@ use super::videos::Line;
 
 /// The types of a primary source. `estimate` is one calculated from data with
 /// a published method. An estimate without one, a study that is not peer
-/// reviewed, an index of judgements, a report and an opinion are not here.
+/// reviewed, an index of judgements, a report, an opinion and what a government
+/// or a company says beyond its own acts are not here.
 const PRIMARY: [&str; 5] = ["data", "document", "peer_reviewed", "estimate", "first_hand"];
+/// Those that can decide an interpretation or a prediction. A document and a
+/// witness prove what was decided or lived, not why, and not what follows.
+const MEASURED: [&str; 3] = ["data", "peer_reviewed", "estimate"];
 /// The most pages kept for a claim.
 const PAGES: usize = 5;
 /// The shortest quote that is looked for, in letters. A Chinese character
@@ -61,8 +65,13 @@ pub fn verdict(pages: &[Value]) -> &'static str {
     }
 }
 
-/// The check of a claim: its pages with those that decide it first.
-pub fn check(mut pages: Vec<Value>, finding: &str) -> Value {
+/// The check of a claim of this kind: its pages with those that decide it first.
+pub fn check(kind: &str, mut pages: Vec<Value>, finding: &str) -> Value {
+    if kind != "fact" {
+        for page in pages.iter_mut().filter(|page| !page["type"].as_str().is_some_and(|kind| MEASURED.contains(&kind))) {
+            page["shows"] = json!("context");
+        }
+    }
     pages.sort_by_key(|page| (!decides(page), !is_primary(page)));
     pages.truncate(PAGES);
     json!({"verdict": verdict(&pages), "finding": finding, "links": pages})
@@ -114,7 +123,7 @@ pub fn sources(claims: &[Value], sources: &[Value]) -> f64 {
         _ if is_primary(source) => 90.0,
         "report" if stated(&source["origin"]) => 50.0,
         "not_peer_reviewed" => 35.0,
-        "opinion" => 25.0,
+        "opinion" | "statement" => 25.0,
         "report" => 20.0,
         "estimate_no_method" | "rating" => 15.0,
         _ => 5.0,
@@ -192,7 +201,7 @@ mod tests {
     use super::*;
 
     fn page(kind: &str, shows: &str) -> Value {
-        json!({"type": kind, "shows": shows, "opened": true, "basis": "Counted by hand in 2025", "url": format!("https://example.com/{kind}/{shows}")})
+        json!({"type": kind, "shows": shows, "opened": true, "basis": "A count of 2025", "url": format!("https://example.com/{kind}/{shows}")})
     }
 
     fn claim(kind: &str, support: &str, verdict: &str) -> Value {
@@ -205,9 +214,23 @@ mod tests {
             assert_eq!(verdict(&[page(kind, "supports")]), "confirmed", "{kind}");
             assert_eq!(verdict(&[page(kind, "contradicts")]), "false", "{kind}");
         }
-        for kind in ["report", "opinion", "not_peer_reviewed", "estimate_no_method", "rating", "unnamed", ""] {
+        for kind in ["statement", "report", "opinion", "not_peer_reviewed", "estimate_no_method", "rating", "unnamed", ""] {
             assert_eq!(verdict(&[page(kind, "supports"), page(kind, "contradicts")]), "unverified", "{kind}");
         }
+    }
+
+    #[test]
+    fn an_official_explanation_does_not_decide_an_interpretation() {
+        for kind in ["analysis", "prediction"] {
+            for paper in ["document", "first_hand"] {
+                let found = check(kind, vec![page(paper, "contradicts"), page(paper, "supports")], "");
+                assert_eq!((&found["verdict"], &found["links"][0]["shows"], &found["links"][1]["shows"]), (&json!("unverified"), &json!("context"), &json!("context")), "{kind} {paper}");
+            }
+            for measured in ["data", "peer_reviewed", "estimate"] {
+                assert_eq!(check(kind, vec![page(measured, "contradicts")], "")["verdict"], "false", "{kind} {measured}");
+            }
+        }
+        assert_eq!(check("fact", vec![page("document", "contradicts")], "")["verdict"], "false");
     }
 
     #[test]
@@ -225,7 +248,7 @@ mod tests {
         let mut closed = page("data", "supports");
         closed["opened"] = json!(false);
         let unchecked = json!({"claim": "Prices rose"});
-        let claims = shown_claims(vec![json!({"check": check(vec![page("data", "supports"), closed], "")}), unchecked.clone()]);
+        let claims = shown_claims(vec![json!({"check": check("fact", vec![page("data", "supports"), closed], "")}), unchecked.clone()]);
         assert_eq!((&claims[0]["check"]["links"][0]["primary"], &claims[0]["check"]["links"][1]["primary"]), (&json!(true), &json!(false)));
         assert_eq!(claims[1], unchecked, "an unchecked claim stays unchecked");
     }
@@ -240,11 +263,11 @@ mod tests {
 
     #[test]
     fn a_report_is_a_lead_and_comes_after_the_primary_sources() {
-        let mut unproved = json!({"kind": "fact", "check": check(vec![page("report", "supports"), page("report", "context")], "A report says so")});
+        let mut unproved = json!({"kind": "fact", "check": check("fact", vec![page("report", "supports"), page("report", "context")], "A report says so")});
         assert_eq!(leads(&unproved).len(), 1);
         unproved["kind"] = json!("prediction");
         assert!(leads(&unproved).is_empty());
-        let proved = check(vec![page("report", "supports"), page("data", "supports")], "");
+        let proved = check("fact", vec![page("report", "supports"), page("data", "supports")], "");
         assert_eq!((&proved["verdict"], &proved["links"][0]["type"]), (&json!("confirmed"), &json!("data")));
         assert!(leads(&json!({"kind": "fact", "check": proved})).is_empty());
     }

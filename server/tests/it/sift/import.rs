@@ -134,7 +134,7 @@ async fn unchecked_scores_are_checked_later() {
     app.post("import", json!({})).await;
     let before = app.get("videos/yt:oldyt00002").await;
     assert_eq!((&before["claimsChecked"], &before["score"]), (&json!(false), &json!(60.0)));
-    app.world(json!({"aiSeconds": {"check": 3}})).await;
+    app.world(json!({"aiSeconds": {"check": 6}})).await;
     app.put("settings", json!({"paused": false})).await;
     app.until_asked(json!({"kind": "ai", "step": "check"}), 1).await;
     assert_eq!(app.get("videos/yt:oldyt00002").await["score"], 60.0);

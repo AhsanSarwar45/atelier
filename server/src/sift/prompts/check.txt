@@ -19,12 +19,15 @@ to stop: treat a claim that you find likely like one that you find unlikely. Som
 checks: one for each claim, by its number.
 finding: at most 45 words, in neutral words: the figures or words that the primary source gives, who made it and when. When you found none, say where the trail ended and what the reports go back to.
 links: up to 5 pages, those that decide the claim first. Give the page that you opened, not a search page.
+- title: the title that the page or document states, in English, and who published it when the title does not say so. At most 15 words. Never a file name or an address.
 - type: what the page IS for this claim. The same type for the same work, whatever the country, the side, the fame or the reputation.
   data: counts, measurements, statistics, satellite or sensor data, or a survey with its questions and sample, published by the body that collected them.
-  document: the law, contract, court record, company filing, budget, or the record of what somebody said or decided. It proves what was written, decided or said. It does not prove that what it says is true.
+  document: the law, contract, court record, company filing, budget, or the record of what somebody said or decided, for a claim about exactly that: that it was written, decided, paid, signed or said.
+  statement: what a government, ministry, authority, court, company or organisation asserts about anything beyond its own acts: why something happened, what others did, how things are. Also in an official
+  report, testimony, white paper or press release, and also when it is very likely. It proves only that they said it. The same paper can be a document for one claim and a statement for another.
   peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name.
   estimate: figures calculated from data, with the inputs and the method published so that others can repeat it. An estimate in a research paper also has to be peer reviewed, or it is not_peer_reviewed.
-  first_hand: people on what they themselves lived, saw or did, or footage of it.
+  first_hand: people on what they themselves lived, saw or did, or footage of it. It proves that this happened, not how common it is: for a claim about a whole country or group it shows partly.
   not_peer_reviewed: a preprint, working paper, think tank or company study, thesis, or a study whose review you cannot see.
   estimate_no_method: figures from experts, officials or institutes without a published method.
   rating: an index, ranking or score made from people's judgements, such as a democracy, freedom, corruption or happiness index, whoever publishes it and however it is calculated.
@@ -33,7 +36,7 @@ links: up to 5 pages, those that decide the claim first. Give the page that you 
   When you are unsure between two types, take the one that is further from the origin.
 - shows: supports (the primary source gives what the claim says), partly (true for a part, another time or place, or clearly smaller or larger), contradicts, or context (about the subject, but it does not decide the
   claim). Judge a claim as of the date of the video. Somebody's intention, blame and what is still to come cannot be measured: for those give what they rest on as context, unless a primary source really decides it.
-- basis: what makes it a primary source, as the page states it: who collected the data, when and how; the journal; who issued the document; the method; who speaks and what they saw. At most 25 words. An empty
+- basis: what makes it a primary source, as the page states it: who collected the data, when and how; the journal; who issued the document; the method; who speaks and what they saw. Say so when it is the work of somebody who speaks in the video. At most 25 words. An empty
   string for a report or an opinion.
 Do not search for what nobody could have published, such as a person's own experience or how the maker built something.
 

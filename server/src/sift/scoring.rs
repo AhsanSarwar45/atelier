@@ -328,7 +328,7 @@ fn pages(named: &Value, given: &[Source], before: &[Value]) -> Vec<Value> {
         let url = link["url"].as_str().filter(|url| url.starts_with("https://") || url.starts_with("http://"))?;
         let (title, opened) = seen.get(&address(url))?;
         known.insert(address(url)).then(|| json!({
-            "title": title.or(link["title"].as_str()), "url": url, "type": link["type"], "shows": link["shows"], "basis": link["basis"], "opened": opened,
+            "title": link["title"].as_str().filter(|title| !title.trim().is_empty()).or(*title), "url": url, "type": link["type"], "shows": link["shows"], "basis": link["basis"], "opened": opened,
         }))
     }).collect()
 }
@@ -348,7 +348,7 @@ async fn check(sift: &Sift, id: &str, video: &Video, reading: &Value, asked: boo
     let answer = sift.ask(&ai::CHECK, prompt, Vec::new(), None, asked).await?;
     for (n, claim) in claims.iter_mut().enumerate() {
         let one = many(&answer.value["checks"]).iter().find(|one| one["claim"].as_u64() == Some(n as u64)).unwrap_or(&Value::Null);
-        claim["check"] = evidence::check(pages(&one["links"], &answer.sources, &[]), one["finding"].as_str().unwrap_or_default());
+        claim["check"] = evidence::check(claim["kind"].as_str().unwrap_or("fact"), pages(&one["links"], &answer.sources, &[]), one["finding"].as_str().unwrap_or_default());
     }
     let follow = claims.iter().any(|claim| !evidence::leads(claim).is_empty());
     Ok(json!({"claims": claims, "speaker": answer.value["speaker"], "follow": follow}))
@@ -374,7 +374,7 @@ async fn follow(sift: &Sift, id: &str, video: &Video, mut checked: Value, asked:
             let known: BTreeSet<String> = all.iter().filter_map(|page| page["url"].as_str().map(address)).collect();
             all.extend(before.into_iter().filter(|page| !page["url"].as_str().is_some_and(|url| known.contains(&address(url)))));
             let finding = one["finding"].as_str().filter(|finding| !finding.trim().is_empty()).or(claim["check"]["finding"].as_str()).unwrap_or_default();
-            claim["check"] = evidence::check(all, finding);
+            claim["check"] = evidence::check(claim["kind"].as_str().unwrap_or("fact"), all, finding);
         },
         // The first check holds without it.
         Err(Stop::Failed(why)) => tracing::warn!("Sift: the reports about {id} were not followed: {why}"),
@@ -582,6 +582,14 @@ mod tests {
         assert!(text.chars().count() <= LONGEST + 200, "{}", text.chars().count());
         assert!(text.starts_with("[0] ") && text.contains("\n[89970] "), "it holds the start and the end");
         assert!((45.0..55.0).contains(&read), "{read}");
+    }
+
+    #[test]
+    fn a_link_has_the_title_that_the_page_states() {
+        let given = [Source { title: Some("content 5544154".into()), url: "https://example.com/content_5544154.htm".into(), opened: true }];
+        let title = |stated: &str| pages(&json!([{"title": stated, "url": "https://www.example.com/content_5544154.htm"}]), &given, &[])[0]["title"].clone();
+        assert_eq!(title("Employment in Xinjiang, white paper"), "Employment in Xinjiang, white paper");
+        assert_eq!(title(" "), "content 5544154");
     }
 
     #[test]

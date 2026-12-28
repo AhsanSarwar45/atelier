@@ -37,6 +37,7 @@ export const SOURCE_TYPE: Record<string, string> = {
   peer_reviewed: 'Peer-reviewed study',
   estimate: 'Estimate with published method',
   first_hand: 'First-hand account',
+  statement: 'Statement',
   not_peer_reviewed: 'Study without peer review',
   estimate_no_method: 'Estimate without published method',
   rating: 'Rating or index',

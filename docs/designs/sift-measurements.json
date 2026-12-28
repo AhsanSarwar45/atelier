@@ -22,11 +22,11 @@
     "seek": 0.67
   },
   "real-import": {
-    "date": "2026-12-28",
-    "how": "A copy of the folder of the old app was imported into a new instance without network. Its settings, 9 topics, 698 phrases, 16,899 videos, 339 transcripts, 77,424 translated lines, 338 scores and 282 creators were compared field by field with the old database, and with what the code of the old app computes from it. An estimate above 100 marks a request to score at once; none was still waiting. All 615 files of the folder had the same checksum, size and date afterwards.",
-    "videos": 16899,
+    "date": "2026-12-29",
+    "how": "A copy of the folder of the old app was imported into a new instance without network. 9 topics, 17,786 videos and 338 scored videos were compared field by field with the old database: scores, titles, English titles, channels, lengths, dates, views, ratings, saved, watched, positions, claims, names of sources, summaries and verdicts are the same. On purpose, no web check and no rating of a source moved, and all 338 are marked as not checked. 113 videos of Bilibili creators that the old app knew only by name now have the creator's ID. Settings, phrases, transcripts and translated lines were compared in the same way on 28 December, with 16,899 videos. All 917 files of the folder had the same checksum afterwards.",
+    "videos": 17786,
     "scores_exactly_the_same": 338,
-    "seconds": 8.0,
+    "seconds": 8.2,
     "differences": 0,
     "old_folder_unchanged": true
   },
@@ -50,6 +50,13 @@
     "several_parts": true,
     "without_chrome": true
   },
+  "bilibili-searches": {
+    "date": "2026-12-29",
+    "how": "A disposable instance searched Bilibili for 9 topics without an account, from 27 December 22:47 to 29 December 03:09, with breaks. 185 of 187 searches worked. One timed out, and one got a page that Sift could not read; the next search, 7 seconds later, worked.",
+    "searches": 187,
+    "hours": 28,
+    "refused_percent": 1.1
+  },
   "youtube-live": {
     "date": "2026-12-28",
     "how": "A disposable instance searched YouTube for the topics without an account: 11 videos came from phrases and 3 from the new uploads of creators within 70 seconds. 10 of them and one older video were then opened: details, and the first 64 kB of video and audio of each (11 of 11 answered, in 2.4 to 4 s). 6 of the 10 have captions, from the uploader or from YouTube's recognition; yt-dlp confirmed that the other 4 have none. The captions of 5 videos were loaded with the first identity, and of 4 with the identity that has none, where they came from another one.",
@@ -72,5 +79,13 @@
     "how": "Firefox 153, headless and silent, 1440×900, 720p, original voice. A YouTube video played for 31 minutes from minute 10 without a touch, with a load of 2 to 12 on 16 cores: its clock never moved more than 0.25 s away from the time that passed, it never waited, no frames were skipped, and 5 of 55,895 frames were dropped. An earlier run of 16 minutes with a load of about 40 also had no jump of the clock and no wait, but 3 parts of 0.3 s were not drawn.",
     "browser": "Firefox",
     "minutes_without_a_jump": 31
+  },
+  "comparison": {
+    "date": "2026-12-28",
+    "how": "Both apps side by side with copies of the same database, see sift-comparison.md. Every one of the 84 features has a result, and the median of every budget is met. The code folder of the old app has no change since 27 December, and no file of its copied data folder changed during the import.",
+    "rows": 84,
+    "rows_without_a_result": 0,
+    "budgets_missed": 0,
+    "old_folders_unchanged": true
   }
 }
