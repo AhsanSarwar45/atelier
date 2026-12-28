@@ -8,12 +8,13 @@ mod reader;
 
 use futures::future::BoxFuture;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes};
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, TerminalChats, Usage};
+use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{Models, Switch};
@@ -82,10 +83,17 @@ impl CliAdapter for Local {
     fn controls(&self) -> Controls {
         Controls {
             steer: Support::No("Local models take one message at a time."),
+            stop_main: Support::No("Goose stops a turn only as a whole."),
             stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
             context_breakdown: Support::No("Local models do not say what fills the context window."),
             always_allow: Support::Yes(&()),
         }
+    }
+
+    fn guidance(&self) -> Guidance {
+        Guidance::AfterConnect("_goose/unstable/session/system-prompt/set", |session, text| {
+            json!({"sessionId":session, "mode":"append", "key":"atelier", "text":text})
+        })
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {

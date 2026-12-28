@@ -5,6 +5,8 @@ use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
 use crate::provider_cli::about::Modes;
+use crate::provider_cli::capabilities::{Controls, Steer};
+use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::tasks::SubagentSettings;
@@ -495,7 +497,7 @@ pub async fn load_history(
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
-    let meta = session_meta(&session.provider, &policy);
+    let meta = session_meta(provider_cli::find(&ProviderId::stored(&session.provider))?, &policy);
     let local_id = session.id.clone();
     let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
@@ -679,7 +681,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
     let agent = adapter::agent(&session.provider, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let meta = session_meta(&session.provider, &policy);
+    let meta = session_meta(provider_cli::find(&ProviderId::stored(&session.provider))?, &policy);
     let cwd = PathBuf::from(&session.cwd);
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
@@ -756,14 +758,27 @@ pub async fn offer_provider_catalogue(
         .await
 }
 
+/// Send `content` into the running turn the way this provider's agent takes it.
+fn steering(provider: &str, content: Vec<ContentBlock>, reply: Reply) -> Result<Control, String> {
+    Ok(match controls_of(provider)?.steer.or_refuse()? {
+        Steer::Method(method) => Control::Steer { method, content, reply },
+        Steer::SecondPrompt => Control::Prompt { content, reply },
+    })
+}
+
+fn controls_of(provider: &str) -> Result<Controls, String> {
+    Ok(provider_cli::find(&ProviderId::stored(provider))?.controls())
+}
+
 enum Control {
+    /// Sent during a turn, it is where the turn goes on.
     Prompt {
         content: Vec<ContentBlock>,
         reply: Reply,
     },
     Steer {
+        method: &'static str,
         content: Vec<ContentBlock>,
-        suppress_echo: bool,
         reply: Reply,
     },
     Subagent {
@@ -780,8 +795,7 @@ enum Control {
         reply: Reply,
     },
     /// Stop the tools the main agent is running and none of its subagents:
-    /// Atelier's own `_atelier/session/stop-main`, which only the Claude kit
-    /// answers (bw-pnhyd.1).
+    /// Atelier's own `_atelier/session/stop-main` (bw-pnhyd.1).
     StopMain {
         reply: Reply,
     },
@@ -1158,26 +1172,11 @@ async fn open_tasks_section(database: &ChatDb, session_id: &str) -> String {
         })
 }
 
-fn session_meta(provider: &str, policy: &str) -> Meta {
-    let mut meta = Meta::new();
-    meta.insert("atelier".into(), json!({"sessionPolicy": policy}));
-    if provider == "claude" {
-        // The pinned Claude ACP adapter forwards these SDK options to its
-        // per-process flag-settings layer. Leave native settings files intact.
-        meta.insert(
-            "claudeCode".into(),
-            json!({"options":{"settings":{"outputStyle":"default"}}}),
-        );
-        meta.insert(
-            "systemPrompt".into(),
-            json!({
-                "type":"preset",
-                "preset":"claude_code",
-                "append":policy
-            }),
-        );
+fn session_meta(cli: &dyn CliAdapter, policy: &str) -> Meta {
+    match cli.guidance() {
+        Guidance::SessionMeta(meta) => meta(policy).as_object().cloned().unwrap_or_default(),
+        _ => Meta::new(),
     }
-    meta
 }
 
 /// The message an ACP failure is recorded under, and the condition it names.
@@ -2404,10 +2403,9 @@ fn menu_event(session_id: &str, mut menu: Value) -> Result<Event, String> {
 
 pub struct AcpDriver {
     shared_library: super::super::library::Snapshot,
-    // Resumed provider histories may retain the previous system/developer
-    // instructions even when session metadata is replaced. Deliver the same
-    // pinned guidance at the first accepted turn of every connection as well.
-    // This is transport-neutral and never changes the user's stored message.
+    /// Atelier's guidance while it still has to go in front of a message
+    /// ([`Guidance::in_first_message`]). It never changes the user's stored
+    /// message.
     pending_guidance: Option<String>,
     provider: &'static str,
     database: ChatDb,
@@ -2445,6 +2443,9 @@ impl AcpDriver {
         written_at: Option<i64>,
     ) -> Result<Value, String> {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
+        if active {
+            controls_of(self.provider)?.steer.or_refuse()?;
+        }
         // The id of the line just written is the only handle anyone has on it
         // afterwards. Dropping it here is what left the screen unable to say
         // which message to undo when the user recalls a prompt, and
@@ -2470,12 +2471,7 @@ impl AcpDriver {
             self.elicitations.dismiss_questions(written_at).await;
         }
         let mut accepted = if active {
-            self.control(|reply| Control::Steer {
-                content,
-                suppress_echo: true,
-                reply,
-            })
-            .await?
+            self.steer(content).await?
         } else {
             self.control(|reply| Control::Prompt { content, reply })
                 .await?
@@ -2673,8 +2669,9 @@ impl AcpDriver {
             .map(|profiles| profiles.chat_dir(provider, session.profile.as_deref()));
         let task_agent_definitions = json!(cli.agent_files().yes().zip(account.as_deref())
             .map_or_else(Vec::new, |(files, account)| files.agents(account, Path::new(&session.cwd))));
-        let pending_guidance = (!create_remote).then(|| task_policy.clone());
-        let task_session_meta = session_meta(provider, &task_policy);
+        let guidance = cli.guidance();
+        let pending_guidance = guidance.in_first_message(create_remote).then(|| task_policy.clone());
+        let task_session_meta = session_meta(cli, &task_policy);
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
@@ -3017,19 +3014,17 @@ impl AcpDriver {
                             }
                         };
                         io.set_session(remote_id.clone()).await;
-                        if provider == crate::provider_cli::adapters::local::PROVIDER {
-                            connection
-                                .send_request(UntypedMessage::new(
-                                    "_goose/unstable/session/system-prompt/set",
-                                    json!({
-                                        "sessionId":&remote_id,
-                                        "mode":"append",
-                                        "key":"atelier",
-                                        "text":task_policy
-                                    }),
-                                )?)
-                                .block_task()
-                                .await?;
+                        match guidance {
+                            Guidance::AfterConnect(method, asks) => {
+                                connection.send_request(UntypedMessage::new(method, asks(&remote_id, &task_policy))?).block_task().await?;
+                            }
+                            Guidance::No(why) if create_remote => {
+                                task_database.append(event(json!({
+                                    "type":"notice", "sessionId":task_session.id, "seq":0, "at":now(),
+                                    "text":why, "family":"background", "audience":"you"
+                                }))?).await.map_err(acp_error)?;
+                            }
+                            _ => {}
                         }
                         let mut chat_model = task_session.model.clone();
                         // What the chat was pinned to is pushed to the agent
@@ -3245,10 +3240,15 @@ impl AcpDriver {
                                         let events = match result {
                                             Ok(response) => {
                                                 let raw = serde_json::to_value(response).map_err(acp_error)?;
-                                                let told = normalizer.lock().await.turn_failure(provider, &raw);
-                                                let failure = match crate::provider_cli::find(&ProviderId::stored(provider)) {
-                                                    Ok(cli) => cli.after_turn(chat_model.as_deref(), told).await,
-                                                    Err(_) => told,
+                                                // The turn may go on in a later
+                                                // prompt (`Steer::SecondPrompt`).
+                                                let ended = {
+                                                    let mut normalizer = normalizer.lock().await;
+                                                    normalizer.owns_prompt(generation).then(|| normalizer.turn_failure(provider, &raw))
+                                                };
+                                                let failure = match ended {
+                                                    Some(told) => cli.after_turn(chat_model.as_deref(), told).await,
+                                                    None => None,
                                                 };
                                                 let mut normalizer = normalizer.lock().await;
                                                 if !normalizer.owns_prompt(generation) {
@@ -3315,12 +3315,10 @@ impl AcpDriver {
                                         .map_err(|error| error.to_string());
                                     let _ = reply.send(sent);
                                 }
-                                Control::Steer { content, suppress_echo, reply } => {
-                                    if suppress_echo {
-                                        normalizer.lock().await.begin_local_prompt();
-                                    }
+                                Control::Steer { method, content, reply } => {
+                                    normalizer.lock().await.begin_local_prompt();
                                     let result = connection
-                                        .send_request(UntypedMessage::new("_session/steering", json!({
+                                        .send_request(UntypedMessage::new(method, json!({
                                             "sessionId":remote_id, "prompt":content
                                         }))?)
                                         .block_task()
@@ -3473,18 +3471,14 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::WindowNow { reply } => {
-                                    let result = if provider == "claude" {
-                                        connection
-                                            .send_request(UntypedMessage::new(
-                                                "_atelier/session/context-breakdown",
-                                                json!({"sessionId":&remote_id}),
-                                            )?)
-                                            .block_task()
-                                            .await
-                                            .map_err(|error| error.to_string())
-                                    } else {
-                                        Err("This chat's agent does not expose a detailed context-window report.".into())
-                                    };
+                                    let result = connection
+                                        .send_request(UntypedMessage::new(
+                                            "_atelier/session/context-breakdown",
+                                            json!({"sessionId":&remote_id}),
+                                        )?)
+                                        .block_task()
+                                        .await
+                                        .map_err(|error| error.to_string());
                                     let _ = reply.send(result);
                                 }
                                 Control::Close { reply } => {
@@ -3600,12 +3594,22 @@ impl AcpDriver {
 
     async fn control(&self, make: impl FnOnce(Reply) -> Control) -> Result<Value, String> {
         let (reply, receive) = oneshot::channel();
+        self.hand_over(make(reply), receive).await
+    }
+
+    async fn hand_over(&self, control: Control, receive: oneshot::Receiver<Result<Value, String>>) -> Result<Value, String> {
         self.controls
-            .send(make(reply))
+            .send(control)
             .map_err(|_| "ACP adapter stopped".to_string())?;
         receive
             .await
             .map_err(|_| "ACP adapter stopped before replying".to_string())?
+    }
+
+    /// Say something in the turn that is running.
+    async fn steer(&self, content: Vec<ContentBlock>) -> Result<Value, String> {
+        let (reply, receive) = oneshot::channel();
+        self.hand_over(steering(self.provider, content, reply)?, receive).await
     }
 
     /// What the chats, skills, diffs and tasks a message names are, looked up
@@ -3839,15 +3843,8 @@ impl AcpDriver {
                     .await?;
                 if action == "request_changes" {
                     if let Some(feedback) = feedback {
-                        let _ = self
-                            .control(|reply| Control::Steer {
-                                content: vec![ContentBlock::Text(TextContent::new(format!(
-                                    "Revise the plan with this feedback: {feedback}"
-                                )))],
-                                suppress_echo: true,
-                                reply,
-                            })
-                            .await;
+                        let revise = format!("Revise the plan with this feedback: {feedback}");
+                        let _ = self.steer(vec![ContentBlock::Text(TextContent::new(revise))]).await;
                     }
                 }
                 Ok(json!({"ok":true}))
@@ -3859,7 +3856,10 @@ impl AcpDriver {
                 self.elicitations.cancel_all().await;
                 self.control(|reply| Control::Interrupt { reply }).await
             }
-            CommandKind::SessionStopMain => self.control(|reply| Control::StopMain { reply }).await,
+            CommandKind::SessionStopMain => {
+                controls_of(self.provider)?.stop_main.or_refuse()?;
+                self.control(|reply| Control::StopMain { reply }).await
+            }
             CommandKind::SessionStop => {
                 self.permissions.cancel_all().await;
                 self.elicitations.cancel_all().await;
@@ -3959,6 +3959,7 @@ impl AcpDriver {
                 if agent_id.is_empty() {
                     return Err("agentId is required".into());
                 }
+                controls_of(self.provider)?.stop_subagent.or_refuse()?;
                 let (action, state) = match command.kind {
                     CommandKind::AgentStop => ("stop", "stopped"),
                     CommandKind::AgentPark => ("park", "parked"),
@@ -4052,13 +4053,12 @@ impl ProviderDriver for AcpDriver {
         // Steering goes in after the current tool call. The tool may itself
         // be the reload command, so never wait for it to finish here.
         let (reply, _) = oneshot::channel();
-        let _ = self.controls.send(Control::Steer {
-            content: vec![ContentBlock::Text(TextContent::new(
-                "Atelier will reload your guidance and tools. Finish the current action and end this turn now. Atelier will resume unfinished work automatically.",
-            ))],
-            suppress_echo: true,
-            reply,
-        });
+        let content = vec![ContentBlock::Text(TextContent::new(
+            "Atelier will reload your guidance and tools. Finish the current action and end this turn now. Atelier will resume unfinished work automatically.",
+        ))];
+        if let Ok(steering) = steering(self.provider, content, reply) {
+            let _ = self.controls.send(steering);
+        }
     }
 
     fn reconciler(&self) -> Option<super::super::status::Reconciler> {
@@ -4084,7 +4084,10 @@ impl ProviderDriver for AcpDriver {
     }
 
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
-        Box::pin(async move { self.control(|reply| Control::WindowNow { reply }).await })
+        Box::pin(async move {
+            controls_of(self.provider)?.context_breakdown.or_refuse()?;
+            self.control(|reply| Control::WindowNow { reply }).await
+        })
     }
 
     fn close<'a>(&'a mut self) -> DriverFuture<'a> {
@@ -4948,12 +4951,8 @@ mod tests {
         });
         let control = requests.recv().await.unwrap();
         match control {
-            Control::Steer {
-                suppress_echo,
-                reply,
-                ..
-            } => {
-                assert!(suppress_echo);
+            Control::Steer { method, reply, .. } => {
+                assert_eq!(method, "_session/steering");
                 reply.send(Ok(json!({"ok":true}))).unwrap();
             }
             _ => panic!("an active turn must be steered, not queued as another prompt"),
@@ -6086,13 +6085,17 @@ mod tests {
         }
     }
 
+    fn meta_of(provider: &str) -> Meta {
+        session_meta(provider_cli::find(&ProviderId::stored(provider)).unwrap(), "shared policy")
+    }
+
     #[test]
     fn session_policy_metadata_keeps_a_provider_neutral_copy() {
-        let codex = session_meta("codex", "shared policy");
+        let codex = meta_of("codex");
         assert_eq!(codex["atelier"]["sessionPolicy"], "shared policy");
         assert!(!codex.contains_key("systemPrompt"));
 
-        let claude = session_meta("claude", "shared policy");
+        let claude = meta_of("claude");
         assert_eq!(claude["atelier"]["sessionPolicy"], "shared policy");
         assert_eq!(claude["systemPrompt"]["type"], "preset");
         assert_eq!(claude["systemPrompt"]["preset"], "claude_code");
@@ -6101,11 +6104,11 @@ mod tests {
 
     #[test]
     fn acp_claude_uses_atelier_style_without_replacing_other_native_settings() {
-        let claude = session_meta("claude", "shared policy");
+        let claude = meta_of("claude");
         assert_eq!(claude["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
         assert_eq!(claude["systemPrompt"]["append"], "shared policy");
         for provider in ["codex", "local"] {
-            assert!(!session_meta(provider, "shared policy").contains_key("claudeCode"));
+            assert!(!meta_of(provider).contains_key("claudeCode"));
         }
     }
 

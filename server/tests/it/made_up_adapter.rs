@@ -8,10 +8,11 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
+use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
@@ -107,11 +108,16 @@ impl CliAdapter for MadeUp {
 
     fn controls(&self) -> Controls {
         Controls {
-            steer: Support::Yes(&()),
+            steer: Support::Yes(&Steer::SecondPrompt),
+            stop_main: Support::No("Made Up has no subagents."),
             stop_subagent: Support::No("Made Up has no subagents."),
             context_breakdown: Support::No("Made Up does not say what fills the context."),
             always_allow: Support::No("Made Up asks every time."),
         }
+    }
+
+    fn guidance(&self) -> Guidance {
+        Guidance::FirstMessage
     }
 
     fn reader(&self) -> Box<dyn Reader> {
@@ -462,10 +468,15 @@ impl CliAdapter for Bare {
     fn controls(&self) -> Controls {
         Controls {
             steer: Support::No("Bare takes one message at a time."),
+            stop_main: Support::No("Bare has no subagents."),
             stop_subagent: Support::No("Bare has no subagents."),
             context_breakdown: Support::No("Bare does not say what fills the context."),
             always_allow: Support::No("Bare asks every time."),
         }
+    }
+
+    fn guidance(&self) -> Guidance {
+        Guidance::No("Bare takes no instructions from Atelier.")
     }
 
     fn reader(&self) -> Box<dyn Reader> {

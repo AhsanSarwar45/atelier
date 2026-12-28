@@ -23,12 +23,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
+use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{AsOffered, Models};
@@ -97,6 +98,17 @@ static PLACES: &[Place] = &[
     Place::new(At::Project, "rules", ".claude/rules", Files::Ending(&[".md"])),
 ];
 
+/// The bundled program takes the text at the end of Claude's own system prompt.
+/// It hands `claudeCode.options` to the SDK, where the style is set for this
+/// process only, so the user's settings files stay as they are.
+fn session_meta(text: &str) -> Value {
+    json!({
+        "atelier":{"sessionPolicy":text},
+        "claudeCode":{"options":{"settings":{"outputStyle":"default"}}},
+        "systemPrompt":{"type":"preset", "preset":"claude_code", "append":text}
+    })
+}
+
 impl CliAdapter for Claude {
     fn about(&self) -> &'static About {
         &ABOUT
@@ -116,11 +128,16 @@ impl CliAdapter for Claude {
 
     fn controls(&self) -> Controls {
         Controls {
-            steer: Support::Yes(&()),
+            steer: Support::Yes(&Steer::Method("_session/steering")),
+            stop_main: Support::Yes(&()),
             stop_subagent: Support::Yes(&()),
             context_breakdown: Support::Yes(&()),
             always_allow: Support::Yes(&()),
         }
+    }
+
+    fn guidance(&self) -> Guidance {
+        Guidance::SessionMeta(session_meta)
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
@@ -489,7 +506,6 @@ fn json_settings(path: &Path) -> Result<Map<String, Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn its_settings_are_the_account_s_the_project_s_and_the_computer_s() {
@@ -502,6 +518,14 @@ mod tests {
             named(SettingsOf::Project(Path::new("/project"))),
             [("project", "/project/.claude/settings.json".into(), true), ("local", "/project/.claude/settings.local.json".into(), true)]
         );
+    }
+
+    #[test]
+    fn a_chat_uses_ateliers_style_and_leaves_the_users_settings_alone() {
+        let meta = session_meta("shared policy");
+        assert_eq!(meta["atelier"]["sessionPolicy"], "shared policy");
+        assert_eq!(meta["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
+        assert_eq!(meta["systemPrompt"], json!({"type":"preset", "preset":"claude_code", "append":"shared policy"}));
     }
 
     #[test]

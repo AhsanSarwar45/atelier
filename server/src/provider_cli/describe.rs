@@ -57,7 +57,8 @@ fn settings_name(cli: &dyn CliAdapter) -> Option<&'static str> {
 /// Every ability of a provider: `true`, or the sentence that says why not.
 pub fn can(cli: &dyn CliAdapter) -> Value {
     // Taken apart, so that a new control does not compile until it is here.
-    let Controls { steer, stop_subagent, context_breakdown, always_allow } = cli.controls();
+    // Only `stop_main` is not: the user is never offered it by itself.
+    let Controls { steer, stop_main: _, stop_subagent, context_breakdown, always_allow } = cli.controls();
     let answers = [
         ("accounts", said(cli.accounts())),
         ("severalAccounts", said(cli.accounts().and(|accounts| accounts.several()))),

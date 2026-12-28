@@ -22,6 +22,7 @@ pub mod capabilities;
 pub mod describe;
 pub mod failure;
 pub mod files;
+pub mod guidance;
 pub mod id;
 pub mod launch;
 pub mod lines;
@@ -59,6 +60,7 @@ pub trait CliAdapter: Send + Sync {
     fn modes(&self) -> &'static about::Modes;
     fn models(&self) -> &'static dyn models::Models;
     fn controls(&self) -> capabilities::Controls;
+    fn guidance(&self) -> guidance::Guidance;
     /// The program Atelier ships that speaks ACP for it, or none when its own
     /// program does.
     fn bundled(&self) -> Option<&'static launch::Bundled>;

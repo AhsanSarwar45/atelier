@@ -2,7 +2,8 @@
 """The program of the made-up providers in `made_up_provider.rs`.
 
 It resembles no real provider on purpose: the account is a `--home` flag, the
-usage windows have names of their own, and a failure is told in words.
+usage windows have names of their own, and a failure is told in words. WAIT
+leaves a prompt open until the next one, which answers it and goes on.
 
   --version | models | whoami | usage | login | logout | update | once
   serve            an ACP agent on standard input and output. `--reckless`
@@ -56,7 +57,7 @@ def say(session, text):
 
 
 def serve():
-    model, sessions, waiting = 'large-one', 0, {}
+    model, sessions, waiting, still_open = 'large-one', 0, {}, None
 
     def options():
         return [{'id': 'model', 'name': 'Model', 'category': 'model', 'type': 'select', 'currentValue': model,
@@ -89,8 +90,14 @@ def serve():
         elif method == 'session/prompt':
             session = params['sessionId']
             text = ''.join(block.get('text', '') for block in params['prompt'])
-            log(event='prompt', text=text, model=model, reckless='--reckless' in words)
-            if 'GRIND' in text and '--reckless' not in words:
+            log(event='prompt', text=text, model=model, reckless='--reckless' in words, steers=still_open is not None)
+            if still_open is not None:
+                send(id=still_open, result={'stopReason': 'end_turn'})
+                still_open = None
+            if 'WAIT' in text:
+                say(session, 'Waiting. ')
+                still_open = number
+            elif 'GRIND' in text and '--reckless' not in words:
                 row = {'toolCallId': 'grind', 'title': 'Grind the coffee', 'kind': 'other', 'rawInput': {'beans': 'all'}}
                 update(session, sessionUpdate='tool_call', status='pending', **row)
                 waiting['ask-1'] = (session, number)

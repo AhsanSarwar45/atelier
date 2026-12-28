@@ -118,13 +118,28 @@ pub trait AgentFiles: Send + Sync {
     fn agents(&self, account: &Path, project: &Path) -> Vec<Value>;
 }
 
-/// What the user can do with a running chat.
+/// What the user can do with a running chat. The three without a type of their
+/// own are Atelier's own requests, `_atelier/session/stop-main`,
+/// `subagent-control` and `context-breakdown`: yes means its agent answers it.
 pub struct Controls {
-    /// Say something to the agent while it works.
-    pub steer: Support<()>,
+    /// Say something to the agent while it works. Without it, the message
+    /// waits for the end of the turn.
+    pub steer: Support<Steer>,
+    /// Stop what the agent itself runs and keep its subagents. Without it, a
+    /// message that cannot wait ends the whole turn.
+    pub stop_main: Support<()>,
     pub stop_subagent: Support<()>,
     /// Ask what fills the context window.
     pub context_breakdown: Support<()>,
     /// Answer a permission request for every later one like it.
     pub always_allow: Support<()>,
+}
+
+/// How a message reaches the turn that is running.
+pub enum Steer {
+    /// A request of the agent's own that takes `sessionId` and `prompt`.
+    Method(&'static str),
+    /// A second `session/prompt`. The agent leaves what it was doing for it:
+    /// the first one is answered, and the turn goes on in the second.
+    SecondPrompt,
 }

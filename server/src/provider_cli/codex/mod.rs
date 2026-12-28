@@ -24,12 +24,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
+use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
 use crate::provider_cli::mcp::Mcp;
@@ -125,11 +126,16 @@ impl CliAdapter for Codex {
 
     fn controls(&self) -> Controls {
         Controls {
-            steer: Support::Yes(&()),
+            steer: Support::Yes(&Steer::Method("_session/steering")),
+            stop_main: Support::No("Codex stops a turn only as a whole."),
             stop_subagent: Support::Yes(&()),
             context_breakdown: Support::No("Codex does not say what fills the context window."),
             always_allow: Support::Yes(&()),
         }
+    }
+
+    fn guidance(&self) -> Guidance {
+        Guidance::SessionMeta(|text| json!({"atelier":{"sessionPolicy":text}}))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {

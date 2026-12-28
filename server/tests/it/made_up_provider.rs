@@ -96,6 +96,21 @@ async fn a_mode_it_is_started_in_starts_it_again_and_one_it_lacks_is_refused() {
     assert_eq!(started, [false, true, false]);
 }
 
+/// Atelier's guidance goes in front of the first message. A message sent during
+/// its turn is a second prompt, and the answer to the first one ends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_is_told_ateliers_guidance_once_and_can_be_steered() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask"})).await;
+    chat.send("WAIT").await;
+    chat.answering().await;
+    chat.send("Hello").await;
+    assert_eq!(text(&chat.rest().await), "Hello from Made Up.", "the turn went on until the new answer");
+    let prompts = log(&app, "prompt");
+    let told: Vec<_> = prompts.iter().map(|prompt| (prompt["text"].as_str().unwrap().contains("Atelier"), prompt["steers"] == true)).collect();
+    assert_eq!(told, [(true, false), (false, true)], "{prompts:?}");
+}
+
 /// Its adapter reads "The jar is empty until noon." as a usage limit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_only_its_adapter_can_read_is_a_failed_turn() {

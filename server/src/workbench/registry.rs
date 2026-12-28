@@ -17,6 +17,7 @@ use super::profiles::Profiles;
 use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
+use crate::provider_cli::capabilities::Steer;
 use crate::provider_cli::plugins::Origin;
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Site, Standing};
 use serde_json::{json, Value};
@@ -3220,11 +3221,10 @@ impl WorkbenchRegistry {
     /**
      * Send a queued message now, into a chat in the middle of a turn.
      *
-     * Nothing is handed to an agent that is busy. A provider given a line
-     * mid-turn may only queue it behind what it is running, to be read
-     * once a five-minute command has finished — and a queue inside the
-     * provider dies with the provider: Stop ends the process, and the line
-     * the user was shown as sent was never read (bw-fhyi).
+     * Nothing is handed to an agent that would only queue it behind what it
+     * is running, to be read once a five-minute command has finished — and a
+     * queue inside the provider dies with the provider: Stop ends the process,
+     * and the line the user was shown as sent was never read (bw-fhyi).
      *
      * So the message stays in the app's queue, first, and the turn is ended
      * with the protocol's own cancel, which stops what is running and keeps
@@ -3238,7 +3238,7 @@ impl WorkbenchRegistry {
             .await?
             .ok_or_else(|| "that message is no longer waiting".to_string())?;
         note_queued(&self.database, session_id, &queued, true).await?;
-        if self.send_past_subagents(session_id, queued_id).await {
+        if self.send_into_the_turn(session_id, queued_id).await {
             return Ok(queued);
         }
         let interrupt = Command {
@@ -3262,27 +3262,22 @@ impl WorkbenchRegistry {
     }
 
     /**
-     * Send a queued message into a turn without ending the subagents it started.
+     * Send a queued message into a turn without ending it.
      *
-     * The cancel `send_now` ends a turn with can also end every subagent
-     * the chat started, so a user who only wanted to redirect the main
-     * agent lost all of its subagents' work. With subagents open, the main agent's
-     * running tools are stopped instead, and the message is steered into the
-     * turn it is still in, where it is read next (bw-pnhyd.1).
+     * An agent that takes a second prompt leaves what it was doing for it at
+     * once, so it is given the message as it is.
+     *
+     * With another agent, the cancel `send_now` ends a turn with can also end
+     * every subagent the chat started, so a user who only wanted to redirect
+     * the main agent lost all of its subagents' work. With subagents open, the
+     * main agent's running tools are stopped instead, and the message is
+     * steered into the turn it is still in, where it is read next (bw-pnhyd.1).
      *
      * False, with the message still waiting, when there are no subagents to keep
      * or the provider has no such stop: the caller then ends the turn as
      * before.
      */
-    async fn send_past_subagents(&self, session_id: &str, queued_id: &str) -> bool {
-        let subagents = self
-            .database
-            .open_agents(session_id.to_string())
-            .await
-            .is_ok_and(|open| !open.is_empty());
-        if !subagents {
-            return false;
-        }
+    async fn send_into_the_turn(&self, session_id: &str, queued_id: &str) -> bool {
         // A question the agent is waiting on is only cleared by the cancel; a
         // message steered past it would wait for the answer.
         let Ok(Some(session)) = self.database.get_session(session_id.to_string()).await else {
@@ -3291,17 +3286,8 @@ impl WorkbenchRegistry {
         if session.state == "waiting_permission" {
             return false;
         }
-        let stop = Command {
-            kind: CommandKind::SessionStopMain,
-            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
-        };
-        let Ok(stopped) = self.driver_command(&stop).await else {
-            return false;
-        };
-        // A tool that cannot be sent to the background is still running, and
-        // the message would wait behind it: only the cancel ends that.
-        let moved = stopped["stopped"].as_u64().unwrap_or(0) + stopped["kept"].as_u64().unwrap_or(0);
-        if session.state == "running_tool" && moved == 0 {
+        let steer = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.controls().steer.yes());
+        if !matches!(steer, Some(Steer::SecondPrompt)) && !self.stop_the_main_agent(&session).await {
             return false;
         }
         let Ok(Some(queued)) = self
@@ -3324,6 +3310,26 @@ impl WorkbenchRegistry {
             let _ = note_queued(&self.database, session_id, &again, true).await;
         }
         false
+    }
+
+    /// Stop the tools the main agent runs and keep its subagents. False when
+    /// it has none, or when something it runs goes on.
+    async fn stop_the_main_agent(&self, session: &crate::workbench::store::Session) -> bool {
+        let subagents = self.database.open_agents(session.id.clone()).await.is_ok_and(|open| !open.is_empty());
+        if !subagents {
+            return false;
+        }
+        let stop = Command {
+            kind: CommandKind::SessionStopMain,
+            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session.id))]),
+        };
+        let Ok(stopped) = self.driver_command(&stop).await else {
+            return false;
+        };
+        // A tool that cannot be sent to the background is still running, and
+        // the message would wait behind it: only the cancel ends that.
+        let moved = stopped["stopped"].as_u64().unwrap_or(0) + stopped["kept"].as_u64().unwrap_or(0);
+        session.state != "running_tool" || moved > 0
     }
 
     /// Put a deleted project's chats to sleep, and forget what was said about
