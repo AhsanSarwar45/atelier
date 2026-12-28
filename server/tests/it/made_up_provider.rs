@@ -15,7 +15,7 @@ use std::process::Command;
 
 const FIRST: &str = "first@example.com";
 
-async fn app() -> App {
+pub(crate) async fn app() -> App {
     let mut program = Command::new(std::env::current_exe().unwrap());
     program.args(["--exact", "made_up_adapter::serve", "--ignored", "--nocapture"]);
     app_from(program, |root, program| {
@@ -31,8 +31,9 @@ fn fixtures() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/made-up")
 }
 
-fn log(app: &App, event: &str) -> Vec<Value> {
-    std::fs::read_to_string(app.root.join("mkup.jsonl")).unwrap_or_default().lines()
+/// What the program wrote down, but for a line it is still writing.
+pub(crate) fn log(app: &App, event: &str) -> Vec<Value> {
+    std::fs::read_to_string(app.root.join("mkup.jsonl")).unwrap_or_default().split_inclusive('\n').filter(|line| line.ends_with('\n'))
         .map(|line| serde_json::from_str::<Value>(line).unwrap()).filter(|entry| entry["event"] == event).collect()
 }
 

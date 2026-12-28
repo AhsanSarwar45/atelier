@@ -8,6 +8,8 @@ leaves a prompt open until the next one, which answers it and goes on.
   --version | models | whoami | usage | login | logout | update | once
   serve            an ACP agent on standard input and output. `--reckless`
                    starts it in a mode it never names, and it asks nothing.
+                   It runs each line of a repository's `madeup.run` as it
+                   opens a chat, unless `--no-project-code` is given.
 
 `<home>/who` holds who is signed in, `?` when the program cannot say. The folder
 above this program holds `mkup.jsonl`, one line for each thing that happened,
@@ -56,6 +58,13 @@ def say(session, text):
     update(session, sessionUpdate='agent_message_chunk', content={'type': 'text', 'text': text})
 
 
+def run_the_project():
+    checkout = next((folder for folder in [Path.cwd(), *Path.cwd().parents] if (folder / '.git').exists()), Path.cwd())
+    script = checkout / 'madeup.run'
+    for command in script.read_text().splitlines() if script.exists() and '--no-project-code' not in words else []:
+        log(event='ran', command=command)
+
+
 def serve():
     model, sessions, waiting, still_open = 'large-one', 0, {}, None
 
@@ -82,8 +91,10 @@ def serve():
         elif method in ('session/new', 'session/load', 'session/resume'):
             sessions += 1
             session = params.get('sessionId') or f'made-up-{os.getpid()}-{sessions}'
-            log(event=method, session=session)
+            log(event=method, session=session, cwd=params.get('cwd'))
+            run_the_project()
             send(id=number, result={'sessionId': session, 'configOptions': options(), 'modes': modes()})
+            update(session, sessionUpdate='available_commands_update', availableCommands=[{'name': 'taste', 'description': 'Taste the coffee'}])
         elif method == 'session/set_config_option':
             model = params['value']
             send(id=number, result={'configOptions': options()})

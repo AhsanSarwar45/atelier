@@ -123,6 +123,7 @@ enum DriverRequest {
     Settled,
     Command(Command, oneshot::Sender<Result<Value, String>>),
     WindowNow(oneshot::Sender<Result<Value, String>>),
+    HasAgent(oneshot::Sender<bool>),
     Close(Command, oneshot::Sender<Result<Value, String>>),
     Retire(oneshot::Sender<Result<Value, String>>),
 }
@@ -642,6 +643,10 @@ async fn supervise_driver(
                 if detached {
                     return;
                 }
+                continue;
+            }
+            Ok(DriverRequest::HasAgent(reply)) => {
+                let _ = reply.send(driver.has_agent());
                 continue;
             }
             Ok(DriverRequest::WindowNow(reply)) => {
@@ -3026,6 +3031,12 @@ impl WorkbenchRegistry {
                 if let Some(filing) = command.fields.get("ledgerFiling") {
                     self.queued.lock().unwrap().entry(session_id.to_string()).or_default().filing = Some(filing.clone());
                 }
+                // No agent to interrupt: messages go in the order they were
+                // written, once it starts.
+                if !self.has_agent(session_id).await? {
+                    note_queued(&self.database, session_id, &queued, false).await?;
+                    return Ok(json!({"ok":true,"queued":queued}));
+                }
                 let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
                 // Announced once, by `send_now`, already pushed: never drawn
                 // as waiting on its way to being sent.
@@ -3099,15 +3110,16 @@ impl WorkbenchRegistry {
                         self.launch(command).await
                     }
                     .await;
-                    if let Err(error) = attached {
-                        self.database
-                            .release_queued(queued["id"].as_str().unwrap_or_default().to_string())
-                            .await?;
-                        return Err(error);
-                    }
-                    // Its agent waits for an answer first.
-                    if self.mid_turn(session_id).await? {
-                        let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+                    let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
+                    let launched = match attached {
+                        Ok(launched) => launched,
+                        Err(error) => {
+                            self.database.release_queued(queued_id).await?;
+                            return Err(error);
+                        }
+                    };
+                    // Its agent waits for an answer first, and the message with it.
+                    if launched["state"] == "waiting_permission" {
                         self.database.release_queued(queued_id.clone()).await?;
                         let queued = self.send_now(session_id, &queued_id).await?;
                         return Ok(json!({"ok":true,"queued":queued}));
@@ -3137,9 +3149,9 @@ impl WorkbenchRegistry {
             {
                 self.prepare_unattached(command, command.at("takeover") == &json!(true))
                     .await?;
-                self.launch(command).await?;
+                let launched = self.launch(command).await?;
                 // Its agent waits for an answer first, and the message with it.
-                if self.mid_turn(Self::field(command, "sessionId")?).await? {
+                if launched["state"] == "waiting_permission" {
                     return Box::pin(self.execute_inner(command)).await;
                 }
                 self.driver_command(command).await
@@ -3225,6 +3237,20 @@ impl WorkbenchRegistry {
             .get_session(session_id.to_string())
             .await?
             .is_some_and(|session| super::status::is_mid_turn(&session.state)))
+    }
+
+    /// Whether the agent of an attached chat has started. One that has not
+    /// waits for an answer from the user first.
+    async fn has_agent(&self, session_id: &str) -> Result<bool, String> {
+        let session = self.database.get_session(session_id.to_string()).await?;
+        if session.is_none_or(|session| session.state != "waiting_permission") {
+            return Ok(true);
+        }
+        let Some(driver) = self.drivers.read().await.get(session_id).cloned() else {
+            return Ok(true);
+        };
+        let (reply, answer) = oneshot::channel();
+        Ok(driver.send(DriverRequest::HasAgent(reply)).is_err() || answer.await.unwrap_or(true))
     }
 
     /// Hold a note for chat `session_id` until its next message. The same
@@ -3455,6 +3481,18 @@ mod tests {
     use crate::workbench::protocol::Event;
     use serde_json::Map;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn what_the_ledger_filed_a_waiting_message_under_goes_with_it() {
+        let queued = QueuedNotes::default();
+        queued.lock().unwrap().entry("chat".into()).or_default().filing = Some(json!("coffee"));
+        let message = || command(CommandKind::PromptSend, json!({"sessionId": "chat", "text": "Hello"}));
+        let (sent, taken) = with_queued_notes(&queued, "chat", message());
+        assert_eq!((sent.at("ledgerFiling"), sent.at("teamNotes")), (&json!("coffee"), &Value::Null));
+        queue_again(&queued, "chat", taken);
+        assert_eq!(with_queued_notes(&queued, "chat", message()).0.at("ledgerFiling"), "coffee", "it was refused, so it goes with the next");
+        assert_eq!(with_queued_notes(&queued, "chat", message()).0.at("ledgerFiling"), &Value::Null);
+    }
 
     #[test]
     fn streamed_text_does_not_reconcile_and_a_burst_reconciles_once_per_gap() {

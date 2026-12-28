@@ -81,6 +81,7 @@ mod made_up_adapter;
 mod made_up_provider;
 mod mcp_login;
 mod queued_message_migration;
+mod repository_trust;
 mod claude_workflows;
 mod live_names_the_version;
 mod pins_by_importance;
