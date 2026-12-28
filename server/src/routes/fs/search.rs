@@ -522,10 +522,7 @@ pub async fn ask(Extension(db): Extension<Arc<Database>>, Json(asking): Json<Ask
         Ok(settings) => settings,
         Err(error) => return refusal((StatusCode::INTERNAL_SERVER_ERROR, error)),
     };
-    let Some(accounts) = crate::workbench::profiles::ambient() else {
-        return refusal((StatusCode::INTERNAL_SERVER_ERROR, "The folder that holds the accounts could not be found.".into()));
-    };
-    agent::start(Arc::new(Files { root, fixed: asking.filters.clone() }), &asking.question, &asking.filters, settings, &accounts)
+    agent::start(Arc::new(Files { root, fixed: asking.filters.clone() }), &asking.question, &asking.filters, settings, Some(db))
         .unwrap_or_else(|refusal| refusal.into_response())
 }
 

@@ -1,10 +1,11 @@
 //! One prompt to `claude -p`.
 
 use base64::Engine;
+use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
-use crate::provider_cli::account::Run;
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use crate::provider_cli::account::{Account, Run};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
 pub struct ClaudeOnce;
@@ -14,7 +15,7 @@ impl OneShot for ClaudeOnce {
         Supports { images: true, web: true, sources: true, server: true, schema: true }
     }
 
-    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {
         let request = asked.request;
         // No record of the run, so it is never listed as a chat, and no MCP
         // server but the one asked for.
@@ -26,7 +27,8 @@ impl OneShot for ClaudeOnce {
                 let file = asked.folder.join("servers.json");
                 let server = json!({"type": "http", "url": url, "headers": {"Authorization": format!("Bearer {token}")}});
                 std::fs::write(&file, json!({"mcpServers": {name: server}}).to_string())?;
-                run.arg(file).args(["--tools", "", "--allowedTools", &format!("mcp__{name}")]);
+                // The account's own mode could ask, and nobody would answer.
+                run.arg(file).args(["--tools", "", "--allowedTools", &format!("mcp__{name}"), "--permission-mode", "dontAsk"]);
             }
             Tools::Web => {
                 run.args([r#"{"mcpServers":{}}"#, "--tools", "WebSearch", "WebFetch", "--allowedTools", "WebSearch", "WebFetch"]);
@@ -51,7 +53,7 @@ impl OneShot for ClaudeOnce {
             run.args(["--json-schema", &schema.to_string()]);
         }
         if request.images.is_empty() {
-            return Ok(request.prompt.clone().into_bytes());
+            return Ok(Input::Whole(request.prompt.clone().into_bytes()));
         }
         run.args(["--input-format", "stream-json"]);
         let mut content: Vec<Value> = request.images.iter().map(|image| json!({"type": "image", "source": {
@@ -59,7 +61,7 @@ impl OneShot for ClaudeOnce {
             "data": base64::engine::general_purpose::STANDARD.encode(&image.bytes),
         }})).collect();
         content.push(json!({"type": "text", "text": request.prompt}));
-        Ok(format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": content}})).into_bytes())
+        Ok(Input::Whole(format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": content}})).into_bytes()))
     }
 
     fn read(&self, line: &str, heard: &mut Heard) {
@@ -92,6 +94,11 @@ impl OneShot for ClaudeOnce {
             Some("result") => result(&event, heard),
             _ => {}
         }
+    }
+
+    /// `--no-session-persistence` keeps no conversation.
+    fn forget(&self, _: Account, _: String) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
     }
 }
 

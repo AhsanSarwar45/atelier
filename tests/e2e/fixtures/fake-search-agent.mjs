@@ -6,9 +6,12 @@
  * with the second, and answers in Claude's stream-json naming that thing and
  * one id nobody has, which the app must drop.
  */
+import { readFileSync } from 'node:fs';
+
 const args = process.argv.slice(2);
-const prompt = args[args.indexOf('-p') + 1];
-const [[name, { url, headers }]] = Object.entries(JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers);
+const prompt = readFileSync(0, 'utf8');
+const servers = readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8');
+const [[name, { url, headers }]] = Object.entries(JSON.parse(servers).mcpServers);
 const question = prompt.split('The user is looking for:')[1].split('\n## Filters')[0].trim();
 
 let asked = 0;

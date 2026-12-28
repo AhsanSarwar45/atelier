@@ -10,16 +10,19 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::oneshot;
 
 use crate::db::Database;
 use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
-use crate::provider_cli::{self, CliAdapter, ProviderId, Run, Support};
+use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Run, Support};
 use crate::workbench::{profiles, sdk_error_text, usage_stop};
 
 mod places;
 mod process;
 pub(crate) mod records;
 mod schema;
+#[cfg(test)]
+mod tests;
 
 pub use records::{mark_interrupted, records};
 
@@ -68,6 +71,11 @@ impl Request {
             time_limit: Duration::from_secs(120),
             waited_for: false,
         }
+    }
+
+    /// The account asked for; `None` for the computer's own.
+    fn profile(&self) -> Option<&str> {
+        self.profile.as_deref().filter(|profile| !profile.is_empty())
     }
 }
 
@@ -163,6 +171,56 @@ pub struct Record {
     pub cost: Option<f64>,
 }
 
+/// How the name of a run's folder begins.
+pub const FOLDER: &str = "atelier-ai-run-";
+
+/// The account `request` runs on, for its provider.
+fn account(provider: &str, request: &Request) -> Result<(profiles::Profiles, Account), Failure> {
+    let unavailable = |why: String| Failure::new(FailureKind::Unavailable, why);
+    let accounts = profiles::ambient().ok_or_else(|| unavailable("The folder that holds the accounts could not be found.".into()))?;
+    let account = accounts.account(provider, request.profile()).map_err(unavailable)?;
+    if let Some(refused) = usage_stop::refusal(provider, request.profile()) {
+        return Err(Failure::new(FailureKind::StopLevel, refused));
+    }
+    Ok((accounts, account))
+}
+
+/// The provider that would answer `request`, or why it cannot start.
+pub fn answers(request: &Request) -> Result<&'static str, Failure> {
+    let provider = chosen(request)?.cli.about().id;
+    account(provider, request).map(|_| provider)
+}
+
+/// What is heard of a run. The conversation it leaves with its provider is
+/// removed when this is dropped, however the run ended.
+struct Listening {
+    once: &'static dyn OneShot,
+    account: Account,
+    heard: Heard,
+    /// Ends once the program has ended.
+    gone: oneshot::Receiver<()>,
+}
+
+impl Listening {
+    fn new(once: &'static dyn OneShot, account: Account) -> (Self, oneshot::Sender<()>) {
+        let (ended, gone) = oneshot::channel();
+        (Self { once, account, heard: Heard::default(), gone }, ended)
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let Some(conversation) = self.heard.conversation.take() else { return };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        let (once, account) = (self.once, self.account.clone());
+        let gone = std::mem::replace(&mut self.gone, oneshot::channel().1);
+        runtime.spawn(async move {
+            let _ = gone.await;
+            once.forget(account, conversation).await;
+        });
+    }
+}
+
 /// Run `request` and keep its record in `records`.
 ///
 /// The time limit starts with the program, not while the run waits for a
@@ -170,17 +228,11 @@ pub struct Record {
 pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Reply, Failure> {
     let chosen = chosen(&request)?;
     let provider = chosen.cli.about().id;
-    let profile = request.profile.as_deref().filter(|profile| !profile.is_empty());
-    let accounts = profiles::ambient().ok_or_else(|| Failure::new(FailureKind::Unavailable, "The folder that holds the accounts could not be found."))?;
-    let runs_as = accounts.account(provider, profile).map_err(|why| Failure::new(FailureKind::Unavailable, why))?;
-    let stopped = || match usage_stop::refusal(provider, profile) {
-        Some(refused) => Err(Failure::new(FailureKind::StopLevel, refused)),
-        None => Ok(()),
-    };
-    stopped()?;
-    let account = usage_stop::account_key(provider, profile);
-    let _place = places::take(&account, request.waited_for).await;
-    stopped()?;
+    let profile = request.profile();
+    account(provider, &request)?;
+    let key = usage_stop::account_key(provider, profile);
+    let _place = places::take(&key, request.waited_for).await;
+    let (accounts, runs_as) = account(provider, &request)?;
 
     let failed = |error: std::io::Error| Failure::new(FailureKind::Failed, format!("The agent could not be started: {error}"));
     // An empty folder, so the agent reads no project's instructions, and one
@@ -188,7 +240,7 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     let mut folder = tempfile::Builder::new();
     #[cfg(unix)]
     folder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-    let folder = folder.prefix("atelier-ai-run-").tempdir().map_err(failed)?;
+    let folder = folder.prefix(FOLDER).tempdir().map_err(failed)?;
     let home = accounts.chat_dir(provider, profile);
     let mut prompted = Run::of(chosen.cli, chosen.program);
     let input = chosen.once.prepare(&mut prompted, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
@@ -200,10 +252,14 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
 
     let named = profile.unwrap_or(profiles::SYSTEM);
     let record = records::Open::new(records, &request, provider, named);
-    let (heard, ended) = tokio::select! {
-        ended = process::talk(command, input, chosen.once, request.time_limit) => ended,
-        refused = usage_stop::until_stopped(account) => (Heard::default(), Err(Failure::new(FailureKind::StopLevel, refused))),
+    let (mut listening, ended) = Listening::new(chosen.once, runs_as);
+    let ended = tokio::select! {
+        ended = process::talk(command, input, chosen.once, request.time_limit, &mut listening.heard, ended) => ended,
+        refused = usage_stop::until_stopped(key) => Err(Failure::new(FailureKind::StopLevel, refused)),
     };
+    let conversation = listening.heard.conversation.take();
+    let heard = std::mem::replace(&mut listening.heard, Heard { conversation, ..Heard::default() });
+    drop(listening);
     let (model, tokens, cost) = (heard.model.clone(), heard.tokens, heard.cost);
     let reply = ended.and_then(|status| reply(provider, &request, heard, status));
     record.close(records::End { failed: reply.as_ref().err().map(|failure| failure.kind), model, tokens, cost });

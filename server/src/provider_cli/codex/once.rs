@@ -1,9 +1,10 @@
 //! One prompt to `codex exec`.
 
+use futures::future::BoxFuture;
 use serde_json::Value;
 
-use crate::provider_cli::account::Run;
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use crate::provider_cli::account::{Account, Run};
+use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
 use crate::provider_cli::capabilities::Defaults;
 use crate::ai_run::{FailureKind, Tokens, Tools};
 
@@ -29,7 +30,7 @@ impl OneShot for CodexOnce {
         Supports { images: true, web: true, sources: false, server: true, schema: true }
     }
 
-    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {
         let request = asked.request;
         run.arg("exec");
         // `-i` takes every value up to the next option.
@@ -77,10 +78,10 @@ impl OneShot for CodexOnce {
         run.arg("-");
         // No option replaces its own system prompt without being readable in
         // the command line, so this one goes first in the prompt.
-        Ok(match &request.system {
+        Ok(Input::Whole(match &request.system {
             Some(system) => format!("{system}\n\n---\n\n{}", request.prompt),
             None => request.prompt.clone(),
-        }.into_bytes())
+        }.into_bytes()))
     }
 
     fn read(&self, line: &str, heard: &mut Heard) {
@@ -120,5 +121,10 @@ impl OneShot for CodexOnce {
             }
             _ => {}
         }
+    }
+
+    /// `--ephemeral` keeps no conversation.
+    fn forget(&self, _: Account, _: String) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
     }
 }

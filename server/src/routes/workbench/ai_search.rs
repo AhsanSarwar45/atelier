@@ -248,7 +248,7 @@ pub(super) async fn ask(
         here,
         fixed: asking.filters.clone(),
     });
-    agent::start(source, &asking.question, &asking.filters, settings, state.registry.accounts())
+    agent::start(source, &asking.question, &asking.filters, settings, state.projects().cloned())
     .map_err(|(status, message)| ApiError { status, message })
 }
 

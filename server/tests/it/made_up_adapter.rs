@@ -13,7 +13,7 @@ use atelier::provider_cli::capabilities::{
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::models::{AsOffered, Models};
-use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
 use atelier::provider_cli::reader::{Plain, Reader};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Support, ADAPTERS};
@@ -354,9 +354,9 @@ impl OneShot for MadeUp {
         Supports::default()
     }
 
-    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>> {
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input> {
         run.args(["once", asked.request.model.as_deref().unwrap_or("large-one")]);
-        Ok(asked.request.prompt.clone().into_bytes())
+        Ok(Input::Whole(asked.request.prompt.clone().into_bytes()))
     }
 
     fn read(&self, line: &str, heard: &mut Heard) {
@@ -365,6 +365,10 @@ impl OneShot for MadeUp {
         } else {
             heard.text.push_str(line);
         }
+    }
+
+    fn forget(&self, _: Account, _: String) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
     }
 }
 

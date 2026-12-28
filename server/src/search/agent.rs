@@ -8,15 +8,15 @@
 //! The agent searches through [`mcp`], a Model Context Protocol server (the
 //! 2025-11-25 Streamable HTTP transport, answered as plain JSON) that answers
 //! only the token of a run in progress, with the tools of that run's source.
-//! It is MCP, not a command the agent runs, because Codex's read-only sandbox
-//! lets no command reach this server or open an index; MCP calls are made by
-//! the agent's own process, outside that sandbox. The agent gets these tools
-//! and no others.
+//! It is MCP, not a command the agent runs, because an agent's read-only
+//! sandbox lets no command reach this server or open an index; MCP calls are
+//! made by the agent's own process, outside that sandbox. The agent gets these
+//! tools and no others.
 
 use super::named::{named, Named};
-use crate::provider_cli::{self, CliAdapter, ProviderId, Run};
+use crate::ai_run::{self, Tools};
+use crate::db::Database;
 use crate::routes::search_settings::SearchSettings;
-use crate::workbench::profiles::Profiles;
 use axum::{
     body::Body,
     http::{header, HeaderMap, StatusCode},
@@ -28,12 +28,9 @@ use futures::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::path::Path;
-use std::process::Stdio;
+use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::mpsc;
 
 /// Where a run's steps are told.
@@ -126,78 +123,53 @@ pub fn prompt(skill: &str, question: &str, fixed: &str) -> String {
 }
 
 /// Start `source`'s agent on a question, on the account the settings name.
+/// The run is recorded in `records`.
 pub fn start(
     source: Arc<dyn Source>,
     question: &str,
     fixed: &str,
     settings: SearchSettings,
-    accounts: &Profiles,
+    records: Option<Arc<Database>>,
 ) -> Result<Response, Refusal> {
     let question = question.trim().to_string();
     if question.is_empty() {
         return Err(refused("Enter a search query."));
     }
-    let cli = match &settings.provider {
-        Some(chosen) => {
-            let cli = provider_cli::find(&ProviderId::stored(chosen)).map_err(|unknown| refused(unknown.to_string()))?;
-            cli.one_shot().or_refuse().map_err(|why| refused(format!("{why} Choose another agent in Settings.")))?;
-            cli
-        }
-        None => provider_cli::all()
-            .iter()
-            .copied()
-            .find(|cli| cli.one_shot().yes().is_some() && provider_cli::installed_at(*cli).is_some())
-            .ok_or_else(|| refused("No agent that can run a search is installed."))?,
-    };
-    let program = provider_cli::program(cli).map_err(refused)?;
-    let provider = cli.about().id.to_string();
-    let account = accounts.account(&provider, settings.profile.as_deref()).map_err(refused)?;
-
     let token = uuid::Uuid::new_v4().to_string();
     let port = std::env::var("ATELIER_PORT")
         .or_else(|_| std::env::var("BEADS_WEB_PORT"))
         .ok()
         .and_then(|port| port.parse::<u16>().ok())
         .unwrap_or(crate::command_line::PORT);
-    let url = format!("http://127.0.0.1:{port}/api/search/mcp");
-    let scratch = std::env::temp_dir().join(format!("atelier-ai-search-{token}"));
-    std::fs::create_dir_all(&scratch)
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-    let answer_file = scratch.join("answer.txt");
-    let agent = agent_run(&Agent {
-        cli,
-        program: &program,
-        provider: &provider,
-        name: source.name(),
-        settings: &settings,
-        answer_file: &answer_file,
-        url: &url,
-        token: &token,
-        prompt: &prompt(source.skill(), &question, fixed),
-    });
+    let mut request = ai_run::Request {
+        provider: settings.provider,
+        profile: settings.profile,
+        model: settings.model,
+        effort: settings.effort,
+        tools: Tools::Server {
+            name: source.name().to_string(),
+            url: format!("http://127.0.0.1:{port}/api/search/mcp"),
+            token: token.clone(),
+        },
+        time_limit: Duration::from_secs(u64::from(settings.time_limit_seconds)),
+        waited_for: true,
+        ..ai_run::Request::new("ai-search", prompt(source.skill(), &question, fixed))
+    };
+    let provider = ai_run::answers(&request).map_err(|failure| refused(failure.message))?;
+    request.provider = Some(provider.to_string());
 
     let (out, lines) = mpsc::channel::<String>(64);
     let (steps_to, mut steps) = mpsc::unbounded_channel::<String>();
     let registered = Registered::new(&token, source.clone(), steps_to);
-    let limit = Duration::from_secs(u64::from(settings.time_limit_seconds));
-    let model = settings.model.clone();
     tokio::spawn(async move {
         let _registered = registered;
-        say(&out, json!({"type":"started","provider":provider,"model":model})).await;
-        let outcome = match agent.on(&account).await {
-            Ok(agent) => {
-                let mut command = agent.command(crate::launch::Purpose::Tool);
-                command.current_dir(&scratch);
-                run(command, &provider, &answer_file, limit, &out, &mut steps).await
-            }
-            Err(refusal) => Err(Stop::Failed(refusal.message)),
-        };
-        let _ = std::fs::remove_dir_all(&scratch);
+        say(&out, json!({"type":"started","provider":provider,"model":request.model})).await;
+        // Dropped when nobody reads any more, which ends the agent.
+        let Some(outcome) = run(ai_run::run(records, request), &out, &mut steps).await else { return };
         let said = match outcome {
-            Ok(said) => said,
-            Err(Stop::Stopped) => return,
-            Err(Stop::Failed(error)) => {
-                say(&out, json!({"type":"failed","error":error})).await;
+            Ok(reply) => reply.text,
+            Err(failure) => {
+                say(&out, json!({"type":"failed","error":failure.message})).await;
                 return;
             }
         };
@@ -231,225 +203,34 @@ pub fn start(
         .unwrap())
 }
 
-/// A TOML string, for a Codex `-c` override.
-fn toml_string(text: &str) -> String {
-    serde_json::to_string(text).unwrap()
-}
-
-struct Agent<'a> {
-    cli: &'static dyn CliAdapter,
-    program: &'a Path,
-    provider: &'a str,
-    /// The tools' server name.
-    name: &'a str,
-    settings: &'a SearchSettings,
-    answer_file: &'a Path,
-    url: &'a str,
-    token: &'a str,
-    prompt: &'a str,
-}
-
-fn agent_run(agent: &Agent) -> Run {
-    let Agent {
-        cli,
-        program,
-        provider,
-        name,
-        settings,
-        answer_file,
-        url,
-        token,
-        prompt,
-    } = *agent;
-    let mut command = Run::of(cli, program);
-    command.env_remove("CLAUDECODE");
-    if provider == "claude" {
-        let servers = json!({"mcpServers":{name:{
-            "type":"http","url":url,"headers":{"Authorization":format!("Bearer {token}")}
-        }}})
-        .to_string();
-        let allowed = format!("mcp__{name}");
-        // No built-in tool at all, only the searching ones, and a record of
-        // the run is never written, so it is never listed as a chat.
-        command.args([
-            "-p",
-            prompt,
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--tools",
-            "",
-            "--allowedTools",
-            &allowed,
-            "--permission-mode",
-            "dontAsk",
-            "--strict-mcp-config",
-            "--mcp-config",
-            &servers,
-            "--no-session-persistence",
-        ]);
-        if let Some(model) = &settings.model {
-            command.args(["--model", model]);
-        }
-        if let Some(effort) = &settings.effort {
-            command.args(["--effort", effort]);
-        }
-    } else {
-        // `exec` never asks for approval, so the tools are approved up front;
-        // its sandbox stays read-only for anything else.
-        command
-            .env("ATELIER_SEARCH_TOKEN", token)
-            .args([
-                "exec",
-                "--json",
-                "--sandbox",
-                "read-only",
-                "--skip-git-repo-check",
-                "--ephemeral",
-                "--color",
-                "never",
-            ])
-            .arg("-c")
-            .arg(format!("mcp_servers.{name}.url={}", toml_string(url)))
-            .arg("-c")
-            .arg(format!("mcp_servers.{name}.bearer_token_env_var=\"ATELIER_SEARCH_TOKEN\""))
-            .arg("-c")
-            .arg(format!("mcp_servers.{name}.default_tools_approval_mode=\"approve\""))
-            .arg("-o")
-            .arg(answer_file);
-        if let Some(model) = &settings.model {
-            command.args(["-m", model]);
-        }
-        if let Some(effort) = &settings.effort {
-            command
-                .arg("-c")
-                .arg(format!("model_reasoning_effort={}", toml_string(effort)));
-        }
-        command.arg(prompt);
-    }
-    command
-}
-
 /// Told to the browser; false once nobody is reading.
 async fn say(out: &mpsc::Sender<String>, event: Value) -> bool {
     out.send(format!("{event}\n")).await.is_ok()
 }
 
-enum Stop {
-    /// The user closed the request; there is nobody to tell.
-    Stopped,
-    Failed(String),
-}
-
-/// The agent's last words, once it has finished.
-async fn run(
-    mut command: Command,
-    provider: &str,
-    answer_file: &Path,
-    limit: Duration,
+/// How `running` ended, telling each step on the way. `None` once the user
+/// closed the request.
+async fn run<T>(
+    running: impl Future<Output = T>,
     out: &mpsc::Sender<String>,
     steps: &mut mpsc::UnboundedReceiver<String>,
-) -> Result<String, Stop> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| Stop::Failed(format!("The agent could not start: {error}")))?;
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let reading = tokio::spawn(async move {
-        let mut lines = BufReader::new(stdout).lines();
-        let (mut result, mut last_text, mut error) = (None, None, None);
-        while let Ok(Some(line)) = lines.next_line().await {
-            let Ok(event) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            match event["type"].as_str() {
-                Some("result") if event["is_error"].as_bool() == Some(true) => {
-                    error = Some(
-                        event["result"]
-                            .as_str()
-                            .map(str::to_string)
-                            .unwrap_or_else(|| event["errors"].to_string()),
-                    );
-                }
-                Some("result") => result = event["result"].as_str().map(str::to_string),
-                Some("assistant") => {
-                    let text = event["message"]["content"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|block| block["text"].as_str())
-                        .collect::<String>();
-                    if !text.is_empty() {
-                        last_text = Some(text);
-                    }
-                }
-                _ => {}
-            }
-        }
-        (result.or(last_text), error)
-    });
-    let complaining = tokio::spawn(async move {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text).await;
-        text
-    });
-
-    let deadline = tokio::time::sleep(limit);
-    tokio::pin!(deadline);
-    let status = loop {
+) -> Option<T> {
+    tokio::pin!(running);
+    let ended = loop {
         tokio::select! {
-            status = child.wait() => break status,
+            ended = &mut running => break ended,
             Some(step) = steps.recv() => {
                 if !say(out, json!({"type":"step","text":step})).await {
-                    let _ = child.start_kill();
-                    return Err(Stop::Stopped);
+                    return None;
                 }
             }
-            _ = out.closed() => {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
-                return Err(Stop::Stopped);
-            }
-            _ = &mut deadline => {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
-                return Err(Stop::Failed(format!(
-                    "The search ran past its limit of {} seconds.",
-                    limit.as_secs()
-                )));
-            }
+            _ = out.closed() => return None,
         }
     };
     while let Ok(step) = steps.try_recv() {
         say(out, json!({"type":"step","text":step})).await;
     }
-    let (mut said, error) = reading.await.unwrap_or((None, None));
-    let complaint = complaining.await.unwrap_or_default();
-    if provider == "codex" {
-        said = std::fs::read_to_string(answer_file).ok().or(said);
-    }
-    if let Some(error) = error {
-        return Err(Stop::Failed(error));
-    }
-    match said.filter(|said| !said.trim().is_empty()) {
-        Some(said) => Ok(said),
-        None => {
-            let tail = complaint.trim();
-            let tail = &tail[tail.len().saturating_sub(400)..];
-            let tail = tail.trim_start_matches(|c: char| !c.is_ascii());
-            Err(Stop::Failed(match status {
-                Ok(status) if !tail.is_empty() => {
-                    format!("The agent stopped ({status}): {tail}")
-                }
-                Ok(status) => format!("The agent stopped ({status}) without an answer."),
-                Err(error) => format!("The agent could not be watched: {error}"),
-            }))
-        }
-    }
+    Some(ended)
 }
 
 /// What a tool answers with.

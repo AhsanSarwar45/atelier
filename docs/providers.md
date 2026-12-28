@@ -127,9 +127,11 @@ What the methods answer:
 | `about` | What is it called, what program does it use, and what is its icon and colour? |
 | `availability` | Can a chat start on this computer now, and if not, why? |
 | `modes` | Which permission modes does it have, and how often does each one ask? |
+| `models` | Must a chat name a model before it starts, which models are shown, and how is a model switched? |
 | `controls` | Can a turn be steered, can a subagent be stopped, can a permission be given for always? |
 | `bundled` | Which program does Atelier ship that speaks ACP for it, if any? |
 | `launch` | How is its agent started for a chat? |
+| `reader` | What does its agent say beyond ACP? |
 | `releases` | What is the newest version, and how is it updated? |
 | `accounts` | Where does an account live, how is a command pointed at it, how does a person sign in and out, and who is signed in? |
 | `apis` | Which other addresses can its agent use instead of an account? |
@@ -141,7 +143,7 @@ What the methods answer:
 | `agent_files` | Where does it read instructions, skills, commands and hooks? |
 | `records` | Where does it keep its chats, and how are they read? |
 | `terminal_chats` | Which chats are open in a terminal, and which command opens one? |
-| `one_shot` | How does it answer one prompt with no chat? |
+| `one_shot` | How does it answer one prompt with no chat, and how is the conversation of such a run removed? |
 
 The tests in `server/tests/it/made_up_provider.rs` add two made-up providers
 that only the tests know, and use the whole app with them. If a new provider

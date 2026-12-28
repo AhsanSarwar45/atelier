@@ -85,7 +85,9 @@ async fn write(
     let provider = trimmed(asked.provider.as_deref());
     if let Some(named) = provider {
         provider_cli::find(&ProviderId::stored(named))
-            .map_err(|unknown| (StatusCode::UNPROCESSABLE_ENTITY, unknown.to_string()))?;
+            .map_err(|unknown| unknown.to_string())
+            .and_then(|cli| cli.one_shot().or_refuse().map(drop))
+            .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
     }
     let seconds = asked.time_limit_seconds.unwrap_or(DEFAULT_TIME_LIMIT);
     if !(SHORTEST..=LONGEST).contains(&seconds) {

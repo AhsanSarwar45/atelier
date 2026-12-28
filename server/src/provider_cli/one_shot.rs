@@ -4,9 +4,10 @@
 
 use std::path::Path;
 
+use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::account::Run;
+use super::account::{Account, Run};
 use crate::ai_run::{FailureKind, Request, Source, Tokens, Tools};
 
 /// A run about to start.
@@ -17,6 +18,24 @@ pub struct Asked<'a> {
     pub folder: &'a Path,
     /// The account's own folder, where the provider keeps its settings.
     pub account: &'a Path,
+}
+
+/// What a run's program reads on stdin.
+pub enum Input {
+    /// All of it. Stdin closes after it, and [`OneShot::read`] reads what the
+    /// program prints.
+    Whole(Vec<u8>),
+    /// An exchange of lines: `first`, then what `read` answers to each line
+    /// the program prints.
+    Exchange { first: Vec<u8>, read: Box<dyn FnMut(&str, &mut Heard) -> Next + Send> },
+}
+
+/// What follows a line of an [`Input::Exchange`].
+pub enum Next {
+    Listen,
+    Say(Vec<u8>),
+    /// The run has its answer, or failed. Stdin closes.
+    Over,
 }
 
 /// What a run has said so far.
@@ -33,6 +52,9 @@ pub struct Heard {
     pub failed: Option<Failed>,
     /// It has no connection and waits for one.
     pub waits_for_network: bool,
+    /// The conversation the provider keeps of the run. [`OneShot::forget`]
+    /// removes it.
+    pub conversation: Option<String>,
 }
 
 /// Why the provider says it failed.
@@ -87,7 +109,10 @@ pub trait OneShot: Send + Sync {
     /// A run that needs more is refused before it starts.
     fn supports(&self) -> Supports;
     /// Give `run` what was asked, and return what it reads on stdin.
-    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Vec<u8>>;
+    fn prepare(&self, run: &mut Run, asked: &Asked) -> std::io::Result<Input>;
     /// Read one line of what it prints.
     fn read(&self, line: &str, heard: &mut Heard);
+    /// Remove the [`Heard::conversation`] a run left on `account`. Called once
+    /// the program has ended, also when the run failed or was cancelled.
+    fn forget(&self, account: Account, conversation: String) -> BoxFuture<'static, ()>;
 }

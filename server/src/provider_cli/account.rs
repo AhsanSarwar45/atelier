@@ -255,3 +255,21 @@ impl Ready {
         command
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_added_account_changes_where_the_program_looks() {
+        let folder = tempfile::tempdir().unwrap();
+        let added = Account::Added(Added { id: "work".into(), name: "Work".into(), folder: folder.path().into(), person: None });
+        for cli in crate::provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()) {
+            let env = |account: &Account| Run::of(*cli, "true").unconfirmed(account).unwrap().env;
+            let name = cli.about().name;
+            assert_eq!(env(&Account::System), [], "{name} was told where the user's own account is, which it knows better");
+            let named = env(&added);
+            assert!(named.iter().any(|(_, value)| value.as_ref().is_some_and(|value| Path::new(value).starts_with(folder.path()))), "{name}: {named:?}");
+        }
+    }
+}

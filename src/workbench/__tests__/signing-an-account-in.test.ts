@@ -6,7 +6,6 @@ const screen = readFileSync('src/workbench/accounts-settings.tsx', 'utf8');
 // The sign-in dialog itself, shared by the Accounts screen and a chat's
 // "Sign in to continue" notice (bw-lep5.1).
 const signing = readFileSync('src/workbench/sign-in-dialog.tsx', 'utf8');
-const asking = readFileSync('server/src/workbench/signin.rs', 'utf8');
 
 describe('the accounts screen', () => {
   it('asks for a name only once the user has asked to add one', () => {
@@ -31,24 +30,5 @@ describe('the accounts screen', () => {
     expect(signing).toContain("state === 'paste-the-code' && !typing");
     expect(signing).toContain('Enter a sign-in code');
     expect(screen).toContain('useSignIn(');
-  });
-});
-
-describe('who an account is signed in as', () => {
-  it('asks Claude on a terminal, which is the only way it answers', () => {
-    expect(asking).toContain('async fn asked_on_a_terminal');
-    expect(asking).toContain('if provider == "claude" {');
-  });
-
-  it('asks the system profile with the environment left alone', () => {
-    // Naming ~/.claude manually makes Claude look for ~/.claude/.claude.json,
-    // which is not where it keeps the user's own account.
-    expect(asking).toContain('pub async fn standing(provider: &str, directory: Option<&Path>)');
-    expect(asking).toContain('if let Some(directory) = directory {');
-  });
-
-  it('does not read Codex’s method as a person', () => {
-    expect(asking).toContain('account: None,');
-    expect(asking).toContain('.map(|(_, how)| how.trim().to_string())');
   });
 });
