@@ -1294,12 +1294,12 @@ async fn permission(
     normalizer: Arc<Mutex<AcpNormalizer>>,
 ) -> Result<Answering<RequestPermissionResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
-    // A question a subagent raised is stamped with the call that sent
-    // it, in the same place the subagent's work is. Without
-    // it every question read as the chat's own, so a subagent's question was
-    // drawn with no word about who was waiting on the answer, and the subagent's
-    // own pane — which finds its rows by that call — never showed the question
-    // at all (measured 2026-09-03).
+    // A question a subagent raised is stamped with the call that sent it, in
+    // the same place the subagent's work is. Without it every question read as
+    // the chat's own, so a subagent's question was drawn with no word about who
+    // was waiting on the answer, and the subagent's own pane — which finds its
+    // rows by that call — never showed the question at all (measured
+    // 2026-09-03).
     let Asking { sent_by, call, plan } = normalizer.lock().await.asking(provider, &raw["toolCall"]);
     let ask_id = raw["toolCall"]["toolCallId"]
         .as_str()
@@ -1347,10 +1347,10 @@ async fn permission(
     };
     // With auto-approve on, or a rule of the user's for this call, the card is
     // not put to the user: it is drawn already answered, and the agent is told
-    // to go ahead before it has stopped. A plan is not a tool call and is never answered this way — it
-    // is the one question in the transcript that asks which direction the work
-    // should take, and auto-approve is about not being asked to confirm work
-    // that has already been decided (bw-0z25.1).
+    // to go ahead before it has stopped. A plan is not a tool call and is never
+    // answered this way — it is the one question in the transcript that asks
+    // which direction the work should take, and auto-approve is about not being
+    // asked to confirm work that has already been decided (bw-0z25.1).
     let answered_by_app = allowed.clone().filter(|_| always || (plan.is_none() && broker.answers_itself()));
     if let Some(chosen) = answered_by_app {
         database

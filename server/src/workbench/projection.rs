@@ -594,9 +594,9 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     }
                 }
             }
-            // A finished subagent restarted: its row
-            // runs again, and its answer will be only what it says this time.
-            // Its call reads as running again until the second finish.
+            // A finished subagent restarted: its row runs again, and its answer
+            // will be only what it says this time. Its call reads as running
+            // again until the second finish.
             EventKind::AgentResumed => {
                 if let Some(&at) = agent_at.get(&string(event, "agentId")) {
                     agents[at]["state"] = json!("running");

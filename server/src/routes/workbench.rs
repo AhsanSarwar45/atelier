@@ -1663,14 +1663,14 @@ async fn ask_provider_to_list(
 /// Every saved chat a provider knows about, however it is asked.
 ///
 /// ACP `session/list` is the standard way to ask, and is asked wherever the
-/// agent can name a chat its records do not. The answer is thinner than the record: an id, a folder, a clock, and a title the
-/// adapter guessed. The restore list also draws the branch a chat ran on and
-/// names it the app's own way — by what was first asked of it, not by what the
-/// agent answered ("Reply with exactly: READY", where the adapter offers
-/// "Ready"). Neither is a field `session/list` has. So the record is read
-/// alongside, and lends those two to every chat the adapter listed; the clock
-/// stays the adapter's, and a chat only the record knows is still listed
-/// (bw-t26l.20).
+/// agent can name a chat its records do not. The answer is thinner than the
+/// record: an id, a folder, a clock, and a title the adapter guessed. The
+/// restore list also draws the branch a chat ran on and names it the app's own
+/// way — by what was first asked of it, not by what the agent answered ("Reply
+/// with exactly: READY", where the adapter offers "Ready"). Neither is a field
+/// `session/list` has. So the record is read alongside, and lends those two to
+/// every chat the adapter listed; the clock stays the adapter's, and a chat
+/// only the record knows is still listed (bw-t26l.20).
 ///
 /// Asking starts an adapter process per provider and waits for it to read its
 /// records: a second when the machine is quiet, half a minute or more when the

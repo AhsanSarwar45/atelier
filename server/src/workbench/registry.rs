@@ -2093,8 +2093,9 @@ impl WorkbenchRegistry {
 
     /// Move the next turn to another login, or to another provider, while
     /// keeping this local chat. Provider CLIs choose their account at process
-    /// startup, so this cannot be an in-process setting change. A provider is changed the same way: the old
-    /// conversation is left, and a new one there is handed this chat's past.
+    /// startup, so this cannot be an in-process setting change. A provider is
+    /// changed the same way: the old conversation is left, and a new one there
+    /// is handed this chat's past.
     async fn switch_profile(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let profile_id = Self::field(command, "profileId")?;

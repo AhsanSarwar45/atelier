@@ -322,8 +322,9 @@ pub fn in_a_group_this_process_started(pid: u32, proc_root: &Path) -> bool {
 }
 
 /// Whether the exact PID of a provider process that has the conversation open
-/// still exists. This is intentionally separate from discovery: callers may only use PIDs already attributed to
-/// the requested conversation by `external_sessions`.
+/// still exists. This is intentionally separate from discovery: callers may
+/// only use PIDs already attributed to the requested conversation by
+/// `external_sessions`.
 pub fn pid_alive(pid: u32, proc_root: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -455,7 +456,8 @@ pub struct LineGrowth {
     pub bytes_read: u64,
 }
 
-/// Reads the lines a JSONL record gains. It emits only newline-terminated records and never duplicates one.
+/// Reads the lines a JSONL record gains. It emits only newline-terminated
+/// records and never duplicates one.
 pub struct LineTail {
     path: PathBuf,
     position: u64,

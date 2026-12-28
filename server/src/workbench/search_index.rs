@@ -34,7 +34,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The account directories of one provider, asked again on every pass so an account added while the app runs is read too.
+/// The account directories of one provider, asked again on every pass so an
+/// account added while the app runs is read too.
 pub type AccountDirs = Arc<dyn Fn(&str) -> Vec<PathBuf> + Send + Sync>;
 
 const SCHEMA: &str = r#"

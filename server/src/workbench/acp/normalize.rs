@@ -243,10 +243,11 @@ impl AcpNormalizer {
      * permission requests.
      *
      * A question arrives on a request of its own rather than in the update
-     * stream, but it is stamped with the same call the subagent's work is, so it is the same join and it is made the same way — a subagent's
-     * first act is often the one it has to ask about, and a question that
-     * waited for the work to prove the binding would be drawn before the
-     * binding existed, naming nobody (bw-t26l.20).
+     * stream, but it is stamped with the same call the subagent's work is, so
+     * it is the same join and it is made the same way — a subagent's first act
+     * is often the one it has to ask about, and a question that waited for the
+     * work to prove the binding would be drawn before the binding existed,
+     * naming nobody (bw-t26l.20).
      */
     pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
         let said = self.reader(provider).read(call);
@@ -1041,8 +1042,9 @@ impl AcpNormalizer {
      *
      * A subagent may arrive twice over: once as `subagent_spawned`, which
      * names a session of its own, and then as work stamped with the call that
-     * started it — a call for which no `tool_call` is ever sent. The two strings are different and nothing in either update joins
-     * them, so read by the agent's id the subagent's pane opened on nothing
+     * started it — a call for which no `tool_call` is ever sent. The two
+     * strings are different and nothing in either update joins them, so read
+     * by the agent's id the subagent's pane opened on nothing
      * (measured against a real chat, 2026-09-03: agent `a631a0e9…`, rows
      * stamped `toolu_01KzuX…`). The join is only stated at the end, with the
      * finished call ([`Said::started_agent`]), which is far too late for the
@@ -1075,10 +1077,9 @@ impl AcpNormalizer {
      * Nothing in the stream states it. A `tool_call_update` for a `Task` that
      * is still running carries an empty content list, so the summary built
      * from that content is the empty string and the line is never drawn —
-     * measured on 2026-09-03, where every
-     * one of a turn's seven in-flight updates summarised to nothing and a
-     * subagent that ran for four minutes said not a word about itself
-     * (bw-t26l.20).
+     * measured on 2026-09-03, where every one of a turn's seven in-flight
+     * updates summarised to nothing and a subagent that ran for four minutes
+     * said not a word about itself (bw-t26l.20).
      *
      * What the SDK does send is the subagent's own work, each piece stamped with
      * the call that sent it: the command it just started, the sentence it just
@@ -1339,10 +1340,10 @@ impl AcpNormalizer {
      *   here (`with_terminal_output`), and there is nothing to assemble.
      * - **The agent holds it**, because that provider runs its own shell.
      *   Then the facts arrive scattered ([`Said::terminal`]), and measured on
-     *   2026-09-04 they arrive in three separate messages:
-     *   the terminal is NAMED on the pending call, what it printed comes on an
-     *   update with no content at all, and the
-     *   exit code comes on the close, by which time the output is no longer available again.
+     *   2026-09-04 they arrive in three separate messages: the terminal is
+     *   NAMED on the pending call, what it printed comes on an update with no
+     *   content at all, and the exit code comes on the close, by which time the
+     *   output is no longer available again.
      *
      * So the pieces are remembered per call and merged, newest reading first,
      * and a ping that carries less than the one before it does not take
@@ -2187,8 +2188,9 @@ impl AcpNormalizer {
                 // A finished subagent the main agent restarted: the row it
                 // already has runs again. No second row and no second spawning
                 // call; its answer is only what it says this time. Its messages
-                // still carry the id of the call that first started it, which a restarted server no longer knows, so it
-                // waits to claim that id like a newly spawned one.
+                // still carry the id of the call that first started it, which a
+                // restarted server no longer knows, so it waits to claim that
+                // id like a newly spawned one.
                 if said.resumed {
                     self.agent_words.remove(&child);
                     self.agent_reports.remove(&child);
@@ -3223,7 +3225,7 @@ mod tests {
         assert_eq!(kinds(&events), vec!["session.state"]);
     }
 
-    /// The ordinary ending, and cancelling, stay silent:    /// The ordinary ending, and cancelling, stay silent: one is the work being
+    /// The ordinary ending, and cancelling, stay silent: one is the work being
     /// done, the other is the user's own stop button reporting success.
     #[test]
     fn an_ordinary_ending_and_a_cancelled_one_raise_no_notice() {

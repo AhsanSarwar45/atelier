@@ -6,10 +6,10 @@
 //! wants to keep a share of. Each account can have its own stop level, from
 //! [`LOWEST`]% to 100%. For an account with one, the watcher here reads its
 //! usage every [`EVERY`] and as soon as a level is saved, whether or not a
-//! page is open. When any window
-//! reads at or past the level, the account is marked stopped and every live
-//! chat on it is closed, which ends its provider process and the subagents
-//! inside it, and programs it left running are killed.
+//! page is open. When any window reads at or past the level, the account is
+//! marked stopped and every live chat on it is closed, which ends its provider
+//! process and the subagents inside it, and programs it left running are
+//! killed.
 //!
 //! While an account is stopped, [`refusal`] answers why for it, and every
 //! way of spending its usage asks first: `WorkbenchRegistry::execute` before a
