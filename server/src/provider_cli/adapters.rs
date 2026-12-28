@@ -3,6 +3,7 @@
 
 use super::CliAdapter;
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub(crate) mod local;
@@ -11,4 +12,5 @@ pub static ADAPTERS: &[&dyn CliAdapter] = &[
     &claude::Claude,
     &codex::Codex,
     &local::Local,
+    &antigravity::Antigravity,
 ];

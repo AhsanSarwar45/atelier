@@ -76,7 +76,6 @@
       "provider": "codex",
       "name": "Codex",
       "cliName": "Codex CLI",
-      "settingsName": "Codex",
       "available": false,
       "path": null,
       "adapterPath": null,
@@ -128,7 +127,8 @@
         "shortRuns": true,
         "updates": true
       },
-      "models": []
+      "models": [],
+      "settingsName": "Codex"
     },
     {
       "provider": "local",
@@ -180,6 +180,74 @@
         "alwaysAllow": true,
         "shortRuns": "Local models cannot answer without a chat.",
         "updates": "Goose comes with Atelier and is updated with it."
+      },
+      "models": []
+    },
+    {
+      "provider": "antigravity",
+      "name": "Antigravity",
+      "cliName": "Antigravity CLI",
+      "available": false,
+      "path": null,
+      "adapterPath": null,
+      "availabilityReason": null,
+      "installUrl": "https://antigravity.google/docs/getting-started/?tab=cli",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M12 2.6c-3.2 0-4.8 3-6.3 7.7-1.2 3.9-2.2 7.2-4.3 9.2-.9.9 0 2.2 1.2 1.8C6 20.1 7.6 14.9 12 14.9s6 5.2 9.4 6.4c1.2.4 2.1-.9 1.2-1.8-2.1-2-3.1-5.3-4.3-9.2C16.8 5.6 15.2 2.6 12 2.6z\"/></svg>\n",
+      "hue": 220,
+      "badge": "name",
+      "aliases": [
+        "google",
+        "gemini"
+      ],
+      "startMode": "default",
+      "modes": [
+        {
+          "id": "default",
+          "label": "Default",
+          "asks": "always"
+        },
+        {
+          "id": "accept-edits",
+          "label": "Accept edits",
+          "asks": "some"
+        },
+        {
+          "id": "plan",
+          "label": "Plan",
+          "asks": "always"
+        },
+        {
+          "id": "auto",
+          "label": "Auto",
+          "asks": "some"
+        },
+        {
+          "id": "skip-permissions",
+          "label": "Skip permissions",
+          "asks": "never"
+        }
+      ],
+      "can": {
+        "accounts": true,
+        "severalAccounts": true,
+        "usage": true,
+        "usageBreakdown": "Antigravity does not say what the usage was spent on.",
+        "usageReset": "Antigravity has no resets to use.",
+        "defaults": true,
+        "settings": true,
+        "mcp": true,
+        "mcpSignIn": "Run /mcp in Antigravity's terminal to sign in to an MCP server.",
+        "plugins": true,
+        "marketplaces": "Antigravity has two marketplaces of its own and takes no others.",
+        "agentFiles": true,
+        "importChats": "TODO",
+        "openInTerminal": "TODO",
+        "steer": true,
+        "stopSubagent": "Antigravity cannot stop one subagent. Stop the answer instead.",
+        "contextBreakdown": "Antigravity does not say what fills the context window.",
+        "alwaysAllow": "TODO",
+        "shortRuns": "TODO",
+        "updates": true
       },
       "models": []
     }
@@ -310,6 +378,23 @@
         {
           "with": [],
           "said": "Ran Codex {1}"
+        }
+      ]
+    },
+    {
+      "program": "agy",
+      "name": "Antigravity",
+      "kind": "run",
+      "says": [
+        {
+          "with": [
+            "acp"
+          ],
+          "said": "Ran Antigravity's ACP server"
+        },
+        {
+          "with": [],
+          "said": "Ran Antigravity {1}"
         }
       ]
     }
