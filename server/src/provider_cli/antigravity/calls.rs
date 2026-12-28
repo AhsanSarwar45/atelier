@@ -110,11 +110,24 @@ pub fn call(name: &str, input: Value) -> Call {
         _ => {
             return match name.strip_prefix(MCP_NAME).filter(|rest| !rest.starts_with('_')).and_then(|rest| rest.split_once('_')) {
                 Some((server, method)) => mcp(server, method, input),
-                None => Call::new(name, input),
+                None => titled(name, input),
             }
         }
     };
-    Call::new(name, input)
+    titled(name, input)
+}
+
+/// A call with the title a permission request shows. The agent's own title
+/// leaves out the file of a read, and whether another call reads or writes.
+fn titled(name: &str, input: Value) -> Call {
+    let (verb, on) = match name {
+        tools::READ => ("Read", "file_path"),
+        tools::WRITE => ("Write", "file_path"),
+        tools::EDIT | tools::MULTI_EDIT => ("Edit", "file_path"),
+        tools::WEB_FETCH => ("Fetch", "url"),
+        _ => return Call::new(name, input),
+    };
+    Call { title: input[on].as_str().map(|on| format!("{verb} {on}")), ..Call::new(name, input) }
 }
 
 /// A call of a tool that names its MCP server in an argument.
@@ -209,6 +222,15 @@ mod tests {
         for (name, input) in [("swarm", json!({"action": "kill", "name": "kiwi"})), ("run_workflow", json!({"Script": "x"})), ("run_command", json!({}))] {
             assert!(started(name, &input).is_empty(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_permission_request_says_what_is_done_to_which_file() {
+        let title = |update: Value| told(&update).unwrap().title;
+        assert_eq!(title(json!({"title": "Run read_file", "rawInput": {"Path": "/etc/hosts"}})).as_deref(), Some("Read /etc/hosts"));
+        assert_eq!(title(json!({"title": "File a.txt", "rawInput": {"Path": "/a.txt", "Content": "x"}})).as_deref(), Some("Write /a.txt"));
+        assert_eq!(title(json!({"title": "File a.txt", "rawInput": {"Path": "/a.txt", "Target": "x", "Replacement": "y"}})).as_deref(), Some("Edit /a.txt"));
+        assert_eq!(title(json!({"title": "ls", "rawInput": {"CommandLine": "ls"}})), None);
     }
 
     #[test]

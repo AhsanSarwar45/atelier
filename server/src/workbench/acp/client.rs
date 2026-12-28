@@ -1333,7 +1333,7 @@ async fn permission(
             })
         })
         .collect::<Vec<_>>();
-    let tool_title = raw["toolCall"]["title"].as_str().unwrap_or("Provider tool");
+    let tool_title = call.as_ref().and_then(|call| call.title.as_deref()).or(raw["toolCall"]["title"].as_str()).unwrap_or("Provider tool");
     let tool_input = call
         .as_ref()
         .map_or(&raw["toolCall"]["rawInput"], |call| &call.input)

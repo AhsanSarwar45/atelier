@@ -16,8 +16,13 @@ import { join, resolve, sep } from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const FAKE = process.env.AGY_FAKE_DIR ?? '';
-const SHOT = (name: string) => join(process.env.SHOTS ?? 'tests/results', `antigravity-${name}.png`);
-const DESKTOP = { width: 1280, height: 900 };
+/** Save the screen once its transitions are over. */
+async function shoot(page: Page, name: string) {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(process.env.SHOTS ?? 'tests/results', `antigravity-${name}.png`) });
+}
+// Wide enough for the pickers to stand in the message box beside both side panels.
+const DESKTOP = { width: 1600, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
 test.beforeEach(async ({ page }) => {
@@ -72,17 +77,16 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     await page.getByTestId('new-chat').first().click();
     await page.getByTestId('new-chat-provider-antigravity').click();
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: SHOT('new-chat') });
+    await shoot(page, 'new-chat');
     await page.getByRole('button', { name: 'Start chat' }).click();
 
     // Nothing of the repository runs before it is trusted.
     const trust = page.getByTestId('permission-card');
     await expect(trust).toContainText('.agents/hooks.json', { timeout: 60_000 });
     await expect(trust).toContainText('.agents/mcp_config.json');
-    await page.screenshot({ path: SHOT('trust') });
+    await shoot(page, 'trust');
     await page.setViewportSize(PHONE);
-    await page.screenshot({ path: SHOT('trust-phone') });
+    await shoot(page, 'trust-phone');
     await page.setViewportSize(DESKTOP);
     await trust.getByRole('button', { name: 'Trust and start' }).click();
 
@@ -95,25 +99,25 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     const names = await models.allInnerTexts();
     expect(names.join(' ')).toMatch(/Gemini/);
     expect(names.join(' ')).not.toMatch(/Claude|Opus|Sonnet/);
-    await page.screenshot({ path: SHOT('models') });
+    await shoot(page, 'models');
     await page.keyboard.press('Escape');
 
     // An edit and a command wait for permission, and the checklist follows.
     await say(page, 'SCENE-WORK');
-    const permission = page.getByTestId('permission-card');
+    const permission = page.locator('[data-testid="permission-card"][data-ask-state="open"]');
     await expect(permission).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: SHOT('permission') });
-    await page.getByTestId('permission-allow').click();
+    await shoot(page, 'permission');
+    await permission.getByTestId('permission-allow').click();
     await expect(permission).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('permission-allow').click();
+    await permission.getByTestId('permission-allow').click();
     await expect(transcript(page)).toContainText('All done.', { timeout: 30_000 });
-    await page.screenshot({ path: SHOT('turn') });
+    await shoot(page, 'turn');
 
     // A question is answered with a choice.
     await say(page, 'SCENE-QUESTION');
     const question = page.getByTestId('question-card');
     await expect(question).toContainText('Which color?', { timeout: 30_000 });
-    await page.screenshot({ path: SHOT('question') });
+    await shoot(page, 'question');
     await question.getByText('Blue').click();
     await question.getByRole('button', { name: /^(Send|Submit|Answer)/ }).click();
     await expect(transcript(page)).toContainText('You chose 2.', { timeout: 30_000 });
@@ -121,20 +125,35 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     // A subagent has its own row.
     await say(page, 'SCENE-HELPER');
     await expect(transcript(page)).toContainText('The helper found them.', { timeout: 30_000 });
-    await page.screenshot({ path: SHOT('subagent') });
+    await shoot(page, 'subagent');
+
+    // A workflow shows its phases and agents, and an agent's question is asked in the chat.
+    await say(page, 'SCENE-WORKFLOW');
+    await expect(permission).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('working-line')).toHaveAttribute('data-waiting', 'true');
+    await shoot(page, 'workflow-running');
+    await permission.getByTestId('permission-allow').click();
+    await expect(transcript(page)).toContainText('The survey is done.', { timeout: 30_000 });
+    await page.getByRole('button', { name: /^Show \d+ completed/ }).click();
+    await page.getByTestId('agent-card').filter({ hasText: 'Survey the animals' }).click();
+    const run = page.getByTestId('agent-view-workflow');
+    await expect(run.getByTestId('workflow-phase').first()).toContainText('Look');
+    await expect(run).toContainText('lions reader');
+    await shoot(page, 'workflow');
+    await page.getByTestId('agent-view-close').click();
 
     // A plan waits for approval.
     await say(page, 'SCENE-PLAN');
     const plan = page.getByTestId('plan-card');
     await expect(plan).toContainText('Add a.txt', { timeout: 30_000 });
-    await page.screenshot({ path: SHOT('plan') });
+    await shoot(page, 'plan');
     await plan.getByRole('button').first().click();
 
     // A reached limit is said as one, with its reset time.
     await expect(page.getByTestId('send-button')).toBeVisible({ timeout: 30_000 });
     await say(page, 'SCENE-LIMIT');
     await expect(transcript(page)).toContainText(/limit/i, { timeout: 60_000 });
-    await page.screenshot({ path: SHOT('limit') });
+    await shoot(page, 'limit');
 
     // All of it is there after a reload.
     await page.reload();
@@ -148,29 +167,33 @@ test('accounts, usage, limits and settings show it as they show the others', asy
   const accounts = page.getByTestId('accounts-antigravity');
   await expect(accounts).toContainText('first@example.com', { timeout: 60_000 });
   await accounts.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: SHOT('accounts') });
+  await shoot(page, 'accounts');
 
   // A second account signs in beside the first.
   await page.getByTestId('account-add-antigravity').click();
   await page.getByTestId('account-new-antigravity').fill('Second');
   await page.getByTestId('account-new-confirm').click();
   const dialog = page.getByTestId('account-signin-dialog');
-  await expect(dialog.getByTestId('account-signin-code')).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: SHOT('sign-in') });
+  await dialog.getByTestId('account-signin-has-code').click({ timeout: 30_000 });
+  await shoot(page, 'sign-in');
   await dialog.getByTestId('account-signin-code').fill('code-for-second');
   await page.keyboard.press('Enter');
+  const plans = dialog.getByTestId('account-signin-choice');
+  await expect(plans).toHaveCount(2, { timeout: 30_000 });
+  await shoot(page, 'sign-in-plan');
+  await plans.first().click();
   await expect(accounts).toContainText('second@example.com', { timeout: 30_000 });
   await expect(accounts).toContainText('first@example.com');
-  await page.screenshot({ path: SHOT('accounts-two') });
+  await shoot(page, 'accounts-two');
 
   for (const section of ['antigravity', 'limits', 'dependencies']) {
     await page.goto(`/settings?section=${section}`);
     await expect(page.getByText('Antigravity').first()).toBeVisible({ timeout: 30_000 });
     await page.waitForLoadState('networkidle');
-    await page.screenshot({ path: SHOT(`settings-${section}`) });
+    await shoot(page, `settings-${section}`);
   }
   await page.setViewportSize(PHONE);
   await page.goto('/settings?section=antigravity');
   await page.waitForLoadState('networkidle');
-  await page.screenshot({ path: SHOT('settings-antigravity-phone') });
+  await shoot(page, 'settings-antigravity-phone');
 });

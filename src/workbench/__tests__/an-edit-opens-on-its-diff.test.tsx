@@ -39,6 +39,13 @@ describe('an edit row opens on its diff', () => {
     expect(screen.getByTestId('diff-view')).toBeInTheDocument();
   });
 
+  it('has one verb before the file, for a new file and for a changed one', () => {
+    const { rerender } = render(<ToolRow item={edit} nested={false} />);
+    expect(screen.getByTestId('tool-toggle')).toHaveTextContent(/^Changed src\/wheels\.ts/);
+    rerender(<ToolRow item={{ ...edit, name: 'Write', input: { file_path: path, content: 'two' } }} nested={false} />);
+    expect(screen.getByTestId('tool-toggle')).toHaveTextContent(/^Wrote src\/wheels\.ts/);
+  });
+
   it('puts the diff away when the user shuts the row', () => {
     render(<ToolRow item={edit} nested={false} />);
     fireEvent.click(screen.getByTestId('tool-toggle'));

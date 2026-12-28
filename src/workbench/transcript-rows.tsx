@@ -482,6 +482,9 @@ export const ToolRow = memo(function ToolRow({
     // into "Started a subagent" after reload.
     : ranKind === 'agent' && item.title !== item.name ? item.title : ran.said);
   const shownSays = says && namedAddressee(says, shown.input, item.addressee);
+  // The file of an edit is a link of its own, after the verb.
+  const words = says ?? item.title;
+  const [, verb, edited] = /^([A-Z][a-z]+)\s+(.+)$/.exec(words) ?? ['', 'Changed', words];
 
   return (
     <div
@@ -525,7 +528,7 @@ export const ToolRow = memo(function ToolRow({
             <ChipsInAControl.Provider value>
               {ranKind === 'edit' && shown.diff?.path.startsWith('/') ? (
                 <>
-                  Changed <EditPath path={shown.diff.path} raw={(says ?? item.title).replace(/^Changed\s+/, '')} line={shown.diff.line} />
+                  {verb} <EditPath path={shown.diff.path} raw={edited} line={shown.diff.line} />
                 </>
               ) : (
                 <Chipped text={shownSays ?? item.title} />
@@ -871,7 +874,8 @@ export function WorkingLine({
       {/* Waiting on them is not the agent working, and the line must not pretend
           otherwise — it is the one state where the screen is asking, not telling. */}
       <span className="min-w-0 truncate font-mono text-xs">
-        {waiting ? `Needs input · ${label}` : label}
+        {/* With no call in flight, the label is these words already. */}
+        {waiting && label !== 'Needs input' ? `Needs input · ${label}` : label}
         {/* The word says which of the things this is; this says which one of
             them. A chat that has stopped until a limit lifts is the case that
             makes it worth the room: "Retrying" on its own leaves the user
