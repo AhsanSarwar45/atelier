@@ -46,7 +46,6 @@ use axum::{
 };
 use futures::{sink::SinkExt, stream::StreamExt};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
 use std::{
     convert::Infallible,
     path::PathBuf,
@@ -58,6 +57,9 @@ use tokio_stream::wrappers::ReceiverStream;
 
 use super::environment::BootstrapBus;
 use super::workbench;
+use crate::workbench::handback::record_event;
+use crate::workbench::provider::reset_event;
+use crate::workbench::records;
 
 /// One thing a feed said, and which feed said it.
 ///
@@ -367,18 +369,11 @@ pub(crate) async fn follow_native_record(
         .ok()
         .flatten()
         .and_then(|session| {
-            let record = session.external_id.as_deref().and_then(|id| {
-                if session.provider == "claude" {
-                    crate::provider_cli::adapters::claude::history::find_record(&state.account_dir(&session), id)
-                } else if session.provider == "codex" {
-                    state.codex_record(id, session.profile.as_deref())
-                } else {
-                    None
-                }
-            })?;
-            Some((session, record))
+            let record = records::find(&session.provider, &state.account_dir(&session), session.external_id.as_deref()?)?;
+            let reader = records::of(&session.provider)?;
+            Some((session, record, reader))
         });
-    let Some((session, record)) = followed else {
+    let Some((session, record, reader)) = followed else {
         state.finish_chat_follow(&session_id, &control).await;
         return;
     };
@@ -397,38 +392,17 @@ pub(crate) async fn follow_native_record(
             .ok()
             .flatten(),
     };
-    let mut claude_tail = (session.provider == "claude").then(|| {
-        let mut tail = crate::workbench::external::LineTail::new(&record);
-        if let Some(at) = followed_to {
-            tail.seek(at.max(0) as u64)
-        } else {
-            tail.to_end()
-        }
-        tail
-    });
-    let mut claude_lines: VecDeque<String> = VecDeque::new();
-    // Starting one reads through the whole record once, which is hundreds of
+    let mut tail = crate::workbench::external::LineTail::new(&record);
+    match followed_to {
+        Some(at) => tail.seek(at.max(0) as u64),
+        None => tail.to_end(),
+    }
+    // Starting one can read through the whole record, which is hundreds of
     // megabytes on a long chat; that is file work, kept off the async workers.
-    let mut claude_subagents = if session.provider == "claude" {
-        let record = record.clone();
-        tokio::task::spawn_blocking(move || {
-            crate::provider_cli::adapters::claude::history::SubagentFollower::after_import(&record)
-        })
-        .await
-        .ok()
-    } else {
-        None
+    let Ok(mut follower) = tokio::task::spawn_blocking(move || reader.follow(&record)).await else {
+        state.finish_chat_follow(&session_id, &control).await;
+        return;
     };
-    let mut codex_tail = (session.provider == "codex").then(|| {
-        let mut tail = crate::workbench::external::LineTail::new(&record);
-        if let Some(at) = followed_to {
-            tail.seek(at.max(0) as u64)
-        } else {
-            tail.to_end()
-        }
-        tail
-    });
-    let mut codex_lines: VecDeque<String> = VecDeque::new();
     let mut record_tick = tokio::time::interval(Duration::from_millis(250));
     // Where the record was last remembered as read to. A tick that read nothing
     // new has nothing to remember, and writing the same number four times a
@@ -442,9 +416,9 @@ pub(crate) async fn follow_native_record(
         _ = record_tick.tick() => {
             // A native driver is the sole live source for the conversation
             // while Atelier owns the provider, so beside one this follower
-            // reads the record only for what the wire never carries — for
-            // Claude, the ending of a shell or a watch the chat left running
-            // (workbench/handback.rs) — and keeps its place, so nothing the
+            // reads the record only for what the wire never carries, such as
+            // the ending of a command that the chat left running
+            // (workbench/handback.rs), and keeps its place, so nothing the
             // driver wrote is read again as new once it goes (bw-6n29).
             //
             // The registry counts a driver as running until its process is
@@ -456,20 +430,19 @@ pub(crate) async fn follow_native_record(
             let beside_a_driver = supervised || was_supervised;
             was_supervised = supervised;
             if beside_a_driver {
-                let tail = if session.provider == "claude" { claude_tail.as_mut() } else { codex_tail.as_mut() };
-                let Some(tail) = tail else { continue; };
-                if !crate::workbench::handback::keeps_notes(&session.provider) {
-                    tail.to_end();
-                } else {
-                    let Ok(growth) = tail.grown() else { continue; };
-                    if growth.rewritten { claude_lines.clear(); codex_lines.clear(); continue; }
-                    let rows: Vec<serde_json::Value> = growth.lines.iter()
-                        .filter(|line| crate::workbench::handback::may_hold_a_note(&session.provider, line))
-                        .filter_map(|line| serde_json::from_str(line).ok())
-                        .collect();
-                    for note in crate::workbench::handback::record_notes(&session.provider, &rows) {
-                        if let Some(event) = crate::workbench::handback::record_event(&session.provider, &session.id, session.external_id.as_deref(), note) {
-                            let _ = state.database().append(event).await;
+                match reader.notes().yes() {
+                    None => tail.to_end(),
+                    Some(notes) => {
+                        let Ok(growth) = tail.grown() else { continue; };
+                        if growth.rewritten { follower.forget(); continue; }
+                        let rows: Vec<serde_json::Value> = growth.lines.iter()
+                            .filter(|line| notes.in_line(line))
+                            .filter_map(|line| serde_json::from_str(line).ok())
+                            .collect();
+                        for note in notes.read(&rows) {
+                            if let Some(event) = record_event(&session.provider, &session.id, session.external_id.as_deref(), note) {
+                                let _ = state.database().append(event).await;
+                            }
                         }
                     }
                 }
@@ -480,69 +453,30 @@ pub(crate) async fn follow_native_record(
                 }
                 continue;
             }
-            let mut fresh = if session.provider=="claude" {
-                let growth=claude_tail.as_mut().and_then(|tail|tail.grown().ok());
-                if growth.as_ref().is_some_and(|growth|growth.rewritten) {
-                    if !state.database().was_driven_here(session.id.clone()).await.unwrap_or(true) {
-                        let reset:Result<crate::workbench::protocol::Event,_>=serde_json::from_value(serde_json::json!({"type":"transcript.reset","sessionId":session.id,"seq":0,"at":chrono::Utc::now().to_rfc3339()}));
-                        if let Ok(reset)=reset{let _=state.database().append(reset).await;}
-                        if let Some(tail)=claude_tail.as_mut(){tail.seek(0)}
-                        claude_lines.clear();
-                        claude_subagents=Some(crate::provider_cli::adapters::claude::history::SubagentFollower::after_reset(&record));
-                    } else if let Some(tail)=claude_tail.as_mut(){tail.to_end()}
-                    Vec::new()
+            let mut growth = tail.grown().unwrap_or_default();
+            if growth.rewritten {
+                growth.lines.clear();
+                if state.database().was_driven_here(session.id.clone()).await.unwrap_or(true) {
+                    tail.to_end();
                 } else {
-                    // A record that did not grow replays to what was already
-                    // appended, so only new lines are worth a replay.
-                    let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
-                    if let Some(growth)=growth{for line in growth.lines{claude_lines.push_back(line)}}
-                    let mut fresh=if grew{crate::provider_cli::adapters::claude::history::replay_lines(claude_lines.make_contiguous())}else{Vec::new()};
-                    crate::provider_cli::tasks::fill_endings(&crate::provider_cli::adapters::claude::Claude,&record,&mut fresh);
-                    while claude_lines.len()>256{claude_lines.pop_front();}
-                    fresh
-                }
-            } else {
-                let growth=codex_tail.as_mut().and_then(|tail|tail.grown().ok());
-                if growth.as_ref().is_some_and(|growth|growth.rewritten){
-                    if !state.database().was_driven_here(session.id.clone()).await.unwrap_or(true){
-                        let reset:Result<crate::workbench::protocol::Event,_>=serde_json::from_value(serde_json::json!({"type":"transcript.reset","sessionId":session.id,"seq":0,"at":chrono::Utc::now().to_rfc3339()}));
-                        if let Ok(reset)=reset{let _=state.database().append(reset).await;}
-                        if let Some(tail)=codex_tail.as_mut(){tail.seek(0)}
-                        codex_lines.clear();
-                    }else if let Some(tail)=codex_tail.as_mut(){tail.to_end()}
-                    Vec::new()
-                }else{
-                    let grew=growth.as_ref().is_some_and(|growth|!growth.lines.is_empty());
-                    if let Some(growth)=growth{for line in growth.lines{codex_lines.push_back(line)}}
-                    let fresh=if grew{crate::provider_cli::adapters::codex::normalize::replay_rollout(&codex_lines.make_contiguous().join("\n"))}else{Vec::new()};
-                    while codex_lines.len()>512{codex_lines.pop_front();}
-                    fresh
-                }
-            };
-            if let Some(subagents) = claude_subagents.as_mut() {
-                let (updates, finished) = subagents.poll(&fresh);
-                if !updates.is_empty() || !finished.is_empty() {
-                    let mut together = Vec::with_capacity(updates.len() + fresh.len() + finished.len());
-                    together.extend(updates);
-                    together.extend(fresh);
-                    together.extend(finished);
-                    fresh = together;
-                }
-            }
-            for mut value in fresh {
-                let event_id=crate::workbench::protocol::provider_record_event_id(&session.provider,&value);
-                let Some(object) = value.as_object_mut() else { continue; };
-                object.insert("providerEvent".into(),serde_json::json!({"provider":session.provider,"threadId":session.external_id,"eventId":event_id,"delivery":"live"}));
-                object.insert("sessionId".into(), serde_json::json!(session.id));
-                object.insert("seq".into(), serde_json::json!(0));
-                object.entry("at").or_insert_with(|| serde_json::json!(chrono::Utc::now().to_rfc3339()));
-                if let Ok(event) = serde_json::from_value(value) {
-                    if let Ok(Some(event)) = state.database().append(event).await {
-                        state.registry().read_elsewhere(&event).await;
+                    if let Ok(reset) = reset_event(&session.id) {
+                        let _ = state.database().append(reset).await;
                     }
+                    tail.seek(0);
+                    follower.start_again();
                 }
             }
-            let at=if session.provider=="claude"{claude_tail.as_ref().map(|tail|tail.through_line())}else{codex_tail.as_ref().map(|tail|tail.through_line())};if let Some(at)=at.map(|at|at as i64).filter(|at|Some(*at)!=remembered){let _=state.database().remember_followed(session.id.clone(),at).await;remembered=Some(at);}
+            for value in follower.read(growth.lines) {
+                let Some(event) = record_event(&session.provider, &session.id, session.external_id.as_deref(), value) else { continue };
+                if let Ok(Some(event)) = state.database().append(event).await {
+                    state.registry().read_elsewhere(&event).await;
+                }
+            }
+            let at = tail.through_line() as i64;
+            if Some(at) != remembered {
+                let _ = state.database().remember_followed(session.id.clone(), at).await;
+                remembered = Some(at);
+            }
         }}
     }
     state.finish_chat_follow(&session_id, &control).await;
@@ -893,7 +827,6 @@ mod tests {
         registry::{RegistryPaths, UnavailableFactory, WorkbenchRegistry},
         store::Session,
     };
-    use std::collections::{HashMap, HashSet};
     use std::fs;
     use std::io::Write;
 
@@ -1097,109 +1030,6 @@ mod tests {
         assert_eq!(tagged.tag.as_deref(), Some("chat"));
         assert_eq!(tagged.scope.as_deref(), Some("session-1"));
         assert!(tagged.as_text().contains("session-1"));
-    }
-
-    #[test]
-    fn outside_change_names_only_the_claude_project_from_record_metadata() {
-        let home = tempfile::tempdir().expect("a temporary provider home");
-        let claude = home.path().join("claude/projects/-work-project");
-        let codex = home.path().join("codex/sessions");
-        fs::create_dir_all(&claude).expect("a Claude project folder");
-        fs::create_dir_all(&codex).expect("a Codex sessions folder");
-        let record = claude.join("session.jsonl");
-        fs::write(&record, "{\"type\":\"meta\",\"cwd\":\"/work/project\"}\n")
-            .expect("a Claude record");
-
-        let paths = HashSet::from([record]);
-        assert_eq!(
-            crate::workbench::external::changed_record_folders(
-                &paths,
-                std::slice::from_ref(&home.path().join("claude/projects")),
-                std::slice::from_ref(&codex),
-                &mut HashMap::new(),
-            ),
-            Some(vec!["/work/project".to_string()])
-        );
-    }
-
-    /// A record written under a second account is still a record.
-    ///
-    /// The watch used to be handed one `projects/` and one `sessions/`, so a
-    /// chat worked on in a terminal under the work account moved nothing on
-    /// screen: its path belonged to no root the placer knew, and it was
-    /// silently skipped (bw-5ihw.8).
-    #[test]
-    fn outside_change_is_placed_under_whichever_account_wrote_it() {
-        let home = tempfile::tempdir().expect("a temporary provider home");
-        let mine = home.path().join("claude/projects");
-        let work = home.path().join("profiles/claude/work/projects");
-        let codex = home.path().join("codex/sessions");
-        let folder = work.join("-work-elsewhere");
-        fs::create_dir_all(&folder).expect("the work account's project folder");
-        let record = folder.join("session.jsonl");
-        fs::write(&record, "{\"type\":\"meta\",\"cwd\":\"/work/elsewhere\"}\n")
-            .expect("a Claude record");
-
-        let paths = HashSet::from([record]);
-        assert_eq!(
-            crate::workbench::external::changed_record_folders(
-                &paths,
-                std::slice::from_ref(&mine),
-                std::slice::from_ref(&codex),
-                &mut HashMap::new(),
-            ),
-            None,
-            "the work account's record belonged to no root the placer knew"
-        );
-        assert_eq!(
-            crate::workbench::external::changed_record_folders(
-                &paths,
-                &[mine, work],
-                std::slice::from_ref(&codex),
-                &mut HashMap::new(),
-            ),
-            Some(vec!["/work/elsewhere".to_string()])
-        );
-    }
-
-    #[test]
-    fn outside_change_reads_codex_payload_cwd_without_scanning_the_transcript() {
-        let home = tempfile::tempdir().expect("a temporary provider home");
-        let claude = home.path().join("claude/projects");
-        let codex = home.path().join("codex/sessions");
-        let record = codex.join("2026/09/01/rollout.jsonl");
-        fs::create_dir_all(record.parent().unwrap()).expect("a Codex date folder");
-        fs::write(
-            &record,
-            "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/work/codex\"}}\n",
-        )
-        .expect("a Codex record");
-
-        let paths = HashSet::from([record]);
-        assert_eq!(
-            crate::workbench::external::changed_record_folders(&paths, std::slice::from_ref(&claude), std::slice::from_ref(&codex), &mut HashMap::new()),
-            Some(vec!["/work/codex".to_string()])
-        );
-    }
-
-    #[test]
-    fn outside_change_falls_back_to_all_projects_when_any_record_is_unplaceable() {
-        let home = tempfile::tempdir().expect("a temporary provider home");
-        let claude = home.path().join("claude/projects");
-        let codex = home.path().join("codex/sessions");
-        let record = codex.join("unfinished.jsonl");
-        fs::create_dir_all(&codex).expect("a Codex sessions folder");
-        fs::write(&record, "{\"type\":\"session_meta\"}\n").expect("an unfinished record");
-
-        assert_eq!(
-            crate::workbench::external::changed_record_folders(
-                &HashSet::from([record]),
-                std::slice::from_ref(&claude),
-                std::slice::from_ref(&codex),
-                &mut HashMap::new(),
-            ),
-            None
-        );
     }
 
     /// A chat this app drives writing its own record is not news from outside,

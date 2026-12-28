@@ -468,14 +468,10 @@ fn replay_delivery(event: Event) -> Event {
 
 /// Load a saved provider session through ACP and materialize the replay through
 /// the same normalizer used for live `session/update` notifications.
-/// When each call began and ended, by call id, as the provider's own record
-/// dates them. See `claude::history::call_times`.
-pub type CallTimes = std::collections::HashMap<String, (Option<String>, Option<String>)>;
-
 pub async fn load_history(
     database: &ChatDb,
     session: &Session,
-    times: &CallTimes,
+    times: &crate::provider_cli::records::CallTimes,
     external_session: bool,
 ) -> Result<(), String> {
     match super::super::provider_reconciliation::complete_history_choice(database, &session.id)
@@ -1081,6 +1077,7 @@ async fn tell_subagent_settings(
     settings: Arc<std::sync::Mutex<SubagentSettings>>,
     database: ChatDb,
     session: String,
+    provider: String,
     config: std::path::PathBuf,
     remote: String,
     subagents: Vec<String>,
@@ -1089,7 +1086,7 @@ async fn tell_subagent_settings(
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         let (found, waiting) = {
             let mut settings = settings.lock().unwrap();
-            let found = settings.poll(|| crate::workbench::liveness::find_record(&config, &remote), &subagents);
+            let found = settings.poll(|| crate::workbench::records::find_lately(&provider, &config, &remote), &subagents);
             (found, settings.waiting(&subagents))
         };
         let found: Vec<Event> = found
@@ -2820,6 +2817,7 @@ impl AcpDriver {
                                 settings,
                                 updates_db.clone(),
                                 updates_session.clone(),
+                                updates_provider.to_string(),
                                 config,
                                 remote.to_string(),
                                 subagents,

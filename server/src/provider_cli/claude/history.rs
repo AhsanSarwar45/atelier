@@ -15,9 +15,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 use uuid::Uuid;
 
+use super::endings::output_file;
 use super::lines;
 use crate::provider_cli::reader::LeftRunning;
-use crate::workbench::liveness::output_file;
 
 const KEPT: usize = 4_000;
 const COMMAND_KEPT: usize = 20_000;
@@ -2072,7 +2072,7 @@ impl SubagentFollower {
         for event in &subagent.events {
             self.seen.insert(crate::workbench::protocol::record_event_id_at(
                 event,
-                crate::workbench::store::CLAUDE_IMPORT_RECIPE,
+                super::records::VERSION,
             ));
         }
         if let Some(ok) = subagent
@@ -2083,7 +2083,7 @@ impl SubagentFollower {
             subagent.finish["state"] = json!(if *ok { "done" } else { "failed" });
             self.seen.insert(crate::workbench::protocol::record_event_id_at(
                 &subagent.finish,
-                crate::workbench::store::CLAUDE_IMPORT_RECIPE,
+                super::records::VERSION,
             ));
         }
     }
@@ -2217,7 +2217,7 @@ impl SubagentFollower {
                 }
                 let id = crate::workbench::protocol::record_event_id_at(
                     event,
-                    crate::workbench::store::CLAUDE_IMPORT_RECIPE,
+                    super::records::VERSION,
                 );
                 if self.seen.insert(id) {
                     updates.push(event.clone());
@@ -2240,7 +2240,7 @@ impl SubagentFollower {
             finish["state"] = json!(if ok { "done" } else { "failed" });
             let id = crate::workbench::protocol::record_event_id_at(
                 &finish,
-                crate::workbench::store::CLAUDE_IMPORT_RECIPE,
+                super::records::VERSION,
             );
             if self.seen.insert(id) {
                 finished.push(finish);
@@ -2301,28 +2301,6 @@ pub fn read_history(record: &Path) -> ClaudeHistory {
         context_used: spent.context,
         context_window: spent.window,
     }
-}
-
-/// Give a complete Claude-record replay the same stable identity at every
-/// ingestion boundary. Opening, resuming, and following must not mint three
-/// identities for the same provider event.
-pub fn identified_replay(events: Vec<Value>, external_id: &str) -> Vec<Value> {
-    events
-        .into_iter()
-        .map(|mut event| {
-            let event_id = crate::workbench::protocol::provider_record_event_id("claude", &event);
-            if let Some(object) = event.as_object_mut() {
-                object.insert(
-                    "providerEvent".into(),
-                    json!({
-                        "provider":"claude", "threadId":external_id,
-                        "eventId":event_id, "delivery":"replay"
-                    }),
-                );
-            }
-            event
-        })
-        .collect()
 }
 
 /// Normalize a bounded tail window. The external follower owns byte cursors;
@@ -2532,22 +2510,6 @@ mod tests {
         text.push_str("\n{half-written");
         write(&record, text).unwrap();
         (home, record)
-    }
-
-    #[test]
-    fn every_claude_replay_boundary_uses_the_current_record_identity() {
-        let source = json!({"type":"notice","text":"same provider event"});
-        let identified = identified_replay(vec![source.clone()], CHAT);
-
-        assert_eq!(
-            identified[0]["providerEvent"]["eventId"],
-            crate::workbench::protocol::record_event_id_at(
-                &source,
-                crate::workbench::store::CLAUDE_IMPORT_RECIPE,
-            )
-        );
-        assert_eq!(identified[0]["providerEvent"]["threadId"], CHAT);
-        assert_eq!(identified[0]["providerEvent"]["delivery"], "replay");
     }
 
     #[test]

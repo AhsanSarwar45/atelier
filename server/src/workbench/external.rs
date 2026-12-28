@@ -57,101 +57,6 @@ pub fn owned_by_this_process(pid: u32, proc_root: &Path) -> bool {
     carries_owner_token(pid, proc_root) || in_a_group_this_process_started(pid, proc_root)
 }
 
-fn record_cwd(path: &Path) -> Option<String> {
-    let mut file = File::open(path).ok()?;
-    let mut front = Vec::with_capacity(64_000);
-    file.by_ref().take(64_000).read_to_end(&mut front).ok()?;
-    String::from_utf8_lossy(&front).lines().find_map(|line| {
-        let row: Value = serde_json::from_str(line).ok()?;
-        row["cwd"]
-            .as_str()
-            .or_else(|| row["payload"]["cwd"].as_str())
-            .filter(|cwd| !cwd.is_empty())
-            .map(str::to_string)
-    })
-}
-
-fn claude_folder_cwd(folder: &Path) -> Option<String> {
-    fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
-        let path = entry.path();
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension == "jsonl")
-            .then(|| record_cwd(&path))
-            .flatten()
-    })
-}
-
-/// The provider's id for the chat a written record path belongs to, lowercased.
-///
-/// A Claude chat writes `<project>/<id>.jsonl` and its subagents write under
-/// `<project>/<id>/`; a Codex rollout ends its name with the thread's id.
-pub(crate) fn record_chat_id(
-    path: &Path,
-    claude_projects: &[PathBuf],
-    codex_sessions: &[PathBuf],
-) -> Option<String> {
-    if let Some(relative) = claude_projects
-        .iter()
-        .find_map(|root| path.strip_prefix(root).ok())
-    {
-        let entry = Path::new(relative.components().nth(1)?.as_os_str());
-        let id = entry.file_stem()?.to_str()?;
-        return Some(id.to_lowercase());
-    }
-    if codex_sessions.iter().any(|root| path.starts_with(root)) {
-        let stem = path.file_stem()?.to_str()?;
-        let id = stem.get(stem.len().checked_sub(36)?..)?;
-        return Some(id.to_lowercase());
-    }
-    None
-}
-
-/// Scope a settled burst of provider record writes to affected projects.
-/// `None` means at least one path could not be placed, so consumers must
-/// conservatively refresh every visible project rather than miss a chat.
-pub(crate) fn changed_record_folders(
-    paths: &HashSet<PathBuf>,
-    claude_projects: &[PathBuf],
-    codex_sessions: &[PathBuf],
-    known: &mut HashMap<PathBuf, String>,
-) -> Option<Vec<String>> {
-    if paths.is_empty() {
-        return None;
-    }
-    let mut moved = Vec::new();
-    for path in paths {
-        // Each account keeps its own record directory, so a written path is
-        // placed against every one of them (bw-5ihw.8).
-        let under_claude = claude_projects.iter().find_map(|root| {
-            path.strip_prefix(root)
-                .ok()
-                .map(|relative| (root, relative))
-        });
-        let (key, is_claude) = if let Some((root, relative)) = under_claude {
-            let project = relative.components().next()?.as_os_str();
-            (root.join(project), true)
-        } else if codex_sessions.iter().any(|root| path.starts_with(root)) {
-            (path.clone(), false)
-        } else {
-            continue;
-        };
-        let cwd = known.get(&key).cloned().or_else(|| {
-            let found = if is_claude {
-                claude_folder_cwd(&key)
-            } else {
-                record_cwd(&key)
-            }?;
-            known.insert(key.clone(), found.clone());
-            Some(found)
-        })?;
-        moved.push(cwd);
-    }
-    moved.sort();
-    moved.dedup();
-    (!moved.is_empty()).then_some(moved)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalSession {
@@ -906,7 +811,7 @@ pub fn claude_external_sessions(config: &Path, proc_root: &Path, now_ms: i64,
     let mut holds: Vec<_> = sessions_by_id
         .into_values()
         .map(|(marker, pids)| {
-            let record = crate::workbench::liveness::find_record(config, &marker.session_id);
+            let record = crate::workbench::records::find_lately("claude", config, &marker.session_id);
             let spoke_at = record.as_deref().and_then(record_spoke_at);
             let said = told(&sessions, &marker.session_id, now_ms, spoke_at);
             let (doing, since, detail, was_told) = if let Some((doing, since, detail)) = said {
@@ -1761,27 +1666,6 @@ impl LineTail {
 mod tests {
     use super::*;
     use std::io::Write;
-
-    #[test]
-    fn a_written_record_is_placed_with_its_chat() {
-        let claude = PathBuf::from("/c/projects");
-        let codex = PathBuf::from("/x/sessions");
-        let id = |path: &str| {
-            record_chat_id(Path::new(path), std::slice::from_ref(&claude), std::slice::from_ref(&codex))
-        };
-        let chat = "7e57c0de-0000-4000-8000-00000000abcd";
-        assert_eq!(id(&format!("/c/projects/-work/{chat}.jsonl")).as_deref(), Some(chat));
-        assert_eq!(
-            id(&format!("/c/projects/-work/{}/subagents/agent-1.jsonl", chat.to_uppercase())).as_deref(),
-            Some(chat)
-        );
-        assert_eq!(
-            id(&format!("/x/sessions/2026/09/27/rollout-2026-09-27T10-00-00-{chat}.jsonl")).as_deref(),
-            Some(chat)
-        );
-        assert_eq!(id("/c/projects/-work"), None);
-        assert_eq!(id("/elsewhere/a.jsonl"), None);
-    }
 
     #[test]
     fn a_record_tail_is_read_again_only_when_the_file_changed() {

@@ -1,12 +1,14 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
 pub mod context;
+mod endings;
 pub mod history;
 mod lines;
 mod mcp;
 mod once;
 mod plugins;
 mod reader;
+mod records;
 pub mod record_scan;
 mod signin;
 pub mod transport;
@@ -21,7 +23,7 @@ use serde_json::{Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
@@ -297,28 +299,6 @@ impl AgentFiles for Claude {
 
     fn agents(&self, _account: &Path, _project: &Path) -> Vec<Value> {
         Vec::new()
-    }
-}
-
-impl Records for Claude {
-    fn finished_run(&self, record: &Path, task: &str) -> Option<Map<String, Value>> {
-        workflows::finished_run(record, task)
-    }
-
-    fn run_agent(&self, record: &Path, agent: &str) -> Option<Vec<Value>> {
-        workflows::agent_items(record, agent)
-    }
-
-    fn subagent_settings(&self) -> Option<SubagentSettingsOf> {
-        Some(history::settings_of_subagent)
-    }
-
-    fn old_run_type(&self) -> Option<&'static str> {
-        Some(workflows::TASK_TYPE)
-    }
-
-    fn background_output(&self, answer: &str) -> Option<PathBuf> {
-        crate::workbench::liveness::output_file(answer)
     }
 }
 

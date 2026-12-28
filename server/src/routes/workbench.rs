@@ -45,6 +45,7 @@ use crate::workbench::{
     registry::WorkbenchRegistry,
     store::Session,
     usage::{self, Readings},
+    records,
 };
 
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>>;
@@ -60,7 +61,6 @@ pub struct WorkbenchState {
     /// When each provider last took longer than discovery waits to list.
     listing_slow: Arc<tokio::sync::Mutex<HashMap<String, std::time::Instant>>>,
     listings: Listings,
-    codex_records: Arc<std::sync::Mutex<HashMap<String, std::path::PathBuf>>>,
     watch_polls: broadcast::Sender<Value>,
     watch_pollers: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     watch_poll_subscribers: Arc<AtomicUsize>,
@@ -160,7 +160,6 @@ impl WorkbenchState {
             listing_refused: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             listing_slow: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             listings: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            codex_records: Arc::new(std::sync::Mutex::new(HashMap::new())),
             watch_polls,
             last_external_sessions: Arc::new(tokio::sync::RwLock::new(None)),
             reading_external_sessions: Arc::new(tokio::sync::Mutex::new(())),
@@ -258,54 +257,6 @@ impl WorkbenchState {
     pub(crate) fn account_dir(&self, session: &Session) -> std::path::PathBuf {
         self.registry.account_dir(&session.provider, session.profile.as_deref())
     }
-    /// The rollout file for one Codex chat, looked for under the account that
-    /// chat runs on.
-    pub(crate) fn codex_record(
-        &self,
-        id: &str,
-        profile: Option<&str>,
-    ) -> Option<std::path::PathBuf> {
-        // Two accounts each keep their own sessions directory, so the memo has
-        // to remember which one a path was found under.
-        let home = self.registry.account_dir("codex", profile);
-        let key = format!(
-            "{}/{}",
-            profile.unwrap_or(crate::workbench::profiles::SYSTEM),
-            id.to_lowercase()
-        );
-        if let Some(path) = self
-            .codex_records
-            .lock()
-            .ok()
-            .and_then(|records| records.get(&key).filter(|path| path.is_file()).cloned())
-        {
-            return Some(path);
-        }
-        let found = crate::workbench::handback::find_codex_record(&home, id);
-        if let Some(path) = &found {
-            if let Ok(mut records) = self.codex_records.lock() {
-                records.insert(key, path.clone());
-            }
-        }
-        found
-    }
-
-    /// The rollout file for one Codex chat under whichever account keeps it.
-    pub(crate) fn codex_record_anywhere(&self, id: &str) -> Option<std::path::PathBuf> {
-        self.registry
-            .every_account("codex")
-            .into_iter()
-            .map(|(id, _)| id)
-            .chain(std::iter::once(
-                crate::workbench::profiles::SYSTEM.to_string(),
-            ))
-            .find_map(|profile| {
-                let named =
-                    (profile != crate::workbench::profiles::SYSTEM).then_some(profile.as_str());
-                self.codex_record(id, named)
-            })
-    }
-
     fn enrich_unknown_codex_hold(&self, hold: &mut crate::workbench::external::ExternalSession) {
         if hold.doing != crate::workbench::external::ExternalDoing::Unknown {
             return;
@@ -313,19 +264,7 @@ impl WorkbenchState {
         // Under whichever account stores it. A chat open in a terminal on
         // the work account has its rollout there and nowhere else, and looking
         // only under the system account left it reading "Unknown" (bw-5ihw.8).
-        let found = self
-            .registry
-            .every_account("codex")
-            .into_iter()
-            .map(|(id, _)| id)
-            .chain(std::iter::once(
-                crate::workbench::profiles::SYSTEM.to_string(),
-            ))
-            .find_map(|profile| {
-                let named =
-                    (profile != crate::workbench::profiles::SYSTEM).then_some(profile.as_str());
-                self.codex_record(&hold.id, named)
-            });
+        let found = records::find_in_any_account(self.registry.accounts(), "codex", &hold.id);
         if let Some(path) = found {
             let activity = crate::workbench::external::codex_activity_from_path(&path);
             hold.doing = activity.doing;
@@ -463,24 +402,10 @@ impl WorkbenchState {
                 }
             })
             .ok();
-        // One watch per account's record directory. Watching only the boot
-        // account's meant a chat worked on elsewhere under another account
-        // never moved anything on screen (bw-5ihw.8).
-        let claude_projects: Vec<std::path::PathBuf> = self
-            .registry
-            .account_directories("claude")
-            .into_iter()
-            .map(|directory| directory.join("projects"))
-            .collect();
-        let codex_sessions: Vec<std::path::PathBuf> = self
-            .registry
-            .account_directories("codex")
-            .into_iter()
-            .map(|directory| directory.join("sessions"))
-            .collect();
+        let watched = records::watched(self.registry.accounts());
         if let Some(watcher) = external_watcher.as_mut() {
-            for root in claude_projects.iter().chain(codex_sessions.iter()) {
-                let _ = watcher.watch(root, RecursiveMode::Recursive);
+            for under in &watched {
+                let _ = watcher.watch(&under.folder, RecursiveMode::Recursive);
             }
         }
         let mut external_tick = tokio::time::interval_at(
@@ -530,12 +455,7 @@ impl WorkbenchState {
                         }
                         let ours: HashSet<&String> = driven_ids.values().collect();
                         external_dirty.retain(|path: &std::path::PathBuf| {
-                            crate::workbench::external::record_chat_id(
-                                path,
-                                &claude_projects,
-                                &codex_sessions,
-                            )
-                            .is_none_or(|id| !ours.contains(&id))
+                            records::chat_of(path, &watched).is_none_or(|id| !ours.contains(&id))
                         });
                     }
                     let rested = outside_sent
@@ -543,13 +463,7 @@ impl WorkbenchState {
                     if !external_dirty.is_empty() && rested {
                         outside_sent = Some(tokio::time::Instant::now());
                         let paths = std::mem::take(&mut external_dirty);
-                        let folders = crate::workbench::external::changed_record_folders(
-                            &paths,
-                            &claude_projects,
-                            &codex_sessions,
-                            &mut external_cwds,
-                        )
-                        .unwrap_or_default();
+                        let folders = records::changed_folders(&paths, &watched, &mut external_cwds).unwrap_or_default();
                         let _ = self.watch_polls.send(json!({"kind":"outside","folders":folders}));
                     }
                 },
@@ -1206,14 +1120,9 @@ async fn tokens(
         .await?
         .ok_or_else(|| ApiError::not_found("no such session".into()))?;
     let stats = state.database().token_stats(query.session).await?;
-    let record = session
-        .external_id
-        .as_deref()
-        .filter(|_| session.provider == "claude")
-        .and_then(|id| {
-            crate::provider_cli::adapters::claude::history::find_record(&state.account_dir(&session), id)
-        });
-    let spent = record.as_deref().and_then(crate::provider_cli::adapters::claude::history::token_spend).or_else(||stats.cost.as_ref().map(|cost| {
+    let spend = records::of(&session.provider).and_then(|records| records.spend());
+    let record = spend.and_then(|_| records::find(&session.provider, &state.account_dir(&session), session.external_id.as_deref()?));
+    let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
         json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
             "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
@@ -2419,8 +2328,7 @@ async fn restore(
             unplaced
                 .into_iter()
                 .filter_map(|(session_id, external_id)| {
-                    let who = behind
-                        .codex_record_anywhere(&external_id)
+                    let who = records::find_in_any_account(behind.registry.accounts(), "codex", &external_id)
                         .map(|path| crate::provider_cli::adapters::codex::history::begun_by(&json!({ "path": path })))
                         .unwrap_or("unknown");
                     if who == "unknown" {
@@ -2584,10 +2492,10 @@ async fn workflow_agent_page(
     let Some(session) = state.database().get_session(session).await? else { return Ok(None) };
     let config = state.account_dir(&session);
     let Some(external) = session.external_id else { return Ok(None) };
-    let Some(records) = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.records().yes()) else { return Ok(None) };
+    let Some(reader) = records::of(&session.provider) else { return Ok(None) };
     let items = tokio::task::spawn_blocking(move || {
-        let record = crate::workbench::liveness::find_record(&config, &external)?;
-        records.run_agent(&record, &agent)
+        let record = records::find_lately(&session.provider, &config, &external)?;
+        reader.run_agent(&record, &agent)
     })
     .await
     .map_err(|error| ApiError::from(error.to_string()))?;
@@ -4365,8 +4273,8 @@ mod tests {
 
         assert_eq!(hold.doing, crate::workbench::external::ExternalDoing::Thinking);
         assert_eq!(
-            state.codex_record(id, None).as_deref(),
-            Some(rollout.as_path())
+            records::find_in_any_account(state.registry.accounts(), "codex", id),
+            Some(rollout)
         );
     }
 

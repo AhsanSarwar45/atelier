@@ -16,14 +16,14 @@ pub fn replay_event_id(value: &Value) -> String {
 
 /// Stable identity for one complete provider-record normalization recipe.
 pub fn record_event_id(value: &Value) -> String {
-    record_event_id_at(value, super::store::IMPORT_RECIPE)
+    record_event_id_at(value, super::records::PLAIN_VERSION)
 }
 
 /// Stable identity for a normalized provider record at both replay and live
 /// ingestion boundaries. A provider-specific decoder may advance its recipe,
 /// but delivery mode must never mint a second identity for the same event.
 pub fn provider_record_event_id(provider: &str, value: &Value) -> String {
-    record_event_id_at(value, super::store::import_recipe(provider))
+    record_event_id_at(value, super::records::version(provider))
 }
 
 pub fn record_event_id_at(value: &Value, recipe: i64) -> String {

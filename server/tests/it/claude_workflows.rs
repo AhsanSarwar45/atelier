@@ -11,7 +11,7 @@ use atelier::routes::workbench::{router, WorkbenchState};
 use atelier::workbench::{
     acp::normalize::AcpNormalizer,
     actor::ChatDb,
-    liveness,
+    records,
     protocol::{Command, Event},
     registry::{LaunchFuture, RegistryPaths, SessionFactory, WorkbenchRegistry},
     status,
@@ -250,7 +250,7 @@ fn a_chat_moved_while_the_app_runs_is_followed_to_its_new_transcript() {
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path();
     let before = transcript(config, "-work-one", CHAT, DAY);
-    assert_eq!(liveness::find_record(config, CHAT), Some(before));
+    assert_eq!(records::find_lately("claude", config, CHAT), Some(before));
     let after = transcript(config, "-work-two", CHAT, Duration::ZERO);
-    assert_eq!(liveness::find_record(config, CHAT), Some(after), "the old transcript is still read");
+    assert_eq!(records::find_lately("claude", config, CHAT), Some(after), "the old transcript is still read");
 }

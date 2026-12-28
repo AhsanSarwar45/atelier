@@ -6,8 +6,8 @@
 //! the same facts. Those facts are the ones that stay true when a message is
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
-use crate::provider_cli::{self, capabilities::Records, tasks, ProviderId};
-use super::{actor::ChatDb, liveness, model_rows, protocol::Event, store::Session};
+use crate::provider_cli::{self, records::Notes, tasks};
+use super::{actor::ChatDb, liveness, model_rows, protocol::Event, records, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{
@@ -172,19 +172,17 @@ fn reply_is_over(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) 
     })
 }
 
-/// The provider's record of this chat, where it has one the app can read.
+/// The provider's record of this chat, where it says something about the chat's
+/// status that the agent does not.
 pub fn record_of(session: &Session) -> Option<PathBuf> {
-    if session.provider != "claude" {
-        return None;
-    }
+    notes_of(session)?;
     let external = session.external_id.as_deref()?;
     let config = super::profiles::ambient()?.chat_dir(&session.provider, session.profile.as_deref());
-    liveness::find_record(&config, external)
+    records::find_lately(&session.provider, &config, external)
 }
 
-/// The reader of the records this chat's provider keeps.
-fn records_of(session: &Session) -> Option<&'static dyn Records> {
-    provider_cli::find(&ProviderId::stored(&session.provider)).ok()?.records().yes()
+fn notes_of(session: &Session) -> Option<&'static dyn Notes> {
+    records::of(&session.provider)?.notes().yes()
 }
 
 /// Close every task this chat left open that is shown to have ended, and say
@@ -210,8 +208,8 @@ pub async fn settle_background(
     if open.is_empty() {
         return Ok(false);
     }
-    let records = records_of(session);
-    let notices = record.map(liveness::record_endings).unwrap_or_default();
+    let (records, notes) = (records::of(&session.provider), notes_of(session));
+    let notices = notes.zip(record).map(|(notes, record)| notes.endings(record)).unwrap_or_default();
     let calls: Vec<String> = open
         .iter()
         .filter(|agent| agent["kind"] != "subagent")
@@ -241,8 +239,9 @@ pub async fn settle_background(
             }
             Some(notice)
         } else if agent["kind"] == "subagent" {
-            record
-                .and_then(|record| liveness::subagent_reply(record, id))
+            notes
+                .zip(record)
+                .and_then(|(notes, record)| notes.subagent_ended(record, id))
                 .filter(|(ended, _)| {
                     now.signed_duration_since(*ended)
                         .to_std()
@@ -303,7 +302,7 @@ async fn correct_workflows_of(database: &ChatDb, old_type: &'static str) -> Resu
         let Some(session) = database.get_session(session_id.clone()).await? else { continue };
         let Some(id) = row["id"].as_str() else { continue };
         let mut edges = vec![json!({"type":"agent.identified", "agentId":id, "agentType":tasks::WORKFLOW})];
-        let run = records_of(&session).zip(record_of(&session)).and_then(|(records, record)| records.finished_run(&record, id));
+        let run = records::of(&session.provider).zip(record_of(&session)).and_then(|(records, record)| records.finished_run(&record, id));
         let over = matches!(row["state"].as_str(), Some("done" | "failed" | "stopped"));
         if over {
             edges.push(json!({"type":"agent.resumed", "agentId":id}));
@@ -388,7 +387,7 @@ async fn reconcile_from(
     let session_id = session.id.as_str();
     let connected = runtime.is_some_and(|facts| facts.connected);
     let mut evidence = Evidence {
-        reply_ended_at: record.and_then(liveness::record_reply_ended_at),
+        reply_ended_at: notes_of(session).zip(record).and_then(|(notes, record)| notes.reply_ended_at(record)),
         background: false,
     };
     let mid_turn = runtime.is_some_and(|facts| {
@@ -772,7 +771,7 @@ mod tests {
         let session = db.get_session(chat.clone()).await.unwrap().unwrap();
         println!("record {:?}", record_of(&session));
         let record = record_of(&session);
-        println!("reply ended {:?}", record.as_deref().and_then(liveness::record_reply_ended_at));
+        println!("reply ended {:?}", notes_of(&session).zip(record).and_then(|(notes, record)| notes.reply_ended_at(&record)));
         println!("status {}", reconcile(&db, &chat, None).await.unwrap());
         for agent in db.projected_agents(chat).await.unwrap() {
             println!("{} {} {}", agent["id"], agent["kind"], agent["state"]);

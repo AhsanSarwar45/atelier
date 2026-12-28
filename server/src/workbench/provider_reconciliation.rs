@@ -16,8 +16,8 @@ pub async fn complete_history_choice(
     let required = database
         .get_session(session_id.to_string())
         .await?
-        .map(|session| super::store::import_recipe(&session.provider))
-        .unwrap_or(super::store::IMPORT_RECIPE);
+        .map(|session| super::records::version(&session.provider))
+        .unwrap_or(super::records::PLAIN_VERSION);
     if let Some(recipe) = database.imported_by(session_id.to_string()).await? {
         if recipe >= required {
             return Ok(HistoryChoice::Leave);
@@ -113,7 +113,7 @@ mod tests {
             .unwrap()
             .execute(
                 "UPDATE session SET imported_at='then',imported_recipe=?1 WHERE id='local'",
-                [super::super::store::IMPORT_RECIPE],
+                [super::super::records::PLAIN_VERSION],
             )
             .unwrap();
         assert_eq!(

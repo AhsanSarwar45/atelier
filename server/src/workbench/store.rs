@@ -7,6 +7,7 @@
 use crate::provider_cli::lines::COMPACTED;
 use crate::workbench::projection::fold_from;
 use crate::workbench::protocol::{Event, EventKind};
+use crate::workbench::records;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{
     params, params_from_iter, Connection, OptionalExtension, Row, Transaction, TransactionBehavior,
@@ -23,20 +24,6 @@ pub(crate) use convert::write_old_log;
 pub(crate) mod legacy_names;
 mod maintenance;
 pub use maintenance::{archive_file, archived_chats, archived_session, drop_archive, trim_saves, ArchivedChat, TRIM_OVER};
-
-/// Provider-history normalization generations. A provider advances only when
-/// replaying its record can add or correct canonical events; changing Claude
-/// must not force every Codex transcript through an unrelated rebuild.
-pub const IMPORT_RECIPE: i64 = 11;
-pub const CLAUDE_IMPORT_RECIPE: i64 = 13;
-
-pub fn import_recipe(provider: &str) -> i64 {
-    if provider == "claude" {
-        CLAUDE_IMPORT_RECIPE
-    } else {
-        IMPORT_RECIPE
-    }
-}
 
 /// Which fold built the rows a chat is read back from.
 ///
@@ -1903,14 +1890,14 @@ fn belongs_to_its_project(
         self.projection_number(session_id, "timeline")
     }
     pub fn followed_to(&self, session_id: &str) -> rusqlite::Result<Option<i64>> {
-        self.connection
-            .query_row(
-                "SELECT CASE WHEN imported_recipe>=CASE provider WHEN 'claude' THEN ?1 ELSE ?2 END THEN followed_to ELSE NULL END FROM session WHERE id=?3",
-                rusqlite::params![CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map(Option::flatten)
+        let found = self
+            .connection
+            .query_row("SELECT provider,imported_recipe,followed_to FROM session WHERE id=?1", [session_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<i64>>(1)?, row.get(2)?))
+            })
+            .optional()?;
+        // A byte that an older version counted to is not one to read on from.
+        Ok(found.and_then(|(provider, version, to)| (version? >= records::version(&provider)).then_some(to)?))
     }
     pub fn imported_by(&self, session_id: &str) -> rusqlite::Result<Option<i64>> {
         self.connection.query_row(
@@ -1920,9 +1907,11 @@ fn belongs_to_its_project(
         ).optional().map(Option::flatten)
     }
     pub fn mark_imported(&self, session_id: &str) -> rusqlite::Result<usize> {
+        let provider = self.connection.query_row("SELECT provider FROM session WHERE id=?1", [session_id], |row| row.get::<_, String>(0)).optional()?;
+        let Some(provider) = provider else { return Ok(0) };
         self.connection.execute(
-            "UPDATE session SET imported_at=?1,imported_recipe=CASE provider WHEN 'claude' THEN ?2 ELSE ?3 END,followed_to=NULL,followed_drawn=NULL WHERE id=?4",
-            rusqlite::params![chrono::Utc::now().to_rfc3339(), CLAUDE_IMPORT_RECIPE, IMPORT_RECIPE, session_id],
+            "UPDATE session SET imported_at=?1,imported_recipe=?2,followed_to=NULL,followed_drawn=NULL WHERE id=?3",
+            rusqlite::params![chrono::Utc::now().to_rfc3339(), records::version(&provider), session_id],
         )
     }
     /// Where the outside follower has read to, and NOTHING about whether this
@@ -5214,8 +5203,8 @@ mod tests {
         store
             .connection()
             .execute(
-                "UPDATE session SET imported_recipe=?1 WHERE id='external'",
-                [IMPORT_RECIPE - 1],
+                "UPDATE session SET imported_recipe=imported_recipe-1 WHERE id='external'",
+                [],
             )
             .unwrap();
         assert_eq!(
@@ -5234,24 +5223,16 @@ mod tests {
     }
 
     #[test]
-    fn import_generations_advance_only_the_provider_whose_normalizer_changed() {
+    fn a_chat_is_marked_with_the_version_of_its_own_providers_reader() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("workbench.db")).unwrap();
-        for row in [
-            session("claude-chat", "claude", Some("c"), "now"),
-            session("codex-chat", "codex", Some("x"), "now"),
-        ] {
-            store.create_session(&row).unwrap();
-            store.mark_imported(&row.id).unwrap();
+        for cli in crate::provider_cli::all() {
+            let provider = cli.about().id;
+            store.create_session(&session(provider, provider, Some(&format!("outside-{provider}")), "now")).unwrap();
+            store.mark_imported(provider).unwrap();
+            assert_eq!(store.imported_by(provider).unwrap(), Some(records::version(provider)));
         }
-        assert_eq!(
-            store.imported_by("claude-chat").unwrap(),
-            Some(CLAUDE_IMPORT_RECIPE)
-        );
-        assert_eq!(
-            store.imported_by("codex-chat").unwrap(),
-            Some(IMPORT_RECIPE)
-        );
+        assert_eq!(store.mark_imported("no such chat").unwrap(), 0);
     }
 
     #[test]

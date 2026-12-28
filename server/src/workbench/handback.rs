@@ -20,80 +20,12 @@ use serde_json::{json, Value};
 
 use super::actor::ChatDb;
 use super::profiles::Profiles;
+use super::records;
+use super::store::Session;
+use crate::provider_cli::records::Notes;
 
-/// The record one chat's provider keeps of it, if it has written one.
-pub fn record_path(
-    provider: &str,
-    profile: Option<&str>,
-    external_id: &str,
-    accounts: &Profiles,
-) -> Option<PathBuf> {
-    let folder = accounts.chat_dir(provider, profile);
-    match provider {
-        "claude" => crate::provider_cli::adapters::claude::history::find_record(&folder, external_id),
-        "codex" => find_codex_record(&folder, external_id),
-        _ => None,
-    }
-}
-
-/// A Codex rollout, filed by date under its account's `sessions` directory.
-pub fn find_codex_record(home: &Path, id: &str) -> Option<PathBuf> {
-    fn find(root: &Path, id: &str, depth: u8) -> Option<PathBuf> {
-        if depth == 0 {
-            return None;
-        }
-        for entry in std::fs::read_dir(root).ok()?.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Some(found) = find(&path, id, depth - 1) {
-                    return Some(found);
-                }
-            } else if path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|name| name.contains(id) && name.ends_with(".jsonl"))
-            {
-                return Some(path);
-            }
-        }
-        None
-    }
-    find(home.join("sessions").as_path(), id, 5)
-}
-
-/// Whether a record line can hold a note, read before it is parsed: a long
-/// driven stretch is mostly messages, and only notes are wanted from it.
-pub fn may_hold_a_note(provider: &str, line: &str) -> bool {
-    keeps_notes(provider) && line.contains("queue-operation")
-}
-
-/// Whether a provider's record says anything its driver does not.
-pub fn keeps_notes(provider: &str) -> bool {
-    provider == "claude"
-}
-
-/**
- * What a record says that the driver's wire never does, as events.
- *
- * A Claude transcript records when a shell or a watch the chat left running
- * ended — the SDK notifies itself in a queue row, and ACP does not carry it,
- * so without this a driven chat's shells stayed Running for hours after they
- * finished (bw-3cmk.1). Subagents are left out: ACP ends them with their own
- * result, and the SDK's one-line notification would overwrite it. A Codex rollout
- * says nothing its driver has not already said.
- */
-pub fn record_notes(provider: &str, rows: &[Value]) -> Vec<Value> {
-    if !keeps_notes(provider) {
-        return Vec::new();
-    }
-    crate::provider_cli::adapters::claude::history::record_notices(rows)
-        .into_iter()
-        .filter(|notice| !crate::provider_cli::adapters::claude::history::about_a_subagent(notice))
-        .collect()
-}
-
-/// A note or replayed record event, made an event of this chat. The id comes
-/// from the record line, so the same note read twice is stored once.
+/// What a record says, made an event of this chat. The id comes from the line of
+/// the record, so the same thing read twice is stored once.
 pub fn record_event(
     provider: &str,
     session_id: &str,
@@ -134,21 +66,10 @@ pub async fn hand_back(database: &ChatDb, session_id: &str, accounts: &Profiles)
                 .ok()
                 .flatten(),
         };
-        let record = session.external_id.as_deref().and_then(|id| {
-            record_path(
-                &session.provider,
-                session.profile.as_deref(),
-                id,
-                accounts,
-            )
-        });
         // A missing record has nothing in it to read again.
-        if let (Some(from), Some(record)) = (from, record) {
-            let provider = session.provider.clone();
-            let read = tokio::task::spawn_blocking(move || {
-                read_notes(&record, &provider, from.max(0) as u64)
-            })
-            .await;
+        if let (Some(from), Some(record)) = (from, record_of(&session, accounts)) {
+            let notes = records::of(&session.provider).and_then(|records| records.notes().yes());
+            let read = tokio::task::spawn_blocking(move || read_notes(&record, notes, from.max(0) as u64)).await;
             if let Ok(Ok((notes, through))) = read {
                 for note in notes {
                     if let Some(event) = record_event(
@@ -208,23 +129,18 @@ pub async fn stretch_start(database: &ChatDb, session_id: &str, accounts: &Profi
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
         return 0;
     };
-    session
-        .external_id
-        .as_deref()
-        .and_then(|id| {
-            record_path(
-                &session.provider,
-                session.profile.as_deref(),
-                id,
-                accounts,
-            )
-        })
+    record_of(&session, accounts)
         .and_then(|record| std::fs::metadata(record).ok())
         .map_or(0, |metadata| metadata.len() as i64)
 }
 
+fn record_of(session: &Session, accounts: &Profiles) -> Option<PathBuf> {
+    let account = accounts.chat_dir(&session.provider, session.profile.as_deref());
+    records::find(&session.provider, &account, session.external_id.as_deref()?)
+}
+
 /// The notes in a record after one byte, and where its last whole line ends.
-fn read_notes(record: &Path, provider: &str, from: u64) -> std::io::Result<(Vec<Value>, u64)> {
+fn read_notes(record: &Path, notes: Option<&dyn Notes>, from: u64) -> std::io::Result<(Vec<Value>, u64)> {
     let mut file = std::fs::File::open(record)?;
     let size = file.metadata()?.len();
     // A record shorter than the cursor was rewritten; the follower's own
@@ -245,11 +161,11 @@ fn read_notes(record: &Path, provider: &str, from: u64) -> std::io::Result<(Vec<
         }
         through += read as u64;
         let text = String::from_utf8_lossy(&line);
-        if may_hold_a_note(provider, &text) {
+        if notes.is_some_and(|notes| notes.in_line(&text)) {
             if let Ok(row) = serde_json::from_str::<Value>(text.trim_end()) {
                 rows.push(row);
             }
         }
     }
-    Ok((record_notes(provider, &rows), through))
+    Ok((notes.map(|notes| notes.read(&rows)).unwrap_or_default(), through))
 }

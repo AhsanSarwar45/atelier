@@ -31,6 +31,7 @@ pub mod plain;
 pub mod plugins;
 pub mod publishers;
 pub mod reader;
+pub mod records;
 pub mod releases;
 pub mod site;
 pub mod support;
