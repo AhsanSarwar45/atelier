@@ -5,17 +5,25 @@ mod calls;
 mod conversations;
 mod failure;
 mod files;
+mod maintenance;
 mod mcp;
 mod models;
 mod once;
 mod plugins;
 mod project_code;
 mod reader;
+mod records;
 mod releases;
+mod replay;
 mod rules;
 mod settings;
 mod signin;
+mod spend;
+mod summaries;
+mod terminal;
+mod transcript;
 mod usage;
+mod words;
 
 use std::path::{Path, PathBuf};
 
@@ -71,6 +79,8 @@ static MODES: Modes = Modes {
     ],
 };
 
+static PLAN: PlanByMessage = PlanByMessage { mode: "plan", approved: "Proceed" };
+
 /// Any command may replace the program with a newer release, also while a chat
 /// runs on it. Atelier shows the release and updates it instead.
 const NO_UPDATE: (&str, &str) = ("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
@@ -99,7 +109,7 @@ impl CliAdapter for Antigravity {
             stop_subagent: Support::No("Antigravity cannot stop one subagent. Stop the answer instead."),
             context_breakdown: Support::No("Antigravity does not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
-            plan_by_message: Support::Yes(&PlanByMessage { mode: "plan", approved: "Proceed" }),
+            plan_by_message: Support::Yes(&PLAN),
         }
     }
 
@@ -172,15 +182,15 @@ impl CliAdapter for Antigravity {
     }
 
     fn records(&self) -> Support<dyn Records> {
-        Support::No("TODO")
+        Support::Yes(&Antigravity)
     }
 
     fn terminal_chats(&self) -> Support<dyn TerminalChats> {
-        Support::No("TODO")
+        Support::Yes(&Antigravity)
     }
 
     fn maintenance(&self) -> Support<dyn Maintenance> {
-        Support::No("TODO")
+        Support::Yes(&Antigravity)
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {

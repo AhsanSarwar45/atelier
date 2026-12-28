@@ -52,7 +52,7 @@ pub fn is_id(conversation: &str) -> bool {
 
 /// The subagents a conversation started, by the id of the conversation each
 /// one has, with what is kept about it.
-pub fn subagents(folder: &Path, conversation: &str) -> Vec<(String, Value)> {
+fn subagents(folder: &Path, conversation: &str) -> Vec<(String, Value)> {
     let kept = brain(folder, conversation).join(".system_generated/subagents");
     std::fs::read_dir(kept)
         .into_iter()
@@ -66,7 +66,8 @@ pub fn subagents(folder: &Path, conversation: &str) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn with_subagents(folder: &Path, conversation: &str) -> BTreeSet<String> {
+/// A conversation and those of its subagents, and of theirs.
+pub fn with_subagents(folder: &Path, conversation: &str) -> BTreeSet<String> {
     let (mut all, mut next) = (BTreeSet::new(), vec![conversation.to_string()]);
     while let Some(conversation) = next.pop() {
         if all.insert(conversation.clone()) {

@@ -11,9 +11,11 @@ pub const CHECKLIST: &str = "update_steps";
 /// The tool that starts a subagent.
 pub const SUBAGENT: &str = "invoke_subagent";
 pub const COMMAND: &str = "run_command";
+/// The tool that calls a tool of an MCP server.
+pub const TO_MCP: &str = "call_mcp_tool";
 
 /// What the title of a call to an MCP server begins with, before the tool.
-const MCP_TITLE: &str = "MCP Tool ";
+pub const MCP_TITLE: &str = "MCP Tool ";
 /// What the name of an MCP server's tool begins with, where the model is given
 /// the tool itself: `mcp_<server>_<tool>`.
 const MCP_NAME: &str = "mcp_";
@@ -39,7 +41,7 @@ pub fn name_of(update: &Value) -> Option<&str> {
     update["name"].as_str().or_else(|| {
         Some(match () {
             _ if has("CommandLine") => COMMAND,
-            _ if has("ServerName") && has("ToolName") => "call_mcp_tool",
+            _ if has("ServerName") && has("ToolName") => TO_MCP,
             _ if has("Path") && has("Content") => "write_file",
             _ if has("Path") && (has("Target") || has("Edits")) => "edit_file",
             _ if has("Path") => "read_file",
@@ -78,7 +80,7 @@ pub fn call(name: &str, input: Value) -> Call {
         "send_message" => (tools::SEND_MESSAGE, object([("to", given("Recipient")), ("prompt", given("Message"))])),
         "ask_question" => (tools::ASK, input),
         "run_workflow" | "swarm" => (tools::WORKFLOW, input),
-        "call_mcp_tool" => return to_server(&input, given("ToolName"), given("Arguments")),
+        TO_MCP => return to_server(&input, given("ToolName"), given("Arguments")),
         "read_resource" | "list_resources" => return to_server(&input, name.into(), object([("uri", given("Uri"))])),
         _ => {
             return match name.strip_prefix(MCP_NAME).filter(|rest| !rest.starts_with('_')).and_then(|rest| rest.split_once('_')) {

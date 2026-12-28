@@ -1,6 +1,6 @@
 //! Conversations Antigravity keeps on disk: chats begun in a terminal, and
 //! what becomes of a conversation when its chat is forked, moved or deleted.
-use crate::agy_app::{app, app_with, App, PROVIDER};
+use crate::agy_app::{app, app_with, eventually, App, PROVIDER};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,8 +33,14 @@ async fn a_chat_begun_in_a_terminal_is_listed_and_opens_with_its_past() {
     let row = listed(&app).await.into_iter().find(|row| row["externalId"] == conversation).expect("the terminal's chat in the list");
     assert_eq!((row["provider"].as_str(), row["runningElsewhere"].as_bool()), (Some(PROVIDER), Some(false)), "{row}");
     let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
-    let mut chat = app.open(opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap()).await;
-    let drawn = chat.drawn["items"].to_string();
+    let id = opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap();
+    let mut chat = app.open(id).await;
+    // A window opens at once, and the past follows as soon as it is read.
+    let mut drawn = String::new();
+    eventually("the chat's past", async || {
+        drawn = app.drawn(id).await["items"].to_string();
+        drawn != "[]"
+    }).await;
     assert!(drawn.contains("Tidy the garden shed") && drawn.contains("Say hello from Gemini"), "{drawn}");
     assert!(!drawn.contains("USER_REQUEST") && !drawn.contains("ADDITIONAL_METADATA"), "only the user's own words: {drawn}");
     chat.send("SCENE-HELLO").await;

@@ -116,6 +116,73 @@ impl ProviderActivity {
     }
 }
 
+/// What each chat is doing, read from the end of its record. It is asked of
+/// every open chat every beat, so a record that has not changed answers what
+/// it answered last time instead of being read again (bw-xeeqg.8).
+pub struct ActivityAtEnd {
+    of: fn(&[String]) -> ProviderActivity,
+    seen: Mutex<HashMap<PathBuf, (u64, SystemTime, ProviderActivity)>>,
+}
+
+impl ActivityAtEnd {
+    /// How much of the end of a record is read.
+    const READ: u64 = 256 * 1024;
+
+    /// `of` is given the last lines of a record.
+    pub fn new(of: fn(&[String]) -> ProviderActivity) -> Self {
+        Self { of, seen: Mutex::default() }
+    }
+
+    pub fn read(&self, record: &Path) -> ProviderActivity {
+        let stamp = fs::metadata(record).ok().and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
+        if let Some((size, moved)) = stamp {
+            if let Some((seen_size, seen_moved, activity)) = self.seen.lock().unwrap_or_else(|e| e.into_inner()).get(record) {
+                if (*seen_size, *seen_moved) == (size, moved) {
+                    return activity.clone();
+                }
+            }
+        }
+        let activity = (self.of)(&last_lines(record, Self::READ).unwrap_or_default());
+        if let Some((size, moved)) = stamp {
+            let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            if seen.len() >= 512 {
+                seen.clear();
+            }
+            seen.insert(record.to_path_buf(), (size, moved, activity.clone()));
+        }
+        activity
+    }
+}
+
+/// The whole lines in the last `most` bytes of a file.
+fn last_lines(path: &Path, most: u64) -> std::io::Result<Vec<String>> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let length = size.min(most);
+    file.seek(SeekFrom::Start(size - length))?;
+    let mut bytes = Vec::with_capacity(length as usize);
+    file.read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.lines().skip(usize::from(size > length)).map(str::to_string).collect())
+}
+
+/// The first line of what a chat is doing, short enough for a row of the list.
+pub fn short_detail(text: &str) -> Option<String> {
+    const ROOM: usize = 96;
+    let line = text.lines().next()?.trim();
+    if line.is_empty() {
+        return None;
+    }
+    if line.chars().count() <= ROOM {
+        return Some(line.to_string());
+    }
+    let mut short = line.chars().take(ROOM).collect::<String>();
+    if let Some(end) = short.rfind(char::is_whitespace) {
+        short.truncate(end);
+    }
+    Some(format!("{}…", short.trim_end()))
+}
+
 /// When the conversation itself last said anything, from the last line that
 /// carries a clock.
 ///
@@ -513,17 +580,16 @@ impl LineTail {
         let bytes_read = fresh.len() as u64;
         self.position += bytes_read;
         self.partial.extend(fresh);
-        let mut lines = Vec::new();
-        while let Some(newline) = self.partial.iter().position(|byte| *byte == b'\n') {
-            let mut line: Vec<_> = self.partial.drain(..=newline).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
-            }
-            if let Ok(line) = String::from_utf8(line) {
-                lines.push(line);
-            }
-        }
+        let whole = self.partial.iter().rposition(|byte| *byte == b'\n').map_or(0, |last| last + 1);
+        let rest = self.partial.split_off(whole);
+        let whole = std::mem::replace(&mut self.partial, rest);
+        let lines = whole
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter_map(|line| {
+                let line = line.strip_suffix(b"\n").unwrap_or(line);
+                String::from_utf8(line.strip_suffix(b"\r").unwrap_or(line).to_vec()).ok()
+            })
+            .collect();
         Ok(LineGrowth {
             lines,
             rewritten: false,

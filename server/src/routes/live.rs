@@ -431,7 +431,10 @@ pub(crate) async fn follow_native_record(
             was_supervised = supervised;
             if beside_a_driver {
                 match reader.notes().yes() {
-                    None => tail.to_end(),
+                    None => {
+                        tail.to_end();
+                        follower.forget();
+                    }
                     Some(notes) => {
                         let Ok(growth) = tail.grown() else { continue; };
                         if growth.rewritten { follower.forget(); continue; }

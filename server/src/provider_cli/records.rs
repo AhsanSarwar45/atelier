@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -216,4 +216,27 @@ pub fn near_the_start<T>(record: &Path, found: impl Fn(&Value) -> Option<T>) -> 
     let mut front = Vec::with_capacity(64_000);
     File::open(record).ok()?.take(64_000).read_to_end(&mut front).ok()?;
     String::from_utf8_lossy(&front).lines().find_map(|line| found(&serde_json::from_str(line).ok()?))
+}
+
+/// Read each line of a record after `from`, with its number, and answer where
+/// the reading stopped. A line that is still being written is left for the next
+/// reading.
+pub fn each_line(record: &Path, from: Place, mut line: impl FnMut(usize, &str)) -> Place {
+    let mut place = from;
+    let Ok(mut file) = File::open(record) else { return place };
+    if file.seek(SeekFrom::Start(from.byte)).is_err() {
+        return place;
+    }
+    let (mut reader, mut bytes) = (BufReader::new(file), Vec::new());
+    while let Ok(read) = reader.read_until(b'\n', &mut bytes) {
+        if !bytes.ends_with(b"\n") {
+            break;
+        }
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            line(place.line, text);
+        }
+        place = Place { byte: place.byte + read as u64, line: place.line + 1 };
+        bytes.clear();
+    }
+    place
 }

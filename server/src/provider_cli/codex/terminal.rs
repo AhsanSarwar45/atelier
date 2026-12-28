@@ -5,8 +5,7 @@
 //! log. What the chat is doing is read from the end of its rollout.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
@@ -16,7 +15,7 @@ use serde_json::Value;
 
 use super::{Codex, ABOUT};
 use crate::provider_cli::terminal_chats::TerminalChats;
-use crate::workbench::external::{process_started_at, stamp_ms, ExternalClient, ExternalDoing, ExternalSession, ProviderActivity};
+use crate::workbench::external::{process_started_at, short_detail, stamp_ms, ActivityAtEnd, ExternalClient, ExternalDoing, ExternalSession, ProviderActivity};
 
 impl TerminalChats for Codex {
     fn open_now(&self, accounts: &[PathBuf], proc_root: &Path, _now_ms: i64) -> Vec<ExternalSession> {
@@ -394,22 +393,6 @@ fn stamp_ms_of(row: &Value) -> Option<i64> {
     stamp_ms(row["timestamp"].as_str()?)
 }
 
-fn short_detail(text: &str) -> Option<String> {
-    const ROOM: usize = 96;
-    let line = text.lines().next()?.trim();
-    if line.is_empty() {
-        return None;
-    }
-    if line.chars().count() <= ROOM {
-        return Some(line.to_string());
-    }
-    let mut short = line.chars().take(ROOM).collect::<String>();
-    if let Some(end) = short.rfind(char::is_whitespace) {
-        short.truncate(end);
-    }
-    Some(format!("{}…", short.trim_end()))
-}
-
 fn item_detail(item: &Value) -> Option<String> {
     let action = item["commandActions"]
         .as_array()
@@ -585,29 +568,6 @@ fn activity_from_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Provider
     }
 }
 
-fn tail_lines(path: &Path, limit: u64) -> Vec<String> {
-    let Ok(mut file) = File::open(path) else {
-        return Vec::new();
-    };
-    let Ok(size) = file.metadata().map(|meta| meta.len()) else {
-        return Vec::new();
-    };
-    let length = size.min(limit);
-    if file.seek(SeekFrom::Start(size - length)).is_err() {
-        return Vec::new();
-    }
-    let mut bytes = Vec::with_capacity(length as usize);
-    if file.read_to_end(&mut bytes).is_err() {
-        return Vec::new();
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines: Vec<_> = text.lines().map(str::to_string).collect();
-    if size > length && !lines.is_empty() {
-        lines.remove(0);
-    }
-    lines
-}
-
 /// Honest activity from the bounded tail of one Codex rollout.
 ///
 /// A resumed CLI normally closes its rollout descriptor between writes, so
@@ -615,33 +575,8 @@ fn tail_lines(path: &Path, limit: u64) -> Vec<String> {
 /// paths learned from the provider index and uses this same bounded reader,
 /// matching the former runtime without loading the transcript.
 fn activity(path: &Path) -> ProviderActivity {
-    // Asked of every live Codex chat every beat; a rollout that has not
-    // changed answers what it answered last time instead of its last 256 KB
-    // being read and parsed again (bw-xeeqg.8).
-    static SEEN: LazyLock<Mutex<HashMap<PathBuf, (u64, SystemTime, ProviderActivity)>>> =
-        LazyLock::new(Default::default);
-    let stamp = fs::metadata(path)
-        .ok()
-        .and_then(|meta| Some((meta.len(), meta.modified().ok()?)));
-    if let Some((size, moved)) = stamp {
-        if let Some((seen_size, seen_moved, activity)) =
-            SEEN.lock().unwrap_or_else(|e| e.into_inner()).get(path)
-        {
-            if (*seen_size, *seen_moved) == (size, moved) {
-                return activity.clone();
-            }
-        }
-    }
-    let lines = tail_lines(path, 256 * 1024);
-    let activity = activity_from_lines(lines.iter().map(String::as_str));
-    if let Some((size, moved)) = stamp {
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-        if seen.len() >= 512 {
-            seen.clear();
-        }
-        seen.insert(path.to_path_buf(), (size, moved, activity.clone()));
-    }
-    activity
+    static AT_END: LazyLock<ActivityAtEnd> = LazyLock::new(|| ActivityAtEnd::new(|lines| activity_from_lines(lines.iter().map(String::as_str))));
+    AT_END.read(path)
 }
 
 #[cfg(test)]

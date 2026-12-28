@@ -16,6 +16,9 @@ const OWN_WORDS: &str = "_other";
 /// What the output of a command follows.
 const PRINTED: &str = "Command output:\n";
 
+/// Where a replayed call that started subagents names their conversations.
+pub const BEGUN: &str = "conversationIds";
+
 #[derive(Default)]
 pub struct AntigravityReader {
     /// The calls that started a subagent none of whose own calls has come yet,
@@ -29,7 +32,7 @@ impl Reader for AntigravityReader {
     fn read(&mut self, update: &Value) -> Said {
         let kind = update["sessionUpdate"].as_str().unwrap_or_default();
         let id = update["toolCallId"].as_str().unwrap_or_default();
-        let parent_call = self.started_by(id);
+        let parent_call = self.started_by(update["messageId"].as_str().unwrap_or(id));
         let mut said = Said { call: calls::told(update), ..reader::shared(update) };
         // It says when a prompt is answered, and nothing when it goes on by
         // itself after that, for example when a server it left running stops.
@@ -41,7 +44,7 @@ impl Reader for AntigravityReader {
         let name = calls::name_of(update).filter(|_| kind.starts_with("tool_call"));
         match name {
             Some(calls::CHECKLIST) => said.checklist = Some(steps(&input["steps"])),
-            Some(calls::SUBAGENT) => self.subagent(id, kind, status, &mut said),
+            Some(calls::SUBAGENT) => self.subagent(id, update, &mut said),
             Some(calls::COMMAND) if input["IsDaemon"] == true => {
                 said.outlives_turn = Some(LeftRunning {
                     id: id.to_string(),
@@ -92,10 +95,10 @@ impl Reader for AntigravityReader {
 }
 
 impl AntigravityReader {
-    /// The call that started the subagent that made call `id`. The id of a
-    /// subagent's call begins with the subagent's conversation, and nothing
-    /// says which call started that: subagents begin in the order they were
-    /// started in.
+    /// The call that started the subagent which `id`, of a call or a message,
+    /// belongs to. It then begins with the subagent's conversation. The agent
+    /// does not say which call started that: subagents begin in the order they
+    /// were started in. A replayed chat says it in the answer to the call.
     fn started_by(&mut self, id: &str) -> Option<String> {
         let (conversation, _) = id.split_once(':').filter(|(conversation, _)| uuid::Uuid::parse_str(conversation).is_ok())?;
         if let Some(call) = self.subagents.get(conversation) {
@@ -106,8 +109,9 @@ impl AntigravityReader {
         Some(call)
     }
 
-    fn subagent(&mut self, id: &str, kind: &str, status: Option<&str>, said: &mut Said) {
-        if kind == "tool_call" {
+    fn subagent(&mut self, id: &str, update: &Value, said: &mut Said) {
+        let status = update["status"].as_str();
+        if update["sessionUpdate"] == "tool_call" {
             self.starting.push_back(id.to_string());
             let input = said.call.as_ref().map(|call| &call.input).unwrap_or(&Value::Null);
             said.subagent = Some(Subagent {
@@ -122,6 +126,12 @@ impl AntigravityReader {
         // The call is over once the subagent has begun, and the turn once the
         // subagent has answered.
         said.ends_with_turn = status == Some("completed");
+        if let Some(begun) = update["rawOutput"][BEGUN].as_array() {
+            self.starting.retain(|call| call != id);
+            let begun = begun.iter().filter_map(Value::as_str);
+            self.subagents.extend(begun.map(|conversation| (conversation.to_string(), id.to_string())));
+            said.answer = Some(String::new());
+        }
     }
 }
 
