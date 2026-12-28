@@ -27,8 +27,8 @@ use futures::future::BoxFuture;
 use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
-use crate::provider_cli::account::Run;
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::account::{Account, Run};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -248,16 +248,24 @@ impl Accounts for Codex {
         Ok(())
     }
 
+    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
+        Ok(())
+    }
+
     fn sign_in(&self) -> &'static SignIn {
         &signin::SIGN_IN
     }
 
-    fn sign_out(&self) -> &'static [&'static str] {
-        &["logout"]
+    fn sign_out(&self, _: &Account) -> SignOut {
+        SignOut::Run(&["logout"])
     }
 
     fn who(&self) -> &'static Who {
         &signin::WHO
+    }
+
+    fn plan(&self, _: &Value) -> Option<String> {
+        None
     }
 
     fn confirm_every_start(&self) -> bool {

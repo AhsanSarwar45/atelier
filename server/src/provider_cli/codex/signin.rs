@@ -1,6 +1,6 @@
 //! `codex login`: the sign-in, and whether one was made.
 
-use crate::provider_cli::account::Standing;
+use crate::provider_cli::account::{Account, Standing};
 use crate::provider_cli::capabilities::{SignIn, Who};
 
 /// `codex login` on its own waits on `127.0.0.1:1455`, a fixed port, so two
@@ -33,7 +33,7 @@ fn one_time_code(said: &str) -> Option<String> {
 /// Read by the words that decide it, on the last line that has them: the rest
 /// of the sentence changes between versions, and Codex may print warnings
 /// above it.
-fn read(said: &str) -> Standing {
+fn read(said: &str, _: &Account) -> Standing {
     let line = said
         .lines()
         .map(str::trim)
@@ -55,6 +55,10 @@ fn read(said: &str) -> Standing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(said: &str) -> Standing {
+        super::read(said, &Account::System)
+    }
     use crate::workbench::signin::{address_in, plain};
 
     #[test]

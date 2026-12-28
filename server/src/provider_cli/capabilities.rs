@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::account::{Run, Standing};
+use super::account::{Account, Run, Standing};
 use super::files::{Place, SettingsFile, SettingsOf};
 use super::support::Support;
 pub use super::mcp::Mcp;
@@ -41,10 +41,16 @@ pub trait Accounts: Send + Sync {
     /// before or after what is in `run.args` already. Files the program needs
     /// in the folder before it starts are written here too.
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()>;
+    /// Make `run` use the program's own account, which it finds by itself
+    /// unless the environment says otherwise, or say why that account cannot
+    /// be used now.
+    fn point_at_system(&self, run: &mut Run) -> Result<(), String>;
     fn sign_in(&self) -> &'static SignIn;
-    /// The arguments that sign the account out.
-    fn sign_out(&self) -> &'static [&'static str];
+    fn sign_out(&self, account: &Account) -> SignOut;
     fn who(&self) -> &'static Who;
+    /// The plan, for a program that names it only when a conversation opens:
+    /// read from the `_meta` of that answer.
+    fn plan(&self, opened: &Value) -> Option<String>;
     /// Whether the program may use another account than the one it is pointed
     /// at. An added account is then asked who is signed in before every start.
     fn confirm_every_start(&self) -> bool;
@@ -62,13 +68,22 @@ pub struct SignIn {
     pub asks_for_code: Option<&'static str>,
 }
 
+/// How an account is signed out.
+pub enum SignOut {
+    /// The arguments for the program.
+    Run(&'static [&'static str]),
+    /// Remove this file of the account's folder, for a program whose own
+    /// sign-out could reach another account.
+    Remove(&'static str),
+}
+
 /// The question who is signed in.
 pub struct Who {
     pub args: &'static [&'static str],
     /// It answers in full only in a terminal.
     pub in_a_terminal: bool,
-    /// Read what it printed, on both its outputs.
-    pub read: fn(&str) -> Standing,
+    /// Read what it printed about this account, on both its outputs.
+    pub read: fn(&str, &Account) -> Standing,
 }
 
 /// The API the provider's agent sends its requests to, where the user can

@@ -16,6 +16,7 @@
 //! fresh install has a working profile without being asked to create one.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -93,6 +94,19 @@ pub fn account(provider: &str, profile: Option<&str>) -> Result<Account, String>
         return Ok(Account::System);
     }
     ambient().ok_or("The folder that holds the accounts could not be found.")?.account(provider, profile)
+}
+
+/// The plan kept for an account, whose provider named it when a conversation
+/// opened.
+pub fn plan(cli: &dyn CliAdapter, account: &Account) -> Option<String> {
+    ambient()?.plan(cli.about().id, account)
+}
+
+/// Keep the plan of an account, or forget it once it is signed out.
+pub fn keep_plan(cli: &dyn CliAdapter, account: &Account, plan: Option<&str>) {
+    if let Some(Err(why)) = ambient().map(|profiles| profiles.keep_plan(cli.about().id, account, plan)) {
+        tracing::warn!("The plan of an account could not be kept: {why}");
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -228,6 +242,29 @@ impl Profiles {
         }
         stored.signed_in_as = person.map(str::to_string);
         self.write_index(&index)
+    }
+
+    fn plans(&self) -> BTreeMap<String, String> {
+        fs::read(self.root.join("plans.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    }
+
+    fn plan(&self, provider: &str, account: &Account) -> Option<String> {
+        self.plans().remove(&format!("{provider}/{}", account.id()))
+    }
+
+    fn keep_plan(&self, provider: &str, account: &Account, plan: Option<&str>) -> Result<(), String> {
+        let _index = index_lock();
+        let mut plans = self.plans();
+        let key = format!("{provider}/{}", account.id());
+        if plans.get(&key).map(String::as_str) == plan {
+            return Ok(());
+        }
+        match plan {
+            Some(plan) => plans.insert(key, plan.to_string()),
+            None => plans.remove(&key),
+        };
+        let bytes = serde_json::to_vec_pretty(&plans).map_err(|error| error.to_string())?;
+        atomic_write(&self.root.join("plans.json"), &bytes)
     }
 
     fn directory_for(&self, provider: &str, id: &str) -> PathBuf {
@@ -593,6 +630,18 @@ mod tests {
         assert_eq!(person().as_deref(), Some("someone@example.com"));
         profiles.rename("claude", &made.id, "Day job").unwrap();
         assert_eq!(person().as_deref(), Some("someone@example.com"), "a new name does not sign anybody out");
+    }
+
+    #[test]
+    fn a_plan_is_kept_for_its_own_account_until_it_is_signed_out() {
+        let root = tempfile::tempdir().unwrap();
+        let profiles = profiles(root.path());
+        let made = profiles.create("claude", "Work").unwrap();
+        let work = profiles.account("claude", Some(&made.id)).unwrap();
+        profiles.keep_plan("claude", &work, Some("Pro")).unwrap();
+        assert_eq!((profiles.plan("claude", &work).as_deref(), profiles.plan("claude", &Account::System)), (Some("Pro"), None));
+        profiles.keep_plan("claude", &work, None).unwrap();
+        assert_eq!(profiles.plan("claude", &work), None);
     }
 
     #[test]

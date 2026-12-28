@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::provider_cli::account::Standing;
+use crate::provider_cli::account::{Account, Standing};
 use crate::provider_cli::capabilities::{SignIn, Who};
 
 /// It prints an address, then waits on a line for the code the browser hands
@@ -20,7 +20,7 @@ pub static WHO: Who = Who { args: &["auth", "status", "--json"], in_a_terminal: 
 /// The answer is the object in what was printed: in a terminal it saves and
 /// restores the cursor around it, and one of those marks stays behind as a
 /// letter at the end.
-fn read(said: &str) -> Standing {
+fn read(said: &str, _: &Account) -> Standing {
     let answer = said
         .find('{')
         .zip(said.rfind('}'))
@@ -39,6 +39,10 @@ fn read(said: &str) -> Standing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(said: &str) -> Standing {
+        super::read(said, &Account::System)
+    }
     use crate::workbench::signin::plain;
 
     fn signed_in(who: &str, plan: &str) -> Standing {

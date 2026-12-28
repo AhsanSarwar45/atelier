@@ -8,7 +8,7 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, Steer, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -216,6 +216,10 @@ impl Accounts for MadeUp {
         Ok(())
     }
 
+    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
+        Ok(())
+    }
+
     fn sign_in(&self) -> &'static SignIn {
         &SignIn {
             args: &["login"],
@@ -225,12 +229,16 @@ impl Accounts for MadeUp {
         }
     }
 
-    fn sign_out(&self) -> &'static [&'static str] {
-        &["logout"]
+    fn sign_out(&self, _: &Account) -> SignOut {
+        SignOut::Run(&["logout"])
     }
 
     fn who(&self) -> &'static Who {
         &Who { args: &["whoami"], in_a_terminal: false, read: whoever }
+    }
+
+    fn plan(&self, _: &Value) -> Option<String> {
+        None
     }
 
     fn confirm_every_start(&self) -> bool {
@@ -238,7 +246,7 @@ impl Accounts for MadeUp {
     }
 }
 
-fn whoever(said: &str) -> Standing {
+fn whoever(said: &str, _: &Account) -> Standing {
     match said.trim().strip_prefix("You are ").and_then(|who| who.strip_suffix('.')) {
         Some("nobody") => Standing::SignedOut,
         Some(who) => Standing::SignedIn { who: Some(who.into()), plan: None, how: None },

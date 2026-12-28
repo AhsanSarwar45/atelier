@@ -31,6 +31,7 @@ use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 
 use crate::launch::Purpose;
+use crate::provider_cli::capabilities::SignOut;
 use crate::provider_cli::{Account, CliAdapter, Run, Standing};
 
 /// How long to wait on a program that answers a question, before deciding it
@@ -72,7 +73,13 @@ pub struct Progress {
 /// a chat started on it.
 pub async fn standing(cli: &'static dyn CliAdapter, account: &Account) -> Standing {
     match ask_who(cli, account).await {
-        Ok(standing) => standing,
+        Ok(Standing::SignedIn { who, plan: None, how }) => Standing::SignedIn { plan: super::profiles::plan(cli, account), who, how },
+        Ok(standing) => {
+            if standing == Standing::SignedOut {
+                super::profiles::keep_plan(cli, account, None);
+            }
+            standing
+        }
         Err(why) => Standing::Unknown(why),
     }
 }
@@ -84,7 +91,7 @@ async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Stan
     if who.in_a_terminal {
         run.env("NO_COLOR", "1").env("TERM", "xterm-256color");
         let command = run.unconfirmed(account)?.in_a_terminal(Purpose::Agent);
-        return Ok((who.read)(&asked_on_a_terminal(command, cli.about().name).await?));
+        return Ok((who.read)(&asked_on_a_terminal(command, cli.about().name).await?, account));
     }
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -97,7 +104,7 @@ async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Stan
     let mut said = String::from_utf8_lossy(&finished.stdout).into_owned();
     said.push('\n');
     said.push_str(&String::from_utf8_lossy(&finished.stderr));
-    Ok((who.read)(&said))
+    Ok((who.read)(&said, account))
 }
 
 /// Ask a program a question on a terminal, and hand back what it printed with
@@ -151,10 +158,21 @@ async fn asked_on_a_terminal(command: CommandBuilder, name: &str) -> Result<Stri
     }
 }
 
-/// Sign an account out, with the provider's own command.
+/// Sign an account out, the way its provider does it.
 pub async fn sign_out(cli: &'static dyn CliAdapter, account: &Account) -> Result<(), String> {
+    super::profiles::keep_plan(cli, account, None);
+    let args = match (cli.accounts().or_refuse()?.sign_out(account), account) {
+        (SignOut::Run(args), _) => args,
+        (SignOut::Remove(file), Account::Added(added)) => {
+            return match tokio::fs::remove_file(added.folder.join(file)).await {
+                Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(format!("The sign-in could not be removed: {why}")),
+                _ => Ok(()),
+            };
+        }
+        (SignOut::Remove(_), Account::System) => return Err(format!("Sign out of {} in a terminal.", cli.about().name)),
+    };
     let mut run = Run::new(cli)?;
-    run.args(cli.accounts().or_refuse()?.sign_out());
+    run.args(args);
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let name = cli.about().name;
@@ -199,11 +217,7 @@ pub struct SignIns {
 /// One account, named the one way, so the profiles of two providers with the
 /// same name are two sign-ins and not one.
 fn key(cli: &'static dyn CliAdapter, account: &Account) -> String {
-    let profile = match account {
-        Account::System => super::profiles::SYSTEM,
-        Account::Added(added) => &added.id,
-    };
-    format!("{}/{profile}", cli.about().id)
+    format!("{}/{}", cli.about().id, account.id())
 }
 
 impl SignIns {

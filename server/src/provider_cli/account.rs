@@ -20,6 +20,16 @@ pub enum Account {
     Added(Added),
 }
 
+impl Account {
+    /// Its id among the accounts of its provider.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::System => crate::workbench::profiles::SYSTEM,
+            Self::Added(added) => &added.id,
+        }
+    }
+}
+
 /// An account added in Atelier, with a folder of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Added {
@@ -169,12 +179,19 @@ impl Run {
     /// Run as this account without asking who is signed in: for the sign-in,
     /// the sign-out and that question itself.
     pub fn unconfirmed(mut self, account: &Account) -> Result<Ready, String> {
-        if let Account::Added(added) = account {
-            let accounts = self.cli.accounts().or_refuse()?;
-            let name = self.cli.about().name;
-            std::fs::read_dir(&added.folder)
-                .and_then(|_| accounts.point(&added.folder, &mut self))
-                .map_err(|error| format!("The folder of the {name} account \"{}\" could not be used: {error}", added.name))?;
+        match account {
+            Account::Added(added) => {
+                let accounts = self.cli.accounts().or_refuse()?;
+                let name = self.cli.about().name;
+                std::fs::read_dir(&added.folder)
+                    .and_then(|_| accounts.point(&added.folder, &mut self))
+                    .map_err(|error| format!("The folder of the {name} account \"{}\" could not be used: {error}", added.name))?;
+            }
+            Account::System => {
+                if let Some(accounts) = self.cli.accounts().yes() {
+                    accounts.point_at_system(&mut self)?;
+                }
+            }
         }
         Ok(Ready { program: self.program, args: self.args, env: self.env })
     }
@@ -265,11 +282,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let added = Account::Added(Added { id: "work".into(), name: "Work".into(), folder: folder.path().into(), person: None });
         for cli in crate::provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()) {
-            let env = |account: &Account| Run::of(*cli, "true").unconfirmed(account).unwrap().env;
+            let told = |account: &Account| {
+                let ready = Run::of(*cli, "true").unconfirmed(account).unwrap();
+                ready.env.into_iter().filter_map(|(_, value)| value).chain(ready.args).collect::<Vec<_>>()
+            };
             let name = cli.about().name;
-            assert_eq!(env(&Account::System), [], "{name} was told where the user's own account is, which it knows better");
-            let named = env(&added);
-            assert!(named.iter().any(|(_, value)| value.as_ref().is_some_and(|value| Path::new(value).starts_with(folder.path()))), "{name}: {named:?}");
+            assert_eq!(told(&Account::System), Vec::<OsString>::new(), "{name} was told where the user's own account is, which it knows better");
+            let named = told(&added);
+            assert!(named.iter().any(|word| word.to_string_lossy().contains(&*folder.path().to_string_lossy())), "{name}: {named:?}");
         }
     }
 }
