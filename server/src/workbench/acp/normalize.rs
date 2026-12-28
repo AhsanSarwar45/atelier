@@ -2056,7 +2056,7 @@ impl AcpNormalizer {
                     &self.menu["agentControls"],
                     &self.menu["agentDefinitions"],
                 );
-                let model = super::client::exact_current_model(&translated);
+                let model = super::client::exact_current_model(provider, &translated);
                 let effort = translated["currentEffort"].clone();
                 let collaboration = translated["currentCollaborationMode"].clone();
                 for field in ["efforts","collaborationModes","configOptions"] {

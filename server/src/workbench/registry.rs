@@ -1867,10 +1867,11 @@ impl WorkbenchRegistry {
                 let model = Self::field(command, "model")?;
                 let menu = self.database.offered_menu(session_id.to_string()).await?;
                 let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
-                if model != "default" && !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model) {
+                let chosen = model_rows::chosen(&session.provider, model);
+                if chosen.is_some_and(|model| !rows.iter().any(|row| row["value"] == model || row["resolvedModel"] == model)) {
                     return Err("that model is not in the session's advertised catalog".into());
                 }
-                session.model = (model != "default").then(|| model_rows::exact(rows, model));
+                session.model = chosen.map(|model| model_rows::exact(&session.provider, rows, model));
             }
             CommandKind::SessionEffort => {
                 session.effort = Some(Self::field(command, "effort")?.to_string());
@@ -2432,6 +2433,9 @@ impl WorkbenchRegistry {
         if let Some(refused) = self.stopped_at_limit(command, id).await? {
             return Err(refused);
         }
+        if let Some(refused) = self.without_its_model(command, id).await? {
+            return Err(refused);
+        }
         // A move judges the chat as the user saw it: a turn the probe would
         // settle is still not moved out from under its folder.
         if !matches!(command.kind, CommandKind::SessionStop | CommandKind::SessionMove) {
@@ -2552,6 +2556,19 @@ impl WorkbenchRegistry {
             None => (Self::maybe(command, "provider"), Self::maybe(command, "profileId")),
         };
         Ok(provider.and_then(|provider| super::usage_stop::refusal(provider, profile)))
+    }
+
+    /// Why a message to a chat that waits for its model is refused, before
+    /// anything is written of it.
+    async fn without_its_model(&self, command: &Command, id: Option<&str>) -> Result<Option<String>, String> {
+        let (CommandKind::PromptSend | CommandKind::PromptPush, Some(id)) = (command.kind, id) else {
+            return Ok(None);
+        };
+        let Some(session) = self.database.get_session(id.to_string()).await?.filter(model_rows::waits_for_one) else {
+            return Ok(None);
+        };
+        let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+        Ok(Some(model_rows::none_chosen(&cli.availability().await)))
     }
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
@@ -2722,7 +2739,7 @@ impl WorkbenchRegistry {
                 // A row can be an alias the provider moves. The star is kept
                 // on the model it was put on.
                 let exact = if kind == "model" {
-                    model_rows::exact(&self.account_models(command, provider).await, value)
+                    model_rows::exact(provider, &self.account_models(command, provider).await, value)
                 } else {
                     value.to_string()
                 };
@@ -5339,6 +5356,51 @@ mod tests {
         // And a chat at rest is still told it is ready, which is what this
         // write is for.
         assert_eq!(ready_events("resting").await, vec!["idle"]);
+    }
+
+    #[tokio::test]
+    async fn a_message_to_a_chat_with_no_model_is_refused_before_it_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        for (id, provider) in [("waiting", crate::provider_cli::adapters::local::PROVIDER), ("on-its-default", "claude")] {
+            let session = serde_json::from_value(json!({
+                "id":id, "provider":provider, "externalId":Value::Null, "projectId":"project",
+                "projectPath":"/project", "cwd":"/project", "model":Value::Null, "permissionMode":"default",
+                "effort":Value::Null, "collaborationMode":Value::Null, "profile":Value::Null, "title":"A chat",
+                "state":"idle", "origin":"app", "createdAt":"2026-09-05T00:00:00Z", "lastActiveAt":"2026-09-05T00:00:00Z"
+            }))
+            .unwrap();
+            database.create_session(session).await.unwrap();
+        }
+        let calls = Arc::new(AtomicUsize::new(0));
+        let registry = WorkbenchRegistry::new(
+            database.clone(),
+            RegistryPaths {
+                home: root.path().into(),
+                system: std::collections::BTreeMap::from([("claude", root.path().join("claude"))]),
+                profiles: root.path().join("profiles"),
+                media: root.path().join("media"),
+            },
+            Arc::new(FakeFactory { calls: calls.clone() }),
+        );
+        let send = |id: &str| command(CommandKind::PromptSend, json!({"sessionId":id, "text":"hello"}));
+
+        // Whether this computer serves a model decides which of the two it is.
+        let refused = registry.execute(&send("waiting")).await.unwrap_err();
+        assert!(
+            refused == "Choose a model before sending." || refused.starts_with("There is no model for this chat to run on"),
+            "{refused}"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "no agent is started for it");
+        assert!(!registry.has_driver("waiting").await);
+        let written = database.view_events("waiting".into()).await.unwrap();
+        assert!(written.is_empty(), "nothing is written of it: {written:?}");
+
+        // A provider that picks for itself needs no model named.
+        assert!(!registry
+            .execute(&send("on-its-default"))
+            .await
+            .is_err_and(|error| error.contains("model")));
     }
 
     #[tokio::test]

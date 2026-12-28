@@ -1550,7 +1550,7 @@ fn provider_menu(
                     let choices = option["options"].as_array().cloned().unwrap_or_default();
                     choices
                         .iter()
-                        .find(|choice| choice["value"] == "default")
+                        .find(|choice| choice["value"].as_str().is_some_and(|value| super::model_rows::is_recommended(&target.provider, value)))
                         .or_else(|| choices.first())
                         .map(|choice| choice["value"].clone())
                         .unwrap_or(serde_json::Value::Null)

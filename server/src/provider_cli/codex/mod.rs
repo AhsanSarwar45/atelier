@@ -121,7 +121,7 @@ impl CliAdapter for Codex {
     }
 
     fn models(&self) -> &'static dyn Models {
-        &AsOffered
+        &AsOffered { recommended: Some("default") }
     }
 
     fn controls(&self) -> Controls {

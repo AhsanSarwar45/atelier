@@ -203,6 +203,10 @@ impl Models for Local {
         true
     }
 
+    fn recommended(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Goose lists the models of the runtime it is on now.
     fn shown(&self, options: &Value, model: Option<&str>) -> Value {
         let mut options = options.clone();

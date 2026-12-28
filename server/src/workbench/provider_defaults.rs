@@ -121,7 +121,7 @@ impl ProviderDefaultFiles {
             return Err(why.into());
         }
         // The provider's own default model is what applies with none saved.
-        let value = (kind != "model" || value != "default").then_some(value);
+        let value = if kind == "model" { super::model_rows::chosen(provider, value) } else { Some(value) };
         defaults.write(&self.directory, kind, value)?;
         self.read(provider)
     }

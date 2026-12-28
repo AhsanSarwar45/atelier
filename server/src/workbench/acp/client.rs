@@ -605,7 +605,7 @@ pub async fn load_history(
         &agent_controls,
         &json!([]),
     );
-    let pinned_model = exact_current_model(&menu).as_str().map(str::to_string);
+    let pinned_model = exact_current_model(&session.provider, &menu).as_str().map(str::to_string);
     let pinned_mode = menu["currentMode"].as_str().map(str::to_string);
     let pinned_effort = menu["currentEffort"].as_str().map(str::to_string);
     let pinned_collaboration = menu["currentCollaborationMode"]
@@ -2152,6 +2152,20 @@ fn select_values(options: &Value, ids: &[&str]) -> Vec<Value> {
         .collect()
 }
 
+/// The effort choices. One the provider would not keep as an account's default
+/// says why.
+fn effort_values(provider: &str, options: &Value) -> Vec<Value> {
+    let mut rows = select_values(options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]);
+    let defaults = provider_cli::find(&ProviderId::stored(provider)).ok().and_then(|cli| cli.defaults().yes());
+    for row in &mut rows {
+        let why = defaults.zip(row["value"].as_str()).and_then(|(defaults, value)| defaults.refuses("effort", value));
+        if let Some(why) = why {
+            row["cannotBeDefault"] = why.into();
+        }
+    }
+    rows
+}
+
 /// The model choices, each with the exact model it runs. An adapter names that
 /// in `_meta` where the row is an alias; a row without it is its own model.
 fn model_values(options: &Value) -> Vec<Value> {
@@ -2229,9 +2243,9 @@ fn config_choice_name(options: &Value, id: &str, value: &str) -> String {
 /// The model a chat moves to when its own is not listed for the account: the
 /// one the starred default falls back to as well (`model_rows::fallback`), so
 /// the star is always on what a new chat runs.
-fn fallback_model(options: &Value, id: &str) -> Option<String> {
+fn fallback_model(provider: &str, options: &Value, id: &str) -> Option<String> {
     let rows: Vec<Value> = config_choices(options, id).into_iter().map(|(value, _)| json!({"value": value})).collect();
-    model_rows::fallback(&rows).and_then(|row| row["value"].as_str()).map(str::to_string)
+    model_rows::fallback(provider, &rows).and_then(|row| row["value"].as_str()).map(str::to_string)
 }
 
 fn desired_is_offered(options: &Value, id: &str, value: &Value) -> bool {
@@ -2320,7 +2334,7 @@ pub(super) fn modes_of(provider: &str) -> &'static Modes {
 
 /// How this provider's models are shown, stored and switched.
 fn models_of(provider: &str) -> &'static dyn Models {
-    provider_cli::find(&ProviderId::stored(provider)).map_or(&AsOffered as &'static dyn Models, |cli| cli.models())
+    provider_cli::find(&ProviderId::stored(provider)).map_or(&AsOffered { recommended: None } as &'static dyn Models, |cli| cli.models())
 }
 
 pub(super) fn menu_fields(
@@ -2350,7 +2364,7 @@ pub(super) fn menu_fields(
         "currentMode":table.from_agent(modes["currentModeId"].as_str().unwrap_or_default()),
         "models":model_values(&options),
         "currentModel":current_option(&options, &["model"]),
-        "efforts":select_values(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
+        "efforts":effort_values(provider, &options),
         "currentEffort":current_option(&options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]),
         "collaborationModes":select_values(&options, &["collaboration_mode"]),
         "currentCollaborationMode":current_option(&options, &["collaboration_mode"]),
@@ -2360,9 +2374,9 @@ pub(super) fn menu_fields(
 
 /// The model a chat on this menu is kept on: the exact one its current row
 /// runs, so a provider that moves an alias does not move the chat.
-pub(super) fn exact_current_model(menu: &Value) -> Value {
+pub(super) fn exact_current_model(provider: &str, menu: &Value) -> Value {
     let rows = menu["models"].as_array().map(Vec::as_slice).unwrap_or_default();
-    menu["currentModel"].as_str().map_or(Value::Null, |current| json!(model_rows::exact(rows, current)))
+    menu["currentModel"].as_str().map_or(Value::Null, |current| json!(model_rows::exact(provider, rows, current)))
 }
 
 fn menu_with_served_models(
@@ -3084,10 +3098,10 @@ impl AcpDriver {
                         ] {
                             if let Some(desired) = desired.filter(|value| !value.is_empty()) {
                                 let Some(key) = config_option_id(&config_options, &target) else { continue };
-                                // "default" is a row where the provider lists
-                                // one, and a chat kept on it must not come back
-                                // on the account's starred model instead.
-                                if desired == model_rows::RECOMMENDED
+                                // What the provider recommends is a row where it
+                                // lists one, and a chat kept on it must not come
+                                // back on the account's starred model instead.
+                                if model_rows::is_recommended(provider, desired)
                                     && !(matches!(target, ConfigTarget::Model) && lists_config_choice(&config_options, &key, desired))
                                 {
                                     continue;
@@ -3133,7 +3147,7 @@ impl AcpDriver {
                             let stranded = current.as_deref().is_some_and(|model| !lists_config_choice(&shown, &key, model));
                             let missing = refused_model.or_else(|| current.clone().filter(|_| stranded));
                             if let Some(missing) = missing {
-                                if let Some(fallback) = fallback_model(&shown, &key)
+                                if let Some(fallback) = fallback_model(provider, &shown, &key)
                                     .filter(|model| current.as_ref() != Some(model))
                                     .and_then(|model| models.switch(current.as_deref(), &model).ok())
                                     .map(|switch| switch.model)
@@ -3173,7 +3187,7 @@ impl AcpDriver {
                             .to_string();
                         task_permissions.set_auto_approve(task_session.auto_approve);
                         let shown = models.shown(&config_options, chat_model.as_deref());
-                        let pinned_model = current_option(&shown, &["model"]).as_str().map(|model| model_rows::exact(&model_values(&shown), model));
+                        let pinned_model = current_option(&shown, &["model"]).as_str().map(|model| model_rows::exact(provider, &model_values(&shown), model));
                         chat_model = pinned_model.clone();
                         let pinned_effort = current_option(&config_options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]).as_str().map(str::to_string);
                         let pinned_collaboration = current_option(&config_options, &["collaboration_mode"]).as_str().map(str::to_string);
@@ -3463,7 +3477,7 @@ impl AcpDriver {
                                             task_database.append(serde_json::from_value(json!({
                                                 "type":"session.pinned", "sessionId":task_session.id,
                                                 "seq":0, "at":now(), "permissionMode":Value::Null,
-                                                "model":exact_current_model(&menu), "effort":menu["currentEffort"],
+                                                "model":exact_current_model(provider, &menu), "effort":menu["currentEffort"],
                                                 "collaborationMode":menu["currentCollaborationMode"],
                                                 "configOptions":selected_options
                                             })).map_err(acp_error)?).await.map_err(acp_error)?;
@@ -3971,13 +3985,13 @@ impl AcpDriver {
                         reply,
                     })
                     .await?;
-                // The SDK answers a background request with whether it actually
+                // The agent answers a background request with whether it actually
                 // moved the work; `parked: false` means it has no live background
-                // task for this agent. Recording the state anyway showed
+                // task for this subagent. Recording the state anyway showed
                 // "background" for a subagent still running in the foreground
                 // (bw-t26l.20).
                 if result["parked"] == Value::Bool(false) {
-                    return Err("the SDK has no background task for this agent".into());
+                    return Err("This subagent could not be moved to the background.".into());
                 }
                 self.record_agent_control(agent_id, state).await?;
                 if matches!(command.kind, CommandKind::AgentStop) {
@@ -4181,16 +4195,30 @@ mod tests {
         assert!(lists_config_choice(&options, "model", "default"));
 
         // The provider's recommended entry where it lists one, as the star.
-        assert_eq!(fallback_model(&options, "model").as_deref(), Some("default"));
+        assert_eq!(fallback_model("codex", &options, "model").as_deref(), Some("default"));
         let named = json!([{"id": "model", "options": [{"value": "gpt-5.6-terra"}, {"value": "gpt-5.5"}]}]);
-        assert_eq!(fallback_model(&named, "model").as_deref(), Some("gpt-5.6-terra"));
+        assert_eq!(fallback_model("codex", &named, "model").as_deref(), Some("gpt-5.6-terra"));
         assert_eq!(config_choice_name(&options, "model", "gpt-5.6-terra"), "GPT-5.6 Terra");
         assert_eq!(config_choice_name(&options, "model", "gpt-5.5"), "gpt-5.5");
 
         // A list containing only the default entry falls back to it.
         let only_default = json!([{"id": "model", "options": [{"value": "default", "name": "Default"}]}]);
-        assert_eq!(fallback_model(&only_default, "model").as_deref(), Some("default"));
-        assert_eq!(fallback_model(&json!([]), "model"), None);
+        assert_eq!(fallback_model("codex", &only_default, "model").as_deref(), Some("default"));
+        assert_eq!(fallback_model("codex", &json!([]), "model"), None);
+    }
+
+    /// The star beside a level says why it cannot be put there, before anybody
+    /// tries.
+    #[test]
+    fn an_effort_the_provider_keeps_for_one_chat_says_so_in_the_menu() {
+        let options = json!([{"id": "effort", "category": "thought_level", "options": [
+            {"value": "high", "name": "High"}, {"value": "max", "name": "Max"}
+        ]}]);
+        let efforts = |provider: &str| menu_fields(provider, None, &json!({}), &options, &json!([]), &json!([]))["efforts"].clone();
+        let claude = efforts("claude");
+        assert!(claude[0].get("cannotBeDefault").is_none(), "{claude}");
+        assert_eq!(claude[1]["cannotBeDefault"], "Claude supports Max for the current session only; it cannot be saved as the system default");
+        assert!(efforts("codex")[1].get("cannotBeDefault").is_none());
     }
 
     /// The condition is the protocol's, so every provider recovers from it.

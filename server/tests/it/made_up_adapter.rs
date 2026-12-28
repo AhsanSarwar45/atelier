@@ -103,7 +103,7 @@ impl CliAdapter for MadeUp {
     }
 
     fn models(&self) -> &'static dyn Models {
-        &AsOffered
+        &AsOffered { recommended: None }
     }
 
     fn controls(&self) -> Controls {
@@ -466,7 +466,7 @@ impl CliAdapter for Bare {
     }
 
     fn models(&self) -> &'static dyn Models {
-        &AsOffered
+        &AsOffered { recommended: None }
     }
 
     fn controls(&self) -> Controls {

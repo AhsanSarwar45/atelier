@@ -123,7 +123,7 @@ impl CliAdapter for Claude {
     }
 
     fn models(&self) -> &'static dyn Models {
-        &AsOffered
+        &AsOffered { recommended: Some("default") }
     }
 
     fn controls(&self) -> Controls {
@@ -368,9 +368,9 @@ impl Defaults for Claude {
 
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
         match (kind, value) {
-            ("effort", "max") => Some("Claude does not allow Max as a persisted default"),
+            ("effort", "max") => Some("Claude supports Max for the current session only; it cannot be saved as the system default"),
             // Ultracode is a session switch, not a level `effortLevel` holds.
-            ("effort", "ultracode") => Some("Claude keeps Ultracode for one session; it is not a persisted default"),
+            ("effort", "ultracode") => Some("Claude supports Ultracode for the current session only; it cannot be saved as the system default"),
             _ => None,
         }
     }

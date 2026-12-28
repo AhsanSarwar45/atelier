@@ -8,6 +8,11 @@ pub trait Models: Send + Sync {
     /// provider then says which ones it serves without a chat
     /// ([`Availability::models`](super::Availability::models)).
     fn one_to_start(&self) -> bool;
+    /// The word its agent's menus have for "whatever the provider recommends",
+    /// or `None` where every choice names one thing. A new chat on it names no
+    /// model. A chat whose agent says it is on that row is kept on the word,
+    /// never on the model it stands for that day.
+    fn recommended(&self) -> Option<&'static str>;
     /// The options an agent offered, with its models as Atelier shows and
     /// stores them, in a chat on `model`.
     fn shown(&self, options: &Value, model: Option<&str>) -> Value;
@@ -25,11 +30,17 @@ pub struct Switch {
 }
 
 /// An agent whose list is shown as it is.
-pub struct AsOffered;
+pub struct AsOffered {
+    pub recommended: Option<&'static str>,
+}
 
 impl Models for AsOffered {
     fn one_to_start(&self) -> bool {
         false
+    }
+
+    fn recommended(&self) -> Option<&'static str> {
+        self.recommended
     }
 
     fn shown(&self, options: &Value, _: Option<&str>) -> Value {

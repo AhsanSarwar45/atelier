@@ -231,7 +231,7 @@ pub(super) fn new_session(
             None => project_path,
         },
         model: field(command, "model")
-            .filter(|model| *model != "default")
+            .and_then(|model| super::model_rows::chosen(&provider, model))
             .map(str::to_string)
             .or_else(|| owner.as_ref().and_then(|settings| settings.model.clone())),
         permission_mode: field(command, "permissionMode")
@@ -453,9 +453,13 @@ impl SessionFactory for NativeProviderFactory {
             // the case where nothing at all is served (bw-u6cl.7).
             let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
             if create && super::model_rows::waits_for_one(&session) {
-                let served = cli.availability().await.models;
+                let served = cli.availability().await;
                 let last = database.last_model_for_provider(session.provider.clone()).await?;
-                session.model = super::model_rows::to_start_on(&served, last.as_deref());
+                session.model = super::model_rows::to_start_on(&served.models, last.as_deref());
+                // The chat would be made and its first message lost.
+                if session.model.is_none() && command.at("brief")["text"].as_str().is_some_and(|text| !text.is_empty()) {
+                    return Err(super::model_rows::none_chosen(&served));
+                }
             }
             if create && super::model_rows::waits_for_one(&session) {
                 database.create_session(session.clone()).await?;
