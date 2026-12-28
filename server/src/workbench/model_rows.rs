@@ -7,6 +7,7 @@
 
 use serde_json::{json, Value};
 
+use super::store::Session;
 use crate::provider_cli::ProviderId;
 
 /// The provider's own row for "whatever you recommend".
@@ -34,6 +35,30 @@ pub fn exact(rows: &[Value], value: &str) -> String {
         .and_then(|row| row["resolvedModel"].as_str())
         .unwrap_or(value)
         .to_string()
+}
+
+/// The model a chat starts on when nobody named one, from the models its
+/// provider serves now. One in memory already answers at once, where another
+/// makes the runtime unload it and read a new one from disk. After that comes
+/// the model of the last chat, if it is still served, and then the first.
+pub fn to_start_on(rows: &[Value], last: Option<&str>) -> Option<String> {
+    rows.iter()
+        .find(|row| row["resident"] == true)
+        .or_else(|| rows.iter().find(|row| last.is_some_and(|last| row["value"] == last)))
+        .or_else(|| rows.first())
+        .and_then(|row| row["value"].as_str())
+        .map(str::to_string)
+}
+
+/// Whether a chat waits for the user to choose its model. Its agent cannot
+/// start before that, so it has none and is still not asleep.
+pub fn waits_for_one(session: &Session) -> bool {
+    session.model.is_none() && needed_to_start(&session.provider)
+}
+
+/// Whether this provider's chats need a model before they can start.
+pub fn needed_to_start(provider: &str) -> bool {
+    crate::provider_cli::find(&ProviderId::stored(provider)).is_ok_and(|cli| cli.models().one_to_start())
 }
 
 /// The model a new chat runs with `saved` as the default, as its row.
@@ -66,5 +91,17 @@ mod tests {
         assert_eq!(exact(&rows, "big"), "big-2");
         assert_eq!(exact(&rows, "default"), "default");
         assert_eq!(exact(&rows, "unlisted"), "unlisted");
+    }
+
+    #[test]
+    fn a_chat_nobody_named_a_model_for_starts_on_the_one_that_is_ready_soonest() {
+        let row = |value: &str, resident: bool| json!({"value": value, "resident": resident});
+        let on = |rows: &[Value], last| to_start_on(rows, last);
+        assert_eq!(on(&[row("a", false), row("b", true)], Some("a")).as_deref(), Some("b"), "one in memory needs no loading");
+        let none_loaded = [row("a", false), row("b", false)];
+        assert_eq!(on(&none_loaded, Some("b")).as_deref(), Some("b"));
+        assert_eq!(on(&none_loaded, Some("deleted")).as_deref(), Some("a"), "the last model is no longer served");
+        assert_eq!(on(&none_loaded, None).as_deref(), Some("a"));
+        assert_eq!(on(&[], Some("a")), None);
     }
 }

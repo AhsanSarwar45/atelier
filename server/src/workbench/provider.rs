@@ -88,10 +88,10 @@ impl NativeProviderFactory {
                             );
                         }
                     }
-                } else if session.provider == crate::provider_cli::adapters::local::PROVIDER {
-                    let models = json!(crate::provider_cli::adapters::local::catalog().await);
+                } else if let Some(cli) = provider_cli::find(&ProviderId::stored(&session.provider)).ok().filter(|cli| cli.models().one_to_start()) {
+                    let models = cli.availability().await.models;
                     if let Ok(menu) = database.steering_menu(session.id.clone()).await {
-                        if let Some(event) = refreshed_local_menu(menu, &session.id, models) {
+                        if let Some(event) = with_served_models(menu, &session.id, models) {
                             let _ = database.append(event).await;
                         }
                     }
@@ -191,11 +191,13 @@ fn now() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-fn refreshed_local_menu(mut menu: Value, session_id: &str, models: Value) -> Option<Event> {
-    if models.as_array().is_none_or(|models| models.is_empty()) || menu["models"] == models {
+/// A reopened chat's menu with the models its provider serves now, when they
+/// are others than it lists.
+fn with_served_models(mut menu: Value, session_id: &str, models: Vec<Value>) -> Option<Event> {
+    if models.is_empty() || menu["models"].as_array() == Some(&models) {
         return None;
     }
-    menu["models"] = models;
+    menu["models"] = json!(models);
     menu["type"] = json!("session.menu");
     menu["sessionId"] = json!(session_id);
     menu["seq"] = json!(0);
@@ -932,32 +934,26 @@ impl SessionFactory for NativeProviderFactory {
             if !create {
                 self.finish_import(&session.id).await;
             }
-            // A new local chat that names no model is not a chat waiting on a
-            // question we have to ask. We can see what the runtime has loaded
-            // and what the user last used, and one of those is nearly always
-            // the answer — so pick it, and keep the menu for the case where the
-            // runtime offers nothing at all (bw-u6cl.7).
-            let offered = if create
-                && session.provider == crate::provider_cli::adapters::local::PROVIDER
-                && session.model.is_none()
-            {
-                let models = crate::provider_cli::adapters::local::catalog().await;
-                let remembered = database
-                    .last_model_for_provider(crate::provider_cli::adapters::local::PROVIDER.to_string())
-                    .await?;
-                session.model = crate::provider_cli::adapters::local::preferred_model(&models, remembered.as_deref());
-                Some(models)
-            } else {
-                None
-            };
-            if let Some(models) = offered.filter(|_| session.model.is_none()) {
+            // A new chat that needs a model and names none is not a chat
+            // waiting on a question we have to ask. We can see what the
+            // provider has loaded and what the user last used, and one of those
+            // is nearly always the answer — so pick it, and keep the menu for
+            // the case where nothing at all is served (bw-u6cl.7).
+            let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+            if create && super::model_rows::waits_for_one(&session) {
+                let served = cli.availability().await.models;
+                let last = database.last_model_for_provider(session.provider.clone()).await?;
+                session.model = super::model_rows::to_start_on(&served, last.as_deref());
+            }
+            if create && super::model_rows::waits_for_one(&session) {
                 database.create_session(session.clone()).await?;
                 append_started(&database, &session, false).await?;
                 let menu: Event = serde_json::from_value(json!({
                     "type":"session.menu", "sessionId":session.id, "seq":0, "at":now(),
                     "commands":[], "skills":[], "agentDefinitions":[], "agentControls":[],
-                    "permissionModes":["on-request","never"], "currentMode":"on-request",
-                    "models":models, "currentModel":Value::Null, "efforts":[],
+                    "permissionModes":cli.modes().known.iter().map(|mode| mode.id).collect::<Vec<_>>(),
+                    "currentMode":cli.modes().start,
+                    "models":[], "currentModel":Value::Null, "efforts":[],
                     "currentEffort":Value::Null, "collaborationModes":[],
                     "currentCollaborationMode":Value::Null, "configOptions":[], "transport":"acp"
                 }))
@@ -1177,21 +1173,16 @@ mod tests {
     }
 
     #[test]
-    fn a_reopened_local_chat_refreshes_only_a_changed_nonempty_catalog() {
+    fn a_reopened_chat_lists_the_models_served_now_only_when_there_are_others() {
         let menu = json!({
             "models":[{"value":"ollama::old","displayName":"old"}],
             "permissionModes":["on-request"], "currentMode":"on-request",
             "commands":[], "skills":[], "agentDefinitions":[], "agentControls":[],
             "efforts":[], "collaborationModes":[], "configOptions":[]
         });
-        assert!(refreshed_local_menu(menu.clone(), "local-1", json!([])).is_none());
-        assert!(refreshed_local_menu(menu.clone(), "local-1", menu["models"].clone()).is_none());
-        let event = refreshed_local_menu(
-            menu,
-            "local-1",
-            json!([{"value":"ollama::new","displayName":"new"}]),
-        )
-        .unwrap();
+        assert!(with_served_models(menu.clone(), "local-1", Vec::new()).is_none());
+        assert!(with_served_models(menu.clone(), "local-1", menu["models"].as_array().unwrap().clone()).is_none());
+        let event = with_served_models(menu, "local-1", vec![json!({"value":"ollama::new","displayName":"new"})]).unwrap();
         assert_eq!(event.fields["models"][0]["value"], "ollama::new");
     }
 

@@ -16,6 +16,7 @@ use crate::provider_cli::about::{About, Asks, Badge, Mode, Modes};
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, Usage};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
+use crate::provider_cli::models::{Models, Switch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
@@ -71,6 +72,10 @@ impl CliAdapter for Local {
 
     fn modes(&self) -> &'static Modes {
         &MODES
+    }
+
+    fn models(&self) -> &'static dyn Models {
+        &Local
     }
 
     fn controls(&self) -> Controls {
@@ -165,6 +170,43 @@ impl CliAdapter for Local {
 
     fn one_shot(&self) -> Support<dyn OneShot> {
         Support::No("Local models cannot answer without a chat.")
+    }
+}
+
+/// A model is stored with the runtime that serves it (`ollama::qwen3`), and
+/// Goose knows it by its own name.
+impl Models for Local {
+    fn one_to_start(&self) -> bool {
+        true
+    }
+
+    /// Goose lists the models of the runtime it is on now.
+    fn shown(&self, options: &Value, model: Option<&str>) -> Value {
+        let mut options = options.clone();
+        let Some((runtime, _)) = model.and_then(decode_model) else {
+            return options;
+        };
+        let with_runtime = |value: &mut Value| {
+            if let Some(model) = value.as_str() {
+                *value = encode_model(runtime, model).into();
+            }
+        };
+        for option in options.as_array_mut().into_iter().flatten() {
+            if option["id"] != "model" && option["category"] != "model" {
+                continue;
+            }
+            with_runtime(&mut option["currentValue"]);
+            for choice in option["options"].as_array_mut().into_iter().flatten() {
+                with_runtime(&mut choice["value"]);
+            }
+        }
+        options
+    }
+
+    fn switch(&self, from: Option<&str>, to: &str) -> Result<Switch, String> {
+        let (runtime, model) = decode_model(to).ok_or_else(|| format!("{to} is not a model of a local runtime."))?;
+        let now = from.and_then(decode_model).map(|(runtime, _)| runtime);
+        Ok(Switch { first: (now != Some(runtime)).then(|| ("provider", runtime.provider())), model: model.into() })
     }
 }
 
@@ -316,27 +358,6 @@ fn unique_models(
             resident: candidate.resident,
         })
         .collect()
-}
-
-/// Which model a chat should start on when nobody named one.
-///
-/// The order follows how long starting takes for the user. A model the
-/// runtime has already loaded starts instantly; anything else makes a
-/// one-model-at-a-time runtime unload what it has and read a new file off
-/// disk first. So residency wins, and only when nothing is resident does the
-/// question become which model they meant — the last one they used here, and
-/// failing that the first one offered. A remembered model the runtime no
-/// longer serves is not an answer, so it is skipped rather than returned.
-pub fn preferred_model(models: &[LocalModel], remembered: Option<&str>) -> Option<String> {
-    if let Some(model) = models.iter().find(|model| model.resident) {
-        return Some(model.value.clone());
-    }
-    if let Some(value) = remembered {
-        if models.iter().any(|model| model.value == value) {
-            return Some(value.to_string());
-        }
-    }
-    models.first().map(|model| model.value.clone())
 }
 
 fn catalog_url(runtime: Runtime) -> String {
@@ -529,18 +550,6 @@ mod tests {
         }
     }
 
-    fn model(value: &str, resident: bool) -> LocalModel {
-        LocalModel {
-            value: value.into(),
-            display_name: value.into(),
-            runtime: "ollama",
-            family: None,
-            publisher: None,
-            description: None,
-            resident,
-        }
-    }
-
     #[test]
     fn local_provider_names_are_transport_not_model_names() {
         assert_eq!(runtime("ollama"), Some(Runtime::Ollama));
@@ -601,41 +610,28 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_starts_on_the_model_the_runtime_is_already_holding() {
-        // The remembered model and the first of the list both lose to the one
-        // that costs nothing to start: that is the whole point of the order.
-        let models = [
-            model("openai-compatible::gemma", false),
-            model("openai-compatible::qwen", true),
-        ];
-        assert_eq!(
-            preferred_model(&models, Some("openai-compatible::gemma")).as_deref(),
-            Some("openai-compatible::qwen")
-        );
+    fn a_model_is_shown_with_the_runtime_that_serves_it() {
+        let options = serde_json::json!([
+            {"id":"model","currentValue":"qwen3","options":[{"value":"qwen3","name":"qwen3"},{"value":"gemma","name":"gemma"}]},
+            {"id":"mode","currentValue":"auto","options":[{"value":"auto"}]}
+        ]);
+        let shown = Local.shown(&options, Some("ollama::qwen3"));
+        assert_eq!(shown[0]["currentValue"], "ollama::qwen3");
+        assert_eq!(shown[0]["options"][1], serde_json::json!({"value":"ollama::gemma","name":"gemma"}));
+        assert_eq!(shown[1], options[1]);
+        assert_eq!(Local.shown(&options, None), options);
     }
 
     #[test]
-    fn with_nothing_resident_a_chat_starts_on_the_model_last_used_here() {
-        let models = [model("ollama::gemma", false), model("ollama::qwen", false)];
+    fn a_model_of_the_other_runtime_is_reached_by_changing_the_runtime_first() {
+        let to = |from, to| Local.switch(from, to).unwrap();
+        assert_eq!(to(Some("ollama::qwen3"), "ollama::gemma"), Switch { first: None, model: "gemma".into() });
         assert_eq!(
-            preferred_model(&models, Some("ollama::qwen")).as_deref(),
-            Some("ollama::qwen")
+            to(Some("ollama::qwen3"), "openai-compatible::gemma"),
+            Switch { first: Some(("provider", "openai")), model: "gemma".into() }
         );
-        // A model the runtime has stopped serving is not an answer.
-        assert_eq!(
-            preferred_model(&models, Some("ollama::deleted")).as_deref(),
-            Some("ollama::gemma")
-        );
-    }
-
-    #[test]
-    fn a_first_run_with_no_memory_and_nothing_resident_starts_on_the_first_offered() {
-        let models = [model("ollama::gemma", false), model("ollama::qwen", false)];
-        assert_eq!(
-            preferred_model(&models, None).as_deref(),
-            Some("ollama::gemma")
-        );
-        assert_eq!(preferred_model(&[], None), None);
+        assert_eq!(to(None, "ollama::gemma").first, Some(("provider", "ollama")));
+        assert!(Local.switch(None, "gemma").unwrap_err().contains("gemma"));
     }
 
     #[test]

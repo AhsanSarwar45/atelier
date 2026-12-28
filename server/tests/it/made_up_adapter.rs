@@ -12,6 +12,7 @@ use atelier::provider_cli::capabilities::{
 };
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use atelier::provider_cli::reader::{Plain, Reader};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
@@ -94,6 +95,10 @@ impl CliAdapter for MadeUp {
 
     fn apis(&self) -> Support<dyn Apis> {
         Support::No("Made Up has one API.")
+    }
+
+    fn models(&self) -> &'static dyn Models {
+        &AsOffered
     }
 
     fn controls(&self) -> Controls {
@@ -404,6 +409,10 @@ impl CliAdapter for Bare {
 
     fn apis(&self) -> Support<dyn Apis> {
         Support::No("Bare has one API.")
+    }
+
+    fn models(&self) -> &'static dyn Models {
+        &AsOffered
     }
 
     fn controls(&self) -> Controls {

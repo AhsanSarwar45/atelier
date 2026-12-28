@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 
 use super::actor::ChatDb;
 use super::store::Session;
+use crate::provider_cli::ProviderId;
 
 /// Answers already asked of a CLI build, by provider, account and folder. A
 /// different build is a different key, so an update asks again.
@@ -64,6 +65,7 @@ async fn ask(provider: &str, profile: &str, project_path: &str) -> Option<Value>
         project_path.to_string()
     };
     let now = chrono::Utc::now().to_rfc3339();
+    let cli = crate::provider_cli::find(&ProviderId::stored(provider)).ok()?;
     let session = Session {
         id: format!("settings-{provider}"),
         provider: provider.to_string(),
@@ -72,7 +74,7 @@ async fn ask(provider: &str, profile: &str, project_path: &str) -> Option<Value>
         project_path: folder.clone(),
         cwd: folder,
         model: None,
-        permission_mode: "default".into(),
+        permission_mode: cli.modes().start.into(),
         effort: None,
         collaboration_mode: None,
         profile: (!profile.is_empty()).then(|| profile.to_string()),

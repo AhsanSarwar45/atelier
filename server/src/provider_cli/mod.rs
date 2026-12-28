@@ -25,6 +25,7 @@ pub mod id;
 pub mod launch;
 pub mod lines;
 pub mod mcp;
+pub mod models;
 pub mod one_shot;
 pub mod plain;
 pub mod plugins;
@@ -51,6 +52,7 @@ pub trait CliAdapter: Send + Sync {
     /// Whether a chat can start on this computer now.
     fn availability(&self) -> BoxFuture<'_, Availability>;
     fn modes(&self) -> &'static about::Modes;
+    fn models(&self) -> &'static dyn models::Models;
     fn controls(&self) -> capabilities::Controls;
     /// The program Atelier ships that speaks ACP for it, or none when its own
     /// program does.

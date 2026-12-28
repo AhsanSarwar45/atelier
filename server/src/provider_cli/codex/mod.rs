@@ -26,6 +26,7 @@ use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setting
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
 use crate::provider_cli::mcp::Mcp;
+use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
@@ -109,6 +110,10 @@ impl CliAdapter for Codex {
 
     fn modes(&self) -> &'static Modes {
         &MODES
+    }
+
+    fn models(&self) -> &'static dyn Models {
+        &AsOffered
     }
 
     fn controls(&self) -> Controls {

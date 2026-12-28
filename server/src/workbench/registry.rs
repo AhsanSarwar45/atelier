@@ -1374,11 +1374,9 @@ impl WorkbenchRegistry {
         let Some(session) = session else {
             return Ok(None);
         };
-        let awaiting_its_model = session.state != "dormant"
-            && session.provider == crate::provider_cli::adapters::local::PROVIDER
-            && session.model.is_none();
+        let awaiting_its_model = session.state != "dormant" && model_rows::waits_for_one(&session);
         // Made without its agent on a stopped account (`start_held`): awake
-        // for as long as the stop holds, like a local chat with no model.
+        // for as long as the stop holds, like a chat that waits for its model.
         let held = session.state != "dormant"
             && super::usage_stop::stopped_level(&session.provider, session.profile.as_deref()).is_some();
         if !self.has_driver(&session.id).await && !awaiting_its_model && !held {
@@ -1899,14 +1897,14 @@ impl WorkbenchRegistry {
         }))
         .map_err(|error| error.to_string())?;
         self.database.append(event).await?;
-        // Choosing a model makes a local chat usable, which is what this says.
-        // It said it whatever the chat was doing, so picking a model in the
+        // Choosing a model makes a chat that needs one usable, and this says
+        // so. It said it whatever the chat was doing, so picking a model in the
         // middle of a turn drew that turn as finished — the clock stopped, the
         // row left the working list, and nothing afterwards put it right
         // (bw-xfb4).
         if command.kind == CommandKind::SessionModel
-            && session.provider == crate::provider_cli::adapters::local::PROVIDER
             && session.model.is_some()
+            && model_rows::needed_to_start(&session.provider)
             && !matches!(
                 session.state.as_str(),
                 "thinking"

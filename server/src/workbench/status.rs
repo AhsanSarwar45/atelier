@@ -7,7 +7,7 @@
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
 use crate::provider_cli::{self, capabilities::Records, tasks, ProviderId};
-use super::{actor::ChatDb, liveness, protocol::Event, store::Session};
+use super::{actor::ChatDb, liveness, model_rows, protocol::Event, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{
@@ -152,12 +152,7 @@ pub fn resolve(
             "stopped" => json!({"state":"stopped","label":"Stopped"}),
             "errored" => json!({"state":"errored","label":"Failed"}),
             "idle" if runtime.is_none() => json!({"state":"idle","label":"Ready"}),
-            _ if session.provider == crate::provider_cli::adapters::local::PROVIDER
-                && session.model.is_none()
-                && session.state != "dormant" =>
-            {
-                json!({"state":"idle","label":"Ready"})
-            }
+            state if state != "dormant" && model_rows::waits_for_one(session) => json!({"state":"idle","label":"Ready"}),
             _ => json!({"state":"dormant","label":"Asleep"}),
         },
     }
