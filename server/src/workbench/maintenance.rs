@@ -20,21 +20,29 @@ pub fn start(data: &Path) -> Vec<Job> {
     each().flat_map(|(_, maintenance)| maintenance.start(data)).collect()
 }
 
-/// Delete a chat at its provider. The chat is deleted in the app either way
-/// once the agent has done its part, so what cannot be cleared after that is
-/// only logged.
+/// Delete a chat at its provider. Once its agent has deleted it, the chat is
+/// deleted in the app too, so what cannot be cleared after that is only logged.
 pub async fn delete(registry: &WorkbenchRegistry, session: &Session) -> Result<(), String> {
     // A chat that its provider never named is kept only by the app.
     let Some(chat) = session.external_id.clone() else { return Ok(()) };
-    super::acp::client::delete_session(session).await?;
-    let Some(maintenance) = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.maintenance().yes()) else {
+    let (provider, profile) = (&session.provider, session.profile.as_deref());
+    // An account that was removed took its record of the chat with it.
+    if super::profiles::ambient().is_some_and(|accounts| accounts.removed(provider, profile)) {
         return Ok(());
-    };
-    let account = registry.account_dir(&session.provider, session.profile.as_deref());
-    if let Err(error) = blocking(move || maintenance.forget(&account, &chat)).await {
-        tracing::warn!(%error, session = %session.id, provider = %session.provider, "what the provider kept of a deleted chat is still there");
     }
-    Ok(())
+    let maintenance = provider_cli::find(&ProviderId::stored(provider))?.maintenance().yes();
+    let by_agent = maintenance.is_none_or(|maintenance| maintenance.agent_deletes());
+    if by_agent {
+        super::acp::client::delete_session(session).await?;
+    }
+    let Some(maintenance) = maintenance else { return Ok(()) };
+    let (account, folder) = (registry.account(provider, profile)?, registry.account_dir(provider, profile));
+    let forgotten = blocking(move || maintenance.forget(&account, &folder, &chat)).await;
+    if let (true, Err(error)) = (by_agent, &forgotten) {
+        tracing::warn!(%error, session = %session.id, %provider, "what the provider kept of a deleted chat is still there");
+        return Ok(());
+    }
+    forgotten
 }
 
 /// Delete the chats that agents began and nobody used for `older_than`, in

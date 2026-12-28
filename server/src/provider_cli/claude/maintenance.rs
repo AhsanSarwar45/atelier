@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::{doing_hook, history, record_scan, Claude};
 use crate::maintenance::Job;
 use crate::provider_cli::maintenance::{Swept, Maintenance};
+use crate::provider_cli::Account;
 
 impl Maintenance for Claude {
     /// What each record says is kept, so a restart does not read every record
@@ -18,7 +19,11 @@ impl Maintenance for Claude {
         vec![record_scan::job()]
     }
 
-    fn forget(&self, _account: &Path, _chat: &str) -> Result<(), String> {
+    fn agent_deletes(&self) -> bool {
+        true
+    }
+
+    fn forget(&self, _: &Account, _: &Path, _chat: &str) -> Result<(), String> {
         Ok(())
     }
 

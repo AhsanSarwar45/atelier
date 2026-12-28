@@ -396,15 +396,10 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         .external_id
         .as_deref()
         .ok_or_else(|| "saved session has no provider id".to_string())?;
-    let profile = session.profile.as_deref();
-    // An account that was removed took its record of the chat with it.
-    if super::super::profiles::ambient().is_some_and(|accounts| accounts.removed(&session.provider, profile)) {
-        return Ok(Value::Null);
-    }
     let outcome = one_shot_call(
         repository_trust::outside_a_project(provider_cli::find(&ProviderId::stored(&session.provider))?)?,
         session.model.as_deref(),
-        &super::super::profiles::account(&session.provider, profile)?,
+        &super::super::profiles::account(&session.provider, session.profile.as_deref())?,
         Some("/agentCapabilities/sessionCapabilities/delete"),
         "session/delete",
         json!({"sessionId":external_id}),

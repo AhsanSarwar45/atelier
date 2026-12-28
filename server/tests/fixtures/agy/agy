@@ -597,11 +597,11 @@ def usage_now():
 def once(account, args):
     """A headless run: the prompt comes on stdin as stream-json and nothing else is read."""
     options, rest = {}, list(args)
-    known = {'--model', '--input-format', '--output-format', '--json-schema', '--agent', '-p', '--add-dir'}
+    known = {'--model', '--effort', '--input-format', '--output-format', '--json-schema', '--agent', '-p', '--add-dir'}
     while rest:
         word = rest.pop(0)
         name, _, value = word.partition('=')
-        if name == '--dangerously-skip-permissions':
+        if name in ('--dangerously-skip-permissions', '--disable-slash-commands'):
             continue
         if name not in known:
             fail(f'flags provided but not defined: {name}', 2)
@@ -609,8 +609,10 @@ def once(account, args):
     person = account.who()
     if not person:
         fail('not signed in; run agy login')
+    has_agent(options.get('--agent'))
     slug, effort = account.last_model()
-    model = options.get('--model') or (f'{slug}-{effort}' if effort else slug)
+    slug, effort = options.get('--model') or slug, options.get('--effort') or (None if options.get('--model') else effort)
+    model = f'{slug}-{effort}' if effort else slug
     if not any(model == slug or model.startswith(f'{slug}-') for slug, _, _ in MODELS):
         fail(f'unknown model {model}')
     if options.get('--input-format') == 'stream-json':
@@ -641,6 +643,12 @@ def once(account, args):
         emit({'event': 'result', 'result': result})
     else:
         print(json.dumps(result) if options.get('--output-format') == 'json' else reply)
+
+
+def has_agent(name):
+    """An agent of the folder it runs in, by the name of its file."""
+    if name and not (Path.cwd() / '.agents' / 'agents' / f'{name}.md').exists():
+        fail(f'agent "{name}" not found')
 
 
 def example(kind):
@@ -734,9 +742,12 @@ def main():
         return
     command = args[0] if args else ''
     if command == 'acp':
-        never_ask = False
-        for flag in args[1:]:
-            if flag.startswith('--gemini-dir='):
+        never_ask, flags = False, args[1:]
+        while flags:
+            flag = flags.pop(0)
+            if flag == '--agent':
+                has_agent(flags.pop(0))
+            elif flag.startswith('--gemini-dir='):
                 gemini_dir = flag.split('=', 1)[1]
             elif flag == '--dangerously-skip-permissions':
                 never_ask = True

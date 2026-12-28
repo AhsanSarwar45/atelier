@@ -65,7 +65,8 @@ fn read(said: &str, account: &Account) -> Standing {
     }
 }
 
-fn system_folder() -> std::path::PathBuf {
+/// The folder of the user's own account.
+pub fn system_folder() -> std::path::PathBuf {
     let home = directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf()).unwrap_or_default();
     Accounts::system_folder(&Antigravity, &home)
 }

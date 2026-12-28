@@ -49,6 +49,7 @@ async fn ai_search_finds_a_chat_and_leaves_no_conversation() {
     let mut chat = app.chat().await;
     chat.send("SCENE-HELLO about marzipan").await;
     chat.rest().await;
+    app.index_chats();
     let chosen = json!({"provider": PROVIDER, "profile": null, "model": "gemini-4-neon", "effort": "low", "timeLimitSeconds": 60});
     let (status, saved) = app.ask(reqwest::Method::PUT, "/api/settings/search", Some(chosen)).await;
     assert_eq!((status, saved["provider"].as_str()), (200, Some(PROVIDER)), "{saved}");
@@ -59,8 +60,9 @@ async fn ai_search_finds_a_chat_and_leaves_no_conversation() {
         assert!(lines.iter().all(|line| line["type"] != "failed"), "{lines:?}");
         lines.iter().any(|line| line["type"] == "found" && line["item"]["sessionId"] == chat.id)
     }).await;
-    let kept = std::fs::read_dir(app.gemini().join("antigravity-cli/conversations")).unwrap().count();
-    assert_eq!(kept, 1, "only the chat's own conversation is left");
+    eventually("only the chat's own conversation left", async || {
+        std::fs::read_dir(app.gemini().join("antigravity-cli/conversations")).unwrap().count() == 1
+    }).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

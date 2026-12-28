@@ -329,8 +329,8 @@ fn reply(provider: &str, request: &Request, heard: Heard, status: process::Statu
 
 /// A failure from the provider's own words.
 fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
-    let message = message.trim();
-    let read = provider_cli::reader_of(provider).failure(message);
+    let read = provider_cli::reader_of(provider).failure(message.trim());
+    let message = read.as_ref().map_or(message, |read| &read.text).trim();
     let kind = kind.unwrap_or(match read.as_ref().map(|read| read.kind) {
         Some(Kind::Limit | Kind::RateLimit) => FailureKind::UsageLimit,
         Some(Kind::SignIn) => FailureKind::SignedOut,

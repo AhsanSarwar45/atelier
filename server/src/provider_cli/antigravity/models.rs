@@ -63,6 +63,18 @@ pub(super) fn is_gemini(model: &str) -> bool {
     model.starts_with("gemini") || model.starts_with("orchestrator")
 }
 
+/// Whether what runs without naming a model gets one that is offered. An
+/// account that saved none gets a Gemini model.
+pub(super) fn default_is_offered(account: &Path) -> bool {
+    let settings = saved_settings(account).unwrap_or_default();
+    let model = settings.get("model").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    model.is_empty() || (is_gemini(&model) && (!model.contains("orchestrator") || orchestrator(account).is_ok()))
+}
+
+pub(super) fn takes_effort(model: &str) -> bool {
+    !model.starts_with(ORCHESTRATOR)
+}
+
 /// Whether the orchestrator works with Gemini models only. The account's
 /// settings can give either of its two roles to any model.
 fn orchestrator(account: &Path) -> Result<(), String> {

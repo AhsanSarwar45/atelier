@@ -87,4 +87,8 @@ impl Mcp {
     pub fn new(server: &str, method: &str) -> Self {
         Self { server: server.into(), method: method.into() }
     }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
 }

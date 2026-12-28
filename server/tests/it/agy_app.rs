@@ -209,6 +209,14 @@ impl App {
     }
 
     /// The project's folder.
+    /// Read the chats into the search index now. The app does it in the
+    /// background, from a minute after it started.
+    pub(crate) fn index_chats(&self) {
+        let data = self.root.join("data");
+        let index = atelier::workbench::search_index::SearchIndex::open(&data.join("search.db"), &data.join("workbench.db"), std::sync::Arc::new(|_| Vec::new()));
+        index.unwrap().refresh().unwrap();
+    }
+
     pub(crate) fn work(&self) -> PathBuf {
         self.root.join("home/project")
     }

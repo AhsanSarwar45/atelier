@@ -16,7 +16,16 @@ pub fn ended(answer: &Value, said: &str) -> Option<Failure> {
 }
 
 pub fn read(text: &str) -> Option<Failure> {
+    // A command prints a failure of the service as JSON after this.
+    if let Some(error) = text.lines().find_map(|line| serde_json::from_str::<Value>(line.strip_prefix("AGY_ERROR: ")?).ok()) {
+        let said = error["short_error"].as_str().unwrap_or_default();
+        return Some(read(said).unwrap_or_else(|| Failure::new(Kind::Other, flat(said))));
+    }
     let words = text.to_lowercase();
+    if has_any(&words, &["invalid model selection", "not recognized as a known model"]) {
+        // The names of all models follow.
+        return Some(Failure::new(Kind::ModelUnavailable, flat(text.lines().next().unwrap_or_default())));
+    }
     if has_any(&words, &["exhausted your quota", "quota exceeded", "resource_exhausted"]) {
         return Some(Failure::new(Kind::Limit, flat(text)).blocking());
     }
@@ -58,6 +67,17 @@ mod tests {
     fn a_warning_in_a_finished_answer_is_part_of_it() {
         assert_eq!(kind(json!({"stopReason": "end_turn", "usage": {}}), "⚠ Careful: this deletes the folder."), None);
         assert_eq!(kind(json!({"stopReason": "cancelled"}), "⚠ Careful"), None);
+    }
+
+    #[test]
+    fn a_command_names_the_failure_and_not_all_it_printed() {
+        let limit = read("error: failed\nAGY_ERROR: {\"code\": 429, \"short_error\": \"You have exhausted your quota.\"}").unwrap();
+        assert_eq!((limit.kind, limit.text.as_str()), (Kind::Limit, "You have exhausted your quota."));
+        let other = read("AGY_ERROR: {\"short_error\": \"Something new.\"}").unwrap();
+        assert_eq!((other.kind, other.text.as_str()), (Kind::Other, "Something new."));
+        let model = read("invalid model selection (--model \"x\"): model x is not recognized as a known model\nAvailable models:\n  Gemini 4 Neon (High)").unwrap();
+        assert_eq!(model.kind, Kind::ModelUnavailable);
+        assert!(!model.text.contains("Available models"), "{}", model.text);
     }
 
     #[test]

@@ -222,7 +222,7 @@ pub async fn generate(
         let able: Vec<_> = provider_cli::all().iter().filter(|cli| cli.one_shot().yes().is_some()).map(|cli| cli.about().name).collect();
         return Err(Refused::new(
             StatusCode::UNPROCESSABLE_ENTITY,
-            format!("Commit messages are generated with {}. Choose one in Settings.", able.join(" or ")),
+            format!("Commit messages are generated with {}. Choose one in Settings.", provider_cli::any_of(&able)),
         ));
     }
     let request = Request { waited_for: true, ..settings.request("commit-message", prompt_for(&files, &recent, &diff)) };

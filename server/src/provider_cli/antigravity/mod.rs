@@ -2,10 +2,12 @@
 //! agent. An account is a Gemini folder, `~/.gemini` for the user's own.
 
 mod calls;
+mod conversations;
 mod failure;
 mod files;
 mod mcp;
 mod models;
+mod once;
 mod plugins;
 mod project_code;
 mod reader;
@@ -182,7 +184,7 @@ impl CliAdapter for Antigravity {
     }
 
     fn one_shot(&self) -> Support<dyn OneShot> {
-        Support::No("TODO")
+        Support::Yes(&Antigravity)
     }
 }
 

@@ -143,6 +143,14 @@ pub fn name_of(stored: &str) -> &str {
     find(&ProviderId::stored(stored)).map_or(stored, |cli| cli.about().name)
 }
 
+/// These names as a choice in a sentence: "A, B or C".
+pub fn any_of(names: &[&str]) -> String {
+    match names {
+        [first @ .., before, last] => [first, &[&format!("{before} or {last}")]].concat().join(", "),
+        _ => names.concat(),
+    }
+}
+
 /// What reads this provider's agent. An agent no adapter is here for is read
 /// as plain ACP.
 pub fn reader_of(provider: &str) -> Box<dyn reader::Reader> {

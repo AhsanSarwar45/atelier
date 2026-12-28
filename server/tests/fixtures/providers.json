@@ -246,7 +246,7 @@
         "stopSubagent": "Antigravity cannot stop one subagent. Stop the answer instead.",
         "contextBreakdown": "Antigravity does not say what fills the context window.",
         "alwaysAllow": true,
-        "shortRuns": "TODO",
+        "shortRuns": true,
         "updates": true
       },
       "models": []

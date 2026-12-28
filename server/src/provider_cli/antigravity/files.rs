@@ -55,6 +55,16 @@ impl AgentFiles for Antigravity {
     }
 }
 
+/// The text of the account's own instruction files.
+pub(super) fn instructions(account: &Path) -> String {
+    let places = PLACES.iter().filter(|place| place.at == At::Account && place.category == INSTRUCTIONS);
+    let files = places.flat_map(|place| match place.files {
+        Files::Named(names) => names.iter().map(|name| account.join(place.folder).join(name)).collect(),
+        _ => Vec::new(),
+    });
+    files.filter_map(|file| std::fs::read_to_string(file).ok()).map(|text| text.trim().to_string()).collect::<Vec<_>>().join("\n\n")
+}
+
 /// `<name>.md` and `<name>/agent.md`.
 fn definitions(folder: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
