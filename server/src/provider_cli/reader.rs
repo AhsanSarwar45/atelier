@@ -8,6 +8,7 @@
 
 use serde_json::{json, Value};
 
+use super::failure::{self, Failure};
 use super::lines::Message;
 use super::tools::Call;
 
@@ -21,6 +22,13 @@ pub trait Reader: Send {
     /// The tokens an agent reports with the answer to a prompt, and the name
     /// of the count, where it does not use ACP's own `usage` for them.
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)>;
+    /// What an error the provider sent says went wrong, or none when its words
+    /// name nothing Atelier knows.
+    fn failure(&self, error: &str) -> Option<Failure>;
+    /// Why the turn that ended with this answer did not do its work, or none
+    /// when it did. `said` is the last message of the turn, where an agent that
+    /// ends a failed turn like any other tells of the failure.
+    fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure>;
 }
 
 /// What one update says beyond ACP. Empty for an update that says no more.
@@ -59,6 +67,8 @@ pub struct Said {
     pub turn: Option<Turn>,
     pub standing: Option<Standing>,
     pub note: Option<Note>,
+    /// Something went wrong while the turn goes on, or between two turns.
+    pub failure: Option<Failure>,
     /// The models among these options are not the ones the chat offers.
     pub other_models: bool,
 }
@@ -159,7 +169,7 @@ pub struct Plain;
 
 impl Reader for Plain {
     fn read(&mut self, update: &Value) -> Said {
-        shared(update)
+        Said { failure: failure::reported(update, |title| self.failure(title)), ..shared(update) }
     }
 
     fn message<'a>(&self, _: &str, text: &'a str, _: bool) -> Message<'a> {
@@ -168,6 +178,14 @@ impl Reader for Plain {
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
         quota(answer)
+    }
+
+    fn failure(&self, error: &str) -> Option<Failure> {
+        failure::in_words(error, failure::RESETS)
+    }
+
+    fn turn_ended(&self, answer: &Value, _: &str) -> Option<Failure> {
+        failure::reported(answer, |title| self.failure(title))
     }
 }
 

@@ -10,13 +10,15 @@ use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
     Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, TerminalChats, Usage, Who,
 };
+use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
-use atelier::provider_cli::reader::{Plain, Reader};
+use atelier::provider_cli::reader::{Plain, Reader, Said, TokenTally};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
-use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Support, ADAPTERS};
+use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
@@ -113,7 +115,11 @@ impl CliAdapter for MadeUp {
     }
 
     fn reader(&self) -> Box<dyn Reader> {
-        Box::new(Plain)
+        Box::new(MadeUpReader)
+    }
+
+    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+        Box::pin(async { told })
     }
 
     fn stored(&self, _: &mut Value) {}
@@ -354,6 +360,34 @@ impl Defaults for MadeUp {
     }
 }
 
+/// Its agent ends a turn that failed like any other, and tells of the failure
+/// in words.
+struct MadeUpReader;
+
+const EMPTY: &str = "The jar is empty until noon.";
+
+impl Reader for MadeUpReader {
+    fn read(&mut self, update: &Value) -> Said {
+        Plain.read(update)
+    }
+
+    fn message<'a>(&self, role: &str, text: &'a str, over: bool) -> Message<'a> {
+        Plain.message(role, text, over)
+    }
+
+    fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
+        Plain.spent(answer)
+    }
+
+    fn failure(&self, error: &str) -> Option<Failure> {
+        (error == EMPTY).then(|| Failure::new(Kind::Limit, error))
+    }
+
+    fn turn_ended(&self, _: &Value, said: &str) -> Option<Failure> {
+        self.failure(said)
+    }
+}
+
 /// `mkup once MODEL` reads the prompt and prints the answer.
 impl OneShot for MadeUp {
     fn supports(&self) -> Supports {
@@ -366,7 +400,7 @@ impl OneShot for MadeUp {
     }
 
     fn read(&self, line: &str, heard: &mut Heard) {
-        if line == "The jar is empty until noon." {
+        if line == EMPTY {
             heard.failed = Some(Failed { kind: Some(FailureKind::UsageLimit), message: line.into() });
         } else {
             heard.text.push_str(line);
@@ -436,6 +470,10 @@ impl CliAdapter for Bare {
 
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(Plain)
+    }
+
+    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+        Box::pin(async { told })
     }
 
     fn stored(&self, _: &mut Value) {}

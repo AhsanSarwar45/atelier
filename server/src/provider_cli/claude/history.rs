@@ -1590,11 +1590,11 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                 // `isApiErrorMessage` on the rows that are errors; the live
                 // path reads the ACP error for the same reason.
                 if parent.is_none() && row["isApiErrorMessage"] == true {
-                    if let Some(signal) = crate::workbench::sdk_error_text::condition("claude", &text) {
-                        // Drawn beside the row it was read from, never in place
-                        // of it: `sourceMessageId` meant "delete this message",
-                        // and nothing may mean that (bw-by3w).
-                        events.push(json!({"type":"provider.message","signal":signal}));
+                    if let Some(failure) = super::failure::read(&text) {
+                        // The row is the failure in words and nothing else, so
+                        // it is shown once, as the failure.
+                        events.push(json!({"type":"message.retracted","messageId":id}));
+                        events.push(json!({"type":"provider.message","signal":failure.signal()}));
                     }
                 }
                 for widget in crate::workbench::media::widget_specs(&text) {
@@ -3025,7 +3025,7 @@ mod tests {
             .expect("a replayed limit went unreported");
         assert_eq!(signal["signal"]["kind"], "usage_limit");
         assert_eq!(signal["signal"]["resets"], "resets 9pm (Asia/Karachi)");
-        // Beside the row, never instead of it (bw-by3w).
+        // The signal names no message to remove (bw-by3w).
         assert!(signal["signal"]["sourceMessageId"].is_null());
     }
 

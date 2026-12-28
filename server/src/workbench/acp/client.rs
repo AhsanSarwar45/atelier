@@ -5,9 +5,10 @@ use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
 use crate::provider_cli::about::Modes;
+use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::tasks::SubagentSettings;
-use crate::provider_cli::{self, Account, CliAdapter, ProviderId};
+use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -40,27 +41,27 @@ const MAX_SESSION_LIST_PAGES: usize = 100;
 /// The provider no longer has the session this chat was given.
 ///
 /// A chat holds an id the provider handed out, and the provider is free to
-/// forget it: a Claude session that was created and never prompted is never
-/// written down at all, and a thread whose local record was removed cannot be
-/// resumed either. Reattaching to a forgotten id fails, and the next message
-/// has nowhere to go.
+/// forget it: an agent may never write down a session nobody prompted, and a
+/// session whose record was removed cannot be resumed either. Reattaching to a
+/// forgotten id fails, and the next message has nowhere to go.
 ///
-/// The test is the protocol's, not a provider's. ACP names this condition
-/// once — `ResourceNotFound`, -32002 — and that is read first, so a provider
-/// nobody has met yet recovers the same way without being added to a list. A
-/// provider that answers with a plain internal error instead still says which
-/// thing it could not find, and the fallback reads that sentence for the
-/// subject and the absence; it asks who sent it at no point (bw-m15v.1).
-fn remote_session_is_gone(error: &agent_client_protocol::Error, remote_id: &str) -> bool {
+/// ACP has one code for this, `ResourceNotFound`, and it is read first. An
+/// agent that answers with a plain internal error still says which thing it
+/// could not find: in common words, which are read here, or in its own, which
+/// its adapter reads (bw-m15v.1).
+fn remote_session_is_gone(provider: &str, error: &agent_client_protocol::Error, remote_id: &str) -> bool {
     if i32::from(error.code) == crate::workbench::provider_messages::RESOURCE_NOT_FOUND {
         return true;
     }
-    let said = error.to_string().to_ascii_lowercase();
+    let said = error.to_string();
+    if crate::provider_cli::reader_of(provider).failure(&said).is_some_and(|failure| failure.kind == Kind::ConversationGone) {
+        return true;
+    }
+    let said = said.to_ascii_lowercase();
     let names_the_session = said.contains("session")
         || said.contains("thread")
-        || said.contains("rollout")
         || (!remote_id.is_empty() && said.contains(&remote_id.to_ascii_lowercase()));
-    let says_it_is_absent = ["not found", "no rollout", "no such", "does not exist", "unknown", "missing"]
+    let says_it_is_absent = ["not found", "no such", "does not exist", "unknown", "missing"]
         .iter()
         .any(|phrase| said.contains(phrase));
     names_the_session && says_it_is_absent
@@ -404,24 +405,24 @@ pub async fn delete_session(session: &Session) -> Result<Value, String> {
         json!({"sessionId":external_id}),
     )
     .await?;
-    provider_delete_outcome(outcome, external_id).map(|()| Value::Null)
+    provider_delete_outcome(&session.provider, outcome, external_id).map(|()| Value::Null)
 }
 
 /// What a provider's answer to `session/delete` means for the chat's delete.
 ///
-/// A provider is free to forget a session on its own: Claude prunes its
-/// transcripts after `cleanupPeriodDays`, and then answers a delete with
-/// "Session … not found in any project directory". Nothing of it is left to
-/// delete, so the delete is done; refusing it kept the app's copy for good
-/// and stalled every cleanup on the same chats. Read as a forgotten session
-/// is read everywhere else (`remote_session_is_gone`).
+/// A provider is free to forget a session on its own, by removing old records
+/// after some time. Nothing of it is left to delete, so the delete is done;
+/// refusing it kept the app's copy for good and stalled every cleanup on the
+/// same chats. Read as a forgotten session is read everywhere else
+/// (`remote_session_is_gone`).
 fn provider_delete_outcome(
+    provider: &str,
     outcome: Result<Value, agent_client_protocol::Error>,
     remote_id: &str,
 ) -> Result<(), String> {
     match outcome {
         Ok(_) => Ok(()),
-        Err(error) if remote_session_is_gone(&error, remote_id) => Ok(()),
+        Err(error) if remote_session_is_gone(provider, &error, remote_id) => Ok(()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -1187,24 +1188,19 @@ fn session_meta(provider: &str, policy: &str) -> Meta {
 /// is read: a login that expired while the chat was closed is refused while the
 /// chat is set up again, as `Internal error` with the reason in `data`, and it
 /// must reach the user as the same sign-in a failed turn would raise.
-fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (String, Option<Value>) {
+fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (String, Option<Failure>) {
     let code = i32::from(error.code);
     let wire = json!({"code":code, "message":error.message, "data":error.data});
-    let signal = super::normalize::AcpNormalizer::refusal_signal(provider, &wire);
+    let failure = super::normalize::AcpNormalizer::refusal(provider, &wire);
     // Every refusal that reaches here answered an attempt to take up this
     // chat's own conversation, so the one thing the provider could not find is
     // the conversation. Elsewhere the same code can be about anything a turn
     // named, and the neutral wording says only that.
-    let said = if code == crate::workbench::provider_messages::RESOURCE_NOT_FOUND {
-        crate::workbench::provider_messages::NO_SUCH_CONVERSATION.to_string()
-    } else {
-        crate::workbench::provider_messages::in_plain_words(
-            code,
-            &error.message,
-            error.data.as_ref(),
-        )
-    };
-    (said, signal)
+    let gone = failure.as_ref().is_some_and(|failure| failure.kind == Kind::ConversationGone);
+    if gone || code == crate::workbench::provider_messages::RESOURCE_NOT_FOUND {
+        return (crate::workbench::provider_messages::NO_SUCH_CONVERSATION.to_string(), None);
+    }
+    (crate::workbench::provider_messages::in_plain_words(code, &error.message, error.data.as_ref()), failure)
 }
 
 /// A chat that could not go on, written as a failed turn is written: the
@@ -1214,8 +1210,9 @@ async fn record_failure(
     database: &ChatDb,
     session: &Session,
     message: &str,
-    signal: Option<Value>,
+    failure: Option<Failure>,
 ) {
+    let signal = failure.map(|failure| failure.signal());
     let (state, label) = signal
         .as_ref()
         .map(crate::workbench::provider_messages::standing)
@@ -2657,8 +2654,8 @@ impl AcpDriver {
         let agent = match started {
             Ok(agent) => agent,
             Err(refusal) => {
-                let signal = refusal.sign_in.then(|| crate::workbench::provider_messages::needs_signing_in(&refusal.message));
-                record_failure(&database, &session, &refusal.message, signal).await;
+                let failure = refusal.sign_in.then(|| Failure::new(Kind::SignIn, refusal.message.clone()).blocking());
+                record_failure(&database, &session, &refusal.message, failure).await;
                 return Err(refusal.message);
             }
         };
@@ -2980,7 +2977,7 @@ impl AcpDriver {
                             };
                             match reattached {
                                 Ok(reattached) => reattached,
-                                Err(error) if remote_session_is_gone(&error, &remote) => {
+                                Err(error) if remote_session_is_gone(provider, &error, &remote) => {
                                     let response = connection
                                         .send_request(NewSessionRequest::new(PathBuf::from(
                                             &task_session.cwd,
@@ -3248,26 +3245,16 @@ impl AcpDriver {
                                         let events = match result {
                                             Ok(response) => {
                                                 let raw = serde_json::to_value(response).map_err(acp_error)?;
-                                                // A turn that says it ended is
-                                                // taken at its word unless the
-                                                // runtime it ran on has gone,
-                                                // which is the one ending an
-                                                // agent cannot report.
-                                                let cut_off = match (provider, chat_model.as_deref()) {
-                                                    (crate::provider_cli::adapters::local::PROVIDER, Some(model)) => {
-                                                        crate::provider_cli::adapters::local::unreachable_endpoint(model).await
-                                                    }
-                                                    _ => None,
+                                                let told = normalizer.lock().await.turn_failure(provider, &raw);
+                                                let failure = match crate::provider_cli::find(&ProviderId::stored(provider)) {
+                                                    Ok(cli) => cli.after_turn(chat_model.as_deref(), told).await,
+                                                    Err(_) => told,
                                                 };
                                                 let mut normalizer = normalizer.lock().await;
                                                 if !normalizer.owns_prompt(generation) {
                                                     normalizer.prompt_usage(&local_id, provider, &raw)
                                                 } else {
-                                                    match cut_off {
-                                                    Some(endpoint) => normalizer
-                                                        .finish_turn_cut_off(&local_id, provider, &raw, &endpoint),
-                                                    None => normalizer.finish_turn(&local_id, provider, &raw),
-                                                    }
+                                                    normalizer.finish_turn_with(&local_id, provider, &raw, failure)
                                                 }
                                             }
                                             // The error whole — code, message
@@ -3562,7 +3549,7 @@ impl AcpDriver {
                     ("ACP adapter stopped during initialization".into(), None)
                 })));
             } else if !stopped_closing.load(Ordering::Acquire) {
-                let (message, signal) = failure
+                let (message, failure) = failure
                     .unwrap_or_else(|| ("ACP adapter stopped unexpectedly".into(), None));
                 let mut settled = stopped_normalizer.lock().await.finish_turn(
                     &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
@@ -3571,7 +3558,7 @@ impl AcpDriver {
                 // the terminal state instead of finish_turn's ordinary Ready.
                 settled.pop();
                 let _ = stopped_database.append_many(settled).await;
-                record_failure(&stopped_database, &stopped_session, &message, signal).await;
+                record_failure(&stopped_database, &stopped_session, &message, failure).await;
                 let _ = ended_send.send(message);
             };
         });
@@ -3579,8 +3566,8 @@ impl AcpDriver {
             .await
             .map_err(|_| ("ACP adapter stopped during initialization".to_string(), None))
             .and_then(|result| result);
-        if let Err((message, signal)) = initialized {
-            record_failure(&database, &session, &message, signal).await;
+        if let Err((message, failure)) = initialized {
+            record_failure(&database, &session, &message, failure).await;
             return Err(message);
         }
         let session = database
@@ -4211,7 +4198,7 @@ mod tests {
     #[test]
     fn a_forgotten_session_is_read_off_the_protocol_and_not_off_the_provider() {
         let gone = |error: agent_client_protocol::Error| {
-            remote_session_is_gone(&error, "a22f34ef-a523-4ad5-a87b-1db7aec91a41")
+            remote_session_is_gone("codex", &error, "a22f34ef-a523-4ad5-a87b-1db7aec91a41")
         };
 
         // What the bundled claude adapter answers for a session it never
@@ -4247,14 +4234,14 @@ mod tests {
         let claude = agent_client_protocol::Error::internal_error().data(serde_json::json!({
             "details": format!("Session {id} not found in any project directory")
         }));
-        assert!(provider_delete_outcome(Err(claude), id).is_ok());
-        assert!(provider_delete_outcome(Err(agent_client_protocol::Error::resource_not_found(None)), id).is_ok());
-        assert!(provider_delete_outcome(Ok(serde_json::json!({})), id).is_ok());
+        assert!(provider_delete_outcome("claude", Err(claude), id).is_ok());
+        assert!(provider_delete_outcome("claude", Err(agent_client_protocol::Error::resource_not_found(None)), id).is_ok());
+        assert!(provider_delete_outcome("claude", Ok(serde_json::json!({})), id).is_ok());
 
         // Anything else still stops the delete, so no provider record is left
         // behind without its chat.
-        assert!(provider_delete_outcome(Err(agent_client_protocol::Error::auth_required()), id).is_err());
-        assert!(provider_delete_outcome(Err(agent_client_protocol::Error::internal_error()), id).is_err());
+        assert!(provider_delete_outcome("claude", Err(agent_client_protocol::Error::auth_required()), id).is_err());
+        assert!(provider_delete_outcome("claude", Err(agent_client_protocol::Error::internal_error()), id).is_err());
     }
 
     /// A refusal is drawn in the chat, so it is written for the user.

@@ -1,6 +1,7 @@
 //! Codex CLI: its releases, and its `config.toml`.
 
 mod calls;
+mod failure;
 pub mod history;
 mod listing;
 mod maintenance;
@@ -36,7 +37,7 @@ use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
-use crate::provider_cli::{plain, Availability, CliAdapter};
+use crate::provider_cli::{plain, Availability, CliAdapter, Failure};
 use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
 
 pub struct Codex;
@@ -142,6 +143,10 @@ impl CliAdapter for Codex {
 
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(reader::CodexReader)
+    }
+
+    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+        Box::pin(async { told })
     }
 
     fn stored(&self, item: &mut Value) {

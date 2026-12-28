@@ -1,29 +1,12 @@
 //! The conditions this app knows how to draw, and nobody's words for them.
 //!
-//! What belongs here is provider-neutral by construction: the shape of a
-//! condition, the standing it puts a chat in, the word the user sees. What
-//! does not is any reading of a particular kit's prose or of the free-form
-//! `data` it hangs off an ACP error — that lives in `sdk_error_text.rs`, which
-//! takes a provider, and the test at the foot of this file keeps the two apart
-//! (bw-d516).
+//! What belongs here is provider-neutral: the standing a condition puts a chat
+//! in and the word the user sees. What an agent's own words or the free-form
+//! `data` of its errors mean is read by its adapter into a
+//! [`crate::provider_cli::Failure`], and the test at the foot of this file
+//! keeps the two apart (bw-d516).
 
 use serde_json::{json, Value};
-
-/// The same signal, raised from the protocol rather than from prose.
-///
-/// ACP has a code for this — `AuthRequired`, -32000, "Authentication is
-/// required before this operation can be performed" (schema `v1/error.rs`).
-/// Every path here read the words instead, so a provider that answered with
-/// the code and a terse message came out the far end as "Provider
-/// unavailable": indistinguishable from a broken install, with no sign-in
-/// offered and no way back into the chat (bw-t26l.20).
-pub fn needs_signing_in(detail: &str) -> Value {
-    json!({
-        "id":"condition:authentication", "kind":"authentication", "phase":"active",
-        "severity":"blocking", "scope":"session",
-        "detail":detail, "retryAt":Value::Null, "action":Value::Null,
-    })
-}
 
 /// An ACP error as a sentence a reader can act on.
 ///
@@ -56,6 +39,9 @@ pub fn in_plain_words(code: i32, message: &str, data: Option<&Value>) -> String 
         None => said.into(),
     }
 }
+
+/// ACP's own code for an agent that needs the user to sign in first.
+pub const AUTH_REQUIRED: i32 = -32000;
 
 /// ACP's own code for a thing that was asked for and is not there.
 pub const RESOURCE_NOT_FOUND: i32 = -32002;
@@ -129,8 +115,7 @@ mod tests {
     /// The manager, on the fix that first put a vendor's phrasing in this
     /// file: "you need to use proper acp integration, don't put any provider
     /// specific stuff". This is that line, drawn where it can be checked. A
-    /// reading that needs a kit's habits needs a provider to go with it, and
-    /// `sdk_error_text.rs` is where both live.
+    /// reading that needs a kit's habits belongs in its adapter.
     #[test]
     fn native_workbench_services_the_neutral_core_speaks_no_kit_s_language() {
         let source = include_str!("provider_messages.rs");

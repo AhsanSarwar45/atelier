@@ -20,6 +20,7 @@ pub mod account;
 pub mod adapters;
 pub mod capabilities;
 pub mod describe;
+pub mod failure;
 pub mod files;
 pub mod id;
 pub mod launch;
@@ -44,6 +45,7 @@ pub mod usage;
 pub use about::About;
 pub use account::{Account, Refusal, Run, Standing};
 pub use adapters::ADAPTERS;
+pub use failure::Failure;
 pub use id::{ProviderId, UnknownProvider};
 pub use site::Site;
 pub use support::Support;
@@ -64,6 +66,12 @@ pub trait CliAdapter: Send + Sync {
     fn launch(&self, ask: &launch::Ask) -> Result<launch::Launch, String>;
     /// What reads the agent of one chat: everything it says beyond ACP.
     fn reader(&self) -> Box<dyn reader::Reader>;
+    /// What only asking can tell when a prompt has been answered, such as a
+    /// program that stopped under it. `told` is the failure its [`Reader`]
+    /// read in the answer, to give back or to say more about.
+    ///
+    /// [`Reader`]: reader::Reader
+    fn after_turn<'a>(&'a self, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>>;
     /// Bring an item of a chat an older build stored to what it writes now:
     /// the names of its calls, and the family and words of its lines.
     fn stored(&self, item: &mut Value);
@@ -127,6 +135,12 @@ pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider>
 /// when that provider is no longer here.
 pub fn name_of(stored: &str) -> &str {
     find(&ProviderId::stored(stored)).map_or(stored, |cli| cli.about().name)
+}
+
+/// What reads this provider's agent. An agent no adapter is here for is read
+/// as plain ACP.
+pub fn reader_of(provider: &str) -> Box<dyn reader::Reader> {
+    find(&ProviderId::stored(provider)).map_or_else(|_| Box::new(reader::Plain) as Box<dyn reader::Reader>, |cli| cli.reader())
 }
 
 /// An item of a stored chat as the screens take it. The row itself is kept as

@@ -10,12 +10,13 @@
 //! word a person would type. A chat with no driver is started by that message
 //! the way a person's own message starts it.
 //!
-//! The reset comes from the notice: a timestamp in `retryAt` when the SDK
-//! sent one, otherwise the provider's text in `resets` — `resets 9pm
-//! (Asia/Karachi)` from Claude, `try again at Oct 5th, 2026 10:28 AM` from
-//! Codex. A bare time is the next one after the notice was written. Words
-//! that name no time this can read leave the chat alone: resuming at a guessed
-//! hour would only run into the same limit again.
+//! The reset comes from the notice, where the provider's adapter put it: an
+//! instant in `retryAt`, or else the time in the provider's words in `resets`
+//! (`provider_cli::failure::Resets`). Words are read here because a bare time is
+//! the next one after the notice was written: a clock of twelve hours, with a
+//! date and a zone where they are named. Words that name no time this can read
+//! leave the chat alone: resuming at a guessed hour would only run into the
+//! same limit again.
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
@@ -191,7 +192,7 @@ static DAY: LazyLock<Regex> = LazyLock::new(|| {
 
 /// When the limit a notice names lifts, if it says so in a way that can be
 /// read. `local` is the zone of a time that names none, which is this
-/// machine's: the zone the SDK wrote it in.
+/// machine's: the zone the agent's program wrote it in.
 fn lifts_at(signal: &Value, noticed: DateTime<Utc>, local: &impl TimeZone) -> Option<DateTime<Utc>> {
     if let Some(at) = signal["retryAt"].as_str().and_then(|at| DateTime::parse_from_rfc3339(at).ok()) {
         return Some(at.to_utc());

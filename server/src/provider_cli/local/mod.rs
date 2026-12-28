@@ -20,7 +20,8 @@ use crate::provider_cli::models::{Models, Switch};
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
-use crate::provider_cli::{Availability, CliAdapter};
+use crate::provider_cli::failure::Kind;
+use crate::provider_cli::{Availability, CliAdapter, Failure};
 
 pub const PROVIDER: &str = "local";
 
@@ -120,6 +121,16 @@ impl CliAdapter for Local {
 
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(reader::GooseReader::default())
+    }
+
+    fn after_turn<'a>(&'a self, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+        Box::pin(async move {
+            let gone = match model {
+                Some(model) => unreachable_endpoint(model).await,
+                None => None,
+            };
+            gone.map(|endpoint| cut_off(&endpoint)).or(told)
+        })
     }
 
     fn stored(&self, _: &mut Value) {}
@@ -378,13 +389,26 @@ fn catalog_url(runtime: Runtime) -> String {
     }
 }
 
+/// What a turn means when the runtime it ran on has gone.
+///
+/// An agent cannot tell a stream that ended from one that was cut: the socket
+/// closes either way, and it reports `end_turn` for both. So a runtime that
+/// dies in the middle leaves half an answer that looks like the whole of it.
+/// Every word already said is kept: only the ending was not true (bw-u6cl.9).
+fn cut_off(endpoint: &str) -> Failure {
+    Failure::new(Kind::EndpointLost, format!(
+        "The local model runtime at {endpoint} stopped answering, so this answer \
+         ends where it was cut rather than where it was finished. Everything above \
+         was really said. Start the runtime again and ask for the rest."
+    ))
+}
+
 /// The address of the runtime behind this model, when it has stopped
 /// answering — and nothing when it is still there.
 ///
-/// Asked at the end of a local turn, because that is the one moment the app
-/// is told an answer is complete and has no way to check. See
-/// {@link Normalizer::finish_turn_cut_off} for why the agent cannot tell us.
-pub async fn unreachable_endpoint(model: &str) -> Option<String> {
+/// Asked at the end of a turn, because that is the one moment the app is told
+/// an answer is complete and has no way to check. See [`cut_off`].
+async fn unreachable_endpoint(model: &str) -> Option<String> {
     let (runtime, _) = decode_model(model)?;
     let endpoint = runtime.endpoint();
     match get_json_within(runtime, catalog_url(runtime), LIVENESS_PATIENCE).await {

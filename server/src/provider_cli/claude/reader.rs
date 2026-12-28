@@ -2,7 +2,8 @@
 
 use serde_json::{json, Value};
 
-use super::{history, lines, workflows};
+use super::{failure, history, lines, workflows};
+use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tasks;
@@ -24,6 +25,7 @@ impl Reader for ClaudeReader {
             in_background: answer["isAsync"] == true,
             started_agent: words(&answer["agentId"]),
             left_running: history::handed_off(answer),
+            failure: reported(update, failure::read),
             ..reader::shared(update)
         };
         // A permission request says the tool in its title alone.
@@ -69,6 +71,14 @@ impl Reader for ClaudeReader {
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
         reader::quota(answer)
+    }
+
+    fn failure(&self, error: &str) -> Option<Failure> {
+        failure::read(error)
+    }
+
+    fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure> {
+        reported(answer, failure::read).or_else(|| failure::refused(said))
     }
 }
 

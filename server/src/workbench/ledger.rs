@@ -8,6 +8,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
+use crate::provider_cli;
+
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS ledger_topic (
   project TEXT NOT NULL,
@@ -127,9 +129,8 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
 /// (signed out, at its usage or rate limit, the service or network down)
 /// rather than because of the watcher itself.
 pub fn account_failure(error: &str) -> bool {
-    super::sdk_error_text::condition("", error).is_some_and(|found| {
-        matches!(found["kind"].as_str(), Some("authentication" | "usage_limit" | "rate_limit" | "service_unavailable" | "network"))
-    })
+    // The error does not say which provider wrote it.
+    provider_cli::all().iter().filter_map(|cli| cli.reader().failure(error)).any(|failure| failure.kind.is_the_accounts())
 }
 
 /// Watchers paused before an account failure stopped counting as the

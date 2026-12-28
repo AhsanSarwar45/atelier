@@ -9,9 +9,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
-use crate::provider_cli::reader::{AgentUsage, Ended, Plain, Reader, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::failure::Kind;
+use crate::provider_cli::reader::{AgentUsage, Ended, Reader, Said, Standing, TokenTally, Turn};
 use crate::provider_cli::tools::{self, Call};
-use crate::provider_cli::ProviderId;
+use crate::provider_cli::Failure;
+use crate::workbench::provider_messages::AUTH_REQUIRED;
 
 /// A content block as words, for the four ACP kinds that are words.
 ///
@@ -91,7 +93,7 @@ pub struct AcpNormalizer {
     message_text: HashMap<String, Written>,
     /// What the agent said at the top level in this turn, message by message,
     /// so a turn that said nothing but its limit can be read as refused.
-    turn_said: Vec<String>,
+    turn_said: Vec<(String, String)>,
     root_assistant_messages: HashSet<String>,
     /// How many of a message's finished visuals have already been sent on.
     ///
@@ -246,8 +248,7 @@ impl AcpNormalizer {
     /// agent whose provider is no longer here is read as plain ACP.
     fn reader(&mut self, provider: &str) -> &mut dyn Reader {
         if self.reader.as_ref().is_none_or(|(known, _)| known != provider) {
-            let reader = crate::provider_cli::find(&ProviderId::stored(provider)).map_or_else(|_| Box::new(Plain) as Box<dyn Reader>, |cli| cli.reader());
-            self.reader = Some((provider.to_string(), reader));
+            self.reader = Some((provider.to_string(), crate::provider_cli::reader_of(provider)));
         }
         self.reader.as_mut().expect("made above").1.as_mut()
     }
@@ -505,7 +506,7 @@ impl AcpNormalizer {
         if !self.root_assistant_messages.remove(&id) || text.is_empty() {
             return events;
         }
-        self.turn_said.push(text.clone());
+        self.turn_said.push((id.clone(), text.clone()));
         // No reading of the words for a condition here. An answer is an
         // answer: this ran over the text of every completed message the agent
         // spoke, so an answer that merely MENTIONED signing in, or a model
@@ -515,8 +516,8 @@ impl AcpNormalizer {
         // The manager, with three such answers on screen and each one replaced
         // by a banner naming something that had not happened: "normal agent
         // messages (non-tool calls) should never be categorized". They are not,
-        // now. A kit that has a condition to report fails the turn to report
-        // it, and {@link fail_turn} reads it there, off the error (bw-7pfr).
+        // now. Whether the turn failed is read when it ends, by the adapter
+        // ({@link turn_failure}) or off the error (bw-7pfr).
         events.extend(self.visuals(session_id, provider, raw, &id, &text));
         self.visuals_said.remove(&id);
         events
@@ -669,63 +670,6 @@ impl AcpNormalizer {
         }
     }
 
-    fn failure_signal(provider: &str, failure: &Value) -> Option<Value> {
-        let id = failure["id"].as_str()?.to_string();
-        let title = failure["title"]
-            .as_str()
-            .unwrap_or("The provider reported a problem");
-        let inferred = crate::workbench::sdk_error_text::condition(provider, title);
-        // The category the extension states, before the title it wrote. It had
-        // these the other way round, so a stated `limit` was overruled by a
-        // guess at its own prose — and the guess is the part that can be wrong
-        // (bw-d516). `limit` is the coarser word of the two, so a title that
-        // names the exact limit is still allowed to sharpen it.
-        let stated = match failure["category"].as_str() {
-            Some("connection") => Some("network"),
-            Some("access") => Some("authorization"),
-            Some("limit") => Some("rate_limit"),
-            Some("request") => Some("provider_error"),
-            Some("service") => Some("service_unavailable"),
-            _ => None,
-        };
-        let guessed = inferred.as_ref().and_then(|signal| signal["kind"].as_str());
-        let kind = match (stated, guessed) {
-            (Some("rate_limit"), Some("usage_limit")) => "usage_limit",
-            (Some(stated), _) => stated,
-            (None, Some(guessed)) => guessed,
-            (None, None) => "unknown",
-        };
-        let severity = match failure["severity"].as_str() {
-            Some("warning") => "warning",
-            Some("info") => "info",
-            Some("blocking") => "blocking",
-            _ => "error",
-        };
-        let detail = failure["details"]
-            .as_str()
-            .filter(|details| !details.is_empty())
-            .map(|details| format!("{title}\n{details}"))
-            .unwrap_or_else(|| title.to_string());
-        // The time it lifts travels with the kind: `from_text` read both off the
-        // same title, and a notice that keeps the kind but drops the clock is
-        // the one the user complained about (bw-gao7).
-        let resets = inferred
-            .as_ref()
-            .map(|signal| signal["resets"].clone())
-            .unwrap_or(Value::Null);
-        Some(json!({
-            "id":id,"kind":kind,"phase":"active","severity":severity,
-            "scope":if matches!(kind, "authentication" | "usage_limit") {"session"} else {"turn"},
-            "detail":detail,"retryAt":Value::Null,"action":Value::Null,"resets":resets
-        }))
-    }
-
-    fn typed_failure(provider: &str, value: &Value) -> Option<Value> {
-        value
-            .pointer("/_meta/jetbrains/air/sessionFailure")
-            .and_then(|failure| Self::failure_signal(provider, failure))
-    }
-
     /// What a turn that did not simply end has to say for itself.
     ///
     /// ACP names five stop reasons and only `end_turn` means the work is
@@ -761,119 +705,27 @@ impl AcpNormalizer {
         }))
     }
 
-    /// What a turn means when the runtime it was running on has gone.
+    /// What an error the provider refused with says went wrong.
     ///
-    /// An agent has no way to tell a stream that ended from a stream that was
-    /// cut: the socket closes either way, and it reports `end_turn` for
-    /// both. So a local runtime that dies mid-answer produces a turn that
-    /// looks finished — a half-written answer presented as the whole of it,
-    /// and the chat titled from the fragment. Nothing in the protocol carries
-    /// the difference, so the runtime is asked directly at the one moment the
-    /// answer is claimed to be over, and its silence is said here.
+    /// The code is read first: a JSON-RPC error has a `code`, a `message` and
+    /// `data`, and only the code is ACP's own. -32000 has one meaning, and the
+    /// message beside it can be terse, empty or in any language. ACP has no
+    /// code for a usage limit, a rate limit or a retry, so the rest is in the
+    /// provider's words and its adapter reads them.
     ///
-    /// Every word already said is kept. They arrived and they are true; it is
-    /// only the ending that was not (bw-u6cl.9).
-    fn runtime_gone_signal(endpoint: &str) -> Value {
-        json!({
-            "id":"condition:runtime_stopped", "kind":"runtime_stopped",
-            "phase":"active", "severity":"error", "scope":"turn",
-            "detail":format!(
-                "The local model runtime at {endpoint} stopped answering, so this answer \
-                 ends where it was cut rather than where it was finished. Everything above \
-                 was really said. Start the runtime again and ask for the rest."
-            ),
-            "retryAt":Value::Null, "action":Value::Null
-        })
-    }
-
-    /// {@link finish_turn} for a turn whose runtime is no longer answering.
-    ///
-    /// The notice goes in ahead of the closing state, so the user meets the
-    /// reason and then the chat settling, in that order.
-    pub fn finish_turn_cut_off(
-        &mut self,
-        session_id: &str,
-        provider: &str,
-        raw: &Value,
-        endpoint: &str,
-    ) -> Vec<Event> {
-        let mut events = self.finish_turn(session_id, provider, raw);
-        let signal = Self::runtime_gone_signal(endpoint);
-        self.record_signal(&signal);
-        let notice = self.envelope(
-            session_id,
-            provider,
-            raw,
-            json!({"type":"provider.message","signal":signal}),
-        );
-        let before_closing = events.len().saturating_sub(1);
-        events.insert(before_closing, notice);
-        if let Some(last) = events.last_mut() {
-            last.fields.insert("state".into(), json!("errored"));
-            last.fields.insert("label".into(), json!("Runtime stopped"));
-            self.outcome = json!({"state":"errored","label":"Runtime stopped"});
-        }
-        events
-    }
-
-    /// What ACP itself says went wrong, read off the error and not out of it.
-    ///
-    /// A JSON-RPC error object carries three things — `code`, `message` and
-    /// `data` — and only the code is ACP's own. `Display` prints the other two
-    /// and drops it (schema v2, `error.rs`), so a caller that stringifies
-    /// before reading has nothing left but a sentence: -32000 and a crash come
-    /// out the same shape, and the only way back to the difference is matching
-    /// English at it. That is what this exists to stop. The code is a number
-    /// while it is still here, so read it here.
-    ///
-    /// ACP names no usage limit, no rate limit and no retry — the whole of its
-    /// vocabulary is the codes below and the stop reasons in
-    /// {@link stop_reason_signal}. An SDK that reports more puts it in
-    /// `data`, which the spec leaves implementation-defined, so reading it is
-    /// SDK-specific rather than part of the protocol (bw-d516).
-    fn acp_error_signal(error: &Value) -> Option<Value> {
-        let said = Self::acp_error_reads(error);
-        match error["code"].as_i64()? as i32 {
-            // AuthRequired. The one code that names a condition the user can
-            // act on, and the sign-in it offers is the way back into the chat.
-            -32000 => Some(crate::workbench::provider_messages::needs_signing_in(
-                if said.trim().is_empty() {
-                    "This provider needs you to sign in."
-                } else {
-                    &said
-                },
-            )),
-            _ => None,
-        }
-    }
-
-    /// The condition a kit reports in prose, read off the error it failed with.
-    ///
-    /// ACP has one code that names a condition and no vocabulary at all for a
-    /// usage limit, a rate limit or a retry, so a kit with one of those to
-    /// report writes it as a sentence — and the sentence arrives here, in the
-    /// error, alongside whatever it put in `data`. Reading it is a guess about
-    /// one vendor's habits, which is why it takes a provider and lives behind
-    /// `sdk_error_text`.
-    ///
-    /// The guess is confined to a turn the provider actually refused. It used
-    /// to be made over the text of every message the agent completed, which is
-    /// how an ordinary answer discussing a limit became one (bw-7pfr).
-    ///
-    /// A kit reports its limit twice — once as prose it streams, once in the
-    /// error — and the notice is drawn beside that sentence rather than in
-    /// place of it. It used to name the message as `sourceMessageId`, which
-    /// meant "delete this", and nothing means that any more: a notice that can
-    /// delete an answer is a notice that can lose one, and it did (bw-by3w).
+    /// Only an error is read this way. An answer that talks about a limit is an
+    /// answer (bw-7pfr).
     ///
     /// One reading for every refusal, whether it ended a turn or stopped the
-    /// chat from starting: a login that expired while a chat was closed is
-    /// refused when the chat is set up again, not in a turn, and it read as a
-    /// bare `Internal error` because only a turn was read this way.
-    pub fn refusal_signal(provider: &str, error: &Value) -> Option<Value> {
-        Self::acp_error_signal(error).or_else(|| {
-            crate::workbench::sdk_error_text::condition(provider, &Self::acp_error_reads(error))
-        })
+    /// chat from starting: a sign-in that ended while a chat was closed is
+    /// refused when the chat is set up again, not in a turn.
+    pub fn refusal(provider: &str, error: &Value) -> Option<Failure> {
+        let said = Self::acp_error_reads(error);
+        if error["code"].as_i64() == Some(i64::from(AUTH_REQUIRED)) {
+            let text = if said.trim().is_empty() { "This provider needs you to sign in." } else { &said };
+            return Some(Failure::new(Kind::SignIn, text).blocking());
+        }
+        crate::provider_cli::reader_of(provider).failure(&said)
     }
 
     /// The error as a sentence, for the user who gets no better account.
@@ -978,7 +830,7 @@ impl AcpNormalizer {
             }
             _ => {}
         }
-        if let Some(signal) = Self::typed_failure(provider, update) {
+        if let Some(signal) = said.failure.as_ref().map(Failure::signal) {
             self.record_signal(&signal);
             events.push(self.envelope(
                 session_id,
@@ -2472,7 +2324,28 @@ impl AcpNormalizer {
     }
 
     pub fn finish_turn(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
-        let failure = Self::typed_failure(provider, raw);
+        let failure = self.turn_failure(provider, raw);
+        self.finish_turn_with(session_id, provider, raw, failure)
+    }
+
+    /// Why the turn this answer ends did not do its work. The chat's last
+    /// message is read with it, because an agent can end a failed turn like any
+    /// other and tell of the failure in words.
+    ///
+    /// The last message and not the whole turn: a turn that spoke, worked and
+    /// then ran into a limit ends the same way (bw-b8t8n).
+    pub fn turn_failure(&mut self, provider: &str, raw: &Value) -> Option<Failure> {
+        let open = self.active_messages.values().find(|(_, id)| self.root_assistant_messages.contains(id));
+        let written = open.and_then(|(_, id)| self.message_text.get(id)).map(|message| (message.role.clone(), message.raw.clone()));
+        let said = match written {
+            Some((role, text)) => self.reader(provider).message(&role, &text, true).text.to_string(),
+            None => self.turn_said.last().map(|(_, text)| text.clone()).unwrap_or_default(),
+        };
+        self.reader(provider).turn_ended(raw, &said)
+    }
+
+    /// End a turn with the failure that was found, or with none.
+    pub fn finish_turn_with(&mut self, session_id: &str, provider: &str, raw: &Value, failure: Option<Failure>) -> Vec<Event> {
         self.end_turn(session_id, provider, raw, failure, false)
     }
 
@@ -2484,7 +2357,7 @@ impl AcpNormalizer {
         session_id: &str,
         provider: &str,
         raw: &Value,
-        failure: Option<Value>,
+        failure: Option<Failure>,
         errored: bool,
     ) -> Vec<Event> {
         self.suppress_local_user = false;
@@ -2591,21 +2464,15 @@ impl AcpNormalizer {
         }
         self.started_messages.clear();
         events.extend(self.prompt_usage(session_id, provider, raw));
-        // A turn that ends with the SDK reporting its usage limit was refused, not
-        // answered: the limit still stands (`sdk_error_text::limit_refusal`). Its
-        // last answer is read, not the whole turn: a turn that spoke, worked,
-        // and then ran into the limit ends the same way, and read whole it
-        // passed for an answer, so no resume was planned (bw-b8t8n).
-        let said = std::mem::take(&mut self.turn_said).pop().unwrap_or_default();
-        let failure = match failure {
-            None if !errored => crate::workbench::sdk_error_text::limit_refusal(provider, &said),
-            failure => failure,
-        };
-        let failed = errored
-            || failure.as_ref().is_some_and(|signal| {
-                matches!(signal["severity"].as_str(), Some("error" | "blocking"))
-            });
-        if let Some(signal) = failure {
+        let said = std::mem::take(&mut self.turn_said).pop();
+        let failed = errored || failure.as_ref().is_some_and(Failure::ends_turn);
+        if let Some(failure) = failure {
+            // An answer that was the failure in words and nothing else is
+            // shown once, as the failure. The words stay in its detail.
+            if let Some((id, _)) = said.filter(|(_, text)| failure.is_said_by(text)) {
+                events.push(self.envelope(session_id, provider, raw, json!({"type":"message.retracted","messageId":id})));
+            }
+            let signal = failure.signal();
             self.record_signal(&signal);
             events.push(self.envelope(
                 session_id,
@@ -2644,25 +2511,17 @@ impl AcpNormalizer {
 
     /// A turn the provider answered with an error rather than with work.
     ///
-    /// The string is the provider's own — a JSON-RPC message with its `data`
-    /// pretty-printed after it, so a limit arrives here as `Internal error:
-    /// You've hit your session limit · resets 9pm (Asia/Karachi): { "errorKind":
-    /// "rate_limit" }`. It is drawn raw, at the foot of the chat, in red.
+    /// The error is drawn as the provider wrote it only when nothing can name
+    /// what happened. A notice that names it says the same thing in the app's
+    /// own words, with the time it lifts (bw-gao7).
     ///
-    /// So it is drawn only when nothing else can say what happened. Finishing
-    /// the turn reads the same condition off the same words and files it as a
-    /// notice that names it in the app's own vocabulary and carries the time it
-    /// lifts; printing the wire string under that notice tells the user the
-    /// same thing a second time, in a wording written for a log (bw-gao7).
-    /// A turn the provider ended by failing, read from the error it failed with.
-    ///
-    /// The error is ACP's own object and not the sentence `Display` makes of
-    /// it, which is the whole point: see {@link acp_error_signal}.
+    /// `error` is ACP's own object and not the sentence `Display` makes of it,
+    /// which has lost the code: see {@link refusal}.
     pub fn fail_turn(&mut self, session_id: &str, provider: &str, error: &Value) -> Vec<Event> {
         let said = Self::acp_error_reads(error);
         let raw = json!({"error":error});
-        let signal = Self::refusal_signal(provider, error);
-        let mut events = self.end_turn(session_id, provider, &raw, signal, true);
+        let failure = Self::refusal(provider, error);
+        let mut events = self.end_turn(session_id, provider, &raw, failure, true);
         events.pop();
         let spoken_for = events.iter().any(|event| {
             matches!(event.kind, EventKind::ProviderMessage)
@@ -2947,10 +2806,14 @@ mod tests {
 
         assert_eq!(
             kinds(&events),
-            vec!["message.completed", "provider.message", "session.state"],
+            vec!["message.completed", "message.retracted", "provider.message", "session.state"],
             "the wire string is drawn beside the notice that already says it"
         );
-        let signal = serde_json::to_value(&events[1]).unwrap();
+        // The answer was the limit's sentence and nothing else.
+        assert_eq!(events[1].fields["messageId"], events[0].fields["messageId"]);
+        let signal = serde_json::to_value(&events[2]).unwrap();
+        assert_eq!(signal["signal"]["detail"], format!("Internal error: {said}"));
+        assert_eq!(signal["signal"]["window"], "session");
         assert_eq!(signal["signal"]["kind"], "usage_limit");
         assert_eq!(signal["signal"]["resets"], "resets 9pm (Asia/Karachi)");
         // And it names no message to delete. Standing IN FOR an answer is what
@@ -2959,7 +2822,7 @@ mod tests {
 
         // And the chat wears the limit's own word, so the list agrees with the
         // notice on the page instead of calling it a chat that broke.
-        let state = serde_json::to_value(&events[2]).unwrap();
+        let state = serde_json::to_value(&events[3]).unwrap();
         assert_eq!(state["state"], "stopped");
         assert_eq!(state["label"], "Limit reached");
     }
@@ -2988,7 +2851,7 @@ mod tests {
              whole context window.",
         ] {
             assert!(
-                crate::workbench::sdk_error_text::condition("claude", said).is_some(),
+                crate::provider_cli::reader_of("claude").failure(said).is_some(),
                 "the prose reading no longer matches, so this proves nothing: {said}"
             );
             let mut normalizer = AcpNormalizer::default();
@@ -3036,6 +2899,7 @@ mod tests {
         assert_eq!(signal["kind"], "usage_limit");
         // The answer stays on the page whatever the error said.
         assert!(signal["sourceMessageId"].is_null());
+        assert!(!kinds(&events).contains(&json!("message.retracted")));
     }
 
     /// A failure the app cannot name is still the user's only account of it.
@@ -3305,12 +3169,8 @@ mod tests {
                 "content":{"type":"text","text":"Working on it and still going"}
             }}),
         );
-        let events = normalizer.finish_turn_cut_off(
-            "local",
-            "local",
-            &json!({"stopReason":"end_turn"}),
-            "http://127.0.0.1:8080",
-        );
+        let gone = Failure::new(Kind::EndpointLost, "The local model runtime at http://127.0.0.1:8080 stopped answering.");
+        let events = normalizer.finish_turn_with("local", "local", &json!({"stopReason":"end_turn"}), Some(gone));
         // The words already said are closed off, not thrown away, and the
         // reason arrives before the chat settles.
         assert_eq!(

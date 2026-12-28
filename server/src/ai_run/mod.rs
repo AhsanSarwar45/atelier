@@ -13,9 +13,10 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::db::Database;
+use crate::provider_cli::failure::Kind;
 use crate::provider_cli::one_shot::{Asked, Heard, OneShot};
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Run, Support};
-use crate::workbench::{profiles, sdk_error_text, usage_stop};
+use crate::workbench::{profiles, usage_stop};
 
 mod places;
 mod process;
@@ -328,18 +329,17 @@ fn reply(provider: &str, request: &Request, heard: Heard, status: process::Statu
 /// A failure from the provider's own words.
 fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
     let message = message.trim();
-    let signal = sdk_error_text::condition(provider, message);
-    let named = signal.as_ref().and_then(|signal| signal["kind"].as_str());
-    let kind = kind.unwrap_or(match named {
-        Some("usage_limit" | "rate_limit") => FailureKind::UsageLimit,
-        Some("authentication") => FailureKind::SignedOut,
-        Some("model_unavailable") => FailureKind::ModelUnavailable,
-        Some("network" | "service_unavailable") => FailureKind::Offline,
+    let read = provider_cli::reader_of(provider).failure(message);
+    let kind = kind.unwrap_or(match read.as_ref().map(|read| read.kind) {
+        Some(Kind::Limit | Kind::RateLimit) => FailureKind::UsageLimit,
+        Some(Kind::SignIn) => FailureKind::SignedOut,
+        Some(Kind::ModelUnavailable) => FailureKind::ModelUnavailable,
+        Some(Kind::Network | Kind::Overloaded) => FailureKind::Offline,
         _ => FailureKind::Failed,
     });
     Failure {
         kind,
         message: if message.is_empty() { format!("{} stopped without an answer.", provider_cli::name_of(provider)) } else { message.chars().take(2_000).collect() },
-        resets: (kind == FailureKind::UsageLimit).then(|| sdk_error_text::reset_time(provider, message)).flatten(),
+        resets: read.filter(|_| kind == FailureKind::UsageLimit).and_then(|read| read.resets).map(|resets| resets.time()),
     }
 }

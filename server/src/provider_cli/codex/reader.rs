@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 
-use super::{calls, plans};
+use super::{calls, failure, plans};
+use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Reader, Said, Standing, Subagent, TokenTally};
 
@@ -13,7 +14,7 @@ impl Reader for CodexReader {
         let codex = &update["_meta"]["codex"];
         // Codex compacts in a call of its own.
         let compacted = !update["_meta"]["contextCompaction"].is_null() && update["status"] == "completed";
-        let mut said = Said { standing: standing(codex), call: calls::told(update), compacted, ..reader::shared(update) };
+        let mut said = Said { standing: standing(codex), call: calls::told(update), compacted, failure: reported(update, failure::read), ..reader::shared(update) };
         let input = &update["rawInput"];
         let agent = &codex["subagent"];
         if update["sessionUpdate"] == "tool_call" && !agent.is_null() {
@@ -33,6 +34,14 @@ impl Reader for CodexReader {
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
         reader::quota(answer)
+    }
+
+    fn failure(&self, error: &str) -> Option<Failure> {
+        failure::read(error)
+    }
+
+    fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure> {
+        reported(answer, failure::read).or_else(|| failure::refused(said))
     }
 }
 
