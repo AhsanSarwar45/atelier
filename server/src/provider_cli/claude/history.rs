@@ -15,6 +15,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 use uuid::Uuid;
 
+use crate::provider_cli::reader::LeftRunning;
+
 const KEPT: usize = 4_000;
 const COMMAND_KEPT: usize = 20_000;
 const IMAGE_KEPT: usize = 1_000_000;
@@ -1450,7 +1452,9 @@ pub fn about_a_subagent(notice: &Value) -> bool {
         .is_some_and(|summary| summary.starts_with("Agent \""))
 }
 
-pub fn handed_off(answer: &Value, tool_call_id: &str, title: &str) -> Option<Value> {
+/// The work a call's answer says it left running, none for a subagent, which
+/// has a row of its own.
+pub fn handed_off(answer: &Value) -> Option<LeftRunning> {
     let shell = as_nonempty(&answer["backgroundTaskId"]);
     let launched = answer["status"]
         .as_str()
@@ -1479,19 +1483,9 @@ pub fn handed_off(answer: &Value, tool_call_id: &str, title: &str) -> Option<Val
     // call's title IS the command, which is what a reader looks for it by.
     let what = ["summary", "workflowName", "description", "name"]
         .into_iter()
-        .find_map(|field| as_nonempty(&answer[field]))
-        .unwrap_or_else(|| title.to_string());
-    let what = what.lines().next().unwrap_or_default().trim().to_string();
-    let what = if what.is_empty() {
-        "Background task".to_string()
-    } else {
-        what
-    };
-    Some(json!({
-        "type":"agent.started", "agentId":task, "toolCallId":tool_call_id, "kind":kind,
-        "what":what, "model":Value::Null,
-        "agentType":if workflow { crate::provider_cli::tasks::WORKFLOW } else { task_type.as_str() }
-    }))
+        .find_map(|field| as_nonempty(&answer[field]));
+    let task_type = if workflow { crate::provider_cli::tasks::WORKFLOW.into() } else { task_type };
+    Some(LeftRunning { id: task, kind, what, task_type })
 }
 
 /// A call's answer, dated by the line that carried it when that line says.
@@ -1626,11 +1620,8 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                 let said = as_nonempty(&block["input"]["command"])
                     .or_else(|| as_nonempty(&block["input"]["description"]))
                     .unwrap_or_else(|| name.to_string());
-                if let Some(row) = answers
-                    .get(call_id)
-                    .and_then(|answer| handed_off(answer, call_id, &said))
-                {
-                    events.push(row);
+                if let Some(left) = answers.get(call_id).and_then(handed_off) {
+                    events.push(left.row(call_id, &said));
                 }
             }
         }

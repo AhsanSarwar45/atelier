@@ -4,6 +4,7 @@ pub mod history;
 mod mcp;
 mod once;
 mod plugins;
+mod reader;
 pub mod record_scan;
 mod signin;
 pub mod transport;
@@ -22,6 +23,7 @@ use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setting
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter};
 use crate::workbench::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaults};
@@ -124,6 +126,10 @@ impl CliAdapter for Claude {
             ],
             agent: AgentProcess::Child,
         })
+    }
+
+    fn reader(&self) -> Box<dyn Reader> {
+        Box::new(reader::ClaudeReader)
     }
 
     fn releases(&self) -> Support<dyn Releases> {

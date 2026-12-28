@@ -4,6 +4,8 @@
 //! provider picker. The model ids returned by the runtime are the only catalog
 //! Atelier exposes; there is deliberately no compiled-in model list.
 
+mod reader;
+
 use futures::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
@@ -15,6 +17,7 @@ use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, De
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{Availability, CliAdapter};
 
@@ -108,6 +111,10 @@ impl CliAdapter for Local {
         }
         let args = ["acp", "--with-builtin", "developer,summon"].map(Into::into).to_vec();
         Ok(Launch { args, env, agent: AgentProcess::Itself })
+    }
+
+    fn reader(&self) -> Box<dyn Reader> {
+        Box::new(reader::GooseReader::default())
     }
 
     fn releases(&self) -> Support<dyn Releases> {

@@ -12,6 +12,7 @@ use atelier::provider_cli::capabilities::{
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
+use atelier::provider_cli::reader::{Plain, Reader};
 use atelier::provider_cli::{self, installed_at, plain, Availability, CliAdapter, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use futures::future::BoxFuture;
@@ -99,6 +100,10 @@ impl CliAdapter for MadeUp {
             context_breakdown: Support::No("Made Up does not say what fills the context."),
             always_allow: Support::No("Made Up asks every time."),
         }
+    }
+
+    fn reader(&self) -> Box<dyn Reader> {
+        Box::new(Plain)
     }
 
     fn releases(&self) -> Support<dyn Releases> {
@@ -368,6 +373,10 @@ impl CliAdapter for Bare {
             context_breakdown: Support::No("Bare does not say what fills the context."),
             always_allow: Support::No("Bare asks every time."),
         }
+    }
+
+    fn reader(&self) -> Box<dyn Reader> {
+        Box::new(Plain)
     }
 
     fn releases(&self) -> Support<dyn Releases> {

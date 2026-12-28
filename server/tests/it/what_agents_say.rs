@@ -2,14 +2,16 @@
 //!
 //! `fixtures/agent-messages` holds one file per provider: chats as lists of
 //! messages, each with the events it gave when the file was written. A change
-//! to a reader that changes a row, a word or an order fails here.
+//! to a reader that changes a row, a word or an order fails here. Those events
+//! stay as they were: a message that is read differently on purpose has its new
+//! events in `changed.json`, with the reason.
 //!
 //! To add a message, write it without `gives` and run
 //!
 //!   cargo test --test it what_agents_say::record -- --ignored
 //!
-//! which fills in the events of every message. Read the difference in git:
-//! only the new message may have changed.
+//! which fills in what is missing. Every new entry in `changed.json` needs its
+//! reason written in `because`.
 
 use atelier::workbench::acp::normalize::AcpNormalizer;
 use atelier::workbench::protocol::Event;
@@ -62,19 +64,43 @@ fn heard(agent: &mut AcpNormalizer, provider: &str, step: &Value) -> Vec<Value> 
     events
 }
 
+/// The messages that are read differently from when they were recorded.
+fn changes() -> Vec<Value> {
+    serde_json::from_str(&std::fs::read_to_string(file("changed")).unwrap()).unwrap()
+}
+
+fn change<'a>(changes: &'a [Value], provider: &str, chat: &Value, at: usize) -> Option<&'a Value> {
+    changes.iter().find(|one| one["provider"] == provider && one["chat"] == chat["chat"] && one["message"] == at)
+}
+
 fn holds(provider: &str) {
+    let changes = changes();
     for chat in chats(provider) {
         let mut agent = AcpNormalizer::default();
         for (at, step) in chat["said"].as_array().unwrap().iter().enumerate() {
             let gave = Value::from(heard(&mut agent, provider, step));
+            let gives = change(&changes, provider, &chat, at).map_or(&step["gives"], |changed| &changed["gives"]);
             assert_eq!(
                 serde_json::to_string_pretty(&gave).unwrap(),
-                serde_json::to_string_pretty(&step["gives"]).unwrap(),
+                serde_json::to_string_pretty(gives).unwrap(),
                 "{provider}, \"{}\", message {at}: {}",
                 chat["chat"].as_str().unwrap(),
                 step["message"],
             );
         }
+    }
+}
+
+/// Every difference is one that was meant, and still is one.
+#[test]
+fn every_change_has_its_reason() {
+    for changed in changes() {
+        let provider = changed["provider"].as_str().unwrap();
+        let chats = chats(provider);
+        let chat = chats.iter().find(|chat| chat["chat"] == changed["chat"]).expect("the chat it is about");
+        let step = &chat["said"][changed["message"].as_u64().unwrap() as usize];
+        assert!(changed["because"].as_str().is_some_and(|why| !why.is_empty()), "no reason: {changed}");
+        assert_ne!(step["gives"], changed["gives"], "no change: {changed}");
     }
 }
 
@@ -100,18 +126,40 @@ fn an_unknown_agent_reads_as_it_did() {
 }
 
 #[test]
-#[ignore = "writes the events of every message into the fixture"]
+#[ignore = "writes the events of new messages and of changed ones"]
 fn record() {
+    let old = changes();
+    let mut changed = Vec::new();
     for provider in PROVIDERS {
         let mut chats = chats(provider);
         for chat in &mut chats {
             let mut agent = AcpNormalizer::default();
-            for step in chat["said"].as_array_mut().unwrap() {
-                step["gives"] = heard(&mut agent, provider, step).into();
+            let named = json!({"chat":chat["chat"]});
+            for (at, step) in chat["said"].as_array_mut().unwrap().iter_mut().enumerate() {
+                let gave = Value::from(heard(&mut agent, provider, step));
+                if step["gives"].is_null() {
+                    step["gives"] = gave;
+                } else if step["gives"] != gave {
+                    let because = change(&old, provider, &named, at).map_or(json!(""), |one| one["because"].clone());
+                    changed.push(json!({"provider":provider, "chat":named["chat"], "message":at, "because":because, "gives":gave}));
+                }
             }
         }
         std::fs::write(file(provider), written(&chats)).unwrap();
     }
+    std::fs::write(file("changed"), listed(&changed)).unwrap();
+}
+
+/// The changes, one line per event.
+fn listed(changes: &[Value]) -> String {
+    let rows = changes.iter().map(|one| {
+        let gives = one["gives"].as_array().unwrap().iter().map(|event| format!("\n    {event}")).collect::<Vec<_>>().join(",");
+        format!(
+            "{{\"provider\":{},\"chat\":{},\"message\":{},\n  \"because\":{},\n  \"gives\":[{gives}]}}",
+            one["provider"], one["chat"], one["message"], one["because"]
+        )
+    });
+    format!("[{}]\n", rows.collect::<Vec<_>>().join(",\n"))
 }
 
 /// One line per message and per event, so a difference names the event.

@@ -1,0 +1,11 @@
+[{"provider":"codex","chat":"the word Compacting said by the agent","message":1,
+  "because":"Only one agent reports a compaction with these words. From another they are its answer.",
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Compacting..."}]},
+{"provider":"codex","chat":"the word Compacting said by the agent","message":2,
+  "because":"Only one agent reports a compaction with these words. From another they are its answer.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"session.state","state":"idle","label":"Ready"}]}]

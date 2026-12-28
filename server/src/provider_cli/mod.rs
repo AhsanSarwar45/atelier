@@ -28,6 +28,7 @@ pub mod one_shot;
 pub mod plain;
 pub mod plugins;
 pub mod publishers;
+pub mod reader;
 pub mod releases;
 pub mod site;
 pub mod support;
@@ -53,6 +54,8 @@ pub trait CliAdapter: Send + Sync {
     fn bundled(&self) -> Option<&'static launch::Bundled>;
     /// How its agent is started for a chat.
     fn launch(&self, ask: &launch::Ask) -> Result<launch::Launch, String>;
+    /// What reads the agent of one chat: everything it says beyond ACP.
+    fn reader(&self) -> Box<dyn reader::Reader>;
 
     fn releases(&self) -> Support<dyn capabilities::Releases>;
     fn accounts(&self) -> Support<dyn capabilities::Accounts>;

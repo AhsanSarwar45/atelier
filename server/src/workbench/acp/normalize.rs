@@ -1,6 +1,5 @@
 //! Lossless ACP session updates translated once into Atelier's canonical events.
 
-use crate::provider_cli::adapters::claude::workflows;
 use super::super::protocol::{record_event_id, Event, EventKind};
 use super::super::store::CATALOGUE_BUILD;
 use chrono::Utc;
@@ -9,93 +8,45 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-/// Where the adapter puts a workflow's phases and agents
-/// (`scripts/claude-workflows.mjs`).
-const WORKFLOW_META: &str = "atelier.dev/workflow";
+use crate::provider_cli::reader::{AgentUsage, Ended, Plain, Reader, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::ProviderId;
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct TokenTally {
-    input: i64,
-    output: i64,
-    total: i64,
-    thinking: i64,
-    cache_read: i64,
-    cache_write: i64,
-    delegated: i64,
-}
-
-impl TokenTally {
-    fn number(value: &Value, field: &str) -> i64 {
-        value[field].as_i64().unwrap_or_default().max(0)
-    }
-
-    fn quota(value: &Value) -> Self {
-        let input = Self::number(value, "inputTokens");
-        let output = Self::number(value, "outputTokens");
-        let thinking = Self::number(value, "reasoningOutputTokens");
-        let cache_read = Self::number(value, "cachedInputTokens");
-        let cache_write = Self::number(value, "cachedWriteTokens");
-        let total = value
-            .get("totalTokens")
-            .and_then(Value::as_i64)
-            .unwrap_or(input + output + cache_read + cache_write)
-            .max(0);
-        Self {
-            input,
-            output,
-            total,
-            thinking,
-            cache_read,
-            cache_write,
-            delegated: 0,
+/// A content block as words, for the four ACP kinds that are words.
+///
+/// Text is itself. A link to a resource is the link: the user can follow
+/// it, and the machine note this used to become — the block's JSON under
+/// "ACP sent resource_link content" — is not something anyone can follow.
+/// A resource carried whole is its text under the name of where it came
+/// from, fenced, because a file quoted into a message is not the speaker's
+/// prose. Images and sound are not words; `content_image` takes the
+/// ones it can draw and the rest stay notes (bw-t26l.20).
+pub fn content_words(content: &Value) -> Option<String> {
+    match content["type"].as_str() {
+        Some("text") => content["text"].as_str().map(str::to_string),
+        Some("resource_link") => {
+            let uri = content["uri"].as_str().filter(|uri| !uri.is_empty())?;
+            let name = content["title"]
+                .as_str()
+                .or_else(|| content["name"].as_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(uri);
+            Some(format!("[{name}]({uri})"))
         }
-    }
-
-    fn prompt(value: &Value) -> Self {
-        Self {
-            input: Self::number(value, "inputTokens"),
-            output: Self::number(value, "outputTokens"),
-            total: Self::number(value, "totalTokens"),
-            thinking: Self::number(value, "thoughtTokens"),
-            cache_read: Self::number(value, "cachedReadTokens"),
-            cache_write: Self::number(value, "cachedWriteTokens"),
-            delegated: 0,
+        Some("resource") => {
+            let resource = &content["resource"];
+            let text = resource["text"].as_str()?;
+            match resource["uri"].as_str().filter(|uri| !uri.is_empty()) {
+                Some(uri) => Some(format!("{uri}\n\n```\n{text}\n```")),
+                None => Some(format!("```\n{text}\n```")),
+            }
         }
-    }
-
-    fn cost(value: &Value) -> Self {
-        Self {
-            input: Self::number(value, "input"),
-            output: Self::number(value, "output"),
-            total: Self::number(value, "total"),
-            thinking: Self::number(value, "thinking"),
-            cache_read: Self::number(value, "cacheRead"),
-            cache_write: Self::number(value, "cacheWrite"),
-            delegated: Self::number(value, "delegated"),
-        }
-    }
-
-    fn add(&mut self, next: &Self) {
-        self.input = self.input.saturating_add(next.input);
-        self.output = self.output.saturating_add(next.output);
-        self.total = self.total.saturating_add(next.total);
-        self.thinking = self.thinking.saturating_add(next.thinking);
-        self.cache_read = self.cache_read.saturating_add(next.cache_read);
-        self.cache_write = self.cache_write.saturating_add(next.cache_write);
-        self.delegated = self.delegated.saturating_add(next.delegated);
-    }
-
-    fn value(&self) -> Value {
-        json!({
-            "kind":"tokens", "input":self.input, "output":self.output,
-            "total":self.total, "thinking":self.thinking,
-            "cacheRead":self.cache_read, "cacheWrite":self.cache_write,
-            "delegated":self.delegated
-        })
+        _ => None,
     }
 }
 
 pub struct AcpNormalizer {
+    /// What reads the agent's own additions, and the provider it is for.
+    reader: Option<(String, Box<dyn Reader>)>,
     serial: u64,
     namespace_generated_ids: bool,
     turn_finished: bool,
@@ -106,12 +57,12 @@ pub struct AcpNormalizer {
     /// or the agent starting a turn of its own. A provider record that says
     /// the reply ended before then is about the reply before (bw-1fw6).
     prompted_at: Option<chrono::DateTime<Utc>>,
-    /// A turn the agent started by itself is going. Claude wakes when a
+    /// A turn the agent started by itself is going. An agent may wake when a
     /// background command ends or a wakeup fires, and that turn answers no
     /// prompt of ours, so the request lease that stands for every other turn
     /// is not there to say it is going: the chat read Ready while it ran
-    /// thirty-seven commands. The adapter passes on the CLI's own `running`
-    /// and `idle` for it (`scripts/claude-turn-phase.mjs`).
+    /// thirty-seven commands. The agent says when it begins and ends
+    /// ([`Turn`]).
     unprompted: bool,
     event_serial: Cell<u64>,
     stream_id: String,
@@ -164,7 +115,6 @@ pub struct AcpNormalizer {
     tool_starts: HashMap<String, Value>,
     subagent_tools: HashSet<String>,
     deferred_agents: HashMap<String, String>,
-    goose_tasks: HashMap<String, String>,
     agent_tools: HashMap<String, String>,
     agent_names: HashMap<String, String>,
     task_agents: HashMap<String, String>,
@@ -187,6 +137,7 @@ pub struct AcpNormalizer {
 impl Default for AcpNormalizer {
     fn default() -> Self {
         Self {
+            reader: None,
             serial: 0,
             namespace_generated_ids: false,
             turn_finished: false,
@@ -214,7 +165,6 @@ impl Default for AcpNormalizer {
             tool_starts: HashMap::new(),
             subagent_tools: HashSet::new(),
             deferred_agents: HashMap::new(),
-            goose_tasks: HashMap::new(),
             agent_tools: HashMap::new(),
             agent_names: HashMap::new(),
             task_agents: HashMap::new(),
@@ -260,14 +210,23 @@ impl AcpNormalizer {
      * Which subagent a call belongs to, for permission requests.
      *
      * A question arrives on a request of its own rather than in the update
-     * stream, but it is stamped with the same `parentToolUseId` the subagent's
-     * work is, so it is the same join and it is made the same way — a subagent's
+     * stream, but it is stamped with the same call the subagent's work is, so it is the same join and it is made the same way — a subagent's
      * first act is often the one it has to ask about, and a question that
      * waited for the work to prove the binding would be drawn before the
      * binding existed, naming nobody (bw-t26l.20).
      */
     pub fn agent_asking(&mut self, call: &str) -> String {
         self.agent_for_call(call.to_string())
+    }
+
+    /// The reader of this chat's agent, made when it first says something. An
+    /// agent whose provider is no longer here is read as plain ACP.
+    fn reader(&mut self, provider: &str) -> &mut dyn Reader {
+        if self.reader.as_ref().is_none_or(|(known, _)| known != provider) {
+            let reader = crate::provider_cli::find(&ProviderId::stored(provider)).map_or_else(|_| Box::new(Plain) as Box<dyn Reader>, |cli| cli.reader());
+            self.reader = Some((provider.to_string(), reader));
+        }
+        self.reader.as_mut().expect("made above").1.as_mut()
     }
 
     pub fn seed_usage(&mut self, cost: Option<&Value>) {
@@ -283,26 +242,10 @@ impl AcpNormalizer {
         self.namespace_generated_ids = true;
     }
 
-    fn turn_usage(raw: &Value) -> Option<(TokenTally, &'static str)> {
-        let model_usage = raw
-            .pointer("/_meta/quota/model_usage")
-            .and_then(Value::as_array);
-        if let Some(rows) = model_usage.filter(|rows| !rows.is_empty()) {
-            let mut total = TokenTally::default();
-            for row in rows {
-                total.add(&TokenTally::quota(&row["token_count"]));
-            }
-            return Some((total, "acp-accounting-quota"));
-        }
-        if let Some(tokens) = raw
-            .pointer("/_meta/quota/token_count")
-            .filter(|value| value.is_object())
-        {
-            return Some((TokenTally::quota(tokens), "acp-quota"));
-        }
-        raw["usage"]
-            .is_object()
-            .then(|| (TokenTally::prompt(&raw["usage"]), "acp-prompt"))
+    fn turn_usage(&mut self, provider: &str, raw: &Value) -> Option<(TokenTally, &'static str)> {
+        self.reader(provider)
+            .spent(raw)
+            .or_else(|| raw["usage"].is_object().then(|| (TokenTally::prompt(&raw["usage"]), "acp-prompt")))
     }
 
     fn add_agent_usage(
@@ -443,39 +386,6 @@ impl AcpNormalizer {
         if places.is_empty() { Value::Null } else { json!(places) }
     }
 
-    /// A content block as words, for the four ACP kinds that are words.
-    ///
-    /// Text is itself. A link to a resource is the link: the user can follow
-    /// it, and the machine note this used to become — the block's JSON under
-    /// "ACP sent resource_link content" — is not something anyone can follow.
-    /// A resource carried whole is its text under the name of where it came
-    /// from, fenced, because a file quoted into a message is not the speaker's
-    /// prose. Images and sound are not words; `content_image` takes the
-    /// ones it can draw and the rest stay notes (bw-t26l.20).
-    fn content_words(content: &Value) -> Option<String> {
-        match content["type"].as_str() {
-            Some("text") => content["text"].as_str().map(str::to_string),
-            Some("resource_link") => {
-                let uri = content["uri"].as_str().filter(|uri| !uri.is_empty())?;
-                let name = content["title"]
-                    .as_str()
-                    .or_else(|| content["name"].as_str())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or(uri);
-                Some(format!("[{name}]({uri})"))
-            }
-            Some("resource") => {
-                let resource = &content["resource"];
-                let text = resource["text"].as_str()?;
-                match resource["uri"].as_str().filter(|uri| !uri.is_empty()) {
-                    Some(uri) => Some(format!("{uri}\n\n```\n{text}\n```")),
-                    None => Some(format!("```\n{text}\n```")),
-                }
-            }
-            _ => None,
-        }
-    }
-
     /// A content block as an image, drawn from the block itself or from a
     /// resource carried whole whose bytes are an image. Anything else — sound,
     /// a PDF, a blob of an unnamed kind — has no drawing here and stays a note.
@@ -533,17 +443,6 @@ impl AcpNormalizer {
                 .unwrap_or_else(|| serde_json::to_string(value).unwrap_or_default()),
             _ => value.to_string(),
         }
-    }
-
-    fn agent_usage(update: &Value) -> (i64, i64, i64, Value, bool) {
-        let usage = &update["_meta"]["atelier.dev/usage"];
-        (
-            usage["seconds"].as_i64().unwrap_or_default().max(0),
-            usage["tokens"].as_i64().unwrap_or_default().max(0),
-            usage["calls"].as_i64().unwrap_or_default().max(0),
-            usage.get("model").cloned().unwrap_or(Value::Null),
-            usage["includedInPromptUsage"].as_bool().unwrap_or(false),
-        )
     }
 
     fn complete_message(
@@ -779,7 +678,7 @@ impl AcpNormalizer {
     /// What a turn means when the runtime it was running on has gone.
     ///
     /// An agent has no way to tell a stream that ended from a stream that was
-    /// cut: the socket closes either way, and goose reports `end_turn` for
+    /// cut: the socket closes either way, and it reports `end_turn` for
     /// both. So a local runtime that dies mid-answer produces a turn that
     /// looks finished — a half-written answer presented as the whole of it,
     /// and the chat titled from the fragment. Nothing in the protocol carries
@@ -930,22 +829,17 @@ impl AcpNormalizer {
             .collect()
     }
 
-    fn session_info(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
+    fn session_info(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Vec<Event> {
         // Metadata has the same ownership as messages and tools. A subagent's
         // status, cycle or settings cannot alter the parent's turn, even if
         // the subagent has finished and this notification arrived late. Subagent
         // lifecycle is carried by the shared subagent updates instead.
-        if self.parent_tool_call(raw).is_some() {
+        if self.parent_tool_call(raw, said).is_some() {
             return Vec::new();
         }
         let update = &raw["update"];
         let mut events = Vec::new();
-        if !self.turn_finished
-            && update
-                .pointer("/_meta/atelier/turnPhase")
-                .and_then(Value::as_str)
-                == Some("waiting_for_agents")
-        {
+        if !self.turn_finished && said.turn == Some(Turn::WaitsForAgents) {
             self.waiting_for_agents = true;
             // The parent's result ended its answer, not its subagents' lanes.
             let roots: Vec<_> = self
@@ -977,22 +871,20 @@ impl AcpNormalizer {
             }
             events.extend(self.says_standing(session_id, provider, raw));
         }
-        let cycle = update.pointer("/_meta/atelier/cycle").and_then(Value::as_str);
-        match cycle {
-            // A cycle with no prompt of ours behind it is a turn the agent
-            // began itself. One inside our prompt, including the followups of
-            // a turn waiting for its subagents, belongs to that prompt and
-            // changes nothing.
-            Some("running") if !self.suppress_local_user && !self.unprompted => {
+        match said.turn {
+            // One that begins with no prompt of ours behind it is a turn the
+            // agent began itself. One inside our prompt, including the
+            // followups of a turn waiting for its subagents, belongs to that
+            // prompt and changes nothing.
+            Some(Turn::Began) if !self.suppress_local_user && !self.unprompted => {
                 self.unprompted = true;
                 self.turn_finished = false;
                 self.waiting_for_agents = false;
                 self.prompted_at = Some(Utc::now());
             }
-            // The CLI's turn-over signal. Only the agent's own turn ends on
-            // it: a prompt waiting for its subagents sees one per followup
-            // and is still running.
-            Some("idle") if self.unprompted => {
+            // Only the agent's own turn ends on this: a prompt waiting for its
+            // subagents sees one per followup and is still running.
+            Some(Turn::Over) if self.unprompted => {
                 let mut end = raw.clone();
                 end["stopReason"] = json!("end_turn");
                 end["_meta"] = Value::Null;
@@ -1009,107 +901,11 @@ impl AcpNormalizer {
                 json!({"type":"provider.message","signal":signal}),
             ));
         }
-        if let Some(report) = update.pointer("/_meta/jetbrains/air/agentFileChangeReport") {
-            let status = report["status"].as_str().unwrap_or("unavailable");
-            let paths = report["paths"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_default();
-            let text = if status == "reported" {
-                format!(
-                    "Provider reported {} changed file{}",
-                    paths.len(),
-                    if paths.len() == 1 { "" } else { "s" }
-                )
-            } else {
-                format!("Provider file-change report was {status}")
-            };
-            events.push(self.opaque_note(
-                session_id,
-                provider,
-                raw,
-                "acp/agent-file-change-report",
-                text,
-                report,
-            ));
+        if let Some(note) = &said.note {
+            events.push(self.opaque_note(session_id, provider, raw, &note.kind, note.text.clone(), &note.body));
         }
-        if let Some(status) = update.pointer("/_meta/codex/threadStatus") {
-            let waiting = status["activeFlags"].as_array().is_some_and(|flags| {
-                flags.iter().any(|flag| {
-                    matches!(
-                        flag.as_str(),
-                        Some("waitingOnApproval" | "waitingOnUserInput")
-                    )
-                })
-            });
-            let (state, label) = match status["type"].as_str() {
-                Some("active") if waiting => ("waiting_permission", "Needs input"),
-                Some("active") => ("thinking", "Working"),
-                Some("systemError") => ("errored", "Failed"),
-                Some("notLoaded") => ("dormant", "Asleep"),
-                _ => ("idle", "Ready"),
-            };
-            // A typed terminal state is an ending, even if the prompt RPC
-            // never returns. Unknown metadata remains non-authoritative.
-            let ended = self.turn_is_open()
-                && matches!(status["type"].as_str(), Some("idle" | "systemError" | "notLoaded"));
-            if ended {
-                let mut end = raw.clone();
-                end["stopReason"] = json!("end_turn");
-                // Final accounting belongs to the eventual prompt response.
-                end["_meta"] = Value::Null;
-                events.extend(self.finish_turn(session_id, provider, &end));
-                if state != "idle" {
-                    self.outcome = json!({"state":state,"label":label});
-                    if let Some(last) = events.last_mut() {
-                        last.fields.insert("state".into(), json!(state));
-                        last.fields.insert("label".into(), json!(label));
-                    }
-                }
-            }
-            // Anything this build has no word for lands on Ready, which is a
-            // reasonable floor for a chat at rest and a lie about one that is
-            // working: it stopped the clock, dropped the row out of the working
-            // list, and left nothing after it to put either right. So the floor
-            // is only taken when there is no turn to contradict it (bw-xfb4).
-            if !ended && (!self.turn_finished || !matches!(state, "thinking" | "waiting_permission"))
-                && (state != "idle" || !self.turn_is_open())
-            {
-                events.push(self.envelope(
-                    session_id,
-                    provider,
-                    raw,
-                    json!({
-                        "type":"session.state","state":state,"label":label,"acp":update
-                    }),
-                ));
-            }
-        } else if update.pointer("/_meta/codex/closed") == Some(&Value::Bool(true))
-            || update.pointer("/_meta/codex/archived") == Some(&Value::Bool(true))
-        {
-            events.push(self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"session.state","state":"dormant","label":"Asleep","acp":update
-                }),
-            ));
-        } else if update.pointer("/_meta/codex/archived") == Some(&Value::Bool(false))
-            && !self.turn_is_open()
-        {
-            // Not archived is a fact about filing, not about work. It published
-            // Ready outright, so an adapter that mentioned archival while a turn
-            // ran drew the chat as finished — with the turn still going, and
-            // nothing after it to correct the word (bw-xfb4).
-            events.push(self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"session.state","state":"idle","label":"Ready","acp":update
-                }),
-            ));
+        if let Some(standing) = said.standing {
+            events.extend(self.agent_standing(session_id, provider, raw, standing));
         }
         // A title or a clock, either alone. ACP's one activity timestamp rides
         // on this notification (`SessionInfoUpdate.updatedAt`), and an agent
@@ -1130,9 +926,9 @@ impl AcpNormalizer {
                 }),
             ));
         }
-        // A cycle is a fact for the status and nothing for the record: two of
-        // them a turn would each leave a note saying metadata changed.
-        if events.is_empty() && cycle.is_none() {
+        // Where the turn is is a fact for the status and nothing for the record:
+        // two of them a turn would each leave a note saying metadata changed.
+        if events.is_empty() && matches!(said.turn, None | Some(Turn::WaitsForAgents)) {
             events.push(self.opaque_note(
                 session_id,
                 provider,
@@ -1145,55 +941,59 @@ impl AcpNormalizer {
         events
     }
 
-    /// The agent's own name for its tool, when it sends one.
-    ///
-    /// Kept apart from the fallback below because the two are not the same
-    /// fact. This is the tool's name as its own kit knows it, and nothing may
-    /// overrule it; what follows is this build reading a call that arrived
-    /// with no name at all.
-    fn provider_tool_name(update: &Value) -> Option<String> {
-        if let Some(name) = update
-            .pointer("/_meta/claudeCode/toolName")
-            .and_then(Value::as_str)
-        {
-            return Some(name.to_string());
-        }
-        if let Some(name) = update
-            .pointer("/_meta/codex/collaboration/tool")
-            .and_then(Value::as_str)
-        {
-            return Some(
-                match name {
-                    "spawn" => "spawn_agent",
-                    "wait" => "wait_agent",
-                    "sendMessage" | "send_message" => "send_message",
-                    other => other,
+    /// The agent's program saying what the whole chat is doing.
+    fn agent_standing(&mut self, session_id: &str, provider: &str, raw: &Value, said: Standing) -> Vec<Event> {
+        let Standing { state, label, ends_turn } = said;
+        let mut events = Vec::new();
+        if ends_turn && self.turn_is_open() {
+            let mut end = raw.clone();
+            end["stopReason"] = json!("end_turn");
+            // Final accounting belongs to the eventual prompt response.
+            end["_meta"] = Value::Null;
+            events.extend(self.finish_turn(session_id, provider, &end));
+            if state != "idle" {
+                self.outcome = json!({"state":state,"label":label});
+                if let Some(last) = events.last_mut() {
+                    last.fields.insert("state".into(), json!(state));
+                    last.fields.insert("label".into(), json!(label));
                 }
-                .to_string(),
-            );
+            }
+            return events;
         }
-        if let Some(name) = update
-            .pointer("/_meta/goose/toolCall/toolName")
-            .and_then(Value::as_str)
-        {
-            return Some(name.to_string());
+        // Ready is only believed when there is no turn to contradict it. A
+        // state this build has no word for lands there, and so does a chat
+        // that was only filed: over a turn still going it stopped the clock,
+        // dropped the row out of the working list, and left nothing after it to
+        // put either right (bw-xfb4).
+        let works = matches!(state, "thinking" | "waiting_permission");
+        if (!self.turn_finished || !works) && (state != "idle" || !self.turn_is_open()) {
+            events.push(self.envelope(
+                session_id,
+                provider,
+                raw,
+                json!({"type":"session.state","state":state,"label":label,"acp":raw["update"]}),
+            ));
         }
-        None
+        events
     }
 
-    fn tool_name(update: &Value) -> String {
-        Self::provider_tool_name(update)
-            .unwrap_or_else(|| update["title"].as_str().unwrap_or("Tool").to_string())
+    /// The name of a call: the agent's own where it says one, else the title.
+    fn tool_name(update: &Value, said: &Said) -> String {
+        said.call.name.clone().unwrap_or_else(|| update["title"].as_str().unwrap_or("Tool").to_string())
+    }
+
+    fn tool_title(update: &Value, said: &Said) -> Value {
+        said.call.title.as_ref().map_or_else(|| update["title"].clone(), |title| json!(title))
     }
 
     /// What a call is, for an agent that names its tools in prose.
     ///
-    /// Claude stamps its tool's own name on every call, and every sentence
-    /// rule downstream dispatches on that name. Codex and Goose send a human
-    /// title instead — "Editing files", or the command itself — so the name
+    /// Some agents put their tool's own name on every call, and every sentence
+    /// rule downstream dispatches on that name. Others send a human title
+    /// instead — "Editing files", or the command itself — so the name
     /// the rules were handed matched nothing, and the row fell all the way to
     /// the raw form: the arguments as a `key: value` dump under the word
-    /// "asked", with no verb, no mark and no colour, beside a Claude chat that
+    /// "asked", with no verb, no mark and no colour, beside another chat that
     /// said "Read part of provider.rs" for the very same work (bw-rg6p).
     ///
     /// ACP already says what a call IS, and the arguments say what it was
@@ -1228,8 +1028,8 @@ impl AcpNormalizer {
 
     /// Read a call the agent left in prose as the call it is.
     ///
-    /// The path is copied to the key the rules read it by. Codex sends a read
-    /// as `path`, and the file a call touched arrives more often in
+    /// The path is copied to the key the rules read it by. An agent may send a
+    /// read as `path`, and the file a call touched arrives more often in
     /// `locations` than in the arguments at all, so a row named `Read` with
     /// neither would say "Read a file" about a file it could name.
     fn read_as_a_known_call(started: &mut Value, provider_named: bool) {
@@ -1270,12 +1070,12 @@ impl AcpNormalizer {
     /// absence straight through wrote `"input": null` into the record and took
     /// the whole transcript down on the first row that had no arguments yet
     /// (bw-t26l.20).
-    fn tool_input(&self, update: &Value) -> Value {
+    fn tool_input(&self, update: &Value, said: &Said) -> Value {
         let mut input = match update["rawInput"].clone() {
             Value::Object(fields) => Value::Object(fields),
             _ => json!({}),
         };
-        if Self::tool_name(update) == "wait_agent" {
+        if said.call.name.as_deref() == Some("wait_agent") {
             let missing_target = input
                 .get("target")
                 .and_then(Value::as_str)
@@ -1294,34 +1094,10 @@ impl AcpNormalizer {
         input
     }
 
-    fn tool_title(update: &Value, name: &str) -> Value {
-        if update.pointer("/_meta/codex/collaboration/tool").is_some() {
-            json!(name)
-        } else {
-            update["title"].clone()
-        }
-    }
-
-    fn goose_background_task_id(summary: &str) -> Option<&str> {
-        let id = summary
-            .strip_prefix("Task ")?
-            .split_once(" started in background:")?
-            .0;
-        let (day, ordinal) = id.split_once('_')?;
-        (day.len() == 8
-            && day.chars().all(|ch| ch.is_ascii_digit())
-            && !ordinal.is_empty()
-            && ordinal.chars().all(|ch| ch.is_ascii_digit()))
-        .then_some(id)
-    }
-
-    fn parent_tool_call(&mut self, raw: &Value) -> Option<String> {
+    fn parent_tool_call(&mut self, raw: &Value, said: &Said) -> Option<String> {
         let thread = raw["sessionId"].as_str().unwrap_or("root");
-        match raw["update"]
-            .pointer("/_meta/claudeCode/parentToolUseId")
-            .and_then(Value::as_str)
-        {
-            Some(call) => Some(self.agent_for_call(call.to_string())),
+        match &said.parent_call {
+            Some(call) => Some(self.agent_for_call(call.clone())),
             None => self.agent_tools.get(thread).cloned(),
         }
     }
@@ -1330,21 +1106,20 @@ impl AcpNormalizer {
      * Which subagent a call belongs to, for a native subagent whose call
      * the SDK never announced.
      *
-     * Claude's own subagents arrive twice over: once as `subagent_spawned`,
-     * which names a session of its own, and then as work stamped with the
-     * `Task` call that started it — a call for which no `tool_call` is ever
-     * sent. The two strings are different and nothing in either update joins
+     * A subagent may arrive twice over: once as `subagent_spawned`, which
+     * names a session of its own, and then as work stamped with the call that
+     * started it — a call for which no `tool_call` is ever sent. The two strings are different and nothing in either update joins
      * them, so read by the agent's id the subagent's pane opened on nothing
      * (measured against a real chat, 2026-09-03: agent `a631a0e9…`, rows
-     * stamped `toolu_01KzuX…`). The join is only stated at the end, in the
-     * finished call's `toolResponse.agentId`, which is far too late for the
+     * stamped `toolu_01KzuX…`). The join is only stated at the end, with the
+     * finished call ([`Said::started_agent`]), which is far too late for the
      * rows already drawn.
      *
      * So an unannounced call, arriving while exactly one spawned agent is
      * unclaimed, IS that agent's call. Where more than one is out at once the
      * guess would be a coin toss, and it is not made: those rows keep the call
-     * they came with, as they did before, until `toolResponse.agentId` says
-     * which was which.
+     * they came with, as they did before, until the finished call says which
+     * was which.
      */
     fn agent_for_call(&mut self, call: String) -> String {
         if let Some(agent) = self.task_agents.get(&call) {
@@ -1367,7 +1142,7 @@ impl AcpNormalizer {
      * Nothing in the stream states it. A `tool_call_update` for a `Task` that
      * is still running carries an empty content list, so the summary built
      * from that content is the empty string and the line is never drawn —
-     * measured against the pinned claude adapter on 2026-09-03, where every
+     * measured on 2026-09-03, where every
      * one of a turn's seven in-flight updates summarised to nothing and a
      * subagent that ran for four minutes said not a word about itself
      * (bw-t26l.20).
@@ -1630,10 +1405,10 @@ impl AcpNormalizer {
      *   already complete, read first-hand off the process before it reached
      *   here (`with_terminal_output`), and there is nothing to assemble.
      * - **The agent holds it**, because that provider runs its own shell.
-     *   Then the facts arrive scattered, and measured against the bundled
-     *   Claude adapter on 2026-09-04 they arrive in three separate messages:
+     *   Then the facts arrive scattered ([`Said::terminal`]), and measured on
+     *   2026-09-04 they arrive in three separate messages:
      *   the terminal is NAMED on the pending call, what it printed comes on an
-     *   update carrying `_meta.terminal_output` and no content at all, and the
+     *   update with no content at all, and the
      *   exit code comes on the close, by which time the output is no longer available again.
      *
      * So the pieces are remembered per call and merged, newest reading first,
@@ -1645,14 +1420,9 @@ impl AcpNormalizer {
      * The command line and the directory come from the call's own start, which
      * is the only message that ever states them.
      */
-    fn terminal_of(&mut self, id: &str, update: &Value, content: Option<&Value>) -> Value {
-        let meta = &update["_meta"];
-        let named = |row: &Value| row["terminal_id"].as_str() == Some(id);
-        let printed = &meta["terminal_output"];
-        let exit = &meta["terminal_exit"];
-        let told = named(&meta["terminal_info"]) || named(printed) || named(exit);
+    fn terminal_of(&mut self, id: &str, said: &Said, content: Option<&Value>) -> Value {
         let Some(mut run) = content.cloned().or_else(|| {
-            told.then(|| json!({"type":"terminal","terminalId":id,"command":"","cwd":"",
+            said.terminal.is_some().then(|| json!({"type":"terminal","terminalId":id,"command":"","cwd":"",
                     "output":"","truncated":false,"exitCode":Value::Null,"signal":Value::Null,
                     "seconds":0.0,"running":true}))
         }) else {
@@ -1661,14 +1431,12 @@ impl AcpNormalizer {
             // update that says the output has gone away.
             return self.terminals.get(id).cloned().unwrap_or(Value::Null);
         };
-        if named(printed) {
-            if let Some(data) = printed["data"].as_str() {
-                run["output"] = json!(data);
-            }
+        if let Some(printed) = said.terminal.as_ref().and_then(|terminal| terminal.printed.as_ref()) {
+            run["output"] = json!(printed);
         }
-        if named(exit) {
-            run["exitCode"] = exit["exit_code"].clone();
-            run["signal"] = exit["signal"].clone();
+        if let Some(exit) = said.terminal.as_ref().and_then(|terminal| terminal.exit.as_ref()) {
+            run["exitCode"] = exit.code.clone();
+            run["signal"] = exit.signal.clone();
             run["running"] = json!(false);
         }
         let started = self.tool_starts.get(id);
@@ -1722,13 +1490,8 @@ impl AcpNormalizer {
      * closes, and the panel that exists to say what a chat has out there had
      * nothing on it (bw-t26l.20).
      *
-     * The launch itself is stated, though, in the tool's own answer rather than
-     * in its prose: a shell command left running carries
-     * `toolResponse.backgroundTaskId`, and everything else the SDK launches
-     * asynchronously carries `status: "async_launched"` beside its `taskId` and
-     * `taskType`. Both measured against the pinned claude adapter on
-     * 2026-09-03, on a turn that left one command running and launched one
-     * workflow.
+     * An agent may state the launch itself, though, with the tool's own answer
+     * ([`Said::left_running`]).
      *
      * A row this opens stays open. Nothing on this wire ever says the work
      * ended — saying it did, on a timer or on a guess, would be the one claim a
@@ -1739,18 +1502,14 @@ impl AcpNormalizer {
      * and it already has a row of its own from the call that sent it. A second
      * row for the same work would be the panel double-counting.
      */
-    fn work_left_running(&mut self, id: &str, update: &Value, title: &str) -> Option<Value> {
+    fn work_left_running(&mut self, id: &str, said: &Said, title: &str) -> Option<Value> {
         if self.subagent_tools.contains(id) || self.task_agents.contains_key(id) {
             return None;
         }
-        let answer = update.pointer("/_meta/claudeCode/toolResponse")?;
-        let row = crate::provider_cli::adapters::claude::history::handed_off(answer, id, title)?;
+        let left = said.left_running.as_ref()?;
         // The same answer is repeated on every ping about the call, and on the
         // close as well. One handover, one row.
-        if !self.left_running.insert(row["agentId"].as_str()?.to_string()) {
-            return None;
-        }
-        Some(row)
+        self.left_running.insert(left.id.clone()).then(|| left.row(id, title))
     }
 
     /// One compaction upsert, read as ACP defines it.
@@ -1791,56 +1550,6 @@ impl AcpNormalizer {
         self.says_standing(session_id, provider, raw)
     }
 
-    /// The compaction an adapter could only say in words, read back as the
-    /// update it would have sent.
-    ///
-    /// ACP's compaction kinds are unstable -- `schema/v2/schema.unstable.json`,
-    /// "**UNSTABLE** This capability is not part of the spec yet, and may be
-    /// removed or changed at any point" -- so an adapter built before them has
-    /// nowhere to put a compaction and reports it as agent message text instead. The
-    /// one shipped for Claude switches on the SDK's structured signal and then
-    /// throws that structure away at the ACP boundary:
-    ///
-    /// ```js
-    /// case "status":
-    ///   if (E.status === "compacting")           -> agent_message_chunk "Compacting..."
-    ///   else if (E.compact_result === "success") -> "\n\nCompacting completed."
-    ///   else if (E.compact_result === "failed")  -> "\n\nCompacting failed" + reason
-    /// ```
-    ///
-    /// Left as words, those chunks are appended to whatever message is open, so
-    /// a fold lands in the middle of the agent's last sentence: measured on one
-    /// real chat as nine "Compacting..." glued to the end of "Let me follow the
-    /// existing spec's shape." (bw-ryh3.1).
-    ///
-    /// This is the only place any provider's English is read, and it exists to
-    /// be deleted. The day that adapter sends `compaction_update` itself, the
-    /// arm that calls this goes and nothing else here changes.
-    ///
-    /// The id leads with `_`, which the schema reserves for exactly this:
-    /// "Values beginning with `_` are reserved for implementation-specific
-    /// extensions."
-    fn compaction_stand_in(content: &Value) -> Option<Value> {
-        const STOOD_IN: &str = "_claude-acp-stand-in";
-        let said = Self::content_words(content)?;
-        let said = said.trim();
-        if said == "Compacting..." {
-            return Some(json!({"compactionId":STOOD_IN, "status":"in_progress"}));
-        }
-        if said == "Compacting completed." {
-            return Some(json!({"compactionId":STOOD_IN, "status":"completed"}));
-        }
-        // "." when the SDK gave no reason, ": <reason>" when it did.
-        // Anything else that merely starts with those words is the agent
-        // talking about compaction, not the adapter reporting one.
-        let why = said.strip_prefix("Compacting failed")?;
-        if why == "." {
-            return Some(json!({"compactionId":STOOD_IN, "status":"failed", "error":Value::Null}));
-        }
-        let why = why.strip_prefix(':')?.trim();
-        Some(json!({"compactionId":STOOD_IN, "status":"failed", "error":why}))
-    }
-
     fn message_chunk(
         &mut self,
         session_id: &str,
@@ -1848,8 +1557,9 @@ impl AcpNormalizer {
         raw: &Value,
         role: &str,
         content: &Value,
+        said: &Said,
     ) -> Vec<Event> {
-        if Self::content_words(content).is_none() && Self::content_image(content).is_none() {
+        if content_words(content).is_none() && Self::content_image(content).is_none() {
             let content_kind = content["type"].as_str().unwrap_or("unknown");
             return vec![self.opaque_note(
                 session_id,
@@ -1862,7 +1572,7 @@ impl AcpNormalizer {
         }
         let mut events = Vec::new();
         let thread = raw["sessionId"].as_str().unwrap_or("root");
-        let parent = self.parent_tool_call(raw);
+        let parent = self.parent_tool_call(raw, said);
         if role == "assistant" && parent.is_none() {
             self.waiting_for_agents = false;
         }
@@ -1880,7 +1590,7 @@ impl AcpNormalizer {
                 .as_ref()
                 .filter(|id| self.subagent_tools.contains(*id))
             {
-                if let Some(text) = Self::content_words(content) {
+                if let Some(text) = content_words(content) {
                     self.deferred_agents
                         .entry(agent.clone())
                         .or_default()
@@ -1936,7 +1646,7 @@ impl AcpNormalizer {
             let standing = self.says_standing(session_id, provider, raw);
             events.extend(standing);
         }
-        if let Some(text) = Self::content_words(content) {
+        if let Some(text) = content_words(content) {
             if role == "assistant" {
                 self.message_text
                     .entry(id.clone())
@@ -1997,9 +1707,10 @@ impl AcpNormalizer {
         provider: &str,
         raw: &Value,
         text: &str,
+        said: &Said,
     ) -> Vec<Event> {
         let thread = raw["sessionId"].as_str().unwrap_or("root");
-        let parent = self.parent_tool_call(raw);
+        let parent = self.parent_tool_call(raw, said);
         if parent.is_none() {
             self.waiting_for_agents = false;
         }
@@ -2042,7 +1753,8 @@ impl AcpNormalizer {
 
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         let mut events = Vec::new();
-        for event in self.update_inner(session_id, provider, raw) {
+        let said = self.reader(provider).read(&raw["update"]);
+        for event in self.update_inner(session_id, provider, raw, &said) {
             let status = (event.kind == EventKind::ProviderMessage)
                 .then(|| event.fields.get("signal"))
                 .flatten()
@@ -2060,24 +1772,17 @@ impl AcpNormalizer {
         events
     }
 
-    fn update_inner(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
+    fn update_inner(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Vec<Event> {
         let update = &raw["update"];
+        // A compaction the agent could only say in words is read as the update
+        // it would have sent.
+        if let Some(compaction) = &said.compaction {
+            return self.compaction_update(session_id, provider, raw, compaction);
+        }
         match update["sessionUpdate"].as_str() {
             Some("user_message_chunk") if self.suppress_local_user => Vec::new(),
-            Some("user_message_chunk") => self.message_chunk(session_id, provider, raw, "user", &update["content"]),
-            // A compaction the adapter could only say in the agent's own voice
-            // is turned into the update it would have sent, and then read by
-            // the one arm below. See {@link Self::compaction_stand_in}.
-            Some("agent_message_chunk")
-                if Self::compaction_stand_in(&update["content"]).is_some() =>
-            {
-                let stood_in = Self::compaction_stand_in(&update["content"]).unwrap_or_default();
-                self.compaction_update(session_id, provider, raw, &stood_in)
-            }
-            Some("agent_message_chunk") => self.message_chunk(session_id, provider, raw, "assistant", &update["content"]),
-            // ACP's own compaction kinds, which are what every adapter is read
-            // through -- the one above translates INTO these rather than
-            // around them (bw-ryh3.1).
+            Some("user_message_chunk") => self.message_chunk(session_id, provider, raw, "user", &update["content"], said),
+            Some("agent_message_chunk") => self.message_chunk(session_id, provider, raw, "assistant", &update["content"], said),
             Some("compaction_update") => self.compaction_update(session_id, provider, raw, update),
             // The summary a compaction retains, streamed a block at a time. It
             // is the fold's own product, not the agent answering, so it never
@@ -2089,27 +1794,25 @@ impl AcpNormalizer {
             // a file by quoting it, or by linking to it, had the whole thought
             // dropped on the floor: no thinking row, no note, nothing to say
             // one had been sent (bw-t26l.20).
-            Some("agent_thought_chunk") => Self::content_words(&update["content"])
-                .map(|text| self.thinking_chunk(session_id, provider, raw, &text))
+            Some("agent_thought_chunk") => content_words(&update["content"])
+                .map(|text| self.thinking_chunk(session_id, provider, raw, &text, said))
                 .unwrap_or_default(),
             Some("tool_call") => {
                 let id = update["toolCallId"].as_str().unwrap_or_default().to_string();
                 self.open_tools.insert(id.clone());
-                let provider_named = Self::provider_tool_name(update);
-                let name = Self::tool_name(update);
-                let input = self.tool_input(update);
-                let title = Self::tool_title(update, &name);
-                let parent = self.parent_tool_call(raw);
+                let name = Self::tool_name(update, said);
+                let input = self.tool_input(update, said);
+                let title = Self::tool_title(update, said);
+                let parent = self.parent_tool_call(raw, said);
                 // What ACP itself says this call is, and where it touched.
                 // Both were dropped: the row's whole classification came from
                 // guessing at the tool's NAME, so an agent whose shell tool is
                 // not called `Bash` had its command drawn as a `key: value`
                 // form, and a call that named the files it read named them to
                 // nobody (bw-t26l.20).
-                let mut started = json!({"type":"tool.started","toolCallId":id,"name":name.clone(),"title":title.clone(),"parentToolCallId":parent.clone(),"input":input.clone(),
+                let mut started = json!({"type":"tool.started","toolCallId":id,"name":name,"title":title.clone(),"parentToolCallId":parent.clone(),"input":input,
                     "acpKind":update["kind"], "locations":Self::locations(update), "acp":update});
-                Self::read_as_a_known_call(&mut started, provider_named.is_some());
-                let name = started["name"].as_str().unwrap_or(&name).to_string();
+                Self::read_as_a_known_call(&mut started, said.call.name.is_some());
                 self.tool_starts.insert(id.clone(), started.clone());
                 let mut events = vec![self.envelope(session_id, provider, raw, started)];
                 // A subagent's own call is the subagent's business: it is drawn on
@@ -2125,13 +1828,7 @@ impl AcpNormalizer {
                     let says = title.as_str().unwrap_or_default().to_string();
                     events.extend(self.doing_now(session_id, provider, raw, &under, &says));
                 }
-                let subagent = update
-                    .pointer("/_meta/claudeCode/subagent")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                    || update.pointer("/_meta/codex/subagent").is_some()
-                    || name == "delegate";
-                if subagent {
+                if let Some(subagent) = &said.subagent {
                     self.subagent_tools.insert(id.clone());
                     events.push(self.envelope(
                         session_id,
@@ -2139,12 +1836,8 @@ impl AcpNormalizer {
                         raw,
                         json!({
                             "type":"agent.started","agentId":id,"toolCallId":id,"kind":"subagent",
-                            "what":input["instructions"].as_str().or_else(||update["title"].as_str()).unwrap_or("Delegated task"),
-                            "agentType":update.pointer("/_meta/codex/subagent/name")
-                                .or_else(||update.pointer("/_meta/claudeCode/subagentType"))
-                                .or_else(||input.get("source")),
-                            "model":update.pointer("/_meta/codex/subagent/model").or_else(||input.get("model")),
-                            "effort":input.get("effort")
+                            "what":subagent.task.as_deref().or_else(||update["title"].as_str()).unwrap_or("Delegated task"),
+                            "agentType":subagent.agent_type, "model":subagent.model, "effort":subagent.effort
                         }),
                     ));
                 }
@@ -2179,16 +1872,12 @@ impl AcpNormalizer {
             Some("tool_call_update") => {
                 let id = update["toolCallId"].as_str().unwrap_or_default().to_string();
                 let status = update["status"].as_str().unwrap_or("in_progress");
-                // The SDK finally says which call started which native subagent.
-                // Late for the rows already drawn — `agent_for_call` guesses so
-                // they are not lost — but it settles the question for the rest,
-                // and it is the only place the two ids are ever stated together.
-                if let Some(agent) = update
-                    .pointer("/_meta/claudeCode/toolResponse/agentId")
-                    .and_then(Value::as_str)
-                    .filter(|agent| !agent.is_empty())
-                {
-                    self.task_agents.insert(id.clone(), agent.to_string());
+                // Which call started which subagent, said at last. Late for the
+                // rows already drawn — `agent_for_call` guesses so they are not
+                // lost — but it settles the question for the rest, and it is the
+                // only place the two ids are ever stated together.
+                if let Some(agent) = &said.started_agent {
+                    self.task_agents.insert(id.clone(), agent.clone());
                     self.unbound_agents.retain(|out| out != agent);
                 }
                 // Where a call touched usually arrives on a later ping than
@@ -2204,7 +1893,7 @@ impl AcpNormalizer {
                 if !update["rawInput"].is_null() || states_more {
                     if let Some(mut started) = self.tool_starts.get(&id).cloned() {
                         if !update["rawInput"].is_null() {
-                            let refined = self.tool_input(update);
+                            let refined = self.tool_input(update, said);
                             if let (Some(current), Some(addition)) = (started["input"].as_object_mut(), refined.as_object()) {
                                 current.extend(addition.clone());
                             } else {
@@ -2218,18 +1907,16 @@ impl AcpNormalizer {
                         // alone gave a call whose second ping carried no title
                         // the literal word "Tool", overwriting the name the
                         // opening ping had already settled (bw-rg6p).
-                        let provider_named = Self::provider_tool_name(update);
-                        if let Some(named) = provider_named.as_deref() {
+                        if let Some(named) = &said.call.name {
                             started["name"] = json!(named);
                         } else if let Some(title) = update["title"].as_str() {
                             started["name"] = json!(title);
                         }
-                        let name = started["name"].as_str().unwrap_or("Tool").to_string();
-                        if !update["title"].is_null() { started["title"] = Self::tool_title(update, &name); }
+                        if !update["title"].is_null() { started["title"] = Self::tool_title(update, said); }
                         // Read again, not once: the arguments and the places a
                         // call touched are exactly what arrives late, and they
                         // are what a call is named from.
-                        Self::read_as_a_known_call(&mut started, provider_named.is_some());
+                        Self::read_as_a_known_call(&mut started, said.call.name.is_some());
                         started["acp"] = update.clone();
                         self.tool_starts.insert(id.clone(), started.clone());
                         // A subagent's command arrives twice: once as a bare
@@ -2245,25 +1932,17 @@ impl AcpNormalizer {
                     }
                 }
                 if self.subagent_tools.contains(&id) {
-                    if let Some(agent_type) = update.pointer("/rawInput/subagent_type").and_then(Value::as_str)
-                        .or_else(|| update.pointer("/_meta/claudeCode/subagentType").and_then(Value::as_str)) {
-                        refinements.push(self.envelope(session_id, provider, raw, json!({"type":"agent.identified","agentId":id,"agentType":agent_type})));
+                    if let Some(subagent) = &said.subagent {
+                        refinements.push(self.envelope(session_id, provider, raw, json!({"type":"agent.identified","agentId":id,"agentType":subagent.agent_type})));
                     }
                 }
                 let summary = update["content"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .filter_map(|row| row.get("content").and_then(Self::content_words))
+                    .filter_map(|row| row.get("content").and_then(content_words))
                     .collect::<Vec<_>>()
                     .join("\n");
-                let started_name = self.tool_starts.get(&id)
-                    .and_then(|started| started["name"].as_str())
-                    .unwrap_or_default()
-                    .to_string();
-                let started_input = self.tool_starts.get(&id)
-                    .map(|started| started["input"].clone())
-                    .unwrap_or(Value::Null);
                 let started_title = self.tool_starts.get(&id)
                     .and_then(|started| started["title"].as_str())
                     .unwrap_or_default()
@@ -2299,7 +1978,7 @@ impl AcpNormalizer {
                     .flatten()
                     .find(|row| row["type"] == "terminal" && row["command"].is_string())
                     .cloned();
-                let mut terminal = self.terminal_of(&id, update, block.as_ref());
+                let mut terminal = self.terminal_of(&id, said, block.as_ref());
                 let diffs = update["content"].as_array().into_iter().flatten()
                     .filter(|row| row["type"] == "diff")
                     .map(|row| self.envelope(
@@ -2307,11 +1986,11 @@ impl AcpNormalizer {
                         json!({"type":"diff","toolCallId":id,"path":row["path"].as_str().unwrap_or_default(),"before":row["oldText"].as_str().unwrap_or_default(),"after":row["newText"].as_str().unwrap_or_default()})
                     )).collect::<Vec<_>>();
                 // Work that outlived its own call gets a row on the panel. Read
-                // on every update rather than on the close: the adapter states
+                // on every update rather than on the close: the agent states
                 // the handover on the ping that carries the tool's answer, and
                 // by the time the call is marked completed the answer is no longer available
                 // from `_meta` again (measured 2026-09-03).
-                let left_running = self.work_left_running(&id, update, &started_title);
+                let left_running = self.work_left_running(&id, said, &started_title);
                 if matches!(status, "completed" | "failed") {
                     self.open_tools.remove(&id);
                     self.running_calls.retain(|call| call != &id);
@@ -2357,18 +2036,11 @@ impl AcpNormalizer {
                     // thinking, answering, or the call underneath this one.
                     let standing = self.says_standing(session_id, provider, raw);
                     events.extend(standing);
-                    let asynchronous = update.pointer("/_meta/claudeCode/toolResponse/isAsync")
-                        .and_then(Value::as_bool).unwrap_or(false)
-                        || update.pointer("/rawInput/async").and_then(Value::as_bool).unwrap_or(false)
-                        || started_input["async"].as_bool().unwrap_or(false);
-                    if self.subagent_tools.contains(&id) && asynchronous {
+                    if self.subagent_tools.contains(&id) && said.in_background {
                         self.deferred_agents.entry(id.clone()).or_default();
-                        if let Some(task_id) = Self::goose_background_task_id(&summary) {
-                            self.goose_tasks.insert(task_id.to_string(), id.clone());
-                        }
                     } else if self.subagent_tools.remove(&id) {
-                        let (seconds, tokens, calls, model, included) = Self::agent_usage(update);
-                        if self.add_agent_usage(&id, tokens, included) {
+                        let AgentUsage { seconds, tokens, calls, model, in_prompt_usage } = said.usage.clone().unwrap_or_default();
+                        if self.add_agent_usage(&id, tokens, in_prompt_usage) {
                             events.push(self.envelope(
                                 session_id,
                                 provider,
@@ -2386,30 +2058,17 @@ impl AcpNormalizer {
                             json!({"type":"agent.finished","agentId":id,"state":state,"result":summary,"seconds":seconds,"tokens":tokens,"calls":calls,"model":model}),
                         ));
                     }
-                    if started_name == "load" {
-                        let task_id = started_input["source"].as_str().unwrap_or_default();
-                        let peek = started_input["peek"].as_bool().unwrap_or(false);
-                        if !peek {
-                            if let Some(agent) = self.goose_tasks.remove(task_id) {
-                                self.deferred_agents.remove(&agent);
-                                self.subagent_tools.remove(&agent);
-                                let state = if started_input["cancel"].as_bool().unwrap_or(false) {
-                                    "stopped"
-                                } else if status == "completed" && !summary.contains("**Status:** ✗") {
-                                    "done"
-                                } else {
-                                    "failed"
-                                };
-                                self.agent_reports
-                                    .insert(agent.clone(), (state.to_string(), summary.clone()));
-                                events.push(self.envelope(
-                                    session_id,
-                                    provider,
-                                    raw,
-                                    json!({"type":"agent.finished","agentId":agent,"state":state,"result":summary,"seconds":0,"tokens":0,"calls":0,"model":Value::Null}),
-                                ));
-                            }
-                        }
+                    if let Some(Ended { call: agent, state }) = &said.ended {
+                        self.deferred_agents.remove(agent);
+                        self.subagent_tools.remove(agent);
+                        self.agent_reports
+                            .insert(agent.clone(), (state.to_string(), summary.clone()));
+                        events.push(self.envelope(
+                            session_id,
+                            provider,
+                            raw,
+                            json!({"type":"agent.finished","agentId":agent,"state":state,"result":summary,"seconds":0,"tokens":0,"calls":0,"model":Value::Null}),
+                        ));
                     }
                     events
                 } else {
@@ -2488,7 +2147,7 @@ impl AcpNormalizer {
                 for field in ["efforts","collaborationModes","configOptions"] {
                     self.menu[field] = translated[field].clone();
                 }
-                if provider != crate::provider_cli::adapters::local::PROVIDER {
+                if !said.other_models {
                     self.menu["models"] = translated["models"].clone();
                 }
                 vec![
@@ -2503,13 +2162,10 @@ impl AcpNormalizer {
                 self.menu["commands"] = update["availableCommands"].clone();
                 vec![self.menu_event(session_id, provider, raw)]
             }
-            Some("session_info_update") => self.session_info(session_id, provider, raw),
+            Some("session_info_update") => self.session_info(session_id, provider, raw, said),
             Some("async_task_spawned") => {
                 let id = update["asyncTaskId"].as_str().unwrap_or_default();
-                let task_type = match update["taskType"].as_str().unwrap_or("task") {
-                    workflows::TASK_TYPE => crate::provider_cli::tasks::WORKFLOW,
-                    other => other,
-                };
+                let task_type = said.task_type.unwrap_or_else(|| update["taskType"].as_str().unwrap_or("task"));
                 let kind = match task_type {
                     "shell" => "command",
                     "monitor" => "watch",
@@ -2538,8 +2194,7 @@ impl AcpNormalizer {
                 let milliseconds = usage["durationMs"].as_i64().unwrap_or_default().max(0);
                 // A workflow's summary is what the whole run is for, on every
                 // message; its description names the agent at work.
-                let workflow = workflows::progress(&update["_meta"][WORKFLOW_META]);
-                let summary = if workflow.is_some() { &Value::Null } else { &update["summary"] };
+                let summary = if said.workflow.is_some() { &Value::Null } else { &update["summary"] };
                 let doing = summary
                     .as_str()
                     .filter(|value| !value.is_empty())
@@ -2550,14 +2205,10 @@ impl AcpNormalizer {
                     "seconds":milliseconds.saturating_add(500) / 1000,
                     "tokens":usage["totalTokens"].as_i64().unwrap_or_default().max(0),
                     "calls":usage["toolUses"].as_i64().unwrap_or_default().max(0),
-                    "doing":doing, "state":"running", "acp":update
+                    "doing":doing, "state":"running", "acp":said.kept.as_ref().unwrap_or(update)
                 });
-                if let Some(workflow) = workflow {
-                    event["workflow"] = workflow;
-                    // Said once is enough: the list is long and sent often.
-                    if let Some(meta) = event["acp"]["_meta"].as_object_mut() {
-                        meta.remove(WORKFLOW_META);
-                    }
+                if let Some(workflow) = &said.workflow {
+                    event["workflow"] = workflow.clone();
                 }
                 vec![self.envelope(session_id, provider, raw, event)]
             }
@@ -2610,13 +2261,12 @@ impl AcpNormalizer {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default().to_string();
                 self.agent_tools.insert(child.clone(), child.clone());
                 self.subagent_tools.insert(child.clone());
-                // A finished subagent the main agent restarted with
-                // `SendMessage`: the row it already has runs again. No second
-                // row and no second spawning call; its answer is only what it
-                // says this time. Its messages still carry the first Agent
-                // call's id, which a restarted server no longer knows, so it
+                // A finished subagent the main agent restarted: the row it
+                // already has runs again. No second row and no second spawning
+                // call; its answer is only what it says this time. Its messages
+                // still carry the id of the call that first started it, which a restarted server no longer knows, so it
                 // waits to claim that id like a newly spawned one.
-                if update.pointer("/_meta/atelier.dev~1resumed") == Some(&Value::Bool(true)) {
+                if said.resumed {
                     self.agent_words.remove(&child);
                     self.agent_reports.remove(&child);
                     let claimed = self.task_agents.values().any(|agent| agent == &child);
@@ -2657,7 +2307,7 @@ impl AcpNormalizer {
             }
             Some("subagent_state_update") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default();
-                let (seconds, tokens, calls, model, included) = Self::agent_usage(update);
+                let AgentUsage { seconds, tokens, calls, model, in_prompt_usage: included } = said.usage.clone().unwrap_or_default();
                 let state = match update["state"].as_str() {
                     Some("completed") => "done",
                     Some("cancelled") => "stopped",
@@ -3004,7 +2654,7 @@ impl AcpNormalizer {
     // A response to an already ended turn may still supply its final usage.
     // Keep that accounting without letting it mutate the current turn's state.
     pub fn prompt_usage(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
-        let Some((turn, source)) = Self::turn_usage(raw) else { return Vec::new() };
+        let Some((turn, source)) = self.turn_usage(provider, raw) else { return Vec::new() };
         self.cumulative_usage.add(&turn);
         vec![self.envelope(session_id, provider, raw,
             json!({"type":"cost","cost":self.cumulative_usage.value(),"source":source}))]
@@ -3518,35 +3168,6 @@ mod tests {
         }));
         assert_eq!(normalizer.standing_now().map(|s| s.0), None);
         assert!(normalizer.message_text.is_empty());
-
-        let failed = AcpNormalizer::compaction_stand_in(
-            &json!({"type":"text","text":"\n\nCompacting failed: the summary would not fit"}),
-        )
-        .expect("the adapter's failure line to be read");
-        assert_eq!(failed["status"], "failed");
-        assert_eq!(failed["error"], "the summary would not fit");
-        // The SDK gave no reason for this one.
-        let bare = AcpNormalizer::compaction_stand_in(
-            &json!({"type":"text","text":"\n\nCompacting failed."}),
-        )
-        .expect("the bare failure line to be read");
-        assert_eq!(bare["error"], Value::Null);
-    }
-
-    /// The stand-in reads the adapter's OWN words, and the agent is allowed to
-    /// use them: a reply that talks about compaction is still a reply.
-    #[test]
-    fn an_agent_talking_about_compaction_is_not_compacting() {
-        for said in [
-            "Compacting is off in this project.",
-            "I ran Compacting... twice",
-            "Compacting failed for a different reason entirely",
-        ] {
-            assert!(
-                AcpNormalizer::compaction_stand_in(&json!({"type":"text","text":said})).is_none(),
-                "{said:?} is the agent talking, not the adapter reporting"
-            );
-        }
     }
 
     /// An adapter that dies mid-compaction sends no terminal update. The chat must
