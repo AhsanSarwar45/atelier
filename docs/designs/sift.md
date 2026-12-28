@@ -750,8 +750,9 @@ Measured on the user's computer. "Today" is the old app.
 When YouTube refuses the first identity, the start takes longer, at most 40 s
 until the fallback, and the page says that Sift is trying again.
 
-First paint may be slower than today, because an Atelier page loads about 220
-KB of compressed code and the old one 24 KB. The 300 ms has not been measured.
+First paint is slower than in the old app, 84 ms instead of 62 ms, because an
+Atelier page loads more code. [sift-comparison.md](sift-comparison.md) has the
+values of both apps for every budget.
 
 ## Decisions
 
