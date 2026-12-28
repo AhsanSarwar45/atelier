@@ -23,6 +23,7 @@ pub mod describe;
 pub mod files;
 pub mod id;
 pub mod launch;
+pub mod lines;
 pub mod mcp;
 pub mod one_shot;
 pub mod plain;
@@ -57,6 +58,9 @@ pub trait CliAdapter: Send + Sync {
     fn launch(&self, ask: &launch::Ask) -> Result<launch::Launch, String>;
     /// What reads the agent of one chat: everything it says beyond ACP.
     fn reader(&self) -> Box<dyn reader::Reader>;
+    /// Bring an item of a chat an older build stored to what it writes now:
+    /// the names of its calls, and the family and words of its lines.
+    fn stored(&self, item: &mut Value);
 
     fn releases(&self) -> Support<dyn capabilities::Releases>;
     fn accounts(&self) -> Support<dyn capabilities::Accounts>;
@@ -115,6 +119,23 @@ pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider>
 /// when that provider is no longer here.
 pub fn name_of(stored: &str) -> &str {
     find(&ProviderId::stored(stored)).map_or(stored, |cli| cli.about().name)
+}
+
+/// An item of a stored chat as the screens take it. The row itself is kept as
+/// it was written.
+pub fn stored(provider: &str, item: &mut Value) {
+    if let Ok(cli) = find(&ProviderId::stored(provider)) {
+        cli.stored(item);
+    }
+    lines::settle(item);
+}
+
+/// The file a command of this provider goes on writing to after `answer`.
+pub fn background_output(provider: &str, answer: &str) -> Option<std::path::PathBuf> {
+    match find(&ProviderId::stored(provider)).ok()?.records() {
+        Support::Yes(records) => records.background_output(answer),
+        _ => None,
+    }
 }
 
 /// The first provider a chat can start on, for a choice nobody made.

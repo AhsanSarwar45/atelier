@@ -282,7 +282,11 @@ impl Store {
                 reset_seq
             }
         };
-        let events = self.logged_events(session_id, from, newest_seq, RUN)?;
+        let provider = self.provider_of(session_id)?;
+        let mut events = self.logged_events(session_id, from, newest_seq, RUN)?;
+        for event in &mut events {
+            in_todays_words(&provider, event);
+        }
         let done = (events.len() as i64) < RUN;
         let reached = if done {
             newest_seq
@@ -355,8 +359,10 @@ impl Store {
             ))?
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let provider = self.provider_of(session_id)?;
         for (seq, at, kind, json) in kept {
-            if let Ok(event) = serde_json::from_str::<Event>(&json) {
+            if let Ok(mut event) = serde_json::from_str::<Event>(&json) {
+                in_todays_words(&provider, &mut event);
                 self.keep_what_items_cannot_say(session_id, seq, &at, &kind, &event, &json)?;
             }
         }
@@ -382,6 +388,25 @@ impl Store {
         )?;
         transaction.execute("INSERT OR IGNORE INTO log_converted VALUES (?1)", [session_id])?;
         transaction.commit()
+    }
+}
+
+/// Give a logged event the words this build keeps its counts and its marks by:
+/// the name of a note, and the file a command goes on writing to.
+fn in_todays_words(provider: &str, event: &mut Event) {
+    match event.kind {
+        EventKind::Note => {
+            let mut note = json!({"kind":"note", "noteKind":event.fields.get("kind")});
+            crate::provider_cli::stored(provider, &mut note);
+            event.fields.insert("kind".into(), note["noteKind"].take());
+        }
+        EventKind::ToolCompleted => {
+            let answer = event.fields.get("output").and_then(Value::as_str).unwrap_or_default();
+            if let Some(file) = crate::provider_cli::background_output(provider, answer) {
+                event.fields.insert("backgroundOutput".into(), json!(file));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -482,6 +507,9 @@ fn open_scratch(path: &Path, source: &Path) -> rusqlite::Result<(Store, Vec<Stri
             "INSERT OR REPLACE INTO main.{table} ({columns}) SELECT {columns} FROM old.{table} WHERE session_id=?1{order}"
         ));
     }
+    // Which provider the chat is with, to read its events by.
+    let columns = columns(&store.connection, "session")?;
+    copies.push(format!("INSERT OR REPLACE INTO main.session ({columns}) SELECT {columns} FROM old.session WHERE id=?1"));
     Ok((store, copies))
 }
 
@@ -697,6 +725,33 @@ mod tests {
         drop(store);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.transcript_items("old", None, 40).unwrap().items, items);
+    }
+
+    /// The log's own names for things become today's: a compaction is counted,
+    /// and a command sent to the background names the file it writes to.
+    #[test]
+    fn an_old_log_is_read_in_the_words_of_its_provider() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        let store = Store::open(&path).unwrap();
+        // More than one chat, so that they move through scratch databases.
+        for (chat, provider) in [("c", "claude"), ("x", "codex")] {
+            store.create_session(&super::super::tests::session(chat, provider, None, "2026-09-27T00:00:00Z")).unwrap();
+        }
+        drop(store);
+        write_old_log(
+            &path,
+            &[
+                event(json!({"type":"tool.started","sessionId":"c","seq":1,"at":"t1","toolCallId":"t","name":"Bash","input":{}})),
+                event(json!({"type":"tool.completed","sessionId":"c","seq":2,"at":"t2","toolCallId":"t","ok":true,"output":"Output is being written to: /tmp/out."})),
+                event(json!({"type":"note","sessionId":"x","seq":1,"at":"t1","noteId":"n","rank":"note","kind":"thread/compacted","text":"Compacted","body":null})),
+            ],
+        );
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.background_outputs("c", &["t".to_string()]).unwrap(), vec![("t".to_string(), "/tmp/out".to_string())]);
+        assert_eq!(store.token_stats("x").unwrap().forgettings, 1);
+        let note = store.transcript_items("x", None, 40).unwrap().items.remove(0);
+        assert_eq!((&note["noteKind"], &note["family"]), (&json!("compacted"), &json!("memory")));
     }
 
     /// The provider's ids move too, so history the provider sends again

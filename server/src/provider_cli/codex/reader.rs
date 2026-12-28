@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 
-use super::calls;
+use super::{calls, plans};
+use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Reader, Said, Standing, Subagent, TokenTally};
 
 pub struct CodexReader;
@@ -10,7 +11,9 @@ pub struct CodexReader;
 impl Reader for CodexReader {
     fn read(&mut self, update: &Value) -> Said {
         let codex = &update["_meta"]["codex"];
-        let mut said = Said { standing: standing(codex), call: calls::told(update), ..reader::shared(update) };
+        // Codex compacts in a call of its own.
+        let compacted = !update["_meta"]["contextCompaction"].is_null() && update["status"] == "completed";
+        let mut said = Said { standing: standing(codex), call: calls::told(update), compacted, ..reader::shared(update) };
         let input = &update["rawInput"];
         let agent = &codex["subagent"];
         if update["sessionUpdate"] == "tool_call" && !agent.is_null() {
@@ -22,6 +25,10 @@ impl Reader for CodexReader {
             });
         }
         said
+    }
+
+    fn message<'a>(&self, role: &str, text: &'a str, over: bool) -> Message<'a> {
+        plans::message(role, text, over)
     }
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {

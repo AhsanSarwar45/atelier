@@ -4,6 +4,7 @@
 //! Node server. Moving the writer into Axum must not make an existing conversation
 //! disappear or require an export/import step.
 
+use crate::provider_cli::lines::COMPACTED;
 use crate::workbench::projection::fold_from;
 use crate::workbench::protocol::{Event, EventKind};
 use rusqlite::types::Value as SqlValue;
@@ -535,10 +536,10 @@ pub struct TranscriptItemPage {
     pub newest_seq: i64,
 }
 
-/// What a sweep's calls answered: the calls' whole output, by id.
-const BACKGROUND_OUTPUTS_SQL: &str = r#"SELECT tool_call_id, json_extract(output,'$') FROM tool_detail
+/// The files a sweep's calls go on writing to, by the call's id.
+const BACKGROUND_OUTPUTS_SQL: &str = r#"SELECT tool_call_id, background_output FROM tool_detail
    WHERE session_id = ?1 AND tool_call_id IN (SELECT value FROM json_each(?2))
-     AND json_extract(output,'$') LIKE '%Output is being written to: %'"#;
+     AND background_output IS NOT NULL"#;
 
 /// The calls the chat's items show still running, read off the item keys
 /// alone, so no other item's JSON is opened.
@@ -1174,8 +1175,8 @@ fn belongs_to_its_project(
         Ok((own as u64, others))
     }
 
-    /// What these calls answered, for the ones that sent a command to the
-    /// background — the answer names the file the command writes to.
+    /// The file each of these calls goes on writing to, for the ones that sent
+    /// a command to the background.
     pub fn background_outputs(
         &self,
         session_id: &str,
@@ -1596,7 +1597,12 @@ fn belongs_to_its_project(
                     detail("input", stored["input"].to_string(), false)?;
                 }
             }
-            EventKind::ToolCompleted => detail("output", stored["output"].to_string(), false)?,
+            EventKind::ToolCompleted => {
+                detail("output", stored["output"].to_string(), false)?;
+                if let Some(file) = text("backgroundOutput") {
+                    detail("background_output", file.to_string(), false)?;
+                }
+            }
             EventKind::ToolProgress if stored["output"].is_string() => {
                 detail("output", stored["output"].to_string(), true)?
             }
@@ -1621,9 +1627,7 @@ fn belongs_to_its_project(
         match event.kind {
             EventKind::ToolStarted => count("tool_calls")?,
             EventKind::AgentStarted => count("subagents")?,
-            EventKind::Note if matches!(text("kind"), Some("compact" | "thread/compacted")) => {
-                count("forgettings")?
-            }
+            EventKind::Note if text("kind") == Some(COMPACTED) => count("forgettings")?,
             EventKind::MessageCompleted => {
                 let assistant = match text("messageId") {
                     Some(id) => self
@@ -2937,17 +2941,25 @@ fn belongs_to_its_project(
         let Some((input, output, diff)) = found else {
             return Ok(None);
         };
+        let row: Option<String> = self
+            .connection
+            .prepare_cached("SELECT json FROM transcript_item WHERE session_id=?1 AND item_key='tool:' || ?2")?
+            .query_row(params![session_id, tool_id], |row| row.get(0))
+            .optional()?;
         let read = |text: Option<String>, otherwise: Value| -> rusqlite::Result<Value> {
             match text {
                 Some(text) => serde_json::from_str(&text).map_err(json_error),
                 None => Ok(otherwise),
             }
         };
+        // A call whose arguments are not an object has none: the user
+        // is handed an empty object rather than a null it would read a
+        // key off (bw-t26l.20).
+        let mut call = read(row, json!({}))?;
+        call["input"] = read(input, json!({}))?;
+        crate::provider_cli::stored(&self.provider_of(session_id)?, &mut call);
         Ok(Some(json!({
-            // A call whose arguments are not an object has none: the user
-            // is handed an empty object rather than a null it would read a
-            // key off (bw-t26l.20).
-            "input": read(input, json!({}))?,
+            "input": call["input"],
             "output": read(output, Value::Null)?,
             "diff": read(diff, Value::Null)?,
         })))
@@ -3252,6 +3264,27 @@ fn belongs_to_its_project(
         Ok(())
     }
 
+    fn provider_of(&self, session_id: &str) -> rusqlite::Result<String> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT provider FROM session WHERE id=?1")?
+            .query_row([session_id], |row| row.get(0))
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// The items of a page, in the words this build uses.
+    fn as_now(&self, session_id: &str, rows: Vec<(i64, Value)>) -> rusqlite::Result<Vec<Value>> {
+        let provider = self.provider_of(session_id)?;
+        Ok(rows
+            .into_iter()
+            .map(|(_, mut item)| {
+                crate::provider_cli::stored(&provider, &mut item);
+                item
+            })
+            .collect())
+    }
+
     /// A fixed-size page of complete visible transcript items, in reading order.
     ///
     /// The chat's stored items are the record: the writer keeps them as it
@@ -3302,7 +3335,7 @@ fn belongs_to_its_project(
         rows.sort_by_key(|row| row.0);
         self.with_pending_deltas(session_id, &mut rows)?;
         Ok(TranscriptItemPage {
-            items: rows.into_iter().map(|row| row.1).collect(),
+            items: self.as_now(session_id, rows)?,
             cursor: if has_older { oldest } else { None },
             has_older,
             newest_seq,
@@ -3406,7 +3439,7 @@ fn belongs_to_its_project(
         self.with_pending_deltas(session_id, &mut rows)?;
         let oldest = rows.first().map(|row| row.0);
         Ok(TranscriptItemPage {
-            items: rows.into_iter().map(|row| row.1).collect(),
+            items: self.as_now(session_id, rows)?,
             cursor: oldest.filter(|_| has_older),
             has_older,
             newest_seq,
@@ -4178,7 +4211,8 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // - `chat_notice`: the notices (sign-in, usage limit, the app's asides),
     //   which say what still stands and are put back after a reset.
     // - `tool_detail`: a call's whole input, output and change; its item keeps
-    //   them cut to a few thousand characters.
+    //   them cut to a few thousand characters. Also the file a command sent to
+    //   the background goes on writing to.
     // - `chat_change`: when each chat last changed, on one count across every
     //   chat, so the search and storage indexes read only the chats that did.
     transaction.execute_batch(
@@ -4216,6 +4250,13 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
          ) WITHOUT ROWID;
          CREATE INDEX IF NOT EXISTS chat_change_by_count ON chat_change(changed);",
     )?;
+    if !columns(transaction, "tool_detail")?
+        .iter()
+        .any(|name| name == "background_output")
+    {
+        transaction.execute_batch("ALTER TABLE tool_detail ADD COLUMN background_output TEXT;")?;
+        mark_background_outputs(transaction)?;
+    }
     // What a chat's counts and its last reply are, kept as each event arrives.
     let projection_columns = columns(transaction, "transcript_projection")?;
     for column in [
@@ -4262,6 +4303,33 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     super::changes::ensure_schema(transaction)?;
 
     one_row_per_external_chat(transaction)
+}
+
+/// Read once, for calls stored before the file they write to had a column,
+/// which of them name one. Only work that still runs is ever asked about, so
+/// only its calls are read.
+fn mark_background_outputs(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    let running: Vec<(String, String, String, String)> = transaction
+        .prepare(
+            r#"SELECT session.provider, detail.session_id, detail.tool_call_id, json_extract(detail.output,'$')
+                 FROM transcript_projection AS chat
+                 JOIN session ON session.id = chat.session_id
+                 JOIN json_each(chat.live_agents) AS agent
+                 JOIN tool_detail AS detail ON detail.session_id = chat.session_id
+                  AND detail.tool_call_id = json_extract(agent.value,'$.toolCallId')
+                WHERE chat.live_agents <> '[]' AND json_type(detail.output) = 'text'"#,
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (provider, session_id, call, answer) in running {
+        if let Some(file) = crate::provider_cli::background_output(&provider, &answer) {
+            transaction.execute(
+                "UPDATE tool_detail SET background_output=?3 WHERE session_id=?1 AND tool_call_id=?2",
+                params![session_id, call, file.to_string_lossy()],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /**
@@ -4386,6 +4454,7 @@ fn columns(transaction: &Transaction<'_>, table: &str) -> rusqlite::Result<Vec<S
             | "transcript_projection"
             | "session_notice"
             | "queued_message"
+            | "tool_detail"
             | "transcript_item"
     ));
     let mut statement = transaction.prepare(&format!("PRAGMA table_xinfo({table})"))?;
@@ -6701,6 +6770,60 @@ mod tests {
         }
     }
 
+    /// What an older build stored reads as this one writes it, and the row
+    /// itself stays as it was.
+    #[test]
+    fn a_stored_chat_reads_in_todays_words() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let stored = |chat: &str, provider: &str, events: Value| -> Vec<Value> {
+            store.create_session(&session(chat, provider, None, "2026-09-27T00:00:00Z")).unwrap();
+            for (seq, event) in events.as_array().unwrap().iter().enumerate() {
+                let mut event = event.clone();
+                event["sessionId"] = json!(chat);
+                event["seq"] = json!(seq + 1);
+                event["at"] = json!("2026-09-27T00:00:00Z");
+                assert!(store.append_event(&serde_json::from_value(event).unwrap()).unwrap());
+            }
+            store.transcript_items(chat, None, 40).unwrap().items
+        };
+
+        let claude = stored("c", "claude", json!([
+            {"type":"message.started","messageId":"m1","role":"user"},
+            {"type":"text.delta","messageId":"m1","text":"<command-name>/review</command-name><command-args>all of it</command-args>"},
+            {"type":"message.completed","messageId":"m1"},
+            {"type":"message.started","messageId":"m2","role":"user","composedHere":true},
+            {"type":"text.delta","messageId":"m2","text":"[Request interrupted by user]"},
+            {"type":"message.completed","messageId":"m2"},
+            {"type":"note","noteId":"n1","rank":"note","kind":"mode","text":"Permission mode is now plan.","body":null},
+            {"type":"message.started","messageId":"m3","role":"assistant"},
+            {"type":"text.delta","messageId":"m3","text":"You've hit your session limit · resets 3pm"},
+            {"type":"message.completed","messageId":"m3"}
+        ]));
+        assert_eq!(claude[0]["text"], "/review all of it");
+        assert_eq!((&claude[1]["text"], &claude[1]["machine"]), (&json!("[Request interrupted by user]"), &Value::Null));
+        assert_eq!(claude[2]["text"], "This chat will now plan without making changes.");
+        assert_eq!((&claude[2]["family"], &claude[2]["audience"], &claude[2]["label"]), (&json!("background"), &json!("you"), &json!("Mode changes")));
+        assert_eq!((&claude[3]["machine"]["kind"], &claude[3]["machine"]["signal"]), (&json!("kit/limit_reached"), &json!("usage_limit")));
+        let row: String = store
+            .connection
+            .query_row("SELECT json FROM transcript_item WHERE session_id='c' AND item_key='message:m1'", [], |row| row.get(0))
+            .unwrap();
+        assert!(row.contains("<command-name>"), "{row}");
+
+        let codex = stored("x", "codex", json!([
+            {"type":"tool.started","toolCallId":"t1","name":"followup_task","title":"followup_task","input":{"target":"worker","message":"Go on"}},
+            {"type":"tool.completed","toolCallId":"t1","ok":true,"output":"Sent"},
+            {"type":"message.started","messageId":"m1","role":"assistant"},
+            {"type":"text.delta","messageId":"m1","text":"Here it is.\n\n<proposed_plan>\n# Build it\n</proposed_plan>"},
+            {"type":"message.completed","messageId":"m1"}
+        ]));
+        assert_eq!((&codex[0]["name"], &codex[0]["title"]), (&json!("FollowUpAgent"), &json!("FollowUpAgent")));
+        assert_eq!(codex[0]["input"], json!({"to":"worker","prompt":"Go on"}));
+        assert_eq!(store.tool_details("x", "t1").unwrap().unwrap()["input"], json!({"to":"worker","prompt":"Go on"}));
+        assert_eq!(codex[1]["text"], "Here it is.");
+    }
+
     #[test]
     fn workbench_core_a_chats_calls_are_found_by_their_ids() {
         let directory = tempfile::tempdir().unwrap();
@@ -6725,7 +6848,7 @@ mod tests {
             event(2, "transcript.reset", json!({})),
             event(3, "tool.started", json!({"toolCallId": "t1", "name": "Bash", "input": {"command": "ls"}})),
             event(4, "tool.progress", json!({"toolCallId": "t1", "output": "partial"})),
-            event(5, "tool.completed", json!({"toolCallId": "t1", "output": written})),
+            event(5, "tool.completed", json!({"toolCallId": "t1", "output": written, "backgroundOutput": "/tmp/out"})),
             event(6, "diff", json!({"toolCallId": "t1", "path": "a", "before": "x", "after": "y"})),
             event(7, "tool.started", json!({"toolCallId": "t2", "name": "Read", "input": {}})),
             event(8, "tool.completed", json!({"toolCallId": "t2", "output": written})),
@@ -6739,7 +6862,7 @@ mod tests {
             store
                 .background_outputs("chat", &["t1".to_string(), "t3".to_string()])
                 .unwrap(),
-            vec![("t1".to_string(), written.to_string())]
+            vec![("t1".to_string(), "/tmp/out".to_string())]
         );
         assert_eq!(
             store.tool_details("chat", "t1").unwrap().unwrap(),
@@ -6776,6 +6899,39 @@ mod tests {
                 "{name}: the chat's rows are fetched by seq, not visited one by one: {plan:?}"
             );
         }
+    }
+
+    /// A command an older build saw go to the background, still running when
+    /// this one opens the database.
+    #[test]
+    fn an_older_databases_running_commands_get_the_file_they_write_to() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("workbench.db");
+        let store = Store::open(&path).unwrap();
+        for chat in ["claude", "codex"] {
+            store.create_session(&session(chat, chat, None, "2026-09-27T00:00:00Z")).unwrap();
+            for (seq, event) in [
+                json!({"type":"tool.started","toolCallId":"t1","name":"Bash","input":{"command":"sleep 9"}}),
+                json!({"type":"tool.completed","toolCallId":"t1","ok":true,"output":"Output is being written to: /tmp/out. Go on."}),
+                json!({"type":"agent.started","agentId":"b1","toolCallId":"t1","kind":"command","what":"sleep 9"}),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut event = event;
+                event["sessionId"] = json!(chat);
+                event["seq"] = json!(seq + 1);
+                event["at"] = json!("2026-09-27T00:00:00Z");
+                assert!(store.append_event(&serde_json::from_value(event).unwrap()).unwrap());
+            }
+        }
+        store.connection.execute_batch("ALTER TABLE tool_detail DROP COLUMN background_output").unwrap();
+        drop(store);
+
+        let store = Store::open(&path).unwrap();
+        let written_to = |chat: &str| store.background_outputs(chat, &["t1".to_string()]).unwrap();
+        assert_eq!(written_to("claude"), vec![("t1".to_string(), "/tmp/out".to_string())]);
+        assert_eq!(written_to("codex"), vec![], "the words are another provider's");
     }
 
     /// The sweep's answer is kept until the database changes, and a change

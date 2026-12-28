@@ -8,12 +8,16 @@
 
 use serde_json::{json, Value};
 
+use super::lines::Message;
 use super::tools::Call;
 
 /// Reads one chat's agent. It is asked once for every update, in order, so it
 /// may remember what an earlier one said.
 pub trait Reader: Send {
     fn read(&mut self, update: &Value) -> Said;
+    /// What a message comes to, by its whole text so far or when it is `over`.
+    /// What it shows while it is written it still shows at the end.
+    fn message<'a>(&self, role: &str, text: &'a str, over: bool) -> Message<'a>;
     /// The tokens an agent reports with the answer to a prompt, and the name
     /// of the count, where it does not use ACP's own `usage` for them.
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)>;
@@ -25,6 +29,8 @@ pub struct Said {
     /// A compaction the agent reports as words of its own, as the
     /// `compaction_update` ACP has for it.
     pub compaction: Option<Value>,
+    /// This call was a compaction, and it is done.
+    pub compacted: bool,
     /// The call that started the subagent this came from.
     pub parent_call: Option<String>,
     /// The call it is about, where the agent names its tool. ACP itself has
@@ -154,6 +160,10 @@ pub struct Plain;
 impl Reader for Plain {
     fn read(&mut self, update: &Value) -> Said {
         shared(update)
+    }
+
+    fn message<'a>(&self, _: &str, text: &'a str, _: bool) -> Message<'a> {
+        Message::plain(text)
     }
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {

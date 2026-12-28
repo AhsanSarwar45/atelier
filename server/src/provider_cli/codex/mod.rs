@@ -5,6 +5,7 @@ pub mod history;
 mod mcp;
 pub mod normalize;
 mod once;
+mod plans;
 mod plugins;
 mod reader;
 mod script;
@@ -22,6 +23,7 @@ use crate::provider_cli::account::Run;
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Plugins, Records, Releases, Settings, SignIn, SubagentSettingsOf, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::lines::{reread, COMPACTED};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::reader::Reader;
@@ -128,6 +130,14 @@ impl CliAdapter for Codex {
 
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(reader::CodexReader)
+    }
+
+    fn stored(&self, item: &mut Value) {
+        // What older builds called the note of a compaction.
+        if item["kind"] == "note" && matches!(item["noteKind"].as_str(), Some("compact" | "thread/compacted")) {
+            item["noteKind"] = Value::from(COMPACTED);
+        }
+        reread(item, calls::call, plans::message);
     }
 
     fn releases(&self) -> Support<dyn Releases> {
@@ -296,6 +306,10 @@ impl Records for Codex {
     }
 
     fn old_run_type(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn background_output(&self, _answer: &str) -> Option<std::path::PathBuf> {
         None
     }
 }

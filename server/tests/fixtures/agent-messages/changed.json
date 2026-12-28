@@ -3,6 +3,10 @@
   "gives":[
     {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Spawn child agent","parentToolCallId":null,"input":{"subagent_type":"Read the docs","description":"Read wheels.md"},"acp":"the update"},
     {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Read wheels.md","agentType":"Read the docs","model":null,"acp":"the update"}]},
+{"provider":"claude","chat":"a parent answer waiting for agents keeps subagent activity until followup or completion","message":7,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-4","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"atelier\":{\"turnPhase\":\"waiting_for_agents\"}}}","family":"breathing","audience":"machine"}]},
 {"provider":"claude","chat":"a question names the subagent that raised it","message":0,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
@@ -23,6 +27,32 @@
   "gives":[
     {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Spawn child agent","parentToolCallId":null,"input":{"subagent_type":"Read the docs","description":"Read wheels.md"},"acp":"the update"},
     {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Read wheels.md","agentType":"Read the docs","model":null,"acp":"the update"}]},
+{"provider":"claude","chat":"a turn that says only its limit keeps the limit standing","message":2,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn","machine":{"kind":"kit/limit_reached","family":"stopped","audience":"you","rank":"note","text":"You've hit your session limit · resets 2:10am (Asia/Karachi)","body":null,"signal":"usage_limit"}},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 2:10am (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 2:10am (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
+{"provider":"claude","chat":"a turn that says only its limit keeps the limit standing","message":9,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m2","stopReason":"end_turn","machine":{"kind":"kit/limit_reached","family":"stopped","audience":"you","rank":"note","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)","body":null,"signal":"usage_limit"}},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 3:20pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 3:20pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
+{"provider":"claude","chat":"a turn that says only its limit keeps the limit standing","message":12,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-m3","stopReason":null,"machine":{"kind":"kit/limit_reached","family":"stopped","audience":"you","rank":"note","text":"You've hit your session limit · resets 3:20pm (Asia/Karachi)","body":null,"signal":"usage_limit"}},
+    {"type":"message.started","messageId":"acp-m4","role":"assistant","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-m4","text":"Picked up where I left off."}]},
+{"provider":"claude","chat":"a turn the provider refused names the time it lifts and says it once","message":1,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null,"machine":{"kind":"kit/limit_reached","family":"stopped","audience":"you","rank":"note","text":"You've hit your session limit · resets 9pm (Asia/Karachi)","body":null,"signal":"usage_limit"}},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"Internal error: You've hit your session limit · resets 9pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 9pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
 {"provider":"claude","chat":"child cycle metadata cannot end an unprompted parent turn","message":0,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
@@ -33,11 +63,19 @@
   "gives":[
     {"type":"tool.started","toolCallId":"child","name":"Agent","title":"Spawn child agent","parentToolCallId":null,"input":{"subagent_type":"Researcher","description":null},"acp":"the update"},
     {"type":"agent.started","agentId":"child","toolCallId":"child","kind":"subagent","what":null,"agentType":"Researcher","model":null,"acp":"the update"}]},
+{"provider":"claude","chat":"the claude adapters stand in words are read as the update it meant","message":10,
+  "because":"A finished compaction leaves a note, which is what the count of compactions counts. The screens keep it out of sight.",
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"compacted","text":"The chat was compacted.","body":null,"family":"memory","audience":"machine"}]},
 {"provider":"claude","chat":"the row that started a subagent says what the subagent is doing","message":0,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
     {"type":"tool.started","toolCallId":"agent-1","name":"Agent","title":"Spawn child agent","parentToolCallId":null,"input":{"subagent_type":"Wait twice","description":"Sleep, speak, sleep"},"acp":"the update"},
     {"type":"agent.started","agentId":"agent-1","toolCallId":"agent-1","kind":"subagent","what":"Sleep, speak, sleep","agentType":"Wait twice","model":null,"acp":"the update"}]},
+{"provider":"claude","chat":"the row that started a subagent says what the subagent is doing","message":3,
+  "because":"An empty piece of text shows nothing, so nothing is sent for it.",
+  "gives":[]},
 {"provider":"claude","chat":"two subagents at once are not guessed between","message":0,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
@@ -58,6 +96,90 @@
   "gives":[
     {"type":"tool.started","toolCallId":"t2","name":"mcp__plugin_design_browser__screenshot","title":"Take a screenshot","parentToolCallId":null,"input":{},"acpKind":"other","locations":null,"acp":"the update","mcp":{"server":"design_browser","method":"screenshot"}},
     {"type":"session.state","state":"running_tool","label":null,"detail":"Take a screenshot","call":{"name":"mcp__plugin_design_browser__screenshot","input":{}}}]},
+{"provider":"claude","chat":"a command left running and a workflow","message":4,
+  "because":"An answer that sends a command to the background names the file it writes to, so the store does not search the words.",
+  "gives":[
+    {"type":"tool.completed","toolCallId":"b1","ok":true,"output":"Command running in background with ID: bash_1. Output is being written to: /tmp/claude/tasks/bash_1.output","summary":"Command running in background with ID: bash_1. Output is being written to: /tmp/claude/tasks/bash_1.output","terminal":null,"acp":"the update","backgroundOutput":"/tmp/claude/tasks/bash_1.output"}]},
+{"provider":"claude","chat":"the files it says it changed","message":1,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider reported 2 changed files","body":"{\"status\":\"reported\",\"paths\":[\"/w/a.rs\",\"/w/b.rs\"]}","family":"breathing","audience":"machine"}]},
+{"provider":"claude","chat":"the files it says it changed","message":2,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider file-change report was unavailable","body":"{\"status\":\"unavailable\"}","family":"breathing","audience":"machine"}]},
+{"provider":"claude","chat":"a compaction told in words","message":3,
+  "because":"A finished compaction leaves a note, which is what the count of compactions counts. The screens keep it out of sight.",
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"compacted","text":"The chat was compacted.","body":null,"family":"memory","audience":"machine"}]},
+{"provider":"claude","chat":"what stands in the place of an answer","message":2,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn","machine":{"kind":"kit/limit_reached","family":"stopped","audience":"you","rank":"note","text":"You've hit your session limit · resets 9pm (Asia/Karachi)","body":null,"signal":"usage_limit"}},
+    {"type":"provider.message","signal":{"id":"usage:session","kind":"usage_limit","phase":"active","severity":"blocking","scope":"session","detail":"You've hit your session limit · resets 9pm (Asia/Karachi)","retryAt":null,"action":null,"resets":"resets 9pm (Asia/Karachi)"}},
+    {"type":"session.state","state":"stopped","label":"Limit reached"}]},
+{"provider":"claude","chat":"words of the program in place of an answer 1","message":2,
+  "because":"A sentence of the program's in an answer says that it is one, so the screens do not read the words.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn","machine":{"kind":"kit/no_answer_wanted","family":"breathing","audience":"machine","rank":"note","text":"No response requested.","body":null}},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+{"provider":"claude","chat":"a message sent in the user's name 1","message":0,
+  "because":"What the user wrote reaches the screens without the wrapper the program puts round it.",
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"/compact"}]},
+{"provider":"claude","chat":"a message sent in the user's name 2","message":1,
+  "because":"A message the program sends in the user's name says whose words it is, so the screens do not read them.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null,"machine":{"kind":"user/command_output","label":"Command output","family":"breathing","audience":"machine","rank":"detail","text":"Command output: Compacted","body":"Compacted"}},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+{"provider":"claude","chat":"a message sent in the user's name 3","message":1,
+  "because":"A message the program sends in the user's name says whose words it is, so the screens do not read them.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null,"machine":{"kind":"user/note","label":"System notes","family":"breathing","audience":"machine","rank":"detail","text":"The chat wrote a note of its own here: task notification.","body":"<task-notification>\n<task-id>bash_1</task-id>\n<status>completed</status>\n<summary>Background command \"cargo build\" completed (exit code 0)</summary>\n</task-notification>"}},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+{"provider":"claude","chat":"a message sent in the user's name 4","message":1,
+  "because":"A message the program sends in the user's name says whose words it is, so the screens do not read them.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":null,"machine":{"kind":"user/note","label":"System notes","family":"breathing","audience":"machine","rank":"detail","text":"The chat wrote a note of its own here: system reminder.","body":"<system-reminder>The date is now 2026-12-28.</system-reminder>"}},
+    {"type":"message.started","messageId":"acp-message-2","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"text.delta","messageId":"acp-message-2","text":"ok"}]},
+{"provider":"claude","chat":"a message sent in the user's name 5","message":0,
+  "because":"What the user wrote reaches the screens without the wrapper the program puts round it.",
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"user","parentToolCallId":null},
+    {"type":"text.delta","messageId":"acp-message-1","text":"Also run the tests"}]},
+{"provider":"codex","chat":"a compaction is a standing and not a word in the conversation","message":3,
+  "because":"A finished compaction leaves a note, which is what the count of compactions counts. The screens keep it out of sight.",
+  "gives":[
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null},
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"compacted","text":"The chat was compacted.","body":null,"family":"memory","audience":"machine"}]},
+{"provider":"codex","chat":"a turn in flight is never written ready over the top of (2)","message":1,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"archived\":false}}}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"a turn in flight is never written ready over the top of (2)","message":2,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"quiescing\"}}}}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"an embedded image is drawn and sound stays a note","message":1,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-2","rank":"detail","kind":"acp/content/audio","text":"ACP sent audio content","body":"{\"type\":\"audio\",\"mimeType\":\"audio/wav\",\"data\":\"aGVsbG8=\"}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"an ended turn cannot lend its running call to the next turn","message":3,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"active\",\"activeFlags\":[]}}}}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"an ended turn cannot lend its running call to the next turn (2)","message":3,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"threadStatus\":{\"type\":\"active\",\"activeFlags\":[]}}}}","family":"breathing","audience":"machine"}]},
 {"provider":"codex","chat":"child session metadata cannot change the parent turn","message":2,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
@@ -68,6 +190,10 @@
   "gives":[
     {"type":"tool.started","toolCallId":"child-1","name":"Agent","title":"Spawn child agent","parentToolCallId":null,"input":{"subagent_type":"Researcher","description":"Check the protocol"},"acp":"the update"},
     {"type":"agent.started","agentId":"child-1","toolCallId":"child-1","kind":"subagent","what":"Check the protocol","agentType":"Researcher","model":null,"acp":"the update"}]},
+{"provider":"codex","chat":"one compaction ending does not end another","message":2,
+  "because":"A finished compaction leaves a note, which is what the count of compactions counts. The screens keep it out of sight.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"compacted","text":"The chat was compacted.","body":null,"family":"memory","audience":"machine"}]},
 {"provider":"codex","chat":"provider collaboration wait uses the shared tool name and child name","message":0,
   "because":"A call that starts a subagent has Atelier's name for it, from every provider.",
   "gives":[
@@ -195,6 +321,22 @@
   "gives":[
     {"type":"tool.started","toolCallId":"m1","name":"mcp.linear.get_issue","title":"mcp.linear.get_issue","parentToolCallId":null,"input":{"id":"KEY-1"},"acpKind":"execute","locations":null,"acp":"the update","mcp":{"server":"linear","method":"get_issue"}},
     {"type":"tool.completed","toolCallId":"m1","ok":true,"output":"{\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"An issue\"}]},\"error\":null}","summary":"","terminal":null,"acp":"the update"}]},
+{"provider":"codex","chat":"a compaction drawn as a call","message":2,
+  "because":"A finished compaction leaves a note, which is what the count of compactions counts. The screens keep it out of sight.",
+  "gives":[
+    {"type":"tool.completed","toolCallId":"k1","ok":true,"output":"","summary":"","terminal":null,"acp":"the update"},
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"compacted","text":"The chat was compacted.","body":null,"family":"memory","audience":"machine"}]},
+{"provider":"codex","chat":"a plan written in the answer","message":1,
+  "because":"A plan written between tags in an answer is sent as a plan, and leaves the text.",
+  "gives":[
+    {"type":"message.started","messageId":"acp-message-1","role":"assistant","parentToolCallId":null},
+    {"type":"session.state","state":"streaming","label":null,"detail":null,"call":null}]},
+{"provider":"codex","chat":"a plan written in the answer","message":2,
+  "because":"A plan written between tags in an answer is sent as a plan, and leaves the text.",
+  "gives":[
+    {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
+    {"type":"plan.proposed","proposalId":"acp-message-1:plan:0","markdown":"# Plan\n1. Do it","actions":[]},
+    {"type":"session.state","state":"idle","label":"Ready"}]},
 {"provider":"codex","chat":"the word Compacting said by the agent","message":1,
   "because":"Only one agent reports a compaction with these words. From another they are its answer.",
   "gives":[
@@ -205,4 +347,33 @@
   "because":"Only one agent reports a compaction with these words. From another they are its answer.",
   "gives":[
     {"type":"message.completed","messageId":"acp-message-1","stopReason":"end_turn"},
-    {"type":"session.state","state":"idle","label":"Ready"}]}]
+    {"type":"session.state","state":"idle","label":"Ready"}]},
+{"provider":"codex","chat":"the files it says it changed","message":1,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider reported 1 changed file","body":"{\"status\":\"reported\",\"paths\":[\"/w/a.rs\"]}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"a closed and an archived thread","message":4,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"codex\":{\"archived\":false}}}","family":"breathing","audience":"machine"}]},
+{"provider":"unknown","chat":"non usd costs stay lossless without violating the cost contract","message":0,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"context","used":10,"window":100,"source":"acp"},
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/cost","text":"ACP reported a cost in EUR","body":"{\"amount\":2.5,\"currency\":\"EUR\"}","family":"breathing","audience":"machine"}]},
+{"provider":"unknown","chat":"unknown extensions remain lossless notes without forging a signal","message":0,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/update/future_extension","text":"ACP sent an unrecognized future_extension update","body":"{\"sessionId\":\"remote\",\"update\":{\"sessionUpdate\":\"future_extension\",\"answer\":42},\"_meta\":{\"vendor\":\"kept\"}}","family":"breathing","audience":"machine"}]},
+{"provider":"unknown","chat":"plans","message":3,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/plan-update","text":"ACP sent an unsupported plan representation","body":"{\"type\":\"future\",\"planId\":\"p3\"}","family":"breathing","audience":"machine"}]},
+{"provider":"unknown","chat":"calls with a title and a kind","message":9,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/content/audio","text":"ACP sent audio content","body":"{\"type\":\"audio\",\"data\":\"AA==\",\"mimeType\":\"audio/wav\"}","family":"breathing","audience":"machine"}]},
+{"provider":"unknown","chat":"metadata nobody knows","message":0,
+  "because":"Every note says its family, so the screens need no table of kinds.",
+  "gives":[
+    {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/session-info","text":"ACP updated provider session metadata","body":"{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"claudeCode\":{\"x\":1}}}","family":"breathing","audience":"machine"}]}]

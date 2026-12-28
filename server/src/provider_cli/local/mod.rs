@@ -117,6 +117,8 @@ impl CliAdapter for Local {
         Box::new(reader::GooseReader::default())
     }
 
+    fn stored(&self, _: &mut Value) {}
+
     fn releases(&self) -> Support<dyn Releases> {
         Support::No("Goose comes with Atelier and is updated with it.")
     }

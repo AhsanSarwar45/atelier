@@ -385,6 +385,9 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 for kind in ["message", "thinking"] {
                     if let Some(at) = find(&items, kind, &id) {
                         items[at]["done"] = json!(true);
+                        if let Some(machine) = event.fields.get("machine") {
+                            items[at]["machine"] = machine.clone();
+                        }
                     }
                 }
             }
@@ -699,7 +702,9 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 row.insert("noteKind".into(), value(event, "kind"));
                 row.insert("text".into(), value(event, "text"));
                 row.insert("body".into(), value(event, "body"));
-                copy_if_present(&mut row, event, "audience");
+                for field in ["family", "audience", "label"] {
+                    copy_if_present(&mut row, event, field);
+                }
                 items.push(Value::Object(row));
             }
             EventKind::Todo => {

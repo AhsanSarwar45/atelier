@@ -137,6 +137,9 @@ pub trait Records: Send + Sync {
     fn subagent_settings(&self) -> Option<SubagentSettingsOf>;
     /// The agent type an older version of Atelier saved for a workflow run.
     fn old_run_type(&self) -> Option<&'static str>;
+    /// The file a command goes on writing to, where its answer says that it was
+    /// sent to the background.
+    fn background_output(&self, answer: &str) -> Option<PathBuf>;
 }
 
 /// The model and the effort of one subagent of the chat with this record. None

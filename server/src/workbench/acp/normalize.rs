@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::provider_cli::lines::{self, Audience, Family, Line};
 use crate::provider_cli::reader::{AgentUsage, Ended, Plain, Reader, Said, Standing, TokenTally, Turn};
 use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::ProviderId;
@@ -53,6 +54,17 @@ pub struct Asking {
     pub call: Option<Call>,
 }
 
+/// A message while it is written.
+#[derive(Default)]
+struct Written {
+    role: String,
+    /// The call that started the subagent that says it.
+    under: Option<String>,
+    /// As the agent sent it, and as much of it as was sent on.
+    raw: String,
+    shown: String,
+}
+
 pub struct AcpNormalizer {
     /// What reads the agent's own additions, and the provider it is for.
     reader: Option<(String, Box<dyn Reader>)>,
@@ -76,7 +88,7 @@ pub struct AcpNormalizer {
     event_serial: Cell<u64>,
     stream_id: String,
     active_messages: HashMap<String, (String, String)>,
-    message_text: HashMap<String, String>,
+    message_text: HashMap<String, Written>,
     /// What the agent said at the top level in this turn, message by message,
     /// so a turn that said nothing but its limit can be read as refused.
     turn_said: Vec<String>,
@@ -351,7 +363,17 @@ impl AcpNormalizer {
         let note_id = self.next_id("note");
         self.envelope(session_id, provider, raw, json!({
             "type":"note","noteId":note_id,"rank":"detail","kind":kind,
-            "text":text,"body":serde_json::to_string(body).unwrap_or_default(),"audience":"machine"
+            "text":text,"body":serde_json::to_string(body).unwrap_or_default(),"family":Family::Breathing,"audience":Audience::Machine
+        }))
+    }
+
+    /// Kept in the chat for its count of compactions, and not drawn: its state
+    /// said that one was going.
+    fn compacted_note(&mut self, session_id: &str, provider: &str, raw: &Value) -> Event {
+        let note_id = self.next_id("note");
+        self.envelope(session_id, provider, raw, json!({
+            "type":"note","noteId":note_id,"rank":"detail","kind":lines::COMPACTED,
+            "text":"The chat was compacted.","body":Value::Null,"family":Family::Memory,"audience":Audience::Machine
         }))
     }
 
@@ -464,13 +486,22 @@ impl AcpNormalizer {
         id: String,
         stop_reason: Value,
     ) -> Vec<Event> {
-        let mut events = vec![self.envelope(
-            session_id,
-            provider,
-            raw,
-            json!({"type":"message.completed","messageId":id,"stopReason":stop_reason}),
-        )];
-        let text = self.message_text.remove(&id).unwrap_or_default();
+        let (words, machine, plans) = self.show(provider, &id, true);
+        let mut events = Vec::new();
+        if !words.is_empty() {
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"text.delta","messageId":id,"text":words})));
+        }
+        let mut ended = json!({"type":"message.completed","messageId":id,"stopReason":stop_reason});
+        if let Some(machine) = machine {
+            ended["machine"] = json!(machine);
+        }
+        events.push(self.envelope(session_id, provider, raw, ended));
+        for (index, markdown) in plans.iter().enumerate() {
+            events.push(self.envelope(session_id, provider, raw, json!({
+                "type":"plan.proposed","proposalId":format!("{id}:plan:{index}"),"markdown":markdown,"actions":[]
+            })));
+        }
+        let text = self.message_text.remove(&id).unwrap_or_default().shown;
         if !self.root_assistant_messages.remove(&id) || text.is_empty() {
             return events;
         }
@@ -489,6 +520,50 @@ impl AcpNormalizer {
         events.extend(self.visuals(session_id, provider, raw, &id, &text));
         self.visuals_said.remove(&id);
         events
+    }
+
+    /// What a message shows now that it did not before, and when it is `over`
+    /// what its words turned out to be.
+    fn show(&mut self, provider: &str, id: &str, over: bool) -> (String, Option<Line>, Vec<String>) {
+        // Out of the map while the reader has the text: the reader is made on
+        // its first use and borrows the whole normalizer.
+        let Some(mut message) = self.message_text.remove(id) else {
+            return (String::new(), None, Vec::new());
+        };
+        let read = self.reader(provider).message(&message.role, &message.raw, over);
+        // Words already sent are not taken back.
+        let words = read.text.strip_prefix(message.shown.as_str()).unwrap_or_default().to_string();
+        let (machine, plans) = (read.machine, read.plans);
+        message.shown.push_str(&words);
+        if let Some(under) = message.under.as_deref().filter(|_| !words.is_empty()) {
+            // What an asynchronous subagent says is kept, not announced: it is still
+            // running, and the chat carrying on around it says nothing about
+            // whether it is done. The manager speaking again used to be read as the
+            // subagent being over, which is a guess, and on a real chat it was wrong
+            // about one run in five — the subagent answered afterwards and the card
+            // was left saying "I'll read both files." The subagent's own terminal
+            // state ends it when there is one; otherwise the end of the turn does
+            // (bw-t26l.20).
+            if self.subagent_tools.contains(under) {
+                self.deferred_agents.entry(under.to_string()).or_default().push_str(&words);
+            }
+            // Everything said under a subagent, kept whether or not the
+            // subagent is still on the books. A native subagent's ending and
+            // its own last words race, and the ending wins about half the
+            // time: told only what had been said by then, the card
+            // announced "I'll read both files" as the answer to a question
+            // about two files (bw-t26l.20). One blank line between the
+            // things it said, because they are separate messages and run
+            // together they read as one sentence that never was.
+            let previous = self.agent_word_message.insert(under.to_string(), id.to_string());
+            let said = self.agent_words.entry(under.to_string()).or_default();
+            if !said.is_empty() && previous.is_some_and(|was| was != id) {
+                said.push_str("\n\n");
+            }
+            said.push_str(&words);
+        }
+        self.message_text.insert(id.to_string(), message);
+        (words, machine, plans)
     }
 
     /// The finished visuals in what a message has said, each sent on once.
@@ -1535,6 +1610,7 @@ impl AcpNormalizer {
         update: &Value,
     ) -> Vec<Event> {
         let id = update["compactionId"].as_str().unwrap_or("_unnamed").to_string();
+        let was_open = self.compactions.contains(&id);
         if matches!(
             update["status"].as_str(),
             Some("completed" | "failed" | "cancelled")
@@ -1544,7 +1620,11 @@ impl AcpNormalizer {
             self.compactions.push(id);
             self.turn_finished = false;
         }
-        self.says_standing(session_id, provider, raw)
+        let mut events = self.says_standing(session_id, provider, raw);
+        if was_open && update["status"] == "completed" {
+            events.push(self.compacted_note(session_id, provider, raw));
+        }
+        events
     }
 
     fn message_chunk(
@@ -1574,27 +1654,6 @@ impl AcpNormalizer {
             self.waiting_for_agents = false;
         }
 
-        // What an asynchronous subagent says is kept, not announced: it is still
-        // running, and the chat carrying on around it says nothing about
-        // whether it is done. The manager speaking again used to be read as the
-        // subagent being over, which is a guess, and on a real chat it was wrong
-        // about one run in five — the subagent answered afterwards and the card
-        // was left saying "I'll read both files." The subagent's own terminal
-        // state ends it when there is one; otherwise the end of the turn does
-        // (bw-t26l.20).
-        if role == "assistant" {
-            if let Some(agent) = parent
-                .as_ref()
-                .filter(|id| self.subagent_tools.contains(*id))
-            {
-                if let Some(text) = content_words(content) {
-                    self.deferred_agents
-                        .entry(agent.clone())
-                        .or_default()
-                        .push_str(&text);
-                }
-            }
-        }
         let lane = format!("{thread}:{}", parent.as_deref().unwrap_or("root"));
         if role == "assistant" {
             if let Some(id) = self.active_thinking.remove(&lane) {
@@ -1644,29 +1703,15 @@ impl AcpNormalizer {
             events.extend(standing);
         }
         if let Some(text) = content_words(content) {
-            if role == "assistant" {
-                self.message_text
-                    .entry(id.clone())
-                    .or_default()
-                    .push_str(&text);
-                // Everything said under a subagent, kept whether or not the
-                // subagent is still on the books. A native subagent's ending and
-                // its own last words race, and the ending wins about half the
-                // time: told only what had been said by then, the card
-                // announced "I'll read both files" as the answer to a question
-                // about two files (bw-t26l.20). One blank line between the
-                // things it said, because they are separate messages and run
-                // together they read as one sentence that never was.
-                if let Some(under) = parent.as_deref() {
-                    let previous = self
-                        .agent_word_message
-                        .insert(under.to_string(), id.clone());
-                    let words = self.agent_words.entry(under.to_string()).or_default();
-                    if !words.is_empty() && previous.is_some_and(|was| was != id) {
-                        words.push_str("\n\n");
-                    }
-                    words.push_str(&text);
-                }
+            let under = parent.clone().filter(|_| role == "assistant");
+            self.message_text
+                .entry(id.clone())
+                .or_insert_with(|| Written { role: role.to_string(), under, ..Written::default() })
+                .raw
+                .push_str(&text);
+            let (text, ..) = self.show(provider, &id, false);
+            if text.is_empty() {
+                return events;
             }
             events.push(self.envelope(
                 session_id,
@@ -1675,15 +1720,16 @@ impl AcpNormalizer {
                 json!({"type":"text.delta","messageId":id,"text":text}),
             ));
             if role == "assistant" {
+                let shown = self.message_text.get(&id).map(|message| message.shown.as_str()).unwrap_or_default();
                 if let Some(under) = parent.clone() {
-                    let said = self.message_text.get(&id).cloned().unwrap_or_default();
+                    let said = shown.to_string();
                     events.extend(self.doing_now(session_id, provider, raw, &under, &said));
                 } else if text.contains('`') && self.root_assistant_messages.contains(&id) {
                     // Only when the chunk carries a backtick: a block that has
                     // just closed closed on one, and reading a comparison
                     // means reading its two images off the disk — not work
                     // to redo for every word an agent says afterwards.
-                    let said = self.message_text.get(&id).cloned().unwrap_or_default();
+                    let said = shown.to_string();
                     events.extend(self.visuals(session_id, provider, raw, &id, &said));
                 }
             }
@@ -1765,6 +1811,9 @@ impl AcpNormalizer {
                     "type":"session.state", "state":state, "label":label
                 })));
             }
+        }
+        if said.compacted {
+            events.push(self.compacted_note(session_id, provider, raw));
         }
         events
     }
@@ -2026,12 +2075,12 @@ impl AcpNormalizer {
                     let mut events = refinements;
                     events.extend(diffs);
                     events.extend(images);
-                    events.push(self.envelope(
-                        session_id,
-                        provider,
-                        raw,
-                        json!({"type":"tool.completed","toolCallId":id,"ok":status=="completed","output":output,"summary":summary,"terminal":terminal,"acp":update}),
-                    ));
+                    let written_to = crate::provider_cli::background_output(provider, &output);
+                    let mut completed = json!({"type":"tool.completed","toolCallId":id,"ok":status=="completed","output":output,"summary":summary,"terminal":terminal,"acp":update});
+                    if let Some(file) = written_to {
+                        completed["backgroundOutput"] = json!(file);
+                    }
+                    events.push(self.envelope(session_id, provider, raw, completed));
                     if let Some(left) = left_running {
                         events.push(self.envelope(session_id, provider, raw, left));
                     }
@@ -3086,7 +3135,7 @@ mod tests {
 
         // Not one word of any of it reached the conversation.
         assert_eq!(
-            normalizer.message_text.values().cloned().collect::<Vec<_>>(),
+            normalizer.message_text.values().map(|message| message.shown.clone()).collect::<Vec<_>>(),
             vec!["Reading the spec.".to_string()]
         );
 
@@ -3121,8 +3170,8 @@ mod tests {
         let ended = sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"a","status":"completed"
         }));
-        // Still folding, so nothing changed and nothing was published.
-        assert!(ended.is_empty());
+        // Still folding, so its state is the same and is not published again.
+        assert_eq!(kinds(&ended), vec!["note"]);
         assert_eq!(normalizer.standing_now().map(|s| s.0), Some("compacting"));
         sent(&mut normalizer, "codex", json!({
             "sessionUpdate":"compaction_update","compactionId":"b","status":"cancelled"
@@ -3154,7 +3203,7 @@ mod tests {
 
         // The sentence is exactly the sentence the agent wrote.
         assert_eq!(
-            normalizer.message_text.values().cloned().collect::<Vec<_>>(),
+            normalizer.message_text.values().map(|message| message.shown.clone()).collect::<Vec<_>>(),
             vec!["Let me follow the existing spec's shape.".to_string()]
         );
     }

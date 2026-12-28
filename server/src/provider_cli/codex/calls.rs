@@ -160,6 +160,8 @@ mod tests {
             ("Web search", "WebSearch"),
         ] {
             assert_eq!(call(codex, json!({})).name, ours, "{codex}");
+            // A row this build stored is read once more with the old ones.
+            assert_eq!(call(ours, json!({})).name, ours);
         }
         assert_eq!(collaboration("wait", json!({})).name, "WaitForAgent");
         assert_eq!(call("tool_of_tomorrow", json!({"a":1})), Call::new("tool_of_tomorrow", json!({"a":1})));
@@ -171,6 +173,7 @@ mod tests {
         assert_eq!(sent.input, json!({"to":"agent-1", "prompt":"Check it"}));
         let started = call("spawn_agent", json!({"task_name":"reviewer", "message":"Check it"}));
         assert_eq!(started.input, json!({"subagent_type":"reviewer", "prompt":"Check it"}));
+        assert_eq!(call("Agent", started.input.clone()), started);
         assert_eq!(collaboration("wait", json!({"receiverThreadIds":["a"]})).input, json!({"to":"a"}));
         assert_eq!(collaboration("wait", json!({"receiverThreadIds":["a","b"]})).input, json!({"to":["a","b"]}));
         assert_eq!(collaboration("wait", json!({"receiverThreadIds":[]})).input, json!({}));

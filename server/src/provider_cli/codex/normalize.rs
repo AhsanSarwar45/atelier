@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use uuid::Uuid;
 
-use super::calls;
+use super::{calls, plans};
+use crate::provider_cli::lines::{Audience, Family, Rank};
 use crate::provider_cli::tools::{self, Call};
 
 pub type DriverEvent = Value;
@@ -18,6 +19,15 @@ fn event(kind: &str, fields: impl IntoIterator<Item = (&'static str, Value)>) ->
         row.insert(field.into(), value);
     }
     Value::Object(row)
+}
+
+/// A line of Codex's that only somebody who asks for it sees.
+fn note(id: &str, kind: &str, rank: Rank, text: Value) -> DriverEvent {
+    let family = if rank == Rank::Note { Family::Background } else { Family::Breathing };
+    json!({
+        "type":"note", "noteId":id, "rank":rank, "kind":kind, "text":text, "body":null,
+        "family":family, "audience":Audience::Machine
+    })
 }
 
 fn strings(value: &Value, field: &str) -> Vec<String> {
@@ -102,38 +112,6 @@ fn patch_sides(diff: &str) -> Value {
         result["line"] = json!(line);
     }
     result
-}
-
-fn proposed_plans(text: &str) -> Vec<String> {
-    let mut plans = Vec::new();
-    let mut rest = text;
-    while let Some(open) = rest.find("<proposed_plan>") {
-        let after = &rest[open + "<proposed_plan>".len()..];
-        let after = after.trim_start_matches([' ', '\t']);
-        let Some(body) = after
-            .strip_prefix("\r\n")
-            .or_else(|| after.strip_prefix('\n'))
-        else {
-            rest = after;
-            continue;
-        };
-        let Some(close) = body
-            .find("\r\n</proposed_plan>")
-            .map(|at| (at, "\r\n</proposed_plan>".len()))
-            .or_else(|| {
-                body.find("\n</proposed_plan>")
-                    .map(|at| (at, "\n</proposed_plan>".len()))
-            })
-        else {
-            break;
-        };
-        let markdown = body[..close.0].trim();
-        if !markdown.is_empty() {
-            plans.push(markdown.to_string());
-        }
-        rest = &body[close.0 + close.1..];
-    }
-    plans
 }
 
 fn plan_proposal(id: &str, markdown: &str) -> DriverEvent {
@@ -448,16 +426,7 @@ impl CodexNormalizer {
                     ));
                 }
             }
-            "plan" => events.push(event(
-                "note",
-                [
-                    ("noteId", json!(id)),
-                    ("rank", json!("note")),
-                    ("kind", json!("plan")),
-                    ("text", item.get("text").cloned().unwrap_or(Value::Null)),
-                    ("body", Value::Null),
-                ],
-            )),
+            "plan" => events.push(note(id, "plan", Rank::Note, item["text"].clone())),
             "subAgentActivity" => {
                 self.start_agent(item, actor_agent_id, events);
                 if item["kind"] == "started" {
@@ -498,23 +467,8 @@ impl CodexNormalizer {
                     .filter(|text| !text.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
-                events.push(event(
-                    "note",
-                    [
-                        ("noteId", json!(format!("{id}:hook"))),
-                        ("rank", json!("detail")),
-                        ("kind", json!("hook")),
-                        (
-                            "text",
-                            json!(if text.is_empty() {
-                                "A hook added instructions."
-                            } else {
-                                &text
-                            }),
-                        ),
-                        ("body", Value::Null),
-                    ],
-                ));
+                let text = if text.is_empty() { "A hook added instructions." } else { &text };
+                events.push(note(&format!("{id}:hook"), "hook", Rank::Detail, json!(text)));
             }
             "contextCompaction" | "enteredReviewMode" | "exitedReviewMode" => {}
             _ => {
@@ -538,16 +492,7 @@ impl CodexNormalizer {
                     "sleep" => tools::WAIT,
                     "imageGeneration" => "Generate image",
                     _ => {
-                        events.push(event(
-                            "note",
-                            [
-                                ("noteId", json!(format!("{id}:item:{kind}"))),
-                                ("rank", json!("detail")),
-                                ("kind", json!(format!("item/{kind}"))),
-                                ("text", json!(item.to_string())),
-                                ("body", Value::Null),
-                            ],
-                        ));
+                        events.push(note(&format!("{id}:item:{kind}"), &format!("item/{kind}"), Rank::Detail, json!(item.to_string())));
                         return;
                     }
                 };
@@ -648,10 +593,11 @@ impl CodexNormalizer {
             let actor_agent_id = actor_agent_id.or(remembered_actor.as_deref());
             let remembered_parent = self.message_parents.get(id).cloned();
             self.open_message(id, "assistant", actor_agent_id, events);
-            if !opened && !text.is_empty() {
+            let read = plans::message("assistant", text, true);
+            if !opened && !read.text.is_empty() {
                 events.push(self.contextual_event(
                     "text.delta",
-                    [("messageId", json!(id)), ("text", json!(text))],
+                    [("messageId", json!(id)), ("text", json!(read.text))],
                     actor_agent_id,
                     id,
                     remembered_parent.as_deref(),
@@ -666,8 +612,8 @@ impl CodexNormalizer {
                 remembered_parent.as_deref(),
                 false,
             ));
-            for (index, markdown) in proposed_plans(text).into_iter().enumerate() {
-                events.push(plan_proposal(&format!("{id}:plan:{index}"), &markdown));
+            for (index, markdown) in read.plans.iter().enumerate() {
+                events.push(plan_proposal(&format!("{id}:plan:{index}"), markdown));
             }
             return;
         }
@@ -779,21 +725,11 @@ impl CodexNormalizer {
                                             part["type"].as_str().unwrap_or("provider")
                                         )
                                     });
-                                attachments.push(event(
-                                    "note",
-                                    [
-                                        ("noteId", json!(format!("{id}:attachment:{part_at}"))),
-                                        ("rank", json!("detail")),
-                                        (
-                                            "kind",
-                                            json!(format!(
-                                                "attachment/{}",
-                                                part["type"].as_str().unwrap_or("unknown")
-                                            )),
-                                        ),
-                                        ("text", json!(attachment)),
-                                        ("body", Value::Null),
-                                    ],
+                                attachments.push(note(
+                                    &format!("{id}:attachment:{part_at}"),
+                                    &format!("attachment/{}", part["type"].as_str().unwrap_or("unknown")),
+                                    Rank::Detail,
+                                    json!(attachment),
                                 ));
                             }
                         }

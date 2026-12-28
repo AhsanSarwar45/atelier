@@ -1,6 +1,7 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
 pub mod history;
+mod lines;
 mod mcp;
 mod once;
 mod plugins;
@@ -130,6 +131,13 @@ impl CliAdapter for Claude {
 
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(reader::ClaudeReader)
+    }
+
+    fn stored(&self, item: &mut Value) {
+        if item["kind"] == "note" {
+            return lines::stored_note(item);
+        }
+        crate::provider_cli::lines::reread(item, reader::call, lines::message);
     }
 
     fn releases(&self) -> Support<dyn Releases> {
@@ -310,6 +318,10 @@ impl Records for Claude {
 
     fn old_run_type(&self) -> Option<&'static str> {
         Some(workflows::TASK_TYPE)
+    }
+
+    fn background_output(&self, answer: &str) -> Option<PathBuf> {
+        crate::workbench::liveness::output_file(answer)
     }
 }
 

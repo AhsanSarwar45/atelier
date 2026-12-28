@@ -106,6 +106,8 @@ impl CliAdapter for MadeUp {
         Box::new(Plain)
     }
 
+    fn stored(&self, _: &mut Value) {}
+
     fn releases(&self) -> Support<dyn Releases> {
         Support::Yes(&MadeUp)
     }
@@ -378,6 +380,8 @@ impl CliAdapter for Bare {
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(Plain)
     }
+
+    fn stored(&self, _: &mut Value) {}
 
     fn releases(&self) -> Support<dyn Releases> {
         Support::No("Bare is updated by hand.")

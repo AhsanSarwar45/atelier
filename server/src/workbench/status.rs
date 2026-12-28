@@ -229,7 +229,7 @@ pub async fn settle_background(
             .background_outputs(session.id.clone(), calls)
             .await?
             .into_iter()
-            .filter_map(|(call, output)| Some((call, liveness::output_file(&output)?)))
+            .map(|(call, file)| (call, PathBuf::from(file)))
             .collect()
     };
     let files: Vec<PathBuf> = outputs.values().cloned().collect();
@@ -664,7 +664,7 @@ mod tests {
         }
         for (call, file) in [("t1", &running), ("t2", &over)] {
             db.append(event(json!({"type":"tool.completed","toolCallId":call,"ok":true,
-                "output":format!("Command running in background with ID: x. Output is being written to: {}. You will be notified when it completes.", file.display())}))).await.unwrap();
+                "output":"Command running in background with ID: x.","backgroundOutput":file.display().to_string()}))).await.unwrap();
         }
         // Wait for the child to have the file open before asking.
         for _ in 0..50 {

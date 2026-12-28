@@ -15,7 +15,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 use uuid::Uuid;
 
+use super::lines;
 use crate::provider_cli::reader::LeftRunning;
+use crate::workbench::liveness::output_file;
 
 const KEPT: usize = 4_000;
 const COMMAND_KEPT: usize = 20_000;
@@ -1490,10 +1492,14 @@ pub fn handed_off(answer: &Value) -> Option<LeftRunning> {
 
 /// A call's answer, dated by the line that carried it when that line says.
 fn completed(call_id: &str, ok: bool, output: String, ended: Option<String>) -> Value {
+    let written_to = output_file(&output);
     let mut event = json!({
         "type":"tool.completed", "toolCallId":call_id, "ok":ok,
         "output":cut(output, KEPT)
     });
+    if let Some(file) = written_to {
+        event["backgroundOutput"] = json!(file);
+    }
     if let Some(at) = ended {
         event["at"] = json!(at);
     }
@@ -1553,10 +1559,13 @@ fn transcript_events(rows: &[Value], parent: Option<&str>) -> Vec<Value> {
                     .into_iter()
                     .map(|image| json!({"type":"image", "messageId":id, "image":image})),
             );
-            if !text.is_empty() {
-                events.push(json!({"type":"text.delta", "messageId":id, "text":text}));
+            let read = lines::message(role, &text, true);
+            if !read.text.is_empty() {
+                events.push(json!({"type":"text.delta", "messageId":id, "text":read.text}));
             }
-            events.push(json!({"type":"message.completed", "messageId":id}));
+            let mut ended = json!({"type":"message.completed", "messageId":id});
+            read.end(&mut ended);
+            events.push(ended);
             if role == "assistant" {
                 // A row the SDK marked as an error, and only such a
                 // row. Reading the words for a condition is a guess about one

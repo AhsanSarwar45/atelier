@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Ended, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tools::Call;
 use crate::workbench::acp::normalize::content_words;
@@ -59,6 +60,10 @@ impl Reader for GooseReader {
             _ => {}
         }
         said
+    }
+
+    fn message<'a>(&self, _: &str, text: &'a str, _: bool) -> Message<'a> {
+        Message::plain(text)
     }
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {

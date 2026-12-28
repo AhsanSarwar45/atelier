@@ -2,7 +2,8 @@
 
 use serde_json::{json, Value};
 
-use super::{history, workflows};
+use super::{history, lines, workflows};
+use crate::provider_cli::lines::Message;
 use crate::provider_cli::reader::{self, Reader, Said, Subagent, TokenTally};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{Call, Mcp};
@@ -60,6 +61,10 @@ impl Reader for ClaudeReader {
             _ => {}
         }
         said
+    }
+
+    fn message<'a>(&self, role: &str, text: &'a str, over: bool) -> Message<'a> {
+        lines::message(role, text, over)
     }
 
     fn spent(&self, answer: &Value) -> Option<(TokenTally, &'static str)> {
