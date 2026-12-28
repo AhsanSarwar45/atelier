@@ -75,7 +75,7 @@ impl Reader for GooseReader {
         failure::in_words(error, failure::RESETS)
     }
 
-    fn turn_ended(&self, _: &Value, _: &str) -> Option<Failure> {
+    fn turn_ended(&mut self, _: &Value, _: &str) -> Option<Failure> {
         None
     }
 

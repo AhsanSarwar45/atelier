@@ -1,0 +1,224 @@
+//! What Antigravity's agent says beyond ACP. Every call has the tool's own name
+//! and arguments, so what a call does is read from those.
+
+use std::collections::{HashMap, VecDeque};
+
+use serde_json::{json, Value};
+
+use super::{calls, failure};
+use crate::provider_cli::failure::Failure;
+use crate::provider_cli::lines::Message;
+use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Said, Subagent, Terminal, TokenTally, Turn};
+use crate::workbench::acp::normalize::content_words;
+
+/// What a question's field for the user's own words is called after it.
+const OWN_WORDS: &str = "_other";
+/// What the output of a command follows.
+const PRINTED: &str = "Command output:\n";
+
+#[derive(Default)]
+pub struct AntigravityReader {
+    /// The calls that started a subagent none of whose own calls has come yet,
+    /// oldest first.
+    starting: VecDeque<String>,
+    /// The call that started each subagent, by the subagent's conversation.
+    subagents: HashMap<String, String>,
+}
+
+impl Reader for AntigravityReader {
+    fn read(&mut self, update: &Value) -> Said {
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        let id = update["toolCallId"].as_str().unwrap_or_default();
+        let parent_call = self.started_by(id);
+        let mut said = Said { call: calls::told(update), ..reader::shared(update) };
+        // It says when a prompt is answered, and nothing when it goes on by
+        // itself after that, for example when a server it left running stops.
+        let works = matches!(kind, "agent_message_chunk" | "agent_thought_chunk" | "tool_call");
+        said.turn = (works && parent_call.is_none()).then_some(Turn::AtWork);
+        said.parent_call = parent_call;
+        let status = update["status"].as_str();
+        let input = &update["rawInput"];
+        let name = calls::name_of(update).filter(|_| kind.starts_with("tool_call"));
+        match name {
+            Some(calls::CHECKLIST) => said.checklist = Some(steps(&input["steps"])),
+            Some(calls::SUBAGENT) => self.subagent(id, kind, status, &mut said),
+            Some(calls::COMMAND) if input["IsDaemon"] == true => {
+                said.outlives_turn = Some(LeftRunning {
+                    id: id.to_string(),
+                    kind: "command",
+                    what: input["toolSummary"].as_str().map(str::to_string),
+                    task_type: "local_bash".into(),
+                });
+            }
+            _ => {}
+        }
+        if status == Some("completed") && name.is_some() {
+            answered(update, &mut said);
+            if input["ArtifactMetadata"]["RequestFeedback"] == true {
+                said.turn_plan = document(input);
+            }
+        }
+        said
+    }
+
+    fn message<'a>(&self, _: &str, text: &'a str, _: bool) -> Message<'a> {
+        Message::plain(text)
+    }
+
+    fn spent(&self, _: &Value) -> Option<(TokenTally, &'static str)> {
+        None
+    }
+
+    fn failure(&self, error: &str) -> Option<Failure> {
+        failure::read(error)
+    }
+
+    fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure> {
+        // A subagent of an earlier turn has no calls to come.
+        self.starting.clear();
+        failure::ended(answer, said)
+    }
+
+    /// A question may be followed by a field for an answer in the user's words.
+    fn form(&self, schema: &Value) -> Form {
+        let fields = &schema["properties"];
+        let own_words = reader::fields(schema)
+            .filter_map(|(field, _)| Some((field.strip_suffix(OWN_WORDS)?, field)))
+            .filter(|(question, _)| fields[*question].is_object())
+            .map(|(question, field)| (question.to_string(), field.clone()))
+            .collect();
+        Form { own_words, asks_in_titles: true, ..Form::default() }
+    }
+}
+
+impl AntigravityReader {
+    /// The call that started the subagent that made call `id`. The id of a
+    /// subagent's call begins with the subagent's conversation, and nothing
+    /// says which call started that: subagents begin in the order they were
+    /// started in.
+    fn started_by(&mut self, id: &str) -> Option<String> {
+        let (conversation, _) = id.split_once(':').filter(|(conversation, _)| uuid::Uuid::parse_str(conversation).is_ok())?;
+        if let Some(call) = self.subagents.get(conversation) {
+            return Some(call.clone());
+        }
+        let call = self.starting.pop_front()?;
+        self.subagents.insert(conversation.to_string(), call.clone());
+        Some(call)
+    }
+
+    fn subagent(&mut self, id: &str, kind: &str, status: Option<&str>, said: &mut Said) {
+        if kind == "tool_call" {
+            self.starting.push_back(id.to_string());
+            let input = said.call.as_ref().map(|call| &call.input).unwrap_or(&Value::Null);
+            said.subagent = Some(Subagent {
+                task: [&input["description"], &input["prompt"]].into_iter().find_map(Value::as_str).map(str::to_string),
+                agent_type: input["subagent_type"].clone(),
+                ..Subagent::default()
+            });
+        }
+        if status == Some("failed") {
+            self.starting.retain(|call| call != id);
+        }
+        // The call is over once the subagent has begun, and the turn once the
+        // subagent has answered.
+        said.ends_with_turn = status == Some("completed");
+    }
+}
+
+/// The agent's steps as the entries of an ACP `plan`.
+fn steps(steps: &Value) -> Value {
+    let steps = steps.as_array().into_iter().flatten().enumerate();
+    steps.map(|(index, step)| {
+        let title = step["title"].as_str().unwrap_or_default();
+        let (status, mark) = match step["status"].as_str().unwrap_or_default() {
+            "done" => ("completed", ""),
+            "skipped" => ("completed", " (skipped)"),
+            "failed" => ("completed", " (failed)"),
+            "in_progress" => ("in_progress", ""),
+            _ => ("pending", ""),
+        };
+        json!({"id": format!("step-{index}"), "content": format!("{title}{mark}"), "status": status})
+    }).collect()
+}
+
+/// What a finished call answered.
+fn answered(update: &Value, said: &mut Said) {
+    let output = &update["rawOutput"];
+    if let Some(code) = output["exit_code"].as_i64() {
+        let text = output["output"].as_str().unwrap_or_default().replace("\r\n", "\n");
+        let printed = text.split_once(PRINTED).map_or(text.as_str(), |(_, printed)| printed).trim_end_matches('\n').to_string();
+        said.failed = code != 0;
+        said.terminal = Some(Terminal { printed: Some(printed.clone()), exit: Some(Exit { code: code.into(), signal: Value::Null }) });
+        said.answer = Some(printed);
+    } else if output.as_object().is_some_and(serde_json::Map::is_empty) {
+        let rows = update["content"].as_array().into_iter().flatten();
+        said.answer = Some(rows.filter_map(|row| content_words(&row["content"])).collect::<Vec<_>>().join("\n"));
+    }
+}
+
+/// The document a call wrote, or changed in a few places.
+fn document(input: &Value) -> Option<String> {
+    let text = match input["Content"].as_str() {
+        Some(text) => text.to_string(),
+        None => std::fs::read_to_string(input["Path"].as_str()?).ok()?,
+    };
+    Some(text).filter(|text| !text.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn update(kind: &str, id: &str, name: &str, status: &str, input: Value, output: Value) -> Value {
+        json!({"sessionUpdate": kind, "toolCallId": id, "name": name, "status": status, "rawInput": input, "rawOutput": output})
+    }
+
+    #[test]
+    fn a_command_answers_with_what_it_printed_and_fails_by_its_exit_code() {
+        let said = AntigravityReader::default().read(&update("tool_call_update", "1", "run_command", "completed", json!({"CommandLine": "x"}),
+            json!({"output": "Command exited with code 2.\n\nCommand output:\nit\r\nbroke\r\n", "exit_code": 2})));
+        assert_eq!((said.answer.as_deref(), said.failed), (Some("it\nbroke"), true));
+        assert_eq!(said.terminal.unwrap().exit.unwrap().code, 2);
+    }
+
+    #[test]
+    fn a_subagents_calls_belong_to_the_call_that_started_it() {
+        let mut reader = AntigravityReader::default();
+        for id in ["first", "second"] {
+            let begun = reader.read(&update("tool_call", id, "invoke_subagent", "in_progress", json!({"Prompt": "Look", "TypeName": "research"}), Value::Null));
+            assert_eq!(begun.subagent.unwrap().agent_type, "research");
+            assert!(reader.read(&update("tool_call_update", id, "invoke_subagent", "completed", json!({}), Value::Null)).ends_with_turn);
+        }
+        let mut of = |child: &str| reader.read(&update("tool_call", &format!("{child}:1"), "read_file", "in_progress", json!({"Path": "a"}), Value::Null)).parent_call;
+        let (one, two) = ("5972f633-5bbb-4f47-a683-b09cdcc92e27", "021d4552-5f27-47d7-b449-6291bb6853f4");
+        assert_eq!([of(one), of(two), of(one)], [Some("first".into()), Some("second".into()), Some("first".into())]);
+        assert_eq!(of("notes"), None);
+    }
+
+    #[test]
+    fn the_checklist_is_the_plan_of_acp() {
+        let steps = json!({"steps": [{"title": "Look", "status": "done"}, {"title": "Ask", "status": "skipped"}, {"title": "Write", "status": "in_progress"}]});
+        let said = AntigravityReader::default().read(&update("tool_call", "1", "update_steps", "in_progress", steps, Value::Null));
+        assert_eq!(said.checklist.unwrap(), json!([
+            {"id": "step-0", "content": "Look", "status": "completed"},
+            {"id": "step-1", "content": "Ask (skipped)", "status": "completed"},
+            {"id": "step-2", "content": "Write", "status": "in_progress"},
+        ]));
+    }
+
+    #[test]
+    fn a_document_the_user_is_asked_about_is_a_plan() {
+        let read = |metadata: Value| {
+            let input = json!({"Path": "/plan.md", "Content": "## Goal", "ArtifactMetadata": metadata});
+            AntigravityReader::default().read(&update("tool_call_update", "1", "write_file", "completed", input, json!({}))).turn_plan
+        };
+        assert_eq!(read(json!({"RequestFeedback": true})).as_deref(), Some("## Goal"));
+        assert_eq!(read(json!({"UserFacing": true})), None);
+    }
+
+    #[test]
+    fn the_field_for_own_words_is_not_a_question() {
+        let form = AntigravityReader::default().form(&json!({"properties": {"q1": {"type": "string"}, "q1_other": {"type": "string"}, "the_other": {"type": "string"}}}));
+        assert_eq!(form.own_words, HashMap::from([("q1".to_string(), "q1_other".to_string())]));
+    }
+}

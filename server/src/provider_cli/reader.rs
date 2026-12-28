@@ -30,7 +30,7 @@ pub trait Reader: Send {
     /// Why the turn that ended with this answer did not do its work, or none
     /// when it did. `said` is the last message of the turn, where an agent that
     /// ends a failed turn like any other tells of the failure.
-    fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure>;
+    fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure>;
     /// What a form the agent has the user fill in says beyond ACP.
     fn form(&self, schema: &Value) -> Form;
 }
@@ -118,6 +118,9 @@ pub struct Form {
     pub preview: Option<&'static str>,
     /// The agent reads the notes the user adds to the answers.
     pub notes: bool,
+    /// A question is the title of its field, and the message of the form says
+    /// only that there is one.
+    pub asks_in_titles: bool,
 }
 
 /// The fields of a form, by id.
@@ -230,7 +233,7 @@ impl Reader for Plain {
         failure::in_words(error, failure::RESETS)
     }
 
-    fn turn_ended(&self, answer: &Value, _: &str) -> Option<Failure> {
+    fn turn_ended(&mut self, answer: &Value, _: &str) -> Option<Failure> {
         failure::reported(answer, |title| self.failure(title))
     }
 

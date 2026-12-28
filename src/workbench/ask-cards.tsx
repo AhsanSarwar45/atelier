@@ -495,7 +495,7 @@ export const QuestionCard = memo(function QuestionCard({
             <fieldset key={question.id} className="min-w-0">
               {/* The pin has said the only question's heading already. */}
               <legend className={cn('text-sm font-semibold text-foreground', pinned && item.questions.length === 1 && 'sr-only')}>{question.header}</legend>
-              <div className="mt-1 text-sm text-muted-foreground">{question.prompt}</div>
+              {question.prompt !== question.header && <div className="mt-1 text-sm text-muted-foreground">{question.prompt}</div>}
               {single ? (
                 <RadioGroup
                   className="mt-3"

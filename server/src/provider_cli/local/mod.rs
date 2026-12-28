@@ -24,7 +24,7 @@ use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::failure::Kind;
-use crate::provider_cli::{Availability, CliAdapter, Failure};
+use crate::provider_cli::{Account, Availability, CliAdapter, Failure};
 
 pub const PROVIDER: &str = "local";
 
@@ -134,7 +134,7 @@ impl CliAdapter for Local {
         Box::new(reader::GooseReader::default())
     }
 
-    fn after_turn<'a>(&'a self, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+    fn after_turn<'a>(&'a self, _: &'a Account, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
         Box::pin(async move {
             let gone = match model {
                 Some(model) => unreachable_endpoint(model).await,

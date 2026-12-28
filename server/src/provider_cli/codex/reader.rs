@@ -40,7 +40,7 @@ impl Reader for CodexReader {
         failure::read(error)
     }
 
-    fn turn_ended(&self, answer: &Value, said: &str) -> Option<Failure> {
+    fn turn_ended(&mut self, answer: &Value, said: &str) -> Option<Failure> {
         reported(answer, failure::read).or_else(|| failure::refused(said))
     }
 

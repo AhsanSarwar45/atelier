@@ -1,0 +1,80 @@
+//! The calls Antigravity need not ask about, as its settings keep them:
+//! `action(target)` in `permissions.allow`. Its agent reads them when it starts.
+
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use super::settings::settings_file;
+use super::{calls, Antigravity};
+use crate::provider_cli::capabilities::KeptRules;
+use crate::workbench::provider_settings::rewrite_json;
+
+impl KeptRules for Antigravity {
+    fn rule(&self, call: &Value) -> Option<String> {
+        let given = |argument: &str| call["rawInput"][argument].as_str().map(str::trim).filter(|text| !text.is_empty());
+        let (action, target) = match calls::name_of(call)? {
+            // A rule allows every command that begins with its words.
+            calls::COMMAND => ("command", given("CommandLine")?.to_string()),
+            "write_file" | "edit_file" => ("write_file", given("Path")?.to_string()),
+            "read_file" => ("read_file", given("Path")?.to_string()),
+            "read_url_content" => ("read_url", reqwest::Url::parse(given("Url")?).ok()?.host_str()?.to_string()),
+            "call_mcp_tool" => ("mcp", format!("{}/{}", given("ServerName")?, given("ToolName")?)),
+            _ => return None,
+        };
+        // A rule is one line, and `*` or `regex:` would allow more than this.
+        let plain = !target.contains('\n') && target != "*" && !target.starts_with("regex:");
+        plain.then(|| format!("{action}({target})"))
+    }
+
+    fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
+        rewrite_json(&settings_file(account), |settings| {
+            let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
+            let permissions = permissions.as_object_mut().ok_or("The permissions in Antigravity's settings could not be read.")?;
+            let allow = permissions.entry("allow").or_insert_with(|| json!([]));
+            let allow = allow.as_array_mut().ok_or("The allowed calls in Antigravity's settings could not be read.")?;
+            if !allow.iter().any(|kept| kept == rule) {
+                allow.push(rule.into());
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(input: Value) -> Option<String> {
+        Antigravity.rule(&json!({"title": "x", "rawInput": input}))
+    }
+
+    #[test]
+    fn a_rule_allows_this_call_in_antigravitys_own_words() {
+        assert_eq!(rule(json!({"CommandLine": "git status"})).as_deref(), Some("command(git status)"));
+        assert_eq!(rule(json!({"Path": "/a/b.txt", "Content": "x"})).as_deref(), Some("write_file(/a/b.txt)"));
+        assert_eq!(rule(json!({"ServerName": "notes", "ToolName": "look_up"})).as_deref(), Some("mcp(notes/look_up)"));
+        assert_eq!(rule(json!({"Url": "https://example.com/a?b"})).as_deref(), Some("read_url(example.com)"));
+    }
+
+    #[test]
+    fn a_call_a_rule_would_not_match_is_asked_about_each_time() {
+        for command in ["cat <<X\nhi\nX", "*", "regex:.*", "  "] {
+            assert_eq!(rule(json!({"CommandLine": command})), None, "{command:?}");
+        }
+        assert_eq!(rule(json!({"steps": []})), None);
+    }
+
+    #[test]
+    fn a_kept_rule_leaves_the_other_settings_alone() {
+        let account = tempfile::tempdir().unwrap();
+        let file = settings_file(account.path());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"model": "Gemini", "permissions": {"deny": ["command(sudo)"]}}"#).unwrap();
+        for _ in 0..2 {
+            Antigravity.keep(account.path(), "command(git status)").unwrap();
+        }
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(kept, json!({"model": "Gemini", "permissions": {"deny": ["command(sudo)"], "allow": ["command(git status)"]}}));
+    }
+}

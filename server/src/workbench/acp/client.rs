@@ -1339,7 +1339,9 @@ async fn permission(
         })
         .collect::<Vec<_>>();
     let tool_title = raw["toolCall"]["title"].as_str().unwrap_or("Provider tool");
-    let tool_input = raw["toolCall"]["rawInput"]
+    let tool_input = call
+        .as_ref()
+        .map_or(&raw["toolCall"]["rawInput"], |call| &call.input)
         .as_object()
         .cloned()
         .unwrap_or_default();
@@ -1351,7 +1353,13 @@ async fn permission(
         let after = options.iter().position(|option| option["id"] == json!(allowed)).map_or(0, |at| at + 1);
         options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {rule}"), "kind":"allow_always"}));
     }
-    let always = rule.as_deref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
+    // An agent that keeps such a rule itself does not mention the call again.
+    let made = rule.as_deref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
+    if let Some(allowed) = allowed.clone().filter(|_| made) {
+        return Ok(Box::pin(std::future::ready(Ok(RequestPermissionResponse::new(
+            RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(allowed)),
+        )))));
+    }
     let question = |ask_id: &str| {
         let mut asked = json!({
             "type":"ask.permission", "sessionId":local_session_id, "seq":0, "at":now(),
@@ -1365,13 +1373,13 @@ async fn permission(
         }
         event(asked)
     };
-    // With auto-approve on, or a rule of the user's for this call, the card is
-    // not put to the user: it is drawn already answered, and the agent is told
-    // to go ahead before it has stopped. A plan is not a tool call and is never
-    // answered this way — it is the one question in the transcript that asks
-    // which direction the work should take, and auto-approve is about not being
-    // asked to confirm work that has already been decided (bw-0z25.1).
-    let answered_by_app = allowed.clone().filter(|_| always || (plan.is_none() && broker.answers_itself()));
+    // With auto-approve on, the card is not put to the user: it is drawn
+    // already answered, and the agent is told to go ahead before it has
+    // stopped. A plan is not a tool call and is never answered this way — it
+    // is the one question in the transcript that asks which direction the work
+    // should take, and auto-approve is about not being asked to confirm work
+    // that has already been decided (bw-0z25.1).
+    let answered_by_app = allowed.clone().filter(|_| plan.is_none() && broker.answers_itself());
     if let Some(chosen) = answered_by_app {
         database
             .append_many(vec![
@@ -1539,9 +1547,10 @@ fn elicitation_fields(schema: &Value, form: &Form, message: Option<&str>) -> Vec
             } else {
                 options
             };
-            let prompt = one_question
-                .then_some(message)
-                .flatten()
+            let prompt = property["title"]
+                .as_str()
+                .filter(|_| form.asks_in_titles)
+                .or(message.filter(|_| one_question))
                 .or_else(|| property["description"].as_str())
                 .unwrap_or(id);
             json!({
@@ -3318,6 +3327,7 @@ impl AcpDriver {
                                     let normalizer = normalizer.clone();
                                     let prompt_reconcile = task_reconcile.clone();
                                     let chat_model = task_session.model.clone();
+                                    let signed_in = signed_in.clone();
                                     let spawned = connection.spawn(async move {
                                         let _request_lease = request_lease;
                                         let result = prompt_connection
@@ -3334,7 +3344,7 @@ impl AcpDriver {
                                                     normalizer.owns_prompt(generation).then(|| normalizer.turn_failure(provider, &raw))
                                                 };
                                                 let failure = match ended {
-                                                    Some(told) => cli.after_turn(chat_model.as_deref(), told).await,
+                                                    Some(told) => cli.after_turn(&signed_in, chat_model.as_deref(), told).await,
                                                     None => None,
                                                 };
                                                 let mut normalizer = normalizer.lock().await;
@@ -5499,8 +5509,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(account.join("rules")).unwrap(), "run ls", "later chats do not have the rule");
 
         assert_eq!(chosen(ask("call-2", "ls").await.unwrap().await.unwrap()), "allow");
-        assert_eq!(events(EventKind::AskResolved).await[1]["by"], super::super::super::answering::ANSWERED_BY_APP);
-        assert!(!broker.is_pending("call-2").await, "the same command was asked about again");
+        assert_eq!(events(EventKind::AskPermission).await.len(), 1, "the same command was asked about again");
+        assert!(!broker.is_pending("call-2").await);
 
         std::fs::remove_dir_all(&account).unwrap();
         let other = ask("call-3", "pwd").await.unwrap();

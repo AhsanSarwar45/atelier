@@ -74,7 +74,7 @@ pub trait CliAdapter: Send + Sync {
     /// read in the answer, to give back or to say more about.
     ///
     /// [`Reader`]: reader::Reader
-    fn after_turn<'a>(&'a self, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>>;
+    fn after_turn<'a>(&'a self, account: &'a Account, model: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>>;
     /// Bring an item of a chat an older build stored to what it writes now:
     /// the names of its calls, and the family and words of its lines.
     fn stored(&self, item: &mut Value);

@@ -11,20 +11,27 @@ pub const AGENT: &str = "Agent";
 /// Asks the user something.
 pub const ASK: &str = "AskUserQuestion";
 pub const BASH: &str = "Bash";
+pub const BASH_OUTPUT: &str = "BashOutput";
 pub const CLOSE_AGENT: &str = "CloseAgent";
+pub const CRON_CREATE: &str = "CronCreate";
 pub const EDIT: &str = "Edit";
 pub const FOLLOW_UP_AGENT: &str = "FollowUpAgent";
 pub const GLOB: &str = "Glob";
 pub const GREP: &str = "Grep";
+pub const KILL_SHELL: &str = "KillShell";
 pub const LIST_AGENTS: &str = "ListAgents";
+pub const MULTI_EDIT: &str = "MultiEdit";
 pub const READ: &str = "Read";
 pub const RESUME_AGENT: &str = "ResumeAgent";
+pub const SCHEDULE_WAKEUP: &str = "ScheduleWakeup";
 pub const SEND_MESSAGE: &str = "SendMessage";
 pub const STOP_AGENT: &str = "StopAgent";
 pub const WAIT: &str = "Wait";
 pub const WAIT_FOR_AGENT: &str = "WaitForAgent";
 pub const WEB_FETCH: &str = "WebFetch";
 pub const WEB_SEARCH: &str = "WebSearch";
+pub const WORKFLOW: &str = "Workflow";
+pub const WRITE: &str = "Write";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Call {

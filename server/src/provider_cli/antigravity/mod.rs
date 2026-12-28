@@ -1,12 +1,16 @@
 //! Antigravity CLI. It speaks ACP itself, so the user's own program is the
 //! agent. An account is a Gemini folder, `~/.gemini` for the user's own.
 
+mod calls;
+mod failure;
 mod files;
 mod mcp;
 mod models;
 mod plugins;
 mod project_code;
+mod reader;
 mod releases;
+mod rules;
 mod settings;
 mod signin;
 mod usage;
@@ -18,14 +22,15 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::guidance::Guidance;
+use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::Models;
 use crate::provider_cli::one_shot::OneShot;
 use crate::provider_cli::project_code::ProjectCode;
-use crate::provider_cli::reader::{Plain, Reader};
+use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{Availability, CliAdapter, Failure};
 
@@ -91,7 +96,7 @@ impl CliAdapter for Antigravity {
             stop_main: Support::No("Antigravity stops a turn only as a whole."),
             stop_subagent: Support::No("Antigravity cannot stop one subagent. Stop the answer instead."),
             context_breakdown: Support::No("Antigravity does not say what fills the context window."),
-            always_allow: Support::No("TODO"),
+            always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
             plan_by_message: Support::Yes(&PlanByMessage { mode: "plan", approved: "Proceed" }),
         }
     }
@@ -113,14 +118,16 @@ impl CliAdapter for Antigravity {
     }
 
     fn reader(&self) -> Box<dyn Reader> {
-        Box::new(Plain)
+        Box::<reader::AntigravityReader>::default()
     }
 
-    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
-        Box::pin(async { told })
+    fn after_turn<'a>(&'a self, account: &'a Account, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+        Box::pin(usage::with_the_reset(account, told))
     }
 
-    fn stored(&self, _: &mut Value) {}
+    fn stored(&self, item: &mut Value) {
+        reread(item, calls::call, |_, text, _| Message::plain(text));
+    }
 
     fn releases(&self) -> Support<dyn Releases> {
         Support::Yes(&Antigravity)

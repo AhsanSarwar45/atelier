@@ -126,7 +126,7 @@ impl CliAdapter for MadeUp {
         Box::new(MadeUpReader)
     }
 
-    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+    fn after_turn<'a>(&'a self, _: &'a Account, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
         Box::pin(async { told })
     }
 
@@ -416,7 +416,7 @@ impl Reader for MadeUpReader {
         (error == EMPTY).then(|| Failure::new(Kind::Limit, error))
     }
 
-    fn turn_ended(&self, _: &Value, said: &str) -> Option<Failure> {
+    fn turn_ended(&mut self, _: &Value, said: &str) -> Option<Failure> {
         self.failure(said)
     }
 
@@ -515,7 +515,7 @@ impl CliAdapter for Bare {
         Box::new(Plain)
     }
 
-    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+    fn after_turn<'a>(&'a self, _: &'a Account, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
         Box::pin(async { told })
     }
 

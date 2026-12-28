@@ -153,7 +153,7 @@ impl CliAdapter for Codex {
         Box::new(reader::CodexReader)
     }
 
-    fn after_turn<'a>(&'a self, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
+    fn after_turn<'a>(&'a self, _: &'a Account, _: Option<&'a str>, told: Option<Failure>) -> BoxFuture<'a, Option<Failure>> {
         Box::pin(async { told })
     }
 
