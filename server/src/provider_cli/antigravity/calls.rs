@@ -52,10 +52,15 @@ pub fn told(update: &Value) -> Option<Call> {
     // The server and its tool are both free to have the `_` between them, and
     // the title says where the tool begins.
     let server = method.and_then(|method| name.strip_prefix(MCP_NAME)?.strip_suffix(method)?.strip_suffix('_'));
-    Some(match (server, method) {
+    let mut call = match (server, method) {
         (Some(server), Some(method)) => mcp(server, method, input),
         _ => call(name, input),
-    })
+    };
+    // Its title for a call it has no words for has its own name of the tool.
+    if call.title.is_none() && call.name != name && update["title"] == format!("Run {name}") {
+        call.title = Some(call.name.clone());
+    }
+    Some(call)
 }
 
 /// The name of the tool. A permission request comes without it, and there the
@@ -231,6 +236,16 @@ mod tests {
         assert_eq!(title(json!({"title": "File a.txt", "rawInput": {"Path": "/a.txt", "Content": "x"}})).as_deref(), Some("Write /a.txt"));
         assert_eq!(title(json!({"title": "File a.txt", "rawInput": {"Path": "/a.txt", "Target": "x", "Replacement": "y"}})).as_deref(), Some("Edit /a.txt"));
         assert_eq!(title(json!({"title": "ls", "rawInput": {"CommandLine": "ls"}})), None);
+    }
+
+    #[test]
+    fn a_title_with_the_programs_own_name_of_the_tool_is_not_shown() {
+        let call = |name: &str, title: &str| told(&json!({"name": name, "title": title, "rawInput": {}})).map(|call| (call.name, call.title)).unwrap();
+        assert_eq!(call("ask_question", "Run ask_question"), (tools::ASK.into(), Some(tools::ASK.into())));
+        assert_eq!(call("invoke_subagent", "Run invoke_subagent"), (tools::AGENT.into(), Some(tools::AGENT.into())));
+        // A title that says more is kept, and so is the only name there is.
+        assert_eq!(call("run_command", "ls -la").1, None);
+        assert_eq!(call("generate_image", "Run generate_image"), ("generate_image".into(), None));
     }
 
     #[test]

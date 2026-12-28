@@ -165,6 +165,31 @@ async fn a_question_is_answered_with_a_choice_or_in_words() {
     }
 }
 
+/// The screens keep a title that is not the tool's name in place of their own
+/// sentence, such as "Asked you a question".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_does_not_show_the_programs_name_for_a_tool() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELPER").await;
+    let mut events = chat.rest().await;
+    chat.send("SCENE-QUESTION").await;
+    let asked = chat.until("the question", |event| {
+        events.push(event.clone());
+        (event["type"] == "question.requested").then(|| event.clone())
+    }).await;
+    let answer = json!({"questionId": asked["questions"][0]["id"], "optionIds": ["2"]});
+    chat.command("question.answer", json!({"requestId": asked["requestId"], "response": {"answers": [answer]}})).await;
+    events.extend(chat.rest().await);
+
+    for tool in ["Agent", "AskUserQuestion"] {
+        let started = of_type(&events, "tool.started").into_iter().find(|call| call["name"] == tool).unwrap_or_else(|| panic!("no row of {tool}"));
+        assert_eq!(started["title"], tool, "{started}");
+    }
+    let raw: Vec<_> = events.iter().filter_map(|event| event["title"].as_str()).filter(|title| title.starts_with("Run ") && title.contains('_')).collect();
+    assert!(raw.is_empty(), "{raw:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_after_the_turn_ended_is_a_turn_of_its_own() {
     let app = app().await;

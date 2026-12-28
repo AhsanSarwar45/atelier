@@ -93,6 +93,15 @@ impl Drop for RequestLease {
     }
 }
 
+/// What a chat's status says while it waits for an answer.
+pub const NEEDS_INPUT: &str = "Needs input";
+
+/// What the user has to do, where the label of a status that waits for them
+/// says it.
+pub fn named(label: &str) -> Option<&str> {
+    Some(label).filter(|label| ![NEEDS_INPUT, ""].contains(label))
+}
+
 pub struct RuntimeFacts {
     pub connected: bool,
     /// Whether the prompt request is still outstanding. The adapter keeps it
@@ -100,6 +109,7 @@ pub struct RuntimeFacts {
     /// the adapter's belief, not proof of work (bw-1fw6).
     pub turn_open: bool,
     pub pending_answer: bool,
+    /// What it does now, or what `pending_answer` waits for.
     pub activity: Option<Value>,
     pub outcome: Value,
     pub prompted_at: Option<DateTime<Utc>>,
@@ -126,7 +136,8 @@ pub fn resolve(
     match runtime {
         Some(facts) if facts.connected => {
             if facts.pending_answer {
-                return json!({"state":"waiting_permission","label":"Needs input"});
+                let waits_for = facts.activity.clone().filter(|activity| activity["state"] == "waiting_permission");
+                return waits_for.unwrap_or_else(|| json!({"state":"waiting_permission","label":NEEDS_INPUT}));
             }
             let turn_open = facts.turn_open && !reply_is_over(facts, evidence, now);
             if !turn_open && evidence.background {
@@ -473,6 +484,19 @@ mod tests {
             prompted_at: None,
         }
     }
+    /// What it did before it asked is not what it waits for.
+    #[test]
+    fn a_chat_that_waits_says_for_what() {
+        let label = |activity: Value| {
+            let waits = RuntimeFacts { pending_answer: true, activity: Some(activity), ..idle() };
+            let status = resolve(&saved("streaming"), Some(&waits), &Evidence::default(), Utc::now());
+            assert_eq!(status["state"], "waiting_permission");
+            status["label"].as_str().unwrap().to_string()
+        };
+        assert_eq!(label(json!({"state":"waiting_permission","label":"Unlock the system keyring"})), "Unlock the system keyring");
+        assert_eq!(label(json!({"state":"streaming","label":"Answering"})), NEEDS_INPUT);
+    }
+
     #[test]
     fn cached_active_states_never_outvote_actual_runtime_work() {
         for state in [

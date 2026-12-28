@@ -226,7 +226,7 @@ async fn send(state: &WorkbenchState, sender: &Session, ask: &Ask) -> Result<Jso
         }),
         Delivery::Queued(queued) => json!({
             "ok": true, "to": target.id, "messageId": id, "delivery": "queued", "queuedId": queued,
-            "note": "It is in a turn; it reads your message when the turn ends.",
+            "note": "It is in a turn or waits for the user; it reads your message after that.",
         }),
         Delivery::Stopped(queued, level) => json!({
             "ok": true, "to": target.id, "messageId": id, "delivery": "stopped", "queuedId": queued,

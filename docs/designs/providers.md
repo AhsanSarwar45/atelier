@@ -73,6 +73,47 @@ keeps the sign-in in that account's own folder. The marker is not documented by
 its maker, so Atelier does not trust it: before every start it asks the program
 who is signed in, and refuses to start if that is another person.
 
+The sign-in of your own account stays in the system keyring, which can be
+locked. Antigravity waits five seconds for the password. Then it writes the same
+marker, dated now, and is signed out for an hour. So Atelier never starts it
+while the keyring is locked:
+
+- The check is in the one place every start passes through, `point_at_system`.
+  It reads the keyring's state, which shows no prompt.
+- An adapter whose sign-in is in such a keyring says so in `Accounts::keyring`.
+  `Keyring::login` answers whether the login can be used now: `Ready`, `Locked`,
+  or `Gone` when no keyring runs because the user logged out of the desktop.
+- A login in the folder is enough to start the program, but not to sign out.
+  With a locked keyring `agy logout` removes the one in the folder, leaves the
+  other and fails. So the adapter is told what the login is for, to read or to
+  remove it.
+- Only what the user starts asks for the password: a chat, a message, a sign-in
+  and a sign-out. All else is refused with the reason. Otherwise a password
+  prompt would appear each time a page is opened.
+- A chat waits for the password the way it waits for an answer about its
+  repository, with the stand-in driver of the next section. So it can be
+  stopped, closed and written to meanwhile. The wait can take hours, so the
+  repository is looked at again after it.
+- The user may be away when Atelier or another chat starts a chat or sends it a
+  message. Such commands have a `from`. The chat then waits without a prompt and
+  without a time limit, also while the keyring is gone, and goes on once the
+  login can be read. It asks for the password when the user sends it a message.
+  A `from` with `byUser` stands for something the user did just now, such as an
+  answer to a proposal, and asks.
+- The wait can end just as a message arrives. Whoever sent it learns that no
+  agent read it (`Unanswered::Unread`), and one more agent is started for it. A
+  message that started the wait itself is kept in the queue when the wait fails.
+- The state of the keyring is looked up each time. Taken from a few seconds ago,
+  it could say that a keyring runs which has just ended, and the next question
+  would start another one with nothing in it.
+- A running agent has its login already. A reload that nobody asked for, for
+  example after guidance changed, is put off until the login can be read.
+- The program asks for the password even where nobody signed in. Atelier then
+  writes the marker itself, dated now, and the program does not ask. A sign-in
+  made then is saved in the folder, where the program also finds it later.
+- A marker dated now is removed before the first start with an unlocked keyring.
+  The date tells it from the one that is dated years ahead.
+
 ## A repository's own commands
 
 A repository can hold hooks and MCP servers, which are commands that an agent

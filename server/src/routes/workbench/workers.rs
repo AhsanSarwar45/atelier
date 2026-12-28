@@ -6,7 +6,7 @@
 use super::tell::{take_back, tell_chat, Delivery, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::protocol::{Command, CommandKind};
-use crate::workbench::status::is_mid_turn;
+use crate::workbench::status::{is_mid_turn, named};
 use crate::workbench::store::Session;
 use axum::{extract::State, Json};
 use serde::Deserialize;
@@ -105,6 +105,7 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
         ("provider".into(), json!(choice.provider)),
         ("title".into(), json!(title)),
         ("parentSessionId".into(), json!(orchestrator.id)),
+        ("from".into(), super::tell::from("worker", "Started by the main chat")),
     ]);
     if orchestrator.cwd != orchestrator.project_path {
         fields.insert("cwd".into(), json!(orchestrator.cwd));
@@ -330,7 +331,8 @@ pub(super) fn watch(state: WorkbenchState) {
             let worker = update.session_id.clone();
             if now == "waiting_permission" && before.as_deref() != Some("waiting_permission") {
                 let question = asked.remove(&worker);
-                tokio::spawn(async move { report_waiting(&reporting, &worker, question).await });
+                let to_do = named(fields.get("label").and_then(Value::as_str).unwrap_or_default()).map(str::to_string);
+                tokio::spawn(async move { report_waiting(&reporting, &worker, question, to_do).await });
                 continue;
             }
             // A turn's end is reported by the watchers' report gate
@@ -362,13 +364,30 @@ async fn latest_words(state: &WorkbenchState, worker: &str) -> String {
     if tail.is_empty() { "(no messages yet)".to_string() } else { tail }
 }
 
-async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<String>) {
+/// Tell the main chat that a worker waits: for the answer to a `question`, or
+/// for something else the user has `to_do`.
+async fn report_waiting(state: &WorkbenchState, worker: &str, question: Option<String>, to_do: Option<String>) {
     let Some((session, orchestrator)) = worker_and_orchestrator(state, worker).await else { return };
     let name = crate::workbench::chat_name::name_session(&session);
-    let line = format!("Worker \"{name}\" is waiting for an answer");
+    let (line, only_the_user) = match (question, to_do) {
+        (None, Some(to_do)) => {
+            (format!("Worker \"{name}\" is waiting for the user: {to_do}"), "Only the user can do that, in the worker's chat.".to_string())
+        }
+        (question, _) => {
+            let question = question.as_deref().unwrap_or("an answer");
+            (
+                format!("Worker \"{name}\" is waiting for an answer"),
+                format!("It asks for: {question}\n\nOnly the user can answer it, in the worker's chat."),
+            )
+        }
+    };
+    let instead = if state.registry.has_agent(worker).await.unwrap_or(true) {
+        "To change course instead, send the worker a message (it interrupts the wait), or stop it with:"
+    } else {
+        "Its agent starts after that, and then reads what you send it meanwhile. To stop it instead:"
+    };
     let details = format!(
-        "Worker chat: {worker}\nIt asks for: {}\n\nOnly the user can answer it, in the worker's chat. To change course instead, send the worker a message (it interrupts the wait), or stop it with: atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
-        question.as_deref().unwrap_or("an answer"),
+        "Worker chat: {worker}\n{only_the_user} {instead} atelier tool worker stop {worker}\n\nIts latest messages:\n{}",
         latest_words(state, worker).await
     );
     let block = crate::workbench::metadata::added_by_atelier(crate::workbench::metadata::WORKER_REPORT, &details);

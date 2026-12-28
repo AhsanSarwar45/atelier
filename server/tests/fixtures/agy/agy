@@ -8,6 +8,9 @@ one does not have, so nothing can come to depend on an invented one.
 `AGY_FAKE_DIR` names a folder of the test's own:
   keyring.json   the one system keyring entry, `{"email", "plan"}`, shared by
                  every account folder as the real one is
+  keyring.locked the keyring is locked while this is there
+  keyring.gone   the user is logged out of the desktop while this is there
+  new.paused     a new chat is not opened while this is there
   usage.json     the answer of `agy usage --json`, when the test sets one
   version        the installed version; `update` installs `version.next`
   log.jsonl      one line for each start and each thing that happened, with the
@@ -82,6 +85,7 @@ class Account:
         self.config = self.root / 'config'
         self.token = self.data / 'antigravity-oauth-token-unified'
         self.no_keyring = self.data / 'cache' / 'antigravity-keyring-unavailable'
+        self.held = None
 
     def own_token(self):
         """Whether this folder's token file is used. The mark that says so is
@@ -94,11 +98,28 @@ class Account:
         return True
 
     def who(self):
-        place = self.token if self.own_token() else FAKE / 'keyring.json'
+        """Who is signed in. One that runs keeps the login it has read while the
+        keyring is locked."""
+        if self.held and not self.own_token() and (FAKE / 'keyring.locked').exists():
+            return self.held
+        place = self.token if self.own_token() else self.keyring()
         try:
-            return json.loads(place.read_text())
+            self.held = json.loads(place.read_text())
         except (OSError, ValueError):
-            return None
+            self.held = None
+        return self.held
+
+    def keyring(self):
+        """The shared keyring, or the token file where it has no login. A locked
+        one is waited for only five seconds, and then left alone for an hour:
+        the mark says so."""
+        if (FAKE / 'keyring.locked').exists():
+            log(event='keyring-locked')
+            self.no_keyring.parent.mkdir(parents=True, exist_ok=True)
+            self.no_keyring.write_text(now())
+            return self.token
+        shared = FAKE / 'keyring.json'
+        return shared if shared.exists() else self.token
 
     def sign_in(self, person):
         place = self.token if self.own_token() else FAKE / 'keyring.json'
@@ -106,7 +127,15 @@ class Account:
         place.write_text(json.dumps(person))
 
     def sign_out(self):
-        (self.token if self.own_token() else FAKE / 'keyring.json').unlink(missing_ok=True)
+        """Removes the login in the folder, and the one in the keyring only
+        where it asks the keyring at all."""
+        if not self.own_token():
+            self.keyring()
+        self.token.unlink(missing_ok=True)
+        if self.own_token():
+            fail('failed to remove saved credentials: keyring unavailable; cannot confirm keyring entry removed')
+        for login in (FAKE / 'keyring.json', self.root / 'antigravity-unified-session'):
+            login.unlink(missing_ok=True)
 
     def email(self):
         return (self.who() or {}).get('email')
@@ -305,6 +334,8 @@ class Server:
         return options
 
     def new(self, params, _):
+        while (FAKE / 'new.paused').exists():
+            time.sleep(0.05)
         session = str(uuid.uuid4())
         return self.opened(session, Saved(self.account, session, params.get('cwd') or ''), params, 'new')
 
@@ -540,10 +571,16 @@ class Server:
     def scene_question(self, session, held, turn, text):
         if not self.forms:
             raise Refused(-32603, 'the client cannot show a form')
-        answer = self.ask('elicitation/create', {'sessionId': session, 'toolCallId': str(uuid.uuid4()), 'mode': 'form',
+        asked = {'questions': [{'is_multi_select': False, 'options': ['(Recommended) Red', 'Blue'], 'question': 'Which color?'}]}
+        row = {'toolCallId': f'call_{uuid.uuid4().int % 10**18}', 'name': 'ask_question', 'args': asked, 'kind': 'other', 'title': 'Run ask_question', 'rawInput': asked}
+        self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
+        self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'pending'})
+        answer = self.ask('elicitation/create', {'sessionId': session, 'toolCallId': row['toolCallId'], 'mode': 'form',
             'message': 'The agent has a question.', 'requestedSchema': {'type': 'object', 'properties': {
                 'q1': {'type': 'string', 'title': 'Which color?', 'oneOf': [{'const': '1', 'title': '(Recommended) Red'}, {'const': '2', 'title': 'Blue'}]},
                 'q1_other': {'type': 'string', 'title': 'Other', 'description': 'Optional free-form answer to: Which color?'}}}})
+        for status in ('in_progress', 'completed'):
+            self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': status})
         given = (answer or {}).get('content') or {}
         log(event='question', answer=answer, email=self.account.email())
         self.say(session, f"You chose {given.get('q1_other') or given.get('q1') or 'nothing'}.")

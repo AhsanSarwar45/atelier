@@ -267,7 +267,10 @@ pub async fn send_on(registry: &WorkbenchRegistry, held: HashSet<String>) {
         }
         let push = Command {
             kind: CommandKind::PromptPush,
-            fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
+            fields: serde_json::Map::from_iter([
+                ("sessionId".into(), json!(session_id)),
+                ("from".into(), json!({"kind": "limit", "label": "Usage is under its stop level again"})),
+            ]),
         };
         if let Err(error) = registry.execute(&push).await {
             tracing::warn!(chat = session_id, %error, "a chat could not be sent on after its account's stop lifted");

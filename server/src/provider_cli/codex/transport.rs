@@ -418,7 +418,7 @@ mod tests {
         run.args(["--exact", "provider_cli::adapters::codex::transport::tests::native_codex_fake_app_server", "--nocapture"])
             .env("ATELIER_FAKE_CODEX", "1");
         CodexTransportConfig {
-            program: run.unconfirmed(&Account::System).unwrap(),
+            program: run.unconfirmed_in_place(&Account::System).unwrap(),
             cwd: std::env::current_dir().unwrap(),
             initialize_timeout: Duration::from_secs(2),
         }

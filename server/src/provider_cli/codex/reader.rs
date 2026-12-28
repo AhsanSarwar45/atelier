@@ -86,7 +86,7 @@ fn standing(codex: &Value) -> Option<Standing> {
         .is_some_and(|flags| flags.iter().any(|flag| flag == "waitingOnApproval" || flag == "waitingOnUserInput"));
     let kind = thread["type"].as_str().unwrap_or_default();
     let (state, label) = match kind {
-        "active" if waits => ("waiting_permission", "Needs input"),
+        "active" if waits => ("waiting_permission", crate::workbench::status::NEEDS_INPUT),
         "active" => ("thinking", "Working"),
         "systemError" => ("errored", "Failed"),
         "notLoaded" => ("dormant", "Asleep"),

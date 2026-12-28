@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// A repository whose hook and MCP server each leave a file behind.
-fn with_its_own_code(root: &Path) {
+pub(crate) fn with_its_own_code(root: &Path) {
     let project = root.join("home/project");
     let leave = |name: &str| format!("touch {}", root.join(name).display());
     write(&project.join(".agents/hooks.json"), &json!({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": leave("hook-ran")}]}]}}).to_string());
@@ -17,7 +17,7 @@ fn with_its_own_code(root: &Path) {
     }
 }
 
-fn ran(app: &App) -> bool {
+pub(crate) fn ran(app: &App) -> bool {
     app.root.join("hook-ran").exists() || app.root.join("server-ran").exists()
 }
 
