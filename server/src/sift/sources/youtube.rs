@@ -212,12 +212,25 @@ fn captions(info: &Value) -> Option<Captions> {
     let names = |list: &str| -> Vec<String> { info[list].as_object().into_iter().flatten().map(|(name, _)| name.clone()).filter(|name| name != "live_chat").collect() };
     let base = |code: &str| code.split('-').next().unwrap_or_default().to_string();
     let (own, automatic) = (names("subtitles"), names("automatic_captions"));
-    let spoken = text(&info["language"]).map(|code| base(&code)).or_else(|| automatic.iter().find(|name| name.ends_with("-orig")).map(|name| base(name)));
+    let spoken = text(&info["language"]).map(|code| base(&code)).or_else(|| automatic.iter().find(|name| name.ends_with("-orig")).map(|name| base(name)))
+        .or_else(|| written_in(info["title"].as_str()?).map(str::to_string));
     let same = |name: &&String| spoken.as_ref().is_some_and(|spoken| base(name) == *spoken);
     let original = |name: &&String| name.ends_with("-orig");
     own.iter().find(same).and_then(|name| track("subtitles", name, false))
         .or_else(|| automatic.iter().find(|name| original(name) && same(name)).or_else(|| automatic.iter().find(original)).and_then(|name| track("automatic_captions", name, true)))
         .or_else(|| own.iter().find(|name| base(name) == "en").or(own.first()).and_then(|name| track("subtitles", name, false)))
+}
+
+/// The language of a title whose letters only one language is written in.
+fn written_in(title: &str) -> Option<&'static str> {
+    let has = |letters: std::ops::RangeInclusive<char>| title.chars().any(|letter| letters.contains(&letter));
+    match () {
+        () if has('\u{3041}'..='\u{30fa}') => Some("ja"),
+        () if has('\u{ac00}'..='\u{d7a3}') => Some("ko"),
+        () if has('\u{4e00}'..='\u{9fff}') => Some("zh"),
+        () if has('\u{e01}'..='\u{e3a}') => Some("th"),
+        () => None,
+    }
 }
 
 /// The lines of a caption file: (start, seconds, text).
@@ -338,5 +351,10 @@ mod tests {
         assert_eq!(captions(&info), Some(Captions { urls: vec![(0.0, "own".into())], language: "zh-Hans".into(), automatic: true }));
         let info = json!({"language": "en", "subtitles": {"de": track("german"), "en-GB": track("english")}});
         assert_eq!(captions(&info).map(|captions| captions.urls), Some(vec![(0.0, "english".into())]));
+        // YouTube does not always say which language is spoken.
+        for (title, chosen) in [("28歲的我竟被撩得心動！", "chinese"), ("この街で暮らす", "japanese"), ("한국 경제", "arabic"), ("An untold story", "arabic")] {
+            let info = json!({"title": title, "language": null, "subtitles": {"ar": track("arabic"), "zh-Hans": track("chinese"), "ja": track("japanese")}});
+            assert_eq!(captions(&info).map(|captions| captions.urls), Some(vec![(0.0, chosen.into())]), "{title}");
+        }
     }
 }
