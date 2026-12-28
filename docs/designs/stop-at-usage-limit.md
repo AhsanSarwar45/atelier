@@ -9,7 +9,7 @@ account stops, so usage past that level is never spent by accident.
 ## The setting
 
 Settings > Usage limits has a **Stop at a usage level** group with one block
-per account, Claude and Codex. Each block has:
+per account of every provider with usage limits. Each block has:
 
 - A switch. Every account is off by default. Turning one on sets its level
   to 100%, the plan's own limit.
@@ -28,8 +28,7 @@ levels. A malformed key or a level outside 10–100 is refused with 400.
 ## When an account counts as at its level
 
 An account is at its level when any of its usage windows reads the level or
-more: the session window, the week, or a per-model week. A missing figure or an
-unreadable account never counts.
+more. A missing figure or an unreadable account never counts.
 
 ## What is stopped
 
@@ -42,7 +41,7 @@ unreadable account never counts.
 
 Each refusal names the account and its level. `WorkbenchRegistry::execute`
 refuses messages, resumes and starts of an existing chat, and
-`commit_message::ask_once` refuses the side calls. Queued messages are still
+`ai_run` refuses the side calls. Queued messages are still
 kept, and are sent once the chat runs again.
 
 Everything Atelier sends into a chat on its own (workflow stages and

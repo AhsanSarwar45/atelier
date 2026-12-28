@@ -1137,8 +1137,8 @@ ranking is used rather than one of ours.
 was *for*, and the screen used it for both. So the user opened a chat already
 containing every loud line the machine wrote about its own housekeeping. **This is the one place the measurement is written down**, because a count
 copied into a second file drifts from the first and did (bw-6jq5.7); the source
-comments point here. Measured 2026-08-20 by
-`scripts/chat-shows-what-is-yours.mjs` over the manager's own record: 118 chats,
+comments point here. Measured 2026-08-20, by a script since removed, over the
+manager's own record: 118 chats,
 895 system messages, grouped into 510 rows on screen. **123 of those rows were drawn
 before the user changed any filter**, and most were bookkeeping — 37 announcing the mode
 a chat opened in, not one of which was a change, and 35 saying a usage limit
@@ -1187,11 +1187,13 @@ what became of it. Anything the app has never met says whatever words the
 message carried, from one level down or the first of a list, and falls back to a
 sentence that admits the app has no words for it rather than to the name itself.
 
-**It is checked against the user's real transcripts, not a copy.**
-`scripts/chat-shows-what-is-yours.mjs` reads the workbench store read-only,
-rebuilds every chat through the real driver, folds it with the real screen's
-fold, and — since §8.2.4.1 — reads the SDK's type file as well. It checks six
-things, and any failure fails the run: that no system message reaches the user
+**It was checked against the user's real transcripts, not a copy.** The script
+that did it read the workbench store read-only, rebuilt every chat through the
+TypeScript driver of the time, folded it with the real screen's fold, and —
+since §8.2.4.1 — read the SDK's type file as well. It went when that driver did.
+The sentences and who each is for are in the provider's adapter now
+(`server/src/provider_cli/claude/lines.rs`), and its tests hold them. The script
+checked six things: that no system message reaches the user
 unless a filter is enabled; that no line's sentence is its own wire name; that
 every kind and state the SDK declares is named in the table; that no state draws a wire word or
 draws nothing; that every state lands in front of the user it was ruled for;
@@ -1361,9 +1363,9 @@ which never saw the state at all: `allowed_warning` and `rejected` are one thing
 to a rank with two values, so a window filling up rode in beside a window that
 had stopped their work.
 
-So the SDK's type file is read end to end into one table,
-`src/workbench/sdk-message-text.ts`, and for every kind and every state it holds
-both answers together: **the English sentence it draws, and who it is for.**
+So the SDK's type file was read end to end into one table, now in the
+provider's adapter (`server/src/provider_cli/claude/lines.rs`), and for every
+kind and every state it holds both answers together: **the English sentence it draws, and who it is for.**
 
 | what the table holds | how many | example |
 |---|---|---|
@@ -1375,12 +1377,9 @@ both answers together: **the English sentence it draws, and who it is for.**
 | shapes the SDK writes in the user's name | 8 | a background agent's report, a note about an image the user pasted (§8.2.4.3) |
 
 And then the table itself: every kind, every state of it, the line a reader
-actually gets, and whose line it is. It is **printed by the check, not typed** —
-`TABLE=1 node scripts/chat-shows-what-is-yours.mjs` drives the real driver once
-per kind and per state and prints these rows, and the check compares them
-against what is written here, so a sentence that is reworded and never brought
-back to this page fails the run (bw-iiv6.10). Where a line quotes a field, the
-value shown is the sample's.
+actually gets, and whose line it is. It was **printed by that script, not
+typed** (bw-iiv6.10), so it shows the lines as they were then. Where a line
+quotes a field, the value shown is the sample's.
 
 <!-- every-line-says -->
 | kind | state | the line it draws | for |

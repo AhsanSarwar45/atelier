@@ -22,6 +22,6 @@ in `server/src/workbench/store/legacy_names.rs`.
 
 ## Changing a hook
 
-Change the decision in `server/src/doing.rs` and its regression test together,
+Change the decision in `server/src/provider_cli/claude/doing_hook.rs` and its regression test together,
 and check the binary actually on the provider's PATH, not just the source.
 Never test against the user's app or data.

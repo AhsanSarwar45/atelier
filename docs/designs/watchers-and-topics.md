@@ -88,7 +88,7 @@ The numbers come from the live database, read-only, on 2026-12-03.
 4. **A check travels with what it checks.** A worker's report and the
    guards' concerns about it arrive as one message.
 5. **Everything is server-side.** Nothing depends on a provider's hooks.
-   Claude and Codex chats behave the same way.
+   Chats of every provider behave the same way.
 6. **Every note has an outcome**: acted on, or dismissed with a reason. The
    outcomes measure each watcher.
 

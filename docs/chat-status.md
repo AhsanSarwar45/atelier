@@ -133,8 +133,8 @@ transport exit uses the same turn cleanup, followed by the failure state.
 The deterministic ACP peer in `tests/e2e/fixture-chat-lifecycle.py` deliberately
 withholds prompt replies and sends late activity metadata. The browser test in
 `chat-stop-settles.spec.ts` covers Stop, provider-process exit, reload, another
-turn, repeated Stop, and a provider crash for both adapters. It must run only
-against an isolated app with that peer configured for both providers.
+turn, repeated Stop, and a provider crash for every adapter it is given. It must
+run only against an isolated app with that peer configured for those providers.
 
 The browser regression also holds an old prompt response until the next turn
 starts, proving that its delayed completion cannot clear the new activity.
