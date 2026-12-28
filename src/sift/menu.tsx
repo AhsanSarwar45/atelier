@@ -1,34 +1,16 @@
-/** Sift in Atelier's own bars: nothing at all while it is disabled. */
+/** Sift in Atelier's own bars. While it is disabled they draw nothing and load nothing more. */
 'use client';
 
-import Link from 'next/link';
+import { lazy, Suspense } from 'react';
 
-import { Button } from '@/components/ui/button';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Tooltip } from '@/components/ui/tooltip';
-import { Mark } from '@/sift/mark';
-import { useSift } from '@/sift/switch';
+import { useSift } from '@/sift/enabled';
 
-export function SiftLink() {
-  if (!useSift().data.enabled) return null;
-  return (
-    <Tooltip label="Sift">
-      <Button variant="ghost" size="icon" className="shrink-0 text-t-tertiary hover:bg-surface-overlay hover:text-t-primary" asChild>
-        <Link href="/sift" prefetch={false} aria-label="Sift">
-          <Mark className="opacity-100" />
-        </Link>
-      </Button>
-    </Tooltip>
-  );
-}
+const Entry = lazy(() => import('@/sift/menu-entry'));
 
-export function SiftMenuItem() {
-  if (!useSift().data.enabled) return null;
-  return (
-    <DropdownMenuItem asChild data-testid="shell-menu-sift">
-      <Link href="/sift" prefetch={false}>
-        <Mark /> Sift
-      </Link>
-    </DropdownMenuItem>
-  );
-}
+const whileEnabled = (place: 'bar' | 'menu') =>
+  function WhileEnabled() {
+    return useSift().data.enabled ? <Suspense><Entry place={place} /></Suspense> : null;
+  };
+
+export const SiftLink = whileEnabled('bar');
+export const SiftMenuItem = whileEnabled('menu');

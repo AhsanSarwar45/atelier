@@ -13,7 +13,7 @@ import { Suspense, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, MonitorPlay, Palette, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
+import { Bell, FileCode2, KeyRound, Gauge, GitBranch, Globe, HardDrive, Info, ListChecks, MemoryStick, Palette, Play, Puzzle, Search, SquareTerminal, Tag, Users, Eye } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
@@ -61,7 +61,7 @@ const SECTIONS: SettingsSectionDef[] = [
   { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
   { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
   { id: 'limits', label: 'Usage limits', hint: 'Resume, stop levels', icon: <Gauge /> },
-  { id: 'sift', label: 'Sift', hint: 'YouTube, Bilibili', icon: <MonitorPlay /> },
+  { id: 'sift', label: 'Sift', hint: 'YouTube, Bilibili', icon: <Play /> },
   { id: 'memory', label: 'Memory', hint: 'Chat limit', icon: <MemoryStick /> },
   { id: 'storage', label: 'Storage', hint: 'Usage, cleanup', icon: <HardDrive /> },
   { id: 'terminal', label: 'Terminal', hint: 'Shell', icon: <SquareTerminal /> },

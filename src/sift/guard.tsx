@@ -12,8 +12,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { PRODUCT_NAME } from '@/lib/identity';
 import { why } from '@/sift/ask';
 import { Frame, SETTINGS } from '@/sift/bar';
+import { useSift } from '@/sift/enabled';
 import { Mark } from '@/sift/mark';
-import { useSift } from '@/sift/switch';
 
 export const Loading = () => (
   <div className="flex flex-1 items-center justify-center py-16 text-t-muted">

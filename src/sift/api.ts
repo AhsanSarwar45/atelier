@@ -1,9 +1,12 @@
 /** What an enabled Sift answers. No page of Atelier outside Sift loads this file. */
+import { request } from '@/lib/api';
 import { apiUrl } from '@/lib/api-base';
 import { ask } from '@/sift/ask';
 import type { Offer } from '@/sift/switch';
 
 const HERE = '/api/sift/';
+/** The import reads and writes everything the old app has. */
+const IMPORT = 10 * 60_000;
 
 export type Site = 'youtube' | 'bilibili';
 export type Status = 'scored' | 'queued' | 'failed' | 'notQueued';
@@ -244,12 +247,12 @@ export const api = {
   addCriterion: (criterion: { text: string; points: number }) => ask<unknown>('POST', `${HERE}criteria`, criterion),
   changeCriterion: (id: string, criterion: { points: number }) => ask<unknown>('PUT', `${HERE}criteria/${id}`, criterion),
   deleteCriterion: (id: string) => ask<unknown>('DELETE', `${HERE}criteria/${id}`),
-  importOld: () => ask<{ youtube: number; bilibili: number; topics: number }>('POST', `${HERE}import`, {}),
+  importOld: () => ask<{ youtube: number; bilibili: number; topics: number }>('POST', `${HERE}import`, {}, undefined, IMPORT),
 };
 
 /** Keeps where playback is, also while the page is being closed. */
 export function savePosition(id: string, seconds: number): void {
-  void fetch(apiUrl(`${one(id)}/position`), {
+  void request(`${one(id)}/position`, {
     method: 'POST',
     keepalive: true,
     headers: { 'content-type': 'application/json' },

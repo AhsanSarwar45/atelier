@@ -1,5 +1,8 @@
 /** One request to Atelier's server about Sift, and why it was refused. */
-import { apiUrl } from '@/lib/api-base';
+import { request } from '@/lib/api';
+
+/** Asking a video site takes up to 40 seconds: Sift tries it in several ways. */
+const DEADLINE = 60_000;
 
 export class Refused extends Error {
   constructor(message: string, readonly code: string, readonly status: number) {
@@ -10,10 +13,11 @@ export class Refused extends Error {
 /** The error's text, for a person. */
 export const why = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export async function ask<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const answer = await fetch(apiUrl(path), {
+export async function ask<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, deadlineMs = DEADLINE): Promise<T> {
+  const answer = await request(path, {
     method,
     signal,
+    deadlineMs,
     ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   }).catch((error: unknown) => {
     if (signal?.aborted) throw error;

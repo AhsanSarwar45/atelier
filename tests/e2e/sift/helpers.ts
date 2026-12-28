@@ -88,6 +88,8 @@ function oldApp(videos: Record<string, Old>): DatabaseSync {
   db.exec(readFileSync(SCHEMA, 'utf8'));
   db.exec("INSERT INTO topics VALUES(1,'Economy','Prices and work',1,1766000000)");
   db.exec("INSERT INTO queries(topic_id,text,platform,angle,subject,runs,last_run) VALUES(1,'village shop day','youtube','field','Villages',3,1766700000)");
+  // The import brings these settings: Sift searches nothing by itself.
+  db.exec("INSERT INTO settings VALUES('interval_minutes','0')");
   const now = Date.now() / 1000;
   db.exec('BEGIN');
   for (const [id, { level, analysis: given, ...more }] of Object.entries(videos)) {

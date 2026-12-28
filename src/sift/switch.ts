@@ -1,8 +1,4 @@
-/**
- * Whether Sift is enabled, and everything that can be asked while it is not.
- * This file never names an address of the enabled Sift, so that a page of
- * Atelier can load it without loading Sift.
- */
+/** What the settings ask and change while Sift is disabled. */
 'use client';
 
 import { ask } from '@/sift/ask';
@@ -32,17 +28,6 @@ export interface SwitchState {
   data: { bytes: number; chats: number };
   oldApp: boolean;
   ai: { offered: Offer[]; suggested: Offer | null };
-}
-
-/** Whether Sift is enabled; `false` until the server says otherwise. */
-export function useSift() {
-  return useSynced(
-    'sift:switch',
-    (change) => change.kind === 'sift' && change.key === 'switch',
-    () => ask<{ enabled: boolean; error: string | null }>('GET', `${HERE}/enabled`),
-    { enabled: false, error: null },
-    { keep: true },
-  );
 }
 
 /** What the settings show about an enabled or disabled Sift. */

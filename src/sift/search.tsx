@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 
 import { Search } from 'lucide-react';
 
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { hrefOf } from '@/sift/address';
 
@@ -65,9 +66,9 @@ export function SearchField({ label, value, onChange, live = true }: {
       start={<Search aria-hidden="true" />}
       end={
         typed ? undefined : (
-          <kbd aria-hidden="true" className="mr-1.5 hidden rounded border border-input px-1.5 font-sans text-xs leading-5 text-t-muted group-focus-within/search:hidden lg:[@media(pointer:fine)]:block">
-            /
-          </kbd>
+          <Badge asChild variant="outline" size="sm" className="mr-1.5 hidden text-t-muted group-focus-within/search:hidden lg:[@media(pointer:fine)]:inline-flex">
+            <kbd aria-hidden="true">/</kbd>
+          </Badge>
         )
       }
       containerClassName="group/search"
