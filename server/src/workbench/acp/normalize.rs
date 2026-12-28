@@ -3755,6 +3755,91 @@ mod tests {
         );
     }
 
+    /// One update of a call, by an agent that sends the tool's own arguments.
+    fn call_of(kind: &str, id: &str, name: &str, status: &str, input: Value, output: Value) -> Value {
+        json!({"sessionId":"remote","update":{
+            "sessionUpdate":kind, "toolCallId":id, "name":name, "status":status, "rawInput":input, "rawOutput":output
+        }})
+    }
+
+    fn told(events: &[Event], kind: &str) -> Vec<Value> {
+        events.iter().map(|event| serde_json::to_value(event).unwrap()).filter(|event| event["type"] == kind).collect()
+    }
+
+    #[test]
+    fn a_checklist_is_told_again_only_when_it_changed() {
+        let mut normalizer = AcpNormalizer::default();
+        let mut steps = |status: &str| {
+            let input = json!({"steps":[{"title":"Look","status":status}]});
+            normalizer.update("local", "antigravity", &call_of("tool_call_update", "steps", "update_steps", "completed", input, Value::Null))
+        };
+        assert_eq!(told(&steps("in_progress"), "todo")[0]["items"][0]["status"], "in_progress");
+        assert!(steps("in_progress").is_empty(), "nothing changed");
+        assert_eq!(told(&steps("done"), "todo")[0]["items"][0]["status"], "completed");
+    }
+
+    #[test]
+    fn a_call_that_arrives_failed_is_shown_as_failed_with_its_reason() {
+        let mut normalizer = AcpNormalizer::default();
+        normalizer.begin_local_prompt();
+        let events = normalizer.update("local", "antigravity", &call_of("tool_call", "1", "read_file", "failed", json!({"Path":"/gone"}), json!("There is no such file.")));
+        assert_eq!(told(&events, "tool.started").len(), 1);
+        let ended = &told(&events, "tool.completed")[0];
+        assert_eq!((&ended["ok"], &ended["output"]), (&json!(false), &json!("There is no such file.")));
+    }
+
+    #[test]
+    fn a_command_left_running_is_a_task_that_ends_after_the_turn() {
+        let mut normalizer = AcpNormalizer::default();
+        normalizer.begin_local_prompt();
+        let input = json!({"CommandLine":"npm run dev","IsDaemon":true,"toolSummary":"Development server"});
+        normalizer.update("local", "antigravity", &call_of("tool_call", "1", "run_command", "in_progress", input.clone(), Value::Null));
+        let ended = normalizer.finish_turn("local", "antigravity", &json!({"stopReason":"end_turn"}));
+        assert_eq!(told(&ended, "tool.completed")[0]["ok"], true, "the turn ended, and the command did not fail");
+        let task = &told(&ended, "agent.started")[0];
+        assert_eq!((&task["agentId"], &task["what"]), (&json!("1"), &json!("Development server")));
+
+        let stopped = normalizer.update("local", "antigravity", &call_of("tool_call_update", "1", "run_command", "completed", input, json!({"output":"Command output:\nbye\n","exit_code":0})));
+        let task = &told(&stopped, "agent.finished")[0];
+        assert_eq!((&task["agentId"], &task["state"], &task["result"]), (&json!("1"), &json!("done"), &json!("bye")));
+    }
+
+    #[test]
+    fn a_turn_the_agent_began_by_itself_is_over_when_it_has_been_quiet() {
+        let requests = Default::default();
+        let mut normalizer = AcpNormalizer::default();
+        let words = json!({"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"type":"text","text":"The server stopped."}}});
+        normalizer.update("local", "antigravity", &words);
+        assert!(normalizer.turn_is_owned(&requests), "the agent is at work");
+        let quiet = Instant::now().checked_sub(QUIET);
+        normalizer.seen_at_work = quiet;
+        assert!(!normalizer.turn_is_owned(&requests));
+        normalizer.update("local", "antigravity", &call_of("tool_call", "1", "run_command", "in_progress", json!({"CommandLine":"make"}), Value::Null));
+        normalizer.seen_at_work = quiet;
+        assert!(normalizer.turn_is_owned(&requests), "a command that runs is work");
+    }
+
+    #[test]
+    fn a_plan_the_agent_went_on_from_is_not_asked_about() {
+        let plan = json!({"Path":"/plan.md","Content":"## Goal","ArtifactMetadata":{"RequestFeedback":true}});
+        let asked = |edits: bool| {
+            let mut normalizer = AcpNormalizer::default();
+            normalizer.begin_local_prompt();
+            for (kind, status) in [("tool_call", "in_progress"), ("tool_call_update", "completed")] {
+                normalizer.update("local", "antigravity", &call_of(kind, "1", "write_file", status, plan.clone(), json!({})));
+            }
+            if edits {
+                let mut edit = call_of("tool_call", "2", "write_file", "in_progress", json!({"Path":"/a.txt","Content":"a"}), Value::Null);
+                edit["update"]["kind"] = json!("edit");
+                normalizer.update("local", "antigravity", &edit);
+            }
+            told(&normalizer.finish_turn("local", "antigravity", &json!({"stopReason":"end_turn"})), "plan.proposed")
+        };
+        let asked_about = asked(false);
+        assert_eq!((&asked_about[0]["markdown"], &asked_about[0]["asMessage"]), (&json!("## Goal"), &json!(true)));
+        assert!(asked(true).is_empty(), "the agent did not wait for an answer");
+    }
+
     #[test]
     fn newer_codex_markdown_plans_keep_stable_identity_and_visible_content() {
         let mut normalizer = AcpNormalizer::default();

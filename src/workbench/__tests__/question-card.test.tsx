@@ -41,6 +41,13 @@ describe('question card', () => {
     expect(screen.queryByRole('radio', { name: 'Postgres' })).toBeNull();
   });
 
+  it('says a question once whose heading is the question itself', () => {
+    const [database, checks] = request().questions;
+    render(<QuestionCard item={request({ questions: [{ ...database, header: database.prompt }, checks] })} sessionId="session-1" />);
+    expect(screen.getAllByText('Which database should we use?')).toHaveLength(1);
+    expect(screen.getByText('Which checks should run?')).toBeInTheDocument();
+  });
+
   it('an answered question keeps the note that was sent with it', () => {
     render(<QuestionCard item={request({ answers: [
       { questionId: 'database', optionIds: ['pg'], note: 'Use the managed instance' },

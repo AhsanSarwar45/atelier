@@ -56,11 +56,15 @@ pub static WHO: Who = Who { args: &["login", "--status"], in_a_terminal: false, 
 
 /// "Signed in as someone@example.com (Google OAuth)."
 fn read(said: &str, account: &Account) -> Standing {
+    read_in(&system_folder(), said, account)
+}
+
+fn read_in(system: &Path, said: &str, account: &Account) -> Standing {
     let who = said.lines().find_map(|line| line.trim().strip_prefix("Signed in as ")?.split_whitespace().next());
     match who {
         Some(who) => Standing::SignedIn { who: Some(who.trim_end_matches('.').into()), plan: None, how: None },
         None if !said.contains("not signed in") => Standing::Unknown("Antigravity did not say whether it is signed in.".into()),
-        None if *account == Account::System && login_is_in_the_keyring(&system_folder()) => Standing::Unknown(UNREACHABLE.into()),
+        None if *account == Account::System && login_is_in_the_keyring(system) => Standing::Unknown(UNREACHABLE.into()),
         None => Standing::SignedOut,
     }
 }
@@ -97,11 +101,16 @@ pub fn keep_login_in(folder: &Path) -> std::io::Result<()> {
 /// Asked for the login then, D-Bus would start another keyring program, with
 /// nothing in it, in place of the real one.
 pub fn unreachable(run: &Run) -> Result<(), String> {
-    let needs_login = !NEEDS_NO_LOGIN.iter().any(|command| run.args.len() >= command.len() && run.args.iter().zip(*command).all(|(arg, word)| arg == word));
-    if cfg!(target_os = "linux") && needs_login && login_is_in_the_keyring(&system_folder()) && !keyring_runs() {
+    if cfg!(target_os = "linux") && needs_the_keyring(&run.args, &system_folder()) && !keyring_runs() {
         return Err(UNREACHABLE.into());
     }
     Ok(())
+}
+
+/// Whether this command looks for the login, and the login is in the keyring.
+fn needs_the_keyring(args: &[OsString], folder: &Path) -> bool {
+    let needs_no_login = |command: &&[&str]| args.len() >= command.len() && args.iter().zip(*command).all(|(arg, word)| arg == word);
+    !NEEDS_NO_LOGIN.iter().any(needs_no_login) && login_is_in_the_keyring(folder)
 }
 
 /// Whether a keyring is running or a desktop is there to start one, as it was
@@ -158,6 +167,30 @@ mod tests {
         assert!(login_is_in_the_keyring(folder.path()));
         keep_login_in(folder.path()).unwrap();
         assert!(!login_is_in_the_keyring(folder.path()), "the login is in the folder");
+    }
+
+    #[test]
+    fn a_login_in_a_keyring_that_is_gone_is_not_a_missing_login() {
+        let folder = tempfile::tempdir().unwrap();
+        let read = |account: &Account| read_in(folder.path(), "Error: not signed in; run agy login", account);
+        assert_eq!(read(&Account::System), Standing::SignedOut, "nobody signed in");
+        fs::write(folder.path().join(IN_KEYRING), "").unwrap();
+        assert_eq!(read(&Account::System), Standing::Unknown(UNREACHABLE.into()));
+        assert_eq!(read(&added()), Standing::SignedOut, "an added account keeps its login in its folder");
+    }
+
+    #[test]
+    fn only_a_command_that_looks_for_the_login_needs_the_keyring() {
+        let folder = tempfile::tempdir().unwrap();
+        let needs = |args: &[&str]| needs_the_keyring(&args.iter().map(OsString::from).collect::<Vec<_>>(), folder.path());
+        assert!(!needs(&["acp"]), "the login is not in the keyring");
+        fs::write(folder.path().join(IN_KEYRING), "").unwrap();
+        for args in [&["acp"][..], &["login", "--status"], &["models"], &["plugin", "install", "x"]] {
+            assert!(needs(args), "{args:?}");
+        }
+        for args in [&["--version"][..], &["conversations", "clean", "--yes", "x"], &["plugin", "list", "--json"]] {
+            assert!(!needs(args), "{args:?}");
+        }
     }
 
     #[test]

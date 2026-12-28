@@ -712,6 +712,23 @@ mod tests {
     }
 
     #[test]
+    fn what_a_chat_is_doing_is_read_from_the_whole_lines_at_the_end_of_a_changed_record() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("record.jsonl");
+        let at_end = ActivityAtEnd::new(|lines| ProviderActivity { detail: Some(lines.join(" ")), ..ProviderActivity::idle() });
+        let write = |text: &str, seconds: u64| {
+            fs::write(&path, text).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+            at_end.read(&path).detail.unwrap()
+        };
+        assert_eq!(write("one\ntwo\n", 1), "one two");
+        assert_eq!(write("six\ntwo\n", 1), "one two", "the same size and time is not read again");
+        assert_eq!(write("six\ntwo\n", 2), "six two");
+        let long = "x".repeat(ActivityAtEnd::READ as usize);
+        assert_eq!(write(&format!("{long}\nlast\n"), 3), "last", "a line cut at its start is left out");
+    }
+
+    #[test]
     fn native_workbench_services_external_proc_stat_uses_the_last_parenthesis() {
         assert_eq!(proc_start(&stat("12345")), Some("12345"));
     }

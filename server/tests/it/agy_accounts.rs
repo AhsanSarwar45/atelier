@@ -4,7 +4,7 @@
 //! whenever the mark that says otherwise is missing or old. So the danger is
 //! an added account that quietly runs as the computer's own. Each test reads
 //! in the stand-in's log who a process really ran as.
-use crate::agy_app::{app, date, eventually, text, FIRST, PROVIDER, SECOND};
+use crate::agy_app::{app, app_with, date, eventually, text, FIRST, PROVIDER, SECOND};
 use serde_json::{json, Value};
 use std::time::{Duration, SystemTime};
 
@@ -28,6 +28,19 @@ async fn the_computers_account_shows_who_is_signed_in() {
     assert_eq!((standing["signedIn"].as_bool(), standing["account"].as_str()), (Some(true), Some(FIRST)), "{standing}");
     app.chat().await;
     assert_eq!(app.standing("system").await["plan"], "Google AI Pro", "the first chat says the plan");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_in_a_keyring_that_is_gone_is_not_shown_as_signed_out() {
+    let app = app_with(|root| {
+        std::fs::remove_file(root.join("agy/keyring.json")).unwrap();
+        let folder = root.join("home/.gemini");
+        let _ = std::fs::remove_file(folder.join(MARK));
+        std::fs::write(folder.join("antigravity-unified-session"), "").unwrap();
+    }).await;
+    let standing = app.standing("system").await;
+    let unknown = standing["unknown"].as_str().unwrap_or_default();
+    assert!(unknown.starts_with("The system keyring with this login isn't available."), "it says what is wrong: {standing}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

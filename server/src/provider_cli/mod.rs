@@ -223,3 +223,16 @@ pub fn look_again(cli: &dyn CliAdapter) {
         crate::routes::forget_tool(program.name);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::any_of;
+
+    #[test]
+    fn names_are_offered_as_a_choice() {
+        assert_eq!(any_of(&[]), "");
+        assert_eq!(any_of(&["A"]), "A");
+        assert_eq!(any_of(&["A", "B"]), "A or B");
+        assert_eq!(any_of(&["A", "B", "C"]), "A, B or C");
+    }
+}
