@@ -32,6 +32,7 @@ pub mod models;
 pub mod one_shot;
 pub mod plain;
 pub mod plugins;
+pub mod project_code;
 pub mod publishers;
 pub mod reader;
 pub mod records;
@@ -87,6 +88,9 @@ pub trait CliAdapter: Send + Sync {
     fn mcp(&self) -> Support<dyn mcp::Mcp>;
     fn plugins(&self) -> Support<dyn plugins::Plugins>;
     fn agent_files(&self) -> Support<dyn capabilities::AgentFiles>;
+    /// The commands of a repository its agent runs unasked, for which Atelier
+    /// asks first. An adapter that says no gives the reason nothing is asked.
+    fn project_code(&self) -> Support<dyn project_code::ProjectCode>;
     /// The records it keeps of its chats, which Atelier can import.
     fn records(&self) -> Support<dyn capabilities::Records>;
     /// Its chats that another program has open, such as a terminal.

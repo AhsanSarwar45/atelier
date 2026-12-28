@@ -34,6 +34,7 @@ use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter, Failure};
@@ -208,6 +209,10 @@ impl CliAdapter for Claude {
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::Yes(&Claude)
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
+        Support::No("Claude Code starts in every folder with the repository's own hooks and MCP servers, and Atelier does not ask about them.")
     }
 
     fn records(&self) -> Support<dyn Records> {

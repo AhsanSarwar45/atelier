@@ -20,6 +20,7 @@ use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{Models, Switch};
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::failure::Kind;
@@ -178,6 +179,10 @@ impl CliAdapter for Local {
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::No("Local models have no instruction files of their own.")
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
+        Support::No("Goose runs nothing from a repository by itself.")
     }
 
     fn records(&self) -> Support<dyn Records> {

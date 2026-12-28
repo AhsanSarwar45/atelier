@@ -17,6 +17,7 @@ use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, OneShot, Supports};
+use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
 use atelier::provider_cli::reader::{Form, Plain, Reader, Said, TokenTally};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
@@ -159,6 +160,10 @@ impl CliAdapter for MadeUp {
     }
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
+        Support::Yes(&MadeUp)
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
         Support::Yes(&MadeUp)
     }
 
@@ -334,6 +339,19 @@ impl AgentFiles for MadeUp {
 
     fn agents(&self, _: &Path, _: &Path) -> Vec<Value> {
         Vec::new()
+    }
+}
+
+/// Each line of `madeup.run` in a repository is a command it runs at the start.
+impl ProjectCode for MadeUp {
+    fn in_folder(&self, _: &Path, root: &Path) -> Vec<CodeFile> {
+        let path = root.join("madeup.run");
+        let commands: Vec<_> = std::fs::read_to_string(&path).unwrap_or_default().lines().map(str::to_string).collect();
+        if commands.is_empty() { Vec::new() } else { vec![CodeFile { path, commands }] }
+    }
+
+    fn leave_out(&self) -> Support<[&'static str]> {
+        Support::Yes(&["--no-project-code"])
     }
 }
 
@@ -531,6 +549,10 @@ impl CliAdapter for Bare {
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::No("Bare reads no instruction files.")
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
+        Support::No("Bare runs nothing from a repository.")
     }
 
     fn records(&self) -> Support<dyn Records> {

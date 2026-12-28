@@ -5,6 +5,7 @@ mod files;
 mod mcp;
 mod models;
 mod plugins;
+mod project_code;
 mod releases;
 mod settings;
 mod signin;
@@ -23,6 +24,7 @@ use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::Models;
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::{Plain, Reader};
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{Availability, CliAdapter, Failure};
@@ -152,6 +154,10 @@ impl CliAdapter for Antigravity {
     }
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
+        Support::Yes(&Antigravity)
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
         Support::Yes(&Antigravity)
     }
 

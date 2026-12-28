@@ -36,6 +36,7 @@ use crate::provider_cli::lines::{reread, COMPACTED};
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
+use crate::provider_cli::project_code::ProjectCode;
 use crate::provider_cli::reader::Reader;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::{plain, Availability, CliAdapter, Failure};
@@ -197,6 +198,10 @@ impl CliAdapter for Codex {
 
     fn agent_files(&self) -> Support<dyn AgentFiles> {
         Support::Yes(&Codex)
+    }
+
+    fn project_code(&self) -> Support<dyn ProjectCode> {
+        Support::No("Codex starts in every folder by its own rules for a repository's code, and Atelier does not ask about it.")
     }
 
     fn records(&self) -> Support<dyn Records> {
