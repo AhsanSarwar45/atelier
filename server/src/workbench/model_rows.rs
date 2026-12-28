@@ -22,7 +22,7 @@ pub fn find<'a>(provider: &str, rows: &'a [Value], saved: &str) -> Option<&'a Va
         .or_else(|| crate::provider_cli::find(&ProviderId::stored(provider)).ok()?.defaults().yes()?.row_for(rows, saved))
 }
 
-/// The row used when nothing is saved, or what was saved is gone.
+/// The row used when nothing is saved, or what was saved is not found.
 pub fn fallback(rows: &[Value]) -> Option<&Value> {
     rows.iter().find(|row| row["value"] == RECOMMENDED).or_else(|| rows.first())
 }

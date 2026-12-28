@@ -166,7 +166,7 @@ pub struct NamedShare {
     pub pct: f64,
 }
 
-/// The usage resets an account holds: earned or granted, each refills the
+/// The usage resets of an account: earned or granted, each refills the
 /// current windows early, and may expire.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -36,7 +36,7 @@ pub fn key(provider: &str, profile: &str) -> String {
 #[derive(Clone, Default)]
 pub struct Readings {
     kept: Arc<Mutex<HashMap<String, Kept>>>,
-    /// Held while an account is read, so callers that want the same account
+    /// Locked while an account is read, so callers that want the same account
     /// share one reading. Two accounts never wait for each other.
     reading: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }

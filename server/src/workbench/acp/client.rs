@@ -4,6 +4,7 @@ use super::super::{model_rows, store::CATALOGUE_BUILD};
 use super::adapter;
 use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
+use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::tasks::SubagentSettings;
 use crate::provider_cli::{self, Account, ProviderId};
 use crate::workbench::actor::ChatDb;
@@ -2342,30 +2343,9 @@ fn offers_mode(modes: &Value, mode: &str) -> bool {
         .any(|offered| offered["id"] == mode)
 }
 
-fn options_for_menu(provider: &str, seed_model: Option<&str>, options: &Value) -> Value {
-    if provider != crate::provider_cli::adapters::local::PROVIDER {
-        return options.clone();
-    }
-    let Some((runtime, _)) = seed_model.and_then(crate::provider_cli::adapters::local::decode_model) else {
-        return options.clone();
-    };
-    let mut options = options.clone();
-    for option in options.as_array_mut().into_iter().flatten() {
-        let id = option["id"].as_str().unwrap_or_default();
-        let category = option["category"].as_str().unwrap_or_default();
-        if id != "model" && category != "model" {
-            continue;
-        }
-        if let Some(current) = option["currentValue"].as_str().map(str::to_string) {
-            option["currentValue"] = json!(crate::provider_cli::adapters::local::encode_model(runtime, &current));
-        }
-        for choice in option["options"].as_array_mut().into_iter().flatten() {
-            if let Some(value) = choice["value"].as_str().map(str::to_string) {
-                choice["value"] = json!(crate::provider_cli::adapters::local::encode_model(runtime, &value));
-            }
-        }
-    }
-    options
+/// How this provider's models are shown, stored and switched.
+fn models_of(provider: &str) -> &'static dyn Models {
+    provider_cli::find(&ProviderId::stored(provider)).map_or(&AsOffered as &'static dyn Models, |cli| cli.models())
 }
 
 pub(super) fn menu_fields(
@@ -2376,7 +2356,7 @@ pub(super) fn menu_fields(
     agent_controls: &Value,
     agent_definitions: &Value,
 ) -> Value {
-    let options = options_for_menu(provider, seed_model, options);
+    let options = models_of(provider).shown(options, seed_model);
     let permission_modes = modes["availableModes"]
         .as_array()
         .into_iter()
@@ -2405,12 +2385,12 @@ pub(super) fn exact_current_model(menu: &Value) -> Value {
     menu["currentModel"].as_str().map_or(Value::Null, |current| json!(model_rows::exact(rows, current)))
 }
 
-fn menu_fields_with_local_catalog(
+fn menu_with_served_models(
     provider: &str,
     seed_model: Option<&str>,
     modes: &Value,
     options: &Value,
-    local_models: &Value,
+    served: &Value,
     agent_controls: &Value,
     agent_definitions: &Value,
     providers: &Value,
@@ -2423,12 +2403,9 @@ fn menu_fields_with_local_catalog(
         agent_controls,
         agent_definitions,
     );
-    if provider == crate::provider_cli::adapters::local::PROVIDER
-        && local_models
-            .as_array()
-            .is_some_and(|models| !models.is_empty())
-    {
-        menu["models"] = local_models.clone();
+    // Its agent lists those of the runtime it is on, and the provider all.
+    if served.as_array().is_some_and(|models| !models.is_empty()) {
+        menu["models"] = served.clone();
     }
     // Asked for once, at the handshake, and carried on every menu after it: a
     // menu rebuilt for a model change that dropped the endpoint would take the
@@ -2725,18 +2702,11 @@ impl AcpDriver {
         let task_io = ClientIo::new(PathBuf::from(&task_session.cwd))?;
         let task_saved_menu = saved_menu.clone();
         let task_saved_cost = saved_cost.clone();
-        let task_local_models = if provider == crate::provider_cli::adapters::local::PROVIDER {
-            if saved_menu["models"]
-                .as_array()
-                .is_some_and(|models| !models.is_empty())
-            {
-                saved_menu["models"].clone()
-            } else {
-                serde_json::to_value(crate::provider_cli::adapters::local::catalog().await)
-                    .map_err(|error| error.to_string())?
-            }
-        } else {
-            Value::Null
+        let models = cli.models();
+        let served_models = match &saved_menu["models"] {
+            _ if !models.one_to_start() => Value::Null,
+            saved if saved.as_array().is_some_and(|models| !models.is_empty()) => saved.clone(),
+            _ => json!(cli.availability().await.models),
         };
         let mut task_normalizer = AcpNormalizer::new(PathBuf::from(&task_session.cwd));
         task_normalizer.told_by(cli_build);
@@ -3080,7 +3050,7 @@ impl AcpDriver {
                                 .block_task()
                                 .await?;
                         }
-                        let mut local_model = task_session.model.clone();
+                        let mut chat_model = task_session.model.clone();
                         // What the chat was pinned to is pushed to the agent
                         // whether the remote session is new or resumed. A
                         // resumed agent is a fresh process that comes up at
@@ -3105,7 +3075,9 @@ impl AcpDriver {
                         // or leaves unlisted moves this chat, and only this
                         // chat, to a model the account does list below; the
                         // saved default is left alone.
-                        let checks_models = provider != crate::provider_cli::adapters::local::PROVIDER;
+                        // A provider that serves models without a chat has
+                        // checked its own already.
+                        let checks_models = !models.one_to_start();
                         let mut refused_model = None;
                         for (target, desired) in [
                             (ConfigTarget::Model, task_session.model.as_deref()),
@@ -3129,15 +3101,20 @@ impl AcpDriver {
                                 // model is left to the adapter, which takes
                                 // aliases its list does not spell out.
                                 if !matches!(target, ConfigTarget::Model) && !offers_config_value(&config_options, &key, desired) { continue }
-                                let desired = if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(target, ConfigTarget::Model) {
-                                    crate::provider_cli::adapters::local::decode_model(desired).map(|(_, model)| model).unwrap_or(desired).to_string()
-                                } else if matches!(target, ConfigTarget::Model) {
+                                let desired = if matches!(target, ConfigTarget::Model) {
                                     // Kept as the exact model; the agent takes
                                     // the row that runs it.
-                                    model_rows::find(provider, &model_values(&config_options), desired)
+                                    let rows = model_values(&models.shown(&config_options, Some(desired)));
+                                    let row = model_rows::find(provider, &rows, desired)
                                         .and_then(|row| row["value"].as_str())
-                                        .unwrap_or(desired)
-                                        .to_string()
+                                        .unwrap_or(desired);
+                                    match models.switch(Some(desired), row) {
+                                        Ok(switch) => switch.model,
+                                        Err(_) => {
+                                            refused_model = Some(desired.to_string());
+                                            continue;
+                                        }
+                                    }
                                 } else { desired.to_string() };
                                 let sent = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, desired.as_str())).block_task().await;
                                 let response = match sent {
@@ -3153,17 +3130,23 @@ impl AcpDriver {
                         // The agent can also come up on an unlisted model by
                         // itself, from the account's own configuration.
                         if let Some(key) = config_option_id(&config_options, &ConfigTarget::Model).filter(|_| checks_models) {
-                            let current = current_option(&config_options, &["model"]).as_str().map(str::to_string);
-                            let stranded = current.as_deref().is_some_and(|model| !lists_config_choice(&config_options, &key, model));
+                            let shown = models.shown(&config_options, chat_model.as_deref());
+                            let current = current_option(&shown, &["model"]).as_str().map(str::to_string);
+                            let stranded = current.as_deref().is_some_and(|model| !lists_config_choice(&shown, &key, model));
                             let missing = refused_model.or_else(|| current.clone().filter(|_| stranded));
                             if let Some(missing) = missing {
-                                if let Some(fallback) = fallback_model(&config_options, &key).filter(|model| current.as_ref() != Some(model)) {
+                                if let Some(fallback) = fallback_model(&shown, &key)
+                                    .filter(|model| current.as_ref() != Some(model))
+                                    .and_then(|model| models.switch(current.as_deref(), &model).ok())
+                                    .map(|switch| switch.model)
+                                {
                                     let response = connection.send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key.clone(), fallback.as_str())).block_task().await?;
                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
                                 }
-                                let now_on = current_option(&config_options, &["model"]).as_str()
-                                    .filter(|model| lists_config_choice(&config_options, &key, model))
-                                    .map(|model| config_choice_name(&config_options, &key, model));
+                                let shown = models.shown(&config_options, chat_model.as_deref());
+                                let now_on = current_option(&shown, &["model"]).as_str()
+                                    .filter(|model| lists_config_choice(&shown, &key, model))
+                                    .map(|model| config_choice_name(&shown, &key, model));
                                 // Theirs to know, so drawn by default: an aside
                                 // with no audience starts hidden.
                                 if let Some(now_on) = now_on {
@@ -3187,12 +3170,9 @@ impl AcpDriver {
                         let pinned_mode =
                             mode_from_acp(provider, modes["currentModeId"].as_str().unwrap_or_default());
                         task_permissions.set_auto_approve(task_session.auto_approve);
-                        let pinned_model = current_option(&config_options, &["model"]).as_str().map(|model| {
-                            local_model.as_deref().and_then(crate::provider_cli::adapters::local::decode_model)
-                                .map(|(runtime, _)| crate::provider_cli::adapters::local::encode_model(runtime, model))
-                                .unwrap_or_else(|| model_rows::exact(&model_values(&config_options), model))
-                        });
-                        local_model = pinned_model.clone();
+                        let shown = models.shown(&config_options, chat_model.as_deref());
+                        let pinned_model = current_option(&shown, &["model"]).as_str().map(|model| model_rows::exact(&model_values(&shown), model));
+                        chat_model = pinned_model.clone();
                         let pinned_effort = current_option(&config_options, &["effort", "reasoning_effort", "thought_level", "thinking_effort"]).as_str().map(str::to_string);
                         let pinned_collaboration = current_option(&config_options, &["collaboration_mode"]).as_str().map(str::to_string);
                         task_database
@@ -3211,12 +3191,12 @@ impl AcpDriver {
                             )
                             .await
                             .map_err(acp_error)?;
-                        let menu = menu_fields_with_local_catalog(
+                        let menu = menu_with_served_models(
                             provider,
-                            local_model.as_deref(),
+                            chat_model.as_deref(),
                             &modes,
                             &config_options,
-                            &task_local_models,
+                            &served_models,
                             &agent_controls,
                             &task_agent_definitions,
                             &providers,
@@ -3251,7 +3231,7 @@ impl AcpDriver {
                                     let remote_id = remote_id.clone();
                                     let normalizer = normalizer.clone();
                                     let prompt_reconcile = task_reconcile.clone();
-                                    let local_model = task_session.model.clone();
+                                    let chat_model = task_session.model.clone();
                                     let spawned = connection.spawn(async move {
                                         let _request_lease = request_lease;
                                         let result = prompt_connection
@@ -3266,7 +3246,7 @@ impl AcpDriver {
                                                 // runtime it ran on has gone,
                                                 // which is the one ending an
                                                 // agent cannot report.
-                                                let cut_off = match (provider, local_model.as_deref()) {
+                                                let cut_off = match (provider, chat_model.as_deref()) {
                                                     (crate::provider_cli::adapters::local::PROVIDER, Some(model)) => {
                                                         crate::provider_cli::adapters::local::unreachable_endpoint(model).await
                                                     }
@@ -3413,38 +3393,35 @@ impl AcpDriver {
                                     let _ = reply.send(result);
                                 }
                                 Control::Config { target, value, reply } => {
-                                    let local_selection = if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(&target, ConfigTarget::Model) {
-                                        value.as_str().and_then(crate::provider_cli::adapters::local::decode_model)
-                                    } else {
-                                        None
-                                    };
-                                    if provider == crate::provider_cli::adapters::local::PROVIDER && matches!(&target, ConfigTarget::Model) && local_selection.is_none() {
-                                        let _ = reply.send(Err("a local model must include its discovered runtime".into()));
-                                        continue;
-                                    }
-                                    if let Some((runtime, model)) = local_selection {
-                                        let current_runtime = local_model.as_deref()
-                                            .and_then(crate::provider_cli::adapters::local::decode_model)
-                                            .map(|(runtime, _)| runtime);
-                                        if current_runtime != Some(runtime) {
-                                            let Some(provider_key) = config_option_id(&config_options, &ConfigTarget::Exact("provider".into())) else {
-                                                let _ = reply.send(Err("the local agent cannot switch inference runtimes in this session".into()));
+                                    let wanted = value.as_str().filter(|_| matches!(&target, ConfigTarget::Model));
+                                    let mut option_value = config_option_value(&value);
+                                    if let Some(wanted) = wanted {
+                                        let switch = match models.switch(chat_model.as_deref(), wanted) {
+                                            Ok(switch) => switch,
+                                            Err(why) => {
+                                                let _ = reply.send(Err(why));
+                                                continue;
+                                            }
+                                        };
+                                        if let Some((option, first)) = switch.first {
+                                            let Some(key) = config_option_id(&config_options, &ConfigTarget::Exact(option.into())) else {
+                                                let _ = reply.send(Err("This chat's agent cannot change to that model.".into()));
                                                 continue;
                                             };
                                             let response = connection
-                                                .send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), provider_key, runtime.provider()))
+                                                .send_request(SetSessionConfigOptionRequest::new(remote_id.clone(), key, first))
                                                 .block_task()
                                                 .await;
                                             match response {
                                                 Ok(response) => {
                                                     config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
-                                                    local_model = Some(crate::provider_cli::adapters::local::encode_model(runtime, model));
-                                                    normalizer.lock().await.set_menu(menu_fields_with_local_catalog(
+                                                    chat_model = Some(wanted.to_string());
+                                                    normalizer.lock().await.set_menu(menu_with_served_models(
                                                         provider,
-                                                        local_model.as_deref(),
+                                                        chat_model.as_deref(),
                                                         &modes,
                                                         &config_options,
-                                                        &task_local_models,
+                                                        &served_models,
                                                         &agent_controls,
                                                         &task_agent_definitions,
                                                         &providers,
@@ -3456,12 +3433,8 @@ impl AcpDriver {
                                                 }
                                             }
                                         }
+                                        option_value = Some(switch.model.as_str().into());
                                     }
-                                    let option_value = if let Some((_, model)) = local_selection {
-                                        Some(SessionConfigOptionValue::from(model))
-                                    } else {
-                                        config_option_value(&value)
-                                    };
                                     let Some(option_value) = option_value else {
                                         let _ = reply.send(Err("a session config value must be a boolean or string".into()));
                                         continue;
@@ -3477,15 +3450,15 @@ impl AcpDriver {
                                     let result = match result {
                                         Ok(response) => {
                                             config_options = serde_json::to_value(response.config_options).map_err(acp_error)?;
-                                            if let Some((runtime, model)) = local_selection {
-                                                local_model = Some(crate::provider_cli::adapters::local::encode_model(runtime, model));
+                                            if let Some(wanted) = wanted {
+                                                chat_model = Some(wanted.to_string());
                                             }
-                                            let menu = menu_fields_with_local_catalog(
+                                            let menu = menu_with_served_models(
                                                 provider,
-                                                local_model.as_deref(),
+                                                chat_model.as_deref(),
                                                 &modes,
                                                 &config_options,
-                                                &task_local_models,
+                                                &served_models,
                                                 &agent_controls,
                                                 &task_agent_definitions,
                                                 &providers,
@@ -5755,7 +5728,7 @@ mod tests {
 
     #[test]
     fn acp_config_options_fill_the_existing_provider_neutral_menu() {
-        let menu = menu_fields_with_local_catalog(
+        let menu = menu_with_served_models(
             "codex",
             None,
             &json!({
@@ -5838,8 +5811,8 @@ mod tests {
     }
 
     #[test]
-    fn local_menu_keeps_the_discovered_cross_runtime_catalog() {
-        let menu = menu_fields_with_local_catalog(
+    fn a_menu_lists_every_model_the_provider_serves() {
+        let menu = menu_with_served_models(
             crate::provider_cli::adapters::local::PROVIDER,
             Some("ollama::qwen3"),
             &json!({"currentModeId":"auto","availableModes":[{"id":"auto"}]}),
