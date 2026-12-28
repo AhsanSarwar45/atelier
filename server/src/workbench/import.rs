@@ -55,17 +55,17 @@ pub async fn fill(database: ChatDb, session: Session, account: PathBuf) {
 }
 
 /// Ask the agent to send a saved chat again, unless its adapter has just
-/// refused this app, on this endpoint or on any other. The adapter remembers
+/// refused this account, on this endpoint or on any other. The adapter remembers
 /// the refusal (`acp::client::adapter_refused_recently`), because the discovery
 /// that fills the chat list runs a moment before the click that opens a chat,
 /// and paying twice for the same "Authentication required" was most of an
 /// 800 ms click-to-transcript against a 500 ms budget (bw-t26l.20).
 async fn ask_the_agent(database: &ChatDb, session: &Session, times: &CallTimes, elsewhere: bool) -> Result<(), String> {
-    if client::adapter_refused_recently(&session.provider).await {
+    if client::adapter_refused_recently(&session.provider, session.profile.as_deref()).await {
         return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
     let loaded = client::load_history(database, session, times, elsewhere).await;
-    client::note_adapter_answer(&session.provider, client::is_refusal(&loaded)).await;
+    client::note_adapter_answer(&session.provider, session.profile.as_deref(), client::is_refusal(&loaded)).await;
     loaded
 }
 

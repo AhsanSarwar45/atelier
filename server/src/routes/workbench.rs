@@ -1632,6 +1632,10 @@ async fn ask_provider_to_list(
             Ok(account) => crate::workbench::acp::client::list_sessions(provider, filter, &account).await,
             Err(why) => Err(why),
         };
+        // What the list learned is worth telling the transcript, which opens
+        // next and would otherwise start the same adapter to hear the same
+        // refusal.
+        crate::workbench::acp::client::note_adapter_answer(provider, Some(&profile), crate::workbench::acp::client::is_refusal(&answer)).await;
         match (answer, &mut listed) {
             (Ok(sessions), Ok(known)) => known.extend(sessions),
             (Ok(sessions), slot) => *slot = Ok(sessions),
@@ -1653,9 +1657,6 @@ async fn ask_provider_to_list(
                 .insert(key, (std::time::Instant::now(), sessions.clone()));
         }
     }
-    // What the list learned is worth telling the transcript, which opens next
-    // and would otherwise start the same adapter to hear the same refusal.
-    crate::workbench::acp::client::note_adapter_answer(provider, crate::workbench::acp::client::is_refusal(&listed)).await;
     listed
 }
 

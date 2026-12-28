@@ -675,7 +675,7 @@ pub async fn load_history(
 /// adapter that names no commands in time is an error, so it is asked again
 /// later (bw-zldt.2).
 pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Value>), String> {
-    if adapter_refused_recently(&session.provider).await {
+    if adapter_refused_recently(&session.provider, session.profile.as_deref()).await {
         return Err(format!("{} rejected the connection. Try again in a moment.", provider_cli::name_of(&session.provider)));
     }
     let cli_build = super::super::provider_build::current(&session.provider);
@@ -737,7 +737,7 @@ pub async fn ask_provider_catalogue(session: &Session) -> Result<(Value, Vec<Val
         })
         .await
         .map_err(|error| error.to_string());
-    note_adapter_answer(&session.provider, is_refusal(&answered)).await;
+    note_adapter_answer(&session.provider, session.profile.as_deref(), is_refusal(&answered)).await;
     let (modes, config_options, agent_controls, opened) = answered?;
     if let Some(one_shot) = cli.one_shot().yes() {
         one_shot.forget(account, opened).await;
@@ -4145,38 +4145,44 @@ impl ProviderDriver for AcpDriver {
 /// How long an adapter that turned this app away is left alone.
 ///
 /// Starting an adapter to be told "Authentication required" costs what starting
-/// one that answers costs, and a provider that is not signed in says it to
+/// one that answers costs, and an account that is not signed in says it to
 /// every endpoint, not one. The refusal is therefore worth remembering across
 /// endpoints: the chat list learns it first, on a timer, and the transcript
 /// that opens a moment later would otherwise pay for the same discovery again.
 ///
-/// Provider-wide, short, and only for the CLI build that refused: an update can
-/// be what ends the refusal, and the new build's models are asked for at once.
+/// Per account, because another account can be signed in. Short, and only for
+/// the CLI build that refused: an update can be what ends the refusal, and the
+/// new build's models are asked for at once.
 /// A refusal that was really about one chat sends the
 /// next minute's asks down the compatibility readers, which read the same
 /// records and produce the same transcripts — a slower way to be right
 /// (bw-t26l.20).
 const ADAPTER_REFUSED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// When each provider refused, and the CLI build that did.
-type Refusals = HashMap<String, (std::time::Instant, Option<String>)>;
+/// When each account refused, and the CLI build that did, by provider and
+/// account id.
+type Refusals = HashMap<(String, String), (std::time::Instant, Option<String>)>;
 
 fn adapter_refusals() -> &'static Mutex<Refusals> {
     static REFUSALS: std::sync::OnceLock<Mutex<Refusals>> = std::sync::OnceLock::new();
     REFUSALS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Whether this provider's adapter turned the app away a moment ago, whichever
-/// endpoint found out.
-pub async fn adapter_refused_recently(provider: &str) -> bool {
-    build_refused_recently(provider, super::super::provider_build::current(provider)).await
+fn account_of(provider: &str, profile: Option<&str>) -> (String, String) {
+    (provider.to_string(), profile.unwrap_or(super::super::profiles::SYSTEM).to_string())
 }
 
-async fn build_refused_recently(provider: &str, installed: Option<String>) -> bool {
+/// Whether the adapter turned this account away a moment ago, whichever
+/// endpoint found out.
+pub async fn adapter_refused_recently(provider: &str, profile: Option<&str>) -> bool {
+    build_refused_recently(provider, profile, super::super::provider_build::current(provider)).await
+}
+
+async fn build_refused_recently(provider: &str, profile: Option<&str>, installed: Option<String>) -> bool {
     adapter_refusals()
         .lock()
         .await
-        .get(provider)
+        .get(&account_of(provider, profile))
         .is_some_and(|(refused, build)| refused.elapsed() < ADAPTER_REFUSED_FOR && *build == installed)
 }
 
@@ -4187,13 +4193,13 @@ pub fn is_refusal<T>(answered: &Result<T, String>) -> bool {
 }
 
 /// Write down what an adapter just did, so the next endpoint need not find out.
-pub async fn note_adapter_answer(provider: &str, refused: bool) {
+pub async fn note_adapter_answer(provider: &str, profile: Option<&str>, refused: bool) {
     let build = super::super::provider_build::current(provider);
     let mut refusals = adapter_refusals().lock().await;
     if refused {
-        refusals.insert(provider.to_string(), (std::time::Instant::now(), build));
+        refusals.insert(account_of(provider, profile), (std::time::Instant::now(), build));
     } else {
-        refusals.remove(provider);
+        refusals.remove(&account_of(provider, profile));
     }
 }
 
@@ -4396,19 +4402,30 @@ mod tests {
     #[tokio::test]
     async fn an_adapter_that_refused_one_endpoint_is_left_alone_by_the_next() {
         let provider = "provider-that-refuses";
-        assert!(!adapter_refused_recently(provider).await);
-        note_adapter_answer(provider, true).await;
-        assert!(adapter_refused_recently(provider).await);
-        note_adapter_answer(provider, false).await;
-        assert!(!adapter_refused_recently(provider).await);
+        assert!(!adapter_refused_recently(provider, None).await);
+        note_adapter_answer(provider, None, true).await;
+        assert!(adapter_refused_recently(provider, None).await);
+        note_adapter_answer(provider, None, false).await;
+        assert!(!adapter_refused_recently(provider, None).await);
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_one_account_does_not_hold_back_another() {
+        let provider = "provider-with-two-accounts";
+        note_adapter_answer(provider, Some("work"), true).await;
+        assert!(adapter_refused_recently(provider, Some("work")).await);
+        assert!(!adapter_refused_recently(provider, None).await);
+        assert!(!adapter_refused_recently(provider, Some("personal")).await);
+        note_adapter_answer(provider, None, false).await;
+        assert!(adapter_refused_recently(provider, Some("work")).await);
     }
 
     #[tokio::test]
     async fn a_refusal_does_not_outlive_the_cli_build_that_gave_it() {
         let provider = "provider-that-is-updated";
-        note_adapter_answer(provider, true).await;
-        assert!(build_refused_recently(provider, None).await);
-        assert!(!build_refused_recently(provider, Some("the next build".into())).await);
+        note_adapter_answer(provider, None, true).await;
+        assert!(build_refused_recently(provider, None, None).await);
+        assert!(!build_refused_recently(provider, None, Some("the next build".into())).await);
     }
 
     #[test]
