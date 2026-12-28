@@ -25,7 +25,7 @@ set -euo pipefail
 
 WHAT="${1:?door, pace or again}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUN="$ROOT/tests/.idle-server-run"
+RUN="$ROOT/tests/.idle-server-run-$WHAT"  # its own, so the three can run side by side
 export PKG_CONFIG="${PKG_CONFIG:-/usr/bin/pkg-config}"
 
 cargo build --quiet --manifest-path "$ROOT/server/Cargo.toml"

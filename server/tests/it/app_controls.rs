@@ -14,12 +14,11 @@ fn dead_port() -> u16 {
 fn run(args: &[&str]) -> Output {
     let scratch = tempfile::tempdir().unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_atelier"));
-    for (name, _) in std::env::vars() {
-        if name.starts_with("ATELIER_") || name.starts_with("BEADS_WEB_") {
-            program.env_remove(name);
-        }
-    }
-    program.args(args).current_dir(scratch.path())
+    // Nothing of the chat the tests may run in: its app, or the account its
+    // provider is signed in to.
+    program.env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", scratch.path())
+        .args(args).current_dir(scratch.path())
         .env("ATELIER_DATA_DIR", scratch.path().join("data"))
         .env("ATELIER_PORT", dead_port().to_string())
         .stdin(std::process::Stdio::null())
@@ -146,11 +145,11 @@ fn an_action_that_needs_the_person_hands_them_the_control() {
         let shown = fences(&out);
         assert_eq!(
             shown,
-            vec![serde_json::json!({"type": "control", "control": "mcp.server", "params": {"provider": "claude", "id": "skilltap"}})],
+            vec![serde_json::json!({"type": "control", "control": "mcp.server", "params": {"provider": "claude", "id": "skilltap", "account": "system"}})],
             "atelier {} did not hand over the control", args.join(" ")
         );
         assert!(
-            text(&out).contains("/settings?section=claude&tab=mcp&item=skilltap"),
+            text(&out).contains("/settings?section=claude&account=system&tab=mcp&item=skilltap"),
             "atelier {} does not name the settings page: {}", args.join(" "), text(&out)
         );
     }
@@ -162,7 +161,7 @@ fn app_show_presents_a_control_and_refuses_one_that_is_not_listed() {
     assert!(out.status.success(), "atelier app show plugin: {}", text(&out));
     assert_eq!(
         fences(&out),
-        vec![serde_json::json!({"type": "control", "control": "plugin", "params": {"provider": "claude", "id": "skilltap@market"}})]
+        vec![serde_json::json!({"type": "control", "control": "plugin", "params": {"provider": "claude", "id": "skilltap@market", "account": "system"}})]
     );
 
     let out = run(&["app", "show", "no.such.control"]);
