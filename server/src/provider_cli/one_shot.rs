@@ -66,11 +66,26 @@ pub struct Failed {
 }
 
 impl Heard {
-    /// Keep a web page the run found or read, once.
-    pub fn source(&mut self, title: Option<&str>, url: &str) {
-        let web = url.starts_with("https://") || url.starts_with("http://");
-        if web && !self.sources.iter().any(|source| source.url == url) {
-            self.sources.push(Source { title: title.map(str::to_string), url: url.to_string() });
+    /// Keep a web page that a search returned, once.
+    pub fn found(&mut self, title: Option<&str>, url: &str) {
+        self.source(title, url, false);
+    }
+
+    /// Keep a web page that the run read, once.
+    pub fn opened(&mut self, url: &str) {
+        self.source(None, url, true);
+    }
+
+    fn source(&mut self, title: Option<&str>, url: &str, opened: bool) {
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            return;
+        }
+        match self.sources.iter_mut().find(|source| source.url == url) {
+            Some(known) => {
+                known.opened |= opened;
+                known.title = known.title.take().or(title.map(str::to_string));
+            }
+            None => self.sources.push(Source { title: title.map(str::to_string), url: url.to_string(), opened }),
         }
     }
 }

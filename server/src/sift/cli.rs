@@ -135,15 +135,12 @@ fn whole(video: &Value) -> String {
         said.push_str(&format!("Original title: {}\n", text(video, "title")));
     }
     for (name, field) in [
-        ("Error", "error"), ("Verdict", "verdict"), ("Summary", "summary"), ("Speaker", "speaker"), ("Stance", "stanceNote"), ("Presentation", "presentation"), ("Sources", "sourcesNote"),
-        ("AI use", "aiUse"),
+        ("Error", "error"), ("Verdict", "verdict"), ("Summary", "summary"), ("Speaker", "speaker"), ("Stance", "stanceNote"), ("Presentation", "presentation"),
+        ("Reasoning", "reasoningNote"), ("AI use", "aiUse"),
     ] {
         if let Some(value) = video[field].as_str().filter(|value| !value.is_empty()) {
             said.push_str(&format!("{name}: {value}\n"));
         }
-    }
-    if let Some(view) = video["commonView"].as_object() {
-        said.push_str(&format!("Common view: {} ({})\n", view["view"].as_str().unwrap_or_default(), view["reason"].as_str().unwrap_or_default()));
     }
     let list = |name: &str| video[name].as_array().cloned().unwrap_or_default();
     let points = |point: &Value| format!("{:+.0}", point["points"].as_f64().unwrap_or_default());
@@ -156,9 +153,13 @@ fn whole(video: &Value) -> String {
         .chain(list("own").iter().map(|one| format!("  {} {}: {}", points(one), text(one, "text"), text(one, "note")))).collect());
     section("Claims", list("claims").iter().map(|one| {
         let check = &one["check"];
-        let links: String = check["links"].as_array().into_iter().flatten().map(|link| format!("\n    {} {}", text(link, "title"), text(link, "url"))).collect();
+        let links: String = check["links"].as_array().into_iter().flatten().map(|link| format!("\n    {} ({}, {}) {} {}", text(link, "title"), text(link, "type"), text(link, "shows"), text(link, "url"), text(link, "basis"))).collect();
         let checked = if check["verdict"].is_string() { format!("{}. {}", text(check, "verdict"), text(check, "finding")) } else { "not checked".into() };
         format!("  {} {}\n    Support in the video: {}. {}\n    Web check: {checked}{links}", clock::position(one["at"].as_f64().unwrap_or_default()), text(one, "claim"), text(one, "support"), text(one, "note"))
+    }).collect());
+    section("Sources of the video", list("sources").iter().map(|one| {
+        let origin = Some(text(one, "origin")).filter(|origin| !origin.is_empty()).map(|origin| format!(", from {origin}")).unwrap_or_default();
+        format!("  {} ({}){origin}. {}", text(one, "name"), text(one, "type"), text(one, "note"))
     }).collect());
     section("Chapters", list("chapters").iter().map(|one| {
         let summary = Some(text(one, "summary")).filter(|summary| !summary.is_empty()).map(|summary| format!(": {summary}")).unwrap_or_default();

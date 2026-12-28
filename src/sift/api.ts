@@ -40,10 +40,22 @@ export interface Card {
   summary: string | null;
   aiUse: string | null;
   aiConfidence: number | null;
-  differentView: { reason: string } | null;
   /** What moved the score, by criterion. */
   points?: Record<string, number>;
   own?: { id: string; text: string; points: number; note?: string }[];
+}
+
+/** A page that the web check opened or found for a claim. */
+export interface Evidence {
+  title: string | null;
+  url: string;
+  type: string;
+  /** What it says about the claim. */
+  shows: string;
+  /** What makes it a primary source. */
+  basis: string;
+  /** A primary source that was opened. Nothing else decides a claim. */
+  primary: boolean;
 }
 
 export interface Claim {
@@ -53,7 +65,7 @@ export interface Claim {
   support: string | null;
   note: string | null;
   /** Absent until the claim is checked on the web. */
-  check?: { verdict: string; finding: string | null; links: { title: string | null; url: string }[] } | null;
+  check?: { verdict: string; finding: string | null; links: Evidence[] } | null;
 }
 
 export interface Chapter {
@@ -69,7 +81,9 @@ export interface Source {
   type: string | null;
   interest: string | null;
   used_for: string | null;
-  trust: string | number | null;
+  /** The data, document or study that it passes on. */
+  origin?: string | null;
+  primary: boolean;
   note: string | null;
 }
 
@@ -99,7 +113,6 @@ export interface Video extends Card {
   creatorScored: number | null;
   stance: string | null;
   stanceNote: string | null;
-  sourcesNote: string | null;
   reasoningNote: string | null;
   presentation: string | null;
   speaker: string | null;
@@ -108,7 +121,6 @@ export interface Video extends Card {
   /** How much of the transcript was read, in percent. */
   read: number | null;
   criteria: { name: string; points: number; level: number | null }[];
-  commonView: { view: string; reason: string } | null;
   scoredBy: { provider: string | null; model: string | null; effort: string | null; date: string | null } | null;
 }
 

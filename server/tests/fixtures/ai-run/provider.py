@@ -26,7 +26,8 @@ import urllib.request
 KIND, ARGS = sys.argv[1], sys.argv[2:]
 STDIN = sys.stdin.read()
 RESET = {"claude": "9pm (Asia/Karachi)", "codex": "Dec 29th, 2026 9:00 PM"}
-PAGE = {"title": "Stub page", "url": "https://example.com/stub"}
+# The pages that a web search returns. The run opens those with `opened`.
+PAGES = [{"title": "Stub page", "url": "https://example.com/stub", "opened": True}, {"title": "Another page", "url": "https://example.com/other"}]
 GOOD = {"score": 71, "why": "Clear steps."}
 
 
@@ -136,7 +137,7 @@ if os.environ.get("ATELIER_SIFT_TEST_SERVER") and GIVEN["schema"]:
     call = json.dumps({**GIVEN, "kind_of_agent": KIND, "argv": ARGS, "pid": os.getpid()}).encode()
     WORLD = json.load(urllib.request.urlopen(urllib.request.Request(os.environ["ATELIER_SIFT_TEST_SERVER"] + "/ai", call), timeout=60))
     DO, GOOD = WORLD["does"], WORLD["answer"]
-    PAGE = (WORLD["sources"] or [PAGE])[0]
+    PAGES = WORLD["sources"]
     time.sleep(WORLD["seconds"])
 
 
@@ -214,8 +215,12 @@ if KIND == "claude":
         claude_result(None, "error_max_structured_output_retries", True, terminal_reason="structured_output_retry_exhausted",
                       errors=["Failed to provide valid structured output after 5 attempts"])
     if GIVEN["web"] and STREAMED:
-        say({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "t1", "type": "tool_result", "content": f"Links: [{json.dumps(PAGE)}]"}]},
-             "tool_use_result": {"query": "stub", "results": [{"tool_use_id": "s1", "content": [PAGE]}, "found"]}})
+        results = [{"title": page["title"], "url": page["url"]} for page in PAGES]
+        say({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "t1", "type": "tool_result", "content": f"Links: {json.dumps(results)}"}]},
+             "tool_use_result": {"query": "stub", "results": [{"tool_use_id": "s1", "content": results}, "found"]}})
+        for at, page in enumerate(page for page in PAGES if page.get("opened")):
+            say({"type": "user", "message": {"role": "user", "content": [{"tool_use_id": f"f{at}", "type": "tool_result", "content": "What the page says."}]},
+                 "tool_use_result": {"bytes": 2048, "code": 200, "codeText": "OK", "result": "What the page says.", "durationMs": 12, "url": page["url"]}})
 else:
     say({"type": "thread.started", "thread_id": "t1"}) if "--json" in ARGS else None
     if DO == "limit":
@@ -232,7 +237,8 @@ else:
             time.sleep(0.3)
         end(1)
     if GIVEN["web"] and "--json" in ARGS:
-        say({"type": "item.completed", "item": {"id": "i1", "type": "web_search", "call_id": "w1", "query": PAGE["url"], "action": {"type": "open_page", "url": PAGE["url"]}}})
+        for page in [page for page in PAGES if page.get("opened")]:
+            say({"type": "item.completed", "item": {"id": "i1", "type": "web_search", "call_id": "w1", "query": page["url"], "action": {"type": "open_page", "url": page["url"]}}})
 
 ANSWERS = {"mismatch": {"score": 500, "why": "Too high."}, "partial": {"score": 71}}
 answer = ANSWERS.get(DO, GOOD)

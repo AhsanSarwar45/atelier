@@ -10,22 +10,12 @@
           "claim": {
             "type": "integer"
           },
-          "verdict": {
-            "type": "string",
-            "enum": [
-              "confirmed",
-              "partly",
-              "disputed",
-              "false",
-              "unverified"
-            ]
-          },
           "finding": {
             "type": "string"
           },
           "links": {
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 5,
             "items": {
               "type": "object",
               "properties": {
@@ -34,11 +24,41 @@
                 },
                 "url": {
                   "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "data",
+                    "document",
+                    "peer_reviewed",
+                    "estimate",
+                    "first_hand",
+                    "not_peer_reviewed",
+                    "estimate_no_method",
+                    "rating",
+                    "report",
+                    "opinion"
+                  ]
+                },
+                "shows": {
+                  "type": "string",
+                  "enum": [
+                    "supports",
+                    "partly",
+                    "contradicts",
+                    "context"
+                  ]
+                },
+                "basis": {
+                  "type": "string"
                 }
               },
               "required": [
                 "title",
-                "url"
+                "url",
+                "type",
+                "shows",
+                "basis"
               ],
               "additionalProperties": false
             }
@@ -46,7 +66,6 @@
         },
         "required": [
           "claim",
-          "verdict",
           "finding",
           "links"
         ],

@@ -303,17 +303,15 @@ fn add(db: &Transaction, row: &Row, id: &str, site: &str, topic: Option<i64>, ti
         part
     }).collect();
     let score = number("score")?.or_else(|| analysed.as_ref().map(|(_, judged)| points::score(judged, &settings.criteria, &[], now).total));
-    let stance = analysed.as_ref().and_then(|(analysis, _)| analysis["stance"].as_str());
-    let checked = analysed.as_ref().is_some_and(|(analysis, _)| analysis["checked"].as_str().is_some_and(|date| !date.is_empty()));
     db.prepare_cached(
         "INSERT INTO video (id, site, topic, subject, title, title_en, channel, creator, duration, published, views, thumb, language, status, error, score, promise, found, found_by, scored,
-             subtitle_status, claims_checked, parts, stance)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'import', ?19, ?20, ?21, ?22, ?23)")?
+             subtitle_status, parts)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'import', ?19, ?20, ?21)")?
         .execute(params![
             id, site, topic, text("subject")?, title, text("title_en")?.filter(|english| !english.is_empty() && english != title), text("channel")?, channel.or(text("creator")?),
             number("duration")?.unwrap_or_default(), text("published")?, row.get::<_, Option<i64>>("views")?, text("thumb")?, language, status, text("error")?.filter(|_| status == "failed"),
             score.filter(|_| status == "scored"), number("priority")?.unwrap_or_default().clamp(0.0, 100.0), found, scored.filter(|_| status == "scored"),
-            if done { Some("done") } else if foreign && status == "scored" { Some("waiting") } else { None }, checked, (parts.len() > 1).then(|| json!(parts).to_string()), stance,
+            if done { Some("done") } else if foreign && status == "scored" { Some("waiting") } else { None }, (parts.len() > 1).then(|| json!(parts).to_string()),
         ])?;
     let at = scored.unwrap_or(found);
     let (rating, saved): (i64, bool) = (row.get("feedback")?, row.get("saved")?);
@@ -342,8 +340,8 @@ fn add(db: &Transaction, row: &Row, id: &str, site: &str, topic: Option<i64>, ti
     let Some((analysis, judged)) = analysed else { return Ok(()) };
     let mut judgement = analysis.clone();
     if let Some(all) = judgement.as_object_mut() {
-        for elsewhere in ["sections", "claims", "source_list", "sound", "custom"] {
-            all.remove(elsewhere);
+        for left_out in ["sections", "claims", "source_list", "sound", "custom", "sources_note", "common_view", "common_view_note"] {
+            all.remove(left_out);
         }
         let words: Vec<&str> = lines.iter().map(|(_, _, text)| text.as_str()).collect();
         let (density, found) = tells::count(&words.join(" "), language.as_deref().unwrap_or("en"));
@@ -352,10 +350,45 @@ fn add(db: &Transaction, row: &Row, id: &str, site: &str, topic: Option<i64>, ti
     let own: BTreeMap<_, _> = judged.own.into_iter().filter(|(id, _)| id.parse::<i64>().is_ok()).collect();
     db.prepare_cached("INSERT INTO reading (video, levels, custom, sections, claims, sources, judgement, sound, date) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
         .execute(params![
-            id, json!(judged.levels).to_string(), json!(own).to_string(), analysis["sections"].to_string(), analysis["claims"].to_string(), analysis["source_list"].to_string(),
+            id, json!(judged.levels).to_string(), json!(own).to_string(), analysis["sections"].to_string(), claims(&analysis["claims"]).to_string(), sources(&analysis["source_list"]).to_string(),
             judgement.to_string(), analysis["sound"].is_object().then(|| sound(&analysis["sound"]).to_string()), scored,
         ])?;
     Ok(())
+}
+
+/// The claims without the old app's check, which took the word of the media.
+/// They are checked again when the video is scored again.
+fn claims(old: &Value) -> Value {
+    old.as_array().into_iter().flatten().cloned().map(|mut claim| {
+        if let Some(all) = claim.as_object_mut() {
+            all.remove("check");
+        }
+        if claim["support"] == "wrong" {
+            claim["support"] = json!("none");
+        }
+        claim
+    }).collect()
+}
+
+/// The sources with the types they have here, and without the old app's
+/// opinion of who can be trusted. It did not record what makes a source a
+/// primary one, so when that is unsure the type is not one of those.
+fn sources(old: &Value) -> Value {
+    old.as_array().into_iter().flatten().cloned().map(|mut source| {
+        let kind = match source["type"].as_str().unwrap_or_default() {
+            "document_or_data" => "document",
+            "first_hand" => "first_hand",
+            "research" => "not_peer_reviewed",
+            "independent_expert" | "think_tank" | "advocacy" => "opinion",
+            "unnamed" => "unnamed",
+            _ => "report",
+        };
+        source["type"] = json!(kind);
+        if let Some(all) = source.as_object_mut() {
+            all.remove("trust");
+        }
+        source
+    }).collect()
 }
 
 /// A sound report with the names it has here.

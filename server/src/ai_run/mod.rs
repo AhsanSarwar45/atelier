@@ -117,6 +117,9 @@ pub struct Reply {
 pub struct Source {
     pub title: Option<String>,
     pub url: String,
+    /// The run read the page itself, and did not only see it among the results
+    /// of a search.
+    pub opened: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

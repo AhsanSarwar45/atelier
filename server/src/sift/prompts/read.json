@@ -58,11 +58,19 @@
             "enum": [
               "strong",
               "partial",
-              "none",
-              "wrong"
+              "none"
             ]
           },
           "note": {
+            "type": "string"
+          },
+          "counter": {
+            "type": "string"
+          },
+          "answered": {
+            "type": "boolean"
+          },
+          "certain": {
             "type": "string"
           }
         },
@@ -71,7 +79,10 @@
           "at",
           "kind",
           "support",
-          "note"
+          "note",
+          "counter",
+          "answered",
+          "certain"
         ],
         "additionalProperties": false
       }
@@ -88,19 +99,21 @@
           "type": {
             "type": "string",
             "enum": [
-              "document_or_data",
-              "research",
-              "independent_expert",
+              "data",
+              "document",
+              "peer_reviewed",
+              "estimate",
               "first_hand",
-              "news",
-              "government_or_military",
-              "state_media",
-              "think_tank",
-              "company",
-              "advocacy",
-              "unnamed",
-              "other"
+              "not_peer_reviewed",
+              "estimate_no_method",
+              "rating",
+              "report",
+              "opinion",
+              "unnamed"
             ]
+          },
+          "origin": {
+            "type": "string"
           },
           "interest": {
             "type": "string"
@@ -113,14 +126,6 @@
               "both"
             ]
           },
-          "trust": {
-            "type": "string",
-            "enum": [
-              "strong",
-              "caution",
-              "weak"
-            ]
-          },
           "note": {
             "type": "string"
           }
@@ -128,9 +133,9 @@
         "required": [
           "name",
           "type",
+          "origin",
           "interest",
           "used_for",
-          "trust",
           "note"
         ],
         "additionalProperties": false

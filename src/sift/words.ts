@@ -29,9 +29,22 @@ export const AI_USE: Record<string, string> = {
   script: 'AI-written script',
 };
 export const CLAIM_KIND: Record<string, string> = { fact: 'Fact', analysis: 'Analysis', prediction: 'Prediction' };
-export const SUPPORT: Record<string, string> = { strong: 'Well supported', partial: 'Partly supported', none: 'Not supported', wrong: 'Incorrect' };
+export const SUPPORT: Record<string, string> = { strong: 'Well supported', partial: 'Partly supported', none: 'Not supported' };
 export const CHECKED: Record<string, string> = { confirmed: 'Confirmed', partly: 'Partly true', disputed: 'Disputed', false: 'False', unverified: 'Unverified' };
-export const TRUST: Record<string, string> = { strong: 'Reliable', caution: 'Use with caution', weak: 'Weak' };
+export const SOURCE_TYPE: Record<string, string> = {
+  data: 'Data',
+  document: 'Original document',
+  peer_reviewed: 'Peer-reviewed study',
+  estimate: 'Estimate with published method',
+  first_hand: 'First-hand account',
+  not_peer_reviewed: 'Study without peer review',
+  estimate_no_method: 'Estimate without published method',
+  rating: 'Rating or index',
+  report: 'Report',
+  opinion: 'Opinion',
+  unnamed: 'Unnamed source',
+};
+export const SHOWS: Record<string, string> = { supports: 'Supports the claim', partly: 'Partly supports the claim', contradicts: 'Contradicts the claim', context: 'Context' };
 export const USED_FOR: Record<string, string> = { facts: 'Facts', analysis: 'Analysis', both: 'Facts and analysis' };
 export const SEGMENT: Record<string, string> = {
   sponsor: 'Sponsor',
@@ -55,9 +68,8 @@ const DOWNLOAD: Record<string, string> = {
   tagging: 'Sound recognition model',
 };
 
-/** `independent_expert` as words, for a value without a name of its own. */
+/** `partly_verbatim` as words, for a value without a name of its own. */
 const plain = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ');
-export const sourceType = (value: string): string => (value === 'first_hand' ? 'First-hand' : plain(value));
 export const named = (names: Record<string, string>, value: string | null | undefined): string => (value ? (names[value] ?? plain(value)) : '');
 export const downloadName = (item: string | undefined): string => (item ? (DOWNLOAD[item] ?? item) : 'files');
 

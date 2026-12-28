@@ -12,6 +12,7 @@ mod clock;
 mod creators;
 mod downloads;
 mod english;
+mod evidence;
 mod ffmpeg;
 mod frames;
 mod import;

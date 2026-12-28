@@ -58,6 +58,9 @@ CREATE TABLE video (
     score REAL,
     -- The estimate from the title, of 100; empty until it is sorted.
     promise REAL,
+    -- Whether its title takes another view than most titles of its topic.
+    -- It only decides which videos are scored, never how.
+    different INTEGER NOT NULL DEFAULT 0,
     found REAL NOT NULL,
     -- `search`, `uploads`, `import`.
     found_by TEXT NOT NULL DEFAULT 'search',
@@ -70,15 +73,10 @@ CREATE TABLE video (
     subtitle_status TEXT,
     subtitle_error TEXT,
     claims_checked INTEGER NOT NULL DEFAULT 0,
-    -- `agrees`, `disagrees` or `none`, and the reason.
-    common_view TEXT,
-    common_view_note TEXT,
     -- [[start, seconds, name, the site's own number], …] when it has several.
     parts TEXT,
     -- [[start, name], …] as the uploader wrote them.
     chapters TEXT,
-    -- `favourable`, `critical` or another standpoint towards its subject.
-    stance TEXT,
     -- When a notification for its first score was sent; 0 when there is none.
     announced REAL
 );
@@ -90,7 +88,6 @@ CREATE INDEX video_by_status_date ON video(status, published DESC, n);
 CREATE INDEX video_by_status_found ON video(status, found DESC, n);
 CREATE INDEX video_by_topic ON video(topic, status, score DESC, n);
 CREATE INDEX video_by_creator ON video(creator, status, scored);
-CREATE INDEX video_differs ON video(score DESC) WHERE status = 'scored' AND common_view = 'disagrees';
 CREATE INDEX video_by_judged ON video(judged DESC) WHERE judged IS NOT NULL;
 CREATE INDEX video_by_announced ON video(announced) WHERE announced > 0;
 CREATE INDEX video_unannounced ON video(first_scored) WHERE first_scored IS NOT NULL AND announced IS NULL;

@@ -73,6 +73,31 @@ async fn a_better_creator_comes_first() {
     assert_eq!(ids(&queue)[..2], ["yt:better0002", "yt:worse00002"]);
 }
 
+/// given: ten videos with high title estimates, and two with lower ones whose titles take another view, and one of those with a very low one
+/// when: the order of the queue is listed
+/// then: the fifth and the tenth are those of another view, and the one with the very low estimate gets no place of its own
+#[tokio::test(flavor = "multi_thread")]
+async fn one_video_in_five_takes_another_view() {
+    let mut videos = json!({"differs050": {"promise": 50, "different": true}, "differs045": {"promise": 45, "different": true}, "differs010": {"promise": 10, "different": true}});
+    for at in 0..10 {
+        videos[format!("usual{at:05}")] = json!({"promise": 90 - at});
+    }
+    for one in videos.as_object_mut().unwrap().values_mut() {
+        one["channel_id"] = json!("UCsame");
+        one["upload_date"] = json!("20261201");
+    }
+    let found: Vec<String> = videos.as_object().unwrap().keys().cloned().collect();
+    let app = sift(json!({"videos": videos})).await;
+    app.put("settings", json!({"paused": true})).await;
+    app.topic("Economy", &found.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let usual = |at: usize| format!("yt:usual{at:05}");
+    let mut expected: Vec<String> = (0..10).map(usual).collect();
+    expected.insert(4, "yt:differs050".into());
+    expected.insert(9, "yt:differs045".into());
+    expected.push("yt:differs010".into());
+    app.until("videos?view=all&filter=queued&sort=order", "the titles are in order", |now| ids(now) == expected).await;
+}
+
 /// given: two topics, and one video of five hours
 /// when: the queue is scored
 /// then: the topics take turns and the long video is last

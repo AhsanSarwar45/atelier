@@ -27,7 +27,6 @@ export function standingOf({ check, support }: Pick<Claim, 'check' | 'support'>)
     const [tone, icon] = VERDICT[check.verdict] ?? ['plain', CircleHelp];
     return { key: check.verdict, label: named(CHECKED, check.verdict), tone, icon };
   }
-  if (support === 'wrong') return { key: support, label: named(SUPPORT, support), tone: 'bad', icon: CircleX };
   return { key: 'unchecked', label: named(SUPPORT, support) || 'Not checked', tone: 'plain', icon: CircleHelp };
 }
 

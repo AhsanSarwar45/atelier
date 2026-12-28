@@ -11,11 +11,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Panel } from '@/components/ui/panel';
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import type { Chapter, Claim, SoundReport, Video } from '@/sift/api';
-import { DifferentView } from '@/sift/card';
+import type { Chapter, Claim, Evidence, SoundReport, Video } from '@/sift/api';
 import { claimAt, claimSpans, countClaims, standingOf, type Tone } from '@/sift/claims';
 import { useMoment, usePlayer, type Player } from '@/sift/player/player';
-import { AI_USE, CLAIM_KIND, clock, count, CRITERIA, day, hostOf, named, signed, sourceType, SUPPORT, TRUST, USED_FOR } from '@/sift/words';
+import { AI_USE, CLAIM_KIND, clock, count, CRITERIA, day, hostOf, named, SHOWS, signed, SOURCE_TYPE, SUPPORT, USED_FOR } from '@/sift/words';
 
 type Seek = (at: number) => void;
 
@@ -169,24 +168,10 @@ const positionOf = ({ stance, stanceNote }: Video): string | null => stanceNote 
 
 /** Who speaks, and from which side. */
 function Viewpoint({ video }: { video: Video }) {
-  const { speaker, commonView } = video;
   const position = positionOf(video);
   const facts = [
-    { name: 'Speaker', text: speaker },
+    { name: 'Speaker', text: video.speaker },
     { name: 'Viewpoint', text: position && <>{position} <span className={NOTE}>Not part of the score.</span></> },
-    {
-      name: 'Common view',
-      text: commonView && (
-        <>
-          {commonView.view === 'disagrees' && (
-            <span className="mr-2">
-              <DifferentView />
-            </span>
-          )}
-          {commonView.reason}
-        </>
-      ),
-    },
   ].filter(({ text }) => text);
   if (facts.length === 0) return null;
   return (
@@ -201,7 +186,7 @@ function Viewpoint({ video }: { video: Video }) {
   );
 }
 
-export const hasOverview = (video: Video): boolean => !!(video.summary || video.chapters.length > 0 || video.speaker || positionOf(video) || video.commonView);
+export const hasOverview = (video: Video): boolean => !!(video.summary || video.chapters.length > 0 || video.speaker || positionOf(video));
 
 export const Overview = ({ video, player, onSeek }: { video: Video; player: Player; onSeek: Seek }) => (
   <div className="flex flex-col gap-6">
@@ -224,9 +209,15 @@ export function ClaimCounts({ claims, words = false }: { claims: Claim[]; words?
   ));
 }
 
-const Links = ({ links }: { links: { title: string | null; url: string }[] }) => (
-  <ul className="flex flex-col items-start gap-1">
-    {links.map(({ title, url }) => (
+const PrimarySource = () => (
+  <Badge size="xs" variant="success" appearance="light">
+    Primary source
+  </Badge>
+);
+
+const Links = ({ links }: { links: Evidence[] }) => (
+  <ul className="flex flex-col items-start gap-2">
+    {links.map(({ title, url, type, shows, basis, primary }) => (
       <li key={url} className="max-w-full">
         <Button variant="ghost" size="inherit" mode="link" underlined="solid" className="whitespace-normal break-words" asChild>
           <a href={url} target="_blank" rel="noreferrer" data-reach="row">
@@ -234,6 +225,11 @@ const Links = ({ links }: { links: { title: string | null; url: string }[] }) =>
             {title || hostOf(url)}
           </a>
         </Button>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-t-tertiary">
+          {primary && <PrimarySource />}
+          <span>{[named(SOURCE_TYPE, type), named(SHOWS, shows)].join(' · ')}</span>
+        </span>
+        {basis && <span className={cn('block', NOTE)}>{basis}</span>}
       </li>
     ))}
   </ul>
@@ -305,27 +301,19 @@ export function Claims({ player, claims, checked, onSeek }: { player: Player; cl
 
 /* Sources */
 
-const TRUSTED: Record<string, 'success' | 'warning' | 'destructive'> = { strong: 'success', caution: 'warning', weak: 'destructive' };
+const primaryOf = (sources: Video['sources']): string => `Primary sources: ${sources.filter(({ primary }) => primary).length} of ${sources.length}`;
 
-export function Sources({ video: { sources, sourcesNote } }: { video: Video }) {
+export function Sources({ video: { sources } }: { video: Video }) {
   const folds = useFolds();
-  const rows = useMemo(() => sources.flatMap(({ interest, note }, row) => (interest || note ? [row] : [])), [sources]);
-  const trusted = Object.keys(TRUSTED)
-    .map((trust) => ({ trust, many: sources.filter((source) => source.trust === trust).length }))
-    .filter(({ many }) => many > 0);
+  const rows = useMemo(() => sources.flatMap(({ origin, interest, note }, row) => (origin || interest || note ? [row] : [])), [sources]);
   return (
     <div className="flex flex-col gap-2">
-      {sourcesNote && <p className="mb-2 text-sm leading-relaxed text-t-secondary">{sourcesNote}</p>}
-      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-t-secondary empty:hidden">
-        {trusted.map(({ trust, many }) => (
-          <span key={trust} className="tabular-nums">
-            {many} {named(TRUST, trust).toLowerCase()}
-          </span>
-        ))}
+      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-t-secondary">
+        <span className="tabular-nums">{primaryOf(sources)}</span>
         <AllFolds folds={folds} rows={rows} />
       </div>
       <ul className={LIST}>
-        {sources.map(({ name, type, used_for: use, trust, interest, note }, row) => (
+        {sources.map(({ name, type, used_for: use, primary, origin, interest, note }, row) => (
           <Fold
             key={name}
             row={row}
@@ -333,18 +321,19 @@ export function Sources({ video: { sources, sourcesNote } }: { video: Video }) {
             title={
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-t-primary">{name}</span>
-                {typeof trust === 'string' && (
-                  <Badge size="xs" variant={TRUSTED[trust] ?? 'secondary'} appearance="light">
-                    {named(TRUST, trust)}
-                  </Badge>
-                )}
+                {primary && <PrimarySource />}
               </span>
             }
-            line={[type && sourceType(type), named(USED_FOR, use)].filter(Boolean).join(' · ')}
+            line={[named(SOURCE_TYPE, type), named(USED_FOR, use)].filter(Boolean).join(' · ')}
           >
-            {(interest || note) && (
+            {(origin || interest || note) && (
               <div className="flex flex-col gap-2">
                 {note && <p>{note}</p>}
+                {origin && (
+                  <p>
+                    <span className="font-medium text-t-primary">Cites:</span> {origin}
+                  </p>
+                )}
                 {interest && (
                   <p>
                     <span className="font-medium text-t-primary">Interest:</span> {interest}
@@ -368,7 +357,9 @@ function whyOf(name: string, video: Video): string | null {
     case 'reasoning':
       return video.reasoningNote;
     case 'sources':
-      return video.sourcesNote;
+      return video.sources.length > 0 ? primaryOf(video.sources) : 'No sources';
+    case 'research':
+      return video.claimsChecked ? `Confirmed claims: ${video.claims.filter(({ check }) => check?.verdict === 'confirmed').length} of ${video.claims.length}` : null;
     case 'visuals':
       return video.presentation;
     case 'ai':

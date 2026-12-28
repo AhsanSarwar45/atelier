@@ -86,14 +86,6 @@ export function Facts({ card }: { card: Card }) {
   );
 }
 
-export const DifferentView = ({ reason, size = 'xs' }: { reason?: string; size?: 'xs' | 'sm' }) => (
-  <Tooltip label={reason}>
-    <Badge size={size} variant="info" appearance="light">
-      Different view
-    </Badge>
-  </Tooltip>
-);
-
 const ON_IMAGE = 'absolute border-transparent bg-black/75 text-white';
 const drawn = (image: HTMLImageElement | null) => {
   if (image?.complete && image.naturalWidth > 0) image.dataset.drawn = '';
@@ -231,13 +223,8 @@ export const VideoCard = memo(function VideoCard({ card, large = false, eager = 
               </div>
             </div>
           </div>
-          {(card.differentView || about) && (
+          {about && (
             <p className={cn('text-t-secondary', lead ? 'line-clamp-4 text-base leading-relaxed' : 'line-clamp-3 text-xs leading-relaxed')}>
-              {card.differentView && (
-                <span className="relative z-10 mr-1.5">
-                  <DifferentView reason={card.differentView.reason} />
-                </span>
-              )}
               {about}
             </p>
           )}

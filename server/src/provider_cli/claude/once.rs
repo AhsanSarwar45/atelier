@@ -99,9 +99,12 @@ impl OneShot for ClaudeOnce {
             Some("user") => {
                 let result = &event["tool_use_result"];
                 for page in result["results"].as_array().into_iter().flatten().filter_map(|found| found["content"].as_array()).flatten() {
-                    heard.source(page["title"].as_str(), page["url"].as_str().unwrap_or_default());
+                    heard.found(page["title"].as_str(), page["url"].as_str().unwrap_or_default());
                 }
-                heard.source(None, result["url"].as_str().unwrap_or_default());
+                // A page that was fetched, with the answer of its server.
+                if result["code"] == 200 {
+                    heard.opened(result["url"].as_str().unwrap_or_default());
+                }
             }
             Some("result") => result(&event, heard),
             _ => {}

@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 
 import { restartInstance } from '../restart';
-import { alert, analysis, asked, at, button, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
+import { alert, analysis, asked, at, button, evidence, expect, hold, player, playing, sift, SHOT, test, time, watch, world } from './helpers';
 
 const slider = (page: Parameters<typeof player>[0], name: string) => player(page).getByRole('slider', { name });
 
@@ -308,7 +308,7 @@ test('the seek bar names the time and the section', async ({ page, request }) =>
 /// then: a box in the corner shows the claim and its verdict when it is made, stays while it is open, goes away when it is closed, and does not come back once claims are off, also after a reload; the seek bar marks the claim
 test('a claim is shown when it is made', async ({ page, request }) => {
   test.setTimeout(60_000);
-  const claim = { claim: 'Prices rose in spring', at: 6, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'false', finding: 'The report says they fell', links: [{ title: 'Report', url: 'https://example.com/found' }] } };
+  const claim = { claim: 'Prices rose in spring', at: 6, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'false', finding: 'The report says they fell', links: [evidence('Report', { shows: 'contradicts' })] } };
   await sift(request, { claiming01: { analysis: analysis(70, { claims: [claim] }), duration: 60 } });
   await watch(page, 'claiming01');
   const box = page.getByRole('complementary', { name: 'Claim', exact: true });

@@ -7,10 +7,10 @@ async fn steps(app: &Sift) -> Vec<String> {
 
 /// given: a video with captions
 /// when: it is scored
-/// then: reading, web check and score run in this order; the web check gets no transcript; the score gets 12 frames and asks for the common view
+/// then: reading, web check and score run in this order; the web check gets no transcript; the score gets 12 frames, the checked facts and no channel, and is not asked for the levels that come from the evidence
 #[tokio::test(flavor = "multi_thread")]
 async fn the_steps_of_one_video() {
-    let app = sift(json!({"videos": {"steps00001": {"scores": {"common_view": "disagrees", "common_view_note": "Most coverage says prices fell."}}}})).await;
+    let app = sift(json!({"videos": {"steps00001": {"channel": "The Daily Report"}}})).await;
     app.topic("Economy", &["steps00001"]).await;
     let video = app.scored("yt:steps00001").await;
     assert_eq!(steps(&app).await, ["reading", "check", "score"]);
@@ -18,12 +18,17 @@ async fn the_steps_of_one_video() {
     let reading = only(app.asked(json!({"kind": "ai", "step": "reading"})).await);
     let check = only(app.asked(json!({"kind": "ai", "step": "check"})).await);
     let score = only(app.asked(json!({"kind": "ai", "step": "score"})).await);
-    assert!(reading["text"].as_str().unwrap().contains("Prices rose in the spring.") && reading["web"] == false);
-    assert!(!check["text"].as_str().unwrap().contains("Prices rose in the spring.") && check["web"] == true);
-    assert_eq!(check["effort"], "medium");
+    let has = |one: &Value, words: &str| one["text"].as_str().unwrap().contains(words);
+    assert!(has(&reading, "Prices rose in the spring.") && reading["web"] == false);
+    assert!(!has(&check, "Prices rose in the spring.") && check["web"] == true);
+    assert_eq!(check["effort"], "high");
     assert_eq!(score["images"].as_array().unwrap().len(), 12);
-    assert!(score["schema"]["properties"]["common_view"].is_object(), "{}", score["schema"]);
-    assert_eq!(video["commonView"], json!({"view": "disagrees", "reason": "Most coverage says prices fell."}));
+    // Who made a video is looked up, but it is no reason for a level.
+    assert!(!has(&reading, "The Daily Report") && has(&check, "The Daily Report") && !has(&score, "The Daily Report"));
+    assert!(has(&score, "The table shows it") && has(&score, "\"reasoning\":70"), "{}", score["text"]);
+    for name in ["research", "sources", "reasoning", "common_view"] {
+        assert!(score["schema"]["properties"][name].is_null(), "{name}");
+    }
     assert_eq!((&video["scoredBy"]["provider"], &video["scoredBy"]["model"], &video["scoredBy"]["effort"]), (&json!("claude"), &json!("opus"), &json!("high")));
     assert!(video["scoredBy"]["date"].is_string());
 }
@@ -42,27 +47,113 @@ async fn a_video_without_captions_is_transcribed_first() {
     app.until("videos/yt:silent0006", "its sound is judged", |now| now["soundReport"].is_object()).await;
 }
 
-/// given: a web check that names one page from its search and one that it invented
+fn claim(text: &str, support: &str) -> Value {
+    json!({"claim": text, "at": 1, "kind": "fact", "support": support, "note": "Shown", "counter": "", "answered": false, "certain": ""})
+}
+
+fn link(name: &str, kind: &str, shows: &str) -> Value {
+    let basis = if kind == "report" { "" } else { "Counted by the statistics office in 2026" };
+    json!({"title": name, "url": format!("https://example.com/{name}"), "type": kind, "shows": shows, "basis": basis})
+}
+
+fn page(name: &str, opened: bool) -> Value {
+    json!({"title": name, "url": format!("https://example.com/{name}"), "opened": opened})
+}
+
+fn level(video: &Value, name: &str) -> Value {
+    video["criteria"].as_array().unwrap().iter().find(|one| one["name"] == name).unwrap()["level"].clone()
+}
+
+/// given: a web check that names one page it opened and one that it invented
 /// when: the video is scored
 /// then: the invented link is removed, and a claim without another link is unverified
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invented_link_is_removed() {
-    let page = |name: &str| json!({"title": name, "url": format!("https://example.com/{name}")});
     let app = sift(json!({"ai": {
-        "reading": {"claims": [
-            {"claim": "Prices rose", "at": 1, "kind": "fact", "support": "partial", "note": "Shown"},
-            {"claim": "Wages fell", "at": 5, "kind": "fact", "support": "none", "note": "Said"},
-        ]},
-        "check": {"checks": [
-            {"claim": 0, "verdict": "confirmed", "finding": "The report says so", "links": [page("found"), page("invented")]},
-            {"claim": 1, "verdict": "false", "finding": "Another says so", "links": [page("invented")]},
+        "reading": {"claims": [claim("Prices rose", "partial"), claim("Wages fell", "none")]},
+        "check": {"pages": [page("table", true)], "checks": [
+            {"claim": 0, "finding": "The table shows it", "links": [link("table", "data", "supports"), link("invented", "data", "supports")]},
+            {"claim": 1, "finding": "Another says so", "links": [link("invented", "data", "contradicts")]},
         ]},
     }})).await;
     app.topic("Economy", &["links00001"]).await;
     let claims = app.scored("yt:links00001").await["claims"].clone();
-    assert_eq!(claims[0]["check"]["links"], json!([{"title": "Report", "url": "https://example.com/found"}]), "{claims}");
+    let mut kept = link("table", "data", "supports");
+    kept["opened"] = json!(true);
+    kept["primary"] = json!(true);
+    assert_eq!(claims[0]["check"]["links"], json!([kept]), "{claims}");
     assert_eq!((&claims[0]["check"]["verdict"], &claims[1]["check"]["verdict"]), (&json!("confirmed"), &json!("unverified")));
     assert_eq!(claims[1]["check"]["links"], json!([]));
+}
+
+/// given: a first web check that finds only a report about one of two claims, and a second one that finds the table behind the report
+/// when: the video is scored
+/// then: the report is followed in a second web check of that claim alone, and the table confirms it
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_is_followed_to_its_primary_source() {
+    let app = sift(json!({"ai": {
+        "reading": {"claims": [claim("Prices rose", "none"), claim("Wages fell", "none")]},
+        "check": [
+            {"pages": [page("news", true), page("census", true)], "checks": [
+                {"claim": 0, "finding": "A newspaper says so", "links": [link("news", "report", "supports")]},
+                {"claim": 1, "finding": "The census shows it", "links": [link("census", "data", "supports")]},
+            ]},
+            {"pages": [page("table", true)], "checks": [{"claim": 0, "finding": "The table shows it", "links": [link("table", "data", "supports")]}]},
+        ],
+    }})).await;
+    app.topic("Economy", &["follow0001"]).await;
+    let video = app.scored("yt:follow0001").await;
+    assert_eq!(steps(&app).await, ["reading", "check", "check", "score"]);
+    let second = app.asked(json!({"kind": "ai", "step": "check"})).await[1]["text"].as_str().unwrap().to_string();
+    assert!(second.contains("0: (fact) Prices rose") && second.contains("https://example.com/news") && !second.contains("Wages fell"), "{second}");
+    let check = &video["claims"][0]["check"];
+    assert_eq!((&check["verdict"], &check["finding"]), (&json!("confirmed"), &json!("The table shows it")));
+    let names: Vec<&str> = check["links"].as_array().unwrap().iter().map(|one| one["title"].as_str().unwrap()).collect();
+    assert_eq!(names, ["table", "news"], "the source that decides it comes first");
+    assert_eq!(video["claims"][1]["check"]["verdict"], "confirmed");
+}
+
+/// given: a claim that many reports repeat, and a table that was seen among the search results but never opened
+/// when: the video is scored, and the second web check fails
+/// then: the claim stays unverified, and its levels are those of a claim that the video only states
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_alone_confirm_nothing() {
+    let names = ["news", "agency", "broadcaster"];
+    let mut links: Vec<Value> = names.iter().map(|name| link(name, "report", "supports")).collect();
+    links.push(link("table", "data", "supports"));
+    let mut pages: Vec<Value> = names.iter().map(|name| page(name, true)).collect();
+    pages.push(page("table", false));
+    let app = sift(json!({
+        "ai": {
+            "reading": {"claims": [claim("Prices rose", "none")], "sources": [{"name": "A famous newspaper", "type": "report", "origin": "", "interest": "", "used_for": "facts", "note": "The figure"}]},
+            "check": {"pages": pages, "checks": [{"claim": 0, "finding": "Three reports say so", "links": links}]},
+        },
+        "aiFails": {"check": ["ok", "prose"]},
+    })).await;
+    app.topic("Economy", &["reports001"]).await;
+    let video = app.scored("yt:reports001").await;
+    assert_eq!(steps(&app).await, ["reading", "check", "check", "score"]);
+    let check = &video["claims"][0]["check"];
+    assert_eq!((&check["verdict"], check["links"].as_array().unwrap().len()), (&json!("unverified"), 4), "{check}");
+    assert_eq!((level(&video, "research"), level(&video, "sources"), level(&video, "reasoning")), (json!(20.0), json!(20.0), json!(35.0)));
+}
+
+/// given: a video whose main claim a primary source contradicts, and which the AI rates highly otherwise
+/// when: it is scored
+/// then: the levels for research and reasoning follow from the contradiction
+#[tokio::test(flavor = "multi_thread")]
+async fn a_contradicted_main_claim_costs_points() {
+    let app = sift(json!({"ai": {
+        "reading": {"claims": [claim("Prices fell", "partial"), claim("Wages rose", "strong")]},
+        "check": {"pages": [page("table", true)], "checks": [
+            {"claim": 0, "finding": "The table shows the opposite", "links": [link("table", "data", "contradicts")]},
+            {"claim": 1, "finding": "The table shows it", "links": [link("table", "data", "supports")]},
+        ]},
+    }})).await;
+    app.topic("Economy", &["wrong00001"]).await;
+    let video = app.scored("yt:wrong00001").await;
+    assert_eq!(video["claims"][0]["check"]["verdict"], "false");
+    assert_eq!((level(&video, "research"), level(&video, "reasoning")), (json!(25.0), json!(10.0)));
 }
 
 /// given: a web check that fails every time

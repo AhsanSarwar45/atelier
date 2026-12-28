@@ -47,7 +47,8 @@ STATE = {
     "pace": {},            # download id: bytes a second
     "segments": {},        # id: SponsorBlock segments
     "bilibili": {},        # refuse: "412"|"voucher", unreadable: [...], results: [...], deadServers: [...], captions: {...}
-    "ai": {},              # step: values that replace the made-up answer
+    "ai": {},              # step: values that replace the made-up answer, or a list of them for each next run;
+                           # in "check", `pages` are those that the search returns, and it opens those with `opened`
     "aiFails": {},         # step: [what each next run does], "ok" when it answers
     "aiSeconds": {},       # step: seconds before the answer
     "speech": {},          # do: values that replace the made-up answer
@@ -322,11 +323,11 @@ def answer(given):
         made["sections"] = [{**made_up(schema["properties"]["sections"]["items"]), "at": 0, "name": "All of it"}]
         made["claims"] = [{**made_up(schema["properties"]["claims"]["items"]), "claim": "Prices rose in spring", "at": 1}]
     if step == "check":
-        page = {"title": "Report", "url": "https://example.com/found"}
-        made["checks"] = [{**made_up(schema["properties"]["checks"]["items"]), "claim": 0, "verdict": "confirmed", "finding": "The report says so", "links": [page]}]
+        table = {"title": "Price table", "url": "https://example.com/found", "type": "data", "shows": "supports", "basis": "Counted by the statistics office in 2026"}
+        made["checks"] = [{"claim": 0, "finding": "The table shows it", "links": [table]}]
     if step == "firstLook":
         made["videos"] = [{**made_up(schema["properties"]["videos"]["items"]), "n": one["n"], "promise": STATE["videos"].get(id_of(one["title"]), {}).get("promise", 60),
-                           "subject": -1, "title_en": f"English: {one['title']}" if re.search(r"[^\x00-\x7f]", one["title"]) else one["title"]} for one in numbered]
+                           "subject": -1, "different": STATE["videos"].get(id_of(one["title"]), {}).get("different", False), "title_en": f"English: {one['title']}" if re.search(r"[^\x00-\x7f]", one["title"]) else one["title"]} for one in numbered]
     if step == "criteria":
         texts = re.findall(r"^(\d+): ", prompt.split("Videos:")[0], re.M)
         made["videos"] = [{"n": one["n"], "criteria": [{"c": int(c), "match": 100, "note": "Shown"} for c in texts]} for one in numbered]
@@ -336,14 +337,17 @@ def answer(given):
         skip = STATE["ai"].get("skipLines", [])
         if skip and times_of(step) == 1:
             made[kind] = [line for line in made[kind] if line["n"] not in skip]
-    if isinstance(STATE["ai"].get(step), dict):
-        made.update(STATE["ai"][step])
+    chosen = STATE["ai"].get(step)
+    if isinstance(chosen, list):
+        chosen = chosen[min(times_of(step), len(chosen)) - 1]
+    if isinstance(chosen, dict):
+        made.update(chosen)
+    pages = made.pop("pages", [{"title": "Price table", "url": "https://example.com/found", "opened": True}])
     if step == "score":
-        made.update({"relevance": 100, "ai_confidence": 0, "ai_use": "none"})
+        made.update({"relevance": 100, "ai_confidence": 0, "ai_use": "none", "firsthand": "studied"})
         name = next((name for name, one in STATE["videos"].items() if one.get("title", f"Video {name}") in prompt), None)
         made.update(STATE["videos"].get(name, {}).get("scores", {}))
-    sources = [{"title": "Report", "url": "https://example.com/found"}] if given.get("web") else []
-    return {"does": does, "seconds": seconds, "answer": made, "sources": sources}
+    return {"does": does, "seconds": seconds, "answer": made, "sources": pages if given.get("web") else []}
 
 
 def times_of(step):

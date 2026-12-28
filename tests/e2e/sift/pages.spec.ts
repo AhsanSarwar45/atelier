@@ -256,7 +256,7 @@ test('a failure has a reason and a next step', async ({ page, request }) => {
 
 /// given: a scored video with claims, sources, a viewpoint, loud music and signs of an AI-written script
 /// when: its page is opened, and its tabs and their rows are opened from the verdict and from the list of tabs
-/// then: the page shows the verdict, summary, each criterion with its points and reason, the claims with verdict and link, the speaker, the viewpoint as not scored, the sources, the places with music, the quotes, the model and date, and six videos under Up next
+/// then: the page shows the verdict, summary, each criterion with its points and reason, the claims with verdict, page and what makes the page a primary source, the speaker, the viewpoint as not scored, the sources and which are primary, the places with music, the quotes, the model and date, and six videos under Up next
 test('the video page explains the score', async ({ page, request }) => {
   await sift(request, {
     explained1: { analysis: analysis(75, { stance: 'left', stance_note: 'Favours rent limits', ai_use: 'script', ai_confidence: 60, ai_evidence: [{ quote: 'In the ever-changing landscape', why: 'A stock phrase' }], sound: { music: 80, effects: 10, clips: [{ at: 9, music: 80, effects: 10 }] } }) },
@@ -281,14 +281,17 @@ test('the video page explains the score', async ({ page, request }) => {
   await expect(score.getByText('In the ever-changing landscape')).toBeHidden();
   await button(score, /60% confidence/).click();
   await expect(score.getByText('In the ever-changing landscape')).toBeVisible();
+  await expect(score.getByRole('row', { name: /^Research/ })).toContainText('Confirmed claims: 1 of 1');
+  await expect(score.getByRole('row', { name: /^Sources/ })).toContainText('Primary sources: 1 of 1');
   await button(page, /^Claims: 1 confirmed/).click();
   await expect(claims).toContainText('Confirmed');
-  await expect(claims.getByRole('link', { name: 'Report' })).toBeHidden();
+  await expect(claims.getByRole('link', { name: 'Price table' })).toBeHidden();
   await button(claims, /Prices rose in spring/).click();
-  await expect(claims.getByRole('link', { name: 'Report' })).toHaveAttribute('href', 'https://example.com/found');
-  await expect(claims).toContainText('The report says so');
+  await expect(claims.getByRole('link', { name: 'Price table' })).toHaveAttribute('href', 'https://example.com/found');
+  await expect(claims).toContainText('The table shows it');
+  await expect(claims).toContainText(/Primary source.*Data · Supports the claim.*Counted by the statistics office in 2025/s);
   await page.getByRole('tab', { name: /^Sources/ }).click();
-  await expect(page.getByRole('tabpanel', { name: /^Sources/ })).toContainText('Statistics office');
+  await expect(page.getByRole('tabpanel', { name: /^Sources/ })).toContainText(/Primary sources: 1 of 1.*Statistics office.*Primary source.*Original document · Facts/s);
   await expect(page.getByRole('region', { name: 'Up next' }).getByTestId('video-card')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Open on YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/watch?v=explained1');
 });
@@ -297,7 +300,7 @@ test('the video page explains the score', async ({ page, request }) => {
 /// when: sections are opened and played, a tab is chosen, the page is loaded again and the other video is opened
 /// then: rows open one by one or all at once, a time plays from there and its row is marked, the tab is kept for this video, and the other one begins with its overview
 test('the details of a video are organised in tabs', async ({ page, request }) => {
-  const claims = [{ claim: 'Bread got cheaper', at: 20, kind: 'fact', support: 'wrong', note: 'Not shown' }, { claim: 'Prices rose in spring', at: 1, kind: 'fact', support: 'partial', note: null, check: { verdict: 'confirmed', finding: 'The report says so', links: [] } }];
+  const claims = [{ claim: 'Bread got cheaper', at: 20, kind: 'fact', support: 'none', note: 'Not shown' }, { claim: 'Prices rose in spring', at: 1, kind: 'fact', support: 'partial', note: null, check: { verdict: 'confirmed', finding: 'The report says so', links: [] } }];
   await sift(request, { organised1: { analysis: analysis(80, { claims }) }, organised2: { level: 60 } });
   await watch(page, 'organised1');
   await hold(page);
@@ -316,7 +319,7 @@ test('the details of a video are organised in tabs', async ({ page, request }) =
   await expect(overview.locator('[aria-current]')).toHaveText(/The fall/);
   await hold(page);
   await page.getByRole('tab', { name: 'Claims 2' }).click();
-  await expect(claimed.getByRole('listitem')).toHaveText([/Prices rose in spring.*Confirmed/s, /Bread got cheaper.*Incorrect/s]);
+  await expect(claimed.getByRole('listitem')).toHaveText([/Prices rose in spring.*Confirmed/s, /Bread got cheaper.*Not supported/s]);
   await page.reload();
   await expect(claimed).toBeVisible();
   await page.getByRole('region', { name: 'Up next' }).getByRole('link').first().click();
@@ -379,11 +382,11 @@ test('the other settings are kept', async ({ page, request }) => {
   await expect(page.getByRole('link', { name: 'SponsorBlock' })).toBeVisible();
 });
 
-/// given: a stopped background because the weekly share is used up, and a video that disagrees with the common view
+/// given: a background that stopped because the weekly share is used up, after it scored a video that takes another view than most
 /// when: For you is opened
-/// then: the page says that scoring is paused and until when, and the video has a "Different view" badge with its reason on the video page
-test('a pause and a different view are explained', async ({ page, request }) => {
-  const api = await sift(request, many(6, (at) => ({ level: 60 + at })), { ai: { score: { common_view: 'disagrees', common_view_note: 'Most coverage expects a rise', title_en: 'Against the view' } }, videos: { differs001: {} } });
+/// then: the page says that scoring is paused, and the video is listed like every other one, without a mark
+test('a pause is explained', async ({ page, request }) => {
+  const api = await sift(request, many(6, (at) => ({ level: 60 + at })), { videos: { differs001: { different: true, title: 'Prices will fall' } } });
   await api.put('settings', { usage: { limitPercent: 0 } });
   await world({ search: { '*': ['differs001'] } });
   await api.post('topics', { name: 'Prices', notes: '' });
@@ -392,10 +395,8 @@ test('a pause and a different view are explained', async ({ page, request }) => 
   await api.put('settings', { usage: { limitPercent: 0 } });
   await page.goto('/sift');
   await expect(page.getByText(/Scoring is paused/)).toBeVisible({ timeout: 20_000 });
-  const badge = cards(page).filter({ hasText: 'Different view' });
-  await expect(badge).toHaveCount(1);
-  await badge.getByRole('link').first().click();
-  await expect(page.getByText('Most coverage expects a rise')).toBeVisible();
+  await expect(card(page, 'Prices will fall')).toHaveCount(1);
+  await expect(page.getByText(/different view/i)).toHaveCount(0);
   expect((await asked({ kind: 'ai', step: 'score' })).length).toBe(1);
 });
 

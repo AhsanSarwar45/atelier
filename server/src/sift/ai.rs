@@ -26,7 +26,6 @@ pub struct Step {
     schema: &'static str,
     seconds: u64,
     web: bool,
-    most_effort: Option<&'static str>,
 }
 
 macro_rules! step {
@@ -38,7 +37,6 @@ macro_rules! step {
             schema: include_str!(concat!("prompts/", $file, ".json")),
             seconds: $seconds,
             web: false,
-            most_effort: None,
         }
     };
 }
@@ -46,14 +44,13 @@ macro_rules! step {
 pub const PLAN: Step = step!("search-plan", "plan", Scoring, 600);
 pub const SORT: Step = step!("sorting", "sort", Sorting, 240);
 pub const READ: Step = step!("reading", "read", Scoring, 600);
-pub const CHECK: Step = Step { web: true, most_effort: Some("medium"), ..step!("web-check", "check", Scoring, 600) };
+/// It follows what others report back to the primary source, which takes many
+/// searches and pages.
+pub const CHECK: Step = Step { web: true, ..step!("web-check", "check", Scoring, 1800) };
 pub const SCORE: Step = step!("score", "score", Scoring, 600);
 pub const OWN: Step = step!("criteria", "own", Sorting, 240);
-pub const VIEW: Step = step!("common-view", "view", Sorting, 240);
 pub const TRANSLATE: Step = step!("translation", "translate", Translation, 240);
 pub const HEADINGS: Step = step!("headings", "headings", Translation, 240);
-
-const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The time limit of a run in the tests.
 static TEST_SECONDS: LazyLock<Option<u64>> = LazyLock::new(|| std::env::var("ATELIER_SIFT_TEST_AI_SECONDS").ok()?.parse().ok());
@@ -61,12 +58,6 @@ static TEST_SECONDS: LazyLock<Option<u64>> = LazyLock::new(|| std::env::var("ATE
 impl Step {
     pub fn schema(&self) -> Value {
         serde_json::from_str(self.schema).expect("Sift's schemas are valid")
-    }
-
-    fn effort(&self, chosen: Option<String>) -> Option<String> {
-        let Some(most) = self.most_effort else { return chosen };
-        let place = |name: &str| EFFORTS.iter().position(|effort| *effort == name);
-        Some(chosen.filter(|chosen| place(chosen) <= place(most) && place(chosen).is_some()).unwrap_or_else(|| most.into()))
     }
 }
 
@@ -153,7 +144,7 @@ impl Sift {
             provider: by.provider.clone(),
             profile: by.profile.clone(),
             model: by.model.clone(),
-            effort: step.effort(by.effort.clone()),
+            effort: by.effort.clone(),
             system: Some(step.system.into()),
             images: images.into_iter().map(|bytes| Image { media_type: "image/jpeg".into(), bytes }).collect(),
             schema: Some(schema.unwrap_or_else(|| step.schema())),
@@ -324,13 +315,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_web_check_never_thinks_harder_than_medium() {
-        let effort = |chosen: Option<&str>| CHECK.effort(chosen.map(String::from));
-        assert_eq!(effort(Some("high")).as_deref(), Some("medium"));
-        assert_eq!(effort(None).as_deref(), Some("medium"));
-        assert_eq!(effort(Some("low")).as_deref(), Some("low"));
-        assert_eq!(SCORE.effort(Some("max".into())).as_deref(), Some("max"));
-        for step in [PLAN, SORT, READ, CHECK, SCORE, OWN, VIEW, TRANSLATE, HEADINGS] {
+    fn every_step_has_a_valid_answer_format() {
+        for step in [PLAN, SORT, READ, CHECK, SCORE, OWN, TRANSLATE, HEADINGS] {
             assert!(step.schema().is_object(), "{}", step.name);
         }
     }

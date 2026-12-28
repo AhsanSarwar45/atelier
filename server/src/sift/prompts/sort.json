@@ -19,13 +19,17 @@
           },
           "title_en": {
             "type": "string"
+          },
+          "different": {
+            "type": "boolean"
           }
         },
         "required": [
           "n",
           "promise",
           "subject",
-          "title_en"
+          "title_en",
+          "different"
         ],
         "additionalProperties": false
       }

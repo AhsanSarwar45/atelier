@@ -334,7 +334,10 @@ mod requests {
             }).await;
             assert_eq!(reply.provider, provider);
             assert_eq!(reply.answer, Some(json!({"score": 71, "why": "Clear steps."})), "{provider}");
-            assert_eq!(reply.sources.iter().map(|source| source.url.as_str()).collect::<Vec<_>>(), ["https://example.com/stub"], "{provider}");
+            let page = |title: Option<&str>, name: &str, opened| ai_run::Source { title: title.map(String::from), url: format!("https://example.com/{name}"), opened };
+            // Codex does not name the pages that it only found.
+            let pages = if provider == "claude" { vec![page(Some("Stub page"), "stub", true), page(Some("Another page"), "other", false)] } else { vec![page(None, "stub", true)] };
+            assert_eq!(reply.sources, pages, "{provider}");
             assert_eq!(reply.tokens, Some(Tokens { input: 400, output: 60 }), "{provider}");
             let call = call(&scene);
             let images = json!([{"type": "image/png", "sha256": sum(&png)}, {"type": "image/jpeg", "sha256": sum(&jpeg)}]);

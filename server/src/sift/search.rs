@@ -330,9 +330,9 @@ async fn look_at(sift: &Sift, batch: &[i64]) -> Result<(), Stop> {
             let title: Option<String> = db.query_row("SELECT title FROM video WHERE n = ?1", [video], |row| row.get(0)).optional()?;
             let english = look["title_en"].as_str().map(str::trim).filter(|english| !english.is_empty() && Some(*english) != title.as_deref());
             db.execute(
-                "UPDATE video SET promise = ?2, subject = ifnull(?3, subject), title_en = ifnull(?4, title_en), status = CASE status WHEN 'notQueued' THEN 'queued' ELSE status END
+                "UPDATE video SET promise = ?2, subject = ifnull(?3, subject), title_en = ifnull(?4, title_en), different = ?5, status = CASE status WHEN 'notQueued' THEN 'queued' ELSE status END
                  WHERE n = ?1 AND promise IS NULL",
-                params![video, look["promise"].as_f64().map_or(PLAIN, |promise| promise.clamp(0.0, 100.0)), subject, english])?;
+                params![video, look["promise"].as_f64().map_or(PLAIN, |promise| promise.clamp(0.0, 100.0)), subject, english, look["different"] == true])?;
         }
         queue::trim_in(db, average, now)
     })?;

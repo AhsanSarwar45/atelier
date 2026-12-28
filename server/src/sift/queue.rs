@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::jobs::TRIES;
+use super::search::PLAIN;
 use super::settings::Part;
 use super::sources::limiter::{Ask, Turn};
 use super::sources::Site;
@@ -18,6 +19,10 @@ const DAY: f64 = 86400.0;
 const KEPT: f64 = 30.0 * DAY;
 /// Longer videos come last, in seconds.
 const LONG: f64 = 14_400.0;
+/// One in so many videos of a topic is one whose title takes another view than
+/// most. This only decides what is scored. How it is scored, and where it comes
+/// in a list, is the same for every view.
+const DIFFERENT: usize = 5;
 
 /// A video that waits for its score.
 #[derive(Clone, Debug)]
@@ -30,6 +35,14 @@ pub struct Waiting {
     subject: Option<String>,
     creator: Option<String>,
     reputation: Option<f64>,
+    different: bool,
+}
+
+impl Waiting {
+    /// Whether it can have a place that is kept for another view.
+    fn can_differ(&self) -> bool {
+        self.different && self.promise >= PLAIN
+    }
 }
 
 /// A video to score.
@@ -39,7 +52,7 @@ pub struct Pick {
     pub topic: Option<i64>,
     /// The user waits for it.
     pub asked: bool,
-    /// It has a score, and only its claims were never checked.
+    /// It has a score already, as an import whose claims were not checked here.
     pub again: bool,
     /// One of the first videos of a new topic.
     pub first: bool,
@@ -62,6 +75,8 @@ struct Lately {
     sites: BTreeMap<String, usize>,
     subjects: BTreeMap<(i64, String), usize>,
     creators: BTreeMap<String, usize>,
+    /// Those of each topic that take another view.
+    different: BTreeMap<i64, usize>,
     all: usize,
 }
 
@@ -69,8 +84,8 @@ fn lately(db: &Connection, since: f64, busy: &[Pick]) -> rusqlite::Result<Lately
     let mut found = Lately::default();
     let mut add = |id: Option<&str>| -> rusqlite::Result<()> {
         let mut query = db.prepare_cached(match id {
-            Some(_) => "SELECT topic, site, subject, creator FROM video WHERE id = ?1",
-            None => "SELECT topic, site, subject, creator FROM video WHERE judged >= ?1",
+            Some(_) => "SELECT topic, site, subject, creator, different FROM video WHERE id = ?1",
+            None => "SELECT topic, site, subject, creator, different FROM video WHERE judged >= ?1",
         })?;
         let mut rows = match id {
             Some(id) => query.query([id])?,
@@ -82,6 +97,7 @@ fn lately(db: &Connection, since: f64, busy: &[Pick]) -> rusqlite::Result<Lately
             *found.sites.entry(row.get(1)?).or_default() += 1;
             if let Some(topic) = topic {
                 *found.topics.entry(topic).or_default() += 1;
+                *found.different.entry(topic).or_default() += usize::from(row.get::<_, bool>(4)?);
                 if let Some(subject) = subject {
                     *found.subjects.entry((topic, subject)).or_default() += 1;
                 }
@@ -117,13 +133,13 @@ fn rank(video: &Waiting, average: f64, now: f64) -> f64 {
 /// only when `unsorted`.
 fn waiting(db: &Connection, topic: i64, unsorted: bool) -> rusqlite::Result<Vec<Waiting>> {
     let mut query = db.prepare_cached(
-        "SELECT video.id, video.site, ifnull(promise, ?3), published, duration, subject, video.creator, CASE WHEN creator.scored > 0 OR creator.rating <> 0 THEN creator.reputation END
+        "SELECT video.id, video.site, ifnull(promise, ?3), published, duration, subject, video.creator, CASE WHEN creator.scored > 0 OR creator.rating <> 0 THEN creator.reputation END, different
          FROM video LEFT JOIN creator ON creator.key = video.creator
          WHERE topic = ?1 AND status = 'queued' AND (?2 OR promise IS NOT NULL) ORDER BY video.n")?;
-    let rows = query.query_map((topic, unsorted, super::search::PLAIN), |row| {
+    let rows = query.query_map((topic, unsorted, PLAIN), |row| {
         Ok(Waiting {
             id: row.get(0)?, site: row.get(1)?, promise: row.get(2)?, published: row.get(3)?, duration: row.get(4)?,
-            subject: row.get(5)?, creator: row.get(6)?, reputation: row.get(7)?,
+            subject: row.get(5)?, creator: row.get(6)?, reputation: row.get(7)?, different: row.get(8)?,
         })
     })?;
     rows.collect()
@@ -156,10 +172,9 @@ pub fn order(sift: &Sift) -> Result<Vec<String>, String> {
         while let Some(at) = (0..topics.len()).filter(|at| !topics[*at].1.is_empty()).min_by_key(|at| lately.topics.get(&topics[*at].0).copied().unwrap_or(0)) {
             let (topic, videos) = &mut topics[at];
             *videos = in_order(std::mem::take(videos), *topic, &lately, average, now);
-            let site = next_site(db, *topic, videos, &lately)?;
-            let next = videos.iter().position(|video| Some(&video.site) == site.as_ref()).unwrap_or(0);
-            let video = videos.remove(next);
+            let video = videos.remove(next_of(db, *topic, videos, &lately)?.unwrap_or(0));
             *lately.topics.entry(*topic).or_default() += 1;
+            *lately.different.entry(*topic).or_default() += usize::from(video.different);
             *lately.sites.entry(video.site.clone()).or_default() += 1;
             if let Some(subject) = &video.subject {
                 *lately.subjects.entry((*topic, subject.clone())).or_default() += 1;
@@ -177,9 +192,18 @@ fn topics_in_use(db: &Connection) -> rusqlite::Result<Vec<i64>> {
     db.prepare_cached("SELECT id FROM topic WHERE enabled ORDER BY created, id")?.query_map([], |row| row.get(0))?.collect()
 }
 
+/// The place of the next video among those of a topic, which are in order.
+fn next_of(db: &Connection, topic: i64, videos: &[Waiting], lately: &Lately) -> rusqlite::Result<Option<usize>> {
+    let many = |of: &BTreeMap<i64, usize>| of.get(&topic).copied().unwrap_or(0);
+    let due = (many(&lately.topics) + 1) / DIFFERENT > many(&lately.different) && videos.iter().any(Waiting::can_differ);
+    let left: Vec<&Waiting> = videos.iter().filter(|video| !due || video.can_differ()).collect();
+    let site = next_site(db, topic, &left, lately)?;
+    Ok(left.into_iter().find(|video| Some(&video.site) == site.as_ref()).and_then(|next| videos.iter().position(|video| video.id == next.id)))
+}
+
 /// The site whose turn it is: the one with the fewest scored for each of the
 /// subjects that are searched there.
-fn next_site(db: &Connection, topic: i64, videos: &[Waiting], lately: &Lately) -> rusqlite::Result<Option<String>> {
+fn next_site(db: &Connection, topic: i64, videos: &[&Waiting], lately: &Lately) -> rusqlite::Result<Option<String>> {
     let mut best: Option<(f64, String)> = None;
     for site in Site::ALL.map(Site::name).into_iter().filter(|site| videos.iter().any(|video| video.site == *site)) {
         let subjects: i64 = db.prepare_cached("SELECT count(DISTINCT subject) FROM phrase WHERE topic = ?1 AND site = ?2")?.query_row((topic, site), |row| row.get(0))?;
@@ -267,8 +291,8 @@ fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option
             let mut videos = waiting(db, topic, false)?;
             videos.retain(|video| !busy_here(&video.id) && !resting.contains(&video.id) && open.contains(&video.site.as_str()));
             let videos = in_order(videos, topic, &lately, average, now);
-            let site = next_site(db, topic, &videos, &lately)?;
-            Ok(videos.into_iter().find(|video| Some(&video.site) == site.as_ref()).map(|video| Pick { id: video.id, topic: Some(topic), asked: false, again: false, first: false }))
+            let next = next_of(db, topic, &videos, &lately)?;
+            Ok(next.map(|at| Pick { id: videos[at].id.clone(), topic: Some(topic), asked: false, again: false, first: false }))
         };
         // The first videos of a new topic, whatever the daily limit is.
         let mut query = db.prepare_cached("SELECT id, head_start FROM topic WHERE enabled AND head_start > 0 ORDER BY created, id")?;
@@ -305,7 +329,7 @@ fn next_in_background(sift: &Sift, busy: &[Pick], limit: usize) -> Result<Option
             }
             Ok(None)
         };
-        // Old videos whose claims were never checked take turns with new ones.
+        // Imported videos that were not scored here take turns with new ones.
         let last_was_old = sift.turns.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
         Ok(match last_was_old {
             true => match queued()? { Some(pick) => Some(pick), None => unchecked()? },

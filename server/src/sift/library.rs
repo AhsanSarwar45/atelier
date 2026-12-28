@@ -17,15 +17,11 @@ use super::points::{self, Judged, Own};
 use super::routes::{On, Refused};
 use super::settings::Settings;
 use super::store::json;
-use super::{clock, queue, Sift};
+use super::{clock, evidence, queue, Sift};
 
 /// How many of the best videos For you chooses from, and how many it shows.
 const CHOICE: usize = 300;
 const SHOWN: usize = 100;
-/// In For you, one place in so many is for a video that disagrees with the
-/// common view and has at least this score.
-const DIFFERENT: usize = 5;
-const DIFFERENT_FROM: f64 = 60.0;
 /// The most one request returns.
 const PAGE: usize = 100;
 
@@ -55,8 +51,6 @@ impl Wanted {
 struct Page {
     total: usize,
     ids: Vec<String>,
-    /// The reasons of those that For you shows for their different view.
-    different: BTreeMap<String, String>,
 }
 
 pub async fn list(Extension(sift): On, Query(wanted): Query<Wanted>) -> Result<(HeaderMap, Json<Value>), Refused> {
@@ -78,13 +72,7 @@ pub fn answer(sift: &Sift, wanted: &Wanted) -> Result<Value, Refused> {
         "" | "all" | "library" => found(sift, wanted, limit)?,
         other => return Err(Refused::bad(format!("{other} is not a list"))),
     };
-    let mut items = cards(sift, &page.ids)?;
-    for item in &mut items {
-        if let Some(reason) = item["id"].as_str().and_then(|id| page.different.get(id)) {
-            item["differentView"] = json!({"reason": reason});
-        }
-    }
-    Ok(json!({"total": page.total, "items": items}))
+    Ok(json!({"total": page.total, "items": cards(sift, &page.ids)?}))
 }
 
 /// The videos that were asked for by ID, without those that no longer exist.
@@ -93,13 +81,13 @@ fn these(sift: &Sift, wanted: &Wanted) -> Result<Page, String> {
         let mut known = db.prepare_cached("SELECT id FROM video WHERE id = ?1")?;
         wanted.ids.split(',').take(PAGE).filter_map(|id| known.query_row([id], |row| row.get(0)).optional().transpose()).collect()
     })?;
-    Ok(Page { total: ids.len(), ids, different: BTreeMap::new() })
+    Ok(Page { total: ids.len(), ids })
 }
 
 /// The queue in the order in which it is scored.
 fn in_order(sift: &Sift, wanted: &Wanted, limit: usize) -> Result<Page, String> {
     let ids = queue::order(sift)?;
-    Ok(Page { total: ids.len(), ids: ids.into_iter().skip(wanted.offset).take(limit).collect(), different: BTreeMap::new() })
+    Ok(Page { total: ids.len(), ids: ids.into_iter().skip(wanted.offset).take(limit).collect() })
 }
 
 /// The conditions of a list, and the values in them.
@@ -184,7 +172,7 @@ fn found(sift: &Sift, wanted: &Wanted, limit: usize) -> Result<Page, Refused> {
         };
         let mut query = db.prepare_cached(&format!("SELECT video.id FROM {from} WHERE {} ORDER BY {order} LIMIT {limit} OFFSET {offset}", conditions.text()))?;
         let ids = query.query_map(params_from_iter(&conditions.values), |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Page { total: total as usize, ids, different: BTreeMap::new() })
+        Ok(Page { total: total as usize, ids })
     })?)
 }
 
@@ -197,9 +185,6 @@ struct Good {
     topic: Option<i64>,
     subject: Option<String>,
     title: String,
-    stance: Option<String>,
-    /// Why it disagrees with the common view, when it does.
-    disagrees: Option<String>,
 }
 
 /// What For you never shows: watched, disliked, or in a language that the
@@ -219,28 +204,16 @@ fn for_you(sift: &Sift, wanted: &Wanted, limit: usize) -> Result<Page, Refused> 
         containing(&mut conditions, wanted.q.trim());
     }
     let (best, topics) = sift.store.read(|db| {
-        let pool = |more: &str, most: usize| -> rusqlite::Result<Vec<Good>> {
-            let mut query = db.prepare_cached(&format!(
-                "SELECT video.id, score, creator, topic, subject, ifnull(title_en, title), stance, CASE WHEN common_view = 'disagrees' THEN ifnull(common_view_note, '') END
-                 FROM video WHERE {} {more} ORDER BY score DESC, video.n LIMIT {most}", conditions.text()))?;
-            let rows = query.query_map(params_from_iter(&conditions.values), |row| Ok(Good {
-                id: row.get(0)?, score: row.get::<_, Option<f64>>(1)?.unwrap_or_default(), channel: row.get(2)?, topic: row.get(3)?, subject: row.get(4)?,
-                title: row.get(5)?, stance: row.get(6)?, disagrees: row.get(7)?,
-            }))?;
-            rows.collect()
-        };
-        let mut best = pool("", CHOICE)?;
-        for more in pool(&format!("AND common_view = 'disagrees' AND score >= {DIFFERENT_FROM}"), SHOWN / DIFFERENT)? {
-            if !best.iter().any(|one| one.id == more.id) {
-                best.push(more);
-            }
-        }
+        let mut query = db.prepare_cached(&format!(
+            "SELECT id, score, creator, topic, subject, ifnull(title_en, title) FROM video WHERE {} ORDER BY score DESC, n LIMIT {CHOICE}", conditions.text()))?;
+        let best = query.query_map(params_from_iter(&conditions.values), |row| Ok(Good {
+            id: row.get(0)?, score: row.get::<_, Option<f64>>(1)?.unwrap_or_default(), channel: row.get(2)?, topic: row.get(3)?, subject: row.get(4)?, title: row.get(5)?,
+        }))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let topics = db.prepare_cached("SELECT id, name FROM topic")?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<BTreeMap<i64, String>>>()?;
         Ok((best, topics))
     })?;
-    let (chosen, different) = with_different_views(varied(best, &topics));
-    let ids: Vec<String> = chosen.into_iter().take(SHOWN).map(|one| one.id).collect();
-    Ok(Page { total: ids.len(), ids: ids.into_iter().skip(wanted.offset).take(limit).collect(), different })
+    let ids: Vec<String> = varied(best, &topics).into_iter().take(SHOWN).map(|one| one.id).collect();
+    Ok(Page { total: ids.len(), ids: ids.into_iter().skip(wanted.offset).take(limit).collect() })
 }
 
 /// Words that say nothing about what a video is about.
@@ -266,15 +239,14 @@ fn pairs(title: &str, topic: &str) -> Vec<u64> {
     pairs
 }
 
-/// The best first, but not one after the other of the same creator, subject,
-/// story or standpoint.
+/// The best first, but not one after the other of the same creator, subject or
+/// story. Which side a video takes does not matter here.
 fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
     struct Left {
         worth: f64,
         channel: Option<u64>,
-        /// The subject and the standpoint, each within its topic.
+        /// The subject within its topic.
         subject: Option<u64>,
-        side: Option<u64>,
         pairs: Vec<u64>,
         /// The last chosen video that tells the same story.
         same_story_as: Option<usize>,
@@ -284,7 +256,6 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
         worth: good.score,
         channel: good.channel.as_ref().map(key),
         subject: good.topic.zip(good.subject.as_ref()).map(key),
-        side: good.topic.zip(good.stance.as_ref().filter(|stance| matches!(stance.as_str(), "favourable" | "critical"))).map(key),
         pairs: pairs(&good.title, good.topic.and_then(|topic| topics.get(&topic)).map_or("", String::as_str)),
         same_story_as: None,
     }).collect();
@@ -310,7 +281,7 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
                 }
             }
         }
-        let (channel, subject, side) = (left[next].channel, left[next].subject, left[next].side);
+        let (channel, subject) = (left[next].channel, left[next].subject);
         first = None;
         for (at, &index) in waiting.iter().enumerate() {
             let other = &mut left[index];
@@ -319,9 +290,6 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
             }
             if subject.is_some() && other.subject == subject {
                 other.worth -= 8.0;
-            }
-            if side.is_some() && other.side == side {
-                other.worth -= 2.0;
             }
             if first.is_none_or(|first| better(&left, index, waiting[first])) {
                 first = Some(at);
@@ -332,30 +300,6 @@ fn varied(best: Vec<Good>, topics: &BTreeMap<i64, String>) -> Vec<Good> {
     order.extend(waiting);
     let mut best: Vec<Option<Good>> = best.into_iter().map(Some).collect();
     order.into_iter().filter_map(|at| best[at].take()).collect()
-}
-
-/// Give one place in five to a video that disagrees with the common view, as
-/// long as there are any. Returns the reasons of those that got one.
-fn with_different_views(order: Vec<Good>) -> (Vec<Good>, BTreeMap<String, String>) {
-    let mut order: std::collections::VecDeque<Good> = order.into();
-    let differs = |one: &Good| one.disagrees.is_some() && one.score >= DIFFERENT_FROM;
-    let mut shown: Vec<Good> = Vec::new();
-    let mut reasons = BTreeMap::new();
-    while !order.is_empty() {
-        let mut five: Vec<Good> = order.drain(..order.len().min(DIFFERENT)).collect();
-        if !five.iter().any(differs) {
-            if let Some(at) = order.iter().position(differs) {
-                let moved = order.remove(at);
-                order.push_front(five.pop().unwrap_or_default());
-                five.extend(moved);
-            }
-        }
-        if let Some(one) = five.iter().find(|one| differs(one)) {
-            reasons.insert(one.id.clone(), one.disagrees.clone().unwrap_or_default());
-        }
-        shown.extend(five);
-    }
-    (shown, reasons)
 }
 
 /// The title as the user reads it: in English unless they can read the original.
@@ -400,7 +344,6 @@ fn card(row: &Row, settings: &Settings, own: &[Own], now: f64) -> rusqlite::Resu
         "watched": row.get::<_, Option<f64>>("watched")?.is_some(), "position": row.get::<_, Option<f64>>("position")?,
         "subtitleStatus": row.get::<_, Option<String>>("subtitle_status")?, "claimsChecked": row.get::<_, bool>("claims_checked")?,
         "verdict": row.get::<_, Option<String>>("verdict")?, "summary": row.get::<_, Option<String>>("summary")?, "aiUse": row.get::<_, Option<String>>("ai_use")?, "aiConfidence": row.get::<_, Option<f64>>("ai_confidence")?,
-        "differentView": null,
     });
     if status == "scored" {
         let points = points::score(&judged(row)?, &settings.criteria, own, now);
@@ -448,7 +391,7 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
             true => named(json(row, "chapters")?, &english),
         };
         for (name, value) in [
-            ("claims", json!(json::<Vec<Value>>(row, "claims")?)), ("chapters", chapters), ("parts", parts), ("sources", json!(json::<Vec<Value>>(row, "sources")?)), ("soundReport", json::<Value>(row, "sound")?),
+            ("claims", evidence::shown_claims(json(row, "claims")?)), ("chapters", chapters), ("parts", parts), ("sources", evidence::shown_sources(json(row, "sources")?)), ("soundReport", json::<Value>(row, "sound")?),
             ("subtitleError", json!(row.get::<_, Option<String>>("subtitle_error")?)), ("transcriptSource", json!(row.get::<_, Option<String>>("transcript_source")?)),
             ("foundBy", json!(row.get::<_, String>("found_by")?)), ("asked", json!(row.get::<_, Option<f64>>("asked")?.is_some())), ("rescoreError", json!(row.get::<_, Option<String>>("new_error")?.filter(|_| status))),
             ("creatorReputation", json!(row.get::<_, Option<f64>>("reputation")?)), ("creatorScored", json!(row.get::<_, Option<i64>>("creator_scored")?)),
@@ -456,7 +399,7 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
             video[name] = value;
         }
         for (name, from) in [
-            ("stance", "stance"), ("stanceNote", "stance_note"), ("sourcesNote", "sources_note"), ("reasoningNote", "reasoning_note"), ("presentation", "presentation"),
+            ("stance", "stance"), ("stanceNote", "stance_note"), ("reasoningNote", "reasoning_note"), ("presentation", "presentation"),
             ("speaker", "speaker"), ("aiEvidence", "ai_evidence"), ("stockPhrases", "stock_phrases"), ("read", "read"),
         ] {
             video[name] = judgement[from].clone();
@@ -473,11 +416,6 @@ pub fn whole(db: &Connection, id: &str, settings: &Settings, own: &[Own], now: f
         video["own"] = points.own.iter().filter_map(|(id, points)| {
             Some(json!({"id": id, "text": own.iter().find(|one| one.id == *id)?.text, "points": points, "note": judged.own.get(id)?.note}))
         }).collect();
-        let view: Option<String> = row.get("common_view")?;
-        video["commonView"] = match view.filter(|view| view != "none") {
-            Some(view) => json!({"view": view, "reason": row.get::<_, Option<String>>("common_view_note")?}),
-            None => Value::Null,
-        };
         video["scoredBy"] = json!({
             "provider": row.get::<_, Option<String>>("provider")?, "model": row.get::<_, Option<String>>("model")?, "effort": row.get::<_, Option<String>>("effort")?,
             "date": row.get::<_, Option<f64>>("date")?.map(clock::stamp),
@@ -510,16 +448,6 @@ mod tests {
         assert_eq!(ids(&varied(list, &BTreeMap::new())), ["a", "b", "c"]);
         let list = vec![story("a", "Robot arms at work", 90.0), story("b", "Why robot arms fail", 89.0), story("c", "Steel towns", 80.0)];
         assert_eq!(ids(&varied(list, &BTreeMap::from([(1, "Robotics".into())]))), ["a", "b", "c"]);
-    }
-
-    #[test]
-    fn a_different_view_gets_one_place_in_five() {
-        let mut list: Vec<Good> = (0..12).map(|at| good(&format!("{at}"), 99.0 - at as f64)).collect();
-        list.push(Good { disagrees: Some("Why".into()), ..good("other", 65.0) });
-        list.push(Good { disagrees: Some("Why".into()), ..good("weak", 40.0) });
-        let (list, reasons) = with_different_views(list);
-        assert_eq!(ids(&list), ["0", "1", "2", "3", "other", "4", "5", "6", "7", "8", "9", "10", "11", "weak"]);
-        assert_eq!(reasons.into_keys().collect::<Vec<_>>(), ["other"]);
     }
 
     #[test]

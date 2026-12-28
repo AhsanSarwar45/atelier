@@ -64,16 +64,19 @@ export class Api {
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
+/** A page that a web check opened. */
+export const evidence = (title: string, more: Json = {}): Json => ({ title, url: 'https://example.com/found', type: 'data', shows: 'supports', basis: 'Counted by the statistics office in 2025', opened: true, ...more });
+
 /** The analysis of a scored video, with every part that the video page shows. */
 export function analysis(level: number, more: Json = {}): Json {
   const levels = Object.fromEntries(['sources', 'reasoning', 'firsthand', 'research', 'flow', 'insight', 'calm', 'title', 'visuals'].map((name) => [name, level]));
   return {
     ...levels, summary: 'Prices rose and fell.', verdict: 'Worth it for the data.', ai_evidence: [], ai_use: 'none', ai_confidence: 0,
-    sources_note: 'Cites the statistics office', reasoning_note: 'Shows each step', relevance: 100, stance: 'none', stance_note: '', presentation: 'One person talks.',
+    reasoning_note: 'Shows each step', relevance: 100, stance: 'none', stance_note: '', presentation: 'One person talks.',
     title_en: '', read: 100, speaker: 'An economist, paid by a university', checked: '2026-12-26', custom: {}, sound: { music: 0, effects: 0, clips: [] },
     sections: [{ at: 0, name: 'The rise', summary: 'Prices go up', worth: 80 }, { at: 9, name: 'The fall', summary: 'Prices go down', worth: 40 }],
-    claims: [{ claim: 'Prices rose in spring', at: 1, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'confirmed', finding: 'The report says so', links: [{ title: 'Report', url: 'https://example.com/found' }] } }],
-    source_list: [{ name: 'Statistics office', used_for: 'Price data', trust: 90 }],
+    claims: [{ claim: 'Prices rose in spring', at: 1, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'confirmed', finding: 'The table shows it', links: [evidence('Price table')] } }],
+    source_list: [{ name: 'Statistics office', type: 'document_or_data', used_for: 'facts' }],
     ...more,
   };
 }
@@ -128,6 +131,18 @@ export function oldVideos(videos: Record<string, Old>): void {
   oldApp(videos).close();
 }
 
+/** Claims as Sift checks them. The import leaves out the checks of the old app, so these are written after it. */
+function checkClaims(videos: Record<string, Old>): void {
+  const db = new DatabaseSync(join(process.env.ATELIER_DATA_DIR!, 'sift/sift.db'), { timeout: 10_000 });
+  for (const [id, { level, analysis: given }] of Object.entries(videos)) {
+    const claims = ((given ?? (level === undefined ? {} : analysis(level))).claims ?? []) as Json[];
+    if (!claims.some(({ check }) => check)) continue;
+    db.prepare('UPDATE reading SET claims = ? WHERE video = ?').run(JSON.stringify(claims), `yt:${id}`);
+    db.prepare('UPDATE video SET claims_checked = 1 WHERE id = ?').run(`yt:${id}`);
+  }
+  db.close();
+}
+
 /** Atelier as a new install has it: Sift disabled, without data, and nothing recorded. */
 export async function untouched(request: APIRequestContext, state: Json = {}): Promise<Api> {
   test.skip(!WORLD || !RUN, 'run it with scripts/sift-e2e.sh');
@@ -153,6 +168,7 @@ export async function sift(request: APIRequestContext, videos: Record<string, Ol
   if (Object.keys(videos).length > 0) {
     oldVideos(videos);
     await api.post('import');
+    checkClaims(videos);
   }
   return api;
 }

@@ -105,9 +105,10 @@ impl OneShot for CodexOnce {
                     // The last message is the answer.
                     Some("agent_message") => heard.text = item["text"].as_str().unwrap_or_default().to_string(),
                     Some("web_search") => {
-                        heard.source(None, item["action"]["url"].as_str().unwrap_or_default());
+                        let (action, url) = (&item["action"], item["action"]["url"].as_str().unwrap_or_default());
+                        if action["type"] == "open_page" { heard.opened(url) } else { heard.found(None, url) }
                         for page in item["results"].as_array().into_iter().flatten() {
-                            heard.source(page["title"].as_str(), page["url"].as_str().unwrap_or_default());
+                            heard.found(page["title"].as_str(), page["url"].as_str().unwrap_or_default());
                         }
                     }
                     _ => {}

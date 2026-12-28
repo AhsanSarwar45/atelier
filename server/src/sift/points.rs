@@ -19,19 +19,19 @@ const START: f64 = 50.0;
 
 /// Judged from 0 to 100.
 const RATINGS: [(&str, f64, f64); 11] = [
-    // The main claim is established, and not just assumed or predicted with certainty.
+    // The main claim is established, and the video states the evidence against it.
     ("reasoning", -40.0, 15.0),
     // Filmed where it happens, with the people it is about, or shown by those who did the work.
     ("firsthand", -10.0, 20.0),
     // A month old or less, against four years or more.
     ("recency", -15.0, 10.0),
-    // Claims are specific and backed up.
+    // The claims are backed by primary sources, or by what the video shows.
     ("research", -15.0, 15.0),
-    // Who the sources are, what stake they have, and what they are used for.
+    // How close the video's own sources are to where the information begins.
     ("sources", -15.0, 10.0),
     // The script is easy for a person to follow.
     ("flow", -15.0, 15.0),
-    // Says something beyond the obvious.
+    // Concrete and specific content for its length.
     ("insight", -10.0, 10.0),
     // The content itself is not sensationalised.
     ("calm", -5.0, 5.0),

@@ -42,21 +42,8 @@
       "minimum": 0,
       "maximum": 100
     },
-    "sources_note": {
-      "type": "string"
-    },
-    "sources": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 100
-    },
     "reasoning_note": {
       "type": "string"
-    },
-    "reasoning": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 100
     },
     "relevance": {
       "type": "integer",
@@ -64,14 +51,14 @@
       "maximum": 100
     },
     "firsthand": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 100
-    },
-    "research": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 100
+      "type": "string",
+      "enum": [
+        "people_concerned",
+        "own_experience",
+        "studied",
+        "compiled",
+        "nothing_original"
+      ]
     },
     "flow": {
       "type": "integer",
@@ -110,17 +97,6 @@
     "stance_note": {
       "type": "string"
     },
-    "common_view": {
-      "type": "string",
-      "enum": [
-        "agrees",
-        "disagrees",
-        "none"
-      ]
-    },
-    "common_view_note": {
-      "type": "string"
-    },
     "presentation": {
       "type": "string"
     },
@@ -136,13 +112,9 @@
     "ai_evidence",
     "ai_use",
     "ai_confidence",
-    "sources_note",
-    "sources",
     "reasoning_note",
-    "reasoning",
     "relevance",
     "firsthand",
-    "research",
     "flow",
     "insight",
     "calm",
@@ -150,8 +122,6 @@
     "visuals",
     "stance",
     "stance_note",
-    "common_view",
-    "common_view_note",
     "presentation",
     "title_en",
     "verdict"

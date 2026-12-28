@@ -43,7 +43,7 @@ describe('how well a claim stands', () => {
 
   it('is what the video offers in support until then', () => {
     expect(standingOf(claim(null, 'strong'))).toMatchObject({ label: 'Well supported', tone: 'plain' });
-    expect(standingOf(claim(null, 'wrong'))).toMatchObject({ label: 'Incorrect', tone: 'bad' });
+    expect(standingOf(claim(null, 'none'))).toMatchObject({ label: 'Not supported', tone: 'plain' });
     expect(standingOf(claim(null, null)).label).toBe('Not checked');
   });
 

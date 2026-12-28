@@ -37,7 +37,7 @@ async fn paused() -> Sift {
 
 /// given: the old app's folder with topics, videos of both sites, marks and settings
 /// when: it is imported
-/// then: topics, phrases, criteria, settings, counts, scores, ratings, positions, watched and saved are the same
+/// then: topics, phrases, criteria, settings, counts, scores, ratings, positions, watched and saved are the same, and the old web check is left out
 #[tokio::test(flavor = "multi_thread")]
 async fn everything_moves() {
     let app = paused().await;
@@ -50,7 +50,8 @@ async fn everything_moves() {
     assert_eq!((&topic["name"], &topic["notes"]), (&json!("Economy"), &json!("Prices and work")));
     assert!(topic["subjects"].to_string().contains("village shop day"), "{topic}");
     let first = app.get("videos/yt:oldyt00001").await;
-    assert_eq!((&first["score"], &first["rating"], &first["position"], &first["subtitleStatus"], &first["claimsChecked"]), (&json!(79.0), &json!(1), &json!(120.5), &json!("done"), &json!(true)), "{first}");
+    assert_eq!((&first["score"], &first["rating"], &first["position"], &first["subtitleStatus"], &first["claimsChecked"]), (&json!(79.0), &json!(1), &json!(120.5), &json!("done"), &json!(false)), "{first}");
+    assert_eq!((&first["claims"][0]["claim"], &first["claims"][0]["check"]), (&json!("Prices rose"), &Value::Null));
     assert_eq!(app.get("videos/yt:oldyt00001/captions").await["lines"][0], json!({"start": 0.0, "end": 4.0, "text": "Prices rose in the spring.", "en": "In English."}));
     let second = app.get("videos/yt:oldyt00002").await;
     assert_eq!((&second["score"], &second["watched"], &second["saved"]), (&json!(60.0), &json!(true), &json!(true)), "{second}");
@@ -123,9 +124,9 @@ async fn a_failing_import_changes_nothing() {
     assert_eq!(app.get("settings").await["dailyLimit"], 120);
 }
 
-/// given: an imported video whose claims were never checked
+/// given: an imported video
 /// when: scoring runs
-/// then: it keeps its score with the mark until the web check and a new score are done
+/// then: it keeps its score with the mark until its stored transcript is read again, the web check and a new score are done
 #[tokio::test(flavor = "multi_thread")]
 async fn unchecked_scores_are_checked_later() {
     let app = paused().await;
@@ -137,6 +138,7 @@ async fn unchecked_scores_are_checked_later() {
     app.put("settings", json!({"paused": false})).await;
     app.until_asked(json!({"kind": "ai", "step": "check"}), 1).await;
     assert_eq!(app.get("videos/yt:oldyt00002").await["score"], 60.0);
+    assert!(app.asked(json!({"kind": "ai", "step": "reading"})).await[0]["text"].as_str().unwrap().contains("Prices rose in the spring."));
     let after = app.until("videos/yt:oldyt00002", "its claims are checked", |now| now["claimsChecked"] == true).await;
     assert_eq!((&after["status"], &after["watched"], &after["scoredBy"]["provider"]), (&json!("scored"), &json!(true), &json!("claude")));
 }

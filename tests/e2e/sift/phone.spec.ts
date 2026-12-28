@@ -1,5 +1,5 @@
 /** Sift on a phone: scripts/sift-e2e.sh phone */
-import { analysis, at, button, card, cards, expect, fits, hold, player, playing, sift, SHOT, test, time, watch } from './helpers';
+import { analysis, at, button, card, cards, evidence, expect, fits, hold, player, playing, sift, SHOT, test, time, watch } from './helpers';
 
 import type { Page } from '@playwright/test';
 
@@ -12,8 +12,16 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['phone-light', 390, 844, 'github-clean'], ['tablet', 820, 1180, 'default'], ['wide', 1920, 1080, 'default']] as const) {
   test(`every page fits the screen: ${name}`, async ({ page, request }) => {
     test.setTimeout(60_000);
-    const claims = [{ claim: 'Bread in the villages of the region costs three times as much as it did ten years ago', at: 0, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'partly', finding: 'The report gives a lower number', links: [{ title: 'The prices of bread in the villages of the region: a report in twelve parts', url: 'https://example.com/found' }] } }];
-    await sift(request, { fitting001: { analysis: analysis(80, { claims }), title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
+    const claims = [{ claim: 'Bread in the villages of the region costs three times as much as it did ten years ago', at: 0, kind: 'fact', support: 'partial', note: 'Shown', check: { verdict: 'partly', finding: 'The report gives a lower number', links: [
+      evidence('The prices of bread in the villages of the region: a survey in twelve parts', { shows: 'partly', basis: 'The statistics office of the region asked 4,000 households in 212 villages, every month from 2015 to 2025' }),
+      evidence('Bread prices triple', { url: 'https://example.com/news', type: 'report', basis: '' }),
+    ] } }, { claim: 'Prices will fall again next year', at: 9, kind: 'prediction', support: 'none', note: 'Only stated' }];
+    const sources = [
+      { name: 'Statistics office of the region, survey of prices in the villages', type: 'document_or_data', used_for: 'facts', interest: 'Owned by the government of the region', note: 'The prices of ten years' },
+      { name: 'Evening newspaper', type: 'news', origin: 'Statistics office, survey of prices, 2025', used_for: 'both', interest: 'Owned by a publisher', note: 'The headline figure' },
+      { name: 'An economist', type: 'independent_expert', used_for: 'analysis', interest: '', note: 'Expects lower prices' },
+    ];
+    await sift(request, { fitting001: { analysis: analysis(80, { claims, source_list: sources }), title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
     const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&tab=claims', '/sift/video?id=yt:fitting001&tab=sources', '/sift/video?id=yt:fitting001&tab=score', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
     await page.setViewportSize({ width, height });
     await page.goto('/sift');
@@ -23,7 +31,11 @@ for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['ph
       await page.waitForLoadState('networkidle').catch(() => undefined);
       const closed = page.getByRole('tabpanel').locator('li button[aria-expanded=false]');
       // An open panel lies over them on a phone.
-      while (!address.includes('panel=') && (await closed.count())) await closed.first().click();
+      if (!address.includes('panel=') && (await closed.count())) {
+        while (await closed.count()) await closed.first().click();
+        // The rows fade in, and the picture shows them as they stay.
+        await page.waitForTimeout(250);
+      }
       expect(await page.evaluate(() => document.documentElement.classList.contains('light')), name).toBe(name === 'phone-light');
       await fits(page, `${address} at ${width}`);
       await page.screenshot({ path: SHOT(`${name}-${address.replace(/\W+/g, '-').replace(/^-/, '')}`) });
@@ -63,7 +75,7 @@ test('the player stays visible', async ({ page, request }) => {
 /// then: the box stays inside the image, also when it is open, and is gone once claims are off
 test('a claim fits in the image', async ({ page, request }) => {
   const finding = 'The report gives a lower number for every village in the region, and for most of the towns as well. '.repeat(4);
-  await sift(request, { claimed001: { analysis: analysis(80, { claims: [{ claim: 'Bread in the villages of the region costs three times as much as it did ten years ago', at: 0, kind: 'fact', support: 'partial', note: null, check: { verdict: 'partly', finding, links: [{ title: 'Report', url: 'https://example.com/found' }] } }] }) } });
+  await sift(request, { claimed001: { analysis: analysis(80, { claims: [{ claim: 'Bread in the villages of the region costs three times as much as it did ten years ago', at: 0, kind: 'fact', support: 'partial', note: null, check: { verdict: 'partly', finding, links: [evidence('Report', { shows: 'partly' })] } }] }) } });
   await watch(page, 'claimed001');
   await hold(page);
   const box = page.getByRole('complementary', { name: 'Claim', exact: true });
