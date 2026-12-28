@@ -108,7 +108,11 @@ mod tests {
                 row[found] = Value::Null;
             }
         }
-        assert_eq!(answer, recorded);
+        let written = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/providers.json");
+        if answer != recorded {
+            std::fs::write(&written, format!("{answer:#}\n")).unwrap();
+        }
+        assert!(answer == recorded, "tests/fixtures/providers.json is out of date: copy {} over it", written.display());
     }
 
     #[tokio::test]
