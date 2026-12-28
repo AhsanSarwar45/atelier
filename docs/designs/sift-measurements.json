@@ -66,5 +66,11 @@
     "videos": 3,
     "start_after_seeking": 1.84,
     "minutes_without_a_jump": 30.9
+  },
+  "long-playback": {
+    "date": "2026-12-28",
+    "how": "Firefox 153, headless and silent, 1440×900, 720p, original voice. A YouTube video played for 31 minutes from minute 10 without a touch, with a load of 2 to 12 on 16 cores: its clock never moved more than 0.25 s away from the time that passed, it never waited, no part of the picture was skipped, and 5 of 55,895 frames were dropped. An earlier run of 16 minutes with a load of about 40 also had no jump of the clock and no wait, but 3 parts of 0.3 s were not drawn.",
+    "browser": "Firefox",
+    "minutes_without_a_jump": 31
   }
 }
