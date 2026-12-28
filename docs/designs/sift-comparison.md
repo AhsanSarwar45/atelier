@@ -47,7 +47,7 @@ the click.
 |---|---|---|---|
 | First paint of For you | 300 ms | 62 ms | 84 ms |
 | Changing between pages | 50 ms | 49 ms | 13 ms |
-| Database time for a list of 30 among 300,000 videos | 10 ms | not possible to measure separately; a whole request among 17,786 videos takes 13.1 ms | at most 8.5 ms; a whole request among 17,786 videos takes 6.2 ms |
+| Database time for a list of 30 among 300,000 videos | 10 ms | not possible to measure separately; a whole request among 17,786 videos takes 13.1 ms | at most 6.3 ms; a whole request among 17,786 videos takes 6.2 ms |
 | First frame, links ready, YouTube, 4 videos | 0.8 s | 0.14 s | 0.17 s |
 | First frame, links ready, Bilibili, 4 videos | 1.5 s | 0.56 s | 0.98 s |
 | First frame in Zen, links ready | 2.6 s | 2.6 s, from the design | 1.21 s |
