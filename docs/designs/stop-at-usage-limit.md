@@ -99,7 +99,8 @@ for the user, and workflow runs go on at their next tick.
 
 ## Readings
 
-The server reads usage for the accounts with a level every 30 seconds, whether
+The server reads usage for the accounts with a level every 30 seconds, and as
+soon as a level is saved, whether
 or not a page is open. A Claude reading is normally reused for 5 minutes. For
 an account within 10 points of its level, it is reused for at most 60 seconds,
 so less usage can be spent past the level before the stop. The settings screen

@@ -1,7 +1,7 @@
 /**
  * What the usage of a plan reads as: the chip, its tooltip and the sentences of
  * the panel. Which limits an account has, and how close each one is, is the
- * server's to say (server/src/workbench/usage.rs).
+ * server's to say (server/src/provider_cli/usage.rs).
  */
 import { describe, expect, it } from 'vitest';
 

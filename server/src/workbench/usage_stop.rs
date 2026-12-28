@@ -5,7 +5,8 @@
 //! full the provider keeps answering and bills the rest. Others the user
 //! wants to keep a share of. Each account can have its own stop level, from
 //! [`LOWEST`]% to 100%. For an account with one, the watcher here reads its
-//! usage every [`EVERY`], whether or not a page is open. When any window
+//! usage every [`EVERY`] and as soon as a level is saved, whether or not a
+//! page is open. When any window
 //! reads at or past the level, the account is marked stopped and every live
 //! chat on it is closed, which ends its provider process and the subagents
 //! inside it, and programs it left running are killed.
@@ -54,6 +55,9 @@ pub const LOWEST: u8 = 10;
 
 /// How often the accounts with a stop level are read.
 const EVERY: Duration = Duration::from_secs(30);
+
+/// Told when the levels are saved, so a new one acts at once.
+static SAVED: LazyLock<tokio::sync::watch::Sender<()>> = LazyLock::new(Default::default);
 
 /// How far under its level an account is read at most a minute apart.
 const NEAR: f64 = 10.0;
@@ -112,9 +116,7 @@ fn fullest(usage: &Value) -> Option<f64> {
     if usage["available"] == false {
         return None;
     }
-    let windows = [&usage["session"], &usage["week"]]
-        .into_iter()
-        .chain(usage["perModel"].as_array().into_iter().flatten());
+    let windows = usage["windows"].as_array().into_iter().flatten();
     windows.filter_map(|window| window["percent"].as_f64()).reduce(f64::max)
 }
 
@@ -129,6 +131,12 @@ pub fn at_level(usage: &Value, level: u8) -> bool {
 pub fn wants_fresh_reading(key: &str, usage: &Value) -> bool {
     let level = WATCHED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(key).copied();
     level.is_some_and(|level| fullest(usage).is_some_and(|percent| percent >= f64::from(level) - NEAR))
+}
+
+/// Watch an account at this level without a running watcher.
+#[cfg(test)]
+pub(crate) fn watch_at(key: &str, level: u8) {
+    WATCHED.write().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.to_string(), level);
 }
 
 /// What one round does.
@@ -344,7 +352,9 @@ pub fn stop_levels(settings: &crate::db::Database) -> Result<Levels, String> {
 /// Store each account's stop level.
 pub fn save_stop_levels(settings: &crate::db::Database, levels: &Levels) -> Result<(), String> {
     let stored = (!levels.is_empty()).then(|| serde_json::to_string(levels).unwrap_or_default());
-    settings.set_setting(STOP_AT, stored.as_deref()).map_err(|why| why.to_string())
+    settings.set_setting(STOP_AT, stored.as_deref()).map_err(|why| why.to_string())?;
+    SAVED.send_replace(());
+    Ok(())
 }
 
 /// Reads one account's usage: provider, profile id.
@@ -354,11 +364,16 @@ pub type Reader =
 /// Watch the accounts with a stop level for as long as the registry lives.
 pub fn watch(settings: Arc<crate::db::Database>, registry: Arc<WorkbenchRegistry>, read: Reader) {
     let registry = Arc::downgrade(&registry);
+    let mut saved = SAVED.subscribe();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            every.tick().await;
+            // The sender is never dropped, so `changed` only answers a save.
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = saved.changed() => {}
+            }
             let Some(registry) = registry.upgrade() else {
                 break;
             };

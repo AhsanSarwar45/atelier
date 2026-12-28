@@ -1,5 +1,6 @@
 //! Claude Code: its releases, its settings files, and how it spells a model.
 
+pub mod context;
 pub mod history;
 mod lines;
 mod mcp;
@@ -9,6 +10,7 @@ mod reader;
 pub mod record_scan;
 mod signin;
 pub mod transport;
+mod usage;
 pub mod workflows;
 
 use std::fs;
@@ -257,16 +259,6 @@ impl Apis for Claude {
 
     fn own(&self, api_type: &str) -> bool {
         api_type == "anthropic"
-    }
-}
-
-impl Usage for Claude {
-    fn breakdown(&self) -> Support<()> {
-        Support::Yes(&())
-    }
-
-    fn reset(&self) -> Support<()> {
-        Support::Yes(&())
     }
 }
 

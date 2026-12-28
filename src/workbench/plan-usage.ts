@@ -69,7 +69,7 @@ export interface Driving {
  * One usage reset: a usage limit that resets the current limit windows early.
  *
  * Each provider has its own name for one. The server reads them all into this
- * one shape (server/src/workbench/usage.rs).
+ * one shape (server/src/provider_cli/usage.rs).
  */
 export interface PlanReset {
   /** The provider's own id, handed back unchanged when the reset is used. */

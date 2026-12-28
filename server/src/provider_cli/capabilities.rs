@@ -12,6 +12,7 @@ use super::files::{Place, SettingsFile, SettingsOf};
 use super::support::Support;
 pub use super::mcp::Mcp;
 pub use super::plugins::Plugins;
+pub use super::usage::Usage;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 
 /// The releases of the provider's program, and its update.
@@ -74,14 +75,6 @@ pub trait Apis: Send + Sync {
     fn ordinary(&self, api_type: &str, base_url: &str) -> bool;
     /// Whether this kind of API is the provider's own, at any address.
     fn own(&self, api_type: &str) -> bool;
-}
-
-/// How much of the account's plan is used.
-pub trait Usage: Send + Sync {
-    /// What the usage was spent on.
-    fn breakdown(&self) -> Support<()>;
-    /// Using a reset the account holds.
-    fn reset(&self) -> Support<()>;
 }
 
 /// What the provider starts a new chat with, kept in its own settings.

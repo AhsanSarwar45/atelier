@@ -37,56 +37,29 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
-use crate::provider_cli::{self, ProviderId};
+use crate::provider_cli::{self, usage::ResetOutcome, ProviderId};
 use crate::workbench::{
     actor::ChatDb,
     projection::fold_all,
     protocol::{Command, Event},
     registry::WorkbenchRegistry,
     store::Session,
+    usage::{self, Readings},
 };
 
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>>;
-
-/// Start a Codex app-server that only reads, on this account.
-async fn start_codex_app_server(
-    account: &provider_cli::Account,
-) -> Result<crate::provider_cli::adapters::codex::transport::CodexTransport, String> {
-    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let config = crate::provider_cli::adapters::codex::transport::CodexTransportConfig::app_server(&cwd, account).await?;
-    let reader = crate::provider_cli::adapters::codex::transport::CodexTransport::start(config)
-        .await
-        .map_err(|error| error.to_string())?;
-    // A read-only client does not consume provider notifications. Drain
-    // them so a reader has bounded memory.
-    if let Some(mut inbound) = reader.take_inbound() {
-        tokio::spawn(async move { while inbound.recv().await.is_some() {} });
-    }
-    Ok(reader)
-}
 
 #[derive(Clone)]
 pub struct WorkbenchState {
     registry: Arc<WorkbenchRegistry>,
     hold_memory: Arc<tokio::sync::Mutex<HoldMemory>>,
-    usage_cache: Arc<tokio::sync::Mutex<HashMap<String, (std::time::Instant, Value)>>>,
-    /// Each Claude account's last "what is driving your usage" section and
-    /// when it was read. Only the Plan usage view asks for it, and a beat's
-    /// reading borrows it (bw-xeeqg.17).
-    usage_breakdowns: Arc<tokio::sync::Mutex<HashMap<String, (std::time::Instant, Value)>>>,
-    usage_refreshes: Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    usage: Readings,
     discovery_cache: Arc<tokio::sync::Mutex<HashMap<String, (std::time::Instant, Vec<Value>)>>>,
     discoveries: Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     listing_refused: Arc<tokio::sync::Mutex<HashMap<String, std::time::Instant>>>,
     /// When each provider last took longer than discovery waits to list.
     listing_slow: Arc<tokio::sync::Mutex<HashMap<String, std::time::Instant>>>,
     listings: Listings,
-    /// When each account's plan may next be asked of the provider's API,
-    /// after the API said to wait. Claude's usage API allows few questions.
-    usage_paused: Arc<tokio::sync::Mutex<HashMap<String, std::time::Instant>>>,
-    /// Stands in for Claude in tests of the one reading Claude is started for.
-    #[cfg(test)]
-    claude_reader: Arc<std::sync::Mutex<Option<crate::provider_cli::adapters::claude::transport::ClaudeTransportConfig>>>,
     codex_records: Arc<std::sync::Mutex<HashMap<String, std::path::PathBuf>>>,
     watch_polls: broadcast::Sender<Value>,
     watch_pollers: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
@@ -181,17 +154,12 @@ impl WorkbenchState {
         let state = Self {
             registry: Arc::new(registry),
             hold_memory: Arc::new(tokio::sync::Mutex::new(HoldMemory::default())),
-            usage_cache: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            usage_breakdowns: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            usage_refreshes: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            usage: Readings::default(),
             discovery_cache: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             discoveries: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             listing_refused: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             listing_slow: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             listings: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            usage_paused: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            #[cfg(test)]
-            claude_reader: Arc::new(std::sync::Mutex::new(None)),
             codex_records: Arc::new(std::sync::Mutex::new(HashMap::new())),
             watch_polls,
             last_external_sessions: Arc::new(tokio::sync::RwLock::new(None)),
@@ -375,189 +343,17 @@ impl WorkbenchState {
             .clone()
     }
 
-    async fn usage_refresh(&self, provider: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut refreshes = self.usage_refreshes.lock().await;
-        refreshes
-            .entry(provider.to_string())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
-    }
-
-    /// Start Claude on one account for a single plan reading, then close it.
-    ///
-    /// Only for what the account API cannot do alone: renewing a login that
-    /// has run out (Claude renews it while reading), and the breakdown of
-    /// what is driving the usage, which Claude builds from the account's
-    /// transcripts. Keeping a Claude open per account for every beat cost
-    /// about 240 MB each.
-    ///
-    async fn read_claude_once(
-        &self,
-        profile: &str,
-        breakdown: bool,
-        at: String,
-    ) -> Result<crate::workbench::usage::PlanUsage, String> {
-        let options = crate::provider_cli::adapters::claude::transport::ClaudeSessionOptions {
-            cwd: std::env::current_dir().map_err(|error| error.to_string())?,
-            resume: None,
-            model: None,
-            permission_mode: Some("default".into()),
-            effort: None,
-            instructions: String::new(),
-            // Reading the plan window needs no tools; starting every
-            // configured MCP server for it would be slow and noisy.
-            without_mcp_servers: true,
-        };
-        #[cfg(test)]
-        let stand_in = self.claude_reader.lock().unwrap().clone();
-        #[cfg(not(test))]
-        let stand_in = None;
-        let config = match stand_in {
-            Some(config) => config,
-            None => {
-                let account = self.registry.account("claude", Some(profile))?;
-                crate::provider_cli::adapters::claude::transport::ClaudeTransportConfig::session(&options, &account).await?
-            }
-        };
-        let transport = crate::provider_cli::adapters::claude::transport::ClaudeTransport::start(config)
-            .await
-            .map_err(|error| error.to_string())?;
-        if let Some(mut inbound) = transport.take_inbound() {
-            tokio::spawn(async move { while inbound.recv().await.is_some() {} });
-        }
-        let result = crate::workbench::usage::read_claude(&transport, at, breakdown).await;
-        transport.close().await;
-        result
-    }
-
-    /// Whether the provider's API asked this account's reads to wait.
-    async fn usage_waiting(&self, key: &str) -> bool {
-        self.usage_paused
-            .lock()
-            .await
-            .get(key)
-            .is_some_and(|until| std::time::Instant::now() < *until)
-    }
-
-    /// One Claude account's reading, from the account API, with Claude
-    /// started only for a login renewal or the breakdown.
-    async fn claude_reading(
-        &self,
-        key: &str,
-        profile: &str,
-        scan: bool,
-        at: String,
-    ) -> Result<Value, String> {
-        use crate::workbench::usage::{read_claude_direct, read_claude_resets, ClaudeMiss};
-        let json = |usage| serde_json::to_value(usage).map_err(|e: serde_json::Error| e.to_string());
-        let directory = self.registry.account_dir("claude", Some(profile));
-        let last = self.usage_cache.lock().await.get(key).map(|(_, value)| value.clone());
-        // What Claude alone says nothing about is kept from the last reading.
-        let with_last_resets = |mut value: Value| {
-            value["resets"] = last.as_ref().map_or(Value::Null, |last| last["resets"].clone());
-            value
-        };
-        // Claude answers without figures on an account at its usage limit.
-        // Such an answer is a miss: drawn or cached, it would hide the known
-        // reading, and on a refusal the next beat would fall back to it again.
-        if scan {
-            // Claude reads the plan while it builds the breakdown, so the API
-            // is not asked as well.
-            let usage = with_last_resets(json(self.read_claude_once(profile, true, at.clone()).await?)?);
-            if usage["available"] == true {
-                return Ok(usage);
-            }
-        }
-        let miss = if self.usage_waiting(key).await {
-            ClaudeMiss::Limited(None)
-        } else {
-            match read_claude_direct(&directory, at.clone()).await {
-                Ok(usage) => {
-                    self.usage_paused.lock().await.remove(key);
-                    return json(usage);
-                }
-                Err(ClaudeMiss::Renew) => {
-                    let mut usage = self.read_claude_once(profile, false, at.clone()).await?;
-                    if !usage.available {
-                        ClaudeMiss::Failed("Claude answered without usage figures".into())
-                    } else {
-                        // The login is fresh again, so the resets can be read.
-                        usage.resets = read_claude_resets(&directory).await.ok().flatten();
-                        return json(usage);
-                    }
-                }
-                Err(ClaudeMiss::Limited(after)) => {
-                    // Asking again while refused keeps the refusal going, so
-                    // wait at least a reading's age, longer if told to.
-                    let wait = Duration::from_secs(after.unwrap_or(0).clamp(300, 1800));
-                    self.usage_paused
-                        .lock()
-                        .await
-                        .insert(key.to_string(), std::time::Instant::now() + wait);
-                    ClaudeMiss::Limited(after)
-                }
-                Err(miss) => miss,
-            }
-        };
-        // The newer of Claude Code's own saved reading, which any Claude on
-        // the account keeps and which is used under an hour old, and the last
-        // reading taken here. Each still says when it was taken.
-        let taken = |value: &Value| {
-            value["at"]
-                .as_str()
-                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-        };
-        // A last reading without figures is not one to fall back on.
-        let known = last.as_ref().filter(|last| last["available"] == true);
-        if let Some(saved) = crate::workbench::usage::claude_snapshot(&directory) {
-            let saved = with_last_resets(json(saved)?);
-            if known.is_none_or(|known| taken(&saved) > taken(known)) {
-                return Ok(saved);
-            }
-        }
-        known.cloned().ok_or_else(|| match miss {
-            ClaudeMiss::Limited(_) => "Claude's usage API asked to wait before the next reading".into(),
-            ClaudeMiss::Failed(error) => error,
-            ClaudeMiss::Renew => "The claude.ai login has expired".into(),
-        })
-    }
-
-    /// One Codex account's reading, from the ChatGPT API, with an app-server
-    /// asked only when the login needs renewing.
-    async fn codex_reading(
-        &self,
-        profile: &str,
-        at: String,
-    ) -> Result<crate::workbench::usage::PlanUsage, String> {
-        use crate::workbench::usage::{read_codex, read_codex_direct, CodexMiss};
-        let home = self.registry.account_dir("codex", Some(profile));
-        match read_codex_direct(&home, at.clone()).await {
-            Ok(usage) => Ok(usage),
-            Err(CodexMiss::Failed(error)) => Err(error),
-            // The app-server renews the login while it reads. It is started
-            // for this one reading and closed, so an API that keeps refusing
-            // cannot keep one running beat after beat.
-            Err(CodexMiss::Renew) => {
-                let transport = start_codex_app_server(&self.registry.account("codex", Some(profile))?).await?;
-                let result = read_codex(&transport, at).await;
-                transport.close().await;
-                result
-            }
-        }
-    }
-
     /// Read every account of every provider, each on its own task, and send each
     /// reading the moment it lands.
     ///
     /// A usage limit belongs to a login, and the browser keeps them apart by
-    /// the profile named here (bw-5ihw.8). The readings used to be taken one
-    /// after another and sent together, so Codex waited behind every Claude
-    /// account's native request, and a wake of the poller in the middle threw
-    /// the whole round away. A reading already cached comes back at once, and
-    /// the per-account refresh lock keeps two rounds from asking twice
-    /// (bw-kde0.1).
+    /// the profile named here (bw-5ihw.8). Taken one after another and sent
+    /// together, the fastest account waited behind the slowest, and a wake of
+    /// the poller in the middle threw the whole round away (bw-kde0.1). A
+    /// reading that still stands comes back at once.
     fn spread_usage(&self) {
-        for provider in ["claude", "codex"] {
+        let readable = provider_cli::all().iter().filter(|cli| cli.usage().yes().is_some());
+        for provider in readable.map(|cli| cli.about().id) {
             for (profile, _) in self.registry.every_account(provider) {
                 let state = self.clone();
                 tokio::spawn(async move {
@@ -976,11 +772,6 @@ impl WorkbenchState {
     }
 
     /// What one account has left of its plan.
-    ///
-    /// Keyed by provider and account, everywhere: the cache, the in-flight
-    /// refresh, and the connection it is read over. A usage limit belongs to a
-    /// login, so a single reading per provider meant a chat on the work account
-    /// drew the user's own remaining hours (bw-5ihw.8).
     pub(crate) async fn account_usage(
         &self,
         provider: &str,
@@ -989,81 +780,37 @@ impl WorkbenchState {
         self.account_usage_with(provider, profile, false).await
     }
 
-    /// The same reading, with `breakdown` also asking what is driving the
-    /// account's usage when that was last read more than half an hour ago.
-    /// Claude builds it by reading every transcript of the last seven days, so
-    /// only the open Plan usage view asks for it (bw-xeeqg.17).
+    /// The same reading, with `breakdown` also asking what the usage was spent
+    /// on. That can take a provider a minute, so only the open Plan usage view
+    /// asks for it (bw-xeeqg.17).
     pub(crate) async fn account_usage_with(
         &self,
         provider: &str,
         profile: Option<&str>,
         breakdown: bool,
     ) -> Result<Value, String> {
-        let reader = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
-        let breakdown = breakdown && reader.breakdown().yes().is_some();
+        let reads = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(provider, profile);
-        let wants_scan = |breakdowns: &HashMap<String, (std::time::Instant, Value)>| {
-            breakdown && !breakdown_fresh(breakdowns, &key)
-        };
-        if !wants_scan(&*self.usage_breakdowns.lock().await) {
-            if let Some(value) = fresh_usage(&self.usage_cache, &key).await {
-                return Ok(value);
-            }
-        }
-        // Only callers for this account share an in-flight refresh. Claude and
-        // Codex must never wait behind each other's fifteen-second native
-        // usage limit request, and neither must two accounts of one provider.
-        let refresh = self.usage_refresh(&key).await;
-        let _refresh = refresh.lock().await;
-        let scan = wants_scan(&*self.usage_breakdowns.lock().await);
-        if !scan {
-            if let Some(value) = fresh_usage(&self.usage_cache, &key).await {
-                return Ok(value);
-            }
-        }
-        let at = chrono::Utc::now().to_rfc3339();
-        let value = if provider == "codex" {
-            serde_json::to_value(self.codex_reading(profile, at).await?)
-                .map_err(|e| e.to_string())?
-        } else if provider == "claude" {
-            let mut value = self
-                .claude_reading(&key, profile, scan, at)
-                .await?;
-            let mut breakdowns = self.usage_breakdowns.lock().await;
-            if scan && value["available"] == true {
-                breakdowns.insert(key.clone(), (std::time::Instant::now(), value["driving"].clone()));
-            } else if let Some((_, driving)) = breakdowns.get(&key) {
-                value["driving"] = driving.clone();
-            }
-            value
-        } else {
-            return Err(format!("unknown usage provider {provider}"));
-        };
-        let mut cache = self.usage_cache.lock().await;
-        cache.insert(key, (std::time::Instant::now(), value.clone()));
-        Ok(value)
+        let account = self.registry.account(provider, Some(profile))?;
+        let folder = self.registry.account_dir(provider, Some(profile));
+        let reader = usage::Reader { provider: reads, account: &account, folder: &folder };
+        self.usage.of(&usage::key(provider, profile), reader, breakdown).await
     }
+
     /// An account has just been signed in: forget everything read on its old
     /// login and read it again now, so the plan chip comes back at once rather
     /// than on some later beat.
     pub(crate) async fn account_signed_in(&self, provider: &str, profile: &str) {
         self.registry.retire_idle_on_account(provider, profile).await;
-        let key = usage_key(provider, profile);
-        let refresh = self.usage_refresh(&key).await;
-        {
-            let _refresh = refresh.lock().await;
-            self.usage_cache.lock().await.remove(&key);
-            self.usage_breakdowns.lock().await.remove(&key);
-            self.usage_paused.lock().await.remove(&key);
-        }
+        let key = usage::key(provider, profile);
+        self.usage.forget(&key).await;
         // A reading taken the moment the login lands can still say "nothing
         // known", before the account's files are all written. Asked again a
         // few times, a few seconds apart, rather than left to the next beat.
         for attempt in 0..4 {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(5)).await;
-                self.usage_cache.lock().await.remove(&key);
+                self.usage.read_again(&key).await;
             }
             let Ok(usage) = self.account_usage(provider, Some(profile)).await else {
                 continue;
@@ -1086,30 +833,13 @@ impl WorkbenchState {
         profile: Option<&str>,
         id: &str,
         attempt: &str,
-    ) -> Result<crate::workbench::usage::ResetOutcome, String> {
-        provider_cli::find(&ProviderId::stored(provider))?.usage().and(|usage| usage.reset()).or_refuse()?;
+    ) -> Result<ResetOutcome, String> {
+        let reads = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
-        let key = usage_key(provider, profile);
-        // Locked for the whole attempt, so a beat of the poller cannot cache a
-        // reading taken half-way through it.
-        let refresh = self.usage_refresh(&key).await;
-        let outcome = {
-            let _refresh = refresh.lock().await;
-            let outcome = if provider == "codex" {
-                // Started for this one use and closed, like a login renewal.
-                let transport = start_codex_app_server(&self.registry.account(provider, Some(profile))?).await?;
-                let outcome = crate::workbench::usage::use_codex_reset(&transport, id, attempt).await;
-                transport.close().await;
-                outcome
-            } else if provider == "claude" {
-                let directory = self.registry.account_dir(provider, Some(profile));
-                crate::workbench::usage::use_claude_reset(&directory, id, attempt).await
-            } else {
-                return Err(format!("unknown usage provider {provider}"));
-            };
-            self.usage_cache.lock().await.remove(&key);
-            outcome
-        };
+        let account = self.registry.account(provider, Some(profile))?;
+        let folder = self.registry.account_dir(provider, Some(profile));
+        let reader = usage::Reader { provider: reads, account: &account, folder: &folder };
+        let outcome = self.usage.reset(&usage::key(provider, profile), reader, id, attempt).await?;
         if let Ok(usage) = self.account_usage(provider, Some(profile)).await {
             let _ = self.watch_polls.send(
                 json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
@@ -1119,63 +849,6 @@ impl WorkbenchState {
     }
     async fn window_now(&self, session: &str) -> Option<Result<Value, String>> {
         self.registry.window_now(session).await
-    }
-}
-
-/// One account's usage limit, under the provider it belongs to.
-///
-/// Exercised on its own so that the shape the cache and the refresh lock share
-/// cannot drift apart (bw-5ihw.8).
-pub(crate) fn usage_key(provider: &str, profile: &str) -> String {
-    format!("{provider}/{profile}")
-}
-
-/// How long one account's reading stands before a beat reads it again.
-///
-/// A Claude reading is work in a Claude process on every account (bw-xeeqg.15),
-/// and a plan's percentage moves slowly. A sign-in or a reset clears the
-/// reading and reads it at once. The transcript scan that once made each
-/// reading cost 1.6 GB is skipped on a beat altogether (bw-xeeqg.17).
-fn usage_max_age(key: &str) -> Duration {
-    if key.starts_with("claude/") {
-        Duration::from_secs(300)
-    } else {
-        Duration::from_secs(30)
-    }
-}
-
-/// Whether an account's breakdown was read in the last half hour. It covers a
-/// day and a week of use, so an older one is still worth drawing between
-/// readings, but the open view reads it again.
-fn breakdown_fresh(
-    breakdowns: &HashMap<String, (std::time::Instant, Value)>,
-    key: &str,
-) -> bool {
-    breakdowns
-        .get(key)
-        .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(30 * 60))
-}
-
-async fn fresh_usage(
-    cache: &tokio::sync::Mutex<HashMap<String, (std::time::Instant, Value)>>,
-    key: &str,
-) -> Option<Value> {
-    cache
-        .lock()
-        .await
-        .get(key)
-        .filter(|(at, value)| at.elapsed() < usage_max_age(key).min(near_limit_max_age(key, value)))
-        .map(|(_, value)| value.clone())
-}
-
-/// How long a reading stands for an account with a stop level that is within
-/// ten points of it: a minute, so less usage can be spent past the level
-/// (workbench/usage_stop.rs).
-fn near_limit_max_age(key: &str, value: &Value) -> Duration {
-    if crate::workbench::usage_stop::wants_fresh_reading(key, value) {
-        Duration::from_secs(60)
-    } else {
-        Duration::MAX
     }
 }
 
@@ -1507,8 +1180,8 @@ struct UsageResetBody {
 async fn usage_reset(
     State(state): State<WorkbenchState>,
     Json(body): Json<UsageResetBody>,
-) -> Result<Json<crate::workbench::usage::ResetOutcome>, ApiError> {
-    // An empty reset id is allowed: Codex then uses its next credit.
+) -> Result<Json<ResetOutcome>, ApiError> {
+    // An empty reset id is allowed: the provider then chooses the next one.
     if body.attempt.trim().is_empty() {
         return Err(ApiError::from("an attempt id is required".to_string()));
     }
@@ -1550,7 +1223,7 @@ async fn tokens(
             Value::Null,
             json!("Context details are unavailable for archived chats."),
         ),
-        Some(Ok(raw)) => match crate::workbench::usage::window_now(&raw) {
+        Some(Ok(raw)) => match provider_cli::adapters::claude::context::window_now(&raw) {
             Some(window) => (window, Value::Null),
             None => (
                 Value::Null,
@@ -4520,224 +4193,21 @@ mod tests {
         assert!(followed.is_empty());
     }
 
-    /// A usage limit belongs to a login, so both the cache and the in-flight
-    /// refresh are keyed by the account and not only by the provider.
-    ///
-    /// Before this, one reading per provider was taken and handed to every chat:
-    /// a chat on the work account drew the user's own remaining hours, and
-    /// the first reading taken kept the second from ever being asked for
-    /// thirty seconds (bw-5ihw.8).
-    #[test]
-    fn an_allowance_is_filed_under_the_account_that_holds_it() {
-        assert_eq!(usage_key("claude", "system"), "claude/system");
-        assert_ne!(
-            usage_key("claude", "system"),
-            usage_key("claude", "work"),
-            "two accounts of one provider must not share a reading"
-        );
-        assert_ne!(
-            usage_key("claude", "work"),
-            usage_key("codex", "work"),
-            "two providers must not share a reading"
-        );
-    }
-
-    #[tokio::test]
-    async fn usage_single_flights_are_shared_per_provider_not_across_providers() {
-        let (_directory, state) = fixture();
-        let claude = state.usage_refresh(&usage_key("claude", "system")).await;
-        let same_claude = state.usage_refresh(&usage_key("claude", "system")).await;
-        let codex = state.usage_refresh(&usage_key("codex", "system")).await;
-        // And one account of a provider never waits behind another's.
-        let work = state.usage_refresh(&usage_key("claude", "work")).await;
-        assert!(!Arc::ptr_eq(&claude, &work));
-
-        assert!(Arc::ptr_eq(&claude, &same_claude));
-        assert!(!Arc::ptr_eq(&claude, &codex));
-        let _claude_guard = claude.lock().await;
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), codex.lock())
-                .await
-                .is_ok()
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), same_claude.lock())
-                .await
-                .is_err()
-        );
-    }
-
-    /// A Claude reading makes Claude read every transcript of the account, so
-    /// a beat reuses one for five minutes; Codex's stays thirty seconds
-    /// (bw-xeeqg.15).
-    #[tokio::test]
-    async fn a_claude_reading_stands_for_five_minutes_and_codex_for_thirty_seconds() {
-        let cache = tokio::sync::Mutex::new(HashMap::new());
-        let two_minutes_ago = std::time::Instant::now() - Duration::from_secs(120);
-        let six_minutes_ago = std::time::Instant::now() - Duration::from_secs(360);
-        {
-            let mut cached = cache.lock().await;
-            cached.insert(usage_key("claude", "work"), (two_minutes_ago, json!({"at":"then"})));
-            cached.insert(usage_key("claude", "old"), (six_minutes_ago, json!({"at":"then"})));
-            cached.insert(usage_key("codex", "work"), (two_minutes_ago, json!({"at":"then"})));
+    /// Every account whose provider says how much is used, as if it had just
+    /// been read, so nothing outside this test is asked.
+    async fn all_usage_is_known(state: &WorkbenchState) {
+        for cli in provider_cli::all().iter().filter(|cli| cli.usage().yes().is_some()) {
+            let id = cli.about().id;
+            for (profile, _) in state.registry.every_account(id) {
+                state.usage.taken_now(&usage::key(id, &profile), json!({"provider": id})).await;
+            }
         }
-        assert!(fresh_usage(&cache, &usage_key("claude", "work")).await.is_some());
-        assert!(fresh_usage(&cache, &usage_key("claude", "old")).await.is_none());
-        assert!(fresh_usage(&cache, &usage_key("codex", "work")).await.is_none());
-    }
-
-    /// A beat reads the plan from the account API and starts no Claude; the
-    /// breakdown, which Claude builds by reading every transcript of the last
-    /// week, is asked of a Claude started for that one reading, only by the
-    /// open Plan usage view and once per half hour, and the beats between keep
-    /// drawing it (bw-xeeqg.17, bw-e3xt2.1).
-    #[tokio::test]
-    async fn a_beat_starts_no_claude_and_the_open_view_asks_one_for_the_breakdown() {
-        let (_directory, state) = fixture();
-        *state.claude_reader.lock().unwrap() =
-            Some(crate::provider_cli::adapters::claude::transport::tests::fake_config());
-        let key = usage_key("claude", "work");
-
-        // Signed out: nothing to read with, and no Claude is started for it.
-        let beat = state.account_usage("claude", Some("work")).await.unwrap();
-        assert_eq!(beat["available"], false);
-        assert_eq!(beat["driving"], json!([]), "a beat must skip the scan");
-
-        let opened = state
-            .account_usage_with("claude", Some("work"), true)
-            .await
-            .unwrap();
-        assert_eq!(opened["available"], true);
-        assert_eq!(opened["driving"][0]["requests"], 7);
-
-        // The next beat's reading borrows the breakdown instead of scanning.
-        state.usage_cache.lock().await.remove(&key);
-        let later = state.account_usage("claude", Some("work")).await.unwrap();
-        assert_eq!(later["driving"][0]["requests"], 7);
-
-        // Opened again within the half hour, the view is not given a new scan.
-        let at = state.usage_breakdowns.lock().await[&key].0;
-        state
-            .account_usage_with("claude", Some("work"), true)
-            .await
-            .unwrap();
-        assert_eq!(state.usage_breakdowns.lock().await[&key].0, at);
-        assert_eq!(
-            crate::workbench::usage::claude_usage_request(false),
-            json!({"subtype":"get_usage","skip_behaviors":true})
-        );
-    }
-
-    /// A refused reading keeps the account's reads waiting, and meanwhile the
-    /// newer of Claude Code's own saved reading and the last one taken here
-    /// is drawn (bw-e3xt2.1).
-    #[tokio::test]
-    async fn a_refused_claude_reading_waits_and_draws_the_saved_one() {
-        let (_directory, state) = fixture();
-        let key = usage_key("claude", "work");
-        let directory = state.registry.account_dir("claude", Some("work"));
-        std::fs::create_dir_all(&directory).unwrap();
-        let now = chrono::Utc::now().timestamp_millis();
-        std::fs::write(
-            directory.join(".claude.json"),
-            json!({
-                "oauthAccount": {"accountUuid": "a"},
-                "cachedUsageUtilization": {
-                    "fetchedAtMs": now - 60_000, "accountUuid": "a",
-                    "utilization": {"five_hour": {"utilization": 41, "resets_at": null}}
-                }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        state.usage_cache.lock().await.insert(
-            key.clone(),
-            (
-                std::time::Instant::now() - Duration::from_secs(3600),
-                json!({"available": true, "at": "2020-01-01T00:00:00Z", "resets": {"available": 1}}),
-            ),
-        );
-        state.usage_paused.lock().await.insert(
-            key.clone(),
-            std::time::Instant::now() + Duration::from_secs(60),
-        );
-        let usage = state.account_usage("claude", Some("work")).await.unwrap();
-        assert_eq!(usage["session"]["percent"], 41.0);
-        assert_eq!(usage["resets"]["available"], 1, "the last resets stand");
-
-        // With no saved reading the last one taken here is drawn.
-        std::fs::remove_file(directory.join(".claude.json")).unwrap();
-        state.usage_cache.lock().await.insert(
-            key.clone(),
-            (
-                std::time::Instant::now() - Duration::from_secs(3600),
-                json!({"available": true, "at": "2020-01-01T00:00:00Z"}),
-            ),
-        );
-        let usage = state.account_usage("claude", Some("work")).await.unwrap();
-        assert_eq!(usage["at"], "2020-01-01T00:00:00Z");
-    }
-
-    /// Claude answers a plan read without figures on an account at its usage
-    /// limit. That answer is a miss, not a reading: it must not take the place
-    /// of the last known one, or the plan chip disappears while the account is
-    /// stopped, and keeps disappearing for as long as the API refuses reads.
-    #[tokio::test]
-    async fn a_claude_answer_without_figures_never_replaces_a_known_reading() {
-        let (_directory, state) = fixture();
-        let fake = crate::provider_cli::adapters::claude::transport::tests::fake_config_with(&[("ATELIER_FAKE_CLAUDE_NO_FIGURES", "1")]);
-        *state.claude_reader.lock().unwrap() = Some(fake);
-        let key = usage_key("claude", "work");
-        let known = json!({
-            "available": true, "at": "2026-12-14T10:36:40Z",
-            "session": {"key": "session", "percent": 100.0}
-        });
-        state.usage_cache.lock().await.insert(
-            key.clone(),
-            (std::time::Instant::now() - Duration::from_secs(3600), known.clone()),
-        );
-        // The usage API is refusing reads, as it does at the limit.
-        state.usage_paused.lock().await.insert(
-            key.clone(),
-            std::time::Instant::now() + Duration::from_secs(600),
-        );
-
-        let opened = state
-            .account_usage_with("claude", Some("work"), true)
-            .await
-            .unwrap();
-        assert_eq!(opened["available"], true, "the open view keeps the known reading");
-        assert_eq!(opened["session"]["percent"], 100.0);
-
-        state.usage_cache.lock().await.get_mut(&key).unwrap().0 =
-            std::time::Instant::now() - Duration::from_secs(3600);
-        let beat = state.account_usage("claude", Some("work")).await.unwrap();
-        assert_eq!(beat["available"], true, "the next beat keeps the known reading");
-        assert_eq!(beat["at"], "2026-12-14T10:36:40Z");
-
-        // A last reading without figures is not one to fall back on.
-        state.usage_cache.lock().await.insert(
-            key.clone(),
-            (
-                std::time::Instant::now() - Duration::from_secs(3600),
-                json!({"available": false, "at": "2026-12-14T10:37:07Z"}),
-            ),
-        );
-        assert!(state.account_usage("claude", Some("work")).await.is_err());
     }
 
     #[tokio::test]
     async fn every_browser_shares_one_poller_and_the_last_one_stops_it() {
         let (_directory, state) = fixture();
-        {
-            let mut cache = state.usage_cache.lock().await;
-            for provider in ["claude", "codex"] {
-                cache.insert(
-                    usage_key(provider, crate::workbench::profiles::SYSTEM),
-                    (std::time::Instant::now(), json!({"at":"now"})),
-                );
-            }
-        }
+        all_usage_is_known(&state).await;
 
         let (_first_rx, first) = state.watch_poll_subscription().await;
         let first_task = state.watch_pollers.lock().await.as_ref().unwrap().id();
@@ -4768,38 +4238,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_joining_the_poller_hears_codex_at_once_even_while_claude_is_slow() {
+    async fn a_page_joining_the_poller_hears_one_account_at_once_while_another_is_slow() {
         let (_directory, state) = fixture();
-        state.usage_cache.lock().await.insert(
-            usage_key("codex", crate::workbench::profiles::SYSTEM),
-            (std::time::Instant::now(), json!({"provider":"codex"})),
-        );
-        // Claude's reading is stuck mid-request: nothing cached, lock held.
-        let claude = state
-            .usage_refresh(&usage_key("claude", crate::workbench::profiles::SYSTEM))
-            .await;
-        let _claude_busy = claude.lock().await;
+        all_usage_is_known(&state).await;
+        let mut readable = provider_cli::all().iter().filter(|cli| cli.usage().yes().is_some()).map(|cli| cli.about().id);
+        let (slow, quick) = (readable.next().unwrap(), readable.next().unwrap());
+        // This reading is stuck mid-request: nothing known, lock held.
+        let slow = usage::key(slow, crate::workbench::profiles::SYSTEM);
+        state.usage.forget(&slow).await;
+        let _being_read = state.usage.being_read(&slow).await;
 
-        async fn codex(receiver: &mut broadcast::Receiver<Value>) -> Value {
+        async fn heard(receiver: &mut broadcast::Receiver<Value>, provider: &str) -> Value {
             loop {
                 let frame = receiver.recv().await.unwrap();
-                if frame["kind"] == "usage" && frame["provider"] == "codex" {
+                if frame["kind"] == "usage" && frame["provider"] == provider {
                     return frame;
                 }
             }
         }
         let (mut first_rx, _first) = state.watch_poll_subscription().await;
-        tokio::time::timeout(Duration::from_millis(500), codex(&mut first_rx))
+        tokio::time::timeout(Duration::from_millis(500), heard(&mut first_rx, quick))
             .await
-            .expect("the first beat waited for Claude before sending Codex");
+            .expect("the first beat waited for the slow account before sending the other");
         // A second page joins the running poller between beats, and must not
         // wait up to half a minute for the next one (bw-kde0.1).
         let (mut second_rx, _second) = state.watch_poll_subscription().await;
-        let frame = tokio::time::timeout(Duration::from_millis(500), codex(&mut second_rx))
+        let frame = tokio::time::timeout(Duration::from_millis(500), heard(&mut second_rx, quick))
             .await
             .expect("a joining page heard nothing until the next beat");
         assert_eq!(frame["profile"], crate::workbench::profiles::SYSTEM);
-        assert_eq!(frame["usage"]["provider"], "codex");
+        assert_eq!(frame["usage"]["provider"], quick);
     }
 
     #[tokio::test]
@@ -4827,15 +4295,7 @@ mod tests {
         let project = directory.path().join("claude/projects/-work-project");
         std::fs::create_dir_all(&project).unwrap();
         std::fs::create_dir_all(directory.path().join("codex/sessions")).unwrap();
-        {
-            let mut cache = state.usage_cache.lock().await;
-            for provider in ["claude", "codex"] {
-                cache.insert(
-                    usage_key(provider, crate::workbench::profiles::SYSTEM),
-                    (std::time::Instant::now(), json!({"provider":provider})),
-                );
-            }
-        }
+        all_usage_is_known(&state).await;
 
         let (mut first_rx, first) = state.watch_poll_subscription().await;
         let (mut second_rx, second) = state.watch_poll_subscription().await;

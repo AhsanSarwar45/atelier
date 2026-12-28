@@ -11,6 +11,7 @@ mod reader;
 mod script;
 mod signin;
 pub mod transport;
+mod usage;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -249,16 +250,6 @@ impl Apis for Codex {
     }
 }
 
-impl Usage for Codex {
-    fn breakdown(&self) -> Support<()> {
-        Support::No("Codex does not say what the usage was spent on.")
-    }
-
-    fn reset(&self) -> Support<()> {
-        Support::Yes(&())
-    }
-}
-
 impl Settings for Codex {
     fn page(&self) -> &'static str {
         ABOUT.name
@@ -340,7 +331,7 @@ impl Defaults for Codex {
     }
 
     fn for_chat(&self, account: &Path, _project: &Path) -> OwnerSettings {
-        self.read(account).map(OwnerSettings::from).unwrap_or_default()
+        Defaults::read(self, account).map(OwnerSettings::from).unwrap_or_default()
     }
 
     fn row_for<'a>(&self, _models: &'a [Value], _saved: &str) -> Option<&'a Value> {

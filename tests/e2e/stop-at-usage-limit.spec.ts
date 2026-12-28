@@ -22,19 +22,22 @@ type Saved = { stopAt: Record<string, number>; stopped: string[] };
 /** A reading of `profile`'s usage as the server's live feed would carry it. */
 function usageFrame(profile: string): string {
   const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
-  const window = (key: string, label: string, percent: number, hours: number) => ({
+  const window = (key: string, label: string, percent: number, hours: number, spanSeconds: number) => ({
     key,
     label,
     percent,
     resetsAt: at(hours),
     severity: percent >= 80 ? 'warning' : 'normal',
+    spanSeconds,
   });
   const usage = {
     available: true,
     plan: 'max',
-    session: window('session', '5-hour', 46, 2),
-    week: window('week', 'Week', 88, 70),
-    perModel: [window('week-opus', 'Opus week', 61, 70)],
+    windows: [
+      window('session', '5-hour', 46, 2, 18_000),
+      window('week', 'Week', 88, 70, 604_800),
+      window('week-opus', 'Opus week', 61, 70, 604_800),
+    ],
     credits: null,
     driving: [],
     resets: null,

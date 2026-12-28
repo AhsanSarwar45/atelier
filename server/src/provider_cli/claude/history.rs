@@ -2923,6 +2923,82 @@ mod tests {
         );
     }
 
+    /// A record with these rows, and one record for each subagent.
+    fn spending(rows: &[Value], subagents: &[&[Value]]) -> (tempfile::TempDir, PathBuf) {
+        let folder = tempfile::tempdir().unwrap();
+        let written = |rows: &[Value]| rows.iter().map(|row| format!("{row}\n")).collect::<String>();
+        let record = folder.path().join("chat.jsonl");
+        write(&record, written(rows)).unwrap();
+        let beside = folder.path().join("chat").join("subagents");
+        create_dir_all(&beside).unwrap();
+        for (index, rows) in subagents.iter().enumerate() {
+            write(beside.join(format!("agent-{index}.jsonl")), written(rows)).unwrap();
+        }
+        (folder, record)
+    }
+
+    /// One line of an answer that cost 1,130 tokens.
+    fn answer(id: Option<&str>, model: &str, tools: &[&str]) -> Value {
+        let blocks: Vec<Value> = tools.iter().map(|name| json!({"type":"tool_use","id":format!("t-{name}"),"name":name,"input":{}})).collect();
+        json!({"type":"assistant","message":{"id":id,"role":"assistant","model":model,"content":blocks,
+            "usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":20,
+                "output_tokens_details":{"thinking_tokens":12}}}})
+    }
+
+    /// Claude writes one answer as several lines and repeats its usage on each.
+    #[test]
+    fn an_answer_written_as_several_lines_is_counted_once() {
+        let (_folder, record) = spending(
+            &[answer(Some("m1"), "opus", &[]), answer(Some("m1"), "opus", &["Bash"]), answer(Some("m1"), "opus", &["Read"])],
+            &[],
+        );
+        let spent = token_spend(&record).unwrap();
+        assert_eq!(spent["own"], json!({"input":10,"cacheWrite":100,"cacheRead":1000,"output":20,"thinking":12,"total":1130}));
+        assert_eq!(spent["turns"], 1);
+        // The tool calls are divided between the lines, not repeated.
+        assert_eq!(spent["toolCalls"], 2);
+    }
+
+    #[test]
+    fn lines_without_an_id_are_answers_of_their_own() {
+        let (_folder, record) = spending(&[answer(None, "opus", &[]), answer(None, "opus", &[])], &[]);
+        let spent = token_spend(&record).unwrap();
+        assert_eq!((&spent["own"]["total"], &spent["turns"]), (&json!(2260), &json!(2)));
+    }
+
+    #[test]
+    fn a_record_in_which_nothing_states_a_cost_has_no_spend() {
+        let (_folder, record) = spending(&[json!({"type":"user","message":{"role":"user","content":"hello"}})], &[]);
+        assert_eq!(token_spend(&record), None);
+    }
+
+    #[test]
+    fn a_whole_record_gives_its_compactions_its_subagents_and_its_models() {
+        let compacted = json!({"type":"user","isCompactSummary":true,"message":{"role":"user","content":"what happened so far"}});
+        let small = json!({"type":"assistant","message":{"id":"s1","model":"haiku","content":[],"usage":{"cache_read_input_tokens":5}}});
+        let free = json!({"type":"assistant","message":{"id":"s2","model":"free","content":[],"usage":{"input_tokens":0}}});
+        let (_folder, record) = spending(
+            &[
+                answer(Some("m1"), "opus", &[]),
+                answer(Some("m1"), "opus", &["Bash"]),
+                compacted.clone(),
+                answer(Some("m2"), "sonnet", &["Read", "Grep"]),
+                compacted,
+                answer(Some("m3"), "opus", &[]),
+                json!({"type":"assistant","message":{"id":"m4","model":"opus","content":[]}}),
+            ],
+            &[&[small], &[free]],
+        );
+        let spent = token_spend(&record).unwrap();
+        assert_eq!([&spent["turns"], &spent["toolCalls"], &spent["forgettings"], &spent["subagentCount"]], [3, 3, 2, 1]);
+        assert_eq!([&spent["own"]["total"], &spent["subagents"]["total"], &spent["total"]["total"]], [3390, 5, 3395]);
+        let models = spent["models"].as_array().unwrap();
+        assert_eq!(
+            models.iter().map(|row| json!([row["model"], row["spend"]["total"], row["turns"]])).collect::<Vec<_>>(),
+            [json!(["opus", 2260, 2]), json!(["sonnet", 1130, 1]), json!(["haiku", 5, 0])]
+        );
+    }
+
     #[test]
     fn external_claude_growth_reports_conversation_settings() {
         let lines = vec![

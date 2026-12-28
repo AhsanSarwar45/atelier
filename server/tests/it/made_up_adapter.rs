@@ -4,6 +4,7 @@
 //! [`serve`] is not a test. `made_up_provider.rs` starts this program again
 //! with its name, because the providers of a process are fixed when it starts.
 use atelier::ai_run::FailureKind;
+use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
@@ -13,11 +14,13 @@ use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setti
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, OneShot, Supports};
 use atelier::provider_cli::reader::{Plain, Reader};
-use atelier::provider_cli::{self, installed_at, plain, Availability, CliAdapter, Support, ADAPTERS};
+use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
+use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use futures::future::BoxFuture;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[test]
 #[ignore = "started by made_up_provider.rs"]
@@ -220,12 +223,47 @@ fn whoever(said: &str) -> Standing {
     }
 }
 
+/// `mkup usage` prints one window a line: its name, then the percent used.
 impl Usage for MadeUp {
-    fn breakdown(&self) -> Support<()> {
+    fn max_age(&self) -> Duration {
+        Duration::from_secs(60)
+    }
+
+    fn read<'a>(&'a self, account: &'a Account, _: &'a Path) -> BoxFuture<'a, Result<PlanUsage, Miss>> {
+        Box::pin(async move {
+            let mut asked = Run::new(&MadeUp)?;
+            asked.arg("usage");
+            let ready = asked.on(account).await?;
+            let answered = ready.command(Purpose::Probe).output().await.map_err(|error| error.to_string())?;
+            let windows = String::from_utf8_lossy(&answered.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let (label, percent) = line.rsplit_once(' ')?;
+                    let percent = percent.parse().ok()?;
+                    Some(PlanWindow {
+                        key: label.to_lowercase(),
+                        label: label.into(),
+                        chip: None,
+                        percent: Some(percent),
+                        resets_at: None,
+                        severity: Severity::of(Some(percent), 80.0, 95.0),
+                        span_seconds: None,
+                    })
+                })
+                .collect();
+            Ok(PlanUsage { available: true, windows, ..PlanUsage::none(None, "2026-12-01T10:00:00Z".into()) })
+        })
+    }
+
+    fn saved(&self, _: &Path) -> Option<PlanUsage> {
+        None
+    }
+
+    fn breakdown(&self) -> Support<dyn Breakdown> {
         Support::No("Made Up does not say what the usage was spent on.")
     }
 
-    fn reset(&self) -> Support<()> {
+    fn reset(&self) -> Support<dyn Resets> {
         Support::No("Made Up has no usage resets.")
     }
 }

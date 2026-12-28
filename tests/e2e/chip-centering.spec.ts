@@ -63,10 +63,12 @@ async function mount(page: Page, projectPath: string) {
           kind: 'usage',
           provider: 'claude',
           usage: {
-            available: true, plan: 'max', perModel: [], credits: null, driving: [],
+            available: true, plan: 'max', credits: null, driving: [], resets: null,
             at: new Date(0).toISOString(),
-            session: { key: 'five', label: '5h', percent: 81, resetsAt: new Date(0).toISOString(), severity: 'warn' },
-            week: { key: 'week', label: 'wk', percent: 20, resetsAt: null, severity: 'ok' },
+            windows: [
+              { key: 'session', label: 'This session', chip: '5h', percent: 81, resetsAt: new Date(0).toISOString(), severity: 'warning', spanSeconds: 18_000 },
+              { key: 'week', label: 'This week', chip: 'wk', percent: 20, resetsAt: null, severity: 'normal', spanSeconds: 604_800 },
+            ],
           },
         }) });
       }

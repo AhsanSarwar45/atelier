@@ -156,9 +156,12 @@ fn unique(name: &str) -> String {
 }
 
 fn reading(session: Value, week: Value, models: Value) -> Value {
-    json!({"available": true, "session": {"key": "session", "label": "5h", "percent": session, "severity": "ok"},
-           "week": {"key": "week", "label": "Week", "percent": week, "severity": "ok"},
-           "perModel": models})
+    let mut windows = vec![
+        json!({"key": "session", "label": "5h", "percent": session, "severity": "normal"}),
+        json!({"key": "week", "label": "Week", "percent": week, "severity": "normal"}),
+    ];
+    windows.extend(models.as_array().unwrap().iter().cloned());
+    json!({"available": true, "windows": windows})
 }
 
 #[test]
