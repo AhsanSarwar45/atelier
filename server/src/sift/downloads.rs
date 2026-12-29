@@ -3,30 +3,23 @@
 //! checksum before it is used.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{watch, Notify};
 
 use super::web::{self, Web};
 use super::{process, What};
+use crate::download;
 
 /// What Atelier was tested with: the exact files, their sizes and checksums.
 const LIST: &str = include_str!("downloads.json");
 const RECORD: &str = "installed.json";
 /// How long a failed download waits before it is tried again by itself.
 const AGAIN: Duration = Duration::from_secs(1800);
-/// How many times in a row a connection may give nothing.
-const TRIES: u32 = 5;
-/// What stays free on the disk.
-const SPARE: u64 = 500_000_000;
 
 pub const YT_DLP: &str = "yt-dlp";
 pub const QUICKJS: &str = "quickjs";
@@ -288,10 +281,8 @@ impl Downloads {
 
     /// Why the disk cannot hold the `missing` files.
     fn lacks_space(&self, missing: &[&Item]) -> Option<String> {
-        let needed = missing.iter().map(|item| item.unpacked.max(item.bytes)).sum::<u64>() + SPARE;
-        let free = crate::workbench::disk_usage::disk(&self.folder)?.free;
-        (!missing.is_empty() && free < needed)
-            .then(|| format!("There is not enough disk space: {} MB are needed and {} MB are free", needed / 1_000_000, free / 1_000_000))
+        let needed = missing.iter().map(|item| item.unpacked.max(item.bytes)).sum::<u64>();
+        (!missing.is_empty()).then(|| download::lacks_space(&self.folder, needed)).flatten()
     }
 
     /// Download one file and use it.
@@ -309,15 +300,7 @@ impl Downloads {
         let folder = to.parent().ok_or("The file has no folder")?;
         tokio::fs::create_dir_all(folder).await.map_err(|error| error.to_string())?;
         let part = folder.join(format!("{}.part", item.file()));
-        receive(web, item, &part, progress).await?;
-        let sum = tokio::task::spawn_blocking({
-            let part = part.clone();
-            move || checksum(&part)
-        }).await.map_err(|error| error.to_string())??;
-        if sum != item.sha256 {
-            let _ = tokio::fs::remove_file(&part).await;
-            return Err("The checksum of the file is wrong".into());
-        }
+        download::fetch(web, &download::File { url: &item.url, sha256: &item.sha256, bytes: item.bytes }, &part, progress).await?;
         #[cfg(unix)]
         if item.program() {
             use std::os::unix::fs::PermissionsExt;
@@ -358,77 +341,4 @@ impl Downloads {
         let next = self.folder.join("installed.json.part");
         std::fs::write(&next, text).and_then(|()| std::fs::rename(&next, self.folder.join(RECORD))).map_err(|error| error.to_string())
     }
-}
-
-/// Download `item` to `part`, from where an earlier attempt ended.
-async fn receive(web: &Web, item: &Item, part: &Path, progress: impl Fn(u64)) -> Result<(), String> {
-    let mut file = tokio::fs::OpenOptions::new().create(true).truncate(false).write(true).open(part).await.map_err(|error| error.to_string())?;
-    let mut have = file.seek(SeekFrom::End(0)).await.map_err(|error| error.to_string())?;
-    let mut tries = 0;
-    loop {
-        if have > item.bytes {
-            file.set_len(0).await.map_err(|error| error.to_string())?;
-            have = file.seek(SeekFrom::Start(0)).await.map_err(|error| error.to_string())?;
-        }
-        if have == item.bytes && have > 0 {
-            return file.sync_all().await.map_err(|error| error.to_string());
-        }
-        let begun = have;
-        let failed = match attempt(web, item, &mut file, &mut have, &progress).await {
-            Ok(()) if have == item.bytes => continue,
-            Ok(()) => String::from("The connection ended early"),
-            Err(Broken::Connection(why)) => why,
-            Err(Broken::Disk(why)) => return Err(why),
-        };
-        tries = if have > begun { 0 } else { tries + 1 };
-        if tries >= TRIES {
-            return Err(failed);
-        }
-        if tries > 0 {
-            tokio::time::sleep(Duration::from_secs(1 << tries)).await;
-        }
-    }
-}
-
-enum Broken {
-    Connection(String),
-    Disk(String),
-}
-
-async fn attempt(web: &Web, item: &Item, file: &mut tokio::fs::File, have: &mut u64, progress: &impl Fn(u64)) -> Result<(), Broken> {
-    let disk = |error: std::io::Error| Broken::Disk(error.to_string());
-    let mut request = web.get(&item.url);
-    if *have > 0 {
-        request = request.header("Range", format!("bytes={have}-"));
-    }
-    let answer = request.send().await.map_err(|error| Broken::Connection(web::why(&error)))?;
-    match answer.status().as_u16() {
-        206 if *have > 0 => {}
-        200 | 416 => {
-            file.set_len(0).await.map_err(disk)?;
-            *have = file.seek(SeekFrom::Start(0)).await.map_err(disk)?;
-            if answer.status().as_u16() == 416 {
-                return Err(Broken::Connection("The server refused to continue the file".into()));
-            }
-        }
-        status => return Err(Broken::Connection(format!("{} answered {status}", web::host(&item.url)))),
-    }
-    let mut body = answer.bytes_stream();
-    while let Some(piece) = body.next().await {
-        let piece = piece.map_err(|error| Broken::Connection(web::why(&error)))?;
-        file.write_all(&piece).await.map_err(disk)?;
-        *have += piece.len() as u64;
-        progress((*have).min(item.bytes));
-        if *have > item.bytes {
-            return Err(Broken::Disk("The file is longer than it should be".into()));
-        }
-    }
-    file.flush().await.map_err(disk)
-}
-
-fn checksum(file: &Path) -> Result<String, String> {
-    let mut hash = Sha256::new();
-    let mut file = std::fs::File::open(file).map_err(|error| error.to_string())?;
-    std::io::copy(&mut file, &mut hash).map_err(|error| error.to_string())?;
-    Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }

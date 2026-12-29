@@ -15,6 +15,7 @@ use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setti
 use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
+use atelier::provider_cli::managed::Managed;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
@@ -87,6 +88,10 @@ impl CliAdapter for MadeUp {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 
@@ -502,6 +507,10 @@ impl CliAdapter for Bare {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 

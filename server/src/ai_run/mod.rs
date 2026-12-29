@@ -4,7 +4,6 @@
 //! Dropping the future [`run`] returns cancels the run: its processes end and
 //! its record says `cancelled`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -239,6 +238,8 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     let provider = chosen.cli.about().id;
     let profile = request.profile();
     account(provider, &request)?;
+    let unavailable = |why: String| Failure::new(FailureKind::Unavailable, why);
+    provider_cli::fetch(chosen.cli).await.map_err(unavailable)?;
     let key = usage_stop::account_key(provider, profile);
     let _place = places::take(&key, request.waited_for).await;
     let (accounts, runs_as) = account(provider, &request)?;
@@ -252,7 +253,7 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     let folder = folder.prefix(FOLDER).tempdir().map_err(failed)?;
     repository_trust::free_of_code(chosen.cli, folder.path()).map_err(|refused| Failure::new(FailureKind::Failed, refused))?;
     let home = accounts.chat_dir(provider, profile);
-    let mut prompted = Run::of(chosen.cli, chosen.program);
+    let mut prompted = Run::new(chosen.cli).map_err(unavailable)?;
     let input = chosen.once.prepare(&mut prompted, &Asked { request: &request, folder: folder.path(), account: &home }).map_err(failed)?;
     let ready = prompted.on(&runs_as).await.map_err(|refusal| {
         Failure::new(if refusal.sign_in { FailureKind::SignedOut } else { FailureKind::Unavailable }, refusal.message)
@@ -279,11 +280,10 @@ pub async fn run(records: Option<Arc<Database>>, request: Request) -> Result<Rep
     reply
 }
 
-/// The provider that answers a run, and its program.
+/// The provider that answers a run.
 struct Chosen {
     cli: &'static dyn CliAdapter,
     once: &'static dyn OneShot,
-    program: PathBuf,
 }
 
 /// The provider named, or else the first installed one that can do what is asked.
@@ -293,7 +293,7 @@ fn chosen(request: &Request) -> Result<Chosen, Failure> {
         return provider_cli::all().iter().copied()
             .find_map(|cli| {
                 let once = cli.one_shot().yes().filter(|once| once.supports().missing(request).is_none())?;
-                Some(Chosen { cli, once, program: provider_cli::installed_at(cli)? })
+                provider_cli::installed_at(cli).map(|_| Chosen { cli, once })
             })
             .ok_or_else(|| unavailable("No agent that can do this is installed.".into()));
     };
@@ -305,7 +305,8 @@ fn chosen(request: &Request) -> Result<Chosen, Failure> {
     if let Some(what) = once.supports().missing(request) {
         return Err(unavailable(format!("{} cannot {what} without a chat. Choose another agent.", cli.about().name)));
     }
-    Ok(Chosen { cli, once, program: provider_cli::program(cli).map_err(unavailable)? })
+    provider_cli::can_run(cli).map_err(unavailable)?;
+    Ok(Chosen { cli, once })
 }
 
 /// What the run answered, or why it did not.

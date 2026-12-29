@@ -40,6 +40,7 @@ use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis,
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::Models;
 use crate::provider_cli::one_shot::OneShot;
@@ -122,6 +123,10 @@ impl CliAdapter for Antigravity {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 
