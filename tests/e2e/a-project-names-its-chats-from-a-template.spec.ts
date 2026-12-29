@@ -118,7 +118,7 @@ test.describe('a chat name template', () => {
       // Before: the folder, whole.
       await expect(names.filter({ hasText: 'key-1231-login-fix' })).toHaveCount(1, { timeout: WAY_IN_MS });
 
-      await page.goto(`/project?id=${project.id}&settings=chat-names`);
+      await page.goto(`/project?id=${project.id}&settings=project`);
       await page.getByTestId('chat-name-preset').click();
       await expect(page.getByTestId('chat-name-chip')).toHaveCount(3);
       const previewed = page.getByTestId('chat-name-preview-then');

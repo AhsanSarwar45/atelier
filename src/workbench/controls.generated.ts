@@ -164,7 +164,39 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=appearance",
+    "link": "/settings?section=general",
+    "example": {}
+  },
+  {
+    "id": "section.terminal",
+    "title": "Terminal",
+    "summary": "Settings for terminal shell",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.terminal"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=general&find=Terminal",
+    "example": {}
+  },
+  {
+    "id": "section.tags",
+    "title": "Project tags",
+    "summary": "Settings for project tags",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.tags"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=general&find=Project%20tags",
     "example": {}
   },
   {
@@ -200,6 +232,54 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {}
   },
   {
+    "id": "section.default-agents",
+    "title": "Default agents",
+    "summary": "Settings for the agents of new chats, workers, chat search and commit messages",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.default-agents"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=default-agents",
+    "example": {}
+  },
+  {
+    "id": "section.search",
+    "title": "Chat search",
+    "summary": "Settings for the agent that answers AI chat search",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.search"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=default-agents&find=Chat%20search",
+    "example": {}
+  },
+  {
+    "id": "section.git",
+    "title": "Commit messages",
+    "summary": "Settings for the agent that writes commit messages",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.git"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=default-agents&find=Commit%20messages",
+    "example": {}
+  },
+  {
     "id": "section.library",
     "title": "Agent guidance",
     "summary": "Settings for instructions, skills, commands and output styles",
@@ -213,6 +293,22 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     ],
     "params": [],
     "link": "/settings?section=library",
+    "example": {}
+  },
+  {
+    "id": "section.files",
+    "title": "Agent files",
+    "summary": "Settings for each account's agent files",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.files"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=library&tab=files",
     "example": {}
   },
   {
@@ -233,54 +329,6 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "can": "settings"
   },
   {
-    "id": "section.files",
-    "title": "Agent files",
-    "summary": "Settings for each account's agent files",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.files"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=files",
-    "example": {}
-  },
-  {
-    "id": "section.search",
-    "title": "Search",
-    "summary": "Settings for the agent that answers AI chat search",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.search"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=search",
-    "example": {}
-  },
-  {
-    "id": "section.git",
-    "title": "Git",
-    "summary": "Settings for the agent that writes commit messages",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.git"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=git",
-    "example": {}
-  },
-  {
     "id": "section.task-types",
     "title": "Tasks",
     "summary": "Settings for enabling tasks, and task types",
@@ -294,6 +342,38 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     ],
     "params": [],
     "link": "/settings?section=task-types",
+    "example": {}
+  },
+  {
+    "id": "section.watchers",
+    "title": "Watchers",
+    "summary": "Settings for watcher presets",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.watchers"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=watchers",
+    "example": {}
+  },
+  {
+    "id": "section.sift",
+    "title": "Sift",
+    "summary": "Settings for Sift, its accounts, agents and points",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.sift"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=sift",
     "example": {}
   },
   {
@@ -313,22 +393,6 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {}
   },
   {
-    "id": "section.memory",
-    "title": "Memory",
-    "summary": "Settings for memory limit",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.memory"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=memory",
-    "example": {}
-  },
-  {
     "id": "section.storage",
     "title": "Storage",
     "summary": "Settings for disk use and cleanup",
@@ -345,19 +409,19 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {}
   },
   {
-    "id": "section.terminal",
-    "title": "Terminal",
-    "summary": "Settings for terminal shell",
+    "id": "section.memory",
+    "title": "Memory limit",
+    "summary": "Settings for memory limit",
     "actions": [
       {
         "id": "open",
         "label": "Open",
         "actor": "user",
-        "command": "atelier app show section.terminal"
+        "command": "atelier app show section.memory"
       }
     ],
     "params": [],
-    "link": "/settings?section=terminal",
+    "link": "/settings?section=storage&tab=memory",
     "example": {}
   },
   {
@@ -373,7 +437,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=remote",
+    "link": "/settings?section=access&tab=remote",
     "example": {}
   },
   {
@@ -389,44 +453,12 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=root-access",
-    "example": {}
-  },
-  {
-    "id": "section.dependencies",
-    "title": "Dependencies",
-    "summary": "Settings for dependencies",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.dependencies"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=dependencies",
-    "example": {}
-  },
-  {
-    "id": "section.tags",
-    "title": "Tags",
-    "summary": "Settings for project tags",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show section.tags"
-      }
-    ],
-    "params": [],
-    "link": "/settings?section=tags",
+    "link": "/settings?section=access&tab=root",
     "example": {}
   },
   {
     "id": "section.about",
-    "title": "About",
+    "title": "Updates",
     "summary": "Settings for version and updates",
     "actions": [
       {
@@ -437,7 +469,23 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "params": [],
-    "link": "/settings?section=about",
+    "link": "/settings?section=updates",
+    "example": {}
+  },
+  {
+    "id": "section.dependencies",
+    "title": "Provider CLIs",
+    "summary": "Settings for provider CLIs and other tools",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.dependencies"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=updates&find=Provider%20CLIs",
     "example": {}
   },
   {
@@ -458,6 +506,28 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "link": "/project?id={project}&settings=project",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.chat-names",
+    "title": "Chat names",
+    "summary": "Settings for chat naming template",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.chat-names project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=project&find=Chat%20names",
     "example": {
       "project": "PROJECT_ID"
     }
@@ -485,15 +555,15 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     }
   },
   {
-    "id": "project-section.chat-names",
-    "title": "Chat names",
-    "summary": "Settings for chat naming template",
+    "id": "project-section.files",
+    "title": "Project agent files",
+    "summary": "Settings for the project's agent files",
     "actions": [
       {
         "id": "open",
         "label": "Open",
         "actor": "user",
-        "command": "atelier app show project-section.chat-names project=PROJECT_ID"
+        "command": "atelier app show project-section.files project=PROJECT_ID"
       }
     ],
     "params": [
@@ -501,51 +571,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "name": "project"
       }
     ],
-    "link": "/project?id={project}&settings=chat-names",
-    "example": {
-      "project": "PROJECT_ID"
-    }
-  },
-  {
-    "id": "project-section.task-types",
-    "title": "Project tasks",
-    "summary": "Settings for enabling tasks in the project, and task types",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show project-section.task-types project=PROJECT_ID"
-      }
-    ],
-    "params": [
-      {
-        "name": "project"
-      }
-    ],
-    "link": "/project?id={project}&settings=task-types",
-    "example": {
-      "project": "PROJECT_ID"
-    }
-  },
-  {
-    "id": "project-section.workflows",
-    "title": "Workflows",
-    "summary": "Settings for the project's workflows",
-    "actions": [
-      {
-        "id": "open",
-        "label": "Open",
-        "actor": "user",
-        "command": "atelier app show project-section.workflows project=PROJECT_ID"
-      }
-    ],
-    "params": [
-      {
-        "name": "project"
-      }
-    ],
-    "link": "/project?id={project}&settings=workflows",
+    "link": "/project?id={project}&settings=library&ptab=files",
     "example": {
       "project": "PROJECT_ID"
     }
@@ -574,15 +600,15 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "can": "settings"
   },
   {
-    "id": "project-section.files",
-    "title": "Project agent files",
-    "summary": "Settings for the project's agent files",
+    "id": "project-section.task-types",
+    "title": "Project tasks",
+    "summary": "Settings for enabling tasks in the project, and task types",
     "actions": [
       {
         "id": "open",
         "label": "Open",
         "actor": "user",
-        "command": "atelier app show project-section.files project=PROJECT_ID"
+        "command": "atelier app show project-section.task-types project=PROJECT_ID"
       }
     ],
     "params": [
@@ -590,7 +616,73 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
         "name": "project"
       }
     ],
-    "link": "/project?id={project}&settings=files",
+    "link": "/project?id={project}&settings=task-types",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.watchers",
+    "title": "Project watchers",
+    "summary": "Settings for the project's watcher presets",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.watchers project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=watchers",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.workflows",
+    "title": "Workflows",
+    "summary": "Settings for the project's workflows",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.workflows project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=workflows",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.topics",
+    "title": "Topics",
+    "summary": "Settings for the project's topics and their ledgers",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.topics project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=topics",
     "example": {
       "project": "PROJECT_ID"
     }

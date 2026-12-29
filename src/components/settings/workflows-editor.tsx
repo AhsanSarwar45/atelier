@@ -26,6 +26,7 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -42,7 +43,8 @@ import { useDescribeReference } from '@/workbench/reference-names';
 import { CleanupFields } from './cleanup-conditions';
 import { DetailHeader, MoreMenu, StateDot } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
-import { AgentFields } from './workflow-agent';
+import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
+import { WorkflowAgentPicker } from './workflow-agent';
 import { RunDialog, RunsList, useWorkflowRuns } from './workflow-runs';
 import { NEW_WORKFLOW, slugOf, stageCount, triggerSummary, type Stage, type StageAuto, type StageKind, type Workflow } from './workflows-settings';
 
@@ -96,7 +98,9 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
   const [running, setRunning] = useState(false);
   const { runs, reload } = useWorkflowRuns(projectPath, id);
   const [askingDelete, setAskingDelete] = useState(false);
-  const dirty = isNew || sameShape(draft) !== sameShape(saved);
+  const changed = sameShape(draft) !== sameShape(saved);
+  const dirty = isNew || changed;
+  const forget = useUnsavedChanges(changed, () => setDraft(structuredClone(saved)));
 
   const edit = (change: (w: Workflow) => Workflow) => {
     setDraft((w) => change(w));
@@ -190,6 +194,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
       setDraft(updated?.find((workflow) => workflow.id === workflowId) ?? next);
       setFresh(new Set());
       setNotice('Saved');
+      forget();
       if (workflowId !== id) onSaved(workflowId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -202,6 +207,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
     setSaving(true);
     try {
       await onSave(workflows.filter((w) => w.id !== id));
+      forget();
       onBack();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -211,7 +217,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
 
   return (
     <div className="min-w-0">
-      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={onBack} data-testid="back-to-list">
+      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={() => confirmLeave(onBack)} data-testid="back-to-list">
         <ArrowLeft className="size-4" />
         Workflows
       </Button>
@@ -267,7 +273,7 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
       </SettingsGroup>
 
       <SettingsGroup title="Agent">
-        <AgentFields agent={draft.agent} onChange={(agent) => edit((w) => ({ ...w, agent }))} projectId={projectId} projectPath={projectPath} idPrefix="workflow" />
+        <WorkflowAgentPicker id="workflow" agent={draft.agent} onChange={(agent) => edit((w) => ({ ...w, agent }))} projectPath={projectPath} />
         <SettingRow label="Max concurrent runs" description="Additional runs are queued" htmlFor="workflow-max-concurrent">
           <Input
             id="workflow-max-concurrent"
@@ -410,10 +416,10 @@ function FlowStrip({ stages }: { stages: Stage[] }) {
         return (
           <li key={stage.id} className="flex min-w-0 items-center gap-1">
             {at > 0 && <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-t-muted" />}
-            <span className="inline-flex min-w-0 max-w-48 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-xs text-t-secondary">
-              <Icon aria-hidden="true" className="size-3.5 shrink-0 text-t-muted" />
+            <Badge variant="secondary" shape="circle" className="min-w-0 max-w-48">
+              <Icon aria-hidden="true" className="text-t-muted" />
               <span className="truncate">{stage.name.trim() || `Stage ${at + 1}`}</span>
-            </span>
+            </Badge>
           </li>
         );
       })}

@@ -207,7 +207,7 @@ test('the runs list and run dialog fit a phone', async ({ page, request }) => {
 test('the editor sets the agent and how many runs work at once', async ({ page, request }) => {
   await seed(request, [flow(`printf '%s' '${ITEMS}'`)]);
   await openFlow(page);
-  await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveText(/Claude/);
+  await expect(page.getByRole('combobox', { name: 'Provider' })).toHaveText(/Claude/);
   await expect(page.getByRole('combobox', { name: 'Model' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Effort' })).toBeVisible();
   await page.getByRole('spinbutton', { name: 'Max concurrent runs' }).fill('2');
@@ -224,7 +224,7 @@ test('the run dialog starts with the workflow agent and can change it', async ({
   await openFlow(page);
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Run Ticket flow' });
-  await expect(dialog.getByRole('combobox', { name: 'Agent' })).toHaveText(/Claude/);
+  await expect(dialog.getByRole('combobox', { name: 'Provider' })).toHaveText(/Claude/);
   await expect(dialog.getByRole('combobox', { name: 'Model' })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Effort' })).toBeVisible();
   await dialog.screenshot({ path: join(results, 'run-dialog-agent.png'), animations: 'disabled' });
@@ -263,7 +263,7 @@ test('the chat toolbar picks a workflow and starts it', async ({ page, request }
   await page.getByRole('menuitem', { name: 'Ticket flow' }).click();
   const dialog = page.getByRole('dialog', { name: 'Run Ticket flow' });
   await dialog.getByRole('checkbox').first().check();
-  await expect(dialog.getByRole('combobox', { name: 'Agent' })).toContainText(/Claude/);
+  await expect(dialog.getByRole('combobox', { name: 'Provider' })).toContainText(/Claude/);
   await dialog.getByRole('button', { name: 'Start' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(async () => {

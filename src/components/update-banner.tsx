@@ -166,7 +166,7 @@ export function UpdateBanner() {
             )}
 
             <Button asChild mode="link" variant="dim" underlined="solid" size="xs">
-              <Link href="/settings?section=about">Details</Link>
+              <Link href="/settings?section=updates">Details</Link>
             </Button>
           </div>
         </div>

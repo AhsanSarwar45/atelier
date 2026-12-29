@@ -1,4 +1,4 @@
-/** The Appearance section: the theme, and how large the type is. */
+/** Settings > General > Appearance: the theme, and how large the type is. */
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -36,14 +36,12 @@ export function AppearanceSettings() {
   };
 
   return (
-    <>
-      <SettingsGroup title="Theme" data-testid="appearance-theme">
-        <div className="p-3">
+      <SettingsGroup title="Appearance">
+        <SettingRow label="Theme" stack data-testid="appearance-theme">
           <ThemeSwitcher />
-        </div>
-      </SettingsGroup>
-      <SettingsGroup title="Type" data-testid="appearance-type">
+        </SettingRow>
         <SettingRow
+          data-testid="appearance-type"
           label="Font size"
           htmlFor="font-size"
           description={`${MIN_FONT_SIZE}–${MAX_FONT_SIZE} px`}
@@ -79,6 +77,5 @@ export function AppearanceSettings() {
           </Button>
         </SettingRow>
       </SettingsGroup>
-    </>
   );
 }

@@ -97,6 +97,7 @@ test('project memory added from a worktree is edited, guarded and deleted in pro
   await expect(page.getByRole('alert')).toContainText('changed in another editor');
   expect(memory(project.path, 'show', 'owner-port')).toContain('Changed by an agent.');
   await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click();
+  await page.getByTestId('discard-changes').getByRole('button', { name: 'Discard', exact: true }).click();
 
   await page.getByTestId('memory-project-owner-port').getByRole('button').first().click();
   await detail.getByRole('button', { name: 'Delete', exact: true }).click();

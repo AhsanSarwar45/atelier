@@ -9,9 +9,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { Choice } from '@/components/settings/provider-schema';
+import { askProvider } from '@/workbench/ask-provider';
 import type { EffortChoice, ModelChoice, Provider } from '@/workbench/protocol';
 import { useModelsRevision } from '@/workbench/use-models-revision';
-import { sendCommand } from '@/workbench/use-session';
 
 export interface ProviderModels {
   models: Choice[];
@@ -48,7 +48,7 @@ export function useProviderModels(
       return;
     }
     let gone = false;
-    void sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({
+    void askProvider<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({
       type: 'provider.models',
       provider,
       profileId: profileId ?? null,

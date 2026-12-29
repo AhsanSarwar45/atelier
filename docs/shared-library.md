@@ -126,7 +126,7 @@ Other native settings, hooks, permissions and MCP remain enabled. Administrative
 managed policy is not bypassed. Provider settings link to Agent guidance instead
 of exposing a second style selector; native terminal sessions remain unchanged.
 
-Agent files has a right-click Delete file action in global and project settings.
+Agent guidance → Files has a right-click Delete file action in app and project settings.
 It confirms the exact account/scope path and deletes only that file (a symlink is
 unlinked, not followed). Deleting SKILL.md does not delete its sibling scripts or
 assets. The action is not a migration tool and does not automatically archive files.

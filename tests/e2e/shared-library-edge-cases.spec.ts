@@ -98,7 +98,7 @@ test('stale browser saves retain the draft, refuse overwrite, and recover on exp
     await expect(other.getByRole('alert').filter({ hasText: 'another editor' })).toBeVisible();
     await expect(other.getByLabel('Item content')).toHaveValue('second editor draft');
     expect((await stored(request)).library.items[0].content).toBe('first editor');
-    await other.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await edit(other, 'stale');
+    await other.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await other.getByTestId('discard-changes').getByRole('button', { name: 'Discard', exact: true }).click(); await edit(other, 'stale');
     await expect(other.getByLabel('Item content')).toHaveValue('first editor');
   } finally { await other.close(); }
 });
@@ -114,7 +114,7 @@ test('project drafts cannot accidentally pin an outdated global parameter', asyn
   await expect(page.getByRole('alert').filter({ hasText: 'Global library changed' })).toBeVisible();
   await expect(page.getByLabel('Item content')).toHaveValue('My procedure {{runner}}');
   expect((await stored(request, alpha)).library.overrides).toEqual({});
-  await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await edit(page, source.id, true);
+  await page.getByRole('alert').getByRole('button', { name: 'Reload', exact: true }).click(); await page.getByTestId('discard-changes').getByRole('button', { name: 'Discard', exact: true }).click(); await edit(page, source.id, true);
   await expect(page.getByLabel('Parameters value')).toHaveValue('pnpm test');
 });
 

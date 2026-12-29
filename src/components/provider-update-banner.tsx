@@ -50,7 +50,7 @@ export function ProviderUpdateBanner() {
               />
             ))}
             <Button asChild mode="link" variant="dim" underlined="solid" size="xs">
-              <Link href="/settings?section=dependencies">Details</Link>
+              <Link href="/settings?section=updates&find=Provider%20CLIs">Details</Link>
             </Button>
           </div>
           <Button

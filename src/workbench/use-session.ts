@@ -125,6 +125,7 @@ const PLAINLY: Record<number, string> = {
 const PASSWORD_WINDOW_DEADLINE_MS = 5 * 60_000;
 const WAITS_FOR_PASSWORD = new Set<WbpCommand['type']>([
   'sudo.setup',
+  'sudo.disable',
   'sudo.enroll',
   // These two may first ask the user to unlock the system keyring.
   'profile.signin.start',

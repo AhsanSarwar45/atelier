@@ -978,7 +978,7 @@ test.describe('settings', () => {
           }),
         }),
       );
-      await page.goto('/settings?section=about');
+      await page.goto('/settings?section=updates');
       await expect(page.getByTestId('about-settings')).toBeVisible({ timeout: WAY_IN_MS });
       await page.waitForTimeout(600);
       await judge(page, `about-${label}`);

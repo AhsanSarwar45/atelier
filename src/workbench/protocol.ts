@@ -1360,6 +1360,7 @@ export type WbpCommand =
   // With no code, the server gets one through the system's password window.
   | { type: 'sudo.enroll'; code?: string; credentialId: string; publicKey: string }
   | { type: 'sudo.setup' }
+  | { type: 'sudo.disable' }
   | ({ type: 'mcp.add'; provider: Provider; source: McpSource; id: string; config: Record<string, unknown> } & SettingsScope)
   | ({ type: 'mcp.remove'; provider: Provider; source: McpSource; id: string } & SettingsScope)
   | ({ type: 'mcp.set-enabled'; provider: Provider; source: McpSource; id: string; enabled: boolean } & SettingsScope)

@@ -36,6 +36,7 @@ test('one instruction destination preserves old text, global drafts, commands an
   // Opening another item's editor and backing out keeps the unsaved text.
   await page.getByRole('radio', { name: 'Commands', exact: true }).click();
   await page.getByRole('button', { name: 'Add command', exact: true }).click();
+  await page.getByLabel('Item name').fill('Abandoned');
   await page.getByRole('button', { name: 'Back to commands', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
   await page.getByRole('radio', { name: 'Instructions', exact: true }).click();

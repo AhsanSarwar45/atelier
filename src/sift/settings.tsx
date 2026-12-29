@@ -8,7 +8,9 @@ import { useState } from 'react';
 
 import dynamic from 'next/dynamic';
 
+import { PageTabs } from '@/components/settings/page-tabs';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { appPages } from '@/components/settings/settings-map';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -22,7 +24,9 @@ import { count, size } from '@/sift/words';
 
 const Enabled = dynamic(() => import('@/sift/settings-enabled').then((m) => m.EnabledSettings), { ssr: false });
 
-export function SiftSettings() {
+const TABS = appPages().find((page) => page.id === 'sift')?.tabs ?? [];
+
+export function SiftSettings({ tab, onTab }: { tab: string; onTab: (tab: string) => void }) {
   const { data: state, error, refetch } = useSwitchState();
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -48,7 +52,10 @@ export function SiftSettings() {
   const { enabled, unsupported, data } = state;
   const wrong = failed ?? state.error;
 
-  return (
+  const running = enabled && !state.error;
+  // A disabled Sift has only its switch, so there is nothing to put on other tabs.
+  const open = running ? tab : 'general';
+  const general = open === 'general' && (
     <>
       <SettingsGroup>
         <SettingRow label="Enable Sift" description={unsupported ?? 'Finds, scores and translates videos from YouTube and Bilibili'} htmlFor="sift-enabled">
@@ -70,8 +77,14 @@ export function SiftSettings() {
         <ReadFailed className="mb-8" what={enabled ? 'Couldn’t start Sift.' : 'Couldn’t change Sift.'} why={wrong} onRetry={enabled ? () => void run(() => setEnabled(true)) : undefined} />
       )}
       {asking && <EnableDialog state={state} busy={busy} failed={failed} onClose={() => setAsking(false)} onEnable={async (scoring) => (await run(() => setEnabled(true, scoring))) && setAsking(false)} />}
-      {enabled && !state.error && <Enabled oldApp={state.oldApp} />}
     </>
+  );
+  if (!running) return general;
+  return (
+    <PageTabs name="sift" tab={open} onOpen={onTab} tabs={TABS}>
+      {general}
+      <Enabled tab={open} oldApp={state.oldApp} />
+    </PageTabs>
   );
 }
 

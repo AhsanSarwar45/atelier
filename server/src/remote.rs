@@ -407,7 +407,7 @@ fn say_standing() {
         None => {
             if let Standing::Ready { address } = &standing {
                 println!("Remote address: {address}");
-                println!("Enable it in Settings > Remote access.");
+                println!("Enable it in Settings > Access > Remote access.");
             }
         }
         Some(wrong) => println!("{wrong}"),

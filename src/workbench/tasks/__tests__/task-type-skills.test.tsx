@@ -45,20 +45,22 @@ const posts = () => calls.filter((call) => call.method === 'POST' && call.url.in
 
 async function row(name: string) {
   const rows = await screen.findAllByTestId('task-type-row');
-  return rows.find((one) => one.getAttribute('data-name') === name)!;
+  const found = rows.find((one) => one.getAttribute('data-name') === name)!;
+  fireEvent.click(within(found).getByRole('button', { name: / details$/ }));
+  return found;
 }
 
 describe('a task type\'s skills', () => {
   it('lists the skills a type names', async () => {
     render(<TaskTypesSettings />);
     const ui = await row('ui_feature');
-    expect(within(ui).getByRole('list', { name: 'ui_feature skills' })).toHaveTextContent('standard-wording');
+    expect(within(ui).getByRole('list', { name: 'UI feature skills' })).toHaveTextContent('standard-wording');
   });
 
   it('adds a skill from the library', async () => {
     render(<TaskTypesSettings />);
     const ui = await row('ui_feature');
-    fireEvent.click(within(ui).getByRole('combobox', { name: 'Add a skill to ui_feature' }));
+    fireEvent.click(within(ui).getByRole('combobox', { name: 'Add a skill to UI feature' }));
     fireEvent.click(await screen.findByRole('option', { name: /web-qa/ }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]!.body).toEqual({ change: { action: 'edit', scope: 'install', name: 'ui_feature', skills: ['standard-wording', 'web-qa'] } });
@@ -67,7 +69,7 @@ describe('a task type\'s skills', () => {
   it('removes a skill', async () => {
     render(<TaskTypesSettings />);
     const ui = await row('ui_feature');
-    fireEvent.click(within(ui).getByRole('button', { name: 'Remove standard-wording from ui_feature' }));
+    fireEvent.click(within(ui).getByRole('button', { name: 'Remove standard-wording from UI feature' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]!.body).toEqual({ change: { action: 'edit', scope: 'install', name: 'ui_feature', skills: [] } });
   });

@@ -25,6 +25,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { LogIn, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -190,14 +191,14 @@ export function AccountsSettings() {
   if (unread) {
     return (
       <ReadFailed
-        what="Accounts could not be loaded."
+        what="Couldn’t load the accounts."
         why={unread}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     );
   }
   if (!accounts) {
-    return <p className="text-sm text-t-muted">Loading accounts…</p>;
+    return <p className="text-sm text-t-muted">Loading…</p>;
   }
 
   return (
@@ -265,7 +266,12 @@ export function AccountsSettings() {
                         />
                       ) : (
                         <p className="flex items-center gap-1 truncate text-sm text-t-primary">
-                          {profile.name}
+                          <span className="truncate">{profile.name}</span>
+                          {(defaults.profiles[provider] ?? 'system') === profile.id && (
+                            <Badge variant="secondary" size="sm">
+                              Default
+                            </Badge>
+                          )}
                           {!profile.system && (
                             <Button
                               variant="ghost"
@@ -366,9 +372,9 @@ export function AccountsSettings() {
 
 /** What is known about an account, in one line. */
 function standingWords(standing: ProfileStanding | undefined): string {
-  if (!standing) return 'Not checked.';
+  if (!standing) return 'Not checked';
   if (standing.unknown) return standing.unknown;
-  if (!standing.signedIn) return 'Not signed in.';
+  if (!standing.signedIn) return 'Not signed in';
   // Some providers name the account. Others only say what it was signed in
   // with, which is a method and not a person (server/src/workbench/signin.rs).
   const who = standing.account
@@ -376,5 +382,5 @@ function standingWords(standing: ProfileStanding | undefined): string {
     : standing.how
       ? `Signed in with ${standing.how}`
       : 'Signed in';
-  return standing.plan ? `${who} · ${standing.plan}` : `${who}.`;
+  return standing.plan ? `${who} · ${standing.plan}` : who;
 }

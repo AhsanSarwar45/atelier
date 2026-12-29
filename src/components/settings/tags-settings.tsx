@@ -1,4 +1,4 @@
-/** The Tags section: the labels a project can carry, kept on the server. */
+/** Settings > General > Project tags: the labels a project can carry, kept on the server. */
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -19,6 +19,8 @@ const NEW_COLOR = '#3b82f6';
 export function TagsSettings() {
   const [tags, setTags] = useState<Tag[]>([]);
   const [adding, setAdding] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [color, setColor] = useState(NEW_COLOR);
   const [loading, setLoading] = useState(true);
@@ -49,18 +51,23 @@ export function TagsSettings() {
 
   const reset = () => {
     setAdding(false);
+    setRefused(null);
     setName('');
     setColor(NEW_COLOR);
   };
 
   const create = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || creating) return;
+    setCreating(true);
+    setRefused(null);
     try {
       const tag = await createTag({ name: name.trim(), color });
       setTags((prev) => [...prev, tag]);
       reset();
     } catch (e) {
-      console.error('Failed to create tag:', e);
+      setRefused(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -81,6 +88,7 @@ export function TagsSettings() {
 
   return (
     <SettingsGroup
+      title="Project tags"
       actions={
         !adding && (
           <Button size="sm" onClick={() => setAdding(true)}>
@@ -90,7 +98,7 @@ export function TagsSettings() {
       }
     >
       {loading ? (
-        <p className="p-3 text-sm text-t-tertiary">Loading tags…</p>
+        <p className="p-3 text-sm text-t-tertiary">Loading…</p>
       ) : error ? (
         <div className="p-3">
           <ReadFailed
@@ -101,7 +109,7 @@ export function TagsSettings() {
           />
         </div>
       ) : tags.length === 0 && !adding ? (
-        <p className="p-3 text-sm text-t-tertiary">No tags yet.</p>
+        <p className="p-3 text-sm text-t-tertiary">No tags yet</p>
       ) : (
         tags.map((tag) => (
           <div key={tag.id} className="flex items-center justify-between px-3 py-2">
@@ -140,11 +148,16 @@ export function TagsSettings() {
               }}
             />
           </div>
+          {refused && (
+            <p role="alert" className="text-sm text-danger" data-testid="tag-create-error">
+              Couldn’t create the tag. {refused}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" size="sm" onClick={reset}>
               Cancel
             </Button>
-            <Button size="sm" onClick={create} disabled={!name.trim()}>
+            <Button size="sm" onClick={create} disabled={!name.trim() || creating}>
               Create tag
             </Button>
           </div>

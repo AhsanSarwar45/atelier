@@ -1,5 +1,6 @@
 /** Sift's switch in Settings: scripts/sift-e2e.sh switch */
 import { alert, asked, button, cards, expect, oldVideos, sift, test, untouched, world } from './helpers';
+import { appPages, settingsHref } from '../../../src/components/settings/settings-map';
 
 /// given: a new install, where Sift is disabled
 /// when: Atelier's pages and /sift are opened
@@ -41,6 +42,17 @@ test('enabling states the size and the scoring AI first', async ({ page, request
   await expect.poll(async () => (await api.get('status')).install.state, { timeout: 30_000 }).toBe('ready');
   await expect(page.getByRole('progressbar', { name: /Downloading/ })).toHaveCount(0);
   expect((await api.get('settings')).ai.scoring).toMatchObject({ provider: 'claude', model: 'opus' });
+});
+
+/// given: Sift enabled
+/// when: each tab of Settings > Sift is opened
+/// then: every Sift setting the settings search lists is on its tab
+test('every Sift setting in the settings search is on its tab', async ({ page, request }) => {
+  await sift(request, {});
+  for (const { id, settings = [] } of appPages().find((one) => one.id === 'sift')!.tabs!) {
+    await page.goto(settingsHref('app', { page: 'sift', tab: id }));
+    for (const { label } of settings) await expect(page.getByTestId('settings-body').getByText(label, { exact: true }).first(), `${id}: ${label}`).toBeVisible();
+  }
 });
 
 /// given: a download with the wrong content

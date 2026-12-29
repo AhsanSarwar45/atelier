@@ -129,6 +129,7 @@ test("a chat's watcher is changed from its card and from the command line", asyn
     await page.screenshot({ path: `${SHOTS}/4-editor.png` });
     await presets.getByLabel('When a turn ends', { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: `${SHOTS}/5-editor-settings.png` });
+    await presets.getByRole('button', { name: 'Advanced' }).click();
     await presets.getByLabel('Activity read').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: `${SHOTS}/6-editor-limits.png` });
   } finally {

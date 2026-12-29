@@ -1,10 +1,11 @@
 /**
- * A project's settings: the same sectioned screen as Settings, over the
- * project, with the section in the address (`&settings=<id>`).
+ * A project's settings: the same screen as Settings, over the project, with
+ * the page in the address (`&settings=<id>`) and its tab in `&ptab=`. The
+ * pages are listed in settings-map.ts.
  *
- * Each provider's section is that provider's panels pointed at the project's
- * own files rather than an account's; its Files section is the agent files
- * browser scoped to this project (bw-2t1c.10).
+ * Each provider's page is that provider's panels pointed at the project's own
+ * files rather than an account's; the Files tab of Agent guidance is the agent
+ * files browser scoped to this project (bw-2t1c.10).
  */
 'use client';
 
@@ -12,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { Archive, ArchiveRestore, BookMarked, Eye, FolderSearch, NotebookPen, Save, ScrollText, ListChecks, Settings2, Tag, Trash2, Workflow } from 'lucide-react';
+import { Archive, ArchiveRestore, FolderSearch, Save, Trash2 } from 'lucide-react';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { FolderBrowser } from '@/components/folder-browser';
@@ -21,16 +22,20 @@ import { ChatNameEditor } from '@/components/settings/chat-name-editor';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { DetailHeader, StateDot } from '@/components/settings/library-list';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
-import { useProviderSchema } from '@/components/settings/provider-schema';
-import { ProviderTabs, SchemaState, providerSections, providerTabs } from '@/components/settings/provider-section';
+import { PageTabs } from '@/components/settings/page-tabs';
+import { useProviderSchema, useProviderSchemas } from '@/components/settings/provider-schema';
+import { SchemaState, providerSections, providerTabs } from '@/components/settings/provider-section';
 import type { Scope } from '@/components/settings/provider-settings-api';
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings-panel';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
-import { SettingsScreen, type SettingsSectionDef } from '@/components/settings/settings-screen';
-import { SharedLibrary } from '@/components/settings/shared-library';
+import { openTab, projectPages, type SettingsHit } from '@/components/settings/settings-map';
+import { relatedLinks } from '@/components/settings/settings-related';
+import { SettingsScreen } from '@/components/settings/settings-screen';
+import { SharedLibrary, type Category } from '@/components/settings/shared-library';
 import { TaskTypesSettings } from '@/components/settings/task-types-settings';
 import { TasksSwitch } from '@/components/settings/tasks-switch';
 import { TopicsSettings } from '@/components/settings/topics-settings';
+import { useUnsavedChanges } from '@/components/settings/unsaved-changes';
 import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { WorkflowsSettings } from '@/components/settings/workflows-settings';
 import {
@@ -44,6 +49,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -55,32 +61,24 @@ import { readNewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider } from '@/workbench/protocol';
 import { useProvider, useProviderList, useProviderName } from '@/workbench/providers';
 
-const SECTIONS: SettingsSectionDef[] = [
-  { id: 'project', label: 'Project', hint: 'Name, folder', icon: <Settings2 /> },
-  { id: 'library', label: 'Agent guidance', hint: 'Instructions, skills, commands', icon: <NotebookPen /> },
-  { id: 'chat-names', label: 'Chat names', hint: 'Template', icon: <Tag /> },
-  { id: 'task-types', label: 'Tasks', hint: 'Use tasks, types', icon: <ListChecks /> },
-  { id: 'workflows', label: 'Workflows', hint: 'Triggers, stages', icon: <Workflow /> },
-  { id: 'topics', label: 'Topics', hint: 'Ledgers', icon: <BookMarked /> },
-  { id: 'watchers', label: 'Watchers', hint: 'Presets', icon: <Eye /> },
-];
-
-const FILES: SettingsSectionDef = { id: 'files', label: 'Agent files', hint: 'Project settings', icon: <ScrollText /> };
-
 export interface ProjectSettingsScreenProps {
   projectId: string;
   projectName: string;
   projectPath: string;
   projectLocalPath?: string;
   archivedAt?: string;
-  /** The open section, or null for the list on a phone and the first section on a desk. */
+  /** The open page, or null for the menu on a phone and the first page on a desk. */
   section: string | null;
-  /** Which provider tab is open inside a provider section. */
+  /** The open tab of that page. */
   tab: string | null;
+  /** The setting to scroll to on that page. */
+  find?: string | null;
   onOpen: (section: string | null) => void;
+  /** Opens the place of a search result. */
+  onHit: (hit: SettingsHit) => void;
   /** Opens a tab, and on it the page of one item, when one is named. */
   onTab: (tab: string, item?: string) => void;
-  /** The plugin or server whose page is open on the current tab. */
+  /** The item, such as a plugin or a workflow, whose page is open. */
   item?: string | null;
   onItem?: (item: string | null) => void;
   /** Where the arrow goes when nothing of ours is behind. */
@@ -157,7 +155,7 @@ function ProjectProvider({
   if (!schema) return <SchemaState schema={schema} unread={unread} onRetry={retry} />;
   const tabs = providerTabs(info, schema, 'project');
   if (!tabs.length) return <p className="text-sm text-t-tertiary">{name} has no project settings.</p>;
-  const known = tabs.some((t) => t.id === tab) ? tab! : tabs[0].id;
+  const known = openTab({ id: provider, label: name, group: '', tabs }, tab);
   const files = schema.writes.project;
   const layer = (files.find((f) => f.layer === chosen) ?? files[0])?.layer;
   return (
@@ -179,7 +177,7 @@ function ProjectProvider({
           </Select>
         </div>
       )}
-      <ProviderTabs provider={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
+      <PageTabs kind="provider" name={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
         {known === 'mcp' ? (
           <ProjectMcp
             provider={provider}
@@ -199,7 +197,7 @@ function ProjectProvider({
         ) : (
           layer && <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} page={known} layer={layer} />
         )}
-      </ProviderTabs>
+      </PageTabs>
     </div>
   );
 }
@@ -211,8 +209,10 @@ export function ProjectSettingsScreen({
   projectLocalPath,
   archivedAt,
   section,
-  tab,
+  tab: tabInAddress,
+  find = null,
   onOpen,
+  onHit,
   onTab,
   item,
   onItem,
@@ -232,53 +232,88 @@ export function ProjectSettingsScreen({
   const [manifest, setManifest] = useState<ProjectManifest | null>(null);
   const [instructions, setInstructions] = useState('');
   const [savedInstructions, setSavedInstructions] = useState('');
-  const [saved, setSaved] = useState<string>('');
+  const [saved, setSaved] = useState<ProjectManifest | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [storage, setStorage] = useState<ManifestStorage>('personal');
   const [storedAs, setStoredAs] = useState<ManifestStorage>('personal');
   const { providers, read } = useProviderList();
-  const ofProviders = useMemo(() => providerSections(providers, 'Project settings'), [providers]);
+  const schemas = useProviderSchemas(providers);
+  const ofProviders = useMemo(() => providerSections(providers, schemas, 'project'), [providers, schemas]);
+  const pages = useMemo(() => projectPages(ofProviders), [ofProviders]);
   const folder = projectLocalPath || projectPath;
 
   useEffect(() => {
     setName(projectName);
     setPath(projectPath);
+  }, [projectName, projectPath]);
+  // Not read again when the name or folder changes: that would replace text
+  // the user has typed since.
+  useEffect(() => {
+    let live = true;
+    setUnread(null);
     api.projects
       .settings(projectId)
       .then((answer) => {
+        if (!live) return;
         setManifest(answer.manifest);
-        setSaved(JSON.stringify(answer.manifest));
+        setSaved(answer.manifest);
         setInstructions(answer.instructions || '');
         setSavedInstructions(answer.instructions || '');
         setStorage(answer.storage);
         setStoredAs(answer.storage);
       })
-      .catch(() => setManifest(null));
-  }, [projectId, projectName, projectPath]);
+      .catch((e: unknown) => live && setUnread(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [projectId, attempt]);
 
-  const dirty =
+  // The General page and the instructions are each saved on their own page, so
+  // saving one sends the other as it was last saved.
+  const generalDirty =
     name.trim() !== projectName ||
     path.trim() !== projectPath ||
     storage !== storedAs ||
-    instructions !== savedInstructions ||
-    (manifest !== null && JSON.stringify(manifest) !== saved);
+    JSON.stringify(manifest) !== JSON.stringify(saved);
+  useUnsavedChanges(generalDirty, () => {
+    setName(projectName);
+    setPath(projectPath);
+    setStorage(storedAs);
+    setManifest(saved);
+  });
+  const instructionsDirty = instructions !== savedInstructions;
+  useUnsavedChanges(instructionsDirty, () => setInstructions(savedInstructions), { ofPage: true });
 
-  const save = useCallback(async () => {
+  const runSave = useCallback(
+    async (work: () => Promise<void>) => {
+      setSaving(true);
+      try {
+        await work();
+        toast({ title: 'Saved' });
+      } catch (err) {
+        toast({ title: 'Couldn’t save the settings.', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
+      } finally {
+        setSaving(false);
+      }
+    },
+    [toast],
+  );
+
+  const saveGeneral = () => {
     const trimmedName = name.trim();
     const trimmedPath = path.trim().replace(/\\/g, '/');
     if (!trimmedName) {
       toast({ title: 'Enter a project name', variant: 'destructive' });
       return;
     }
-    setSaving(true);
-    try {
+    void runSave(async () => {
       if (manifest) {
         const updated = { ...manifest, project: { ...manifest.project, display_name: trimmedName } };
-        const answer = await api.projects.updateSettings(projectId, updated, instructions);
+        const answer = await api.projects.updateSettings(projectId, updated, savedInstructions);
         if (answer.storage !== storage) await api.projects.moveSettings(projectId, storage);
         setManifest(updated);
-        setSaved(JSON.stringify(updated));
-        setInstructions(answer.instructions || '');
-        setSavedInstructions(answer.instructions || '');
+        setSaved(updated);
         setStoredAs(storage);
       }
       await updateProject({
@@ -286,14 +321,17 @@ export function ProjectSettingsScreen({
         ...(trimmedName !== projectName && { name: trimmedName }),
         ...(trimmedPath !== projectPath && { path: trimmedPath }),
       });
-      toast({ title: 'Saved' });
       onUpdated();
-    } catch (err) {
-      toast({ title: "Couldn't save", description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
-    } finally {
-      setSaving(false);
-    }
-  }, [name, path, manifest, instructions, storage, projectId, projectName, projectPath, toast, onUpdated]);
+    });
+  };
+
+  const saveInstructions = () =>
+    void runSave(async () => {
+      if (!saved) return;
+      const answer = await api.projects.updateSettings(projectId, saved, instructions);
+      setInstructions(answer.instructions || '');
+      setSavedInstructions(answer.instructions || '');
+    });
 
   const leave = useCallback(
     async (act: () => Promise<void>, done: string) => {
@@ -321,11 +359,10 @@ export function ProjectSettingsScreen({
       return parts.length ? { ...rest, chat_name: { parts } } : rest;
     });
 
-  // `workflow` and `review` contained the retired board's settings; an old link to
-  // either opens the project section, where the summary they shared now lives.
-  const shown = section === 'instructions' ? 'library' : section === 'workflow' || section === 'review' ? 'project' : section;
-  const sections = [...SECTIONS, ...ofProviders, FILES];
-  const open = shown ?? 'project';
+  const page = pages.find((p) => p.id === (section ?? pages[0].id));
+  const open = page?.id;
+  const provider = ofProviders.some((p) => p.id === open) ? open : undefined;
+  const tab = openTab(page, tabInAddress);
 
   const pathField = (label: string, id: string, value: string, onChange: (v: string) => void, key: 'path') => (
     <SettingRow label={label} htmlFor={id} stack>
@@ -363,8 +400,11 @@ export function ProjectSettingsScreen({
     </SettingRow>
   );
 
+  const unreadSettings = unread && (
+    <ReadFailed className="mb-8" what="Couldn’t load the project settings." why={unread} onRetry={() => setAttempt((n) => n + 1)} />
+  );
   const saveButton = (
-    <Button size="sm" className="ml-auto" disabled={!dirty || saving} onClick={() => void save()} data-testid="project-settings-save">
+    <Button size="sm" className="ml-auto" disabled={!generalDirty || saving} onClick={saveGeneral} data-testid="project-settings-save">
       {saving && <Spinner />} Save
     </Button>
   );
@@ -374,13 +414,16 @@ export function ProjectSettingsScreen({
       title={projectName}
       backHref={backHref}
       backSteps={backSteps}
-      sections={sections}
-      section={shown}
-      waiting={Boolean(shown) && !sections.some((s) => s.id === shown) && read !== 'ready'}
+      sections={pages}
+      section={section}
+      tab={tab}
+      find={find}
+      waiting={Boolean(section) && !page && read !== 'ready'}
       onOpen={onOpen}
+      onHit={onHit}
       wide={open === 'library'}
-      fill={open === 'files'}
-      bar={dirty || saving ? saveButton : null}
+      bar={open === 'project' && (generalDirty || saving) ? saveButton : null}
+      related={page ? relatedLinks({ scope: 'project', page: page.id, tab, project: projectId, provider: Boolean(provider) }) : []}
     >
       {open === 'project' && (
         <>
@@ -408,7 +451,15 @@ export function ProjectSettingsScreen({
               </SettingRow>
             )}
           </SettingsGroup>
-          <SettingsGroup title="Remove" className="mt-6">
+          {unreadSettings}
+          {manifest && (
+            <SettingsGroup title="Chat names" data-testid="project-chat-names">
+              <SettingRow label="Name template" stack>
+                <ChatNameEditor projectId={projectId} parts={manifest.chat_name?.parts ?? []} onChange={setChatName} />
+              </SettingRow>
+            </SettingsGroup>
+          )}
+          <SettingsGroup title="Remove">
             <SettingRow label={archivedAt ? 'Archived' : 'Archive'} description={archivedAt ? undefined : 'Hide from the project list'}>
               {archivedAt ? (
                 <Button variant="outline" size="sm" onClick={() => void leave(() => api.projects.unarchive(projectId), 'Restored')}>
@@ -430,8 +481,8 @@ export function ProjectSettingsScreen({
               </Button>
               <AlertDialog open={askingDelete} onOpenChange={setAskingDelete}>
                 <AlertDialogContent>
-                  <AlertDialogTitle>Remove this project from the list?</AlertDialogTitle>
-                  <AlertDialogDescription>Its files are not touched.</AlertDialogDescription>
+                  <AlertDialogTitle>Delete this project from the list?</AlertDialogTitle>
+                  <AlertDialogDescription>Its files stay on this computer.</AlertDialogDescription>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
                     <AlertDialogAction onClick={() => void leave(() => api.projects.delete(projectId), 'Removed')}>
@@ -445,35 +496,64 @@ export function ProjectSettingsScreen({
         </>
       )}
 
-      {open === 'chat-names' && manifest && (
-        <SettingsGroup data-testid="project-chat-names">
-          <SettingRow label="Name template" stack>
-            <ChatNameEditor
-              projectId={projectId}
-              parts={manifest.chat_name?.parts ?? []}
-              onChange={setChatName}
-            />
-          </SettingRow>
-        </SettingsGroup>
+      {provider && <ProjectProvider key={provider} provider={provider} folder={folder} tab={tabInAddress} onTab={onTab} item={item} onItem={onItem} />}
+      {open === 'library' &&
+        (manifest ? (
+          <SharedLibrary
+            projectPath={folder}
+            category={tab as Category}
+            onCategory={(next) => onTab(next)}
+            files={
+              <div className="flex h-full flex-col">
+                <AgentFilesBrowser projectPath={folder} />
+              </div>
+            }
+            projectInstructions={
+              <section aria-label="Project instructions" className="min-w-0">
+                <DetailHeader
+                  title="Project instructions"
+                  meta={
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <StateDot tone="good" />
+                        Always active
+                      </span>
+                      <span>Shared by all chats in this project</span>
+                    </>
+                  }
+                  actions={
+                    <Button size="sm" disabled={!instructionsDirty || saving} onClick={saveInstructions}>
+                      <Save className="size-3.5" />
+                      <span aria-hidden="true" className="max-sm:hidden">
+                        Save
+                      </span>
+                      <span className="sr-only">Save project instructions</span>
+                    </Button>
+                  }
+                />
+                <label className="mt-4 block">
+                  <span className="sr-only">Project instructions</span>
+                  <Textarea
+                    id="settings-instructions"
+                    className="min-h-[max(24rem,calc(100dvh-22rem))] font-mono text-sm leading-relaxed"
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                  />
+                </label>
+              </section>
+            }
+          />
+        ) : (
+          unreadSettings || <p className="text-sm text-t-tertiary">Loading…</p>
+        ))}
+      {open === 'task-types' && (
+        <PageTabs name="task-types" tab={tab} onOpen={(t) => onTab(t)} tabs={page?.tabs ?? []}>
+          {tab === 'types' ? <TaskTypesSettings projectId={projectId} /> : <TasksSwitch projectId={projectId} />}
+        </PageTabs>
       )}
-
-      {open === 'chat-names' && !manifest && (
-        <p className="text-sm text-t-tertiary">No project settings file.</p>
-      )}
-
-      {ofProviders.some((s) => s.id === open) && (
-        <ProjectProvider key={open} provider={open} folder={folder} tab={tab} onTab={onTab} item={item} onItem={onItem} />
-      )}
-      {open === 'library' && (manifest ? <SharedLibrary projectPath={folder} projectInstructions={<section aria-label="Project instructions" className="min-w-0"><DetailHeader title="Project instructions" meta={<><span className="inline-flex items-center gap-1.5"><StateDot tone="good" />Always active</span><span>Shared by all chats in this project</span></>} actions={<Button size="sm" disabled={!dirty || saving} onClick={() => void save()}><Save className="size-3.5" /><span aria-hidden="true" className="max-sm:hidden">Save</span><span className="sr-only">Save project instructions</span></Button>} /><label className="mt-4 block"><span className="sr-only">Project instructions</span><Textarea id="settings-instructions" className="min-h-[max(24rem,calc(100dvh-22rem))] font-mono text-sm leading-relaxed" value={instructions} onChange={e => setInstructions(e.target.value)} /></label></section>} /> : <p className="text-sm">Loading project settings…</p>)}
-      {open === 'task-types' && <><TasksSwitch projectId={projectId} /><TaskTypesSettings projectId={projectId} /></>}
+      {open === 'watchers' && <WatcherPresetsSettings projectId={projectId} item={item} onItem={onItem} />}
       {open === 'workflows' && <WorkflowsSettings projectId={projectId} projectPath={folder} item={item} onItem={onItem} />}
       {open === 'topics' && <TopicsSettings projectId={projectId} item={item} onItem={onItem} />}
-      {open === 'watchers' && <WatcherPresetsSettings projectId={projectId} item={item} onItem={onItem} />}
-      {open === 'files' && (
-        <div className="flex h-full flex-col">
-          <AgentFilesBrowser projectPath={folder} />
-        </div>
-      )}
     </SettingsScreen>
   );
 }

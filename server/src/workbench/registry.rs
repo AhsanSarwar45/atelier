@@ -1495,7 +1495,15 @@ impl WorkbenchRegistry {
         })
     }
 
-    /// Turns root access on from Settings: setup runs as root through the
+    /// Disables root access from Settings, through the system's password window.
+    async fn root_disable() -> Result<Value, String> {
+        tokio::task::spawn_blocking(crate::root_grant::elevate::disable)
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(serde_json::json!({}))
+    }
+
+    /// Enables root access from Settings: setup runs as root through the
     /// system's password window and hands back the code for the first passkey.
     async fn root_setup() -> Result<Value, String> {
         let code = tokio::task::spawn_blocking(crate::root_grant::elevate::setup)
@@ -2776,6 +2784,7 @@ impl WorkbenchRegistry {
             | CommandKind::SudoKeys
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::SudoSetup => Self::root_setup().await,
+            CommandKind::SudoDisable => Self::root_disable().await,
             CommandKind::McpList => {
                 let (cli, site) = self.site(command)?;
                 self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?)

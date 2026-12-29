@@ -37,49 +37,52 @@ pub fn with_plugins() -> Vec<&'static str> {
     ids("plugins")
 }
 
-/// The settings groups an agent may read and change (`atelier settings`),
-/// and the settings page that shows each.
-pub const SETTING_GROUPS: &[(&str, &str)] = &[
-    ("new-chat", "accounts"),
-    ("search", "search"),
-    ("memory", "memory"),
-    ("update", "about"),
-    ("commit-message", "git"),
-    ("limits", "limits"),
+/// The settings groups an agent may read and change (`atelier settings`).
+/// Where each is on the settings screens is `GROUP_PLACE` in settings-map.ts.
+pub const SETTING_GROUPS: &[&str] = &["new-chat", "search", "memory", "update", "commit-message", "limits"];
+
+/// A place in the settings: its id, its name, what is on it, words a person
+/// might use for it, and its address after `section=` (or `settings=` in a
+/// project). An id stays when its place moves, because chats hold it.
+type Place = (&'static str, &'static str, &'static str, &'static [&'static str], &'static str);
+
+/// Every place in the settings but the providers' pages ([`Providers`]). Each
+/// page of settings-map.ts has at least one.
+const SECTIONS: &[Place] = &[
+    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"], "general"),
+    ("terminal", "Terminal", "terminal shell", &["terminal", "shell"], "general&find=Terminal"),
+    ("tags", "Project tags", "project tags", &["tags", "tag", "labels"], "general&find=Project%20tags"),
+    ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"], "notifications"),
+    ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"], "accounts"),
+    ("default-agents", "Default agents", "the agents of new chats, workers, chat search and commit messages", &["default agent", "default agents", "new chats", "workers", "default model"], "default-agents"),
+    ("search", "Chat search", "the agent that answers AI chat search", &["search", "ai search", "chat search"], "default-agents&find=Chat%20search"),
+    ("git", "Commit messages", "the agent that writes commit messages", &["git", "commit message", "commit messages"], "default-agents&find=Commit%20messages"),
+    ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"], "library"),
+    (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"], "library&tab=files"),
+    ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"], "task-types"),
+    ("watchers", "Watchers", "watcher presets", &["watcher", "watchers", "watcher preset", "judge"], "watchers"),
+    ("sift", "Sift", "Sift, its accounts, agents and points", &["sift", "videos", "youtube", "bilibili", "scoring"], "sift"),
+    ("limits", "Usage limits", "resuming chats after a usage limit", &["usage limit", "limits", "resume", "rate limit"], "limits"),
+    ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"], "storage"),
+    ("memory", "Memory limit", "memory limit", &["memory", "memory limit", "ram"], "storage&tab=memory"),
+    ("remote", "Remote access", "access from other devices", &["remote", "remote access", "tailscale", "network", "phone"], "access&tab=remote"),
+    ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"], "access&tab=root"),
+    ("about", "Updates", "version and updates", &["about", "version", "update", "updates", "upgrade"], "updates"),
+    ("dependencies", "Provider CLIs", "provider CLIs and other tools", &["dependencies", "tools", "install", "provider cli", "cli path"], "updates&find=Provider%20CLIs"),
 ];
 
-/// Every settings page but the providers' ([`Pages`]): its id, its
-/// name, what is on it, and words a person might use for it.
-const SECTIONS: &[(&str, &str, &str, &[&str])] = &[
-    ("appearance", "Appearance", "theme and text size", &["theme", "dark mode", "light mode", "font", "text size", "colors", "appearance"]),
-    ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"]),
-    ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"]),
-    ("library", "Agent guidance", "instructions, skills, commands and output styles", &["instructions", "skills", "commands", "output style", "guidance", "library", "agent memory"]),
-    (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"]),
-    ("search", "Search", "the agent that answers AI chat search", &["search", "ai search", "chat search"]),
-    ("git", "Git", "the agent that writes commit messages", &["git", "commit message", "commit messages"]),
-    ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"]),
-    ("limits", "Usage limits", "resuming chats after a usage limit", &["usage limit", "limits", "resume", "rate limit"]),
-    ("memory", "Memory", "memory limit", &["memory", "memory limit", "ram"]),
-    ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"]),
-    ("terminal", "Terminal", "terminal shell", &["terminal", "shell"]),
-    ("remote", "Remote access", "access from other devices", &["remote", "remote access", "tailscale", "network", "phone"]),
-    ("root-access", "Root access", "the passkeys that approve root access for a chat", &["root", "root access", "sudo", "passkey", "passkeys", "admin"]),
-    ("dependencies", "Dependencies", "dependencies", &["dependencies", "tools", "install"]),
-    ("tags", "Tags", "project tags", &["tags", "tag", "labels"]),
-    ("about", "About", "version and updates", &["about", "version", "update", "updates", "upgrade"]),
+const PROJECT_SECTIONS: &[Place] = &[
+    ("project", "Project", "the project's name and folder", &["project name", "project folder", "rename project"], "project"),
+    ("chat-names", "Chat names", "chat naming template", &["chat names", "chat name template"], "project&find=Chat%20names"),
+    ("library", "Project agent guidance", "the project's instructions, skills and commands", &["project instructions", "project skills"], "library"),
+    (AGENT_FILES, "Project agent files", "the project's agent files", &["project agent files"], "library&ptab=files"),
+    ("task-types", "Project tasks", "enabling tasks in the project, and task types", &["project task types"], "task-types"),
+    ("watchers", "Project watchers", "the project's watcher presets", &["project watchers", "project watcher preset"], "watchers"),
+    ("workflows", "Workflows", "the project's workflows", &["workflow", "workflows", "triggers", "stages"], "workflows"),
+    ("topics", "Topics", "the project's topics and their ledgers", &["topic", "topics", "ledger", "ledgers"], "topics"),
 ];
 
-const PROJECT_SECTIONS: &[(&str, &str, &str, &[&str])] = &[
-    ("project", "Project", "the project's name and folder", &["project name", "project folder", "rename project"]),
-    ("library", "Project agent guidance", "the project's instructions, skills and commands", &["project instructions", "project skills"]),
-    ("chat-names", "Chat names", "chat naming template", &["chat names", "chat name template"]),
-    ("task-types", "Project tasks", "enabling tasks in the project, and task types", &["project task types"]),
-    ("workflows", "Workflows", "the project's workflows", &["workflow", "workflows", "triggers", "stages"]),
-    (AGENT_FILES, "Project agent files", "the project's agent files", &["project agent files"]),
-];
-
-/// The page the providers' own pages come before.
+/// The place the providers' own pages come after.
 const AGENT_FILES: &str = "files";
 
 /// One settings page as a control names it.
@@ -89,6 +92,8 @@ struct Section {
     title: String,
     what: String,
     words: Vec<String>,
+    /// Its address, from the page's id on.
+    at: String,
 }
 
 /// What a list of controls says of the providers.
@@ -101,18 +106,19 @@ struct Providers {
 }
 
 /// `fixed` with the providers' own pages in their place.
-fn with_providers(fixed: &[(&'static str, &str, &str, &[&str])], own: &[Section]) -> Vec<Section> {
+fn with_providers(fixed: &[Place], own: &[Section]) -> Vec<Section> {
     let mut all = Vec::new();
-    for (id, title, what, words) in fixed {
-        if *id == AGENT_FILES {
-            all.extend(own.iter().cloned());
-        }
+    for (id, title, what, words, at) in fixed {
         all.push(Section {
             id,
             title: (*title).into(),
             what: (*what).into(),
             words: words.iter().map(|word| word.to_string()).collect(),
+            at: (*at).into(),
         });
+        if *id == AGENT_FILES {
+            all.extend(own.iter().cloned());
+        }
     }
     all
 }
@@ -146,7 +152,7 @@ fn page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
 }
 
 fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
-    Section { id, title: page.into(), what: format!("{page}'s {parts} for each account"), words }
+    Section { id, title: page.into(), what: format!("{page}'s {parts} for each account"), words, at: id.into() }
 }
 
 /// A provider's page in the settings of a project.
@@ -157,7 +163,7 @@ fn project_page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
 }
 
 fn project_page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
-    Section { id, title: format!("Project {page}"), what: format!("the project's {page} {parts}"), words }
+    Section { id, title: format!("Project {page}"), what: format!("the project's {page} {parts}"), words, at: id.into() }
 }
 
 fn sections(own: &[Section]) -> Vec<Section> {
@@ -233,7 +239,6 @@ pub fn for_screens() -> Vec<Value> {
 }
 
 fn controls(providers: &Providers) -> Vec<Value> {
-    let groups: Vec<&str> = SETTING_GROUPS.iter().map(|(group, _)| *group).collect();
     let [(mcp, with_mcp), (plugins, with_plugins), (accounts, with_accounts)] = ["mcp", "plugins", "accounts"].map(providers.param);
     let mut account_words: Vec<String> = ["account", "accounts", "provider account", "signed out", "default account", "add account"].map(str::to_string).into();
     account_words.extend(able("accounts").map(|cli| format!("sign in to {}", cli.about().name.to_lowercase())));
@@ -256,7 +261,7 @@ fn controls(providers: &Providers) -> Vec<Value> {
             "id": "plugin",
             "title": "Plugin",
             "summary": "Enable or disable a plugin",
-            "keywords": ["plugin", "plugins", "enable", "disable", "enable", "disable", "extension"],
+            "keywords": ["plugin", "plugins", "enable", "disable", "extension"],
             "params": [plugins, param("id", None), optional_param("account")],
             "link": "/settings?section={provider}&account={account}&tab=plugins&item={id}",
             "example": { "provider": with_plugins, "id": "skilltap@market", "account": "system" },
@@ -281,7 +286,7 @@ fn controls(providers: &Providers) -> Vec<Value> {
             "title": "Settings",
             "summary": "Read or change one group of the app's settings",
             "keywords": ["default model", "default provider", "new chat", "new chats", "auto approve", "permission mode", "workers", "ai search", "commit message", "memory limit", "updates", "usage limit", "resume after limit"],
-            "params": [param("group", Some(&groups))],
+            "params": [param("group", Some(SETTING_GROUPS))],
             "link": "/settings?group={group}",
             "example": { "group": "new-chat" },
             "actions": [
@@ -290,26 +295,26 @@ fn controls(providers: &Providers) -> Vec<Value> {
             ],
         }),
     ];
-    for Section { id, title, what, words } in sections(&providers.pages) {
+    for Section { id, title, what, words, at } in sections(&providers.pages) {
         all.push(json!({
             "id": format!("section.{id}"),
             "title": title,
             "summary": format!("Settings for {what}"),
             "keywords": words,
             "params": [],
-            "link": format!("/settings?section={id}"),
+            "link": format!("/settings?section={at}"),
             "example": {},
             "actions": [action("open", "Open", "user", &format!("atelier app show section.{id}"))],
         }));
     }
-    for Section { id, title, what, words } in with_providers(PROJECT_SECTIONS, &providers.project_pages) {
+    for Section { id, title, what, words, at } in with_providers(PROJECT_SECTIONS, &providers.project_pages) {
         all.push(json!({
             "id": format!("project-section.{id}"),
             "title": title,
             "summary": format!("Settings for {what}"),
             "keywords": words,
             "params": [param("project", None)],
-            "link": format!("/project?id={{project}}&settings={id}"),
+            "link": format!("/project?id={{project}}&settings={at}"),
             "example": { "project": "PROJECT_ID" },
             "actions": [action("open", "Open", "user", &format!("atelier app show project-section.{id} project=PROJECT_ID"))],
         }));

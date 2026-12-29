@@ -12,8 +12,9 @@
  *   …&view=grids                               the Tasks tab showing coverage grids, not tasks
  *   …&grid=<slug>&cell=<row>:<col>             the grid open there, and the cell whose detail is open
  *   …&newchat=task                             open the New chat dialog; the chat it starts gets `@task `
- *   …&settings=<section>&ptab=<provider tab>   the project's settings, over the top
- *   …&pitem=<plugin or server>                 the page of one item on that tab
+ *   …&settings=<page>&ptab=<tab>               a page of the project's settings, over the top, and its tab
+ *   …&pitem=<item>                             one plugin, server, workflow, watcher or topic on that page
+ *   …&find=<name>                              the setting on that page to scroll to
  *
  * Design: docs/designs/app-shell.md §1.7.
  */
@@ -56,12 +57,14 @@ export interface Where {
    * the chat it starts (the Tasks tab's New task button). Dropped once read.
    */
   newchat: string | null;
-  /** The project settings section drawn over the screen, or nothing. */
+  /** The project settings page drawn over the screen, or nothing. */
   settings: string | null;
-  /** The provider tab inside a settings section. */
+  /** The open tab of that page. */
   ptab: string | null;
-  /** The plugin or MCP server whose page is open on that tab. */
+  /** The item, such as a plugin or a workflow, open on that page. */
   pitem: string | null;
+  /** The name of the setting to scroll to on that page. */
+  find: string | null;
 }
 
 /**
@@ -125,6 +128,7 @@ export function whereFrom(params: URLSearchParams): Where {
     settings: params.get('settings'),
     ptab: params.get('ptab'),
     pitem: params.get('pitem'),
+    find: params.get('find'),
   };
 }
 

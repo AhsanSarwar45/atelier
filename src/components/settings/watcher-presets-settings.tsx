@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { ArrowLeft, Copy, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, NotebookPen, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 
 import {
   AlertDialog,
@@ -37,6 +37,7 @@ import { request } from '@/lib/api';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu, StateDot, type Tone } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
+import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
 import {
   runsSummary,
   settingsDraftOf,
@@ -201,6 +202,7 @@ export function WatcherPresetsSettings({ projectId, item, onItem }: {
                   testId={`watcher-preset-row-${preset.id}`}
                   title={preset.name}
                   subtitle={runsSummary(kindOf(preset), preset.triggers ?? {})}
+                  icon={kindOf(preset) === 'scribe' ? <NotebookPen /> : <ShieldCheck />}
                   tone={source.tone}
                   stateLabel={source.label}
                   showState
@@ -273,6 +275,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
   const [notice, setNotice] = useState(justSaved ? 'Saved' : '');
   const [asking, setAsking] = useState<'delete' | 'reset' | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(preset)) || (!preset && !!copyOf);
+  const forget = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(start), () => setDraft(start));
   const edit = (change: Partial<Draft>) => {
     setNotice('');
     setDraft((d) => ({ ...d, ...change }));
@@ -317,6 +320,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         },
       });
       setNotice('Saved');
+      forget();
       await onChanged(id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -330,6 +334,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
     setSaving(true);
     try {
       await ask({ action: 'preset.delete', ...where, scope: here, id: preset.id });
+      forget();
       if (preset.replaces) {
         await onChanged(preset.id);
         setDraft(draftOf(preset.replaces));
@@ -349,7 +354,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
 
   return (
     <div className="min-w-0">
-      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={onBack} data-testid="back-to-list">
+      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={() => confirmLeave(onBack)} data-testid="back-to-list">
         <ArrowLeft className="size-4" />
         Watchers
       </Button>
@@ -370,7 +375,7 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
             </Button>
             {preset && (
               <MoreMenu disabled={saving}>
-                <DropdownMenuItem onSelect={() => onDuplicate(preset)}>
+                <DropdownMenuItem onSelect={() => confirmLeave(() => onDuplicate(preset))}>
                   <Copy />
                   Duplicate
                 </DropdownMenuItem>

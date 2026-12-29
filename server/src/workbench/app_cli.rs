@@ -676,7 +676,7 @@ const SETTINGS: &[(&str, &str)] = &[
 
 fn setting(name: &str) -> Result<&'static str, String> {
     if name == "remote" {
-        return Err("Remote access is the user's to change, in Settings > Remote access".into());
+        return Err("Remote access is the user's to change, in Settings > Access > Remote access".into());
     }
     SETTINGS
         .iter()

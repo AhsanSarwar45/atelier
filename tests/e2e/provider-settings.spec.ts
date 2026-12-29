@@ -42,9 +42,9 @@ test('a Claude Code default is written to the account settings file', async ({ p
     .toBe('acceptEdits');
   await page.screenshot({ path: join(results, 'claude-desktop.png') });
 
-  // Not set removes the key rather than writing an empty value.
+  // Provider default removes the key rather than writing an empty value.
   await page.locator('#setting-claude-permissions-defaultMode').click();
-  await page.getByRole('option', { name: 'Not set' }).click();
+  await page.getByRole('option', { name: 'Provider default' }).click();
   await expect
     .poll(() => JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8')).permissions?.defaultMode)
     .toBeUndefined();

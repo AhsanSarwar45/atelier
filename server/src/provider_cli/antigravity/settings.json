@@ -29,11 +29,60 @@
             ] } },
             { "key": "useG1Credits", "label": "Use AI credits", "description": "Spend the account's credits once the plan's limit is reached", "control": { "kind": "toggle" } }
           ]
+        }
+      ]
+    },
+    {
+      "id": "permissions",
+      "label": "Permissions",
+      "groups": [
+        {
+          "id": "mode",
+          "title": "Mode",
+          "settings": [
+            { "key": "agentMode", "label": "Starting mode", "description": "Permission mode used for new chats", "control": { "kind": "choice", "choices": [
+                { "value": "", "label": "Default", "hint": "Asks before file edits" },
+                { "value": "accept-edits", "label": "Accept edits", "hint": "Approves edits in the workspace" },
+                { "value": "auto", "label": "Auto", "hint": "Needs the terminal sandbox" },
+                { "value": "plan", "label": "Plan mode", "hint": "Plans before making changes" }
+            ] } },
+            { "key": "toolPermission", "label": "Tool confirmation", "description": "When the agent asks before it uses a tool", "control": { "kind": "choice", "choices": [
+                { "value": "strict", "label": "Always" },
+                { "value": "request-review", "label": "Unless a rule allows it" },
+                { "value": "proceed-in-sandbox", "label": "Not for sandboxed commands" },
+                { "value": "always-proceed", "label": "Only when a rule says so" }
+            ] } },
+            { "key": "allowNonWorkspaceAccess", "label": "Files outside the workspace", "description": "Let the agent read and edit them", "control": { "kind": "toggle" } }
+          ]
         },
         {
+          "id": "rules",
+          "title": "Rules",
+          "description": "One per line, e.g. command(git *)",
+          "settings": [
+            { "key": "permissions.allow", "label": "Always allow", "description": "Matching tools run without confirmation", "control": { "kind": "list", "placeholder": "command(npm test)" } },
+            { "key": "permissions.ask", "label": "Always ask", "description": "Matching tools always require confirmation", "control": { "kind": "list", "placeholder": "command(git push)" } },
+            { "key": "permissions.deny", "label": "Never allow", "description": "Takes precedence over the other rules", "control": { "kind": "list", "placeholder": "read_file(/path/.env)" } },
+            { "key": "trustedWorkspaces", "label": "Trusted folders", "description": "Folders trusted in the terminal", "control": { "kind": "list", "placeholder": "/path/to/project" } }
+          ]
+        },
+        {
+          "id": "sandbox",
+          "title": "Sandbox",
+          "settings": [
+            { "key": "enableTerminalSandbox", "label": "Sandbox commands", "description": "Restrict shell commands to approved files and resources", "control": { "kind": "toggle" } },
+            { "key": "sandboxProxy.http.address", "label": "Proxy", "description": "Host and port for network traffic from sandboxed commands", "control": { "kind": "text", "placeholder": "proxy.example.com:3128", "mono": true } },
+            { "key": "sandboxProxy.http.certFile", "label": "Proxy certificate", "description": "Path of the proxy's CA certificate; required with a proxy", "control": { "kind": "text", "mono": true } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "terminal",
+      "label": "Terminal",
+      "groups": [
+        {
           "id": "terminal",
-          "title": "In the terminal",
-          "description": "Terminal only",
           "settings": [
             { "key": "colorScheme", "label": "Theme", "description": "Colours used in the terminal", "control": { "kind": "choice", "free": true, "choices": [
                 { "value": "terminal", "label": "Terminal's own" },
@@ -96,51 +145,6 @@
                 { "value": "auto-start", "label": "Start it when needed" }
             ] } },
             { "key": "showFeedbackSurvey", "label": "Feedback survey", "description": "Show a short survey from time to time", "control": { "kind": "toggle" } }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "permissions",
-      "label": "Permissions",
-      "groups": [
-        {
-          "id": "mode",
-          "title": "Mode",
-          "settings": [
-            { "key": "agentMode", "label": "Starting mode", "description": "Permission mode used for new chats", "control": { "kind": "choice", "choices": [
-                { "value": "", "label": "Default", "hint": "Asks before file edits" },
-                { "value": "accept-edits", "label": "Accept edits", "hint": "Approves edits in the workspace" },
-                { "value": "auto", "label": "Auto", "hint": "Needs the terminal sandbox" },
-                { "value": "plan", "label": "Plan mode", "hint": "Plans before making changes" }
-            ] } },
-            { "key": "toolPermission", "label": "Tool confirmation", "description": "When the agent asks before it uses a tool", "control": { "kind": "choice", "choices": [
-                { "value": "strict", "label": "Always" },
-                { "value": "request-review", "label": "Unless a rule allows it" },
-                { "value": "proceed-in-sandbox", "label": "Not for sandboxed commands" },
-                { "value": "always-proceed", "label": "Only when a rule says so" }
-            ] } },
-            { "key": "allowNonWorkspaceAccess", "label": "Files outside the workspace", "description": "Let the agent read and edit them", "control": { "kind": "toggle" } }
-          ]
-        },
-        {
-          "id": "rules",
-          "title": "Rules",
-          "description": "One per line, e.g. command(git *)",
-          "settings": [
-            { "key": "permissions.allow", "label": "Always allow", "description": "Matching tools run without confirmation", "control": { "kind": "list", "placeholder": "command(npm test)" } },
-            { "key": "permissions.ask", "label": "Always ask", "description": "Matching tools always require confirmation", "control": { "kind": "list", "placeholder": "command(git push)" } },
-            { "key": "permissions.deny", "label": "Never allow", "description": "Takes precedence over the other rules", "control": { "kind": "list", "placeholder": "read_file(/path/.env)" } },
-            { "key": "trustedWorkspaces", "label": "Trusted folders", "description": "Folders trusted in the terminal", "control": { "kind": "list", "placeholder": "/path/to/project" } }
-          ]
-        },
-        {
-          "id": "sandbox",
-          "title": "Sandbox",
-          "settings": [
-            { "key": "enableTerminalSandbox", "label": "Sandbox commands", "description": "Restrict shell commands to approved files and resources", "control": { "kind": "toggle" } },
-            { "key": "sandboxProxy.http.address", "label": "Proxy", "description": "Host and port for network traffic from sandboxed commands", "control": { "kind": "text", "placeholder": "proxy.example.com:3128", "mono": true } },
-            { "key": "sandboxProxy.http.certFile", "label": "Proxy certificate", "description": "Path of the proxy's CA certificate; required with a proxy", "control": { "kind": "text", "mono": true } }
           ]
         }
       ]

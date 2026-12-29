@@ -63,7 +63,7 @@ test('a version skipped in About stays skipped after a reload, and can be taken 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.request.put('/api/settings/update', { data: { skippedVersion: null } });
 
-  await page.goto('/settings?section=about');
+  await page.goto('/settings?section=updates');
   await expect(page.getByTestId('about-settings')).toBeVisible();
   await expect(page.getByTestId('about-update-now')).toBeVisible();
   await page.screenshot({ path: join(results, 'before.png') });
@@ -122,7 +122,7 @@ test('the server refuses a skip that is not a version', async ({ page }) => {
   // The setting is the one thing that can silence the notice for good, so it
   // holds a version or nothing. A stray word stored here would be a silent
   // off-switch nobody could find again.
-  await page.goto('/settings?section=about');
+  await page.goto('/settings?section=updates');
   const refused = await page.request.put('/api/settings/update', {
     data: { skippedVersion: 'latest' },
   });
