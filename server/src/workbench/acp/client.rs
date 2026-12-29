@@ -6,11 +6,11 @@ use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
 use super::plans::PlanAnswer;
 use crate::provider_cli::about::{Asks, Modes};
-use crate::provider_cli::capabilities::{AlwaysAllow, Controls, KeptRules, Steer};
+use crate::provider_cli::capabilities::{AlwaysAllow, ContextBreakdown, Controls, KeptRules, Steer, StopSubagent};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
-use crate::provider_cli::reader::Form;
+use crate::provider_cli::reader::{Form, Working};
 use crate::provider_cli::tasks::SubagentSettings;
 use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Refusal, Support};
 use crate::workbench::actor::ChatDb;
@@ -76,6 +76,15 @@ fn remote_session_is_gone(provider: &str, error: &agent_client_protocol::Error, 
 /// rather than working. A working chat emits events well within this window:
 /// model output, tool progress, a subagent's output.
 const STALLED_TURN_GRACE: u64 = 25;
+
+/// How long a call that starts a subagent may take until the subagent works
+/// and can be stopped, and how often that is looked at.
+const SUBAGENT_BEGINS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+const SUBAGENT_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// How often the progress of a workflow is looked up that the agent does not
+/// tell by itself.
+const WORKFLOW_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How often the watcher started by a stop polls, and for how long. The stall
 /// it clears starts at the stop; a chat still working minutes later is past it,
@@ -556,11 +565,7 @@ pub async fn load_history(
                 {
                     return Err(acp_error(format!("{NOT_ADVERTISED} session/load")));
                 }
-                let agent_controls = initialized
-                    .pointer("/_meta/atelier/subagentControls")
-                    .filter(|controls| controls.is_array())
-                    .cloned()
-                    .unwrap_or_else(|| json!([]));
+                let agent_controls = agent_controls(cleared.cli(), &initialized);
                 let response = connection
                     .send_request(LoadSessionRequest::new(remote_id.clone(), cwd).mcp_servers(shared_servers).meta(meta))
                     .block_task()
@@ -718,11 +723,7 @@ pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Resu
         .connect_with(agent, async move |connection: ConnectionTo<Agent>| {
             let initialized = connection.send_request(initialize_request(false)?).block_task().await?;
             agreed_version(&initialized)?;
-            let agent_controls = initialized
-                .pointer("/_meta/atelier/subagentControls")
-                .filter(|controls| controls.is_array())
-                .cloned()
-                .unwrap_or_else(|| json!([]));
+            let agent_controls = agent_controls(cli, &initialized);
             let response = connection
                 .send_request(NewSessionRequest::new(cwd).meta(meta))
                 .block_task()
@@ -814,6 +815,15 @@ fn controls_of(provider: &str) -> Result<Controls, String> {
     Ok(provider_cli::find(&ProviderId::stored(provider))?.controls())
 }
 
+/// What the user can do with one running subagent, as the menu lists it.
+fn agent_controls(cli: &dyn CliAdapter, initialized: &Value) -> Value {
+    if matches!(cli.controls().stop_subagent, Support::Yes(StopSubagent::Cancel)) {
+        return json!(["stop", "say"]);
+    }
+    let told = initialized.pointer("/_meta/atelier/subagentControls").filter(|controls| controls.is_array());
+    told.cloned().unwrap_or_else(|| json!([]))
+}
+
 enum Control {
     /// Sent during a turn, it is where the turn goes on.
     Prompt {
@@ -832,6 +842,12 @@ enum Control {
     Subagent {
         action: String,
         agent_id: String,
+        reply: Reply,
+    },
+    /// End the work of these conversations, which the agent runs beside the
+    /// chat's own: ACP's `session/cancel` for each.
+    CancelSubagents {
+        conversations: Vec<String>,
         reply: Reply,
     },
     Cancel {
@@ -921,6 +937,8 @@ const ALWAYS: &str = "atelier-always-allow";
 
 struct PendingPermission {
     answer: oneshot::Sender<PermissionAnswer>,
+    /// The row of the subagent that asks. None for the chat's own agent.
+    sent_by: Option<String>,
 }
 
 /// What a permission card was settled by.
@@ -1025,6 +1043,18 @@ impl PermissionBroker {
         let pending = std::mem::take(&mut *self.pending.lock().await);
         for (_, permission) in pending {
             let _ = permission.answer.send(PermissionAnswer::Cancelled);
+        }
+    }
+
+    /// Answer what the subagents of these rows ask, which are stopped.
+    async fn cancel_of(&self, rows: &[String]) {
+        let mut pending = self.pending.lock().await;
+        let of_them = |asked: &PendingPermission| asked.sent_by.as_ref().is_some_and(|row| rows.contains(row));
+        let ids: Vec<String> = pending.iter().filter(|(_, asked)| of_them(asked)).map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            if let Some(asked) = pending.remove(&id) {
+                let _ = asked.answer.send(PermissionAnswer::Cancelled);
+            }
         }
     }
 }
@@ -1196,6 +1226,24 @@ async fn tell_subagent_settings(
         if !waiting {
             return;
         }
+    }
+}
+
+/// Tell the chat how far its workflows are, until they are over, where the
+/// agent tells it only in its records.
+async fn follow_workflows(
+    normalizer: Arc<Mutex<AcpNormalizer>>,
+    controls: mpsc::UnboundedSender<Control>,
+    database: ChatDb,
+    session: String,
+    provider: &'static str,
+) {
+    while !controls.is_closed() {
+        tokio::time::sleep(WORKFLOW_LOOK_EVERY).await;
+        // Locked until it is written, so that no later event comes before it.
+        let mut chat = normalizer.lock().await;
+        let Some(events) = chat.follow(&session, provider) else { return };
+        let _ = append(&database, withhold_standing(events).0).await;
     }
 }
 
@@ -1426,7 +1474,7 @@ async fn permission(
         .pending
         .lock()
         .await
-        .insert(ask_id.clone(), PendingPermission { answer });
+        .insert(ask_id.clone(), PendingPermission { answer, sent_by: sent_by.clone() });
     let asked = if let Some(markdown) = &plan {
         let allowed = raw["options"]
             .as_array()
@@ -2687,6 +2735,61 @@ impl AcpDriver {
         });
     }
 
+    /// Stop one subagent or workflow whose agent has no request of its own for
+    /// that.
+    async fn cancel_subagent(&self, row: &str) -> Result<Value, String> {
+        let since = std::time::Instant::now();
+        let (rows, over, conversations) = loop {
+            let mut normalizer = self.normalizer.lock().await;
+            let Working { conversations, below } = normalizer.working(self.provider, row);
+            // Between two of its agents nobody works for a workflow.
+            if !conversations.is_empty() || normalizer.runs_workflow(row) {
+                let rows: Vec<String> = std::iter::once(row.to_string()).chain(below).collect();
+                normalizer.were_stopped(&rows);
+                // The run of a workflow tells its own end, with how far its
+                // agents came.
+                let over: Vec<String> = rows.iter().filter(|row| !normalizer.runs_workflow(row)).cloned().collect();
+                break (rows, over, conversations);
+            }
+            drop(normalizer);
+            if since.elapsed() >= SUBAGENT_BEGINS_WITHIN {
+                return Err("This subagent could not be stopped. Stop the answer instead.".into());
+            }
+            tokio::time::sleep(SUBAGENT_LOOK_EVERY).await;
+        };
+        self.permissions.cancel_of(&rows).await;
+        self.control(|reply| Control::CancelSubagents { conversations: conversations.clone(), reply }).await?;
+        for row in &over {
+            self.record_agent_control(row, "stopped").await?;
+        }
+        self.stop_further_agents(row, conversations);
+        Ok(json!({"ok":true}))
+    }
+
+    /// The script of a workflow that was stopped can go on without an agent and
+    /// begin the next one. Stop those too until the script is over.
+    fn stop_further_agents(&self, row: &str, mut stopped: Vec<String>) {
+        let (row, provider) = (row.to_string(), self.provider);
+        let (normalizer, controls) = (self.normalizer.clone(), self.controls.clone());
+        tokio::spawn(async move {
+            while !controls.is_closed() {
+                let mut chat = normalizer.lock().await;
+                if !chat.runs_workflow(&row) {
+                    return;
+                }
+                let mut conversations = chat.working(provider, &row).conversations;
+                drop(chat);
+                conversations.retain(|conversation| !stopped.contains(conversation));
+                if !conversations.is_empty() {
+                    stopped.extend(conversations.iter().cloned());
+                    let (reply, _) = oneshot::channel();
+                    let _ = controls.send(Control::CancelSubagents { conversations, reply });
+                }
+                tokio::time::sleep(SUBAGENT_LOOK_EVERY).await;
+            }
+        });
+    }
+
     async fn record_agent_control(&self, agent_id: &str, state: &str) -> Result<(), String> {
         let agents = self
             .database
@@ -2861,6 +2964,7 @@ impl AcpDriver {
             })
         });
         let task_reconcile = reconcile.clone();
+        let task_controls = controls.clone();
         // An agent that takes the place of one in the middle of a turn goes on
         // with that turn, so connecting it does not say that the chat is idle.
         let mid_turn = super::super::status::is_mid_turn(&session.state);
@@ -2870,6 +2974,7 @@ impl AcpDriver {
             let updates_session = task_session.id.clone();
             let updates_provider = provider;
             let updates_normalizer = normalizer.clone();
+            let updates_controls = task_controls;
             let updates_reconcile = task_reconcile.clone();
             let ready_reconcile = task_reconcile.clone();
             let updates_io = task_io.clone();
@@ -2929,6 +3034,15 @@ impl AcpDriver {
                             .map(str::to_string)
                             .collect();
                         append(&updates_db, events).await?;
+                        if updates_normalizer.lock().await.begins_to_follow(updates_provider) {
+                            tokio::spawn(follow_workflows(
+                                updates_normalizer.clone(),
+                                updates_controls.clone(),
+                                updates_db.clone(),
+                                updates_session.clone(),
+                                updates_provider,
+                            ));
+                        }
                         if let (Some((settings, config)), Some(remote), false) =
                             (subagent_settings.clone(), raw["sessionId"].as_str(), subagents.is_empty())
                         {
@@ -3029,11 +3143,7 @@ impl AcpDriver {
                             .block_task()
                             .await?;
                         agreed_version(&initialized)?;
-                        let agent_controls = initialized
-                            .pointer("/_meta/atelier/subagentControls")
-                            .filter(|controls| controls.is_array())
-                            .cloned()
-                            .unwrap_or_else(|| json!([]));
+                        let agent_controls = agent_controls(cli, &initialized);
                         let supports_close = initialized
                             .pointer("/agentCapabilities/sessionCapabilities/close")
                             .is_some();
@@ -3539,6 +3649,12 @@ impl AcpDriver {
                                         .await
                                         .map_err(|error| error.to_string());
                                     let _ = reply.send(result);
+                                }
+                                Control::CancelSubagents { conversations, reply } => {
+                                    let sent = conversations.into_iter().try_for_each(|conversation| {
+                                        connection.send_notification(CancelNotification::new(conversation)).map(|_| ())
+                                    });
+                                    let _ = reply.send(sent.map(|_| json!({"ok":true})).map_err(|error| error.to_string()));
                                 }
                                 Control::Mode { value, selected, reply } => {
                                     let result = if offers_mode(&modes, &value) {
@@ -4139,7 +4255,15 @@ impl AcpDriver {
                 if agent_id.is_empty() {
                     return Err("agentId is required".into());
                 }
-                controls_of(self.provider)?.stop_subagent.or_refuse()?;
+                let how = controls_of(self.provider)?.stop_subagent.or_refuse()?;
+                if matches!(how, StopSubagent::Cancel) {
+                    if matches!(command.kind, CommandKind::AgentPark) {
+                        return Err("This subagent could not be moved to the background.".into());
+                    }
+                    let result = self.cancel_subagent(agent_id).await?;
+                    self.cancel_stalled_turn();
+                    return Ok(result);
+                }
                 let (action, state) = match command.kind {
                     CommandKind::AgentStop => ("stop", "stopped"),
                     CommandKind::AgentPark => ("park", "parked"),
@@ -4172,8 +4296,11 @@ impl AcpDriver {
                 if agent_id.is_empty() || text.trim().is_empty() {
                     return Err("agentId and text are required".into());
                 }
+                // The agent may know its subagent by another id than the row's.
+                let known_as = self.normalizer.lock().await.working(self.provider, agent_id).conversations.into_iter().next();
+                let known_as = known_as.as_deref().unwrap_or(agent_id);
                 let instruction = format!(
-                    "A message for your subagent (id {agent_id}) from the user. It could not be delivered to the subagent directly, so it was sent to you:\n\n{text}"
+                    "A message for your subagent (id {known_as}) from the user. It could not be delivered to the subagent directly, so it was sent to you:\n\n{text}"
                 );
                 let result = self
                     .submit_user_turn(
@@ -4262,7 +4389,7 @@ impl ProviderDriver for AcpDriver {
 
     fn window_now<'a>(&'a mut self) -> DriverFuture<'a> {
         Box::pin(async move {
-            let read = controls_of(self.provider)?.context_breakdown.or_refuse()?;
+            let ContextBreakdown::Asked(read) = controls_of(self.provider)?.context_breakdown.or_refuse()? else { return Ok(Value::Null) };
             let said = self.control(|reply| Control::WindowNow { reply }).await?;
             Ok(read(&said).unwrap_or_default())
         })
@@ -5672,7 +5799,7 @@ mod tests {
             .pending
             .lock()
             .await
-            .insert("plan-1".into(), PendingPermission { answer });
+            .insert("plan-1".into(), PendingPermission { answer, sent_by: None });
         permissions.plan_options.lock().await.insert(
             "plan-1".into(),
             ("provider-allow".into(), "provider-deny".into()),
@@ -5704,6 +5831,7 @@ mod tests {
             "permission-1".into(),
             PendingPermission {
                 answer: permission_answer,
+                sent_by: None,
             },
         );
         permissions.plan_options.lock().await.insert(

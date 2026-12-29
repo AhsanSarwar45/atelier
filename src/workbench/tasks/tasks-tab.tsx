@@ -325,7 +325,7 @@ function TaskDetail({ task, onClose, onOpenChat }: {
             </Button>
           </span>
         </div>
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 pb-[calc(1rem+var(--mini-player))]">
           {cancelling && <CancelForm task={task} onDone={() => setCancelling(false)} onBack={() => setCancelling(false)} />}
           {error && <div role="alert" className="text-xs text-destructive">{error}</div>}
           <TaskCard task={task} />
@@ -668,7 +668,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
           </div>
 
           {/* A container, so a row drops its chat name when the list is narrow (the detail open) before its title gives way. */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-4 [container-type:inline-size]">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(1rem+var(--mini-player))] [container-type:inline-size]">
             {error && !tasks.length ? (
               <ReadFailed what="Couldn't load tasks." why={error.message} onRetry={refetch} />
             ) : !loaded ? (

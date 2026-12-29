@@ -7,7 +7,8 @@ import { LogIn, LogOut } from 'lucide-react';
 import { McpAuthBadge, Subtitle } from '@/components/settings/mcp-servers-panel';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import type { Provider, McpServer, McpServerList } from '@/workbench/protocol';
+import { useMcpSignIn } from '@/workbench/mcp-sign-in';
+import type { Provider, McpServer, McpServerList, McpSignInStarted } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -40,11 +41,16 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
     return () => window.removeEventListener('focus', read);
   }, [read]);
 
-  const act = async (run: () => Promise<{ url?: string } | unknown>, done: string) => {
+  const signIn = useMcpSignIn((listed) => {
+    setServers(listed.servers);
+    setStatus('Signed in');
+  });
+  const act = async (run: () => Promise<Partial<McpSignInStarted> | unknown>, done: string) => {
     setBusy(true);
     setStatus(null);
     try {
-      const r = (await run()) as { url?: string } | null;
+      const r = (await run()) as Partial<McpSignInStarted> | null;
+      if (r?.asksForCode) return;
       if (r?.url) window.open(r.url, '_blank', 'noopener');
       setStatus(done);
       read();
@@ -71,6 +77,7 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
   const signs = signedIn || server.actions.includes('signIn');
   return (
     <div className="flex flex-col gap-2">
+      {signIn.dialog}
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -88,7 +95,7 @@ export function McpServerControl({ provider, id, account }: { provider: Provider
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => void act(() => sendCommand({ type: 'mcp.login', provider, scope: 'account', profileId: account, id }), 'Sign-in opened in the browser')}
+            onClick={() => void act(() => signIn.start({ provider, scope: 'account', profileId: account }, server), 'Sign-in opened in the browser')}
           >
             <LogIn /> Sign in
           </Button>

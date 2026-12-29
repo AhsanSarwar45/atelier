@@ -129,7 +129,7 @@ export function AgentCard({
             aria-label={openLabel}
             data-testid={openTestId}
             onClick={onOpen}
-            // `overflow-hidden` because this is a <button>, and some phone
+            // `overflow-hidden` because the row is a button, and some phone
             // browsers lay a button's contents out at their full text width
             // whatever the button's own width is. There the name and the status
             // line ran past the card's border; clipped here, they stop at it.

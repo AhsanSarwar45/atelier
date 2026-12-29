@@ -9,6 +9,7 @@ import { BackLink } from '@/components/back-link';
 import { ShellFrame, ShellLinks } from '@/components/shell';
 import { stepsOut } from '@/lib/address';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { Mark } from '@/sift/mark';
 
 export const SETTINGS = '/settings?section=sift';
@@ -30,10 +31,11 @@ export function Frame({ bar = true, back = <LeaveSift />, sections, search, end,
   end?: ReactNode;
   children: ReactNode;
 }) {
+  const edge = useWindowEdge();
   return (
     <ShellFrame>
       {bar && (
-        <header data-testid="sift-bar" className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-1.5 border-b border-b-default bg-surface-raised px-2 sm:px-3 lg:gap-x-2">
+        <header ref={edge} data-testid="sift-bar" className="relative z-30 flex shrink-0 flex-wrap items-center gap-x-1.5 border-b border-b-default bg-surface-raised px-2 sm:px-3 lg:gap-x-2">
           <div className="flex h-14 shrink-0 items-center gap-1">
             {back}
             <Link

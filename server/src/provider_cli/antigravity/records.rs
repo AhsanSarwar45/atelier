@@ -157,7 +157,7 @@ impl Records for Antigravity {
 }
 
 /// Every conversation of an account that has a transcript.
-fn with_transcripts(account: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+pub fn with_transcripts(account: &Path) -> impl Iterator<Item = (String, PathBuf)> {
     folders_in(&account.join(BRAIN)).into_iter().filter_map(|brain| {
         let id = brain.file_name()?.to_str().filter(|id| conversations::is_id(id))?.to_lowercase();
         Some((id, transcript::of(&brain)?))
@@ -205,7 +205,7 @@ fn menu() -> Value {
     let modes: Vec<&str> = MODES.known.iter().map(|mode| mode.id).collect();
     json!({
         "commands": [], "skills": [], "models": [], "permissionModes": modes,
-        "efforts": [], "agentDefinitions": [], "agentControls": [],
+        "efforts": [], "agentDefinitions": [], "agentControls": ["stop", "say"],
     })
 }
 

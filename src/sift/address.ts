@@ -6,9 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 
 import { drawnAlready, openedByName } from '@/sift/list';
-
-export const LISTS = '/sift';
-export const VIDEO = '/sift/video';
+import { LISTS, VIDEO } from '@/sift/paths';
 
 export const VIEWS = ['forYou', 'all', 'library', 'creators', 'topics'] as const;
 export type View = (typeof VIEWS)[number];

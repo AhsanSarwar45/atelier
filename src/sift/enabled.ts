@@ -1,6 +1,6 @@
 /**
- * Whether Sift is enabled. Every page of Atelier loads this file and
- * menu.tsx, and nothing else of Sift while it is disabled.
+ * Whether Sift is enabled. Every page of Atelier loads this file,
+ * menu.tsx and window.tsx, and nothing else of Sift while it is disabled.
  */
 'use client';
 

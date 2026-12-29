@@ -98,6 +98,18 @@ pub struct Refusal {
     pub sign_in: bool,
 }
 
+impl Refusal {
+    /// The account has to be signed in to first.
+    pub fn signed_out(cli: &dyn CliAdapter, account: &Account) -> Self {
+        let name = cli.about().name;
+        let message = match account {
+            Account::Added(added) => format!("The {name} account \"{}\" is signed out. Sign in to it again.", added.name),
+            Account::System => format!("{name} is signed out. Sign in to it again."),
+        };
+        Self { message, sign_in: true }
+    }
+}
+
 impl From<String> for Refusal {
     fn from(message: String) -> Self {
         Self { message, sign_in: false }
@@ -218,7 +230,7 @@ async fn still_theirs(cli: &'static dyn CliAdapter, added: &Added, account: &Acc
     let message = match standing {
         Standing::SignedIn { who: Some(who), .. } if Some(&who) == added.person.as_ref() => return Ok(()),
         Standing::SignedIn { .. } => format!("The {name} account \"{title}\" is signed in as someone else. Sign in to it again."),
-        Standing::SignedOut => format!("The {name} account \"{title}\" is signed out. Sign in to it again."),
+        Standing::SignedOut => return Err(Refusal::signed_out(cli, account)),
         Standing::Unknown(why) => {
             format!("It is not known who the {name} account \"{title}\" is signed in as, so it was not used. {why} Sign in to it again.")
         }

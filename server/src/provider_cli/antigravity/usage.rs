@@ -1,21 +1,25 @@
 //! What is left of an account's plan, as `agy usage --json` answers. It has one
 //! group of limits for the Gemini models and one for other companies' models.
 //! Atelier offers only the Gemini models, so it shows only their limits. The
-//! credits beyond the plan are not read: only a prompt on the command line
-//! answers them, and on a signed-out account that opens a browser.
+//! saved resets and the credits beyond the plan are told only by the program's
+//! local server.
 
 use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::{failure as told_by, run, Antigravity};
+use super::local::{Config, Server, Unanswered};
+use super::settings::saved_settings;
+use super::{driving, failure as told_by, run, signin, Antigravity};
 use crate::provider_cli::failure::{self, Failure, Kind};
 use crate::provider_cli::support::Support;
-use crate::provider_cli::usage::{number, text, Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity, Usage};
-use crate::provider_cli::{plain, Account};
+use crate::provider_cli::usage::{
+    number, text, Breakdown, Miss, PlanCredits, PlanReset, PlanResets, PlanUsage, PlanWindow, Reset, ResetOutcome, Resets, Severity, Usage,
+};
+use crate::provider_cli::{plain, Account, Refusal};
 
 const GROUP: &str = "Gemini Models";
 const WITHIN: Duration = Duration::from_secs(30);
@@ -30,7 +34,14 @@ impl Usage for Antigravity {
     }
 
     fn read<'a>(&'a self, account: &'a Account, _: &'a Path) -> BoxFuture<'a, Result<PlanUsage, Miss>> {
-        Box::pin(limits(account))
+        Box::pin(async {
+            let limits = limits(account).await?;
+            if !limits.available {
+                return Ok(limits);
+            }
+            let (resets, credits) = beyond_the_limits(account, server(account).await).await;
+            Ok(PlanUsage { resets, credits, ..limits })
+        })
     }
 
     fn saved(&self, _folder: &Path) -> Option<PlanUsage> {
@@ -38,11 +49,146 @@ impl Usage for Antigravity {
     }
 
     fn breakdown(&self) -> Support<dyn Breakdown> {
-        Support::No("Antigravity does not say what the usage was spent on.")
+        Support::Yes(&Antigravity)
     }
 
     fn reset(&self) -> Support<dyn Resets> {
-        Support::No("Saved resets can only be used in Antigravity's terminal.")
+        Support::Yes(&Antigravity)
+    }
+}
+
+impl Breakdown for Antigravity {
+    /// Without figures when there are no limits to show with it. The ordinary
+    /// reading then says why.
+    fn read<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<PlanUsage, String>> {
+        Box::pin(async {
+            let none = || PlanUsage::none(None, Utc::now().to_rfc3339());
+            let server = server(account).await;
+            if server.as_ref().is_err_and(|refusal| refusal.sign_in) {
+                return Ok(none());
+            }
+            let folder = signin::folder_of(account);
+            let driving = tokio::task::spawn_blocking(move || driving::of(&folder, Utc::now()));
+            let (limits, (resets, credits), driving) = tokio::join!(limits(account), beyond_the_limits(account, server), driving);
+            Ok(match limits {
+                Ok(limits) if limits.available => PlanUsage { resets, credits, driving: driving.map_err(|error| error.to_string())?, ..limits },
+                _ => none(),
+            })
+        })
+    }
+}
+
+impl Resets for Antigravity {
+    fn use_one<'a>(&'a self, account: &'a Account, _: &'a Path, id: &'a str, attempt: &'a str) -> BoxFuture<'a, Result<ResetOutcome, String>> {
+        Box::pin(async move {
+            let server = match server(account).await {
+                Ok(server) => server,
+                Err(refusal) => {
+                    tracing::warn!(%refusal, "Antigravity's local server did not start, so no reset was used");
+                    return Ok(Reset::Unavailable.into());
+                }
+            };
+            let answer = server.ask("ClaimBankedQuotaReset", &json!({"resetId": id, "requestId": attempt})).await;
+            server.close().await;
+            Ok(claimed(answer.map(drop)).into())
+        })
+    }
+}
+
+/// A server for the questions about the account, without its MCP servers.
+async fn server(account: &Account) -> Result<Server, Refusal> {
+    Server::open(account, Config::Servers(json!({"mcpServers": {}}))).await
+}
+
+/// The saved resets and the credits, as far as the server tells them. The
+/// limits are shown without them.
+async fn beyond_the_limits(account: &Account, server: Result<Server, Refusal>) -> (Option<PlanResets>, Option<PlanCredits>) {
+    let server = match server {
+        Ok(server) => server,
+        Err(refusal) => {
+            tracing::warn!(%refusal, "could not read Antigravity's resets and credits");
+            return (None, None);
+        }
+    };
+    let nothing = json!({});
+    let (quota, status) = tokio::join!(server.ask("RetrieveUserQuotaSummary", &nothing), server.ask("GetUserStatus", &nothing));
+    server.close().await;
+    let told = |answer: Result<Value, Unanswered>| answer.inspect_err(|error| tracing::warn!(%error, "could not read Antigravity's resets or credits")).ok();
+    (told(quota).map(|quota| resets(&quota["response"])), told(status).and_then(|status| credits(account, &status["userStatus"]["userTier"])))
+}
+
+/// A reset is used at most once for each attempt, also when it is tried again.
+fn claimed(answer: Result<(), Unanswered>) -> Reset {
+    match answer {
+        Ok(()) => Reset::Reset,
+        Err(Unanswered::Refused { status, why }) if status < 500 => {
+            tracing::warn!(why, "Antigravity did not use the reset");
+            Reset::Unavailable
+        }
+        Err(error) => {
+            tracing::warn!(%error, "it is not known whether Antigravity used the reset");
+            Reset::Unconfirmed
+        }
+    }
+}
+
+/// The saved resets that reset a limit of the Gemini models.
+fn resets(quota: &Value) -> PlanResets {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let of_gemini = list(&quota["groups"]).into_iter().filter(|group| group["displayName"] == GROUP).flat_map(|group| list(&group["buckets"]));
+    let windows: Vec<(String, String)> = of_gemini.filter_map(|bucket| Some((text(&bucket["bucketId"])?, key(&text(&bucket["window"])?).to_string()))).collect();
+    let mut items = Vec::new();
+    let mut reasons = Vec::new();
+    for reset in list(&quota["bankedResets"]) {
+        let limits: Vec<String> = list(&reset["bucketIds"]).iter().filter_map(text).collect();
+        let mut clears: Vec<String> = windows.iter().filter(|(id, _)| limits.contains(id)).map(|(_, key)| key.clone()).collect();
+        clears.dedup();
+        let left = count(&reset["remainingCount"]).unwrap_or(1.0) as i64;
+        let Some(id) = text(&reset["resetId"]).filter(|_| left > 0 && (limits.is_empty() || !clears.is_empty())) else { continue };
+        let usable = reset["claimable"] == true;
+        reasons.push((!usable).then(|| not_yet(reset["ineligibleReason"].as_str().unwrap_or_default())));
+        let title = text(&reset["displayLabel"]).unwrap_or_else(|| "Usage limit reset".into());
+        items.push(PlanReset { id, title, detail: None, granted_at: None, expires_at: text(&reset["expireTime"]), usable, left: Some(left), clears });
+    }
+    // Said once when none can be used, and else beside the one it is about.
+    let blocked = if items.iter().any(|item| item.usable) { None } else { reasons.first().copied().flatten().map(str::to_string) };
+    if blocked.is_none() {
+        for (item, reason) in items.iter_mut().zip(reasons) {
+            item.detail = reason.map(str::to_string);
+        }
+    }
+    PlanResets { available: items.iter().filter_map(|item| item.left).sum(), items, blocked }
+}
+
+/// Why a reset cannot be used now.
+fn not_yet(reason: &str) -> &'static str {
+    match reason.trim_start_matches("QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_") {
+        "USAGE_BELOW_THRESHOLD" => "Your usage is too low to use a reset yet.",
+        "PLAN_MANAGER_ONLY" => "Only the plan manager of your Google One family can use resets.",
+        _ => "Resets are not available on this account right now.",
+    }
+}
+
+/// The AI credits left, which are used beyond the limits where the account's
+/// setting for it is on.
+fn credits(account: &Account, tier: &Value) -> Option<PlanCredits> {
+    let mut left = tier["availableCredits"].as_array()?.iter().filter(|credit| credit["creditType"] == "GOOGLE_ONE_AI").filter_map(|credit| count(&credit["creditAmount"])).peekable();
+    left.peek()?;
+    let settings = saved_settings(&signin::folder_of(account)).unwrap_or_default();
+    Some(PlanCredits { enabled: settings.get("useG1Credits") == Some(&Value::Bool(true)), remaining: Some(left.sum()), ..PlanCredits::default() })
+}
+
+/// A count, which is a number or has it as text.
+fn count(value: &Value) -> Option<f64> {
+    number(value).or_else(|| text(value)?.parse().ok()).filter(|count: &f64| count.is_finite())
+}
+
+/// What a limit is called here, by the length of its window.
+fn key(window: &str) -> &str {
+    match window {
+        "5h" => "session",
+        "weekly" => "week",
+        other => other,
     }
 }
 
@@ -104,10 +250,11 @@ fn usage(answer: &Value, at: String) -> PlanUsage {
 fn window(bucket: &Value) -> Option<PlanWindow> {
     const HOUR: u64 = 60 * 60;
     let length = text(&bucket["window"])?;
-    let (key, label, chip, span) = match length.as_str() {
-        "5h" => ("session", "This session".to_string(), Some("5h"), Some(5 * HOUR)),
-        "weekly" => ("week", "This week".to_string(), Some("wk"), Some(7 * 24 * HOUR)),
-        other => (other, format!("Every {other}"), None, None),
+    let key = key(&length);
+    let (label, chip, span) = match key {
+        "session" => ("This session".to_string(), Some("5h"), Some(5 * HOUR)),
+        "week" => ("This week".to_string(), Some("wk"), Some(7 * 24 * HOUR)),
+        other => (format!("Every {other}"), None, None),
     };
     // An amount has no size to compare it with, but none left is all used.
     let none_left = || number(&bucket["remaining_amount"]).filter(|left| *left <= 0.0);

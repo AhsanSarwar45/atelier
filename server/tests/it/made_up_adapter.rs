@@ -19,7 +19,7 @@ use atelier::provider_cli::managed::Managed;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
-use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Said, TokenTally};
+use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Run as WorkflowRun, Said, TokenTally, Working};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
@@ -444,6 +444,18 @@ impl Reader for MadeUpReader {
 
     fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report> {
         Plain.subagents(calls)
+    }
+
+    fn working(&mut self, call: &str) -> Working {
+        Plain.working(call)
+    }
+
+    fn follows(&self) -> bool {
+        Plain.follows()
+    }
+
+    fn followed(&mut self) -> Vec<WorkflowRun> {
+        Plain.followed()
     }
 }
 

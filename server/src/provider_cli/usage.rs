@@ -129,13 +129,15 @@ impl Severity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PlanCredits {
     pub enabled: bool,
     pub percent: Option<f64>,
     pub used: Option<f64>,
     pub limit: Option<f64>,
     pub currency: Option<String>,
+    /// How many are left, where they are counted and not spent as money.
+    pub remaining: Option<f64>,
 }
 
 /// What the usage of one span was spent on.
@@ -158,6 +160,21 @@ pub struct UsageTrait {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<&'static str>,
     pub pct: f64,
+}
+
+impl UsageTrait {
+    /// A share of the requests, with the words the user reads for its key.
+    pub fn new(key: String, pct: f64) -> Self {
+        let known = match key.as_str() {
+            "cache_miss" => Some(("Requests without cached context", "Requests that could not reuse cached conversation context.")),
+            "long_context" => Some(("Long context requests", "Requests from conversations with a large amount of prior context.")),
+            "subagent_heavy" => Some(("Requests using subagents", "Requests from sessions that delegated work to subagents.")),
+            "high_parallel" => Some(("Parallel agent tasks", "Requests from sessions that ran several agent tasks at the same time.")),
+            "cron" => Some(("Scheduled task requests", "Requests started by scheduled tasks.")),
+            _ => None,
+        };
+        Self { label: known.map_or_else(|| key.clone(), |(label, _)| label.into()), detail: known.map(|(_, detail)| detail), key, pct }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

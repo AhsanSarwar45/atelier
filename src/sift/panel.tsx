@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import type { ChangeAddress } from '@/sift/paths';
 
 export const PANELS = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -19,7 +20,7 @@ export type PanelId = (typeof PANELS)[number]['id'];
 const named = (text: string | null): PanelId | null => PANELS.find(({ id }) => id === text)?.id ?? null;
 
 /** The open panel, which the address names. It changes in the frame of the press. */
-export function usePanel(params: URLSearchParams) {
+export function usePanel(params: URLSearchParams, onAddress: ChangeAddress) {
   const [open, setOpen] = useState(() => named(params.get('panel')));
   /** The button that opened it gets the focus back. */
   const from = useRef<HTMLElement | null>(null);
@@ -28,11 +29,8 @@ export function usePanel(params: URLSearchParams) {
     if (button) from.current = button;
     pressed.current = !!button;
     setOpen(next);
-    const address = new URL(window.location.href);
-    if (next) address.searchParams.set('panel', next);
-    else address.searchParams.delete('panel');
-    window.history.replaceState(null, '', address);
-  }, []);
+    onAddress((address) => (next ? address.set('panel', next) : address.delete('panel')));
+  }, [onAddress]);
   const close = useCallback(() => {
     show(null);
     from.current?.focus({ preventScroll: true });
@@ -41,7 +39,7 @@ export function usePanel(params: URLSearchParams) {
   // Another video keeps the panel open, and its address says so.
   useEffect(() => {
     setOpen((now) => {
-      if (now && !new URLSearchParams(window.location.search).get('panel')) queueMicrotask(() => show(now));
+      if (now && !params.get('panel')) queueMicrotask(() => show(now));
       return now;
     });
   }, [params, show]);

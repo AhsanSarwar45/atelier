@@ -16,15 +16,16 @@ the adapter's words.
 | Models | Anthropic | OpenAI | Gemini | what your local server offers |
 | Several accounts | yes | yes | yes | no accounts |
 | Usage limits and stop levels | yes | yes | yes | no limits |
+| What the usage was spent on | yes | no | yes | no limits |
 | Settings pages | yes | yes | yes | no |
 | MCP servers and plugins | yes | yes | yes | no |
-| Adding a marketplace | yes | yes | no, it has two of its own | no |
+| Adding a marketplace | yes | yes | if Google allows it for the account | no |
 | Instruction files, skills, hooks | yes | yes | yes | no |
 | Continue a chat begun in a terminal | yes | yes | yes | no |
 | Send a message during a turn | yes | yes | yes | no |
-| Stop one subagent | yes | yes | no | no |
-| What fills the context window | yes | no | no | no |
-| Sign in to an MCP server | yes | yes | in its terminal | no |
+| Stop one subagent | yes | yes | yes | no |
+| What fills the context window | yes | no | yes | no |
+| Sign in to an MCP server | yes | yes | yes | no |
 | Commit messages, AI search, workers | yes | yes | yes | chats only |
 | Update from Settings → Updates | yes | yes | yes | updated with Atelier |
 
@@ -78,24 +79,33 @@ plan.
   If that is another Google account, the chat does not start and offers Sign in.
 - **Signing in:** Google's page gives you a code. Select **Enter a sign-in code**
   and paste it. The code fits only the page that this sign-in opened. If
-  Antigravity then lists your plans, select one. If the sign-in fails, the dialog
-  shows Antigravity's reason and the earlier login stays.
+  Antigravity then lists your plans, select one. The dialog shows **Signing in…**
+  until Antigravity answers. If the sign-in fails, the dialog shows Antigravity's
+  reason and the earlier login stays.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.
 - **Workflows:** a workflow run shows its phases, its agents and what each agent
-  does now. What an agent runs is listed under the run.
+  does now. What an agent runs is listed under the run. A run or one subagent can
+  be stopped without stopping the turn.
 - **AI credits:** **Use AI credits** in Settings lets Antigravity use them after
-  a limit is reached. Atelier does not show how many are left.
+  a limit is reached. The usage page shows how many are left.
+- **Local server:** some answers only come from a server that `agy` runs on this
+  computer: the usage limits with their saved resets, the credits, the sign-in to
+  an MCP server and the marketplaces you add. Atelier starts one of its own for
+  the question, in a temporary folder, and ends it afterwards. A server that you
+  run yourself is left alone.
+- **MCP servers:** you sign in the same way as to an account: open the page and
+  paste the code. `agy` keeps the sign-in by the address of the server, so it
+  works in every project of the account.
 - **Repository code:** Antigravity runs a repository's hooks and MCP servers
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository
   you trust are trusted too.
-- **Plugins:** from its maker's two marketplaces, a URL or a folder. It takes no
-  other marketplace.
-- **Not available:** stopping one subagent, cost, what the usage was spent on,
-  what fills the context window, a reset of a usage limit, and signing in to an
-  MCP server. Use `/mcp` in Antigravity's terminal for that.
+- **Plugins:** from its maker's two marketplaces, a marketplace you add, a URL or
+  a folder. Google decides which accounts may add a marketplace. Where it does not
+  allow it, the plugin page says so.
+- **Not available:** what a chat cost. Antigravity does not report it.
 
 ## Local models (`local`)
 

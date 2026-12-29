@@ -32,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { SiftLink, SiftMenuItem } from '@/sift/menu';
 import { switchServer, useAndroidAppOffer, useInsideAndroidApp } from '@/workbench/android-app';
 import { useTerminalShells } from '@/workbench/terminal-shells';
@@ -244,10 +245,11 @@ export function Shell({
   const [node, setNode] = useState<HTMLElement | null>(null);
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [trail, setTrail] = useState<HTMLElement | null>(null);
+  const bars = useWindowEdge();
 
   return (
     <ShellFrame>
-      <div data-shell-bar data-testid="project-bar" className={cn(BAR, barClassName)}>
+      <div ref={tabs || toolbar ? undefined : bars} data-shell-bar data-testid="project-bar" className={cn(BAR, barClassName)}>
         {bar}
         <ShellLinks />
       </div>
@@ -257,6 +259,7 @@ export function Shell({
           bar, so the count above holds. */}
       {(tabs || toolbar) && (
         <div
+          ref={bars}
           data-shell-bar
           data-testid="tab-bar"
           className={cn(BAR, 'h-auto min-h-12 flex-wrap py-1 sm:h-12 sm:flex-nowrap sm:py-0')}

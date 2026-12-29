@@ -7,6 +7,7 @@ import { Compass, Library, ListVideo, Tags, Users, type LucideIcon } from 'lucid
 
 import { TabsList, TabsTrigger, tabsTriggerVariants } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { hrefOf, type View } from '@/sift/address';
 
 export const SECTIONS: { view: View; label: string; icon: LucideIcon }[] = [
@@ -25,10 +26,10 @@ const ON_EDGE = 'max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-1 max-m
 /** With the keyboard open, the sections are behind it. */
 export const ABOVE_SECTIONS = 'max-md:pb-[max(0px,calc(3.5rem-var(--keyboard-inset,0px)))]';
 /** Leaves room at the end of a list, so that its last part can be scrolled to above the mini player. */
-export const ABOVE_MINI_PLAYER = 'pb-[var(--mini-player,0px)]';
+export const ABOVE_MINI_PLAYER = 'pb-[--mini-player]';
 
 export const SectionTabs = () => (
-  <TabsList variant="underline" aria-label="Sections" className={cn(LINE, EDGE)}>
+  <TabsList ref={useWindowEdge()} variant="underline" aria-label="Sections" className={cn(LINE, EDGE)}>
     {SECTIONS.map(({ view, label, icon: Icon }) => (
       <TabsTrigger key={view} value={view} className={ON_EDGE}>
         <Icon className="size-5 shrink-0 md:hidden" aria-hidden="true" />

@@ -17,6 +17,8 @@
     { "type": "mcp.remove", "provider": "claude", "scope": "account", "source": "user", "id": "docs" },
     { "type": "mcp.set-enabled", "provider": "claude", "scope": "project", "projectPath": "/project", "source": "project", "id": "shared", "enabled": false },
     { "type": "mcp.login", "provider": "claude", "scope": "project", "projectPath": "/project", "id": "sentry" },
+    { "type": "mcp.login.code", "provider": "antigravity", "scope": "account", "id": "linear", "code": "4/0AX4" },
+    { "type": "mcp.login.cancel", "provider": "antigravity", "scope": "account", "id": "linear" },
     { "type": "mcp.logout", "provider": "codex", "scope": "account", "profileId": "work", "id": "linear" },
     { "type": "provider-defaults.read", "provider": "claude" },
     { "type": "provider-defaults.write", "provider": "codex", "kind": "model", "value": "gpt-5" },
