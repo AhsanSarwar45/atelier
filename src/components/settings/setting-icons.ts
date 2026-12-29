@@ -70,7 +70,8 @@ const ICONS: Record<string, LucideIcon> = {
   'Needs action': BellRing,
   'Other updates': Bell,
   'Device notifications': Monitor,
-  'Mobile notifications': Smartphone,
+  'Android app': Smartphone,
+  'Test notification': Send,
 
   // Default agents, and every other agent that is chosen
   'New chats': MessageSquare,
