@@ -716,6 +716,7 @@ def once(account, args):
                                           'error_code': 429, 'retryable': False}), file=sys.stderr)
         sys.exit(3)
     reply = 'Say hello from Gemini'
+    saved.keep({'sessionUpdate': 'agent_message_chunk', 'messageId': f'step-{saved.step}', 'content': {'type': 'text', 'text': reply}})
     saved.said(reply)
     used = {'input_tokens': 1200, 'output_tokens': 34, 'thinking_tokens': 12, 'cache_read_tokens': 0, 'total_tokens': 1234}
     result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': reply + '\n', 'duration_seconds': 0.1, 'num_turns': 1, 'usage': used}
