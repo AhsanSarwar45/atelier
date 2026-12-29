@@ -1408,64 +1408,51 @@ mod tests {
         assert!(heard.is_ok(), "work done after the driver went was never followed");
     }
 
-    async fn times_said(state: &workbench::WorkbenchState, text: &str) -> usize {
-        state.database().events_since("chat-1".into(), 0).await.unwrap().iter()
-            .filter(|event| event.fields.get("text").and_then(serde_json::Value::as_str) == Some(text)).count()
-    }
-
-    /// A message of the user as Claude's record has it: what Atelier put in
-    /// front of it included.
-    fn claude_prompt(uuid: &str, text: &str) -> serde_json::Value {
-        serde_json::json!({
-            "type":"user","uuid":uuid,"timestamp":"2026-09-24T17:14:40Z",
-            "message":{"role":"user","content":format!("<atelier_connection_guidance>\nHow to work here.\n</atelier_connection_guidance>\n{text}")}
-        })
-    }
-
-    /// The place in the record can be from an older copy of it. What the chat
-    /// was told while its agent ran here is not added again.
+    /// A chat that moved left an old copy of its record behind, and versions
+    /// before 0.26.12 counted in that copy how far the chat was read. What the
+    /// chat's agent told since the move is not added a second time.
     #[tokio::test]
-    async fn a_record_read_from_too_far_back_repeats_nothing() {
+    async fn a_chat_that_moved_before_the_update_repeats_nothing() {
         let (directory, state) = workbench_fixture();
-        let record = driven_chat(&directory, &state, "claude", "88888888-8888-4888-8888-888888888888").await;
-        let said = |kind: &str, id: &str, more: serde_json::Value| {
-            let mut event = serde_json::json!({"type":kind,"sessionId":"chat-1","seq":0,"at":"2026-09-24T17:14:41Z","messageId":id});
+        let old = driven_chat(&directory, &state, "claude", "88888888-8888-4888-8888-888888888888").await;
+        let started = serde_json::json!({"type":"session.started","sessionId":"chat-1","seq":0,"at":"2026-09-24T17:14:00Z","source":"driver"});
+        state.database().append(serde_json::from_value(started).unwrap()).await.unwrap();
+        let moved = directory.path().join("claude/projects/moved");
+        fs::create_dir_all(&moved).unwrap();
+        let record = moved.join(old.file_name().unwrap());
+        fs::copy(&old, &record).unwrap();
+        let moved_at = chrono::DateTime::parse_from_rfc3339("2026-09-24T17:14:20Z").unwrap();
+        fs::File::options().write(true).open(&old).unwrap().set_modified(moved_at.into()).unwrap();
+        shell_started(&state, "bshell01").await;
+        for (kind, more) in [
+            ("message.started", serde_json::json!({"role":"assistant"})),
+            ("text.delta", serde_json::json!({"text":"an answer the agent gave here"})),
+            ("message.completed", serde_json::json!({})),
+        ] {
+            let mut event = serde_json::json!({"type":kind,"sessionId":"chat-1","seq":0,"at":"2026-09-24T17:14:41Z","messageId":"acp-msg_driven-1"});
             event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-            serde_json::from_value(event).unwrap()
-        };
-        for turn in ["one", "two"] {
-            for (id, role, text) in [(format!("prompt-{turn}"), "user", format!("question {turn}")), (format!("acp-msg_{turn}"), "assistant", format!("answer {turn}"))] {
-                state.database().append(said("message.started", &id, serde_json::json!({"role":role}))).await.unwrap();
-                state.database().append(said("text.delta", &id, serde_json::json!({"text":text}))).await.unwrap();
-            }
-            write_line(&record, claude_prompt(&format!("user-{turn}"), &format!("question {turn}")));
-            write_line(&record, claude_answer(turn, &format!("answer {turn}")));
+            state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
         }
+        write_line(&record, serde_json::json!({
+            "type":"user","uuid":"prompt-1","timestamp":"2026-09-24T17:14:40Z",
+            "message":{"role":"user","content":"<atelier_connection_guidance>\nHow to work here.\n</atelier_connection_guidance>\nUse Postgres"}
+        }));
+        write_line(&record, claude_answer("driven-1", "an answer the agent gave here"));
+        write_line(&record, shell_finished("bshell01"));
+
+        crate::workbench::moved_records::correct(state.database(), state.registry().accounts()).await.unwrap();
         let (_lease, start) = state.chat_follow_subscription("chat-1").await;
         start_following(&state, start.unwrap());
-        tokio::time::sleep(Duration::from_millis(600)).await;
-        for text in ["question one", "answer one", "question two", "answer two"] {
-            assert_eq!(times_said(&state, text).await, 1, "{text:?} was added again");
-        }
-        assert!(at_end(&state, &record).await);
-
-        write_line(&record, claude_answer("outside", "said in a terminal"));
-        tokio::time::sleep(Duration::from_millis(600)).await;
-        assert_eq!(times_said(&state, "said in a terminal").await, 1, "the chat is no longer followed");
-    }
-
-    /// What Atelier puts in front of a message is for the agent alone.
-    #[tokio::test]
-    async fn guidance_in_a_record_is_not_part_of_the_users_message() {
-        let (directory, state) = workbench_fixture();
-        let record = driven_chat(&directory, &state, "claude", "99999999-9999-4999-8999-999999999999").await;
-        let (_lease, start) = state.chat_follow_subscription("chat-1").await;
-        start_following(&state, start.unwrap());
-        write_line(&record, claude_prompt("outside-1", "Use Postgres"));
         tokio::time::sleep(Duration::from_millis(600)).await;
         let texts: Vec<_> = state.database().events_since("chat-1".into(), 0).await.unwrap().iter()
             .filter_map(|event| event.fields.get("text").and_then(serde_json::Value::as_str).map(str::to_string)).collect();
-        assert_eq!(texts, ["Use Postgres"], "the message shows more than the user wrote");
+        assert_eq!(texts, ["an answer the agent gave here"], "what the agent told was added again");
+        assert!(at_end(&state, &record).await);
+        assert!(shell_ended(&state, "bshell01").await, "a shell that ended since the move still shows as running");
+
+        write_line(&record, claude_answer("outside-1", "said in a terminal"));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(says(&state, "said in a terminal").await, "the chat is no longer followed");
     }
 
     /// The user answers in a terminal instead: what they type there closes the

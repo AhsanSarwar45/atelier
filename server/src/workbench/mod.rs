@@ -46,6 +46,7 @@ pub mod limit_resume;
 pub mod usage_stop;
 pub mod memory_limit;
 pub mod metadata;
+pub mod moved_records;
 pub mod notice;
 pub mod profiles;
 pub mod projection;
