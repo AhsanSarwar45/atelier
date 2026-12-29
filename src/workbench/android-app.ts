@@ -14,7 +14,7 @@ import { useRouter } from 'next/navigation';
 import { request } from '@/lib/api';
 
 /** The version of the app this page belongs to: `versionCode` in `android/app/build.gradle.kts`. */
-export const ANDROID_APP_VERSION = 1;
+export const ANDROID_APP_VERSION = 2;
 
 /** Where the server offers the app, when it was built with one. */
 export const ANDROID_APP_FILE = '/atelier.apk';
@@ -30,6 +30,8 @@ export interface AndroidAppStatus {
 export type AndroidAppMessage =
   | { type: 'status' | 'switch-server' | 'enable-notifications' | 'notification-settings' | 'allow-background' }
   | { type: 'preferences'; needsAction: boolean; updates: boolean }
+  /** A video, which moves into a window over other apps when the user leaves while it plays. `box` is where its image is on the page. */
+  | { type: 'video'; playing: boolean; width: number; height: number; box?: { x: number; y: number; width: number; height: number } }
   | { type: 'download'; url: string; name: string };
 
 interface Bridge extends EventTarget {
@@ -55,10 +57,16 @@ export function useInsideAndroidApp(): boolean {
   return inside;
 }
 
-type AppSays = ({ type: 'status' } & AndroidAppStatus) | { type: 'open'; href: string };
+type AppSays =
+  | ({ type: 'status' } & AndroidAppStatus)
+  | { type: 'open'; href: string }
+  /** The app is that window now, or no longer. */
+  | { type: 'floating'; floating: boolean }
+  /** What the user pressed in it. */
+  | { type: 'playback'; play: boolean };
 
 /** Hears the app's messages until the returned function is called. */
-function hearAndroidApp(hear: (said: AppSays) => void): () => void {
+export function hearAndroidApp(hear: (said: AppSays) => void): () => void {
   const app = bridge();
   const listen = (event: Event) => hear(JSON.parse((event as MessageEvent<string>).data) as AppSays);
   app?.addEventListener('message', listen);

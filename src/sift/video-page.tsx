@@ -29,6 +29,7 @@ import { changed, following } from '@/sift/list';
 import { about, useStatus } from '@/sift/live';
 import { PanelButtons, SidePanel, usePanel } from '@/sift/panel';
 import type { ChangeAddress } from '@/sift/paths';
+import { useFloatingWindow } from '@/sift/player/floating';
 import { loadLibrary, Player, usePlayer } from '@/sift/player/player';
 import { useSheet } from '@/sift/player/sheet';
 import { hasSubstitute } from '@/sift/player/stage';
@@ -237,6 +238,8 @@ interface VideoPageProps {
   mini: boolean;
   /** Neither here nor there: the page below is seen, too. */
   moving: boolean;
+  /** Atelier is a small window over other apps, with the image alone. */
+  floats: boolean;
   onMoving: (moving: boolean) => void;
   onAddress: ChangeAddress;
   /** Opens the video of another address in place of this one. */
@@ -251,7 +254,7 @@ interface VideoPageProps {
   onClose: () => void;
 }
 
-export function VideoPage({ params, phone, mini, moving, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
+export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
   const id = params.get('id') ?? '';
   const from = params.get('t');
   const { data, error, loaded, refetch } = useSynced(id ? `sift:video:${id}` : null, about('videos'), () => api.video(id), null);
@@ -276,6 +279,7 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onAddress, on
 
   const sheet = useSheet({ on: phone, mini, full, onMoving, onMinimise, onExpand, onRoom });
   const away = mini && !moving;
+  useFloatingWindow(player, floats);
 
   useTitle(video ? titleOf(video) : 'Sift');
   useEffect(() => onOpen(params.toString()), [params, onOpen]);
@@ -372,7 +376,7 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onAddress, on
             style={{ '--stage-height': theater ? 'calc(100dvh - 11.5rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
           >
             <div className={cn('mx-auto w-full', !theater && 'lg:max-w-[--page-width] lg:[--stage-height:none]')} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
-              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} sheet={phone ? { ...sheet, mini, moving, close: onClose } : null} />
+              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} floats={floats} sheet={phone ? { ...sheet, mini, moving, close: onClose } : null} />
             </div>
           </div>
           {error && !video ? (
@@ -424,7 +428,7 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onAddress, on
     </Frame>
   );
   return (
-    <div ref={sheet.setRoot} data-testid="video-sheet" className={phone ? 'fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] top-0 z-40' : 'contents'}>
+    <div ref={sheet.setRoot} data-testid="video-sheet" className={cn(phone ? 'fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] top-0 z-40' : 'contents', floats && 'invisible !z-[101] !transform-none ![clip-path:none]')}>
       {page}
     </div>
   );

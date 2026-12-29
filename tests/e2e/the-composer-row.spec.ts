@@ -232,6 +232,7 @@ test('the composer row at 390, 700 and 900, with every steering control a chat c
       await page.goto(`/project?id=${project.id}&tab=chat&chat=${CHAT}`);
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: WAIT });
       await page.waitForTimeout(2000);
+      await expect(page.getByTestId('take-photo'), 'a computer has no camera to point').toBeHidden();
       const seen = await rows(page);
       note(
         `at ${at.width}px: the tool row holds ${seen.tools?.scroll ?? -1}px in ${seen.tools?.width ?? -1}px; ` +

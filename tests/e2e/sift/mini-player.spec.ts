@@ -1,4 +1,5 @@
 /** The mini player on a phone: scripts/sift-e2e.sh mini-player */
+import { hear, insideTheApp, messages } from '../fixture-android-app';
 import { button, cards, expect, player, playing, sift, SHOT, test, time, watch } from './helpers';
 
 import type { Locator, Page } from '@playwright/test';
@@ -429,4 +430,91 @@ test('the page of a video over a chat', async ({ page, request }) => {
   await button(mini(page), 'Close').tap();
   await expect(page.locator('video')).toHaveCount(0);
   await expect.poll(async () => { const [message, box] = [(await replies(page).boundingBox())!, (await messageBox(page).boundingBox())!]; return box.y - message.y - message.height; }, { message: 'no room is left free' }).toBeLessThan(70);
+});
+
+/** The app was told this about the video last. */
+const told = async (page: Page) => (await messages(page)).filter((one) => one.type === 'video').at(-1);
+
+/** The window is only the video, without a button or a word. */
+async function isAlone(page: Page): Promise<void> {
+  const window = page.viewportSize()!;
+  await expect.poll(async () => { const { x, y, width, height } = await image(page); return [x, y, width, height].map(Math.round); }).toEqual([0, 0, window.width, window.height]);
+  for (const role of ['button', 'link', 'textbox', 'tab', 'slider', 'heading'] as const) {
+    await expect(page.getByRole(role).and(page.locator(':visible')), `no ${role} shows`).toHaveCount(0);
+  }
+  const lies = await page.locator('video').evaluate((video) => {
+    const root = video.closest('[aria-label="Video player"]')!;
+    // What takes no touch is not found by its place.
+    const all = document.head.appendChild(document.createElement('style'));
+    all.textContent = '* { pointer-events: auto !important; }';
+    const found = [0.05, 0.5, 0.95].flatMap((x) => [0.05, 0.5, 0.95].map((y) => { const on = document.elementFromPoint(innerWidth * x, innerHeight * y); return root.contains(on) || on?.outerHTML.slice(0, 200); }));
+    all.remove();
+    return found;
+  });
+  expect(lies, 'nothing lies on it').toEqual(Array(9).fill(true));
+}
+
+/// given: the Android app, which shows Atelier in a small window over other apps while the user is elsewhere
+/// when: that window opens and closes over an open video, the mini player over Sift and over a chat, and full screen; its button pauses and plays the video; the video is closed
+/// then: the app knows the size and the place of the video and whether it plays; the window is only the video, which plays on; afterwards everything is as it was
+test('the video floats over other apps', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await insideTheApp(page);
+  const chat = await downInChat(page, request, 'floating0');
+  const [wide, small] = [page.viewportSize()!, { width: 240, height: 135 }];
+  const float = async (shot?: string, size = small) => {
+    await page.setViewportSize(size);
+    await hear(page, { type: 'floating', floating: true });
+    await isAlone(page);
+    await playing(page);
+    if (shot) await page.screenshot({ path: SHOT(shot) });
+  };
+  const back = async (size = wide) => {
+    await page.setViewportSize(size);
+    await hear(page, { type: 'floating', floating: false });
+  };
+  const place = async () => { const { x, y, width, height } = await image(page); return { x, y, width, height }; };
+  const near = async () => {
+    const [{ box }, at] = [(await told(page)) as { box: Awaited<ReturnType<typeof place>> }, await place()];
+    return (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(box[side] - at[side]) <= 2);
+  };
+
+  await isInChat(page, replies(page));
+  await expect.poll(near, { message: 'the app knows where the mini player is' }).toBe(true);
+  expect(await told(page)).toMatchObject({ playing: true, ...(await page.evaluate(() => { const { videoWidth: width, videoHeight: height } = document.querySelector('video')!; return { width, height }; })) });
+  await float('phone-floating');
+  await hear(page, { type: 'playback', play: false });
+  await expect.poll(() => paused(page)).toBe(true);
+  await expect.poll(async () => (await told(page))?.playing).toBe(false);
+  expect(await told(page), 'the place is kept from before').not.toHaveProperty('box');
+  await hear(page, { type: 'playback', play: true });
+  await playing(page);
+  await expect.poll(async () => (await told(page))?.playing).toBe(true);
+  await back();
+  await isInChat(page, replies(page));
+  await expect(page).toHaveURL(chat);
+
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await expect.poll(near, { message: 'the app knows where the open video is' }).toBe(true);
+  await float();
+  await back();
+  await isOpen(page);
+  await expect(button(player(page), 'Playback settings')).toBeVisible();
+
+  const side = { width: wide.height, height: wide.width };
+  await page.setViewportSize(side);
+  await button(player(page), 'Full screen').tap();
+  await expect.poll(async () => (await image(page)).height).toBe(wide.width);
+  // Chromium keeps the size of a window that is in full screen.
+  await float(undefined, side);
+  await back(side);
+  await expect(button(player(page), 'Exit full screen'), 'full screen again').toBeVisible();
+  await button(player(page), 'Minimize').tap();
+  await page.setViewportSize(wide);
+  await isInChat(page, replies(page));
+
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+  await button(mini(page), 'Close').tap();
+  await expect.poll(async () => (await told(page))?.playing).toBe(false);
 });

@@ -18,4 +18,12 @@
     <string name="connection_off">Not connected to %1$s</string>
     <string name="no_app">No app can open this</string>
     <string name="download_failed">Couldn\'t download file. Try again.</string>
+    <string name="take_photo">Take photo</string>
+    <string name="switch_camera">Switch camera</string>
+    <string name="close">Close</string>
+    <string name="camera_blocked">Camera access is off</string>
+    <string name="camera_failed">Couldn\'t open camera</string>
+    <string name="photo_failed">Couldn\'t take photo. Try again.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
 </resources>

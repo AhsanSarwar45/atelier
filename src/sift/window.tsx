@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useSift } from '@/sift/enabled';
 import { whenEnabled } from '@/sift/guard';
 import { LISTS, VIDEO, type ChangeAddress } from '@/sift/paths';
+import { useFloats } from '@/sift/player/floating';
 import { InFront } from '@/sift/title';
 
 const Home = whenEnabled(() => import('@/sift/home').then((m) => m.Home));
@@ -62,6 +63,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
   const video = onVideo ? search : phone && runs ? kept : null;
   const params = useMemo(() => new URLSearchParams(video ?? ''), [video]);
   const mini = !onVideo && !over && video !== null;
+  const floats = useFloats() && video !== null;
 
   useEffect(() => {
     if (!onLists) return;
@@ -83,7 +85,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
     return () => window.removeEventListener('popstate', down);
   }, [over]);
 
-  const covers = over && !gone && !moving;
+  const covers = floats || (over && !gone && !moving);
   useEffect(() => {
     onCover(covers);
     return () => onCover(false);
@@ -130,7 +132,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
     <>
       {(onLists || (onVideo && phone && started)) && (
         <InFront.Provider value={onLists}>
-          <div className={cn(phone ? 'fixed inset-0' : 'contents', onVideo && !moving && 'invisible')}>
+          <div className={cn(phone ? 'fixed inset-0' : 'contents', (floats || (onVideo && !moving)) && 'invisible')}>
             <Home />
           </div>
         </InFront.Provider>
@@ -138,7 +140,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
       {video !== null && (
         <InFront.Provider value={onVideo}>
           <div className="contents" onClickCapture={follow}>
-            <VideoPage params={params} phone={phone} mini={mini} moving={moving} onMoving={setMoving} onAddress={change} onShow={show} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
+            <VideoPage params={params} phone={phone} mini={mini} moving={moving} floats={floats} onMoving={setMoving} onAddress={change} onShow={show} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
           </div>
         </InFront.Provider>
       )}

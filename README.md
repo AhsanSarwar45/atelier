@@ -200,6 +200,8 @@ Select **Install app** in the top right menu of the phone's browser, or open
 **Settings › Android app**, and select **Download**. The app has its own window,
 stays open in the background, opens where you left it and shows notifications
 while the phone is on your network, with nothing to set up on the computer.
+The camera button in a chat's message box takes a photo in the lower half of the
+screen, and a video keeps playing in a small window when you leave the app.
 **Switch server** in the top right menu connects it to another computer.
 
 `scripts/android.sh apk` builds it into `public/`, where the next frontend

@@ -210,6 +210,12 @@ returns. In full screen the middle of the video is pulled, since the sides chang
 brightness and volume. Another video takes the place of the one that plays. On a wide
 screen a video has its own page and stops when the user leaves it.
 
+**Floating video.** In the Android app a video that plays moves into a
+picture-in-picture window when the user leaves the app, from its page, from the mini
+player or from full screen. The window has only the video, with Play or Pause. A tap
+returns to Atelier as it was, and closing the window pauses the video. A paused video
+does not float.
+
 ## Feature list
 
 Every feature of today's Sift, with the decision for each one. "Same" means the
@@ -280,7 +286,7 @@ to find it and the detailed list of its behaviour.
 | Seek bar with chapter marks, segments and a label | Keep | A new shared component |
 | Current chapter beside the time | Keep | Same |
 | Theater and full screen | Keep | Same; on an iPhone the player fills the window |
-| Picture-in-picture | Keep | Where the browser supports it |
+| Picture-in-picture | Change | Where the browser supports it. In the Android app it starts when the user leaves: see The video page |
 | Mini player on a phone | Change | New: see The video page |
 | Volume and mute | Keep | Same |
 | Two taps on a side of the video jump 10 seconds | Change | New: on a touch screen, see The player |

@@ -642,6 +642,18 @@ export class Player {
     choose({ voice });
   };
 
+  /** The size of the video, and where its image is in the window. */
+  image(): { width: number; height: number; box?: { x: number; y: number; width: number; height: number } } {
+    const { media } = this;
+    if (!(media instanceof HTMLVideoElement) || !media.videoWidth) return { width: 0, height: 0 };
+    const { videoWidth: width, videoHeight: height } = media;
+    const place = media.getBoundingClientRect();
+    const scale = Math.min(place.width / width, place.height / height);
+    const [wide, high] = [width * scale, height * scale];
+    const box = { x: place.x + (place.width - wide) / 2, y: place.y + (place.height - high) / 2, width: wide, height: high };
+    return { width, height, box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(wide), height: Math.round(high) } };
+  }
+
   canFloat(): boolean {
     return typeof document !== 'undefined' && document.pictureInPictureEnabled === true;
   }

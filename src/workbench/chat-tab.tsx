@@ -12,7 +12,7 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Camera, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
 import { type Mentions } from '@/components/markdown-body';
 import { ReferenceBadge } from '@/components/reference-badge';
@@ -998,6 +998,7 @@ const ComposerBody = memo(function ComposerBody({
   steerError,
   sendError,
   picker,
+  camera,
   typing,
   absorb,
   completeFiles,
@@ -1013,6 +1014,7 @@ const ComposerBody = memo(function ComposerBody({
   steerError: string | null;
   sendError: string | null;
   picker: RefObject<HTMLInputElement>;
+  camera: RefObject<HTMLInputElement>;
   typing: RefObject<ComposerHandle>;
   absorb: (files: FileList | File[] | null, at?: number) => void;
   completeFiles: Parameters<typeof ComposerEditor>[0]['extra'];
@@ -1082,21 +1084,27 @@ const ComposerBody = memo(function ComposerBody({
           for its own mirror at composer-editor.tsx. The value is cleared on
           the way out so choosing the same image twice running still
           raises a change event. */}
-      <input
-        ref={picker}
-        data-testid="image-input"
-        type="file"
-        multiple
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
-        onChange={(e) => {
-          const chosen = e.target.files;
-          void Promise.resolve(absorb(chosen)).finally(() => {
-            e.target.value = '';
-          });
-        }}
-      />
+      {[
+        { ref: picker, 'data-testid': 'image-input', multiple: true },
+        // `capture` opens the camera itself: the one of the phone, or the one
+        // of the Android app.
+        { ref: camera, 'data-testid': 'photo-input', accept: 'image/*', capture: 'environment' as const },
+      ].map((input) => (
+        <input
+          {...input}
+          key={input['data-testid']}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(e) => {
+            const chosen = e.target.files;
+            void Promise.resolve(absorb(chosen)).finally(() => {
+              e.target.value = '';
+            });
+          }}
+        />
+      ))}
       <ComposerEditor
         ref={typing}
         value={draft}
@@ -2000,6 +2008,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (typing.current && takeComposerFocus(sessionId)) typing.current.focus();
   });
   const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   /** The POST being accepted; Escape waits for it before sending Stop. */
   const sending = useRef<Promise<{ messageId?: string; queued?: QueuedMessage }> | null>(null);
   /** Names for drawn-but-unsent rows, which only have to be unique on this page. */
@@ -3204,6 +3213,20 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 <Paperclip className="h-4 w-4" />
               </Button>
             </Tooltip>
+            <Tooltip label="Take a photo">
+              <Button
+                variant="ghost"
+                mode="icon"
+                size="sm"
+                aria-label="Take a photo"
+                data-testid="take-photo"
+                // A device that is held in the hand has a camera to point.
+                radius="full" className="hidden text-muted-foreground [@media(pointer:coarse)]:inline-flex"
+                onClick={() => camera.current?.click()}
+              >
+                <Camera className="h-4 w-4" />
+              </Button>
+            </Tooltip>
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
@@ -3909,6 +3932,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             steerError={steerError}
             sendError={sendError}
             picker={picker}
+            camera={camera}
             typing={typing}
             absorb={absorbSteady}
             completeFiles={completeFiles}

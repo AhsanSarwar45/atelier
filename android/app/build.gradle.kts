@@ -15,8 +15,8 @@ android {
         targetSdk = 36
         // The page offers an update by this number: ANDROID_APP_VERSION in
         // src/workbench/android-app.ts. Raise both whenever the app changes.
-        versionCode = 1
-        versionName = "1"
+        versionCode = 2
+        versionName = "2"
     }
 
     buildFeatures.buildConfig = true
@@ -33,6 +33,8 @@ android {
 }
 
 dependencies {
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
     implementation("androidx.core:core:1.17.0")
     implementation("androidx.webkit:webkit:1.18.0")
     testImplementation("junit:junit:4.13.2")
