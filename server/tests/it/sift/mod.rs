@@ -214,6 +214,22 @@ impl Sift {
         write_clock(&self.folder("clock"), ahead + seconds, rate);
     }
 
+    /// Moves the clock to the next hourly search. The hour begins when the last
+    /// search of a topic has ended, so this waits for that on every site.
+    pub async fn an_hour_later(&self) {
+        let begun = Instant::now();
+        loop {
+            let db = rusqlite::Connection::open_with_flags(self.folder("data/sift/sift.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let left: i64 = db.query_row("SELECT 2 * (SELECT count(*) FROM topic) - (SELECT count(*) FROM searched WHERE at > 0)", [], |row| row.get(0)).unwrap();
+            if left == 0 {
+                break;
+            }
+            assert!(begun.elapsed() < HUNG, "{left} first searches have not ended");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.later(3700.0, 20.0);
+    }
+
     /// An answer as it comes, with the status.
     pub async fn ask(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
         let path = if path.starts_with("/api") { path.to_string() } else { format!("/api/sift/{path}") };

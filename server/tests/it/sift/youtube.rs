@@ -25,7 +25,7 @@ async fn new_uploads_of_a_good_creator_are_found() {
     app.topic("Economy", &["liked00001"]).await;
     app.scored("yt:liked00001").await;
     app.patch("videos/yt:liked00001", json!({"rating": 1})).await;
-    app.later(3700.0, 20.0);
+    app.an_hour_later().await;
     app.until("videos/yt:upload0001", "the upload is found", |now| now["id"] == "yt:upload0001").await;
 }
 

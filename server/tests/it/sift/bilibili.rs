@@ -59,7 +59,7 @@ async fn another_creator_with_the_same_name_is_left_out() {
     app.world(json!({"ai": {"firstLook": {}}, "bilibili": {"results": [row("BV1upload001", json!({"mid": 77, "pubdate": now})), row("BV1upload002", json!({"mid": 88, "pubdate": now}))]}})).await;
     let topics = app.get("topics").await;
     app.put(&format!("topics/{}", topics[0]["id"]), json!({"name": "Economy", "notes": "", "enabled": true})).await;
-    app.later(3700.0, 20.0);
+    app.an_hour_later().await;
     app.until("videos/bl:BV1upload001", "the upload is found", |now| now["id"] == "bl:BV1upload001").await;
     let uploads = app.asked(json!({"kind": "http", "host": "search.bilibili.com"})).await;
     assert!(uploads.iter().any(|one| one["query"].as_str().unwrap().contains("order=pubdate") && one["query"].as_str().unwrap().contains("Maker")), "{uploads:?}");

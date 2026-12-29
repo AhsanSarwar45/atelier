@@ -272,7 +272,7 @@ async fn the_background_pauses_at_the_weekly_share() {
     app.scored("yt:share00001").await;
     // Everything recorded on this account is Sift's, so its share is the whole reading.
     app.world(json!({"weekly": 40.0, "search": {"*": ["share00002", "share00003"]}})).await;
-    app.later(3700.0, 20.0);
+    app.an_hour_later().await;
     let now = app.until("status", "the pause is shown", |now| now["notice"]["kind"] == "weeklyShare").await;
     assert!(now["notice"]["until"].is_string(), "{now}");
     let usage = app.get("settings").await["usage"].clone();
