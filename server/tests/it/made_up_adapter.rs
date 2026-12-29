@@ -8,7 +8,7 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Keyring, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -225,10 +225,6 @@ impl Accounts for MadeUp {
 
     fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
         Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::No("Made Up has no keyring.")
     }
 
     fn sign_in(&self) -> &'static SignIn {

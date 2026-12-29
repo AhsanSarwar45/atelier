@@ -37,7 +37,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Keyring, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -225,15 +225,11 @@ impl Accounts for Antigravity {
     }
 
     fn point_at_system(&self, run: &mut Run) -> Result<(), String> {
-        keyring::ready_for(run)?;
+        keyring::unreachable(run)?;
         if let Some(folder) = std::env::var_os(signin::HOME) {
             signin::use_folder(Path::new(&folder), run);
         }
         Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::Yes(&Antigravity)
     }
 
     fn sign_in(&self) -> &'static SignIn {
@@ -244,7 +240,7 @@ impl Accounts for Antigravity {
     /// the user's own account.
     fn sign_out(&self, account: &Account) -> SignOut {
         match account {
-            Account::System => SignOut::Run(keyring::SIGN_OUT),
+            Account::System => SignOut::Run(&["logout"]),
             Account::Added(_) => SignOut::Remove(keyring::TOKEN),
         }
     }

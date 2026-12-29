@@ -48,7 +48,7 @@ pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Res
 /// Have the program delete conversations. False when it does not have all of
 /// them, and then it deletes none.
 async fn clean(account: &Account, conversations: &[&str]) -> Result<bool, String> {
-    let ready = run(&[&["conversations", "clean", "--yes"], conversations].concat())?.unconfirmed(account).await?;
+    let ready = run(&[&["conversations", "clean", "--yes"], conversations].concat())?.unconfirmed(account)?;
     let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
     let said = [&ended.stdout[..], &ended.stderr].map(String::from_utf8_lossy).concat();
     if left_out(&said) {

@@ -511,7 +511,6 @@ async fn begin(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result
         ("provider".into(), json!(agent.provider)),
         ("title".into(), json!(title)),
         ("cwd".into(), json!(cwd)),
-        ("from".into(), super::tell::from("workflow", "Started by a workflow")),
     ]);
     for (key, value) in [("profileId", &agent.profile_id), ("model", &agent.model), ("effort", &agent.effort)] {
         if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {

@@ -45,9 +45,6 @@ pub trait Accounts: Send + Sync {
     /// unless the environment says otherwise, or say why that account cannot
     /// be used now.
     fn point_at_system(&self, run: &mut Run) -> Result<(), String>;
-    /// The keyring of the system that has the login of the program's own
-    /// account, where the program must not be started while that is locked.
-    fn keyring(&self) -> Support<dyn Keyring>;
     fn sign_in(&self) -> &'static SignIn;
     fn sign_out(&self, account: &Account) -> SignOut;
     fn who(&self) -> &'static Who;
@@ -57,32 +54,6 @@ pub trait Accounts: Send + Sync {
     /// Whether the program may use another account than the one it is pointed
     /// at. An added account is then asked who is signed in before every start.
     fn confirm_every_start(&self) -> bool;
-}
-
-/// What is done with a login.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoginUse {
-    Read,
-    Remove,
-}
-
-/// Whether a login can be used now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoginState {
-    /// It can, or it is not in the keyring.
-    Ready,
-    /// The user must unlock the keyring first.
-    Locked,
-    /// The keyring does not run. The user logged out of the desktop.
-    Gone,
-}
-
-/// A keyring of the system that the user may have to unlock.
-pub trait Keyring: Send + Sync {
-    /// Asking this shows the user nothing.
-    fn login(&self, used: LoginUse) -> BoxFuture<'_, LoginState>;
-    /// Ask the user to unlock it, and wait for that.
-    fn unlock(&self) -> BoxFuture<'_, Result<(), String>>;
 }
 
 /// The program's own sign-in. It runs in a terminal, because a program may

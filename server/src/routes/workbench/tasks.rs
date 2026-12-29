@@ -756,7 +756,7 @@ pub(super) async fn act(
             let (proposal, prompt, session) = refused_or(outcome)?;
             let telling = state.clone();
             let said = prompt.clone();
-            let from = super::tell::by_the_user("proposal", "You asked for changes to the proposal");
+            let from = super::tell::from("proposal", "You asked for changes to the proposal");
             tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::AfterToolCall).await });
             return Ok(Json(json!({"proposal": proposal, "task": null, "summary": prompt})));
         }
@@ -794,7 +794,7 @@ pub(super) async fn act(
             .await
             .map_err(failed)?;
         let (proposal, task, prompt, session, _) = refused_or(outcome)?;
-        let from = super::tell::by_the_user("proposal", match (&task, proposal["status"].as_str()) {
+        let from = super::tell::from("proposal", match (&task, proposal["status"].as_str()) {
             (Some(task), _) => format!("You created task #{} from the proposal", task["number"]),
             (None, Some("cancelled")) => "You cancelled the proposal".to_string(),
             _ => "You chose to work without a task".to_string(),
@@ -1006,7 +1006,7 @@ pub(super) async fn act(
                 "reopen" => format!("You reopened #{number}"),
                 _ => format!("You undid the plan change for #{number}"),
             };
-            let from = if by_workflow { super::tell::from("task", label) } else { super::tell::by_the_user("task", label) };
+            let from = super::tell::from("task", label);
             tokio::spawn(async move { tell_chat(&telling, &session, said, from, When::AfterToolCall).await });
         }
     }
@@ -1093,7 +1093,7 @@ async fn owner_create(
     };
     let telling = state.clone();
     let told = session.clone();
-    let from = super::tell::by_the_user("grid", format!("You created task #{} from the grid", task["number"]));
+    let from = super::tell::from("grid", format!("You created task #{} from the grid", task["number"]));
     tokio::spawn(async move { tell_chat(&telling, &told, prompt, from, When::AfterToolCall).await });
     Ok(Json(json!({"task": task, "sessionId": session})))
 }

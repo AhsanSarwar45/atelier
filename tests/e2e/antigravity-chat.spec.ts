@@ -6,18 +6,16 @@
  * network, account or model is needed.
  *
  *   mkdir -p "$PWD/tests/.agy-fake"
- *   PATH="$PWD/server/tests/fixtures/keyring:$PATH" \
  *   AGY_PATH="$PWD/server/tests/fixtures/agy/agy" AGY_FAKE_DIR="$PWD/tests/.agy-fake" \
  *     scripts/workbench-e2e.sh tests/e2e/antigravity-chat.spec.ts
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const FAKE = process.env.AGY_FAKE_DIR ?? '';
-const HOME = resolve(process.env.ATELIER_ANTIGRAVITY_HOME ?? '');
 /** Save the screen once its transitions are over. */
 async function shoot(page: Page, name: string) {
   await page.waitForTimeout(500);
@@ -27,16 +25,14 @@ async function shoot(page: Page, name: string) {
 const DESKTOP = { width: 1600, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-// The tests share the stand-in's folder, so one runs after another.
-test.describe.configure({ mode: 'default' });
-
 test.beforeEach(async ({ page }) => {
   test.skip(!FAKE, 'needs the stand-in for Antigravity; see the comment above');
   test.setTimeout(150_000);
   writeFileSync(join(FAKE, 'keyring.json'), JSON.stringify({ email: 'first@example.com', plan: 'Google AI Pro' }));
   // The run's own home starts signed out, so that no real keyring is asked. The stand-in has its own.
-  expect(HOME.startsWith(resolve(process.env.WORKBENCH_E2E_RUN ?? 'no-run') + sep), `${HOME} is the run's own`).toBe(true);
-  rmSync(join(HOME, 'antigravity-cli/cache/antigravity-keyring-unavailable'), { force: true });
+  const home = resolve(process.env.ATELIER_ANTIGRAVITY_HOME ?? '');
+  expect(home.startsWith(resolve(process.env.WORKBENCH_E2E_RUN ?? 'no-run') + sep), `${home} is the run's own`).toBe(true);
+  rmSync(join(home, 'antigravity-cli/cache/antigravity-keyring-unavailable'), { force: true });
   await page.setViewportSize(DESKTOP);
   // This computer's own provider CLIs may be out of date, and that notice covers buttons.
   await page.route(/\/api\/providers\/updates/, (route) => route.fulfill({ json: [] }));
@@ -219,67 +215,4 @@ test('accounts, usage, limits and settings show it as they show the others', asy
   await expect(effort).toHaveText('Low');
   await page.waitForLoadState('networkidle');
   await shoot(page, 'settings-antigravity-phone');
-});
-
-test('a locked system keyring is said on the screen, and unlocked when a chat starts', async ({ page, request }) => {
-  // Never this computer's own keyring: that would ask its user for a password.
-  const own = ['busctl', 'secret-tool'].filter((program) => !spawnSync('which', [program], { encoding: 'utf8' }).stdout.includes('tests/fixtures/keyring/'));
-  test.skip(own.length > 0, 'needs the stand-in for the system keyring first in PATH; see the comment above');
-  const locked = join(FAKE, 'keyring.locked');
-  const inKeyring = join(HOME, 'antigravity-unified-session');
-  mkdirSync(HOME, { recursive: true });
-  writeFileSync(inKeyring, '');
-  // The user dismisses the prompt.
-  writeFileSync(locked, '');
-  try {
-    await page.goto('/settings?section=accounts');
-    const accounts = page.getByTestId('accounts-antigravity');
-    await accounts.scrollIntoViewIfNeeded({ timeout: 60_000 });
-    await expect(accounts).toContainText('The system keyring with this login is locked. Start a chat to unlock it.', { timeout: 60_000 });
-    await shoot(page, 'keyring-accounts');
-
-    await withRepository('keyring', request, async (project) => {
-      await page.goto(`/project?id=${project.id}&tab=chat`);
-      await page.getByTestId('new-chat').first().click();
-      await page.getByTestId('new-chat-provider-antigravity').click();
-      await page.getByRole('button', { name: 'Start chat' }).click();
-      await page.getByTestId('permission-card').getByRole('button', { name: 'Trust and start' }).click({ timeout: 60_000 });
-      await expect(transcript(page)).toContainText('The system keyring with this login is locked. Unlock it on the computer and try again.', { timeout: 30_000 });
-      await shoot(page, 'keyring-refused');
-
-      // Tried again, the user enters the password after some seconds.
-      writeFileSync(locked, '6');
-      await say(page, 'SCENE-HELLO');
-      await expect(page.getByTestId('working-line')).toContainText('Unlock the system keyring', { timeout: 5_000 });
-      await shoot(page, 'keyring-woken');
-      await expect(transcript(page)).toContainText('Hello from Gemini.', { timeout: 30_000 });
-      await expect(page.getByTestId('working-line')).toHaveCount(0);
-
-      // A new chat waits as well, and can be stopped.
-      writeFileSync(locked, '60');
-      await page.getByTestId('new-chat-tool').click();
-      await page.getByTestId('new-chat-provider-antigravity').click();
-      await page.getByRole('button', { name: 'Start chat' }).click();
-      await expect(page.getByTestId('working-line')).toContainText('Unlock the system keyring', { timeout: 10_000 });
-      await shoot(page, 'keyring-waiting');
-      await page.getByTestId('stop-button').click();
-      await expect(page.getByTestId('working-line')).toHaveCount(0);
-      await shoot(page, 'keyring-stopped');
-
-      writeFileSync(locked, '0');
-      await say(page, 'SCENE-QUESTION');
-      const question = page.getByTestId('question-card');
-      await expect(question).toContainText('Which color?', { timeout: 30_000 });
-      await question.getByText('Blue').click();
-      await question.getByRole('button', { name: /^(Send|Submit|Answer)/ }).click();
-      await expect(transcript(page)).toContainText('You chose 2.', { timeout: 30_000 });
-      // A row has Atelier's words, not the program's name for the tool.
-      await expect(transcript(page)).toContainText('Asked you a question');
-      await expect(transcript(page)).not.toContainText('ask_question');
-      await shoot(page, 'keyring-unlocked');
-    });
-  } finally {
-    rmSync(locked, { force: true });
-    rmSync(inKeyring, { force: true });
-  }
 });

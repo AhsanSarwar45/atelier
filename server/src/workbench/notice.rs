@@ -16,7 +16,6 @@
 use crate::db::Database;
 use crate::provider_cli;
 use crate::workbench::actor::ChatDb;
-use crate::workbench::status::named;
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -42,18 +41,6 @@ pub fn wording(state: &str) -> &'static str {
         "errored" => "it stopped with an error",
         _ => "Response ready",
     }
-}
-
-/// `wording`, or what the chat waits for when its status names it.
-async fn says(chats: &ChatDb, session_id: &str, state: &str) -> Result<String, String> {
-    if state == "waiting_permission" {
-        let status = chats.session_status(session_id.to_string()).await?.unwrap_or_default();
-        let named = status["label"].as_str().filter(|_| status["state"] == state).and_then(named);
-        if let Some(named) = named {
-            return Ok(named.to_string());
-        }
-    }
-    Ok(wording(state).to_string())
 }
 
 /// Percent-encode one id for a query string. The ids are slugs and uuids in
@@ -214,7 +201,7 @@ pub async fn worth_saying(
                 at,
                 href: chat_href(&session.project_id, &session.id),
                 needs_action: waits_on_you(&session.state),
-                says: String::new(),
+                says: wording(&session.state).to_string(),
                 name: crate::workbench::chat_name::name_session(&session),
                 key: session.id.clone(),
                 item: None,
@@ -226,9 +213,6 @@ pub async fn worth_saying(
             })
         })
         .collect();
-    for row in &mut rows {
-        row.says = says(chats, &row.id, &row.state).await?;
-    }
 
     // What waits on the user besides the chats' own questions, newest first
     // among the needs-action rows like everything else, minus what they cleared.
@@ -366,7 +350,7 @@ pub async fn worth_pushing(
         at: appeared(notices.get(session_id), state, &session.last_active_at),
         href: chat_href(&session.project_id, session_id),
         needs_action: waits_on_you(state),
-        says: says(chats, session_id, state).await?,
+        says: wording(state).to_string(),
         id: session_id.to_string(),
         key: session_id.to_string(),
         item: None,
@@ -381,7 +365,6 @@ pub async fn worth_pushing(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workbench::status::NEEDS_INPUT;
     use crate::workbench::store::Session;
 
     /// A chat database on a real file, so a case can close it and open it
@@ -810,22 +793,6 @@ mod tests {
         assert_eq!(row.project_name, "keystone");
         assert!(row.needs_action);
         assert_eq!(row.href, chat_href(&project, "chat-1"));
-    }
-
-    /// A chat can wait for the user to do something else than answer it.
-    #[tokio::test]
-    async fn a_chat_that_waits_for_something_else_says_what() {
-        let directory = tempfile::tempdir().unwrap();
-        let projects = Database::new_in_memory().unwrap();
-        let project = a_project(&projects, "keystone", false);
-        let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
-        for (label, says) in [("Unlock the system keyring", "Unlock the system keyring"), (NEEDS_INPUT, "permission to use a tool")] {
-            let state = serde_json::json!({"type": "session.state", "sessionId": "chat-1", "seq": 0, "at": WHEN, "state": "waiting_permission", "label": label});
-            board.append(serde_json::from_value(state).unwrap()).await.unwrap();
-            assert_eq!(worth_saying(&board, &projects, false).await.unwrap()[0].says, says);
-            assert_eq!(worth_pushing(&board, &projects, "chat-1", "waiting_permission").await.unwrap().unwrap().says, says);
-        }
     }
 
     /// A chat stopped on a tool permission is one thing that needs the user:

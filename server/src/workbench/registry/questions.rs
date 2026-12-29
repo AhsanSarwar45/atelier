@@ -40,13 +40,6 @@ pub(super) fn is_users_own(from: &Value) -> bool {
     !from.is_object()
 }
 
-/// Whether the user is there: they wrote the message, or did what it is about
-/// just now. What Atelier and other chats send by themselves can come when
-/// nobody is at the computer.
-pub(crate) fn is_from_the_user(from: &Value) -> bool {
-    is_users_own(from) || from["byUser"] == true
-}
-
 /// The answers to `card` as the message that carries them, and the headers of
 /// the questions answered. `None` when nothing was answered.
 fn answers_as_message(card: &Value, answers: &[Value]) -> Option<(String, String)> {
@@ -194,7 +187,7 @@ impl WorkbenchRegistry {
                 ("text".into(), json!(text)),
                 ("images".into(), json!([])),
                 // The user's own words, so what they asked for (`Store::asks`).
-                ("from".into(), json!({"kind": "answer", "label": label, "asks": true, "byUser": true})),
+                ("from".into(), json!({"kind": "answer", "label": label, "asks": true})),
             ]),
         };
         // A turn already running goes on, and reads the answer after its

@@ -3,10 +3,9 @@
 mod place;
 mod plans;
 mod questions;
-pub(crate) use questions::is_from_the_user;
 mod reload;
 use place::{Driver, Over, Unanswered};
-use reload::{ReloadReason, ReloadState};
+use reload::ReloadState;
 
 use super::actor::ChatDb;
 use super::agent_files::{self, AgentFiles};
@@ -472,16 +471,10 @@ async fn drain_queue(
     let Some(driver) = drivers.read().await.get(session_id).filter(|d| !d.is_closed() && !d.is_starting()).cloned()
     else { return };
     if driver.reload != ReloadState::Ready && session.state != "waiting_for_agents" {
-        // Postponed, it first asks for the state of the keyring, which can take
-        // seconds. What is queued does not wait for that.
-        let postponed = driver.reload == ReloadState::Postponed;
-        let queue_first = postponed && session.state == "idle" && database.queued_messages(session_id.to_string()).await.is_ok_and(|queued| !queued.is_empty());
-        if !super::status::is_active(&session.state) && !queue_first {
+        if !super::status::is_active(&session.state) {
             let _ = driver.send(DriverRequest::Settled);
         }
-        if !postponed {
-            return;
-        }
+        return;
     }
     // Only a finished turn drains the queue. A chat that stopped, failed or
     // went to sleep did not finish its turn, and sending the user's next
@@ -1662,7 +1655,7 @@ impl WorkbenchRegistry {
             let registry = self.clone();
             let id = session_id.to_string();
             tokio::spawn(async move {
-                if let Err(error) = registry.reload(&id, ReloadReason::Mode).await {
+                if let Err(error) = registry.reload(&id, true, true).await {
                     tracing::warn!(%id, %error, "Could not restart an agent in its new mode");
                 }
             });
@@ -2393,7 +2386,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
-            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, ReloadReason::User).await,
+            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, false, false).await,
             // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
@@ -2870,10 +2863,10 @@ impl WorkbenchRegistry {
             CommandKind::PromptPush => {
                 let session_id = Self::field(command, "sessionId")?;
                 let queued_id = Self::maybe(command, "queuedId").map(str::to_string);
-                // Sent on by Atelier while the user, who may be away, is waited
-                // for. Only what the user sends may ask them for something.
+                // Sent on by Atelier while the user is waited for, it keeps its
+                // place. Only the user puts a message first.
                 let left = async || Ok(json!({"ok":true,"queued":{"pushed":false}}));
-                let by_atelier = !is_from_the_user(command.at("from"));
+                let by_atelier = !questions::is_users_own(command.at("from"));
                 if by_atelier && self.has_driver(session_id).await && !self.has_agent(session_id).await? {
                     return left().await;
                 }
@@ -3725,32 +3718,6 @@ mod tests {
         assert_eq!(state().await, "waiting_permission");
         drivers.write().await.clear();
         assert_eq!(state().await, "dormant", "nothing starts it any more");
-    }
-
-    /// To try the reload again takes a look at the keyring, which can take seconds.
-    #[tokio::test]
-    async fn a_queued_message_does_not_wait_for_a_postponed_reload() {
-        let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        database.create_session(a_chat("idle")).await.unwrap();
-        leave_queued(&database, "session-1", "hello", Value::Null).await.unwrap();
-        let (mut driver, mut asked) = Driver::starting();
-        driver.started(Value::Null);
-        driver.reload = ReloadState::Postponed;
-        let drivers = RwLock::new(HashMap::from([("session-1".to_string(), driver)]));
-        let agent = async {
-            match asked.recv().await {
-                Some(DriverRequest::Command(command, reply)) => {
-                    let _ = reply.send(Ok(json!({"ok":true})));
-                    command.at("text").clone()
-                }
-                _ => panic!("the reload came first"),
-            }
-        };
-        let ((), sent) = tokio::join!(drain_queue(&database, &drivers, "session-1"), agent);
-        assert_eq!(sent, "hello");
-        drain_queue(&database, &drivers, "session-1").await;
-        assert!(matches!(asked.try_recv(), Ok(DriverRequest::Settled)), "the reload is tried once nothing is queued");
     }
 
     #[tokio::test]

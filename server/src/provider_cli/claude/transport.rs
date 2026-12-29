@@ -525,7 +525,7 @@ pub(crate) mod tests {
             run.env(name, value);
         }
         ClaudeTransportConfig {
-            program: run.unconfirmed_in_place(&Account::System).unwrap(),
+            program: run.unconfirmed(&Account::System).unwrap(),
             cwd: std::env::current_dir().unwrap(),
             initialize_timeout: Duration::from_secs(2),
         }

@@ -3,7 +3,7 @@
 use super::actor::ChatDb;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
-use super::registry::{is_from_the_user, leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
+use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
 use super::repository_trust::{self, question::Asking, TrustCheck};
 use super::store::{Session, SessionPatch};
 use crate::provider_cli::{self, ProviderId};
@@ -493,28 +493,19 @@ impl SessionFactory for NativeProviderFactory {
             let notice = (!create && command.at("reload") != true).then_some("Continuing this chat.");
             let brief = command.at("brief")["text"].as_str().filter(|text| !text.is_empty());
             let trust = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
-            let user_is_there = is_from_the_user(command.at("from"));
-            let keyring = match trust {
-                TrustCheck::Cleared(_) => super::profiles::awaited_keyring(&session, user_is_there).await,
-                TrustCheck::Ask(_) => None,
-            };
-            let asks = keyring.is_some() || matches!(trust, TrustCheck::Ask(_));
-            if asks && create {
-                database.create_session(session.clone()).await?;
-                append_started(&database, &session, false).await?;
-            }
-            let mut driver: Box<dyn ProviderDriver> = match (trust, keyring) {
-                (TrustCheck::Cleared(cleared), None) => {
+            let mut driver: Box<dyn ProviderDriver> = match trust {
+                TrustCheck::Cleared(cleared) => {
                     let driver = super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await?;
                     if let Some(notice) = notice {
                         append_notice(&database, &session.id, notice).await?;
                     }
                     Box::new(driver)
                 }
-                (TrustCheck::Cleared(cleared), Some(keyring)) => {
-                    Box::new(Asking::unlock(database.clone(), session.id.clone(), cleared, keyring, user_is_there, notice).await?)
-                }
-                (TrustCheck::Ask(question), _) => {
+                TrustCheck::Ask(question) => {
+                    if create {
+                        database.create_session(session.clone()).await?;
+                        append_started(&database, &session, false).await?;
+                    }
                     Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?)
                 }
             };

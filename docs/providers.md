@@ -72,23 +72,6 @@ plan.
   folder. If that is another Google account, the chat does not start and offers
   Sign in. The keyring is there only while you are logged in to the desktop. An
   account you add works without it.
-- **Locked keyring:** on a computer that logs you in without a password, the
-  system keyring is locked until you enter its password. When you start a chat,
-  sign in again or sign out, Atelier asks for that password and waits up to two
-  minutes. The chat says **Unlock the system keyring** meanwhile. You can stop
-  it, and messages you send are queued. If the keyring stays locked, the
-  messages stay in the queue. Send another one to be asked again. This needs
-  `secret-tool`, from the package `libsecret` or `libsecret-tools`. Until the
-  keyring is unlocked, the Accounts page says
-  that the keyring is locked, and Atelier starts nothing in the background that
-  needs the login. When another chat, a workflow or the end of a usage limit
-  wakes a chat, the chat waits for the keyring but does not ask for the
-  password. Send it a message to be asked. If the repository's hooks or MCP
-  servers change during the wait, Atelier asks about them before the agent
-  starts. A first sign-in made while the keyring is locked needs no password,
-  and is saved in Antigravity's own folder. Antigravity uses that one whenever
-  the keyring is locked, so sign out before you change to another Google
-  account. Signing out removes both, so it asks for the password too.
 - **Signing in:** Google's page gives you a code. Select **Enter a sign-in code**
   and paste it. If Antigravity then lists your plans, select one.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
