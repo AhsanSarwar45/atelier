@@ -53,7 +53,12 @@ const WHERE = '/api/settings/new-chat';
 async function answered(path: string, options?: RequestInit): Promise<NewChatDefaults> {
   const answer = await request(path, options);
   if (!answer.ok) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
-  return (await answer.json()) as NewChatDefaults;
+  return read(answer);
+}
+
+/** An answer, with nothing chosen for what it leaves out. */
+async function read(answer: Response): Promise<NewChatDefaults> {
+  return { ...NO_DEFAULTS, ...((await answer.json()) as Partial<NewChatDefaults>) };
 }
 
 function sending(body: unknown): RequestInit {
@@ -117,5 +122,5 @@ export async function loadNewChatDefaults(): Promise<NewChatDefaults> {
   const unknown = answer.status === 422;
   if (!answer.ok && !unknown) throw new Error((await answer.text()) || `the app responded ${answer.status}`);
   localStorage.removeItem(NEW_CHAT_DEFAULT);
-  return unknown ? readNewChatDefaults() : ((await answer.json()) as NewChatDefaults);
+  return unknown ? readNewChatDefaults() : read(answer);
 }

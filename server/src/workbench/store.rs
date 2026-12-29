@@ -3325,13 +3325,56 @@ fn belongs_to_its_project(
     /// The items of a page, in the words this build uses.
     fn as_now(&self, session_id: &str, rows: Vec<(i64, Value)>) -> rusqlite::Result<Vec<Value>> {
         let provider = self.provider_of(session_id)?;
-        Ok(rows
+        let mut items: Vec<Value> = rows
             .into_iter()
             .map(|(_, mut item)| {
                 crate::provider_cli::stored(&provider, &mut item);
                 item
             })
-            .collect())
+            .collect();
+        // Backfill missing timestamps on legacy message rows from the message table.
+        let missing_ids: Vec<&str> = items
+            .iter()
+            .filter(|item| {
+                item["kind"] == "message"
+                    && item.get("at").and_then(Value::as_i64).unwrap_or_default() <= 0
+            })
+            .filter_map(|item| item["id"].as_str())
+            .collect();
+        if !missing_ids.is_empty() {
+            let mut times = HashMap::new();
+            let ids_json = serde_json::to_string(&missing_ids).map_err(json_error)?;
+            let mut query = self.connection.prepare_cached(
+                "SELECT message_id, at FROM message
+                 WHERE session_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))",
+            )?;
+            let found = query.query_map(params![session_id, ids_json], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for entry in found {
+                let (message_id, at) = entry?;
+                if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&at) {
+                    let ms = parsed.timestamp_millis();
+                    if ms > 0 {
+                        times.insert(message_id, ms);
+                    }
+                }
+            }
+            for item in &mut items {
+                if item["kind"] == "message"
+                    && item.get("at").and_then(Value::as_i64).unwrap_or_default() <= 0
+                {
+                    if let Some(ms) = item["id"].as_str().and_then(|id| times.get(id)).copied() {
+                        item["at"] = json!(ms);
+                    } else if let Some(written) =
+                        item.get("writtenAt").and_then(Value::as_i64).filter(|ms| *ms > 0)
+                    {
+                        item["at"] = json!(written);
+                    }
+                }
+            }
+        }
+        Ok(items)
     }
 
     /// A fixed-size page of complete visible transcript items, in reading order.

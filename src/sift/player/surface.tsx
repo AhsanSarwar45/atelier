@@ -10,8 +10,9 @@ import { Progress } from '@/components/ui/progress';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { cn } from '@/lib/utils';
 import { usePlayer, type Player } from '@/sift/player/player';
+import type { Pull } from '@/sift/player/sheet';
 
-/** Two taps on this share of the width, at either side, jump. */
+/** Two taps on this share of the width, at either side, jump. Where the player can be pulled down, the middle does that in full screen. */
 const SIDE = 0.35;
 /** The second of two taps comes within this time. */
 const TWICE = 280;
@@ -19,7 +20,7 @@ const JUMP = 10;
 /** After a jump each further tap adds to it, for as long as it is shown. */
 const JUMP_SHOWN = 750;
 /** A finger that moved less than this is tapping. */
-const STILL = 12;
+export const STILL = 12;
 /** A finger that stays longer is not tapping. */
 const LONG = 500;
 /** A slide from the edge of the screen belongs to the phone. */
@@ -55,6 +56,8 @@ interface Press {
     /** How far the finger goes for the whole range. */
     reach: number;
   } | null;
+  /** Whether it may pull the player down, and once it moved, whether it does. */
+  pulls: boolean;
 }
 
 /** An iPhone keeps the volume to its buttons: what a page sets has no effect. */
@@ -124,14 +127,17 @@ interface SurfaceProps {
   onDoubleClick: () => void;
   /** One tap with a finger. */
   onTap: () => void;
+  /** Brings the player down. Without it nothing does. */
+  pull: Pull | null;
 }
 
 /**
  * The image as something to press. With a finger, two taps on a side jump, and
- * in full screen a slide on the left half changes the brightness and one on the
- * right half the volume.
+ * in full screen a slide on the left changes the brightness and one on the right
+ * the volume. On a phone a slide down brings the player down, in full screen one
+ * from the middle.
  */
-export function Surface({ player, full, onClick, onDoubleClick, onTap }: SurfaceProps) {
+export function Surface({ player, full, onClick, onDoubleClick, onTap, pull }: SurfaceProps) {
   const [jump, setJump] = useState<Jump | null>(null);
   const [level, setLevel] = useState<What | null>(null);
   const finger = useRef(false);
@@ -182,6 +188,7 @@ export function Surface({ player, full, onClick, onDoubleClick, onTap }: Surface
     const now = press.current;
     press.current = null;
     if (now?.moved && now.slide) timers.current.level = setTimeout(() => setLevel(null), LEVEL_SHOWN);
+    if (now?.moved && now.pulls) pull?.end();
     return now;
   };
 
@@ -191,11 +198,14 @@ export function Surface({ player, full, onClick, onDoubleClick, onTap }: Surface
     // A second finger makes it neither a tap nor a slide.
     if (!finger.current || !event.isPrimary) return;
     const box = event.currentTarget.getBoundingClientRect();
-    const slides = full && event.clientY - box.top >= EDGE && box.bottom - event.clientY >= EDGE;
+    const inside = event.clientY - box.top >= EDGE && box.bottom - event.clientY >= EDGE;
+    const across = (event.clientX - box.left) / box.width;
+    const pulls = pull !== null && (!full || (inside && across > SIDE && across < 1 - SIDE));
+    const slides = full && inside && !pulls;
     const { volume, muted, brightness } = player.state();
-    const what: What = event.clientX - box.left < box.width / 2 ? 'brightness' : 'volume';
+    const what: What = across < 0.5 ? 'brightness' : 'volume';
     const value = what === 'brightness' ? brightness : muted ? 0 : volume;
-    press.current = { x: event.clientX, y: event.clientY, at: event.timeStamp, moved: false, slide: slides ? { what, value, reach: Math.min(REACH, box.height * SHARE) } : null };
+    press.current = { x: event.clientX, y: event.clientY, at: event.timeStamp, moved: false, pulls, slide: slides ? { what, value, reach: Math.min(REACH, box.height * SHARE) } : null };
   };
 
   const onPointerMove = (event: PointerEvent) => {
@@ -205,13 +215,22 @@ export function Surface({ player, full, onClick, onDoubleClick, onTap }: Surface
       const [across, along] = [Math.abs(event.clientX - now.x), Math.abs(event.clientY - now.y)];
       if (Math.max(across, along) < STILL) return;
       now.moved = true;
-      now.y = event.clientY;
       if (across > along) now.slide = null;
+      now.pulls &&= along > across && event.clientY > now.y;
+      if (now.pulls) {
+        // A flick can be a single move, so all of it counts.
+        now.y += STILL;
+        pull?.move(0, now.at);
+        pull?.move(event.clientY - now.y, event.timeStamp);
+        return;
+      }
+      now.y = event.clientY;
       if (!now.slide) return;
       clearTimeout(timers.current.level);
       setLevel(now.slide.what);
       return;
     }
+    if (now.pulls) pull?.move(event.clientY - now.y, event.timeStamp);
     const { slide } = now;
     if (!slide) return;
     // Kept inside the range, so that turning around at an end answers at once.
@@ -231,7 +250,7 @@ export function Surface({ player, full, onClick, onDoubleClick, onTap }: Surface
       <div
         data-testid="surface"
         // Without this a slide would scroll the page or leave full screen, and two taps would zoom.
-        className={cn('absolute inset-0 select-none', full ? 'touch-none' : 'touch-manipulation')}
+        className={cn('absolute inset-0 select-none', full || pull ? 'touch-none' : 'touch-manipulation')}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

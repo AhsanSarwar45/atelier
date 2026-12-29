@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { UpdateBanner } from '@/components/update-banner';
 import { PRODUCT_NAME } from '@/lib/identity';
+import { SiftWindow } from '@/sift/window';
 import { OpenFromAndroidApp } from '@/workbench/android-app';
 import { Terminals } from '@/workbench/terminal-tabs';
 
@@ -58,7 +59,9 @@ export default function RootLayout({
               a shell is on the bar of every screen that has one, and all of
               them have to find the same window with the same shells in it. */}
           <Terminals>
-            <div className="flex-1">{children}</div>
+            <div className="flex-1">
+              <SiftWindow>{children}</SiftWindow>
+            </div>
           </Terminals>
           <NoticeStack>
             <ProviderUpdateBanner />

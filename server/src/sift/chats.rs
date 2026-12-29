@@ -153,8 +153,12 @@ pub async fn start(Extension(sift): On, Path(id): Path<String>, Json(mut message
     message.check()?;
     let video = sift.chat_video(&id)?;
     let mut fields = Map::new();
-    for name in ["provider", "profileId", "model", "effort", "permissionMode"] {
-        if let Some(value) = message.fields.remove(name).filter(Value::is_string) {
+    // What the user chose for the chat before writing its first message.
+    for (name, fits) in [
+        ("provider", Value::is_string as fn(&Value) -> bool), ("profileId", Value::is_string), ("model", Value::is_string), ("effort", Value::is_string),
+        ("permissionMode", Value::is_string), ("autoApprove", Value::is_boolean), ("workers", Value::is_object),
+    ] {
+        if let Some(value) = message.fields.remove(name).filter(fits) {
             fields.insert(name.into(), value);
         }
     }

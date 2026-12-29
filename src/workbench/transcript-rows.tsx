@@ -13,7 +13,7 @@
  */
 'use client';
 
-import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 
 import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Eye, Grid3x3, Hand, MessageSquare, MessagesSquare, RotateCcw, Users, Workflow } from 'lucide-react';
@@ -42,6 +42,7 @@ import { DiffTable } from '@/workbench/diff-table';
 import { forHowLong } from '@/workbench/elapsed';
 import type { TranscriptTool } from '@/workbench/fold';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ItemTime, timestampOf } from '@/workbench/item-time';
 import { diffLines, hunksToRows } from '@/workbench/line-diff';
 import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
 import { useMessageActions } from '@/workbench/message-menu';
@@ -56,6 +57,7 @@ import { lookOf, markOf } from '@/workbench/system-message-style';
 import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/system-messages';
 import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { useLatestItem, type TranscriptItem } from '@/workbench/use-session';
+import { whenItAppeared } from '@/workbench/when';
 
 /**
  * Before and after in two columns, with only the lines that differ marked, and
@@ -549,6 +551,7 @@ export const ToolRow = memo(function ToolRow({
             )
           )}
           <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
+          <ItemTime at={timestampOf(item)} />
         </Row>
         {/* What the subagent this call started is doing NOW, in its own words.
             Only while it is still going: once the call is over, what it did is
@@ -627,6 +630,7 @@ export const SystemMessageLine = memo(
     const look = lookOf(row.family);
     const Mark = markOf(row.family);
     const opens = opensOn(row);
+    const latestAt = row.lines[row.lines.length - 1]?.at;
     return (
       <div
         data-testid="note-row"
@@ -668,6 +672,7 @@ export const SystemMessageLine = memo(
               {/* Where a command says OK or FAILED, this says which of the six it
                   is — so the colour is never the only thing carrying it. */}
               <span className="ml-auto shrink-0 uppercase tracking-wide">{row.family}</span>
+              <ItemTime at={latestAt} />
             </Row>
           </Tooltip>
           {/* Said plainly, with the way out beside it: the provider's own
@@ -675,14 +680,17 @@ export const SystemMessageLine = memo(
               has to be signed in again (bw-lep5.1). */}
           {NEEDS_SIGNING_IN.has(row.kind) && row.current && <ChatSignIn />}
           {open &&
-            row.lines.map((line, i) => (
-              <Body
-                key={i}
-                label={row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}
-                text={line.body ?? line.text}
-                testId="note-body"
-              />
-            ))}
+            row.lines.map((line, i) => {
+              const lineWhen = line.at ? ` · ${whenItAppeared(new Date(line.at).toISOString())}` : '';
+              return (
+                <Body
+                  key={i}
+                  label={`${row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}${lineWhen}`}
+                  text={line.body ?? line.text}
+                  testId="note-body"
+                />
+              );
+            })}
         </Panel>
       </div>
     );
@@ -699,7 +707,7 @@ function sameRow(a: MachineRow, b: MachineRow): boolean {
     a.rank === b.rank &&
     a.current === b.current &&
     a.lines.length === b.lines.length &&
-    a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body)
+    a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body && line.at === b.lines[i]?.at)
   );
 }
 /**
@@ -741,6 +749,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
         <Brain className="h-3.5 w-3.5 shrink-0" />
         <span className="shrink-0">{item.done ? 'Thought' : 'Thinking'}</span>
         {!open && <span className="truncate font-normal normal-case opacity-70">{firstLine}</span>}
+        <ItemTime at={timestampOf(item)} className="ml-auto" />
       </Row>
       {open && (
         <div className="mt-1 border-l-2 border-border/60 pl-3">
@@ -952,7 +961,7 @@ const MessageRow = memo(function MessageRow({
 }) {
   const sentBy = item.parentId;
   const rail = useRail();
-  // Right-click, or the Message actions button on a phone, for what can be
+  // Right-click, or the corner timestamp button on a phone, for what can be
   // done with it (bw-yszdw).
   const actions = useMessageActions(item);
   // A message box holds only words. Every widget (a task card, a chart, a
@@ -961,7 +970,7 @@ const MessageRow = memo(function MessageRow({
   // wrote it into a reply.
   const files = shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images);
   const box = cn(
-    'rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
+    'relative rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
     item.role === 'user'
       ? 'border-l-2 border-primary/70 bg-primary/15'
       : 'border-r-2 border-muted-foreground/40 bg-muted/40',
@@ -1012,6 +1021,8 @@ const MessageRow = memo(function MessageRow({
         onLook={onLook}
         box={box}
         head={files.length > 0 ? <AttachmentGrid key="files" files={files} onLook={onLook} /> : null}
+        stamp={actions.stamp}
+        stampWidth={actions.stampWidth}
       />
     </div>
     {/* Beside the box, not in it: the menu is portalled out of the page but
@@ -1086,7 +1097,7 @@ function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automa
  * line with a mark for who sent it, not as a message they typed. What the agent
  * was told in full is on hover, and under the line when it is unfolded.
  */
-const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full, mentions }: { id: string; automated: Automated; full: string; mentions: Mentions }) {
+const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full, mentions, at }: { id: string; automated: Automated; full: string; mentions: Mentions; at: number | null }) {
   const [open, setOpen] = useState(false);
   const body = useMemo(() => automatedBody(full, automated.lines[0] ?? ''), [full, automated.lines]);
   const marks = automated.lines.map((line) => markFor(automated.kind, line));
@@ -1107,6 +1118,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
             );
           })}
         </div>
+        <ItemTime at={at} />
         <Button type="button" variant="ghost" size="none" data-testid="automated-message-toggle" aria-expanded={open}
           aria-label={open ? 'Hide full message' : 'Show full message'}
           className="size-4 shrink-0 text-muted-foreground" onClick={() => setOpen((o) => !o)}>
@@ -1228,7 +1240,7 @@ function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook
 const RICH_BLOCK = /```(atelier-widget|atelier-image-compare)\s*\n([\s\S]*?)\n```/g;
 
 /** Keeps a rich block where it was written instead of hoisting every visual above the prose. */
-function RichMessageContent({ item, mentions, onLook, box, head }: {
+function RichMessageContent({ item, mentions, onLook, box, head, stamp, stampWidth }: {
   item: Extract<TranscriptItem, { kind: 'message' }>;
   mentions: Mentions;
   onLook: OnLook;
@@ -1236,6 +1248,10 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
   box: string;
   /** What heads the first box: the message's attachments, if any. */
   head: ReactNode;
+  /** The corner timestamp (or touch menu trigger), placed once at the end. */
+  stamp: ReactNode;
+  /** Reserved inline width on the last line of prose for `stamp`. */
+  stampWidth: string;
 }) {
   // Each part is words, drawn in a message box, or a widget, drawn on its own.
   const parts: Array<{ words: boolean; node: ReactNode }> = [];
@@ -1288,10 +1304,10 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
   span(textAt, visibleText.length);
 
   // Words that run together share one box; a widget ends it.
-  const drawnParts: ReactNode[] = [];
+  const entries: Array<{ kind: 'box'; nodes: ReactNode[] } | { kind: 'widget'; node: ReactNode }> = [];
   let run: ReactNode[] = head ? [head] : [];
   const close = () => {
-    if (run.length) drawnParts.push(<div key={`box-${drawnParts.length}`} data-testid="message-box" className={box}>{run}</div>);
+    if (run.length) entries.push({ kind: 'box', nodes: run });
     run = [];
   };
   for (const { words: isWords, node } of parts) {
@@ -1299,10 +1315,38 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
       run.push(node);
     } else {
       close();
-      drawnParts.push(node);
+      entries.push({ kind: 'widget', node });
     }
   }
   close();
+
+  const last = entries[entries.length - 1];
+  const stampStyle = stamp ? ({ '--message-stamp-w': stampWidth } as CSSProperties) : undefined;
+  const drawnParts: ReactNode[] = entries.map((entry, index) => {
+    if (entry.kind === 'widget') return entry.node;
+    const carriesStamp = Boolean(stamp) && index === entries.length - 1;
+    return (
+      <div
+        key={`box-${index}`}
+        data-testid="message-box"
+        data-has-stamp={carriesStamp ? '' : undefined}
+        style={carriesStamp ? stampStyle : undefined}
+        className={box}
+      >
+        {entry.nodes}
+        {carriesStamp && stamp}
+      </div>
+    );
+  });
+  // A message ending in a widget has no trailing box, so the stamp sits in a
+  // thin right-aligned strip right after the widget.
+  if (stamp && (!last || last.kind !== 'box')) {
+    drawnParts.push(
+      <div key="stamp-strip" data-testid="widget-stamp-strip" className="flex justify-end">
+        {stamp}
+      </div>,
+    );
+  }
   return <>{drawnParts}</>;
 }
 
@@ -1346,7 +1390,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     default: {
       // What Atelier sent into the chat on its own is a line, not their message.
       const automated = item.kind === 'message' ? automatedOf(item) : null;
-      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} />;
+      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} at={timestampOf(item)} />;
       return <MessageRow item={item} mentions={mentions} onLook={onLook} />;
     }
   }

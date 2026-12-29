@@ -1,10 +1,9 @@
 /** Sift's five sections under its top bar. */
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback } from 'react';
 
 import { Tabs, TabsContent } from '@/components/ui/tabs';
-import { PRODUCT_NAME } from '@/lib/identity';
 import { cn } from '@/lib/utils';
 import { useAddress, type Address, type View } from '@/sift/address';
 import { Frame } from '@/sift/bar';
@@ -13,6 +12,7 @@ import { Library } from '@/sift/library';
 import { SearchField } from '@/sift/search';
 import { ABOVE_SECTIONS, SECTIONS, SectionTabs } from '@/sift/sections';
 import { Notices, Status } from '@/sift/status';
+import { useTitle } from '@/sift/title';
 import { Topics } from '@/sift/topics';
 import { AllVideos, ForYou } from '@/sift/videos';
 
@@ -35,11 +35,9 @@ export function Home() {
   const section = useAddress();
   const { view, creator, q, sort } = section.address;
   const { open, choose } = section;
-  const label = SECTIONS.find((one) => one.view === view)?.label;
-  useEffect(() => {
-    // A creator's page names itself.
-    if (!creator) document.title = `${label} | ${PRODUCT_NAME}`;
-  }, [label, creator]);
+  const label = SECTIONS.find((one) => one.view === view)!.label;
+  // A creator's page names itself.
+  useTitle(creator ? null : label);
 
   const creators = view === 'creators' && !creator;
   const here = creators || view === 'all';

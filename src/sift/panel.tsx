@@ -3,14 +3,13 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { useSearchParams } from 'next/navigation';
-
 import { MessageSquare, ScrollText, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import type { ChangeAddress } from '@/sift/paths';
 
 export const PANELS = [
   { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -21,8 +20,7 @@ export type PanelId = (typeof PANELS)[number]['id'];
 const named = (text: string | null): PanelId | null => PANELS.find(({ id }) => id === text)?.id ?? null;
 
 /** The open panel, which the address names. It changes in the frame of the press. */
-export function usePanel() {
-  const params = useSearchParams();
+export function usePanel(params: URLSearchParams, onAddress: ChangeAddress) {
   const [open, setOpen] = useState(() => named(params.get('panel')));
   /** The button that opened it gets the focus back. */
   const from = useRef<HTMLElement | null>(null);
@@ -31,24 +29,20 @@ export function usePanel() {
     if (button) from.current = button;
     pressed.current = !!button;
     setOpen(next);
-    const address = new URL(window.location.href);
-    if (next) address.searchParams.set('panel', next);
-    else address.searchParams.delete('panel');
-    window.history.replaceState(null, '', address);
-  }, []);
+    onAddress((address) => (next ? address.set('panel', next) : address.delete('panel')));
+  }, [onAddress]);
   const close = useCallback(() => {
     show(null);
     from.current?.focus({ preventScroll: true });
   }, [show]);
 
   // Another video keeps the panel open, and its address says so.
-  const id = params.get('id');
   useEffect(() => {
     setOpen((now) => {
-      if (now && !new URLSearchParams(window.location.search).get('panel')) queueMicrotask(() => show(now));
+      if (now && !params.get('panel')) queueMicrotask(() => show(now));
       return now;
     });
-  }, [id, show]);
+  }, [params, show]);
   /** Whether the user has just opened it, so that its input takes the focus; answers yes once. A touch screen would open its keyboard. */
   const takeFocus = useCallback(() => {
     const take = pressed.current && window.matchMedia('(pointer: fine)').matches;
@@ -71,7 +65,7 @@ export function PanelButtons({ open, show, close }: ReturnType<typeof usePanel>)
   );
 }
 
-export function SidePanel({ open, show, close, children }: ReturnType<typeof usePanel> & { children: Record<PanelId, ReactNode> }) {
+export function SidePanel({ open, show, close, hidden, children }: ReturnType<typeof usePanel> & { /** Kept as it is, but not shown. */ hidden: boolean; children: Record<PanelId, ReactNode> }) {
   if (!open) return null;
   const onKeyDown = (event: KeyboardEvent) => {
     // An open menu in the panel closes first.
@@ -83,7 +77,10 @@ export function SidePanel({ open, show, close, children }: ReturnType<typeof use
     <aside
       aria-label={PANELS.find(({ id }) => id === open)?.label}
       onKeyDown={onKeyDown}
-      className="absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default xl:w-[28rem]"
+      className={cn(
+        'absolute inset-x-0 bottom-0 top-[--player-height] z-10 flex min-h-0 flex-col border-t border-t-default bg-surface-base lg:static lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-t-0 lg:border-l-default xl:w-[28rem]',
+        hidden && 'invisible',
+      )}
     >
       <Tabs value={open} onValueChange={(next) => show(named(next))} className="flex min-h-0 flex-1 flex-col">
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-b-default pr-1.5">

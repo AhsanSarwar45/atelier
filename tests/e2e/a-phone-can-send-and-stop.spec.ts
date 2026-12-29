@@ -17,8 +17,8 @@ import type { WbpEvent } from '../../src/workbench/protocol';
  *   bw-ad3r.5  the chooser was `display: none`, so the paperclip reached
  *              nothing on a phone — a browser will not open its chooser for a
  *              control that was never laid out.
- *   bw-ad3r.7  a file that is not an image now goes into the message input as a
- *              fenced block naming it, rather than being turned away.
+ *   bw-ad3r.7  a file that is not an image is attached under its name, rather
+ *              than being turned away.
  *   bw-ad3r.10 a running command could only be stopped with a Ctrl key, which a
  *              phone does not have; the strip carries the interrupt now.
  *   bw-ad3r.14 scrolling back announced every page, so the notice blinked on
@@ -194,21 +194,35 @@ test('a tap on the paperclip opens a chooser, and both an image and a file land 
     await shoot(page, '01-a-tap-attached-an-image');
 
     // ---- 2. A file that is not an image. ------------------------------
-    // Through the same input, by the same tap: what it leaves behind is words
-    // in the message input, which is what the user sends (bw-ad3r.7).
+    // Through the same input, by the same tap: it is attached beside the image
+    // under its own name (bw-oamr.6).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
     await attach.tap();
     await (await again).setFiles(NOTES);
-    const written = page.getByTestId('composer');
-    await expect.poll(() => written.inputValue(), { timeout: WAIT }).toContain('notes.txt:');
-    const draft = await written.inputValue();
-    expect(draft, 'the file goes in as a fenced block named after itself, fenced by its own kind').toContain(
-      'notes.txt:\n```txt\nthe first line of the attached file\nthe second line of it\n```',
-    );
+    await expect(page.getByTestId('composer-image-badge')).toHaveText(['shot.png', 'notes.txt'], { timeout: WAIT });
+    await expect(page.getByTestId('attachment-thumb')).toHaveCount(2);
     await expect(page.getByTestId('send-error'), 'and nothing was refused').toHaveCount(0);
-    // The image is still attached beside it: one tray, two kinds of thing.
-    await expect(page.getByTestId('attachment-thumb')).toBeVisible();
-    await shoot(page, '02-a-file-became-a-fenced-block');
+    await shoot(page, '02-a-file-is-attached');
+
+    // ---- 3. A photo. ---------------------------------------------------
+    // `capture` is what makes a phone, and the Android app, open the camera
+    // and not its files.
+    const camera = page.getByRole('button', { name: 'Take a photo' });
+    for (const width of [360, PHONE.width]) {
+      await page.setViewportSize({ ...PHONE, width });
+      await expect(camera).toBeVisible();
+      const row = await camera.evaluate((el) => ({ holds: el.parentElement!.scrollWidth, wide: el.parentElement!.clientWidth }));
+      expect(row.holds, `the row fits at ${width}px`).toBeLessThanOrEqual(row.wide);
+    }
+    for (const count of [3, 4]) {
+      const opened = page.waitForEvent('filechooser', { timeout: WAIT });
+      await camera.tap();
+      const photo = await opened;
+      expect(await photo.element().evaluate((el: HTMLInputElement) => [el.accept, el.getAttribute('capture'), el.multiple])).toEqual(['image/*', 'environment', false]);
+      await photo.setFiles(IMAGE);
+      await expect(page.getByTestId('attachment-thumb'), 'the same photo can be taken twice').toHaveCount(count, { timeout: WAIT });
+    }
+    await shoot(page, '02-a-photo-is-attached');
   } finally {
     await request.delete(`/api/projects/${project.id}`).catch(() => undefined);
     rmSync(FIXTURE, { recursive: true, force: true });

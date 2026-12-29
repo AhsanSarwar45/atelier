@@ -28,6 +28,8 @@ import org.json.JSONObject
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class ServerPage(activity: Activity, val server: String, private val owner: Owner) {
     interface Owner {
+        /** A page begins to load, in place of the one before. */
+        fun loading()
         fun visited(url: String)
         fun loaded()
         fun unreachable()
@@ -112,6 +114,7 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
 
         override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
             page = null
+            owner.loading()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

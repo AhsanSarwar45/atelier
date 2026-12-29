@@ -77,6 +77,10 @@ export interface TranscriptMessage {
   comparisons?: ImageComparison[];
   widgets?: ChatWidget[];
   done: boolean;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
+  /** Epoch milliseconds when a queued user prompt was originally written. */
+  writtenAt?: number;
   /** Set when a subagent said this — the row nests under the call that started it. */
   parentId: string | null;
   /**
@@ -107,6 +111,8 @@ export interface TranscriptThinking {
   id: string;
   text: string;
   done: boolean;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   /** Set when a subagent was working this out, not the agent you are talking to. */
   parentId: string | null;
   execution?: ExecutionContext;
@@ -129,6 +135,8 @@ export interface TranscriptTool {
    */
   startedAt?: number;
   endedAt?: number;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   /**
    * What the subagent this call started is doing NOW, in its own words. Null on
    * every other kind of call, and on a subagent call until the first summary
@@ -197,6 +205,8 @@ export interface TranscriptNote {
   noteKind: string;
   text: string;
   body: string | null;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   /** What its switch is called in the message filter; `noteKind` is read when absent. */
   label?: string;
   /** How it is drawn and who it is for, settled by the provider's adapter (bw-iiv6). */
@@ -208,6 +218,8 @@ export interface TranscriptAsk {
   kind: 'ask';
   id: string;
   toolName: string;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   /** The MCP server the tool belongs to, when it belongs to one. */
   mcp?: McpCall;
   title: string;
@@ -245,6 +257,9 @@ export interface TranscriptQuestion {
   blocking: boolean;
   questions: QuestionField[];
   answers: QuestionAnswer[] | null;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
+  askedAt?: number;
   /**
    * Closed with no answer: the user sent a message instead, or the turn
    * stopped. Without it a closed question read as one still open, and its
@@ -264,6 +279,9 @@ export interface TranscriptPlan {
   status: PlanStatus;
   actionId: string | null;
   feedback: string | null;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
+  askedAt?: number;
   parentId: string | null;
   askedBy: string | null;
   execution?: ExecutionContext;
@@ -273,6 +291,8 @@ export interface TranscriptNotice {
   kind: 'notice';
   id: string;
   text: string;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   /** Which family it is drawn as; absent on a chat recorded before there were families. */
   family?: MachineFamily;
   /** Who it is for; absent on a chat recorded before there were audiences (bw-6jq5). */
@@ -282,6 +302,8 @@ export interface TranscriptNotice {
 export interface TranscriptProviderMessage {
   kind: 'provider_message';
   id: string;
+  /** Epoch milliseconds when this item was created. */
+  at?: number;
   signal: ProviderMessageSignal;
 }
 
@@ -632,6 +654,11 @@ function closeSignInRequests(items: TranscriptItem[]): TranscriptProviderMessage
   return closed;
 }
 
+function eventAt(e: { at?: string }): { at: number } | Record<string, never> {
+  const ms = e.at ? Date.parse(e.at) : NaN;
+  return Number.isFinite(ms) && ms > 0 ? { at: ms } : {};
+}
+
 const noteOf = (e: Extract<WbpEvent, { type: 'note' }>): TranscriptNote => ({
   kind: 'note',
   id: e.noteId,
@@ -642,6 +669,7 @@ const noteOf = (e: Extract<WbpEvent, { type: 'note' }>): TranscriptNote => ({
   family: e.family,
   audience: e.audience,
   ...(e.label ? { label: e.label } : {}),
+  ...eventAt(e),
 });
 
 /** Applies one event to the view. Pure, so replay and live tail agree by construction. */
@@ -715,6 +743,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           ...(e.composedHere ? { composedHere: true } : {}),
           ...(e.from ? { from: e.from } : {}),
           ...(e.execution ? { execution: e.execution } : {}),
+          ...eventAt(e),
         },
       ];
       return next;
@@ -767,6 +796,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               kind: 'thinking', id: e.messageId, text: e.text, done: false,
               parentId: e.parentToolCallId ?? null,
               ...(e.execution ? { execution: e.execution } : {}),
+              ...eventAt(e),
             },
           ];
       return next;
@@ -794,6 +824,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         seconds: 0,
         startedAt: Date.parse(e.at) || 0,
         endedAt: 0,
+        ...eventAt(e),
         summary: null,
         parentId: e.parentToolCallId,
         ...(e.execution ? { execution: e.execution } : {}),
@@ -828,6 +859,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
                   // (projection.rs agrees).
                   startedAt: it.startedAt || row.startedAt,
                   endedAt: it.endedAt ?? 0,
+                  ...(it.at || row.at ? { at: it.at || row.at } : {}),
                 }
               : it,
           )
@@ -1054,6 +1086,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           parentId: e.parentToolCallId ?? null,
           ...(e.execution ? { execution: e.execution } : {}),
           askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
+          ...eventAt(e),
         },
       ];
       next.agents = nowWaiting(view.agents, e.parentToolCallId ?? null, true);
@@ -1074,6 +1107,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
         answers: null, parentId: e.parentToolCallId ?? null,
         askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
         ...(e.execution ? { execution: e.execution } : {}),
+        ...eventAt(e),
       }];
       next.agents = nowWaiting(view.agents, e.parentToolCallId ?? null, true);
       return next;
@@ -1105,6 +1139,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(view.agents, e.parentToolCallId ?? null),
           ...(e.execution ? { execution: e.execution } : {}),
+          ...eventAt(e),
           },
         ];
       }
@@ -1170,7 +1205,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'notice':
-      next.items = [...next.items, { kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience }];
+      next.items = [...next.items, { kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience, ...eventAt(e) }];
       return next;
 
     // What follows replaces what came before: a chat re-read under a newer
@@ -1205,8 +1240,8 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
  */
 
 /** A notice as its own row, named by where it happened, like `notice-<seq>`. */
-function providerMessageRow(e: { seq: number; signal: ProviderMessageSignal }): TranscriptItem {
-  return { kind: 'provider_message', id: `provider-message-${e.seq}`, signal: e.signal };
+function providerMessageRow(e: { seq: number; at?: string; signal: ProviderMessageSignal }): TranscriptItem {
+  return { kind: 'provider_message', id: `provider-message-${e.seq}`, signal: e.signal, ...eventAt(e) };
 }
 
 /**
@@ -1299,6 +1334,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           ...(e.composedHere ? { composedHere: true } : {}),
           ...(e.from ? { from: e.from } : {}),
           ...(e.execution ? { execution: e.execution } : {}),
+          ...eventAt(e),
         });
         break;
 
@@ -1354,6 +1390,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
             done: false,
             parentId: e.parentToolCallId ?? null,
             ...(e.execution ? { execution: e.execution } : {}),
+            ...eventAt(e),
           });
         } else {
           (items[at] as TranscriptThinking).text += e.text;
@@ -1397,6 +1434,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           seconds: 0,
           startedAt: Date.parse(e.at) || 0,
           endedAt: 0,
+          ...eventAt(e),
           summary: null,
           parentId: e.parentToolCallId,
           ...(e.execution ? { execution: e.execution } : {}),
@@ -1422,6 +1460,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
             ...(was.images ? { images: was.images } : {}),
             startedAt: was.startedAt || row.startedAt,
             endedAt: was.endedAt ?? 0,
+            ...(was.at || row.at ? { at: was.at || row.at } : {}),
           };
         }
         break;
@@ -1622,6 +1661,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           chosen: null,
           parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(agents, e.parentToolCallId ?? null),
+          ...eventAt(e),
         });
         waited(agents, e.parentToolCallId ?? null, true);
         break;
@@ -1643,6 +1683,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           answers: null, parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(agents, e.parentToolCallId ?? null),
           ...(e.execution ? { execution: e.execution } : {}),
+          ...eventAt(e),
         });
         waited(agents, e.parentToolCallId ?? null, true);
         break;
@@ -1675,6 +1716,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
               parentId: e.parentToolCallId ?? null,
               askedBy: briefOf(agents, e.parentToolCallId ?? null),
               ...(e.execution ? { execution: e.execution } : {}),
+              ...eventAt(e),
             });
           }
           waited(agents, e.parentToolCallId ?? null, true);
@@ -1733,7 +1775,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         break;
 
       case 'notice':
-        items.push({ kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience });
+        items.push({ kind: 'notice', id: `notice-${e.seq}`, text: e.text, family: e.family, audience: e.audience, ...eventAt(e) });
         break;
 
       case 'transcript.reset':

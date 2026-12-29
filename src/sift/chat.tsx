@@ -19,8 +19,10 @@ import { Loading } from '@/sift/guard';
 import { useStatus } from '@/sift/live';
 import type { Player } from '@/sift/player/player';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
+import type { FreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { useChatNames } from '@/workbench/live';
 import { newId } from '@/workbench/protocol';
+import type { ProviderInfo } from '@/workbench/providers';
 import { useSynced } from '@/workbench/synced';
 import { prefillChat } from '@/workbench/tasks/composer-prefill';
 import { focusComposer } from '@/workbench/tasks/new-task';
@@ -29,6 +31,9 @@ const loadChat = () => import('@/workbench/chat-tab');
 const ChatTab = dynamic(loadChat, { ssr: false, loading: Loading });
 /** Has the chat ready before its panel is opened. */
 export const prepareChat = () => void loadChat().catch(() => {});
+
+/** A video's chat starts with full access, as the server starts it (server/src/sift/chats.rs). */
+const fullAccess = (provider: ProviderInfo) => provider.modes.find((mode) => mode.asks === 'never')?.id;
 
 const SUGGESTIONS = ['Summarize this video.', 'Explain what is said now.', 'Which claims are weak?'];
 
@@ -75,12 +80,12 @@ function Chats({ player, video, chats, project, refetch, takeFocus }: {
   const fresh = !made.includes(id) && !chats.some((chat) => chat.id === id);
   useEffect(() => void shown.set(video.id, id), [video.id, id]);
 
-  const send = useSteadyCallback(async (message: ChatMessage) => {
+  const send = useSteadyCallback(async (message: ChatMessage, settings?: FreshChatSettings) => {
     const { sessionId, ...rest } = message;
     const body = { ...rest, at: player.at() };
     if (creating.current?.id === sessionId) await creating.current.done;
     else if (fresh) {
-      const done = api.startChat(video.id, { ...body, sessionId });
+      const done = api.startChat(video.id, { ...settings, ...body, sessionId });
       creating.current = { id: sessionId, done };
       try {
         await done;
@@ -101,6 +106,7 @@ function Chats({ player, video, chats, project, refetch, takeFocus }: {
     () => ({
       fresh,
       send,
+      startMode: fullAccess,
       times: { until, go },
       empty: (
         <EmptyState className="px-2 py-8" icon={<MessageSquareText />} title="Ask about this video" description="The agent gets the video, the current time and what is said around it.">

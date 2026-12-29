@@ -14,6 +14,7 @@ import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { PermissionCard, PlanProposalCard, QuestionCard } from '@/workbench/ask-cards';
+import { timestampOf } from '@/workbench/item-time';
 import { PinFold, PinRow } from '@/workbench/pin-row';
 import { GrantBadge, grantTimeLeft, isAsking, isLive, RootGrantDetails, useRootGrant } from '@/workbench/root-access/root-grant-card';
 import { ProposalActions, TaskOwnerActions } from '@/workbench/tasks/task-actions';
@@ -46,6 +47,7 @@ export function AskAnswers({ ask, sessionId, says }: { ask: Ask; sessionId: stri
           sentBy={ask.parentId}
           askedBy={ask.askedBy}
           says={says}
+          at={pinned ? undefined : timestampOf(ask)}
         />
       );
     case 'question':

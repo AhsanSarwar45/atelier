@@ -30,6 +30,8 @@ export interface PendingSend {
   id: string;
   text: string;
   images: ImagePayload[];
+  /** Epoch milliseconds when the user sent this message. */
+  at?: number;
 }
 
 /** Where the user's unrecorded lines are drawn. */
@@ -65,7 +67,10 @@ export function linesInFlight(
  * changes nothing on the screen. A row that announced itself as unsent would
  * put a flicker in the common case — the send that works — to mark the rare one.
  */
-function drawnAsSent(line: Pick<PendingSend, 'id' | 'text' | 'images'>): TranscriptMessage {
+function drawnAsSent(
+  line: Pick<PendingSend, 'id' | 'text' | 'images' | 'at'> & { queuedAt?: string },
+): TranscriptMessage {
+  const at = line.at ?? (line.queuedAt ? Date.parse(line.queuedAt) : undefined);
   return {
     kind: 'message',
     id: line.id,
@@ -75,6 +80,7 @@ function drawnAsSent(line: Pick<PendingSend, 'id' | 'text' | 'images'>): Transcr
     done: true,
     parentId: null,
     composedHere: true,
+    ...(typeof at === 'number' && Number.isFinite(at) && at > 0 ? { at } : {}),
   };
 }
 
