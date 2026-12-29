@@ -17,7 +17,7 @@ import { createContext, forwardRef, useContext, useEffect, useState, type ReactN
 
 import Link from 'next/link';
 
-import { Menu, Settings, SquareTerminal } from 'lucide-react';
+import { ArrowLeftRight, Menu, Settings, SquareTerminal } from 'lucide-react';
 
 import { GlobalSettingsButton } from '@/components/global-settings-button';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
 import { SiftLink, SiftMenuItem } from '@/sift/menu';
+import { tellAndroidApp, useInsideAndroidApp } from '@/workbench/android-app';
 import { useTerminalShells } from '@/workbench/terminal-shells';
 
 interface Slot {
@@ -70,6 +71,14 @@ function TerminalButton() {
   return <ToolButton icon={<SquareTerminal />} label="Terminal" onClick={show} data-testid="open-terminal" />;
 }
 
+/** Opens the Android app's list of servers. Only there: a browser has an address bar. */
+const switchServer = () => void tellAndroidApp({ type: 'switch-server' });
+
+function SwitchServerButton() {
+  if (!useInsideAndroidApp()) return null;
+  return <ToolButton icon={<ArrowLeftRight />} label="Switch server" onClick={switchServer} data-testid="switch-server" />;
+}
+
 /** The links to the app's own pages, for every bar. */
 export function AppLinks() {
   return <SiftLink />;
@@ -86,6 +95,7 @@ export function AppLinks() {
  */
 function ShellMenu({ settings, pages }: { settings: string; pages: boolean }) {
   const { show } = useTerminalShells();
+  const insideApp = useInsideAndroidApp();
   return (
     <HamburgerMenu data-testid="shell-menu" contentTestId="shell-menu-items" className="w-44">
       {pages && <SiftMenuItem />}
@@ -97,6 +107,11 @@ function ShellMenu({ settings, pages }: { settings: string; pages: boolean }) {
           <Settings aria-hidden="true" /> Settings
         </Link>
       </DropdownMenuItem>
+      {insideApp && (
+        <DropdownMenuItem data-testid="shell-menu-switch-server" onSelect={switchServer}>
+          <ArrowLeftRight aria-hidden="true" /> Switch server
+        </DropdownMenuItem>
+      )}
     </HamburgerMenu>
   );
 }
@@ -123,6 +138,7 @@ export function ShellLinks({
       <div className="hidden items-center gap-1 md:flex">
         {pages && <AppLinks />}
         <TerminalButton />
+        <SwitchServerButton />
         <GlobalSettingsButton href={settings} />
       </div>
       <div className="md:hidden">

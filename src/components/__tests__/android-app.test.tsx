@@ -1,0 +1,241 @@
+/**
+ * What the web page does when it is shown by Atelier's Android app, and what
+ * it offers a phone that does not have the app yet.
+ *
+ * The app adds one object to the page, `window.AtelierApp`, which takes and
+ * sends messages as JSON text. It is the only thing faked here, with the
+ * server and the browser's push service. The app's own side of the same
+ * messages is tested in `android/app/src/test`.
+ */
+import { readFileSync } from 'node:fs';
+
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { NotificationSettings } from '@/components/settings/notification-settings';
+import { Shell } from '@/components/shell';
+import { Terminals } from '@/workbench/terminal-tabs';
+
+type Message = { type: string; [field: string]: unknown };
+
+const APK = 'application/vnd.android.package-archive';
+
+/** What the page asked the server for, as "METHOD path". */
+let asked: string[];
+let apk: string | null;
+let testSent: number | null;
+
+beforeEach(() => {
+  asked = [];
+  apk = APK;
+  testSent = 1;
+  localStorage.clear();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  }));
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input instanceof Request ? input.url : input), location.href).pathname;
+    asked.push(`${init?.method ?? 'GET'} ${path}`);
+    if (path === '/atelier.apk') return new Response(null, { headers: { 'content-type': apk ?? 'text/html' } });
+    if (path === '/api/push/test') {
+      return testSent === null
+        ? new Response('The notification could not be sent.', { status: 500 })
+        : Response.json({ sent: testSent });
+    }
+    return Response.json([]);
+  });
+});
+
+afterEach(() => {
+  delete (window as unknown as { AtelierApp?: unknown }).AtelierApp;
+  vi.unstubAllGlobals();
+});
+
+/** The page as the Android app shows it. Returns what the page sent the app. */
+function insideTheApp(status: Record<string, unknown> = {}): Message[] {
+  const sent: Message[] = [];
+  const target = new EventTarget();
+  const app = Object.assign(target, {
+    onmessage: null as ((event: MessageEvent) => void) | null,
+    postMessage(text: string) {
+      const message = JSON.parse(text) as Message;
+      sent.push(message);
+      if (message.type !== 'status') return;
+      const data = JSON.stringify({ type: 'status', version: 1, notifications: 'on', background: true, ...status });
+      queueMicrotask(() => {
+        const event = new MessageEvent('message', { data });
+        app.onmessage?.(event);
+        target.dispatchEvent(event);
+      });
+    },
+  });
+  (window as unknown as { AtelierApp: unknown }).AtelierApp = app;
+  return sent;
+}
+
+const drawShell = () =>
+  render(<Terminals><Shell bar={<span>corsetta</span>}><div>the work</div></Shell></Terminals>);
+
+/** Opens the phone's top-right menu from the keyboard. */
+async function openMenu() {
+  fireEvent.keyDown(screen.getByTestId('shell-menu'), { key: 'Enter' });
+  return screen.findByTestId('shell-menu-items');
+}
+
+const kinds = (sent: Message[]) => sent.map((message) => message.type);
+
+describe('the top-right menu', () => {
+  it('has Switch server inside the Android app', async () => {
+    const sent = insideTheApp();
+    drawShell();
+    const item = within(await openMenu()).getByRole('menuitem', { name: 'Switch server' });
+    expect(item.querySelector('svg'), 'the item has no icon').not.toBeNull();
+    fireEvent.click(item);
+    expect(kinds(sent)).toContain('switch-server');
+  });
+
+  it('opens Switch server with the keyboard', async () => {
+    const sent = insideTheApp();
+    drawShell();
+    const item = within(await openMenu()).getByRole('menuitem', { name: 'Switch server' });
+    item.focus();
+    fireEvent.keyDown(item, { key: 'Enter' });
+    expect(kinds(sent)).toContain('switch-server');
+  });
+
+  it('has Switch server on a wide screen too', async () => {
+    const sent = insideTheApp();
+    drawShell();
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch server' }));
+    expect(kinds(sent)).toContain('switch-server');
+  });
+
+  it('has no Switch server in a browser', async () => {
+    drawShell();
+    const menu = await openMenu();
+    // The rest of the menu is unchanged.
+    expect(within(menu).getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByText('Switch server')).toBeNull();
+    // And the app that would show it exists.
+    expect(readFileSync('src/components/shell.tsx', 'utf8'), 'Switch server is not built').toContain('Switch server');
+  });
+});
+
+describe('notification settings inside the Android app', () => {
+  it('shows what Android allows', async () => {
+    insideTheApp({ notifications: 'on', background: true });
+    render(<NotificationSettings />);
+    expect(await screen.findByText('On, even when Atelier is closed')).toBeInTheDocument();
+    expect(screen.queryByText('Not supported by this browser')).toBeNull();
+  });
+
+  it('asks Android for permission', async () => {
+    const sent = insideTheApp({ notifications: 'off', background: true });
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+    expect(kinds(sent)).toContain('enable-notifications');
+  });
+
+  it('opens Android settings when notifications are blocked', async () => {
+    const sent = insideTheApp({ notifications: 'blocked', background: true });
+    render(<NotificationSettings />);
+    expect(await screen.findByText('Blocked in Android settings')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Android settings' }));
+    expect(kinds(sent)).toContain('notification-settings');
+  });
+
+  it('offers to allow the background when Android restricts it', async () => {
+    const sent = insideTheApp({ notifications: 'on', background: false });
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow background use' }));
+    expect(kinds(sent)).toContain('allow-background');
+  });
+
+  it('tells the app which notifications are wanted', async () => {
+    const sent = insideTheApp();
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Other updates/ }));
+    expect(sent).toContainEqual({ type: 'preferences', needsAction: true, updates: false });
+  });
+
+  it('offers a newer app, and only then', async () => {
+    insideTheApp({ version: 0 });
+    const old = render(<NotificationSettings />);
+    expect(await screen.findByRole('link', { name: 'Update' })).toHaveAttribute('href', '/atelier.apk');
+    old.unmount();
+
+    insideTheApp({ version: 9999 });
+    render(<NotificationSettings />);
+    expect(await screen.findByText('On, even when Atelier is closed')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Update' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+  });
+});
+
+describe('notification settings in a browser', () => {
+  it('offers the Android app and connects it to this address', async () => {
+    render(<NotificationSettings />);
+    const download = await screen.findByRole('link', { name: 'Download' });
+    expect(download).toHaveAttribute('href', '/atelier.apk');
+    expect(screen.getByText('Android app')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in app' }))
+      .toHaveAttribute('href', `atelier://connect?url=${encodeURIComponent(location.origin)}`);
+    expect(screen.queryByText('Mobile notifications'), 'the advice that does not work is still there').toBeNull();
+  });
+
+  it('offers no download when this server has no Android app', async () => {
+    apk = null;
+    render(<NotificationSettings />);
+    await waitFor(() => expect(asked, 'the page never checked for the Android app').toContain('HEAD /atelier.apk'));
+    await screen.findByText('Device notifications');
+    expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+    expect(screen.queryByText('Android app')).toBeNull();
+  });
+
+  it('still says On, even when Atelier is closed, after a reload', async () => {
+    localStorage.setItem('atelier.notification-preferences.v1', JSON.stringify({ needsAction: true, updates: true, device: true }));
+    vi.stubGlobal('Notification', Object.assign(vi.fn(), { permission: 'granted' }));
+    vi.stubGlobal('PushManager', vi.fn());
+    const registration = { pushManager: { getSubscription: async () => ({ endpoint: 'https://push.example.com/one' }) } };
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+      serviceWorker: { ready: Promise.resolve(registration), getRegistration: async () => registration },
+    }));
+    render(<NotificationSettings />);
+    expect(await screen.findByText('On, even when Atelier is closed')).toBeInTheDocument();
+  });
+});
+
+describe('the test notification', () => {
+  it('is sent by the server', async () => {
+    insideTheApp();
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send test notification' }));
+    expect(await screen.findByText('Sent')).toBeInTheDocument();
+    expect(asked).toContain('POST /api/push/test');
+  });
+
+  it('says so when no device is connected', async () => {
+    testSent = 0;
+    insideTheApp();
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send test notification' }));
+    expect(await screen.findByText('No device is connected')).toBeInTheDocument();
+  });
+
+  it('says so when sending failed', async () => {
+    testSent = null;
+    insideTheApp();
+    render(<NotificationSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send test notification' }));
+    expect(await screen.findByText("Couldn't send the test notification")).toBeInTheDocument();
+  });
+});
+
+describe('the version of the Android app', () => {
+  it('is the same in the page and in the app', () => {
+    const page = readFileSync('src/workbench/android-app.ts', 'utf8').match(/ANDROID_APP_VERSION = (\d+)/)?.[1];
+    const app = readFileSync('android/app/build.gradle.kts', 'utf8').match(/versionCode = (\d+)/)?.[1];
+    expect(page).toBeDefined();
+    expect(page).toBe(app);
+  });
+});

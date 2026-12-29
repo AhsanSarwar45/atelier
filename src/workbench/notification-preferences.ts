@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { tellAndroidApp } from '@/workbench/android-app';
 import { subscribeThisDevice, unsubscribeThisDevice } from '@/workbench/device-push';
 
 export interface NotificationPreferences { needsAction: boolean; updates: boolean; device: boolean }
@@ -56,9 +57,12 @@ export async function disableDeviceNotifications(): Promise<void> {
 
 /**
  * Keep the server's copy of what this device wants to hear about in step with
- * the checkboxes. Does nothing when this device was never subscribed.
+ * the checkboxes. The Android app keeps it itself and asks the server for it.
+ * Does nothing in a browser that was never subscribed.
  */
 export async function resendDevicePreferences(preferences: NotificationPreferences): Promise<void> {
+  const { needsAction, updates } = preferences;
+  if (tellAndroidApp({ type: 'preferences', needsAction, updates })) return;
   if (!preferences.device) return;
   await subscribeThisDevice(preferences).catch(() => undefined);
 }

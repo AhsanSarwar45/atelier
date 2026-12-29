@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { UpdateBanner } from '@/components/update-banner';
 import { PRODUCT_NAME } from '@/lib/identity';
+import { OpenFromAndroidApp } from '@/workbench/android-app';
 import { Terminals } from '@/workbench/terminal-tabs';
 
 import type { Metadata } from 'next';
@@ -63,6 +64,7 @@ export default function RootLayout({
             <ProviderUpdateBanner />
             <UpdateBanner />
           </NoticeStack>
+          <OpenFromAndroidApp />
           <DevTools />
           <Toaster />
         </TooltipProvider>

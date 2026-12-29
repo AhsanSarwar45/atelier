@@ -95,6 +95,14 @@ export async function subscribeThisDevice(preferences: NotificationPreferences):
   return stored.ok;
 }
 
+/** Whether the server can already push to this device, as it stood when the page was last open. */
+export async function thisDeviceIsSubscribed(): Promise<boolean> {
+  if (!canPush()) return false;
+  // Not `ready`, which never settles when no worker was ever registered.
+  const registration = await navigator.serviceWorker.getRegistration();
+  return Boolean(await registration?.pushManager.getSubscription());
+}
+
 /** Tell the server to stop pushing here, and drop the browser's subscription. */
 export async function unsubscribeThisDevice(): Promise<void> {
   if (!canPush()) return;
