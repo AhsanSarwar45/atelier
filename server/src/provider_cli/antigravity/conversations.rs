@@ -77,7 +77,7 @@ fn kept(folder: &Path, conversation: &str) -> PathBuf {
 }
 
 /// The conversations of the subagents that a conversation started.
-fn subagents(folder: &Path, conversation: &str) -> Vec<String> {
+pub fn subagents(folder: &Path, conversation: &str) -> Vec<String> {
     std::fs::read_dir(kept(folder, conversation))
         .into_iter()
         .flatten()

@@ -18,7 +18,7 @@ const SHOWN: usize = 300;
 /// What the output of the script follows.
 const OUTPUT: &str = "Output:\n";
 /// What the program calls the states of an agent, and what the screens do.
-const STATES: [(&str, &str); 3] = [("running", "running"), ("done", "done"), ("error", "failed")];
+const STATES: [(&str, &str); 4] = [("running", "running"), ("done", "done"), ("error", "failed"), ("canceled", "failed")];
 
 /// What the program says of a run, in its log or in the result of its call.
 #[derive(Debug, Default, PartialEq)]
@@ -131,6 +131,12 @@ impl Run {
         self.logged().is_some_and(|text| Log::read(&text).agents.iter().any(|agent| agent.conversation == conversation))
     }
 
+    /// The conversations of its agents that work now.
+    pub fn at_work(&self) -> Vec<String> {
+        let agents = self.logged().map(|text| Log::read(&text).agents).unwrap_or_default();
+        agents.into_iter().filter(|agent| agent.state == "running").map(|agent| agent.conversation).collect()
+    }
+
     /// What is known of it now. None when it did not run: the user refused it,
     /// or its script is wrong.
     pub fn told(&mut self, state: State) -> Option<reader::Run> {
@@ -183,14 +189,17 @@ impl Run {
 }
 
 /// The transcript of a conversation that is at work, read for what the program
-/// does not say over ACP: where the log of a workflow is, and that the
-/// conversation was compacted.
+/// does not say over ACP: where the log of a workflow is, which subagents a call
+/// began, and that the conversation was compacted.
 pub struct Watch {
     pub reading: Reading,
     /// The calls of the last answer that have no result yet, in order.
     waiting: VecDeque<(String, Value)>,
     /// The runs that no call was found for yet.
     begun: Vec<Begun>,
+    /// The conversations of the subagents that each call began, in the order of
+    /// the calls. None of a call that failed.
+    subagents: Vec<Vec<String>>,
     compacted: bool,
 }
 
@@ -204,7 +213,7 @@ pub struct Begun {
 
 impl Watch {
     pub fn new(reading: Reading) -> Self {
-        Self { reading, waiting: VecDeque::new(), begun: Vec::new(), compacted: false }
+        Self { reading, waiting: VecDeque::new(), begun: Vec::new(), subagents: Vec::new(), compacted: false }
     }
 
     fn look(&mut self, account: &Path) {
@@ -215,10 +224,14 @@ impl Watch {
                     self.waiting = calls.map(|(_, name, input)| (name, input)).collect();
                 }
                 Kind::Result => {
-                    let Some((_, input)) = self.waiting.pop_front().filter(|(name, _)| name == calls::WORKFLOW) else { continue };
-                    let said = step.result().2.to_string();
-                    let log = transcript::task(&said).filter(|_| step.is("RUNNING")).and_then(|task| log_of(account, task));
-                    self.begun.push(Begun { input, log, said });
+                    let Some((name, input)) = self.waiting.pop_front() else { continue };
+                    let said = step.result().2;
+                    if name == calls::WORKFLOW {
+                        let log = transcript::task(said).filter(|_| step.is("RUNNING")).and_then(|task| log_of(account, task));
+                        self.begun.push(Begun { input, log, said: said.to_string() });
+                    } else if !calls::started(&name, &input).is_empty() {
+                        self.subagents.push(transcript::begun(said).into_iter().map(str::to_string).collect());
+                    }
                 }
                 Kind::Summary => self.compacted = true,
                 _ => {}
@@ -232,6 +245,15 @@ impl Watch {
         self.look(account);
         let place = self.begun.iter().position(|begun| begun.input == *input)?;
         Some(self.begun.remove(place))
+    }
+
+    /// The conversations that the call at `place` began, of the `calls` that
+    /// were to begin some. Nothing is written yet of the last ones, and calls
+    /// from before the program ran may be written before the first.
+    pub fn subagents(&mut self, account: &Path, place: usize, calls: usize) -> &[String] {
+        self.look(account);
+        let earlier = self.subagents.len().saturating_sub(calls);
+        self.subagents.get(earlier + place).map_or(&[], Vec::as_slice)
     }
 
     /// Whether the conversation was compacted since the last time.

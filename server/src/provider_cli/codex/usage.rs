@@ -141,10 +141,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
         .collect(),
         credits: plan["credits"].is_object().then(|| PlanCredits {
             enabled: plan["credits"]["hasCredits"] == true || plan["credits"]["unlimited"] == true,
-            percent: None,
-            used: None,
-            limit: None,
-            currency: None,
+            ..PlanCredits::default()
         }),
         driving: vec![],
         resets: resets(&raw["rateLimitResetCredits"]),

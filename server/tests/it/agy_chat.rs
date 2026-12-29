@@ -1,6 +1,6 @@
 //! A chat with Antigravity: everything a turn can do arrives on the screen as
 //! it does for the other providers.
-use crate::agy_app::{app, eventually, of_type, text};
+use crate::agy_app::{app, conversation_in_a_terminal, eventually, of_type, text, App, PROVIDER};
 use serde_json::{json, Value};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -139,7 +139,7 @@ async fn changes_to_a_plan_reach_the_agent_in_plan_mode() {
 async fn a_subagent_has_its_own_row_and_its_calls_under_it() {
     let app = app().await;
     let mut chat = app.chat().await;
-    chat.send("SCENE-HELPER").await;
+    chat.send("SCENE-SUBAGENT").await;
     let turn = chat.rest().await;
     let started = of_type(&turn, "agent.started")[0];
     assert_eq!((started["kind"].as_str(), started["agentType"].as_str()), (Some("subagent"), Some("research")), "{started}");
@@ -171,7 +171,7 @@ async fn a_question_is_answered_with_a_choice_or_in_words() {
 async fn a_row_does_not_show_the_programs_name_for_a_tool() {
     let app = app().await;
     let mut chat = app.chat().await;
-    chat.send("SCENE-HELPER").await;
+    chat.send("SCENE-SUBAGENT").await;
     let mut events = chat.rest().await;
     chat.send("SCENE-QUESTION").await;
     let asked = chat.until("the question", |event| {
@@ -296,7 +296,7 @@ async fn an_answer_that_opens_with_a_warning_sign_is_an_answer() {
 async fn a_question_of_a_subagent_is_asked_in_the_chat() {
     let app = app().await;
     let mut chat = app.chat().await;
-    chat.send("SCENE-HELPERASKS").await;
+    chat.send("SCENE-SUBAGENTASKS").await;
     let started = chat.event("agent.started").await;
     let ran = chat.until("the subagent's command", |event| (event["type"] == "tool.started" && event.to_string().contains("npm test")).then(|| event.clone())).await;
     assert_eq!(ran["parentToolCallId"], started["toolCallId"], "{ran}");
@@ -334,6 +334,92 @@ async fn a_workflow_shows_its_phases_and_agents_while_it_runs_and_at_the_end() {
     assert_eq!(text(&turn), "The survey is done.");
 }
 
+/// The rows of the subagents and workflows on the screen: those that run, then
+/// those that are over, which the screen asks for apart.
+async fn drawn_rows(app: &App, chat: &str) -> Vec<Value> {
+    let (drawn, over) = (app.drawn(chat).await, app.get(&format!("/api/workbench/agents?session={chat}")).await);
+    [&drawn, &over].into_iter().flat_map(|part| part["agents"].as_array().expect("the rows").clone()).collect()
+}
+
+/// How each of them stands.
+async fn rows(app: &App, chat: &str) -> Vec<(String, String)> {
+    let word = |row: &Value, name: &str| row[name].as_str().unwrap_or_default().to_string();
+    drawn_rows(app, chat).await.iter().map(|row| (word(row, "id"), word(row, "state"))).collect()
+}
+
+/// The two have the same type and role, so only the conversation tells which
+/// of them a row is.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_subagent_is_stopped_and_the_other_works_on() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-SUBAGENTS").await;
+    eventually("both at work", async || app.events("subagent").len() == 2 && rows(&app, &chat.id).await.len() == 2).await;
+    let controls = app.drawn(&chat.id).await["menu"]["agentControls"].clone();
+    assert_eq!(controls, json!(["stop", "say"]), "a running subagent has its controls");
+
+    let row = rows(&app, &chat.id).await[1].0.clone();
+    let of = |call: &str| app.events("subagent").into_iter().find(|subagent| subagent["call"] == call).expect("the row's subagent")["conversation"].clone();
+    let started = chat.until("the row", |event| (event["type"] == "agent.started" && event["agentId"] == row).then(|| event["toolCallId"].as_str().unwrap().to_string())).await;
+    chat.command("agent.stop", json!({"agentId": row})).await;
+    let cancelled = app.events("cancel");
+    assert_eq!(cancelled.iter().map(|one| &one["sessionId"]).collect::<Vec<_>>(), [&of(&started)], "only that subagent is told to end");
+    let states: Vec<_> = rows(&app, &chat.id).await.into_iter().map(|(_, state)| state).collect();
+    assert_eq!(states, ["running", "stopped"]);
+
+    std::fs::write(app.root.join("agy/subagents.done"), "").unwrap();
+    assert!(text(&chat.rest().await).ends_with("A subagent found them."), "the answer goes on");
+    let states: Vec<_> = rows(&app, &chat.id).await.into_iter().map(|(_, state)| state).collect();
+    assert_eq!(states, ["done", "stopped"]);
+}
+
+/// The agent knows its subagent by the subagent's conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_for_a_subagent_reaches_the_agent_with_the_conversation_it_is_for() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-SUBAGENTS").await;
+    let mut row = Value::Null;
+    eventually("both at work", async || app.events("subagent").len() == 2 && rows(&app, &chat.id).await.len() == 2).await;
+    let second = app.events("subagent")[1].clone();
+    chat.until("the second row", |event| (event["type"] == "agent.started" && event["toolCallId"] == second["call"]).then(|| row = event["agentId"].clone())).await;
+    chat.command("agent.say", json!({"agentId": row, "text": "Skip the slow ones"})).await;
+    let said = app.events("prompt").pop().unwrap();
+    let text = said["text"].as_str().unwrap();
+    assert!(text.contains(second["conversation"].as_str().unwrap()) && text.ends_with("Skip the slow ones"), "{text}");
+    std::fs::write(app.root.join("agy/subagents.done"), "").unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_stopped_subagent_asked_needs_no_answer() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-SUBAGENTASKS").await;
+    let row = chat.event("agent.started").await["agentId"].clone();
+    let asked = chat.event("ask.permission").await;
+    chat.command("agent.stop", json!({"agentId": row})).await;
+    let turn = chat.rest().await;
+    assert!(of_type(&turn, "ask.resolved").iter().any(|closed| closed["askId"] == asked["askId"]), "the question is closed");
+    assert_eq!(text(&turn), "The tests did not run.");
+    assert_eq!(rows(&app, &chat.id).await[0].1, "stopped");
+}
+
+/// The script starts its agents, so ending those at work ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workflow_is_stopped_with_its_agents() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-LONGWORKFLOW").await;
+    let run = chat.until("its agent at work", |event| (event["workflow"]["agents"][0]["state"] == "running").then(|| event.clone())).await;
+    chat.command("agent.stop", json!({"agentId": run["agentId"]})).await;
+    assert_eq!(text(&chat.rest().await), "The survey was stopped.");
+    let cancelled = app.events("cancel");
+    assert_eq!(cancelled.iter().map(|one| &one["sessionId"]).collect::<Vec<_>>(), [&run["workflow"]["agents"][0]["id"]]);
+    let drawn = drawn_rows(&app, &chat.id).await;
+    let row = &drawn[0];
+    assert_eq!((row["state"].as_str(), row["workflow"]["agents"][0]["state"].as_str()), (Some("stopped"), Some("failed")), "{row}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn its_own_slash_commands_are_offered_and_reach_it() {
     let app = app().await;
@@ -366,4 +452,53 @@ async fn every_kind_of_file_reaches_the_agent() {
         assert!(got.contains(&(mime, data)), "the agent has no {mime}: {got:?}");
     }
     assert!(got.iter().any(|(mime, held)| *mime == "text/plain" && ["marzipan", "bWFyemlwYW4="].contains(held)), "{got:?}");
+}
+
+/// What fills the context window, and why that is not known.
+async fn window(app: &App, chat: &str) -> (Value, Value) {
+    let tokens = app.get(&format!("/api/workbench/tokens?session={chat}")).await;
+    (tokens["window"].clone(), tokens["windowNote"].clone())
+}
+
+fn weights(rows: &Value) -> Vec<(&str, i64)> {
+    rows.as_array().unwrap().iter().map(|row| (row["name"].as_str().unwrap(), row["tokens"].as_f64().unwrap() as i64)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_window_is_split_into_what_fills_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    let (nothing, why) = window(&app, &chat.id).await;
+    assert_eq!((nothing, why.as_str()), (Value::Null, Some("This chat has no context record on disk yet.")));
+    for _ in 0..2 {
+        chat.send("SCENE-HELLO").await;
+        chat.rest().await;
+    }
+    let (window, why) = window(&app, &chat.id).await;
+    assert!(why.is_null(), "{why}");
+    assert_eq!(["used", "window", "forgetsAt"].map(|name| window[name].as_f64().unwrap_or_default() as i64), [9010, 1_048_576, 512_000], "{window}");
+    assert_eq!(weights(&window["pieces"]), [
+        ("System tools", 4582), ("System prompt", 3025), ("Appended system prompt", 700), ("Skills", 450), ("Messages", 140), ("MCP tools", 113),
+    ], "{window}");
+    let share = window["pieces"][0]["share"].as_f64().unwrap();
+    assert!((share - 4582.0 / 1_048_576.0).abs() < 1e-9, "of the whole window: {share}");
+    assert_eq!(["typed", "written", "total"].map(|name| window["inside"][name].as_f64().unwrap_or_default() as i64), [100, 40, 140], "{window}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_context_window_of_a_chat_that_does_not_run_is_shown() {
+    let app = app().await;
+    let conversation = conversation_in_a_terminal(&app.root);
+    let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
+    let id = opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap();
+    let _chat = app.open(id).await;
+    let files = || {
+        let mut names: Vec<_> = std::fs::read_dir(app.gemini().join("antigravity-cli/conversations")).unwrap().map(|file| file.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let before = files();
+    let (window, why) = window(&app, id).await;
+    assert_eq!((window["used"].as_f64(), why.is_null()), (Some(8920.0), true), "{window} {why}");
+    assert_eq!(files(), before, "reading left files beside the conversation");
 }

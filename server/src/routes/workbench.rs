@@ -37,7 +37,7 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
-use crate::provider_cli::{self, records::Records, usage::ResetOutcome, ProviderId};
+use crate::provider_cli::{self, capabilities::ContextBreakdown, records::Records, usage::ResetOutcome, ProviderId};
 use crate::workbench::{
     acp::client::ListedSession,
     actor::ChatDb,
@@ -1156,17 +1156,27 @@ async fn tokens(
     let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
         json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
     }));
-    let never_says = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.controls().context_breakdown.or_refuse().err());
-    let window = state.window_now(&session.id).await;
-    let missing = match (&never_says, &window) {
-        (Some(why), _) => why,
-        (_, None) => "Context details are unavailable for archived chats.",
-        (_, Some(Ok(_))) => "The program driving this chat did not say what is in its window.",
-        (_, Some(Err(_))) => "This chat could not be asked what is in its window just now.",
+    let breakdown = provider_cli::find(&ProviderId::stored(&session.provider)).ok().map(|cli| cli.controls().context_breakdown.or_refuse()).transpose();
+    let (window, missing) = match breakdown {
+        Err(why) => (None, why),
+        Ok(Some(ContextBreakdown::Recorded(read))) => {
+            let (account, conversation) = (state.account_dir(&session), session.external_id.clone());
+            let window = tokio::task::spawn_blocking(move || read(&account, &conversation?)).await;
+            (window.ok().flatten(), "This chat has no context record on disk yet.".into())
+        }
+        Ok(_) => {
+            let window = state.window_now(&session.id).await;
+            let missing = match &window {
+                None => "Context details are unavailable for archived chats.",
+                Some(Ok(_)) => "The program driving this chat did not say what is in its window.",
+                Some(Err(_)) => "This chat could not be asked what is in its window just now.",
+            };
+            (window.and_then(Result::ok), missing.into())
+        }
     };
-    let window = window.and_then(Result::ok).filter(Value::is_object);
+    let window = window.filter(Value::is_object);
     let window_note = window.is_none().then_some(missing);
     Ok(Json(json!({"window":window,"windowNote":window_note,
         "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be loaded.")}})))
@@ -3176,6 +3186,12 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         _ => false,
     };
     let reply = execute_for_owner(state, &command).await?;
+    if command.kind == CommandKind::ProviderSettingsWrite {
+        // A setting may say what the account can spend.
+        let field = |name: &str| command.fields.get(name).and_then(Value::as_str);
+        let profile = field("profileId").unwrap_or(crate::workbench::profiles::SYSTEM);
+        state.usage.outdate(&usage::key(field("provider").unwrap_or_default(), profile)).await;
+    }
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::stopped_by_owner(state, session).await;

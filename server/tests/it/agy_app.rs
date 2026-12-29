@@ -378,6 +378,17 @@ impl App {
     }
 }
 
+/// Asks once in a terminal, in the project's folder, and returns the conversation.
+pub(crate) fn conversation_in_a_terminal(root: &Path) -> String {
+    conversation_in_a_terminal_on(root, "gemini-4-neon-high")
+}
+
+pub(crate) fn conversation_in_a_terminal_on(root: &Path, model: &str) -> String {
+    let run = Command::new(root.join("tools/agy")).args(["-p", "Tidy the garden shed", "--output-format", "json", "--model", model])
+        .env("AGY_FAKE_DIR", root.join("agy")).env("HOME", root.join("home")).current_dir(root.join("home/project")).output().unwrap();
+    serde_json::from_slice::<Value>(&run.stdout).unwrap()["conversation_id"].as_str().unwrap().to_string()
+}
+
 /// Makes a file look last changed at another time.
 pub(crate) fn date(path: &Path, when: SystemTime) {
     std::fs::File::options().write(true).open(path).unwrap().set_modified(when).unwrap();

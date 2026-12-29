@@ -27,7 +27,8 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSource, SettingsScope } from '@/workbench/protocol';
+import { useMcpSignIn } from '@/workbench/mcp-sign-in';
+import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSignInStarted, McpSource, SettingsScope } from '@/workbench/protocol';
 import { ProviderCannot } from '@/workbench/provider-cannot';
 import { useProviderName } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
@@ -276,15 +277,16 @@ export function McpServersPanel({
   }, []);
 
   const act = useCallback(
-    async (key: string, run: () => Promise<McpServerList | { started: boolean; url?: string }>, done?: string) => {
+    async (key: string, run: () => Promise<McpServerList | McpSignInStarted>, done?: string) => {
       setBusy(key);
       try {
         const r = await run();
         if ('servers' in r) {
           setServers(r.servers);
           setElsewhere(r.elsewhere ?? []);
-        }
-        else {
+        } else if (r.asksForCode) {
+          return;
+        } else {
           if (r.url) window.open(r.url, '_blank', 'noopener');
           setAttempt((n) => n + 1);
         }
@@ -297,6 +299,11 @@ export function McpServersPanel({
     },
     [toast],
   );
+  const signIn = useMcpSignIn((listed) => {
+    setServers(listed.servers);
+    setElsewhere(listed.elsewhere ?? []);
+    toast({ title: 'Signed in' });
+  });
 
   if (unread) return <ReadFailed what="The MCP servers could not be loaded." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!servers) {
@@ -328,7 +335,7 @@ export function McpServersPanel({
         variant="outline"
         size="sm"
         disabled={busy !== null}
-        onClick={() => void act(key, () => sendCommand({ type: 'mcp.login', provider, ...wireScope(scope), id: s.id }), 'Sign-in opened in the browser')}
+        onClick={() => void act(key, () => signIn.start({ provider, ...wireScope(scope) }, s), 'Sign-in opened in the browser')}
         aria-label="Sign in"
         data-testid={`mcp-login-${s.id}`}
       >
@@ -387,6 +394,7 @@ export function McpServersPanel({
   return (
     <div className="space-y-4" data-testid={`mcp-servers-${provider}`}>
       {dialog}
+      {signIn.dialog}
       <SettingsGroup
         title="MCP servers"
         actions={

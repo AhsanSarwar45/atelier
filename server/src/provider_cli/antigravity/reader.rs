@@ -12,7 +12,7 @@ use super::workflows::{State, Watch};
 use super::{calls, conversations, failure, replay, workflows};
 use crate::provider_cli::failure::Failure;
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Report, Said, Subagent, Terminal, TokenTally, Turn};
+use crate::provider_cli::reader::{self, Exit, Form, LeftRunning, Reader, Report, Said, Subagent, Terminal, TokenTally, Turn, Working};
 use crate::workbench::acp::normalize::content_words;
 
 /// What a question's field for the user's own words is called after it.
@@ -169,6 +169,28 @@ impl Reader for AntigravityReader {
         let from = chat.turns[0];
         chat.own().reading.record().map(|record| replay::subagents(record, from, &self.begun, calls)).unwrap_or_default()
     }
+
+    fn working(&mut self, call: &str) -> Working {
+        let mut working = Working { conversations: self.conversations(call), below: Vec::new() };
+        let mut next = working.conversations.clone();
+        while let Some(parent) = next.pop() {
+            let calls = self.begun.iter().chain(self.runs.iter().map(|running| &running.run.call));
+            let started: Vec<String> = calls.filter(|call| conversation_of(call) == Some(&parent) && !working.below.contains(call)).cloned().collect();
+            for call in started {
+                next.extend(self.conversations(&call));
+                working.below.push(call);
+            }
+        }
+        working
+    }
+
+    fn follows(&self) -> bool {
+        !self.runs.is_empty()
+    }
+
+    fn followed(&mut self) -> Vec<reader::Run> {
+        std::iter::from_fn(|| self.progress()).collect()
+    }
 }
 
 impl Chat {
@@ -185,18 +207,29 @@ impl Chat {
         self.own().compacted(&account)
     }
 
-    /// Look for what the call of a workflow gave, in the transcript of the
-    /// conversation that has the call.
+    /// The transcript of the conversation that has a call.
+    fn watch_of(&mut self, call: &str) -> &mut Watch {
+        let of = conversation_of(call).unwrap_or(&self.id);
+        self.watched.entry(of.to_string()).or_insert_with(|| Watch::new(Reading::new(&self.account, of)))
+    }
+
+    /// Look for what the call of a workflow gave.
     fn look_at(&mut self, running: &mut Running) {
         if running.gave.is_some() {
             return;
         }
-        let of = conversation_of(&running.run.call).unwrap_or(&self.id);
-        if !self.watched.contains_key(of) {
-            self.watched.insert(of.to_string(), Watch::new(Reading::new(&self.account, of)));
-        }
-        running.gave = self.watched.get_mut(of).and_then(|watch| watch.begun(&self.account, &running.input));
+        let account = self.account.clone();
+        running.gave = self.watch_of(&running.run.call).begun(&account, &running.input);
         running.run.log = running.gave.as_ref().and_then(|gave| gave.log.clone());
+    }
+
+    /// The subagents that a call began, as its transcript has them. `begun` are
+    /// all calls that began one, or should have.
+    fn begun_by(&mut self, begun: &[String], call: &str) -> &[String] {
+        let beside: Vec<&String> = begun.iter().filter(|other| conversation_of(other) == conversation_of(call)).collect();
+        let Some(place) = beside.iter().position(|other| *other == call) else { return &[] };
+        let account = self.account.clone();
+        self.watch_of(call).subagents(&account, place, beside.len())
     }
 }
 
@@ -214,10 +247,24 @@ impl AntigravityReader {
         Some(call)
     }
 
+    /// The conversations that work for the row of a call now.
+    fn conversations(&mut self, call: &str) -> Vec<String> {
+        if let Some((running, chat)) = self.runs.iter_mut().find(|running| running.run.call == call).zip(self.chat.as_mut()) {
+            chat.look_at(running);
+            return running.run.at_work();
+        }
+        let told = self.chat.as_mut().map(|chat| chat.begun_by(&self.begun, call).to_vec()).unwrap_or_default();
+        if !told.is_empty() {
+            return told;
+        }
+        self.subagents.iter().filter(|(_, starter)| *starter == call).map(|(conversation, _)| conversation.clone()).collect()
+    }
+
     /// The call that started a subagent which nothing has come of yet. The agent
-    /// does not say it. The program writes for each subagent who has started it
-    /// and as what, and the log of a workflow names its agents. Others begin in
-    /// the order they were started in.
+    /// does not say it. The transcript says it once the call is over there. The
+    /// program writes for each subagent who has started it and as what, and the
+    /// log of a workflow names its agents. Others begin in the order they were
+    /// started in.
     fn starter(&mut self, conversation: &str) -> Option<String> {
         let (mut of, mut role) = (None, None);
         if let Some(chat) = &self.chat {
@@ -236,8 +283,11 @@ impl AntigravityReader {
         }
         let is_of = |starting: &Starting| of.as_ref().is_none_or(|of| *of == starting.of);
         let place_in = |starting: &Starting| starting.agents.iter().position(|agent| role.as_ref() == Some(agent));
-        let exact = self.starting.iter().position(|starting| is_of(starting) && place_in(starting).is_some());
-        let place = exact.or_else(|| self.starting.iter().position(is_of))?;
+        let told = self.chat.as_mut().and_then(|chat| {
+            self.starting.iter().position(|starting| chat.begun_by(&self.begun, &starting.call).iter().any(|begun| begun == conversation))
+        });
+        let exact = || self.starting.iter().position(|starting| is_of(starting) && place_in(starting).is_some());
+        let place = told.or_else(exact).or_else(|| self.starting.iter().position(is_of))?;
         let starting = &mut self.starting[place];
         let agent = place_in(starting).unwrap_or(0);
         starting.agents.remove(agent);

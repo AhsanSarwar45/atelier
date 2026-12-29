@@ -13,7 +13,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::provider_cli::mcp::{check_id, filled, McpPlace, McpSignIn, Server};
+use crate::provider_cli::mcp::{check_id, filled, McpPlace, McpSignIn, Server, SignInCommand};
 use crate::provider_cli::{self, CliAdapter, Run, Site};
 
 /// How long a login is watched for the address it prints before the browser
@@ -50,15 +50,19 @@ pub struct Listing {
     pub elsewhere: Vec<Elsewhere>,
 }
 
-/// What a login or logout answered with once it was under way.
+/// What a login, or a logout with a command, answered with once it was under
+/// way.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Started {
     pub started: bool,
-    /// The first `https://` address the command printed, when it printed one
-    /// in time: the page to finish signing in on.
+    /// The page to finish signing in on: of a command, the first `https://`
+    /// address it printed, when it printed one in time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The page gives a code, which `mcp.login.code` takes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asks_for_code: bool,
 }
 
 /// Gives a server the catalogue's name, line and icon, when the catalogue has
@@ -119,14 +123,26 @@ pub fn set_enabled(cli: &dyn CliAdapter, site: &Site, source: &str, id: &str, en
 /// command keeps running on its own: the user finishes in the browser, which
 /// calls back to the command and not to this server.
 pub async fn login(cli: &'static dyn CliAdapter, site: &Site, id: &str, out: bool) -> Result<Started, String> {
-    login_tracked(cli, site, id, out).await.map(|(started, _)| started)
+    login_tracked(cli, command_of(cli)?, site, id, out).await.map(|(started, _)| started)
+}
+
+fn command_of(cli: &dyn CliAdapter) -> Result<&'static dyn SignInCommand, String> {
+    match cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()? {
+        McpSignIn::Command(command) => Ok(*command),
+        McpSignIn::Code(_) => Err(format!("{} has no command to sign in to an MCP server.", cli.about().name)),
+    }
 }
 
 // A URL starts authorization. The terminal process confirms success later.
 type Login = (Started, tokio::sync::oneshot::Receiver<()>);
 
-pub(super) async fn login_tracked(cli: &'static dyn CliAdapter, site: &Site, id: &str, out: bool) -> Result<Login, String> {
-    let sign_in = cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()?;
+pub(super) async fn login_tracked(
+    cli: &'static dyn CliAdapter,
+    sign_in: &dyn SignInCommand,
+    site: &Site,
+    id: &str,
+    out: bool,
+) -> Result<Login, String> {
     login_program(&provider_cli::program(cli)?, cli, sign_in, site, id, out).await
 }
 
@@ -136,7 +152,7 @@ pub(super) async fn login_tracked(cli: &'static dyn CliAdapter, site: &Site, id:
 async fn login_program(
     program: &Path,
     cli: &'static dyn CliAdapter,
-    sign_in: &dyn McpSignIn,
+    sign_in: &dyn SignInCommand,
     site: &Site,
     id: &str,
     out: bool,
@@ -156,14 +172,13 @@ async fn login_program(
 /// `login` with a stand-in program.
 #[cfg(test)]
 pub(crate) async fn login_with(program: &Path, cli: &'static dyn CliAdapter, site: &Site, id: &str, out: bool) -> Result<Started, String> {
-    let sign_in = cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()?;
-    login_program(program, cli, sign_in, site, id, out).await.map(|(started, _)| started)
+    login_program(program, cli, command_of(cli)?, site, id, out).await.map(|(started, _)| started)
 }
 
 async fn login_once(
     program: &Path,
     cli: &'static dyn CliAdapter,
-    sign_in: &dyn McpSignIn,
+    sign_in: &dyn SignInCommand,
     site: &Site,
     id: &str,
     out: bool,
@@ -266,7 +281,7 @@ async fn login_once(
             _ = tokio::time::sleep_until(deadline) => break,
         }
     }
-    Ok((Started { started: true, url }, completed))
+    Ok((Started { started: true, url, asks_for_code: false }, completed))
 }
 
 /// What the terminal a login runs on hands back: a line it printed, or the
@@ -344,7 +359,8 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Started {
                 started: true,
-                url: None
+                url: None,
+                asks_for_code: false,
             })
             .unwrap(),
             json!({"started": true})

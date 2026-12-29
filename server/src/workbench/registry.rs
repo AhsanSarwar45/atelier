@@ -21,6 +21,7 @@ use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
 use crate::provider_cli::capabilities::Steer;
+use crate::provider_cli::mcp::McpSignIn;
 use crate::provider_cli::plugins::Origin;
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Site, Standing};
 use serde_json::{json, Value};
@@ -682,6 +683,8 @@ pub struct WorkbenchRegistry {
     /// connection: a person who reloads the page mid-sign-in should find the
     /// same code waiting, not a new one (signin.rs).
     signins: Arc<super::signin::SignIns>,
+    /// The same for the MCP servers whose page gives a code.
+    mcp_sign_ins: Arc<super::mcp_sign_ins::McpSignIns>,
     /// Told of every account that was just signed in or out.
     logins: broadcast::Sender<LoginChange>,
     /// How many drivers of this process each chat has, from the launch until
@@ -866,6 +869,7 @@ impl WorkbenchRegistry {
             profiles,
             settings: None,
             signins: Arc::default(),
+            mcp_sign_ins: Arc::default(),
             logins: broadcast::channel(16).0,
             supervising: Arc::default(),
             owned: Default::default(),
@@ -964,6 +968,15 @@ impl WorkbenchRegistry {
             listing.elsewhere = self.mcp_elsewhere(cli, Self::maybe(command, "profileId"), &listing);
         }
         serde_json::to_value(listing).map_err(|e| e.to_string())
+    }
+
+    /// An account was signed in to one of its MCP servers, or out of it: its
+    /// agents connect to them again.
+    async fn mcp_login_changed(&self, cli: &dyn CliAdapter, profile: &str) {
+        if let Some(mcp) = cli.mcp().yes() {
+            mcp.changed();
+        }
+        self.reload_matching(None, Some(cli.about().id), Some(profile)).await;
     }
 
     /// The servers this provider's OTHER accounts define, for the panel to name
@@ -2380,7 +2393,10 @@ impl WorkbenchRegistry {
             | CommandKind::McpAddFromCatalogue
             | CommandKind::McpRemove
             | CommandKind::McpSetEnabled => cli.mcp().or_refuse().map(drop),
-            CommandKind::McpLogin | CommandKind::McpLogout => cli.mcp().and(|mcp| mcp.sign_in()).or_refuse().map(drop),
+            CommandKind::McpLogin
+            | CommandKind::McpLoginCode
+            | CommandKind::McpLoginCancel
+            | CommandKind::McpLogout => cli.mcp().and(|mcp| mcp.sign_in()).or_refuse().map(drop),
             CommandKind::ExtensionsList
             | CommandKind::PluginSetEnabled
             | CommandKind::PluginInstall
@@ -2577,19 +2593,39 @@ impl WorkbenchRegistry {
             }
             CommandKind::McpLogin | CommandKind::McpLogout => {
                 let (cli, site) = self.site(command)?;
+                let id = Self::field(command, "id")?;
                 let out = command.kind == CommandKind::McpLogout;
-                let (started, completed) = mcp_servers::login_tracked(cli, &site, Self::field(command, "id")?, out).await?;
-                let registry = self.clone();
                 let profile = Self::maybe(command, "profileId").unwrap_or(super::profiles::SYSTEM).to_owned();
-                tokio::spawn(async move {
-                    if completed.await.is_ok() {
-                        if let Some(mcp) = cli.mcp().yes() {
-                            mcp.changed();
-                        }
-                        registry.reload_matching(None, Some(cli.about().id), Some(&profile)).await;
+                let started = match cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()? {
+                    McpSignIn::Command(sign_in) => {
+                        let (started, completed) = mcp_servers::login_tracked(cli, *sign_in, &site, id, out).await?;
+                        let registry = self.clone();
+                        tokio::spawn(async move {
+                            if completed.await.is_ok() {
+                                registry.mcp_login_changed(cli, &profile).await;
+                            }
+                        });
+                        started
                     }
-                });
+                    McpSignIn::Code(sign_in) if out => {
+                        sign_in.sign_out(&site, id).await?;
+                        self.mcp_login_changed(cli, &profile).await;
+                        return self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?);
+                    }
+                    McpSignIn::Code(sign_in) => self.mcp_sign_ins.start(cli, *sign_in, &site, id).await?,
+                };
                 serde_json::to_value(started).map_err(|e| e.to_string())
+            }
+            CommandKind::McpLoginCode => {
+                let (cli, site) = self.site(command)?;
+                self.mcp_sign_ins.enter(cli, &site, Self::field(command, "id")?, Self::field(command, "code")?).await?;
+                self.mcp_login_changed(cli, Self::maybe(command, "profileId").unwrap_or(super::profiles::SYSTEM)).await;
+                self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?)
+            }
+            CommandKind::McpLoginCancel => {
+                let (cli, site) = self.site(command)?;
+                self.mcp_sign_ins.cancel(cli, &site, Self::field(command, "id")?);
+                Ok(json!({}))
             }
             CommandKind::ProviderDefaultsRead => {
                 let provider = Self::field(command, "provider")?;

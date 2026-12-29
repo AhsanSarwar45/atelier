@@ -35,6 +35,7 @@ pub mod lifecycle;
 pub mod liveness;
 pub mod mcp_catalogue;
 pub mod mcp_servers;
+mod mcp_sign_ins;
 pub mod media;
 mod render_model;
 mod mesh_model;
