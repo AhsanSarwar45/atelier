@@ -40,6 +40,10 @@ why not.
   account you add gets a folder of its own.
 - **Program:** Atelier looks for `claude` on your `PATH` and in the usual
   install folders. `CLAUDE_PATH` names another file.
+- **Conversations:** Claude Code deletes its old conversations by itself. Atelier
+  has it keep them for the time that the account sets with **Keep transcripts
+  for** in Settings, or for ten years if none is set. A project's settings file
+  cannot shorten that.
 - **Repository code:** Claude Code runs the hooks and MCP servers of a
   repository without asking when it is started over ACP.
 
@@ -66,14 +70,16 @@ plan.
 - **Models:** Gemini only. Antigravity also offers models of other makers on
   some plans. Atelier leaves them out of every list, and leaves their usage
   limits out too.
-- **Account folder:** `~/.gemini`. Antigravity keeps one sign-in in the system
-  keyring, so Atelier gives each account you add its own folder and keeps the
-  keyring out of it. Before each start Atelier checks who is signed in to that
-  folder. If that is another Google account, the chat does not start and offers
-  Sign in. The keyring is there only while you are logged in to the desktop. An
-  account you add works without it.
+- **Account folder:** `~/.gemini`. Each account you add gets a folder of its own.
+  An account that you sign in to in Atelier keeps its login as a file in its
+  folder. It does not need the system keyring, a desktop or a running keyring
+  service. A login that you made in a terminal stays where `agy` put it. Before
+  each start of an added account, Atelier checks who is signed in to its folder.
+  If that is another Google account, the chat does not start and offers Sign in.
 - **Signing in:** Google's page gives you a code. Select **Enter a sign-in code**
-  and paste it. If Antigravity then lists your plans, select one.
+  and paste it. The code fits only the page that this sign-in opened. If
+  Antigravity then lists your plans, select one. If the sign-in fails, the dialog
+  shows Antigravity's reason and the earlier login stays.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.

@@ -66,12 +66,46 @@ An account is a folder. The adapter says how a command is pointed at that
 folder, which can be a variable or a flag. One function builds every command, so
 no feature can start a program on the wrong account.
 
-Antigravity differs in one way. Its program keeps one sign-in in the system
-keyring, whichever folder it is given. For an account you add, Atelier writes
-the marker file that makes the program treat the keyring as unavailable. It then
-keeps the sign-in in that account's own folder. The marker is not documented by
-its maker, so Atelier does not trust it: before every start it asks the program
-who is signed in, and refuses to start if that is another person.
+Antigravity can keep a login in the system keyring, which is one place for all
+folders, or in the folder. A marker file in the folder tells it to do the
+second. Atelier writes the marker for every sign-in it runs, so a login made in
+Atelier needs no keyring and belongs to one account. The program deletes a
+marker that is an hour or two old, so Atelier dates it years ahead. The maker
+does not document the marker, so Atelier does not trust it for an account you
+add: before every start it asks the program who is signed in, and refuses to
+start if that is another person.
+
+**A sign-in belongs to the server.** It runs the program's own login command. A
+page that is loaded again gets the running sign-in back, because a code fits only
+the link of the program that printed it. The exit code decides whether it
+worked. An adapter can prepare the folder first. What it prepared is taken back
+when nobody signed in, so the earlier login still works.
+
+**A signed-out account is a state, not an error.** A new chat opens with the Sign
+in card, keeps what the user writes, and starts after the sign-in. An adapter
+says in a `Refusal` whether a start failed for want of a login.
+
+**Usage is read rarely.** One reading serves every caller for five minutes. After
+a failure the wait doubles up to 30 minutes, for every provider. An account that
+is signed out is read again after 30 minutes, when the user opens Plan usage, or
+after a sign-in. An adapter must not use a command that can open a browser.
+
+## The past of a chat
+
+Atelier keeps every message of a chat in its own database. The provider also
+keeps the conversation, and the agent remembers only what is in there. A provider
+can delete it. The agent then starts a new conversation, and Atelier gives it the
+end of the chat with the user's next message, and the command that prints the
+rest. The chat says that it was restored.
+
+Claude Code deletes conversations by age when it starts, in every project of the
+account. Any project's settings file can shorten the time, and
+`~/.claude/settings.json` is such a file for a chat in the home folder. Atelier
+therefore sets the time on the command line, which comes before those files. It
+is the account's own value, or ten years.
+
+A transcript can also be in a form that this version of Atelier cannot read. The
+adapter says so, and the chat is then read through the agent.
 
 ## A repository's own commands
 
