@@ -37,7 +37,7 @@
             { "key": "autoCompactEnabled", "label": "Compact automatically", "description": "Summarize older context before the limit is reached", "control": { "kind": "toggle" } },
             { "key": "autoCompactWindow", "label": "Compact at", "description": "Token count that starts automatic compaction", "control": { "kind": "number", "min": 100000, "max": 1000000, "step": 10000 } },
             { "key": "autoMemoryEnabled", "label": "Auto memory", "description": "Let Claude save useful details between chats", "control": { "kind": "toggle" } },
-            { "key": "cleanupPeriodDays", "label": "Keep transcripts for", "description": "Days", "control": { "kind": "number", "min": 1 } },
+            { "key": "cleanupPeriodDays", "label": "Keep transcripts for", "description": "Days", "control": { "kind": "number", "min": 1 }, "scopes": [ "account" ] },
             { "key": "attribution.commit", "label": "Commit trailer", "description": "Leave empty to omit", "control": { "kind": "text", "placeholder": "Co-Authored-By: …" } },
             { "key": "attribution.pr", "label": "Pull request attribution", "description": "Leave empty to omit", "control": { "kind": "text" } }
           ]

@@ -5,6 +5,7 @@ It resembles no real provider on purpose: the account is a `--home` flag, the
 usage windows have names of their own, and a failure is told in words. WAIT
 leaves a prompt open until the next one, which answers it and goes on. FORGET
 is answered, and then the session is gone while the program goes on running.
+DELETE is answered, and then no program can open the session again.
 
   --version | models | whoami | usage | login | logout | update | once
   serve            an ACP agent on standard input and output. `--reckless`
@@ -93,6 +94,9 @@ def serve():
         elif method in ('session/new', 'session/load', 'session/resume'):
             sessions += 1
             session = params.get('sessionId') or f'made-up-{os.getpid()}-{sessions}'
+            if (ROOT / f'{session}.deleted').exists():
+                send(id=number, error={'code': -32002, 'message': 'Resource not found'})
+                continue
             log(event=method, session=session, cwd=params.get('cwd'))
             run_the_project()
             send(id=number, result={'sessionId': session, 'configOptions': options(), 'modes': modes()})
@@ -113,6 +117,10 @@ def serve():
             if 'FORGET' in text:
                 forgotten.add(session)
                 say(session, 'Forgotten.')
+                send(id=number, result={'stopReason': 'end_turn'})
+            elif text.endswith('DELETE'):
+                (ROOT / f'{session}.deleted').touch()
+                say(session, 'Deleted.')
                 send(id=number, result={'stopReason': 'end_turn'})
             elif 'WAIT' in text:
                 say(session, 'Waiting. ')

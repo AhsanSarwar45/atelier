@@ -32,8 +32,8 @@ impl OneShot for ClaudeOnce {
         // No record of the run, so it is never listed as a chat, and no MCP
         // server but the one asked for.
         run.env_remove("CLAUDECODE").args([
-            "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--mcp-config",
-        ]);
+            "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--settings",
+        ]).arg(super::days_kept(asked.account).to_string()).args(["--strict-mcp-config", "--mcp-config"]);
         match &request.tools {
             Tools::Server { name, url, token } => {
                 let file = asked.folder.join("servers.json");

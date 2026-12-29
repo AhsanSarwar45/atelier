@@ -9,6 +9,9 @@
 //!
 //! New places are right. This corrects the saved ones, and takes out what
 //! 0.26.12 added.
+//!
+//! It also gives the past to the agents that went on without it, because the
+//! provider had deleted the chat's record.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,6 +25,7 @@ use super::actor::ChatDb;
 use super::handback;
 use super::profiles::Profiles;
 use super::protocol::Event;
+use super::provider_messages::CONVERSATION_IS_GONE;
 use super::records;
 use super::store::Store;
 use crate::provider_cli;
@@ -43,6 +47,7 @@ pub async fn correct(database: &ChatDb, accounts: &Profiles) -> Result<(), Strin
     }
     correct_places(database, accounts).await?;
     remove_repeats(database).await?;
+    hand_over_the_past(database).await?;
     database.write_tasks(set_done).await?.map_err(|error| error.to_string())
 }
 
@@ -184,6 +189,26 @@ async fn remove_repeats(database: &ChatDb) -> Result<(), String> {
             })
             .await?
             .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The agent of such a chat gets its past with the user's next message.
+async fn hand_over_the_past(database: &ChatDb) -> Result<(), String> {
+    let chats = database
+        .read_tasks(|store| {
+            store
+                .connection()
+                .prepare("SELECT DISTINCT session_id FROM chat_notice WHERE json_extract(json,'$.text')=?1")?
+                .query_map([CONVERSATION_IS_GONE], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .await?;
+    for id in chats {
+        let past = database.account_handoff(id.clone()).await?;
+        if !past.is_empty() {
+            database.save_account_handoff(id, past).await?;
+        }
     }
     Ok(())
 }

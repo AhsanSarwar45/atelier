@@ -100,13 +100,32 @@ static PLACES: &[Place] = &[
     Place::new(At::Project, "rules", ".claude/rules", Files::Ending(&[".md"])),
 ];
 
+/// Claude's own word for a long time (`claude` 2.1.358 names it in its error).
+const DAYS_KEPT: u64 = 3650;
+
+/// How long Claude keeps the conversations of an account, as a setting of one
+/// process. At its start it deletes the older ones of every project: those
+/// older than 30 days, or than a project's settings say. Atelier still has
+/// those chats, so only the account's own settings can say less.
+fn days_kept(account: &Path) -> Value {
+    let chosen = json_settings(&account.join(SETTINGS)).ok().and_then(|settings| settings.get("cleanupPeriodDays")?.as_u64());
+    json!({"cleanupPeriodDays": chosen.filter(|days| *days > 0).unwrap_or(DAYS_KEPT)})
+}
+
+/// The settings of one process that holds a chat. The user's settings files
+/// stay as they are.
+fn chat_settings(account: &Path) -> Value {
+    let mut settings = days_kept(account);
+    settings["outputStyle"] = json!("default");
+    settings
+}
+
 /// The bundled program takes the text at the end of Claude's own system prompt.
-/// It hands `claudeCode.options` to the SDK, where the style is set for this
-/// process only, so the user's settings files stay as they are.
-fn session_meta(text: &str) -> Value {
+/// It hands `claudeCode.options` to the SDK.
+fn session_meta(text: &str, account: &Path) -> Value {
     json!({
         "atelier":{"sessionPolicy":text},
-        "claudeCode":{"options":{"settings":{"outputStyle":"default"}}},
+        "claudeCode":{"options":{"settings":chat_settings(account)}},
         "systemPrompt":{"type":"preset", "preset":"claude_code", "append":text}
     })
 }
@@ -541,10 +560,29 @@ mod tests {
 
     #[test]
     fn a_chat_uses_ateliers_style_and_leaves_the_users_settings_alone() {
-        let meta = session_meta("shared policy");
+        let account = tempfile::tempdir().unwrap();
+        let meta = session_meta("shared policy", account.path());
         assert_eq!(meta["atelier"]["sessionPolicy"], "shared policy");
-        assert_eq!(meta["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["outputStyle"], "default");
         assert_eq!(meta["systemPrompt"], json!({"type":"preset", "preset":"claude_code", "append":"shared policy"}));
+    }
+
+    /// Claude deletes the conversations of the whole account that are older
+    /// than `cleanupPeriodDays`: 30 days when nothing sets it, and a project's
+    /// settings can set it. What a process is started with comes before both.
+    #[test]
+    fn only_the_account_says_how_long_its_conversations_are_kept() {
+        let account = tempfile::tempdir().unwrap();
+        let kept = || {
+            let chat = session_meta("", account.path())["claudeCode"]["options"]["settings"]["cleanupPeriodDays"].clone();
+            let args = transport::ClaudeSessionOptions::default().command_args(account.path());
+            let started = args.windows(2).find(|pair| pair[0] == "--settings").unwrap()[1].clone();
+            assert_eq!(serde_json::from_str::<Value>(&started).unwrap()["cleanupPeriodDays"], chat, "every process of an account says the same");
+            chat
+        };
+        assert_eq!(kept(), 3650, "CONVERSATIONS_DELETED Claude's own limit applies");
+        fs::write(account.path().join(SETTINGS), r#"{"cleanupPeriodDays":90}"#).unwrap();
+        assert_eq!(kept(), 90, "the account's own limit is kept");
     }
 
     #[test]

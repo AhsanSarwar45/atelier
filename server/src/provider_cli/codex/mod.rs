@@ -138,7 +138,7 @@ impl CliAdapter for Codex {
     }
 
     fn guidance(&self) -> Guidance {
-        Guidance::SessionMeta(|text| json!({"atelier":{"sessionPolicy":text}}))
+        Guidance::SessionMeta(|text, _| json!({"atelier":{"sessionPolicy":text}}))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {

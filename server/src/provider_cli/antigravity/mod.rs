@@ -118,7 +118,7 @@ impl CliAdapter for Antigravity {
     }
 
     fn guidance(&self) -> Guidance {
-        Guidance::SessionMeta(|text| json!({ "antigravity": { "systemPrompt": { "append": text } } }))
+        Guidance::SessionMeta(|text, _| json!({ "antigravity": { "systemPrompt": { "append": text } } }))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {

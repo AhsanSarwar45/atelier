@@ -11,7 +11,7 @@ use crate::provider_cli::account::Ready;
 use crate::provider_cli::{Account, Run};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -54,7 +54,7 @@ impl ClaudeSessionOptions {
     /// Features which are initialization fields rather than command flags
     /// (`agentProgressSummaries` and `forwardSubagentText`) are sent by
     /// [`ClaudeTransport::start`].
-    pub fn command_args(&self) -> Vec<String> {
+    pub fn command_args(&self, account: &Path) -> Vec<String> {
         let mut args = vec![
             "--output-format".into(),
             "stream-json".into(),
@@ -67,10 +67,9 @@ impl ClaudeSessionOptions {
             "--include-partial-messages".into(),
             "--include-hook-events".into(),
             "--setting-sources=user,project,local".into(),
-            // Atelier owns presentation guidance. Override only the native
-            // style for this process; keep account/project hooks and permissions.
+            // Account and project hooks and permissions stay.
             "--settings".into(),
-            r#"{"outputStyle":"default"}"#.into(),
+            super::chat_settings(account).to_string(),
         ];
         if self.without_mcp_servers {
             args.push("--strict-mcp-config".into());
@@ -110,7 +109,8 @@ impl ClaudeTransportConfig {
     /// A session of the user's own `claude` on this account.
     pub async fn session(options: &ClaudeSessionOptions, account: &Account) -> Result<Self, String> {
         let mut run = Run::new(&crate::provider_cli::adapters::claude::Claude)?;
-        run.args(options.command_args())
+        let folder = crate::workbench::profiles::ambient().map(|accounts| accounts.chat_dir(super::ABOUT.id, Some(account.id()))).unwrap_or_default();
+        run.args(options.command_args(&folder))
             // Claude refuses to nest under an ambient interactive Claude Code
             // session. Atelier is an independent host, so it must not inherit
             // that marker from whichever terminal launched the app.
@@ -398,7 +398,6 @@ fn receive_line(
 pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, Write};
-    use std::path::Path;
 
     #[test]
     fn native_claude_fake_program() {
@@ -554,7 +553,7 @@ pub(crate) mod tests {
             instructions: "Follow the project rules".into(),
             without_mcp_servers: false,
         }
-        .command_args();
+        .command_args(Path::new("/no-account"));
         for expected in [
             "--output-format",
             "--input-format",
@@ -580,9 +579,9 @@ pub(crate) mod tests {
 
     #[test]
     fn native_claude_uses_atelier_style_without_disabling_native_settings() {
-        let args = ClaudeSessionOptions::default().command_args();
+        let args = ClaudeSessionOptions::default().command_args(Path::new("/no-account"));
         let settings = args.windows(2).find(|pair| pair[0] == "--settings").unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&settings[1]).unwrap(), json!({"outputStyle":"default"}));
+        assert_eq!(serde_json::from_str::<Value>(&settings[1]).unwrap()["outputStyle"], "default");
         assert!(args.iter().any(|arg| arg == "--setting-sources=user,project,local"));
     }
 
@@ -593,7 +592,7 @@ pub(crate) mod tests {
             without_mcp_servers: true,
             ..ClaudeSessionOptions::default()
         }
-        .command_args();
+        .command_args(Path::new("/no-account"));
         assert!(args.iter().any(|arg| arg == "--strict-mcp-config"));
     }
 

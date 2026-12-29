@@ -497,11 +497,11 @@ pub async fn load_history(
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
     let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
-    let meta = session_meta(cleared.cli(), &policy);
+    let folder = account_folder(&session.provider, session.profile.as_deref());
+    let meta = session_meta(cleared.cli(), &policy, &folder);
     let local_id = session.id.clone();
     let provider = session.provider.clone();
     let cwd = PathBuf::from(&session.cwd);
-    let folder = account_folder(&session.provider, session.profile.as_deref());
     let mut history_normalizer = AcpNormalizer::new(cwd.clone());
     history_normalizer.on_account(folder.clone());
     history_normalizer.shared_library(&shared_library);
@@ -689,7 +689,7 @@ pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Resu
     let agent = adapter::agent(&cleared, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let meta = session_meta(cli, &policy);
+    let meta = session_meta(cli, &policy, &account_folder(&session.provider, session.profile.as_deref()));
     let cwd = cleared.folder().unwrap_or(Path::new(&session.cwd)).to_path_buf();
     let announced = Arc::new(Mutex::new(Value::Null));
     let heard = Arc::new(tokio::sync::Notify::new());
@@ -1250,9 +1250,9 @@ async fn open_tasks_section(database: &ChatDb, session_id: &str) -> String {
         })
 }
 
-fn session_meta(cli: &dyn CliAdapter, policy: &str) -> Meta {
+fn session_meta(cli: &dyn CliAdapter, policy: &str, account: &Path) -> Meta {
     match cli.guidance() {
-        Guidance::SessionMeta(meta) => meta(policy).as_object().cloned().unwrap_or_default(),
+        Guidance::SessionMeta(meta) => meta(policy, account).as_object().cloned().unwrap_or_default(),
         _ => Meta::new(),
     }
 }
@@ -2803,7 +2803,7 @@ impl AcpDriver {
             .map_or_else(Vec::new, |files| files.agents(&account, Path::new(&session.cwd))));
         let guidance = cli.guidance();
         let pending_guidance = guidance.in_first_message(create_remote).then(|| task_policy.clone());
-        let task_session_meta = session_meta(cli, &task_policy);
+        let task_session_meta = session_meta(cli, &task_policy, &account);
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
@@ -3146,11 +3146,20 @@ impl AcpDriver {
                                         .timeline_count(task_session.id.clone())
                                         .await
                                         .unwrap_or(0);
+                                    let past = task_database.account_handoff(task_session.id.clone()).await.map_err(acp_error)?;
+                                    let restored = !past.is_empty();
+                                    if restored {
+                                        task_database.save_account_handoff(task_session.id.clone(), past).await.map_err(acp_error)?;
+                                    }
                                     if drawn > 0 {
                                         let _ = super::super::provider::append_notice(
                                             &task_database,
                                             &task_session.id,
-                                            crate::workbench::provider_messages::CONVERSATION_IS_GONE,
+                                            if restored {
+                                                crate::workbench::provider_messages::CONVERSATION_IS_RESTORED
+                                            } else {
+                                                crate::workbench::provider_messages::CONVERSATION_IS_GONE
+                                            },
                                         )
                                         .await;
                                     }
@@ -3928,11 +3937,11 @@ impl AcpDriver {
                         &format!("The user-configured shared guidance for this connection follows. It replaces earlier shared-library instructions, skill catalogs, and output-style selections in this conversation. Do not carry forward removed guidance or infer the current style from earlier responses. Provider safety rules and explicit user requests still apply.\n\n{guidance}"),
                     ))));
                 }
-                let handoff = self.database.saved_account_handoff(self.session.id.clone()).await?;
+                let handoff = if native_command { None } else { self.database.saved_account_handoff(self.session.id.clone()).await? };
                 if let Some(context) = handoff.as_deref().filter(|context| !context.is_empty()) {
                     content.insert(0, ContentBlock::Text(TextContent::new(added_by_atelier(
                         HANDOFF,
-                        &format!("This chat moved to another account or provider. Continue from this prior conversation without repeating it:\n\n{context}"),
+                        &format!("This chat goes on in a new conversation at the provider. Continue from what was said before without repeating it. `atelier tool chat read {}` prints the whole chat; this is the end of it:\n\n{context}", self.session.id),
                     ))));
                 }
                 let images = command
@@ -6389,7 +6398,7 @@ mod tests {
     }
 
     fn meta_of(provider: &str) -> Meta {
-        session_meta(provider_cli::find(&ProviderId::stored(provider)).unwrap(), "shared policy")
+        session_meta(provider_cli::find(&ProviderId::stored(provider)).unwrap(), "shared policy", Path::new("/no-account"))
     }
 
     #[test]
@@ -6408,7 +6417,7 @@ mod tests {
     #[test]
     fn acp_claude_uses_atelier_style_without_replacing_other_native_settings() {
         let claude = meta_of("claude");
-        assert_eq!(claude["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
+        assert_eq!(claude["claudeCode"]["options"]["settings"]["outputStyle"], "default");
         assert_eq!(claude["systemPrompt"]["append"], "shared policy");
         for provider in ["codex", "local"] {
             assert!(!meta_of(provider).contains_key("claudeCode"));

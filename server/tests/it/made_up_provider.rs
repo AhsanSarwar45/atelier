@@ -88,6 +88,28 @@ async fn a_message_to_an_agent_that_lost_the_session_goes_to_a_new_one() {
     assert_eq!(prompts.len(), 2, "SESSION_LOST the message was not read exactly once: {prompts:?}");
 }
 
+/// A provider deletes old conversations, and Atelier still has the chat. The
+/// agent of the new conversation is told what was said, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_conversation_was_deleted_goes_on_with_what_was_said() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask"})).await;
+    chat.send("Remember the blue door").await;
+    chat.rest().await;
+    chat.send("DELETE").await;
+    assert_eq!(text(&chat.rest().await), "Deleted.");
+    chat.command("session.reload", json!({})).await;
+    let mut chat = app.open(&chat.id).await;
+    chat.send("What did I say?").await;
+    assert_eq!(text(&chat.rest().await), "Hello from Made Up.");
+    chat.send("And now?").await;
+    chat.rest().await;
+    let told = log(&app, "prompt").iter().map(|prompt| prompt["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert!(told[2].contains("User: Remember the blue door") && told[2].ends_with("What did I say?"), "PAST_LOST the agent was told only: {}", told[2]);
+    assert!(!told[3].contains("blue door"), "it was told again: {}", told[3]);
+}
+
 /// Its agent never names the mode it was started in, so the chat keeps the one
 /// the user chose.
 #[tokio::test(flavor = "multi_thread")]

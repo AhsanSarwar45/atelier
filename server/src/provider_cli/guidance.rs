@@ -1,12 +1,14 @@
 //! How an agent takes what Atelier tells it about its chat: the project's
 //! rules, the skills, and how to use Atelier.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 pub enum Guidance {
     /// The `_meta` of the request that opens the conversation, made from the
-    /// text.
-    SessionMeta(fn(&str) -> Value),
+    /// text and the account's folder.
+    SessionMeta(fn(&str, &Path) -> Value),
     /// A request of its own once the conversation is open: its method, and its
     /// parameters from the conversation's id and the text.
     AfterConnect(&'static str, fn(&str, &str) -> Value),
