@@ -96,7 +96,7 @@ Atelier keeps every message of a chat in its own database. The provider also
 keeps the conversation, and the agent remembers only what is in there. A provider
 can delete it. The agent then starts a new conversation, and Atelier gives it the
 end of the chat with the user's next message, and the command that prints the
-rest. The chat says that it was restored.
+rest. A notice in the chat records it.
 
 Claude Code deletes conversations by age when it starts, in every project of the
 account. Any project's settings file can shorten the time, and
