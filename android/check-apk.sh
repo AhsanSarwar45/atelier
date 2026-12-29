@@ -2,6 +2,7 @@
 # Checks a built APK the way a phone would before it installs it.
 # Usage: android/check-apk.sh FILE   (needs aapt2 and apksigner on PATH or in $ANDROID_HOME)
 set -euo pipefail
+source "$(dirname "$0")/env.sh"
 apk=${1:?the APK to check}
 fail() { echo "APK CHECK FAILED: $*"; exit 1; }
 [ -s "$apk" ] || fail "$apk does not exist"
