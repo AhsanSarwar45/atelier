@@ -98,8 +98,9 @@ export function Notices() {
   const { state, item, reason } = status.install;
   if (state === 'failed') notices.push({ text: `Couldn’t download ${downloadName(item)}: ${reason}`, settings: true });
   if (!status.ready) notices.push({ text: 'No scoring model is selected.', settings: true });
-  const pause = pauseReason(status);
-  if (pause) notices.push({ text: pause, settings: true });
+  // Every other pause ends by itself or was chosen, so only the top bar shows it.
+  const signedOut = status.notice?.kind === 'signedOut' && pauseReason(status);
+  if (signedOut) notices.push({ text: signedOut, settings: true });
   for (const [site, { state: answers, retryAt }] of Object.entries(status.sources) as [Site, SiftStatus['sources'][Site]][]) {
     const next = retryAt ? ` Next attempt at ${moment(retryAt)}.` : '';
     if (answers === 'refusing') notices.push({ text: `${SITE[site]} is refusing requests.${next}` });
