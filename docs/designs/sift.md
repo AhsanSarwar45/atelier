@@ -330,7 +330,7 @@ the same rules for every country and every side.
 |---|---|
 | Data, published by the body that collected it | Yes |
 | Document: law, court record, contract, filing, record of what somebody said | Yes, for a claim about what was written, decided or said |
-| Study in a peer-reviewed journal. The journal has to say that it is, not only the author | Yes |
+| Study in a peer-reviewed journal. The journal, its publisher or an index of journals has to say so, not only the author | Yes |
 | Estimate from data with a published method. One in a research paper also has to be peer reviewed | Yes |
 | First-hand: people on what they lived, saw or did | Yes |
 | Study without peer review, such as a preprint or a think tank's report | No |

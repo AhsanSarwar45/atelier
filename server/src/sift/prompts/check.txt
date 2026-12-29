@@ -25,8 +25,8 @@ links: up to 5 pages, those that decide the claim first. Give the page that you 
   document: the law, contract, court record, company filing, budget, or the record of what somebody said or decided, for a claim about exactly that: that it was written, decided, paid, signed or said.
   statement: what a government, ministry, authority, court, company or organisation asserts about anything beyond its own acts: why something happened, what others did, how things are. Also in an official
   report, testimony, white paper or press release, and also when it is very likely. It proves only that they said it. The same paper can be a document for one claim and a statement for another.
-  peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name, and that
-  the journal itself says it reviews by peers. The author's word for it is not enough: then it is not_peer_reviewed.
+  peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name. When the page does not show that the journal is peer reviewed, look it up on
+  the journal's or publisher's own site, or in an index of journals such as MEDLINE or DOAJ, the same way for every author and journal. The author's word for it is not enough: then it is not_peer_reviewed.
   estimate: figures calculated from data, with the inputs and the method published so that others can repeat it. An estimate in a research paper also has to be peer reviewed, or it is not_peer_reviewed.
   first_hand: people on what they themselves lived, saw or did, or footage of it. It proves that this happened, not how common it is: for a claim about a whole country or group it shows partly.
   not_peer_reviewed: a preprint, working paper, think tank or company study, thesis, or a study whose review you cannot see.
