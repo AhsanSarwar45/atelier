@@ -1400,6 +1400,66 @@ mod tests {
         assert!(heard.is_ok(), "work done after the driver went was never followed");
     }
 
+    async fn times_said(state: &workbench::WorkbenchState, text: &str) -> usize {
+        state.database().events_since("chat-1".into(), 0).await.unwrap().iter()
+            .filter(|event| event.fields.get("text").and_then(serde_json::Value::as_str) == Some(text)).count()
+    }
+
+    /// A message of the user as Claude's record has it: what Atelier put in
+    /// front of it included.
+    fn claude_prompt(uuid: &str, text: &str) -> serde_json::Value {
+        serde_json::json!({
+            "type":"user","uuid":uuid,"timestamp":"2026-09-24T17:14:40Z",
+            "message":{"role":"user","content":format!("<atelier_connection_guidance>\nHow to work here.\n</atelier_connection_guidance>\n{text}")}
+        })
+    }
+
+    /// The place in the record can be from an older copy of it. What the chat
+    /// was told while its agent ran here is not added again.
+    #[tokio::test]
+    async fn a_record_read_from_too_far_back_repeats_nothing() {
+        let (directory, state) = workbench_fixture();
+        let record = driven_chat(&directory, &state, "claude", "88888888-8888-4888-8888-888888888888").await;
+        let said = |kind: &str, id: &str, more: serde_json::Value| {
+            let mut event = serde_json::json!({"type":kind,"sessionId":"chat-1","seq":0,"at":"2026-09-24T17:14:41Z","messageId":id});
+            event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value(event).unwrap()
+        };
+        for turn in ["one", "two"] {
+            for (id, role, text) in [(format!("prompt-{turn}"), "user", format!("question {turn}")), (format!("acp-msg_{turn}"), "assistant", format!("answer {turn}"))] {
+                state.database().append(said("message.started", &id, serde_json::json!({"role":role}))).await.unwrap();
+                state.database().append(said("text.delta", &id, serde_json::json!({"text":text}))).await.unwrap();
+            }
+            write_line(&record, claude_prompt(&format!("user-{turn}"), &format!("question {turn}")));
+            write_line(&record, claude_answer(turn, &format!("answer {turn}")));
+        }
+        let (_lease, start) = state.chat_follow_subscription("chat-1").await;
+        start_following(&state, start.unwrap());
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        for text in ["question one", "answer one", "question two", "answer two"] {
+            assert_eq!(times_said(&state, text).await, 1, "{text:?} was added again");
+        }
+        assert!(at_end(&state, &record).await);
+
+        write_line(&record, claude_answer("outside", "said in a terminal"));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(times_said(&state, "said in a terminal").await, 1, "the chat is no longer followed");
+    }
+
+    /// What Atelier puts in front of a message is for the agent alone.
+    #[tokio::test]
+    async fn guidance_in_a_record_is_not_part_of_the_users_message() {
+        let (directory, state) = workbench_fixture();
+        let record = driven_chat(&directory, &state, "claude", "99999999-9999-4999-8999-999999999999").await;
+        let (_lease, start) = state.chat_follow_subscription("chat-1").await;
+        start_following(&state, start.unwrap());
+        write_line(&record, claude_prompt("outside-1", "Use Postgres"));
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let texts: Vec<_> = state.database().events_since("chat-1".into(), 0).await.unwrap().iter()
+            .filter_map(|event| event.fields.get("text").and_then(serde_json::Value::as_str).map(str::to_string)).collect();
+        assert_eq!(texts, ["Use Postgres"], "the message shows more than the user wrote");
+    }
+
     /// The user answers in a terminal instead: what they type there closes the
     /// chat's question, and what its agent says does not.
     #[tokio::test]

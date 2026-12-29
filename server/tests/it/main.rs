@@ -18,6 +18,7 @@ mod agy_app;
 mod agy_accounts;
 mod agy_chat;
 mod agy_keyring;
+mod agy_login;
 mod agy_models;
 mod agy_once;
 mod agy_records;

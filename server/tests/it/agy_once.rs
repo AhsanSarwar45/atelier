@@ -44,6 +44,18 @@ async fn a_short_run_at_the_limit_says_so() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_short_run_on_a_signed_out_account_asks_to_sign_in() {
+    let app = app().await;
+    choose(&app).await;
+    stage(&app, "hello.txt");
+    std::fs::remove_file(app.root.join("agy/keyring.json")).unwrap();
+    let (status, answer) = app.ask(reqwest::Method::POST, "/api/git/commit-message", Some(json!({"path": app.work()}))).await;
+    assert!(status >= 400, "{answer}");
+    assert!(answer.to_string().to_lowercase().contains("sign"), "it says what to do: {answer}");
+    assert!(app.events("browser").is_empty(), "a page to sign in was opened");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ai_search_finds_a_chat_and_leaves_no_conversation() {
     let app = app().await;
     let mut chat = app.chat().await;

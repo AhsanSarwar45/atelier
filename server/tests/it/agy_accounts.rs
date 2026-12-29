@@ -4,7 +4,7 @@
 //! whenever the mark that says otherwise is missing or old. So the danger is
 //! an added account that quietly runs as the computer's own. Each test reads
 //! in the stand-in's log who a process really ran as.
-use crate::agy_app::{app, app_with, date, eventually, text, FIRST, PROVIDER, SECOND};
+use crate::agy_app::{app, app_with, date, eventually, text, App, FIRST, PROVIDER, SECOND};
 use serde_json::{json, Value};
 use std::time::{Duration, SystemTime};
 
@@ -30,17 +30,16 @@ async fn the_computers_account_shows_who_is_signed_in() {
     assert_eq!(app.standing("system").await["plan"], "Google AI Pro", "the first chat says the plan");
 }
 
+/// A login that `agy` cannot find is one to make again, whatever the reason.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_login_in_a_keyring_that_is_gone_is_not_shown_as_signed_out() {
+async fn a_login_that_is_gone_is_shown_as_signed_out() {
     let app = app_with(|root| {
         std::fs::remove_file(root.join("agy/keyring.json")).unwrap();
-        let folder = root.join("home/.gemini");
-        let _ = std::fs::remove_file(folder.join(MARK));
-        std::fs::write(folder.join("antigravity-unified-session"), "").unwrap();
+        std::fs::create_dir_all(root.join("home/.gemini/antigravity-cli")).unwrap();
+        std::fs::write(root.join("home/.gemini/antigravity-unified-session"), "").unwrap();
     }).await;
     let standing = app.standing("system").await;
-    let unknown = standing["unknown"].as_str().unwrap_or_default();
-    assert!(unknown.starts_with("The system keyring with this login isn't available."), "it says what is wrong: {standing}");
+    assert_eq!((standing["signedIn"].as_bool(), standing["unknown"].as_str()), (Some(false), None), "{standing}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -75,17 +74,52 @@ async fn an_old_mark_does_not_send_a_second_account_to_the_first() {
     assert!(dated > SystemTime::now() + Duration::from_secs(24 * 3600), "a chat open for days does not reach an old mark");
 }
 
+/// The new chat is kept and asks to sign in.
+async fn asks_to_sign_in(app: &App, made: &Value) -> String {
+    let id = made["id"].as_str().unwrap_or_else(|| panic!("no chat was made: {made}")).to_string();
+    let drawn = app.drawn(&id).await;
+    let asks = drawn["items"].as_array().unwrap().iter().filter(|item| item["signal"]["kind"] == "authentication").count();
+    assert_eq!(asks, 1, "one request to sign in: {drawn}");
+    id
+}
+
 /// Starting a chat on the second account after `harm` was done to its folder.
 async fn refused_after(harm: impl FnOnce(&std::path::Path)) {
     let app = app().await;
     let second = app.second_account().await;
     harm(&app.folder_of(&second));
     let before = app.log().len();
-    let refused = app.refusal(app.start_command(json!({"profileId": second}))).await;
-    assert!(refused.to_lowercase().contains("sign"), "it says what to do: {refused}");
+    let (_, made) = app.ask(reqwest::Method::POST, "/api/workbench/command", Some(app.start_command(json!({"profileId": second})))).await;
+    let id = asks_to_sign_in(&app, &made).await;
     app.get(&format!("/api/workbench/usage?provider={PROVIDER}&profile={second}")).await;
     let ran = ran_as(&app.log()[before..], &second);
     assert!(ran.is_empty(), "nothing ran on that account, but these did: {ran:?}");
+
+    app.sign_in(&second, "second").await;
+    let mut chat = app.open(&id).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    assert_eq!((chat.answers().await, app.events("prompt").pop().unwrap()["email"].clone()), (vec!["Hello from Gemini.".to_string()], json!(SECOND)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_chat_on_the_signed_out_computer_asks_to_sign_in_and_goes_on() {
+    let app = app_with(|root| std::fs::remove_file(root.join("agy/keyring.json")).unwrap()).await;
+    let (_, made) = app.ask(reqwest::Method::POST, "/api/workbench/command", Some(app.start_command(json!({})))).await;
+    let id = asks_to_sign_in(&app, &made).await;
+    app.sign_in("system", "first").await;
+    let mut chat = app.open(&id).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    assert_eq!(chat.answers().await, ["Hello from Gemini."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_chat_of_another_provider_asks_to_sign_in_too() {
+    let app = app().await;
+    std::fs::write(app.root.join("tools/signed-out"), "").unwrap();
+    let (_, made) = app.ask(reqwest::Method::POST, "/api/workbench/command", Some(app.start_command(json!({"provider": "codex"})))).await;
+    asks_to_sign_in(&app, &made).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

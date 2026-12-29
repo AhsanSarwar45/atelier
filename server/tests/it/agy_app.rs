@@ -41,7 +41,8 @@ pub(crate) async fn app() -> App {
 }
 
 /// The same, after `prepare` changed the folder everything lives in:
-/// `home` with `project` in it, `agy` (what the stand-in keeps) and `tools`.
+/// `home` with `project` in it, `agy` (what the stand-in keeps), `tools`, and
+/// `bin`, whose programs are found before the computer's own.
 pub(crate) async fn app_with(prepare: impl FnOnce(&Path)) -> App {
     let app = any_app(prepare).await;
     let offered = app.command(json!({"type": "providers.list"})).await;
@@ -68,7 +69,7 @@ pub(crate) fn this_app() -> Command {
 pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().canonicalize().unwrap();
-    for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "agy"] {
+    for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "bin", "agy"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -90,7 +91,7 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
             program.env_remove(name);
         }
     }
-    let path = std::env::join_paths(std::iter::once(fixtures.join("keyring")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+    let path = std::env::join_paths([root.join("bin"), fixtures.join("keyring")].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
     program
         .envs(crate::no_installed_programs())
         .env("PATH", path)
@@ -349,6 +350,23 @@ impl App {
             assert_ne!(now["state"], "failed", "{now}");
             now["state"] == "signed-in"
         }).await;
+    }
+
+    /// A step of an account's sign-in.
+    pub(crate) async fn sign_in_step(&self, kind: &str, account: &str, more: Value) -> Value {
+        let mut body = json!({"type": format!("profile.signin.{kind}"), "provider": PROVIDER, "profileId": account});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        self.command(body).await
+    }
+
+    /// The sign-in once it is in this state.
+    pub(crate) async fn sign_in_at(&self, account: &str, state: &str) -> Value {
+        let mut now = Value::Null;
+        eventually(&format!("the sign-in at {state}"), async || {
+            now = self.sign_in_step("read", account, json!({})).await;
+            now["state"] == state
+        }).await;
+        now
     }
 
     pub(crate) async fn standing(&self, account: &str) -> Value {

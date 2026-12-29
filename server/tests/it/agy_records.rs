@@ -48,6 +48,24 @@ async fn a_chat_begun_in_a_terminal_is_listed_and_opens_with_its_past() {
     assert_eq!(app.events("prompt")[0]["sessionId"], conversation, "it goes on with the same conversation");
 }
 
+/// The transcript is Antigravity's own file, and its form can change with any
+/// release. The agent can still tell what was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_transcript_cannot_be_read_is_told_by_the_agent() {
+    let app = app().await;
+    let conversation = in_a_terminal(&app.root);
+    let [_, brain] = stored(&app, &conversation);
+    std::fs::write(brain.join(".system_generated/logs/transcript.jsonl"), "{\"form\": \"a later one\", \"entry\": {}}\n".repeat(2)).unwrap();
+    let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
+    let id = opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap();
+    let _chat = app.open(id).await;
+    let mut drawn = String::new();
+    eventually("the messages the agent tells", async || {
+        drawn = app.drawn(id).await["items"].to_string();
+        drawn.contains("Tidy the garden shed") && drawn.contains("Say hello from Gemini")
+    }).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_chat_on_another_makers_model_goes_on_with_gemini() {
     let app = app().await;

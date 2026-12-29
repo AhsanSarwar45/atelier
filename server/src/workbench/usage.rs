@@ -513,6 +513,30 @@ mod tests {
         }
     }
 
+    /// Every reading starts the provider's program, and a page that is open
+    /// asks for one every half minute.
+    #[tokio::test]
+    async fn a_failed_reading_is_tried_again_later_and_later() {
+        let bench = Bench::new();
+        let failed = || Err(Miss::Failed("no answer".to_string()));
+        bench.answers((0..6).map(|_| failed()).chain([Ok(at(5.0, EARLIER)), failed()]));
+        for minutes in [2, 4, 8, 16, 30, 30] {
+            assert_eq!(bench.beat().await, Err("no answer".into()));
+            assert_eq!(bench.beat().await, Err("no answer".into()));
+            assert_eq!(bench.asked(), ["plan"], "asked again at the next beat");
+            let (until, _) = bench.readings.kept.lock().await[KEY].waiting.clone().unwrap();
+            let wait = until.duration_since(Instant::now()).as_secs();
+            assert!((minutes * 60 - 10..=minutes * 60).contains(&wait), "waits {wait} s and not {minutes} min");
+            bench.change(|kept| kept.waiting.as_mut().unwrap().0 = Instant::now()).await;
+        }
+        // One that worked starts the waits from the shortest again.
+        assert_eq!(bench.beat().await.unwrap()["windows"][0]["percent"], 5.0);
+        bench.age_last(LONG_AGO).await;
+        bench.beat().await.unwrap();
+        let (until, _) = bench.readings.kept.lock().await[KEY].waiting.clone().unwrap();
+        assert!(until.duration_since(Instant::now()).as_secs() <= 120);
+    }
+
     /// A provider may answer without figures on an account at its limit. Shown,
     /// the plan chip would disappear for as long as the account is stopped.
     #[tokio::test]

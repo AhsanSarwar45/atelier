@@ -686,8 +686,20 @@ def once(account, args):
             fail(f'flags provided but not defined: {name}', 2)
         options[name] = value or (rest.pop(0) if rest else '')
     person = account.who()
+    if not person and options.get('--input-format') == 'stream-json':
+        used = dict.fromkeys(('input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens', 'total_tokens'), 0)
+        print(json.dumps({'event': 'result', 'result': {
+            'conversation_id': '', 'status': 'ERROR', 'response': '', 'error': 'authentication failed or timed out',
+            'duration_seconds': 0.0007, 'num_turns': 0, 'usage': used, 'finished_reason': 'error'}}))
+        print("Error: authentication required. Run 'agy' to log in, then retry.", file=sys.stderr)
+        print('error: authentication failed or timed out', file=sys.stderr)
+        sys.exit(1)
     if not person:
-        fail('not signed in; run agy login')
+        # With the prompt as an argument it opens the page to sign in, also
+        # without a desktop, and waits for that.
+        log(event='browser')
+        time.sleep(5)
+        fail('authentication failed or timed out')
     has_agent(options.get('--agent'))
     slug, effort = account.last_model()
     slug, effort = options.get('--model') or slug, options.get('--effort') or (None if options.get('--model') else effort)
@@ -744,11 +756,14 @@ def login(account, args):
         return
     if args != ['--no-browser']:
         fail(f'flags provided but not defined: {args}', 2)
-    print('Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=stand-in&response_type=code\n')
+    log(event='login')
+    print(f'Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=stand-in&response_type=code&state={os.getpid()}\n')
     print('Paste the authorization code (or full callback URL) and press Enter: ', end='', flush=True)
     code = sys.stdin.readline().strip()
-    if not code.startswith('code-for-'):
+    if not code:
         fail('login cancelled: no authorization code was entered')
+    if not code.startswith('code-for-'):
+        fail('token exchange failed: oauth2: "invalid_grant" "Bad Request"')
     email = f"{code[len('code-for-'):]}@example.com"
     plans = ['g1-pro-tier', 'standard-tier']
     print(f'\nSelect a plan for {email}:')
