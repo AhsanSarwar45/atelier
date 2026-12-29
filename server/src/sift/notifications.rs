@@ -27,7 +27,7 @@ pub fn look(sift: &Sift) -> Result<(), String> {
             db.execute("UPDATE video SET announced = ?2 WHERE id = ?1", params![id, if told { now } else { 0.0 }])?;
             if told {
                 left -= 1;
-                notes.push(Note { title: titled(score, &title), body: channel, href: format!("/sift/video?id={id}"), tag: None, needs_action: false });
+                notes.push(Note { title: titled(score, &title), body: channel, href: format!("/sift/video?id={id}"), tag: None, at: chrono::Utc::now().to_rfc3339(), needs_action: false, in_tray: false });
             }
         }
         Ok(notes)

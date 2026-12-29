@@ -85,6 +85,7 @@ mod queued_message_migration;
 mod repository_trust;
 mod claude_workflows;
 mod live_names_the_version;
+mod phone_app;
 mod pins_by_importance;
 mod questions_after_stop;
 mod provider_model_default;

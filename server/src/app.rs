@@ -571,6 +571,10 @@ pub async fn serve(open_browser: bool) {
             "/api",
             routes::push::push_routes().with_state(database.clone()),
         )
+        .nest(
+            "/api",
+            routes::push::phone_routes().with_state(workbench_state.clone()),
+        )
         .route("/api/fs/list", get(routes::fs::list_directory))
         .route("/api/fs/exists", get(routes::fs::path_exists).post(routes::fs::paths_exist))
         .route("/api/fs/media", get(routes::fs::media))

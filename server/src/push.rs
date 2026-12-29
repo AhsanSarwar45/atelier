@@ -11,6 +11,11 @@
 //! for the VAPID signature. Every HTTP client that crate ships is built on
 //! OpenSSL, so only its message building is used and the send is done with the
 //! `reqwest` this server already has, which is rustls.
+//!
+//! The Android app is reached without any of that: it keeps a connection to
+//! this server open ([`phones`]).
+
+pub mod phones;
 
 use std::sync::Arc;
 
@@ -67,10 +72,17 @@ pub struct Note {
     /// not replace the chat's permission question or another item.
     #[serde(skip)]
     pub tag: Option<String>,
+    /// When it happened (RFC 3339), which is how a phone that was away says
+    /// what it has already heard.
+    #[serde(skip)]
+    pub at: String,
     /// True when this is a chat stopped for the user rather than one that
     /// merely finished, which is the line the two preferences are drawn on.
     #[serde(skip)]
     pub needs_action: bool,
+    /// Whether the tray lists it too, and so knows if it has been read.
+    #[serde(skip)]
+    pub in_tray: bool,
 }
 
 impl Note {
@@ -81,10 +93,26 @@ impl Note {
             "title": self.title,
             "body": self.body,
             "href": self.href,
-            "tag": self.tag.as_deref().unwrap_or(&self.href),
+            "tag": self.tag(),
         })
         .to_string()
         .into_bytes()
+    }
+
+    pub fn tag(&self) -> &str {
+        self.tag.as_deref().unwrap_or(&self.href)
+    }
+
+    /// What a listening phone is sent (`routes/push.rs`).
+    pub fn phone_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "title": self.title,
+            "body": self.body,
+            "href": self.href,
+            "tag": self.tag(),
+            "at": self.at,
+            "needsAction": self.needs_action,
+        })
     }
 
     fn wanted_by(&self, device: &Registration) -> bool {
@@ -192,23 +220,43 @@ async fn post(http: &reqwest::Client, message: WebPushMessage) -> Result<reqwest
     Ok(answer.status())
 }
 
-/// Send one note to every device that asked for its kind.
+/// Send one note to every device that asked for its kind, and to every phone
+/// that is listening for it.
 ///
 /// A device the push service has retired answers 404 or 410; that is the only
 /// signal a browser ever gives that a subscription is dead, so it is taken and
 /// the record dropped. Every other failure is left alone — a push service that
 /// is briefly down must not cost the user their phone.
 pub async fn deliver(db: &Database, http: &reqwest::Client, note: &Note) -> Result<usize, String> {
+    send(db, http, note, false).await
+}
+
+/// Send a test notification to every device and phone, whatever kinds each
+/// asked for, and say how many took it.
+pub async fn send_test(db: &Database, http: &reqwest::Client) -> Result<usize, String> {
+    let note = Note {
+        title: "Test notification".into(),
+        body: "Notifications are on".into(),
+        href: "/".into(),
+        tag: Some("test".into()),
+        at: chrono::Utc::now().to_rfc3339(),
+        needs_action: false,
+        in_tray: false,
+    };
+    send(db, http, &note, true).await
+}
+
+async fn send(db: &Database, http: &reqwest::Client, note: &Note, to_all: bool) -> Result<usize, String> {
+    let mut sent = db.phones.send(note, to_all);
     let devices = registrations(db)?;
     if devices.is_empty() {
-        return Ok(0);
+        return Ok(sent);
     }
     let private = private_key(db)?;
 
-    let mut sent = 0usize;
     let mut retired = Vec::new();
     for device in &devices {
-        if !note.wanted_by(device) {
+        if !to_all && !note.wanted_by(device) {
             continue;
         }
         let message = match seal(&private, device, note) {
@@ -312,16 +360,7 @@ pub fn watch(db: Arc<Database>, workbench: crate::routes::workbench::WorkbenchSt
                 tracing::warn!("failed to record notification state: {why}");
             }
 
-            let note = Note {
-                // Already a name rather than a raw title, and the same name
-                // the tray and the rail draw for this chat (notice::naming).
-                title: row.name,
-                body: row.says,
-                href: row.href,
-                tag: None,
-                needs_action: row.needs_action,
-            };
-            if let Err(why) = deliver(&db, &http, &note).await {
+            if let Err(why) = deliver(&db, &http, &note_for(row)).await {
                 tracing::warn!("a push could not be delivered: {why}");
             }
         }
@@ -385,8 +424,7 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
                 if quiet {
                     continue;
                 }
-                let note = waiting_note(row);
-                if let Err(why) = deliver(&db, &http, &note).await {
+                if let Err(why) = deliver(&db, &http, &note_for(row)).await {
                     tracing::warn!("a push could not be delivered: {why}");
                 }
             }
@@ -395,15 +433,19 @@ fn watch_waiting(db: Arc<Database>, workbench: crate::routes::workbench::Workben
     });
 }
 
-/// A waiting item's push: the chat's name over what waits, one notification
-/// per item.
-pub fn waiting_note(row: crate::workbench::notice::Row) -> Note {
+/// The notification for one row of the tray: the chat's name over what it
+/// says. A chat has one notification and so has each waiting item.
+pub fn note_for(row: crate::workbench::notice::Row) -> Note {
     Note {
+        // Already a name rather than a raw title, and the same name the tray
+        // and the rail draw for this chat (notice::naming).
         title: row.name,
         body: row.says,
         href: row.href,
         tag: row.item.map(|key| format!("waiting:{key}")),
-        needs_action: true,
+        at: row.at,
+        needs_action: row.needs_action,
+        in_tray: true,
     }
 }
 
@@ -429,7 +471,9 @@ mod tests {
             body: "needs input".into(),
             href: "/chat/7".into(),
             tag: None,
+            at: String::new(),
             needs_action: true,
+            in_tray: true,
         }
     }
 

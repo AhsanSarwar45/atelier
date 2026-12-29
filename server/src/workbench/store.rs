@@ -945,6 +945,11 @@ impl Store {
     /// the event's own: a replayed record carries the times of the day it was
     /// written, and a chat whose history is loaded at noon would otherwise tell
     /// the tray it had been waiting since last Tuesday.
+    ///
+    /// What was said and read is about one arrival, not about the state: a
+    /// chat that worked and is idle again has a new reply, so both are
+    /// cleared. A chat that was only started or opened again has no reply, so
+    /// its idle state counts as said and read.
     fn note_when_it_appeared(&self, id: &str, state: &str) -> rusqlite::Result<()> {
         if !crate::workbench::notice::worth_announcing(state) {
             return Ok(());
@@ -964,6 +969,18 @@ impl Store {
              VALUES (?1, ?2, ?3, ?2)
              ON CONFLICT(session_id) DO UPDATE SET since = ?2, since_state = ?3, updated_at = ?2",
             params![id, at, state],
+        )?;
+        let opening = matches!(was.as_deref(), Some("starting" | "dormant"));
+        let heard = if opening && crate::workbench::notice::is_an_update(state) {
+            Some(state)
+        } else if !opening && was.as_deref().is_some_and(super::status::is_active) {
+            None
+        } else {
+            return Ok(());
+        };
+        self.connection.execute(
+            "UPDATE session_notice SET read_state = ?2, announced_state = ?2 WHERE session_id = ?1",
+            params![id, heard],
         )?;
         Ok(())
     }

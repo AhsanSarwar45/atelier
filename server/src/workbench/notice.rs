@@ -571,6 +571,91 @@ mod tests {
         );
     }
 
+    /// One turn as a provider reports it: the chat works, then it is idle.
+    async fn moves(board: &ChatDb, states: &[&str]) {
+        for state in states {
+            let patch = crate::workbench::store::SessionPatch { state: Some((*state).to_string()), ..Default::default() };
+            board.update_session("chat-1".into(), patch, None).await.unwrap();
+        }
+    }
+
+    /// A chat that finishes a second time is news a second time, even though
+    /// "idle" is the state it was last announced in.
+    #[tokio::test]
+    async fn every_finished_reply_is_announced_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        board.create_session(a_chat("chat-1", &project, "starting")).await.unwrap();
+        moves(&board, &["idle"]).await;
+
+        for reply in 1..=3 {
+            moves(&board, &["thinking", "streaming", "idle"]).await;
+            assert!(
+                worth_pushing(&board, &projects, "chat-1", "idle").await.unwrap().is_some(),
+                "finished reply {reply} was not announced"
+            );
+            board.mark_announced("chat-1".into(), "idle".into(), WHEN.into()).await.unwrap();
+            assert!(
+                worth_pushing(&board, &projects, "chat-1", "idle").await.unwrap().is_none(),
+                "finished reply {reply} was announced twice"
+            );
+        }
+    }
+
+    /// Reading one reply does not hide the next one from the tray.
+    #[tokio::test]
+    async fn a_reply_after_one_already_read_is_in_the_tray() {
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        moves(&board, &["idle"]).await;
+        board.mark_read(vec![("chat-1".into(), "idle".into())], WHEN.into()).await.unwrap();
+        assert!(worth_saying(&board, &projects, false).await.unwrap().is_empty(), "a reply already read stayed in the tray");
+
+        moves(&board, &["thinking", "idle"]).await;
+        assert_eq!(worth_saying(&board, &projects, false).await.unwrap().len(), 1, "the next reply is missing from the tray");
+    }
+
+    /// A chat that starts, or is opened again after a restart, becomes idle
+    /// without having replied to anything.
+    #[tokio::test]
+    async fn a_chat_that_has_not_replied_is_not_announced() {
+        for before in [&["starting"][..], &["dormant", "starting"], &["dormant"]] {
+            let directory = tempfile::tempdir().unwrap();
+            let projects = Database::new_in_memory().unwrap();
+            let project = a_project(&projects, "keystone", false);
+            let board = a_board(directory.path());
+            board.create_session(a_chat("chat-1", &project, before[0])).await.unwrap();
+            moves(&board, &before[1..]).await;
+            moves(&board, &["idle"]).await;
+
+            assert!(
+                worth_pushing(&board, &projects, "chat-1", "idle").await.unwrap().is_none(),
+                "a chat that only went from {before:?} to idle was announced"
+            );
+            assert!(
+                worth_saying(&board, &projects, false).await.unwrap().is_empty(),
+                "a chat that only went from {before:?} to idle is in the tray"
+            );
+        }
+    }
+
+    /// A chat that fails while starting did stop for the user.
+    #[tokio::test]
+    async fn a_chat_that_fails_to_start_is_announced() {
+        let directory = tempfile::tempdir().unwrap();
+        let projects = Database::new_in_memory().unwrap();
+        let project = a_project(&projects, "keystone", false);
+        let board = a_board(directory.path());
+        board.create_session(a_chat("chat-1", &project, "starting")).await.unwrap();
+        moves(&board, &["errored"]).await;
+        assert!(worth_pushing(&board, &projects, "chat-1", "errored").await.unwrap().is_some());
+    }
+
     /// The three ways a project stops being one the user is working in. A
     /// chat left sitting in any of them is not news, and cannot be: there is
     /// no name to put on the notification.
@@ -914,7 +999,7 @@ mod tests {
         let first = waiting_worth_pushing(&board, &projects).await.unwrap();
         let kinds: Vec<&str> = first.iter().map(|row| row.key.split(':').next().unwrap()).collect();
         assert_eq!(kinds, vec!["review", "amend", "proposal"]);
-        let note = crate::push::waiting_note(first[0].clone());
+        let note = crate::push::note_for(first[0].clone());
         assert_eq!(note.title, "Chat chat-1");
         assert_eq!(note.body, "#1 ready for review");
         assert!(note.needs_action, "a review would not reach a phone that asked for needs-action alerts");
