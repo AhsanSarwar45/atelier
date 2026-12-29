@@ -31,7 +31,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
+import { isTouchScreen } from "@/hooks/use-touch-screen";
 import { COPY_REFUSED, copyText } from "@/lib/clipboard";
+import { selectionWithAddresses } from "@/lib/copied-selection";
 import { DOCUMENT_SCHEMA, hasImage, rehypePlaceholders } from "@/lib/document-html";
 import { cn } from "@/lib/utils";
 import { rehypeMentions, type Piece } from "@/workbench/mentions";
@@ -83,10 +85,22 @@ export interface Mentions {
  * browser copied the label, on a line of its own, so a pasted message lost
  * every reference in it. Each chip carries what it stands for in `data-copy`
  * (`mentions.ts`), and this puts that back in its place.
+ *
+ * A copy made on a phone also carries each link's address in the plain text,
+ * and the HTML beside it (`copied-selection.ts`).
  */
 export function copyWritten(event: ClipboardEvent<HTMLElement>): void {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed) return;
+  if (isTouchScreen()) {
+    const ranges = Array.from({ length: selection.rangeCount }, (_, at) => selection.getRangeAt(at));
+    const written = selectionWithAddresses(ranges);
+    if (!written) return;
+    event.clipboardData.setData("text/plain", written.text);
+    event.clipboardData.setData("text/html", written.html);
+    event.preventDefault();
+    return;
+  }
   const copied = document.createElement("div");
   for (let at = 0; at < selection.rangeCount; at++) copied.append(selection.getRangeAt(at).cloneContents());
   const chips = copied.querySelectorAll("[data-copy]");
