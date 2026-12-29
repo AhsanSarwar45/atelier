@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Atelier</string>
+    <string name="switch_server">Switch server</string>
+    <string name="add_server">Add a server</string>
+    <string name="connect_title">Connect to Atelier</string>
+    <string name="connect">Connect</string>
+    <string name="server_address">Server address</string>
+    <string name="address_hint">my-pc.local:3008</string>
+    <string name="address_invalid">Enter an address like my-pc.local:3008</string>
+    <string name="unreachable">Couldn\'t connect to %1$s. Retrying…</string>
+    <string name="connected_server">Current server</string>
+    <string name="remove_server">Remove %1$s</string>
+    <string name="channel_needs_action">Needs action</string>
+    <string name="channel_updates">Other updates</string>
+    <string name="channel_connection">Connection</string>
+    <string name="connection_on">Connected to %1$s</string>
+    <string name="connection_off">Not connected to %1$s</string>
+    <string name="no_app">No app can open this</string>
+    <string name="download_failed">Couldn\'t download file. Try again.</string>
+</resources>

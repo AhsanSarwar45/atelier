@@ -95,7 +95,9 @@ entering the version (e.g. `v0.12.0`) — the commit still has to be online firs
 `.github/workflows/release.yml`:
 
 1. **build** job — for each of macOS arm64, macOS x64, Linux x64, Windows x64:
-   `npm ci` → `npm run build` (static export → `out/`) → `cargo build --release`
+   `npm ci` → `scripts/android.sh apk` (signed Android app →
+   `public/atelier.apk`) → `npm run build` (static export → `out/`) →
+   `cargo build --release`
    → package the single program into `atelier-<platform>.tar.gz` → upload the
    archive as an artifact.
 2. **release** job (Ubuntu):
@@ -135,8 +137,13 @@ Set under *AhsanSarwar45/atelier → Settings → Secrets and variables → Acti
 |--------|---------|---------------|
 | `GITHUB_TOKEN` | built-in; release + Nix commits | automatic |
 | `HOMEBREW_TAP_TOKEN` | push the formula to `AhsanSarwar45/homebrew-atelier` | fine-grained PAT, that repo only, **Contents: read/write** |
+| `ANDROID_KEYSTORE_BASE64` | signs the Android app | `base64 --wrap=0 ~/.config/atelier-android/release.p12` |
+| `ANDROID_KEYSTORE_PASSWORD` | opens that key | `~/.config/atelier-android/password` |
 
-The Homebrew step no-ops cleanly when its token is absent.
+The Homebrew step no-ops cleanly when its token is absent. The Android step
+fails: Android refuses an update signed with another key, so a release never
+makes one up. Keep a copy of `~/.config/atelier-android`; GitHub does not give
+a secret back.
 
 ## One-time setup (done)
 

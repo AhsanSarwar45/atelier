@@ -194,6 +194,17 @@ To keep it to this computer alone, set **Answer on** to `127.0.0.1` under
 Settings › Remote access; it then says so instead of offering an address that
 will not answer.
 
+#### Android app
+
+Open **Settings › Notifications** in the phone's browser and select **Download**
+to install the app. It stays open in the background, opens where you left it
+and shows notifications while the phone is on your network, with nothing to set
+up on the computer. **Switch server** in the top right menu connects it to
+another computer.
+
+`scripts/android.sh apk` builds it into `public/`, where the next frontend
+build picks it up. It needs a JDK 21 and an Android SDK.
+
 ### Open it from anywhere else
 
 Not from your own network — from a café, from a train. That is a different
