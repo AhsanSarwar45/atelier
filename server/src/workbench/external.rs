@@ -29,7 +29,7 @@ pub fn owner_token() -> &'static str {
     TOKEN.get_or_init(|| uuid::Uuid::new_v4().to_string())
 }
 
-fn carries_owner_token(pid: u32, proc_root: &Path) -> bool {
+pub(super) fn carries_owner_token(pid: u32, proc_root: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
         let Ok(environment) = fs::read(proc_root.join(pid.to_string()).join("environ")) else {

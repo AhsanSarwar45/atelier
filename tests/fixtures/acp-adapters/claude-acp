@@ -11,7 +11,7 @@
  * Two pages, so the cursor is followed rather than assumed.
  */
 const { spawn, spawnSync } = require('node:child_process');
-const { existsSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const readline = require('node:readline');
 
@@ -26,6 +26,38 @@ const MISSING_CODEX_ROLLOUT = process.env.BEADS_E2E_ACP_MISSING_ROLLOUT === '1'
 const CLOSE_MS = process.env.BEADS_E2E_ACP_CLOSE_MS === undefined
   ? undefined
   : Number(process.env.BEADS_E2E_ACP_CLOSE_MS);
+
+/**
+ * How long this agent takes to open a session, when set. While it opens and
+ * for as long as it runs, it is the conversation's only writer, as Codex is:
+ * a second agent opening the same conversation is refused.
+ */
+const START_MS = Number(process.env.BEADS_E2E_ACP_START_MS ?? 0);
+const OPENS_A_SESSION = ['session/new', 'session/load', 'session/resume'];
+
+function isWriting(file) {
+  try {
+    const pid = Number(readFileSync(file, 'utf8'));
+    process.kill(pid, 0);
+    return pid !== process.pid;
+  } catch {
+    return false;
+  }
+}
+
+async function openSlowly(message) {
+  const { sessionId } = message.params ?? {};
+  if (sessionId) {
+    const writer = join(process.env.WORKBENCH_E2E_RUN, `${sessionId}.writer`);
+    if (isWriting(writer)) {
+      say({ id: message.id, error: { code: -32603, message: `Internal error: thread ${sessionId} already has an active writer` } });
+      return;
+    }
+    writeFileSync(writer, String(process.pid));
+  }
+  await new Promise((settle) => setTimeout(settle, START_MS));
+  lines.emit('line', JSON.stringify({ ...message, opened: true }));
+}
 
 function providerModels() {
   const provider = process.env.CLAUDE_CODE_EXECUTABLE ?? process.env.CODEX_PATH;
@@ -172,7 +204,8 @@ function say(message) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
 }
 
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+const lines = readline.createInterface({ input: process.stdin });
+lines.on('line', (line) => {
   let message;
   try {
     message = JSON.parse(line);
@@ -194,6 +227,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return;
   }
   if (id === undefined) return;
+  if (START_MS && OPENS_A_SESSION.includes(method) && !message.opened) {
+    void openSlowly(message);
+    return;
+  }
   if (method === 'initialize') {
     say({
       id,
@@ -272,11 +309,21 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   // A line the user sends while a turn is running is steered into it, the
   // way the real adapter takes one. The agent answers at once and reads the
-  // line out after the turn's own reply, so the screen shows it arrived.
+  // line out after the turn's own reply, so the screen shows it arrived. With
+  // no turn running, as when the turn ended just before the line arrived, it
+  // starts a turn of its own, as both real adapters do.
   if (method === '_session/steering') {
+    if (!openTurns.has(params?.sessionId)) {
+      const turnId = `steered-${id}`;
+      steeredTurns.add(turnId);
+      openTurns.set(params?.sessionId, turnId);
+      say({ id, result: { outcome: 'startedNewTurn' } });
+      void turn(turnId, params);
+      return;
+    }
     const text = (params?.prompt ?? []).map((block) => block?.text ?? '').join('');
     steered.set(params?.sessionId, [...(steered.get(params?.sessionId) ?? []), text]);
-    say({ id, result: {} });
+    say({ id, result: { outcome: 'injected' } });
     return;
   }
   say({ id, error: { code: -32601, message: `no ${method} here` } });
@@ -346,9 +393,12 @@ let asking = 9100;
  * that turn after it (bw-fhyi).
  */
 const openTurns = new Map();
+/** Turns a steered line started: no request is waiting for their result. */
+const steeredTurns = new Set();
 function endTurn(id, sessionId, stopReason) {
   if (openTurns.get(sessionId) !== id) return;
   openTurns.delete(sessionId);
+  if (steeredTurns.delete(id)) return;
   say({ id, result: { stopReason } });
 }
 const stillOpen = (id, sessionId) => openTurns.get(sessionId) === id;
