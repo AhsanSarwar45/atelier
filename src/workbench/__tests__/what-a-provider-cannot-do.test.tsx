@@ -99,11 +99,9 @@ describe('what a provider cannot do', () => {
   });
 });
 
-it('credits are money that was used, or a number that is left', () => {
-  const none = { enabled: true, percent: null, used: null, limit: null, currency: null, left: null };
+it('credits are money that was used', () => {
+  const none = { enabled: true, percent: null, used: null, limit: null, currency: null };
   expect(creditsRead(none)).toBe('Available');
   expect(creditsRead({ ...none, enabled: false })).toBe('Off');
   expect(creditsRead({ ...none, percent: 20, used: 4, limit: 20, currency: 'USD' })).toBe('20% used · $4.00 of $20.00');
-  expect(creditsRead({ ...none, left: 1234 })).toBe('1,234 credits left');
-  expect(creditsRead({ ...none, enabled: false, left: 1 })).toBe('Off · 1 credit left');
 });

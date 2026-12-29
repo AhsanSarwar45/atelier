@@ -23,7 +23,8 @@ const BREAKDOWN_MAX_AGE: Duration = Duration::from_secs(30 * 60);
 /// less usage can be spent past the level.
 const NEAR_STOP_MAX_AGE: Duration = Duration::from_secs(60);
 
-/// The longest an account is left alone because its provider asked to wait.
+/// The longest an account is left alone: because its provider asked to wait,
+/// because it could not be read, or because it has no figures to read.
 const LONGEST_WAIT: Duration = Duration::from_secs(30 * 60);
 
 /// One account's usage limit, under the provider it belongs to. A limit
@@ -50,8 +51,23 @@ struct Kept {
     /// What its usage was spent on. Only the open view reads it, and every
     /// other reading borrows it.
     driving: Option<(Instant, Value)>,
-    /// Until when the provider asked not to be read again, and what it said.
+    /// Until when the account is not read again, and why the last try showed
+    /// nothing.
     waiting: Option<(Instant, String)>,
+    /// How many readings failed since one worked. None while it is the
+    /// provider that asked to wait.
+    failures: u32,
+}
+
+impl Kept {
+    /// Forget a wait that only came from failures. One the provider asked for
+    /// stands: asking meanwhile keeps the refusal going.
+    fn try_at_once(&mut self) {
+        if self.failures > 0 {
+            self.failures = 0;
+            self.waiting = None;
+        }
+    }
 }
 
 /// Whom to read, and how.
@@ -62,18 +78,23 @@ pub struct Reader<'a> {
 }
 
 impl Readings {
-    /// What one account has left of its plan. With `breakdown`, also what the
-    /// usage was spent on, where the provider says it.
-    pub async fn of(&self, key: &str, reader: Reader<'_>, breakdown: bool) -> Result<Value, String> {
-        let breakdown = if breakdown { reader.provider.breakdown().yes() } else { None };
-        if let Some(standing) = self.standing(key, &reader, breakdown.is_some()).await {
+    /// What one account has left of its plan. `opened` is when a person opened
+    /// the view of it: they are also told what the usage was spent on, where
+    /// the provider says it, and an account that had nothing to show is asked
+    /// again.
+    pub async fn of(&self, key: &str, reader: Reader<'_>, opened: Option<Instant>) -> Result<Value, String> {
+        if let Some(standing) = self.standing(key, &reader, opened).await {
             return Ok(standing);
         }
         let reading = self.reading(key).await;
         let _reading = reading.lock().await;
-        if let Some(standing) = self.standing(key, &reader, breakdown.is_some()).await {
+        if let Some(standing) = self.standing(key, &reader, opened).await {
             return Ok(standing);
         }
+        if opened.is_some() {
+            self.keep(key, Kept::try_at_once).await;
+        }
+        let breakdown = opened.and_then(|_| reader.provider.breakdown().yes());
         let kept = self.kept.lock().await.get(key).cloned().unwrap_or_default();
         // The breakdown is a reading of the plan too. One without figures is
         // not shown: it would hide the known reading, and stand in for it later.
@@ -105,15 +126,21 @@ impl Readings {
     }
 
     /// The last reading, while it needs no newer one.
-    async fn standing(&self, key: &str, reader: &Reader<'_>, breakdown: bool) -> Option<Value> {
+    async fn standing(&self, key: &str, reader: &Reader<'_>, opened: Option<Instant>) -> Option<Value> {
         let kept = self.kept.lock().await;
         let kept = kept.get(key)?;
-        if breakdown && kept.driving.as_ref().is_none_or(|(at, _)| at.elapsed() >= BREAKDOWN_MAX_AGE) {
+        if opened.is_some() && reader.provider.breakdown().yes().is_some() && kept.driving.as_ref().is_none_or(|(at, _)| at.elapsed() >= BREAKDOWN_MAX_AGE) {
             return None;
         }
         let (at, usage) = kept.last.as_ref().filter(|_| !kept.outdated)?;
         let mut max_age = reader.provider.max_age();
-        if usage_stop::wants_fresh_reading(key, usage) {
+        if usage["available"] != true {
+            // It is signed out or has no plan, which only a person changes.
+            if opened.is_some_and(|opened| *at < opened) {
+                return None;
+            }
+            max_age = LONGEST_WAIT.max(max_age);
+        } else if usage_stop::wants_fresh_reading(key, usage) {
             max_age = max_age.min(NEAR_STOP_MAX_AGE);
         }
         (at.elapsed() < max_age).then(|| usage.clone())
@@ -126,16 +153,25 @@ impl Readings {
             Some((_, why)) => why.clone(),
             None => match reader.provider.read(reader.account, reader.folder).await {
                 Ok(usage) => {
-                    self.keep(key, |kept| kept.waiting = None).await;
+                    self.keep(key, |kept| (kept.waiting, kept.failures) = (None, 0)).await;
                     return as_json(usage);
                 }
-                Err(Miss::Failed(why)) => why,
+                Err(Miss::Failed(why)) => {
+                    let first = reader.provider.max_age();
+                    let wait = first.saturating_mul(1 << kept.failures.min(16)).min(LONGEST_WAIT.max(first));
+                    self.keep(key, |kept| {
+                        kept.waiting = Some((Instant::now() + wait, why.clone()));
+                        kept.failures += 1;
+                    })
+                    .await;
+                    why
+                }
                 Err(Miss::Wait { after, why }) => {
                     // Asking again while refused keeps the refusal going, so
                     // wait at least as long as a reading stands.
                     let shortest = reader.provider.max_age();
                     let wait = after.unwrap_or(shortest).clamp(shortest, LONGEST_WAIT.max(shortest));
-                    self.keep(key, |kept| kept.waiting = Some((Instant::now() + wait, why.clone()))).await;
+                    self.keep(key, |kept| (kept.waiting, kept.failures) = (Some((Instant::now() + wait, why.clone())), 0)).await;
                     why
                 }
             },
@@ -160,13 +196,21 @@ impl Readings {
 
     /// Read the account again next time, whatever the last reading says.
     pub async fn read_again(&self, key: &str) {
-        self.keep(key, |kept| kept.last = None).await;
+        self.keep(key, |kept| {
+            kept.last = None;
+            kept.try_at_once();
+        })
+        .await;
     }
 
     /// Read the account again next time, and show the last reading when that
     /// fails.
     pub async fn outdate(&self, key: &str) {
-        self.keep(key, |kept| kept.outdated = true).await;
+        self.keep(key, |kept| {
+            kept.outdated = true;
+            kept.try_at_once();
+        })
+        .await;
     }
 
     /// Use one reset. Nothing reads the account meanwhile, so no reading taken
@@ -316,11 +360,11 @@ mod tests {
         }
 
         async fn beat(&self) -> Result<Value, String> {
-            self.readings.of(KEY, self.reader(), false).await
+            self.readings.of(KEY, self.reader(), None).await
         }
 
         async fn open_view(&self) -> Result<Value, String> {
-            self.readings.of(KEY, self.reader(), true).await
+            self.readings.of(KEY, self.reader(), Some(Instant::now())).await
         }
 
         /// What the provider was asked since the last look.
@@ -391,7 +435,7 @@ mod tests {
         // Another account is read while that one is still answering.
         let other = Bench { readings: bench.readings.clone(), ..Bench::new() };
         other.answers([Ok(at(5.0, EARLIER))]);
-        let work = tokio::time::timeout(Duration::from_secs(5), other.readings.of("made-up/other", other.reader(), false));
+        let work = tokio::time::timeout(Duration::from_secs(5), other.readings.of("made-up/other", other.reader(), None));
         assert_eq!(work.await.unwrap().unwrap()["windows"][0]["percent"], 5.0);
         assert!(!first.is_finished() && !second.is_finished());
 
@@ -432,9 +476,9 @@ mod tests {
         let near = "made-up/near-its-level";
         usage_stop::watch_at(near, 80);
         bench.answers([Ok(at(79.0, EARLIER)), Ok(at(81.0, LATER))]);
-        bench.readings.of(near, bench.reader(), false).await.unwrap();
+        bench.readings.of(near, bench.reader(), None).await.unwrap();
         bench.readings.keep(near, |kept| kept.last.as_mut().unwrap().0 = Instant::now() - Duration::from_secs(70)).await;
-        let read = bench.readings.of(near, bench.reader(), false).await.unwrap();
+        let read = bench.readings.of(near, bench.reader(), None).await.unwrap();
         assert_eq!(read["windows"][0]["percent"], 81.0);
     }
 
@@ -535,6 +579,25 @@ mod tests {
         bench.beat().await.unwrap();
         let (until, _) = bench.readings.kept.lock().await[KEY].waiting.clone().unwrap();
         assert!(until.duration_since(Instant::now()).as_secs() <= 120);
+    }
+
+    /// Nothing but a person signs an account in, or gives it a plan.
+    #[tokio::test]
+    async fn an_account_without_figures_is_asked_again_only_when_a_person_looks() {
+        let bench = Bench::new();
+        let none = || Ok(PlanUsage::none(None, EARLIER.into()));
+        bench.answers([none(), none(), Err(Miss::Failed("no answer".into())), Ok(at(5.0, LATER))]);
+        *bench.script.detailed.lock().unwrap() = vec![Ok(PlanUsage::none(None, EARLIER.into())); 3];
+        bench.beat().await.unwrap();
+        bench.age_last(Duration::from_secs(29 * 60)).await;
+        bench.beat().await.unwrap();
+        assert_eq!(bench.asked(), ["plan"], "asked again within half an hour");
+
+        bench.open_view().await.unwrap();
+        assert_eq!(bench.asked(), ["breakdown", "plan"], "a person looks");
+        assert_eq!(bench.open_view().await, Err("no answer".into()));
+        // A wait that came from a failure does not keep a person waiting.
+        assert_eq!(bench.open_view().await.unwrap()["windows"][0]["percent"], 5.0);
     }
 
     /// A provider may answer without figures on an account at its limit. Shown,

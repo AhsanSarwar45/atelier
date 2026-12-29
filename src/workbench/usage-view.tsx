@@ -451,16 +451,18 @@ export function Resets({
 export function UsageView({ provider, profile, onClose }: { provider: Provider; profile?: string | null; onClose: () => void }) {
   const usage = usePlanUsage(provider, profile);
   const can = useProvider(provider)?.can;
-  const hasBreakdown = can?.usageBreakdown === true;
-  // What is driving the usage can cost a read of every transcript of the last
-  // seven days, so the chip's beats go without it and only this view asks for
-  // it; the answer comes back on the stream (bw-xeeqg.17).
+  const hasUsage = can?.usage === true;
+  // Opening the view asks once, also for an account that is otherwise left
+  // alone because it had nothing to show. What is driving the usage can cost a
+  // read of every transcript of the last seven days, so the chip's beats go
+  // without it and only this view asks for it. The answer comes back on the
+  // stream (bw-xeeqg.17).
   useEffect(() => {
-    if (!hasBreakdown) return;
+    if (!hasUsage) return;
     const params = new URLSearchParams({ provider, breakdown: 'true' });
     if (profile) params.set('profile', profile);
     request(`/api/workbench/usage?${params}`).catch(() => {});
-  }, [hasBreakdown, provider, profile]);
+  }, [hasUsage, provider, profile]);
   const now = new Date();
   const { windows } = usage;
 

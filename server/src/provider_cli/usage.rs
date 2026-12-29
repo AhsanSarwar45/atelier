@@ -136,8 +136,6 @@ pub struct PlanCredits {
     pub used: Option<f64>,
     pub limit: Option<f64>,
     pub currency: Option<String>,
-    /// How many are left, where the provider counts them.
-    pub left: Option<f64>,
 }
 
 /// What the usage of one span was spent on.

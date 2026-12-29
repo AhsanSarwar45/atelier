@@ -698,7 +698,7 @@ impl WorkbenchState {
         provider: &str,
         profile: Option<&str>,
     ) -> Result<Value, String> {
-        self.account_usage_with(provider, profile, false).await
+        self.account_usage_with(provider, profile, None).await
     }
 
     /// The same reading, taken now, whatever was read before.
@@ -707,21 +707,21 @@ impl WorkbenchState {
         self.account_usage(provider, profile).await
     }
 
-    /// The same reading, with `breakdown` also asking what the usage was spent
-    /// on. That can take a provider a minute, so only the open Plan usage view
-    /// asks for it (bw-xeeqg.17).
+    /// The same reading for a person who `opened` the Plan usage view then:
+    /// also what the usage was spent on, which can take a provider a minute
+    /// (bw-xeeqg.17), and asked again when there was nothing to show.
     pub(crate) async fn account_usage_with(
         &self,
         provider: &str,
         profile: Option<&str>,
-        breakdown: bool,
+        opened: Option<std::time::Instant>,
     ) -> Result<Value, String> {
         let reads = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
         let account = self.registry.account(provider, Some(profile))?;
         let folder = self.registry.account_dir(provider, Some(profile));
         let reader = usage::Reader { provider: reads, account: &account, folder: &folder };
-        self.usage.of(&usage::key(provider, profile), reader, breakdown).await
+        self.usage.of(&usage::key(provider, profile), reader, opened).await
     }
 
     /// Read an account's usage again whenever somebody signs in to it or out.
@@ -1081,8 +1081,8 @@ struct UsageQuery {
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
-    /// Also read what is driving the account's usage; the Plan usage view
-    /// asks for it when it opens (bw-xeeqg.17).
+    /// Asked by the Plan usage view when it opens: also what is driving the
+    /// account's usage, where the provider says it (bw-xeeqg.17).
     #[serde(default)]
     breakdown: bool,
 }
@@ -1095,7 +1095,7 @@ async fn usage(
         None => state.registry.default_provider().await?.about().id,
     };
     let usage = state
-        .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
+        .account_usage_with(provider, query.profile.as_deref(), query.breakdown.then(std::time::Instant::now))
         .await?;
     if query.breakdown {
         // The view draws from the stream, as every chip does.

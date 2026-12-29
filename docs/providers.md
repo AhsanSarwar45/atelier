@@ -79,9 +79,8 @@ plan.
   agent. Atelier restarts it and continues the same chat.
 - **Workflows:** a workflow run shows its phases, its agents and what each agent
   does now. What an agent runs is listed under the run.
-- **AI credits:** the usage page shows how many are left when your plan has them.
-  **Use AI credits** in Settings lets Antigravity use them after a limit is
-  reached.
+- **AI credits:** **Use AI credits** in Settings lets Antigravity use them after
+  a limit is reached. Atelier does not show how many are left.
 - **Repository code:** Antigravity runs a repository's hooks and MCP servers
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository

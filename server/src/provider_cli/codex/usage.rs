@@ -145,7 +145,6 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
             used: None,
             limit: None,
             currency: None,
-            left: None,
         }),
         driving: vec![],
         resets: resets(&raw["rateLimitResetCredits"]),

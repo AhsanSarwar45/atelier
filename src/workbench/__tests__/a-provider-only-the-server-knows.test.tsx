@@ -142,13 +142,13 @@ describe('a provider only the server knows', () => {
     expect(document.body.textContent).not.toMatch(NAMES_OF_REAL_PROVIDERS);
   });
 
-  it('says why its usage has no breakdown, and does not ask for one', async () => {
+  it('says why its usage has no breakdown, and is read again when its usage is opened', async () => {
     const { UsageView } = await import('@/workbench/usage-view');
     render(<UsageView provider={'made-up' as never} onClose={() => {}} />);
     usageArrives();
     expect(drawn('usage-window')).toEqual(['Today', 'Fortnight', 'Pictures']);
     expect(await screen.findByText(described['made-up'].can.usageBreakdown)).toBeVisible();
-    expect(asked.filter((path) => path.includes('breakdown=true'))).toEqual([]);
+    expect(asked.filter((path) => path.startsWith('/api/workbench/usage?'))).toEqual(['/api/workbench/usage?provider=made-up&breakdown=true']);
   });
 
   it('says why it has no usage, when it has none', async () => {

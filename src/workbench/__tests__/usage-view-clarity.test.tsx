@@ -46,15 +46,15 @@ describe('usage explanations', () => {
   });
 
   // The breakdown can cost a read of every transcript of the last week, so the
-  // chip's beats skip it and only the open view asks, and only for a provider
-  // that says what the usage was spent on (bw-xeeqg.17).
+  // chip's beats skip it and only the open view asks (bw-xeeqg.17). A provider
+  // that says nothing of it is asked for its limits again.
   it('asks for what is driving the usage only when the view opens', async () => {
     expect(request).not.toHaveBeenCalled();
     render(<UsageView provider="claude" profile="work" onClose={() => {}} />);
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/workbench/usage?provider=claude&breakdown=true&profile=work'));
     request.mockClear();
     render(<UsageView provider="codex" onClose={() => {}} />);
-    expect(request).not.toHaveBeenCalled();
+    expect(request.mock.calls).toEqual([['/api/workbench/usage?provider=codex&breakdown=true']]);
   });
 
   it('states what every percentage measures', () => {
