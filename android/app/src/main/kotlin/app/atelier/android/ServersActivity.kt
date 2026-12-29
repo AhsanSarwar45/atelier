@@ -26,7 +26,7 @@ class ServersActivity : Activity() {
     private lateinit var servers: SavedServers
     private lateinit var address: EditText
     private val main = Handler(Looper.getMainLooper())
-    /** The server that did not answer, when that is why the screen is shown. */
+    /** The server that could not be reached, if that is why the screen opened. */
     private var unreachable: String? = null
     private var inFront = false
 
