@@ -332,7 +332,9 @@ fn asked(ask: &Value) -> Option<(&'static str, String, String)> {
         }
         "question" if ask["answers"].is_null() && ask["unanswered"] != true => {
             let header = named(&ask["questions"][0]["header"]).or_else(|| named(&ask["questions"][0]["prompt"])).unwrap_or_else(|| "Question".into());
-            let says = format!("Question: {header}");
+            // A folded pin is all the user sees of it, so it says the question
+            // itself; the header is only a short tag for it.
+            let says = named(&ask["questions"][0]["prompt"]).unwrap_or_else(|| format!("Question: {header}"));
             Some(("question", header, says))
         }
         // A plan with nothing to choose is only published.
@@ -509,3 +511,7 @@ pub fn mark_announced(connection: &Connection, key: &str, at: &str) -> rusqlite:
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "waiting_tests.rs"]
+mod tests;

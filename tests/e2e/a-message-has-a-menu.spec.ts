@@ -1,6 +1,6 @@
 /**
- * A right-click on a message, or a long press on a phone, opens a menu of what
- * can be done with it, and "Copy message" puts its words on the clipboard
+ * A right-click on a message, or its Message actions button on a phone, opens a
+ * menu of what can be done with it, and "Copy message" puts its words on the clipboard
  * (bw-yszdw). In the open chat the menu also resends their own message, puts it
  * back in the box to edit, quotes a message in reply and copies a link that
  * opens the chat at it; and Select all in the box on an Android phone stays in
@@ -12,7 +12,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 type Project = { id: string; path: string };
 
@@ -64,6 +64,9 @@ async function openChat(page: Page) {
   await page.goto(`/project?id=${project!.id}&tab=chat&chat=${sessionId}`);
   await page.getByTestId('chat-tab').waitFor({ timeout: 120_000 });
 }
+
+/** The Message actions button under a message: beside its box, in the same row. */
+const actionsOf = (message: Locator) => message.locator('xpath=..').getByTestId('message-actions');
 
 test.describe.serial('the message menu', () => {
   test('a right-click copies the message', async ({ page, context }) => {
@@ -123,7 +126,7 @@ test.describe.serial('the message menu', () => {
     expect(copied.text).toContain('read: Finish KEY-2321 and ship it, then say you read this.');
   });
 
-  test('a long press on a phone opens the same menu', async ({ browser }) => {
+  test('a long press on a phone selects, and Message actions opens the menu', async ({ browser }) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -139,9 +142,25 @@ test.describe.serial('the message menu', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
     await page.waitForTimeout(800);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(page.getByTestId('message-menu')).toBeVisible();
     await page.waitForTimeout(400);
+    await expect(page.getByTestId('message-menu')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/long-press.png` });
+
+    // The button answers a 44px target around its own middle, and nothing of
+    // the message is under it.
+    const button = actionsOf(reply);
+    const middle = (await button.boundingBox())!;
+    const answers = await button.evaluate((el, reach) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      const [x, y] = [left + width / 2, top + height / 2];
+      return [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx!, y + dy!)));
+    }, 20);
+    expect(answers).toEqual([true, true, true, true, true]);
+    expect(middle.x + middle.width).toBeLessThanOrEqual(390);
+
+    await button.tap();
+    await expect(page.getByTestId('message-menu')).toBeVisible();
+    await expect(page.getByTestId('message-menu-copy-selection')).toHaveCount(0);
     await page.getByTestId('message-menu-copy').tap();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`read: ${LINE}`);
     await context.close();
@@ -163,7 +182,7 @@ test.describe.serial('the message menu', () => {
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('[KEY-2321](https://linear.app/wq/issue/KEY-2321) and **ship** it');
   });
 
-  test('a long press on a phone offers Copy message and Copy as Markdown', async ({ browser }) => {
+  test('copying on a phone keeps the whole selection and every address', async ({ browser }) => {
     test.setTimeout(120_000);
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -171,37 +190,64 @@ test.describe.serial('the message menu', () => {
     await openChat(page);
     const reply = page.getByTestId('assistant-message').filter({ hasText: 'read: Finish KEY-2321' });
     await expect(reply).toHaveCount(1, { timeout: 60_000 });
-    const cdp = await context.newCDPSession(page);
-    const press = async () => {
-      const box = (await reply.boundingBox())!;
-      const at = { x: box.x + 30, y: box.y + 10 };
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-      await page.waitForTimeout(800);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const open = async () => {
+      await actionsOf(reply).tap();
       await expect(page.getByTestId('message-menu')).toBeVisible();
     };
+    const copied = async () => {
+      await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.read())[0]?.types ?? [])).toContain('text/html');
+      return page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+        return {
+          html: await (await item.getType('text/html')).text(),
+          text: await (await item.getType('text/plain')).text(),
+        };
+      });
+    };
+    const clear = () => page.evaluate(() => navigator.clipboard.writeText(''));
 
-    await page.evaluate(() => navigator.clipboard.writeText(''));
-    await press();
-    await expect(page.getByTestId('message-menu-copy')).toBeVisible();
+    await clear();
+    await open();
     await expect(page.getByTestId('message-menu-copy-markdown')).toBeVisible();
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${SHOTS}/long-press-copies.png` });
+    await page.screenshot({ path: `${SHOTS}/phone-menu.png` });
     await page.getByTestId('message-menu-copy-markdown').tap();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('[KEY-2321](https://linear.app/wq/issue/KEY-2321)');
 
-    await press();
+    // Tapped again while the last menu fades out, the menu opens and stays open.
+    await open();
+    await page.waitForTimeout(400);
+    await expect(page.getByTestId('message-menu')).toBeVisible();
     await page.getByTestId('message-menu-copy').tap();
-    await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.read())[0]?.types ?? [])).toContain('text/html');
-    const copied = await page.evaluate(async () => {
-      const [item] = await navigator.clipboard.read();
-      return {
-        html: await (await item.getType('text/html')).text(),
-        text: await (await item.getType('text/plain')).text(),
-      };
+    const message = await copied();
+    expect(message.html).toContain('<a href="https://linear.app/wq/issue/KEY-2321">KEY-2321</a>');
+    expect(message.text).toContain('Finish KEY-2321 (https://linear.app/wq/issue/KEY-2321) and ship it');
+
+    // A selection extended after it began is copied as it ends up.
+    await clear();
+    const words = reply.locator('p').first();
+    await words.evaluate((p) => {
+      const selection = getSelection()!;
+      const last = p.lastChild!;
+      selection.setBaseAndExtent(p.firstChild!, 0, p.firstChild!, 5);
+      selection.extend(last, last.textContent!.indexOf('then'));
     });
-    expect(copied.html).toContain('<a href="https://linear.app/wq/issue/KEY-2321">KEY-2321</a>');
-    expect(copied.text).toContain('Finish KEY-2321 and ship it');
+    await open();
+    await expect(page.getByTestId('message-menu-copy-selection')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/phone-selection.png` });
+    await page.getByTestId('message-menu-copy-selection').tap();
+    const selection = await copied();
+    expect(selection.text).toMatch(/^Agent \d+ read: Finish KEY-2321 \(https:\/\/linear\.app\/wq\/issue\/KEY-2321\) and ship it,$/);
+    expect(selection.html).toContain('<a href="https://linear.app/wq/issue/KEY-2321">');
+
+    // The browser's own Copy.
+    await clear();
+    await words.selectText();
+    await page.evaluate(() => document.execCommand('copy'));
+    const native = await copied();
+    expect(native.text).toContain('Finish KEY-2321 (https://linear.app/wq/issue/KEY-2321) and ship it');
+    expect(native.html).toContain('<a href="https://linear.app/wq/issue/KEY-2321">');
     await context.close();
   });
 
@@ -225,7 +271,10 @@ test.describe.serial('the message menu', () => {
     // Quote in reply: added after what is there, as a quote.
     await replies.first().click({ button: 'right', position: { x: 30, y: 12 } });
     await page.getByTestId('message-menu-quote').click();
-    await expect(composer).toHaveValue(new RegExp(`^${LINE.replace(/[.,]/g, '\\$&')}\\n\\n> Agent \\d+ read: ${LINE.replace(/[.,]/g, '\\$&')}\\n\\n$`));
+    // The scripted agent repeats all it was sent, which for a chat's first
+    // message ends with the server's note on the chat's ledger topics.
+    const said = LINE.replace(/[.,]/g, '\\$&');
+    await expect(composer).toHaveValue(new RegExp(`^${said}\\n\\n> Agent \\d+ read: ${said}(<atelier_ledger>\\n(> .*\\n)*> </atelier_ledger>)?\\n\\n$`));
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${SHOTS}/quoted.png` });
 

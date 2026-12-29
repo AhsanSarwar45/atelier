@@ -365,7 +365,7 @@ export function MarkdownPane({ path, text, className }: { path: string; text: st
       {/* The file's own folder goes with its words, so `./notes.md` and
           `../src/a.ts` name the files a reader of this file on disk would
           find at those addresses (bw-ewem.1). */}
-      <MarkdownBody base={folderOf(path)}>{text}</MarkdownBody>
+      <MarkdownBody html base={folderOf(path)}>{text}</MarkdownBody>
     </div>
   );
 }

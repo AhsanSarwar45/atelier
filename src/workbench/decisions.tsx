@@ -10,7 +10,7 @@
  */
 'use client';
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { PermissionCard, PlanProposalCard, QuestionCard } from '@/workbench/ask-cards';
@@ -98,10 +98,9 @@ function PermissionPin({ item }: PinProps) {
 
 /** A question or a plan, which is read before it is answered. */
 function AskPin({ item }: PinProps) {
-  const [open, setOpen] = useState(true);
   if (!item.ask || !item.sessionId) return <PinRow says={item.says} />;
   return (
-    <PinFold says={item.says} open={open} onToggle={() => setOpen((was) => !was)}>
+    <PinFold says={item.says}>
       <AskAnswers ask={item.ask} sessionId={item.sessionId} says={item.says} />
     </PinFold>
   );
@@ -118,20 +117,13 @@ function GrantPin({ item, id }: { item: Waiting; id: string }) {
     stood.current = standing;
     if (moved || (grant && !isLive(grant))) refreshWaiting();
   }, [grant, standing]);
-  // Open while it asks something, folded once that is answered.
+  // Folded to begin with, and folded again once what it asked is answered.
   const asking = grant ? isAsking(grant) : item.importance === 'blocking';
-  const [open, setOpen] = useState(asking);
-  const wasAsking = useRef(asking);
-  useEffect(() => {
-    if (asking !== wasAsking.current) setOpen(asking);
-    wasAsking.current = asking;
-  }, [asking]);
   const left = grant && grantTimeLeft(grant);
   return (
     <PinFold
+      key={String(asking)}
       says={item.says}
-      open={open}
-      onToggle={() => setOpen((was) => !was)}
       beside={grant && (
         <>
           {(grant.state !== 'waiting' || grant.approval) && <GrantBadge grant={grant} />}
