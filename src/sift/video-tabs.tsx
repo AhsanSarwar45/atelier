@@ -3,8 +3,6 @@
 
 import { useCallback, useRef, useState, type RefObject } from 'react';
 
-import { useSearchParams } from 'next/navigation';
-
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Video } from '@/sift/api';
 import { Claims, hasOverview, Overview, Score, Sources } from '@/sift/details';
@@ -21,8 +19,7 @@ export type TabId = (typeof TABS)[number]['id'];
 const named = (text: string | null): TabId | null => TABS.find(({ id }) => id === text)?.id ?? null;
 
 /** The open tab, which the address names. Another video begins with its overview. */
-export function useTab() {
-  const params = useSearchParams();
+export function useTab(params: URLSearchParams) {
   const id = params.get('id');
   const [chosen, setChosen] = useState<{ id: string | null; tab: TabId } | null>(null);
   const area = useRef<HTMLElement>(null);

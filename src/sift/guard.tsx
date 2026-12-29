@@ -9,11 +9,11 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
-import { PRODUCT_NAME } from '@/lib/identity';
 import { why } from '@/sift/ask';
 import { Frame, SETTINGS } from '@/sift/bar';
 import { useSift } from '@/sift/enabled';
 import { Mark } from '@/sift/mark';
+import { useTitle } from '@/sift/title';
 
 export const Loading = () => (
   <div className="flex flex-1 items-center justify-center py-16 text-t-muted">
@@ -27,25 +27,23 @@ export const OpenSettings = () => (
   </Button>
 );
 
-function Outside({ children }: { children: ReactNode }) {
-  useEffect(() => {
-    document.title = `Sift | ${PRODUCT_NAME}`;
-  }, []);
+function Outside({ bar, children }: { bar?: boolean; children: ReactNode }) {
+  useTitle('Sift');
   return (
-    <Frame>
+    <Frame bar={bar}>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</main>
     </Frame>
   );
 }
 
-/** Loads a page once; a page that was loaded before is drawn at once. */
-export function whenEnabled(load: () => Promise<ComponentType>) {
-  let loaded: ComponentType | null = null;
-  function WhenEnabled() {
+/** Loads a page once; a page that was loaded before is drawn at once. `bar` says whether the top bar is drawn while it loads. */
+export function whenEnabled<Props extends object>(load: () => Promise<ComponentType<Props>>, bar: (props: Props) => boolean = () => true) {
+  let loaded: ComponentType<Props> | null = null;
+  function WhenEnabled(props: Props) {
     const sift = useSift();
     const { enabled, error } = sift.data;
     const runs = enabled && !error;
-    const [Page, setPage] = useState<ComponentType | null>(() => loaded);
+    const [Page, setPage] = useState<ComponentType<Props> | null>(() => loaded);
     const [failed, setFailed] = useState<string | null>(null);
     const [turn, setTurn] = useState(0);
     useEffect(() => {
@@ -63,7 +61,7 @@ export function whenEnabled(load: () => Promise<ComponentType>) {
       };
     }, [runs, Page, turn]);
 
-    if (runs && Page) return <Page />;
+    if (runs && Page) return <Page {...props} />;
     const again = () => {
       setFailed(null);
       setTurn((now) => now + 1);
@@ -95,16 +93,16 @@ export function whenEnabled(load: () => Promise<ComponentType>) {
       );
     }
     return (
-      <Outside>
+      <Outside bar={bar(props)}>
         <Loading />
       </Outside>
     );
   }
-  return function SiftPage() {
+  return function SiftPage(props: Props) {
     // The address is read while the page is drawn, which only a browser can do.
     return (
       <Suspense fallback={null}>
-        <WhenEnabled />
+        <WhenEnabled {...props} />
       </Suspense>
     );
   };

@@ -196,6 +196,16 @@ The side panel is closed until the user presses Chat or Transcript, so the
 video keeps its full width by default. On a phone the player stays at the top
 and the panel is a sheet below it.
 
+**Mini player.** On a phone, upright or on its side, a video fills the window
+without the top bar. The Minimize button at its top left, a pull downwards or Back
+turns it into a mini player at the lower edge, where the same video plays on over
+the lists: image, title, creator, Play or Pause, Close. A tap or a pull upwards opens
+it again. A pull follows the finger; it completes when it is quick or goes a quarter
+of the way, and otherwise returns. In full screen the middle of the video is pulled,
+since the sides change brightness and volume. Another video takes the place of the
+one that plays. On a wide screen a video has its own page and stops when the user
+leaves it.
+
 ## Feature list
 
 Every feature of today's Sift, with the decision for each one. "Same" means the
@@ -206,7 +216,7 @@ to find it and the detailed list of its behaviour.
 | Feature | Decision | In Atelier |
 |---|---|---|
 | **Frame** | Keep | Five sections: For you, All videos, Library, Creators, Topics |
-| Own header, home link and hash addresses | Change | Sift's own top bar in place of Atelier's toolbar: back to Atelier, the sections, search, status, terminal and settings. On a phone the sections are at the lower edge. The addresses are `/sift` and `/sift/video?id=` |
+| Own header, home link and hash addresses | Change | Sift's own top bar in place of Atelier's toolbar: back to Atelier, the sections, search, status, terminal and settings. On a phone the sections are at the lower edge, and a video has no top bar. The addresses are `/sift` and `/sift/video?id=` |
 | Icons with labels and tooltips | Keep | Atelier's tooltip component |
 | Toast messages | Keep | Atelier's toast |
 | Theme follows the system | Change | Follows Atelier's theme setting |
@@ -267,6 +277,7 @@ to find it and the detailed list of its behaviour.
 | Current chapter beside the time | Keep | Same |
 | Theater and full screen | Keep | Same; on an iPhone the player fills the window |
 | Picture-in-picture | Keep | Where the browser supports it |
+| Mini player on a phone | Change | New: see The video page |
 | Volume and mute | Keep | Same |
 | Two taps on a side of the video jump 10 seconds | Change | New: on a touch screen, see The player |
 | Slides for brightness and volume in full screen | Change | New: on a touch screen, see The player |
@@ -642,8 +653,12 @@ Settings.
   opening the panel uses no AI and leaves no empty chat.
 - **Several chats.** The panel lists the video's chats and has New chat. The
   link between a chat and its video is stored in `sift.db`.
-- **Settings.** A new chat uses Atelier's defaults for new chats. Its provider,
-  model and effort can be changed as in any chat.
+- **Settings.** A new chat uses Atelier's defaults for new chats. Its agent,
+  account, model, effort, permission mode, auto-approve and workers can be
+  changed as in any chat, also before its first message. The panel is narrow at
+  every window width, so they are always in the Chat settings dialog that a
+  phone shows. Reading an account's models can start the agent's program, so
+  that waits until the dialog is opened.
 - **Full access.** It starts with full access: `bypassPermissions` for Claude,
   `never` for Codex, which Atelier sends as `agent-full-access`. A local model
   without access modes keeps its own access, and the panel shows it.
