@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Panel } from '@/components/ui/panel';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ReadFailed } from '@/components/ui/read-failed';
 import { Row } from '@/components/ui/row';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
@@ -78,6 +79,7 @@ import { DrawnTranscript } from '@/workbench/drawn-transcript';
 import { FileDropTarget } from '@/workbench/file-drop';
 import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
+import { forgetFreshChatSettings, useFreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
@@ -95,7 +97,7 @@ import { pathsIn, type Rooted } from '@/workbench/paths';
 import { usePathsOnDisk, type Disk } from '@/workbench/paths-on-disk';
 import { linesInFlight, worthDrawing, type PendingSend } from '@/workbench/pending-sends';
 import { withPresented } from '@/workbench/presented';
-import type { Provider, QueuedMessage, ImagePayload, LookableImage, OnLook, ProfileChoice, SessionConfigOption, WorkersChoice } from '@/workbench/protocol';
+import type { Provider, QueuedMessage, ImagePayload, LookableImage, OnLook, ProfileChoice, SessionConfigOption, WbpCommand, WorkersChoice } from '@/workbench/protocol';
 import { PROVIDER_DEFAULT_MODEL, SYSTEM_PROFILE, newId, startingChat } from '@/workbench/protocol';
 import { ProviderIcon, ProfileBadge } from '@/workbench/provider-icon';
 import { currentProviderMessages } from '@/workbench/provider-messages';
@@ -503,6 +505,9 @@ export function Picker({
   );
 }
 
+/** Keeps a change of a chat that does not exist yet, for its first message (fresh-chat-settings.ts). */
+type Keep = (command: WbpCommand) => Promise<unknown>;
+
 /**
  * Whether the app approves this chat's tool requests itself.
  *
@@ -516,6 +521,7 @@ export function AutoApprovePicker({
   on,
   asleep,
   mobile = false,
+  keep,
   defaultOn,
   onDefault,
   onError,
@@ -524,6 +530,7 @@ export function AutoApprovePicker({
   on: boolean;
   asleep: boolean;
   mobile?: boolean;
+  keep?: Keep;
   /** The app's default for new chats, or null where there is none to set. */
   defaultOn: boolean | null;
   onDefault?: (on: boolean) => void;
@@ -544,7 +551,7 @@ export function AutoApprovePicker({
       onDefault={onDefault && ((value) => onDefault(value === 'on'))}
       onPick={(value) => {
         onError(null);
-        void sendCommand({ type: 'session.auto-approve', sessionId, on: value === 'on' }).catch((error: unknown) =>
+        void (keep ?? sendCommand)({ type: 'session.auto-approve', sessionId, on: value === 'on' }).catch((error: unknown) =>
           onError(error instanceof Error ? error.message : String(error)),
         );
       }}
@@ -564,6 +571,7 @@ export function WorkersPicker({
   providers,
   asleep,
   mobile = false,
+  keep,
   onError,
 }: {
   sessionId: string;
@@ -572,6 +580,7 @@ export function WorkersPicker({
   providers: ProviderInfo[];
   asleep: boolean;
   mobile?: boolean;
+  keep?: Keep;
   onError: (message: string | null) => void;
 }) {
   const iconSize = mobile ? 'h-4 w-4' : 'h-3.5 w-3.5';
@@ -593,11 +602,11 @@ export function WorkersPicker({
         onError(null);
         const [provider, profileId] = value === 'none' ? [] : value.split(':');
         const workers = provider ? { provider: provider as Provider, profileId } : null;
-        void sendCommand({ type: 'session.workers', sessionId, workers }).catch((error: unknown) =>
+        void (keep ?? sendCommand)({ type: 'session.workers', sessionId, workers }).catch((error: unknown) =>
           onError(error instanceof Error ? error.message : String(error)),
         );
       }}
-      footer={<WorkerModelMenus sessionId={sessionId} choice={choice ?? null} mobile={mobile} onError={onError} />}
+      footer={<WorkerModelMenus sessionId={sessionId} choice={choice ?? null} mobile={mobile} keep={keep} onError={onError} />}
     />
   );
 }
@@ -613,21 +622,23 @@ function WorkerModelMenus({
   sessionId,
   choice,
   mobile,
+  keep,
   onError,
 }: {
   sessionId: string;
   /** Null while the chat has no workers: the rows show, unavailable. */
   choice: WorkersChoice | null;
   mobile: boolean;
+  keep?: Keep;
   onError: (message: string | null) => void;
 }) {
-  const offered = useOffered(sessionId, choice?.provider, choice?.profileId);
+  const offered = useOffered(keep ? null : sessionId, choice?.provider, choice?.profileId);
   const provider = choice?.provider;
   const prefix = mobile ? 'mobile-' : '';
   const save = (change: Partial<WorkersChoice>) => {
     onError(null);
     if (!choice) return;
-    void sendCommand({ type: 'session.workers', sessionId, workers: { ...choice, ...change } }).catch((error: unknown) =>
+    void (keep ?? sendCommand)({ type: 'session.workers', sessionId, workers: { ...choice, ...change } }).catch((error: unknown) =>
       onError(error instanceof Error ? error.message : String(error)),
     );
   };
@@ -1403,6 +1414,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       .then(setNewChatDefaults)
       .catch((e: unknown) => setStartError(e instanceof Error ? e.message : String(e)));
   }, []);
+  /**
+   * The account a new chat on `provider` starts on: the starred one, else the
+   * system account. A starred account that has since been removed is not used.
+   */
+  const accountOf = useCallback((provider: Provider) => {
+    const starred = newChatDefaults.profiles[provider];
+    return starred && (accounts[provider]?.some((one) => one.id === starred) ?? true) ? starred : 'system';
+  }, [accounts, newChatDefaults.profiles]);
   /** What went wrong the last time they changed the mode or the model. */
   const [steerError, setSteerError] = useState<string | null>(null);
   /**
@@ -1495,8 +1514,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const fresh = host?.fresh ?? false;
   const reading = starting || fresh ? null : sessionId;
   const loadedView = useSession(reading, { shape: true });
-  // A chat that its first message will create waits for that message, not for an agent.
-  const view = useMemo(() => (fresh ? { ...loadedView, state: 'idle' as const, stateLabel: '', loading: false } : loadedView), [fresh, loadedView]);
+  const ahead = useFreshChatSettings(fresh ? sessionId : null, {
+    defaults: newChatDefaults, providers, accountOf, starredModel: starredModels, starredEffort: effortDefaults,
+    startMode: host?.startMode, reading: composerSettingsOpen,
+  });
+  const view = useMemo(() => (fresh ? {
+    ...loadedView, ...ahead.view, loading: false,
+    menu: { ...loadedView.menu, models: ahead.models, efforts: ahead.efforts, permissionModes: ahead.modes?.map((mode) => mode.id) ?? [] },
+  } : loadedView), [fresh, loadedView, ahead.view, ahead.models, ahead.efforts, ahead.modes]);
   const [movedCount, setMovedCount] = useState(0);
   // Read again when the chat's folder changes under it: an agent, Create task
   // or an @task message can move the chat, not only the folder chip's menu.
@@ -1829,17 +1854,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     newProviderHasAccounts ? newProvider : null,
     showing === 'new-chat' || showing === 'switch-provider',
   );
-  /**
-   * The account the chat will start on: the one picked in this dialog, else
-   * the starred one, else the system account. A starred account that has since
-   * been removed falls back rather than naming a directory that is not there.
-   */
-  const newAccount =
-    newProfile[newProvider] ??
-    (newAccounts.some((p) => p.id === newChatDefaults.profiles[newProvider])
-      ? newChatDefaults.profiles[newProvider]
-      : undefined) ??
-    'system';
+  /** The account the chat will start on: the one picked in this dialog, else the provider's own answer (`accountOf`). */
+  const newAccount = newProfile[newProvider] ?? accountOf(newProvider);
   /**
    * Open the dialog, on the provider asked for or on the starred one.
    *
@@ -2121,12 +2137,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // first frame it draws (live.ts, LiveSession.externalId).
   const live = useLiveSessionWhere((s) => s.id === sessionId);
   // Empty until one has answered: no provider may be guessed.
-  const sessionProvider = live?.provider ?? facts?.provider ?? (fresh ? newChatDefaults.provider : null) ?? '';
+  const sessionProvider = live?.provider ?? facts?.provider ?? (fresh ? ahead.provider : null) ?? '';
   const sessionInfo = providerInfo(providers, sessionProvider);
   /** Whether a pick can be starred as the default of the account this chat runs on. */
   const keepsDefaults = providerCan(providers, sessionProvider, 'defaults');
   /** The stop level this chat's account reached, while it is stopped there. */
-  const stoppedAt = useStoppedLevel(sessionProvider, fresh ? newChatDefaults.profiles[sessionProvider] ?? null : view.profile);
+  const stoppedAt = useStoppedLevel(sessionProvider, view.profile);
   // What a chat can be set to is the server's to say, for a stopped chat as
   // much as a woken one; nothing is made up here while it is on its way
   // (bw-2m8so.1).
@@ -2196,12 +2212,16 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       outcome: signInOutcome,
     };
   }, [hasAccounts, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, startSignIn, signInBusy, signInRefused, signInOutcome]);
-  const switchAccount = useCallback((profileId: string) => {
-    if (!sessionId) return;
+  const keepAhead = ahead.change;
+  /** Changes a setting of this chat. One that does not exist yet keeps it for its first message. */
+  const steer = useCallback((command: WbpCommand) => {
     setSteerError(null);
-    void sendCommand({ type: 'session.profile', sessionId, profileId })
+    void (fresh ? keepAhead(command) : sendCommand(command))
       .catch((error: unknown) => setSteerError(error instanceof Error ? error.message : String(error)));
-  }, [sessionId]);
+  }, [fresh, keepAhead]);
+  const switchAccount = useCallback((profileId: string) => {
+    if (sessionId) steer({ type: 'session.profile', sessionId, profileId });
+  }, [sessionId, steer]);
   /**
    * What to call the chat's account, or nothing at all.
    *
@@ -2215,9 +2235,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       : (accounts[sessionProvider]?.find((p) => p.id === view.profile)?.name ?? view.profile);
   useEffect(() => {
     let current = true;
-    // These mark the defaults in the pickers, which a chat that does not exist
-    // yet has none of. Reading them can start the agent's program.
-    if (!keepsDefaults || fresh) return () => { current = false; };
+    // Reading them can start the agent's program, which a chat that does not
+    // exist yet does only for its settings.
+    if (!keepsDefaults || (fresh && !composerSettingsOpen)) return () => { current = false; };
     void sendCommand<ProviderDefaultsReply>({
       type: 'provider-defaults.read', provider: sessionProvider, profileId: view.profile ?? undefined,
     })
@@ -2229,7 +2249,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       })
       .catch((e: unknown) => current && setSteerError(e instanceof Error ? e.message : String(e)));
     return () => { current = false; };
-  }, [keepsDefaults, sessionProvider, view.profile, modelsRevision, fresh]);
+  }, [keepsDefaults, sessionProvider, view.profile, modelsRevision, fresh, composerSettingsOpen]);
   const makeProviderDefault = useCallback((kind: 'model' | 'effort' | 'permission', value: string) => {
     setSteerError(null);
     void sendCommand<ProviderDefaultsReply>({
@@ -2383,7 +2403,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   }
 
   /** Hands a message to whoever carries this chat's messages. */
-  const carry = <T,>(message: ChatMessage): Promise<T> => (host ? (host.send(message) as Promise<T>) : sendCommand<T>(message));
+  async function carry<T>(message: ChatMessage): Promise<T> {
+    if (!host) return sendCommand<T>(message);
+    const answer = (await host.send(message, fresh ? ahead.settings : undefined)) as T;
+    if (fresh) forgetFreshChatSettings(message.sessionId);
+    return answer;
+  }
 
   /**
    * Send what is in the box — or, for a message sent again from its menu,
@@ -3180,8 +3205,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
-            {/* A chat that does not exist yet has nothing to set. */}
-            {!fresh && <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
+            {/* A page's panel is narrow at any width of the window, so its chat
+                always has the settings behind the button. */}
+            {!host && <div className="hidden items-center gap-1 composer-wide:flex" data-testid="desktop-composer-settings">
             <Picker
               icon={<ModeMark provider={sessionProvider} mode={view.permissionMode} className="h-3.5 w-3.5" />}
               label="Permission mode"
@@ -3198,12 +3224,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               }))}
               defaultValue={permissionDefaults[sessionProvider] ?? null}
               onDefault={keepsDefaults ? (mode) => makeProviderDefault('permission', mode) : undefined}
-              onPick={(mode) => {
-                setSteerError(null);
-                void sendCommand({ type: 'session.mode', sessionId: chatId, mode }).catch((e: unknown) =>
-                  setSteerError(e instanceof Error ? e.message : String(e)),
-                );
-              }}
+              onPick={(mode) => steer({ type: 'session.mode', sessionId: chatId, mode })}
             />
             <AutoApprovePicker
               sessionId={chatId}
@@ -3255,12 +3276,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               }))}
               defaultValue={keepsDefaults ? modelDefaults[sessionProvider] ?? null : null}
               onDefault={keepsDefaults ? (model) => makeProviderDefault('model', model) : undefined}
-              onPick={(model) => {
-                setSteerError(null);
-                void sendCommand({ type: 'session.model', sessionId: chatId, model }).catch((e: unknown) =>
-                  setSteerError(e instanceof Error ? e.message : String(e)),
-                );
-              }}
+              onPick={(model) => steer({ type: 'session.model', sessionId: chatId, model })}
             />
             <Picker
               icon={<Gauge className="h-3.5 w-3.5" />}
@@ -3276,12 +3292,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               defaultValue={effortDefaults[sessionProvider] ?? null}
               onDefault={keepsDefaults ? (effort) => makeProviderDefault('effort', effort) : undefined}
               cannotDefault={(value) => composer.efforts.find((effort) => effort.value === value)?.cannotBeDefault ?? null}
-              onPick={(effort) => {
-                setSteerError(null);
-                void sendCommand({ type: 'session.effort', sessionId: chatId, effort }).catch((e: unknown) =>
-                  setSteerError(e instanceof Error ? e.message : String(e)),
-                );
-              }}
+              onPick={(effort) => steer({ type: 'session.effort', sessionId: chatId, effort })}
             />
             {/* The settings changed less often wait behind one button, so the
                 row keeps room for the message box. Each still opens its own
@@ -3331,12 +3342,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                       label: mode.displayName,
                       hint: mode.description,
                     }))}
-                    onPick={(mode) => {
-                      setSteerError(null);
-                      void sendCommand({ type: 'session.collaboration-mode', sessionId: chatId, mode }).catch((e: unknown) =>
-                        setSteerError(e instanceof Error ? e.message : String(e)),
-                      );
-                    }}
+                    onPick={(mode) => steer({ type: 'session.collaboration-mode', sessionId: chatId, mode })}
                   />
                 )}
                 <SessionConfigPickers
@@ -3348,19 +3354,21 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               </PopoverContent>
             </Popover>
             </div>}
-            {!fresh && <Tooltip label="Chat settings">
+            <Tooltip label="Chat settings">
               <Button
                 variant="ghost"
                 mode="icon"
                 size="sm"
                 aria-label="Chat settings"
                 data-testid="mobile-composer-settings"
-                radius="full" className="text-muted-foreground composer-wide:hidden"
+                radius="full" className={cn('text-muted-foreground', !host && 'composer-wide:hidden')}
+                // The settings a chat is being created with are on their way.
+                disabled={fresh && pendingSends.length > 0}
                 onClick={() => setComposerSettingsOpen(true)}
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </Button>
-            </Tooltip>}
+            </Tooltip>
             {view.menu.agentDefinitions.length > 0 && (
               <Tooltip label={view.menu.agentDefinitions.map((agent) => `${agent.name}${agent.description ? ` — ${agent.description}` : ''}`).join('\n')}>
                 <Badge
@@ -3417,7 +3425,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             />
           </div>
     </>
-  ), [asleep, busy, cannotSend, chatId, fresh, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [asleep, busy, cannotSend, chatId, fresh, host, pendingSends.length, steer, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   const mobileSettings = useMemo(() => (
     <>
@@ -3440,23 +3448,19 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 }))}
                 defaultValue={permissionDefaults[sessionProvider] ?? null}
                 onDefault={keepsDefaults ? (mode) => makeProviderDefault('permission', mode) : undefined}
-                onPick={(mode) => {
-                  setSteerError(null);
-                  void sendCommand({ type: 'session.mode', sessionId: chatId, mode }).catch((error: unknown) =>
-                    setSteerError(error instanceof Error ? error.message : String(error)),
-                  );
-                }}
+                onPick={(mode) => steer({ type: 'session.mode', sessionId: chatId, mode })}
               />
               <AutoApprovePicker
                 sessionId={chatId}
                 on={view.autoApprove}
                 asleep={asleep}
                 mobile
+                keep={fresh ? keepAhead : undefined}
                 defaultOn={newChatDefaults.autoApprove ?? false}
                 onDefault={setAutoApproveDefault}
                 onError={setSteerError}
               />
-              <WorkersPicker sessionId={chatId} choice={view.workers} accounts={accounts} providers={providers} asleep={asleep} mobile onError={setSteerError} />
+              <WorkersPicker sessionId={chatId} choice={view.workers} accounts={accounts} providers={providers} asleep={asleep} mobile keep={fresh ? keepAhead : undefined} onError={setSteerError} />
               {composer.collaborationModes.length > 0 && (
                 <Picker
                   icon={<Workflow className="h-4 w-4" />}
@@ -3470,11 +3474,29 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                     label: mode.displayName,
                     hint: mode.description,
                   }))}
-                  onPick={(mode) => {
-                    setSteerError(null);
-                    void sendCommand({ type: 'session.collaboration-mode', sessionId: chatId, mode }).catch((error: unknown) =>
-                      setSteerError(error instanceof Error ? error.message : String(error)),
-                    );
+                  onPick={(mode) => steer({ type: 'session.collaboration-mode', sessionId: chatId, mode })}
+                />
+              )}
+              {/* On a project's page the chat list changes the agent. */}
+              {host && (
+                <Picker
+                  icon={<ProviderIcon provider={sessionProvider} className="h-4 w-4" />}
+                  label="Agent"
+                  testid="mobile-agent-picker"
+                  current={sessionProvider}
+                  asleep={asleep}
+                  options={providers.map((option) => ({
+                    value: option.provider,
+                    label: option.name,
+                    icon: <ProviderIcon provider={option.provider} className="h-3.5 w-3.5" />,
+                    unavailable: option.provider === sessionProvider ? undefined
+                      : !option.available ? whyUnavailable(option)
+                      : busy ? 'Wait for the current response to finish'
+                      : fresh ? undefined
+                      : cannotMoveTo(option, sessionProvider) ?? undefined,
+                  }))}
+                  onPick={(provider) => {
+                    if (provider !== sessionProvider) steer({ type: 'session.profile', sessionId: chatId, provider, profileId: accountOf(provider) });
                   }}
                 />
               )}
@@ -3515,12 +3537,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 }))}
                 defaultValue={keepsDefaults ? modelDefaults[sessionProvider] ?? null : null}
                 onDefault={keepsDefaults ? (model) => makeProviderDefault('model', model) : undefined}
-                onPick={(model) => {
-                  setSteerError(null);
-                  void sendCommand({ type: 'session.model', sessionId: chatId, model }).catch((error: unknown) =>
-                    setSteerError(error instanceof Error ? error.message : String(error)),
-                  );
-                }}
+                onPick={(model) => steer({ type: 'session.model', sessionId: chatId, model })}
               />
               <Picker
                 icon={<Gauge className="h-4 w-4" />}
@@ -3536,13 +3553,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 defaultValue={effortDefaults[sessionProvider] ?? null}
                 onDefault={keepsDefaults ? (effort) => makeProviderDefault('effort', effort) : undefined}
                 cannotDefault={(value) => composer.efforts.find((effort) => effort.value === value)?.cannotBeDefault ?? null}
-                onPick={(effort) => {
-                  setSteerError(null);
-                  void sendCommand({ type: 'session.effort', sessionId: chatId, effort }).catch((error: unknown) =>
-                    setSteerError(error instanceof Error ? error.message : String(error)),
-                  );
-                }}
+                onPick={(effort) => steer({ type: 'session.effort', sessionId: chatId, effort })}
               />
+              {fresh && ahead.pending && (
+                <p role="status" className="flex h-10 items-center gap-2 px-2.5 text-xs text-muted-foreground"><Spinner size="xs" />Loading models…</p>
+              )}
+              {fresh && ahead.error && <ReadFailed what="Couldn’t load the models." why={ahead.error} onRetry={ahead.retry} />}
               <SessionConfigPickers
                 options={view.menu.configOptions}
                 sessionId={chatId}
@@ -3554,7 +3570,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </DialogContent>
         </Dialog>
     </>
-  ), [asleep, busy, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [asleep, busy, accountOf, ahead.error, ahead.pending, ahead.retry, fresh, host, keepAhead, steer, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   if (!projectId || !projectPath) {
     return <div className="p-8 text-muted-foreground">Select a project</div>;

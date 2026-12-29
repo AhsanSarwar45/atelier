@@ -642,8 +642,12 @@ Settings.
   opening the panel uses no AI and leaves no empty chat.
 - **Several chats.** The panel lists the video's chats and has New chat. The
   link between a chat and its video is stored in `sift.db`.
-- **Settings.** A new chat uses Atelier's defaults for new chats. Its provider,
-  model and effort can be changed as in any chat.
+- **Settings.** A new chat uses Atelier's defaults for new chats. Its agent,
+  account, model, effort, permission mode, auto-approve and workers can be
+  changed as in any chat, also before its first message. The panel is narrow at
+  every window width, so they are always in the Chat settings dialog that a
+  phone shows. Reading an account's models can start the agent's program, so
+  that waits until the dialog is opened.
 - **Full access.** It starts with full access: `bypassPermissions` for Claude,
   `never` for Codex, which Atelier sends as `agent-full-access`. A local model
   without access modes keeps its own access, and the panel shows it.

@@ -70,8 +70,8 @@ export function useAccounts(): Partial<Record<Provider, ProfileChoice[]>> {
   return accounts;
 }
 
-/** The models and efforts account `profileId` of `provider` offers, asked for chat `sessionId`. */
-export function useOffered(sessionId: string, provider: Provider | undefined, profileId: string | null | undefined) {
+/** The models and efforts account `profileId` of `provider` offers, asked for chat `sessionId`, or for one that does not exist yet. */
+export function useOffered(sessionId: string | null, provider: Provider | undefined, profileId: string | null | undefined) {
   const [offered, setOffered] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
   const revision = useModelsRevision(provider);
   useEffect(() => {
@@ -82,7 +82,9 @@ export function useOffered(sessionId: string, provider: Provider | undefined, pr
         current = false;
       };
     }
-    sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({ type: 'workers.models', sessionId, provider, profileId })
+    sendCommand<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>(
+      sessionId ? { type: 'workers.models', sessionId, provider, profileId } : { type: 'provider.models', provider, profileId },
+    )
       .then((answer) => {
         if (current) setOffered({ models: answer?.models ?? [], efforts: answer?.efforts ?? [] });
       })
