@@ -57,10 +57,9 @@ async function cwdOf(request: APIRequestContext, id: string): Promise<string> {
 /** A proposal from chat `id`, posted the way `atelier task propose` posts it. */
 async function propose(request: APIRequestContext, id: string): Promise<number> {
   const listing = (await (await request.get(`/api/workbench/task-types?session=${id}`)).json()) as { types: { name: string; items: { id: string; text: string }[] }[] };
-  const decisions = Object.fromEntries(listing.types.map((kind) => [kind.name, `${kind.name} fits or not`]));
   const feature = listing.types.find((kind) => kind.name === 'feature')!;
   const payload = {
-    type: 'feature', title: 'Write done', why: 'An end to end test of a slow worktree', decisions,
+    type: 'feature', title: 'Write done', why: 'An end to end test of a slow worktree',
     plan: {
       outcome: 'done.txt exists',
       criteria: [{ id: 'done', text: 'done.txt exists', checks: [{ name: 'done', command: 'sh check.sh', kind: 'test', given: 'the folder', when: 'the check runs', then: 'done.txt is there', red: 'DONE_MISSING', files: ['check.sh'] }] }],

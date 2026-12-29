@@ -108,7 +108,7 @@ fn create(store: &Store, cells: &[(&str, &str)]) -> Result<tasks::Outcome, TaskE
         actor: "agent".into(),
         session: Some("s1".into()),
         project: "p".into(),
-        payload: tasks::decided(payload),
+        payload,
         cwd: Some("/repo".into()),
         now: 2,
         ..Default::default()

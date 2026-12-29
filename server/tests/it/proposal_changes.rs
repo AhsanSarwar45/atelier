@@ -13,7 +13,7 @@ fn proposed(store: &Db) -> i64 {
         .collect();
     let plan = json!({"symptom": "s", "repro_steps": ["r"], "expected": "e", "actual": "a",
         "checks": [shell_check("repro", "cargo test repro", "FAILED", &[])], "requirements": requirements});
-    let payload = decided(json!({"type": "bug", "title": "T", "why": "W", "plan": plan}));
+    let payload = json!({"type": "bug", "title": "T", "why": "W", "plan": plan});
     let (proposal, _) = tasks::propose(&store.store, "p", "s1", &payload, None, 1, &types)
         .unwrap_or_else(|error| panic!("propose refused: {error:?}"));
     proposal.id

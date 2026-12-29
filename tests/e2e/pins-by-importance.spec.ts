@@ -91,7 +91,6 @@ async function feature(request: APIRequestContext, chat: string, title: string, 
   const listing = (await (await request.get(`/api/workbench/task-types?session=${chat}`)).json()) as { types: { name: string; items: { id: string; text: string }[] }[] };
   return {
     type: 'feature', title, why: 'An end-to-end test of the pins',
-    decisions: Object.fromEntries(listing.types.map((kind) => [kind.name, `${kind.name} fits or not`])),
     plan: {
       outcome: `${file} exists`,
       criteria: [{ id: 'file', text: `${file} exists`, checks: [{

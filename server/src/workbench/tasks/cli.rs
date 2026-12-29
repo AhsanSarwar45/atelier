@@ -20,8 +20,8 @@ usage: atelier task <command>
                                turn a type, or one of its default items, off or back on
   types undo                   put back the types as they were before the last change
                                (every types change takes --scope install|project; project is the default)
-  propose                      {type, title, why, decisions, plan, cells?} on stdin or --input FILE: ask the user first
-  create                       {type, title, why, decisions, plan, cells?}; only when the user's message says @task,
+  propose                      {type, title, why, plan, cells?} on stdin or --input FILE: ask the user first
+  create                       {type, title, why, plan, cells?}; only when the user's message says @task,
                                or when every cell is in an approved grid (`atelier grid next` prints one)
   start N
   check N ITEM                 the server runs the item's checks and ticks it when every one passes (no input);
@@ -257,7 +257,7 @@ async fn print_types(rest: &[String]) -> Result<i32, String> {
             }
             println!("\n`atelier task types TYPE` prints a create and a done payload to copy.");
             println!(
-                "Every create and propose gives `decisions`: one line for every type above, why the chosen type fits and why each other one does not. A type's default items go in plan.requirements, each with checks or a declined reason."
+                "A type's default items go in plan.requirements, each with checks or a declined reason."
             );
             println!(
                 "\nAnything visible on screen or in a render uses a visual type: {}. Pick ui_feature or render_feature for new work you can see (not feature); ui_bug for a bug in the app's interface and render_bug for a bug in what a 3D scene renders (not bug). Every item needs real images: an after, and a before (different from it) where the screen or scene already existed.",
@@ -280,15 +280,6 @@ async fn print_types(rest: &[String]) -> Result<i32, String> {
             example["review"] = entry["review"].clone();
             let create = &mut example["create"];
             create["type"] = json!(name);
-            create["decisions"] = Value::Object(
-                names
-                    .iter()
-                    .map(|other| {
-                        let reason = if *other == name.as_str() { "<one line: why this type fits the work>" } else { "<one line: why the work is not this type>" };
-                        (other.to_string(), json!(reason))
-                    })
-                    .collect(),
-            );
             let items = entry["items"].as_array().cloned().unwrap_or_default();
             if !items.is_empty() {
                 create["plan"]["requirements"] = Value::Array(

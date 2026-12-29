@@ -58,10 +58,9 @@ test.describe('a waiting line', () => {
   /** A proposal from the chat, as `atelier task propose` sends it. */
   async function propose(request: APIRequestContext, title: string): Promise<number> {
     const listing = (await (await request.get(`/api/workbench/task-types?session=${chat}`)).json()) as { types: { name: string; items: { id: string; text: string }[] }[] };
-    const decisions = Object.fromEntries(listing.types.map((kind) => [kind.name, `${kind.name} fits or not`]));
     const feature = listing.types.find((kind) => kind.name === 'feature')!;
     const payload = {
-      type: 'feature', title, why: 'An end to end test of the waiting bar', decisions,
+      type: 'feature', title, why: 'An end to end test of the waiting bar',
       plan: {
         outcome: 'done.txt exists',
         criteria: [{ id: 'done', text: 'done.txt exists', checks: [{ name: 'done', command: 'test -f done.txt', kind: 'test', given: 'the folder', when: 'the check runs', then: 'done.txt is there', red: '.*', files: [] }] }],

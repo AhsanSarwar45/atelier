@@ -1,7 +1,6 @@
 //! Editable task types: the install's types, inherited by each project, with
 //! default items every task of the type must answer. Agents create and edit
-//! types with the CLI; the user can undo a change. Every create and propose
-//! gives a reason for each type it chose or declined.
+//! types with the CLI; the user can undo a change.
 
 use std::path::Path;
 
@@ -16,16 +15,6 @@ const BUILT_IN: &[&str] = &[
 
 fn check(name: &str) -> Value {
     shell_check(name, &format!("cargo test {name}"), "FAILED|panicked", &[])
-}
-
-/// A reason for every name, the chosen one first.
-fn decisions(names: &[&str], chosen: &str) -> Value {
-    let mut out = serde_json::Map::new();
-    for name in names {
-        let reason = if *name == chosen { "the change is to a screen that is there" } else { "the work is not this kind" };
-        out.insert(name.to_string(), json!(reason));
-    }
-    Value::Object(out)
 }
 
 fn feature_plan() -> Value {
@@ -138,41 +127,27 @@ fn a_built_in_type_cannot_be_removed_or_reshaped() {
     assert!(message.contains("built-in"), "{message}");
 }
 
-// --- decisions: a reason for every type -------------------------------------
-
 #[test]
-fn create_is_refused_until_every_type_has_a_reason() {
+fn a_type_turned_off_is_refused() {
+    let (_root, global, project) = folders();
+    change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "feature"}));
+    let types = load(&global, Some(&project));
     let (_d, store) = task_store();
-    let types = Catalog::default();
-    let mut partial = decisions(BUILT_IN, "feature");
-    partial.as_object_mut().unwrap().remove("refactor");
     let message = refused(ask_with(&store, &types, "create", None,
-        json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan(), "decisions": partial})));
-    assert!(message.contains("refactor"), "the missing type is named: {message}");
-
-    let mut blank = decisions(BUILT_IN, "feature");
-    blank["docs"] = json!("  ");
-    let message = refused(tasks::propose(&store.store, "p", "s1",
-        &json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan(), "decisions": blank}),
-        None, 1, &types));
-    assert!(message.contains("docs"), "the blank reason is named: {message}");
-
-    let made = ask_with(&store, &types, "create", None,
-        json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan(), "decisions": decisions(BUILT_IN, "feature")})).unwrap();
-    assert_eq!(made.task.decisions["feature"], "the change is to a screen that is there", "the reasons are kept on the task");
+        json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan()})));
+    assert!(message.starts_with("type \"feature\" is not a task type here"), "{message}");
 }
 
+/// Proposals once gave a reason for every type; one still waiting for its
+/// answer passes them to the task.
 #[test]
-fn a_type_turned_off_need_not_be_listed() {
-    let (_root, global, project) = folders();
-    change(&global, Some(&project), json!({"action": "disable", "scope": "project", "name": "render_change"}));
-    let types = load(&global, Some(&project));
-    let names: Vec<&str> = BUILT_IN.iter().copied().filter(|name| *name != "render_change").collect();
+fn a_waiting_proposal_keeps_its_type_reasons() {
     let (_d, store) = task_store();
-    let mut plan = feature_plan();
-    plan["requirements"] = json!(decline_built_in("feature", &[]));
-    ask_with(&store, &types, "create", None,
-        json!({"type": "feature", "title": "T", "why": "W", "plan": plan, "decisions": decisions(&names, "feature")})).unwrap();
+    let (proposal, _) = tasks::propose(&store.store, "p", "s1",
+        &json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan()}), None, 1, &Catalog::default()).unwrap();
+    store.connection().execute("UPDATE task_proposal SET decisions = '{\"feature\": \"it is new\"}'", []).unwrap();
+    let (_, task, _) = tasks::answer_proposal(&store.store, "p", proposal.id, "create", None, 2).unwrap();
+    assert_eq!(task.unwrap().decisions, json!({"feature": "it is new"}));
 }
 
 // --- defaults: a type's items must be answered -------------------------------
@@ -190,7 +165,7 @@ fn a_types_default_items_must_each_have_checks_or_a_reason() {
     let types = with_ui_items(&global);
     let (_d, store) = task_store();
     let payload = |requirements: Value| json!({"type": "ui_change", "title": "T", "why": "W",
-        "plan": ui_plan(requirements), "decisions": decisions(BUILT_IN, "ui_change")});
+        "plan": ui_plan(requirements)});
 
     let message = refused(ask_with(&store, &types, "create", None,
         payload(json!([{"id": "existing-components", "text": "Uses the app's existing components", "checks": [check("reuse")]}]))));
@@ -213,7 +188,7 @@ fn a_task_keeps_the_items_it_was_created_with() {
     let (_root, global, _project) = folders();
     let (_d, store) = task_store();
     let made = ask_with(&store, &Catalog::default(), "create", None, json!({"type": "ui_change", "title": "T", "why": "W",
-        "plan": ui_plan(json!([])), "decisions": decisions(BUILT_IN, "ui_change")})).unwrap();
+        "plan": ui_plan(json!([]))})).unwrap();
     let types = with_ui_items(&global);
     let mut plan = made.task.plan.clone();
     plan["screens"][0]["change"] = json!("a clearer change");
@@ -224,21 +199,16 @@ fn a_task_keeps_the_items_it_was_created_with() {
 // --- custom: tasks of a type an agent made -----------------------------------
 
 #[test]
-fn a_task_of_a_custom_type_is_planned_like_general_and_listed_in_decisions() {
+fn a_task_of_a_custom_type_is_planned_like_general() {
     let (_root, global, _project) = folders();
     change(&global, None, api_type());
     let types = load(&global, None);
-    let names: Vec<&str> = BUILT_IN.iter().copied().chain([API_TYPE]).collect();
     let (_d, store) = task_store();
     let plan = json!({"outcome": "o", "done_when": [{"id": "route", "text": "x", "checks": [check("route")]}],
         "requirements": [{"id": "bad-input", "text": "Bad input gets a 4xx with a clear message", "checks": [check("bad")]}]});
 
-    let message = refused(ask_with(&store, &types, "create", None,
-        json!({"type": "feature", "title": "T", "why": "W", "plan": feature_plan(), "decisions": decisions(BUILT_IN, "feature")})));
-    assert!(message.contains(API_TYPE), "the custom type needs a reason too: {message}");
-
     let made = ask_with(&store, &types, "create", None,
-        json!({"type": API_TYPE, "title": "T", "why": "W", "plan": plan, "decisions": decisions(&names, API_TYPE)})).unwrap();
+        json!({"type": API_TYPE, "title": "T", "why": "W", "plan": plan})).unwrap();
     assert_eq!(made.task.kind, API_TYPE);
 }
 

@@ -291,7 +291,6 @@ pub fn file_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&Check
 /// An amend of a task with checks applies: its changed checks' files are recorded
 /// anew, while the rest keep their approval.
 pub fn apply_amend(task: &mut TaskRow, plan: &Value, check_results: Option<&CheckResults>) -> Result<(), TaskError> {
-    checks::require_checks(&task.kind, plan)?;
     let found = measured(check_results, "the amend")?;
     let mut stored = stored(task);
     let changed = checks::changed_checks(&task.kind, &task.plan, plan);
@@ -354,7 +353,7 @@ pub(crate) mod tests {
             session: (!owner).then(|| "s1".to_string()),
             project: "p".into(),
             number,
-            payload: crate::workbench::tasks::decided(payload),
+            payload,
             check_results,
             now: 1,
             ..Default::default()
