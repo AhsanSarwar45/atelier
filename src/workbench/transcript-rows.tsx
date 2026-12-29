@@ -13,7 +13,7 @@
  */
 'use client';
 
-import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 
 import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Eye, Grid3x3, Hand, MessageSquare, MessagesSquare, RotateCcw, Users, Workflow } from 'lucide-react';
@@ -961,16 +961,16 @@ const MessageRow = memo(function MessageRow({
 }) {
   const sentBy = item.parentId;
   const rail = useRail();
-  // Right-click, or the Message actions button on a phone, for what can be
+  // Right-click, or the corner timestamp button on a phone, for what can be
   // done with it (bw-yszdw).
-  const actions = useMessageActions(item, fromSubagentCall(sentBy) && rail ? 'ml-6 pl-3' : undefined);
+  const actions = useMessageActions(item);
   // A message box holds only words. Every widget (a task card, a chart, a
   // control, a root access grant) is a card of its own beside the words,
   // never a card inside the box, whether a command printed it or the agent
   // wrote it into a reply.
   const files = shownFrom(item.role === 'user' ? 'user' : 'assistant', item.images);
   const box = cn(
-    'rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
+    'relative rounded-lg px-3 py-2 text-sm leading-relaxed text-foreground',
     item.role === 'user'
       ? 'border-l-2 border-primary/70 bg-primary/15'
       : 'border-r-2 border-muted-foreground/40 bg-muted/40',
@@ -1021,6 +1021,8 @@ const MessageRow = memo(function MessageRow({
         onLook={onLook}
         box={box}
         head={files.length > 0 ? <AttachmentGrid key="files" files={files} onLook={onLook} /> : null}
+        stamp={actions.stamp}
+        stampWidth={actions.stampWidth}
       />
     </div>
     {/* Beside the box, not in it: the menu is portalled out of the page but
@@ -1238,7 +1240,7 @@ function AttachmentChip({ image, onLook }: { image: ImagePayload; onLook: OnLook
 const RICH_BLOCK = /```(atelier-widget|atelier-image-compare)\s*\n([\s\S]*?)\n```/g;
 
 /** Keeps a rich block where it was written instead of hoisting every visual above the prose. */
-function RichMessageContent({ item, mentions, onLook, box, head }: {
+function RichMessageContent({ item, mentions, onLook, box, head, stamp, stampWidth }: {
   item: Extract<TranscriptItem, { kind: 'message' }>;
   mentions: Mentions;
   onLook: OnLook;
@@ -1246,6 +1248,10 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
   box: string;
   /** What heads the first box: the message's attachments, if any. */
   head: ReactNode;
+  /** The corner timestamp (or touch menu trigger), placed once at the end. */
+  stamp: ReactNode;
+  /** Reserved inline width on the last line of prose for `stamp`. */
+  stampWidth: string;
 }) {
   // Each part is words, drawn in a message box, or a widget, drawn on its own.
   const parts: Array<{ words: boolean; node: ReactNode }> = [];
@@ -1298,10 +1304,10 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
   span(textAt, visibleText.length);
 
   // Words that run together share one box; a widget ends it.
-  const drawnParts: ReactNode[] = [];
+  const entries: Array<{ kind: 'box'; nodes: ReactNode[] } | { kind: 'widget'; node: ReactNode }> = [];
   let run: ReactNode[] = head ? [head] : [];
   const close = () => {
-    if (run.length) drawnParts.push(<div key={`box-${drawnParts.length}`} data-testid="message-box" className={box}>{run}</div>);
+    if (run.length) entries.push({ kind: 'box', nodes: run });
     run = [];
   };
   for (const { words: isWords, node } of parts) {
@@ -1309,10 +1315,38 @@ function RichMessageContent({ item, mentions, onLook, box, head }: {
       run.push(node);
     } else {
       close();
-      drawnParts.push(node);
+      entries.push({ kind: 'widget', node });
     }
   }
   close();
+
+  const last = entries[entries.length - 1];
+  const stampStyle = stamp ? ({ '--message-stamp-w': stampWidth } as CSSProperties) : undefined;
+  const drawnParts: ReactNode[] = entries.map((entry, index) => {
+    if (entry.kind === 'widget') return entry.node;
+    const carriesStamp = Boolean(stamp) && index === entries.length - 1;
+    return (
+      <div
+        key={`box-${index}`}
+        data-testid="message-box"
+        data-has-stamp={carriesStamp ? '' : undefined}
+        style={carriesStamp ? stampStyle : undefined}
+        className={box}
+      >
+        {entry.nodes}
+        {carriesStamp && stamp}
+      </div>
+    );
+  });
+  // A message ending in a widget has no trailing box, so the stamp sits in a
+  // thin right-aligned strip right after the widget.
+  if (stamp && (!last || last.kind !== 'box')) {
+    drawnParts.push(
+      <div key="stamp-strip" data-testid="widget-stamp-strip" className="flex justify-end">
+        {stamp}
+      </div>,
+    );
+  }
   return <>{drawnParts}</>;
 }
 

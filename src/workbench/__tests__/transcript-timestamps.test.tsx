@@ -275,7 +275,7 @@ describe('renders timestamps on every transcript item', () => {
 
     setTouchScreen(true);
     render(<TranscriptRow item={message} sessionId="s" mentions={MENTIONS} onLook={LOOK} />);
-    const button = screen.getByRole('button', { name: 'Message actions' });
+    const button = screen.getByRole('button', { name: `Message actions, ${whenItAppeared(iso)}` });
     fireEvent.pointerDown(button, { pointerType: 'touch', button: 0 });
     fireEvent.click(button);
     const touchMenuTime = await screen.findByTestId('message-menu-time');
@@ -284,24 +284,112 @@ describe('renders timestamps on every transcript item', () => {
 });
 
 describe('keeps compact layout on desktop and touch', () => {
-  it('shares the message footer row with Message actions on touch and keeps timestamps non-shrinking', () => {
+  it('places the timestamp inside the last message box with no footer, acts as Message actions on touch, and excludes the stamp from copies', async () => {
     const iso = todayIso();
     const at = Date.parse(iso);
+    const short = whenItAppeared(iso);
+
+    // Touch message with a timestamp: no footer, time inside the last box IS the Message actions button (no dots icon).
     setTouchScreen(true);
-    render(
+    const { unmount } = render(
       <TranscriptRow
-        item={{ kind: 'message', id: 'm-touch', role: 'assistant', text: 'Reply', images: [], done: true, parentId: null, at } as TranscriptItem}
+        item={{ kind: 'message', id: 'm-touch', role: 'assistant', text: 'First line of reply', images: [], done: true, parentId: null, at } as TranscriptItem}
         sessionId="s"
         mentions={MENTIONS}
         onLook={LOOK}
       />,
     );
-    const footer = screen.getByTestId('message-footer');
-    const time = within(footer).getByTestId('item-time');
-    const actions = within(footer).getByRole('button', { name: 'Message actions' });
+    expect(screen.queryByTestId('message-footer')).toBeNull();
+    const box = screen.getByTestId('message-box');
+    expect(box.hasAttribute('data-has-stamp')).toBe(true);
+    expect(box.style.getPropertyValue('--message-stamp-w')).toMatch(/^\d+px$/);
+    const actions = within(box).getByRole('button', { name: `Message actions, ${short}` });
+    expect(actions.getAttribute('data-testid')).toBe('message-actions');
+    expect(actions.getAttribute('data-reach')).toBe('band');
+    expect(actions.querySelector('svg')).toBeNull();
+    const time = within(actions).getByTestId('item-time');
     expect(time.className).toContain('shrink-0');
     expect(time.className).toContain('tabular-nums');
-    expect(actions).toBeTruthy();
+    unmount();
+
+    // Touch message without a timestamp keeps the dots fallback button in the same box corner.
+    const { unmount: unmountLegacy } = render(
+      <TranscriptRow
+        item={{ kind: 'message', id: 'm-legacy-touch', role: 'assistant', text: 'No timestamp', images: [], done: true, parentId: null } as TranscriptItem}
+        sessionId="s"
+        mentions={MENTIONS}
+        onLook={LOOK}
+      />,
+    );
+    const legacyBox = screen.getByTestId('message-box');
+    const fallback = within(legacyBox).getByRole('button', { name: 'Message actions' });
+    expect(fallback.querySelector('svg')).not.toBeNull();
+    expect(within(legacyBox).queryByTestId('item-time')).toBeNull();
+    unmountLegacy();
+
+    // Message split by a widget renders only one timestamp, inside its last box.
+    setTouchScreen(false);
+    const { unmount: unmountSplit } = render(
+      <TranscriptRow
+        item={{
+          kind: 'message',
+          id: 'm-split',
+          role: 'assistant',
+          text: 'Before widget\n\n```atelier-widget\n{"type":"metrics","items":[{"label":"Checks","value":"5"}]}\n```\n\nAfter widget',
+          images: [],
+          widgets: [{ type: 'metrics', items: [{ label: 'Checks', value: '5' }] }],
+          done: true,
+          parentId: null,
+          at,
+        } as TranscriptItem}
+        sessionId="s"
+        mentions={MENTIONS}
+        onLook={LOOK}
+      />,
+    );
+    const boxes = screen.getAllByTestId('message-box');
+    expect(boxes).toHaveLength(2);
+    expect(within(boxes[0]!).queryByTestId('item-time')).toBeNull();
+    expect(within(boxes[1]!).getByTestId('item-time').textContent).toBe(short);
+    unmountSplit();
+
+    // Copy selection and native Copy on desktop never include the in-box timestamp text.
+    const clipboard: Record<string, string> = {};
+    const clipboardData = { setData: (type: string, data: string) => { clipboard[type] = data; } };
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    document.execCommand = vi.fn(() => {
+      const event = new Event('copy', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+      document.dispatchEvent(event);
+      return true;
+    });
+
+    render(
+      <TranscriptRow
+        item={{ kind: 'message', id: 'm-copy', role: 'assistant', text: 'Copy only this prose', images: [], done: true, parentId: null, at } as TranscriptItem}
+        sessionId="s"
+        mentions={MENTIONS}
+        onLook={LOOK}
+      />,
+    );
+    const copyBox = screen.getByTestId('message-box');
+    const range = document.createRange();
+    range.selectNodeContents(copyBox);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+
+    // Native browser Copy strips the stamp.
+    fireEvent.copy(copyBox, { clipboardData });
+    expect(clipboard['text/plain']).toBe('Copy only this prose');
+    expect(clipboard['text/plain']).not.toContain(short);
+
+    // Context menu Copy selection also strips the stamp.
+    clipboard['text/plain'] = '';
+    fireEvent.contextMenu(screen.getByTestId('assistant-message'), { clientX: 20, clientY: 20 });
+    fireEvent.click(await screen.findByTestId('message-menu-copy-selection'));
+    expect(clipboard['text/plain']).toBe('Copy only this prose');
+    expect(clipboard['text/plain']).not.toContain(short);
+    window.getSelection()?.removeAllRanges();
   });
 });
 
@@ -361,11 +449,12 @@ describe('handles missing, invalid, and earlier-day timestamps', () => {
 });
 
 describe('uses semantic time elements without breaking keyboard controls', () => {
-  it('renders semantic time without nesting interactive buttons inside row toggles', () => {
+  it('renders semantic time without nesting interactive buttons inside row toggles or tooltips inside touch menu buttons', () => {
     const iso = todayIso();
     const at = Date.parse(iso);
+    const short = whenItAppeared(iso);
     setTouchScreen(false);
-    render(
+    const { unmount } = render(
       <>
         <TranscriptRow
           item={{
@@ -405,5 +494,22 @@ describe('uses semantic time elements without breaking keyboard controls', () =>
       expect(time.tagName).toBe('TIME');
       expect(time.getAttribute('dateTime')).toBe(iso);
     }
+    unmount();
+
+    // On touch, the Message actions button wraps a bare <time> with no Tooltip trigger attributes.
+    setTouchScreen(true);
+    render(
+      <TranscriptRow
+        item={{ kind: 'message', id: 'm-kb', role: 'user', text: 'Check keyboard access', images: [], done: true, parentId: null, at } as TranscriptItem}
+        sessionId="s"
+        mentions={MENTIONS}
+        onLook={LOOK}
+      />,
+    );
+    const touchButton = screen.getByRole('button', { name: `Message actions, ${short}` });
+    const touchTime = within(touchButton).getByTestId('item-time');
+    expect(touchTime.tagName).toBe('TIME');
+    expect(touchTime.getAttribute('dateTime')).toBe(iso);
+    expect(touchTime.getAttribute('data-state')).toBeNull();
   });
 });

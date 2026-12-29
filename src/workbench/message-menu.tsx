@@ -37,6 +37,7 @@ import {
   useContext,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -52,17 +53,16 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { PointerAnchor } from '@/components/ui/point-anchor';
+import { PointerAnchor, type PointerAt } from '@/components/ui/point-anchor';
 import { isTouchScreen, useTouchScreen } from '@/hooks/use-touch-screen';
 import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
 import { selectedContents, selectionWithAddresses } from '@/lib/copied-selection';
-import { htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
+import { drawnToPlain, htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
 import { cn } from '@/lib/utils';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
-import { fullTimestamp, ItemTime, timestampOf } from '@/workbench/item-time';
+import { fullTimestamp, ItemTime, shortTimestamp, stampWidthPx, timestampOf } from '@/workbench/item-time';
 import { chipUnder } from '@/workbench/path-chip';
 
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
@@ -150,9 +150,12 @@ function selectedIn(box: HTMLElement): Selected {
   const range = rangeWithin(box, selection.getRangeAt(0));
   if (!range) return NOTHING_SELECTED;
   const contents = selectedContents([range]);
+  const includesStamp = Boolean(range.cloneContents().querySelector('[data-message-stamp]'));
   const written = isTouchScreen() ? selectionWithAddresses([range]) : null;
+  const text = written?.text ?? (includesStamp ? drawnToPlain(contents) : selection.toString());
+  if (!text.trim()) return NOTHING_SELECTED;
   return {
-    text: written?.text ?? selection.toString(),
+    text,
     html: written?.html ?? contents.innerHTML,
     markdown: htmlToMarkdown(contents),
   };
@@ -164,26 +167,52 @@ function hasItsOwnMenu(target: EventTarget | null): boolean {
   return Boolean((target as HTMLElement | null)?.closest?.('a[href], img'));
 }
 
-/** What a message puts on itself, and what it draws beside itself. */
+/** What a message puts on itself, inside its last box, and beside itself. */
 export interface MessageActions {
   /** Spread onto the message's own box. */
   box: {
     ref: RefObject<HTMLDivElement>;
     onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+    onCopy: (event: ReactClipboardEvent<HTMLElement>) => void;
   };
-  /** The right-click menu, and on a touch screen the button that opens the same one. */
+  /** The corner timestamp (and on touch screens, the Message actions button). */
+  stamp: ReactNode;
+  /** CSS width reserved on the last line of a message box for `stamp`. */
+  stampWidth: string;
+  /** The portalled menus, rendered outside `box` so menu events never bubble in. */
   menu: ReactNode;
 }
 
-/** The menu for one message. */
-export function useMessageActions(item: Message, footerClassName?: string): MessageActions {
+/** The menu and in-bubble timestamp for one message. */
+export function useMessageActions(item: Message): MessageActions {
   const ref = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   /** What the last press was made with; not every browser says on `contextmenu`. */
   const pressedWith = useRef('');
   const touch = useTouchScreen();
   const at = timestampOf(item);
+  const label = at !== null ? shortTimestamp(at) : null;
+
+  const [touchOpen, setTouchOpen] = useState(false);
+  const [touchAt, setTouchAt] = useState<PointerAt | null>(null);
+  /** Kept while the menu closes, so its items stay put as it fades. */
+  const [touchSelected, setTouchSelected] = useState(NOTHING_SELECTED);
+  /** Read as the finger lands: the tap that follows may clear the selection. */
+  const pressed = useRef<Selected | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  const read = useCallback(() => (ref.current ? selectedIn(ref.current) : NOTHING_SELECTED), []);
+
+  const showTouch = useCallback(() => {
+    setTouchSelected(pressed.current ?? read());
+    pressed.current = null;
+    const rect = trigger.current?.getBoundingClientRect();
+    if (rect) {
+      setTouchAt({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    }
+    setTouchOpen(true);
+  }, [read]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     pressedWith.current = event.pointerType;
@@ -197,10 +226,66 @@ export function useMessageActions(item: Message, footerClassName?: string): Mess
     setAsked({ x: event.clientX, y: event.clientY, selected: selectedIn(event.currentTarget) });
   }, []);
 
-  const showFooter = touch || at !== null;
+  const onCopy = useCallback((event: ReactClipboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented) return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+    const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
+    const hasStamp = ranges.some((range) => Boolean(range.cloneContents().querySelector('[data-message-stamp]')));
+    if (!hasStamp) return;
+    const written = isTouchScreen() ? selectionWithAddresses(ranges) : null;
+    const contents = selectedContents(ranges);
+    event.clipboardData.setData('text/plain', written?.text ?? drawnToPlain(contents));
+    event.clipboardData.setData('text/html', written?.html ?? contents.innerHTML);
+    event.preventDefault();
+  }, []);
+
+  const stamp: ReactNode = touch ? (
+    <span data-message-stamp="" className="select-none leading-none">
+      <Button
+        ref={trigger}
+        type="button"
+        variant="dim"
+        size="none"
+        className={cn(
+          'inline-flex items-center justify-center rounded-sm leading-none',
+          label ? 'px-0.5 py-0.5' : 'h-4 w-6 px-0',
+        )}
+        data-reach="band"
+        aria-haspopup="menu"
+        aria-expanded={touchOpen}
+        aria-label={label ? `Message actions, ${label}` : 'Message actions'}
+        data-testid="message-actions"
+        // The menu's own trigger opens as a finger lands, which is also how
+        // a scroll starts. A click is a finished tap.
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          pressed.current = read();
+        }}
+        onPointerCancel={() => { pressed.current = null; }}
+        onClick={(event) => {
+          event.stopPropagation();
+          showTouch();
+        }}
+      >
+        {at !== null ? (
+          <ItemTime at={at} tooltip={false} />
+        ) : (
+          <MoreHorizontal className="size-3.5" aria-hidden="true" />
+        )}
+      </Button>
+    </span>
+  ) : at !== null ? (
+    <span data-message-stamp="" className="select-none leading-none">
+      <ItemTime at={at} />
+    </span>
+  ) : null;
 
   return {
-    box: { ref, onContextMenu, onPointerDown },
+    box: { ref, onContextMenu, onPointerDown, onCopy },
+    stamp,
+    stampWidth: stampWidthPx(label),
     menu: (
       <>
         {asked && (
@@ -211,82 +296,28 @@ export function useMessageActions(item: Message, footerClassName?: string): Mess
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {showFooter && (
-          <div
-            data-testid="message-footer"
-            className={cn(
-              'mt-1 flex select-none items-center gap-1.5',
-              item.role === 'user'
-                ? 'justify-end'
-                : touch && at !== null
-                  ? 'justify-between'
-                  : touch
-                    ? 'justify-end'
-                    : 'justify-start',
-              footerClassName,
-            )}
-          >
-            <ItemTime at={at} />
-            {touch && <MessageActionsButton item={item} message={ref} />}
-          </div>
+        {touch && (
+          <DropdownMenu open={touchOpen} modal={false} onOpenChange={(now) => { if (!now) setTouchOpen(false); }}>
+            <PointerAnchor at={touchAt} />
+            <DropdownMenuContent
+              align="end"
+              side="bottom"
+              sideOffset={4}
+              className="w-64"
+              data-testid="message-menu"
+              // A menu still fading out counts this tap as one outside it, and
+              // would close the menu the tap has just opened again.
+              onPointerDownOutside={(event) => {
+                if (trigger.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
+              }}
+            >
+              <MessageMenuItems item={item} selected={touchSelected} />
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </>
     ),
   };
-}
-
-/** The button under a message on a touch screen, and its menu. */
-function MessageActionsButton({ item, message }: { item: Message; message: RefObject<HTMLDivElement> }) {
-  const [open, setOpen] = useState(false);
-  /** Kept while the menu closes, so its items stay put as it fades. */
-  const [selected, setSelected] = useState(NOTHING_SELECTED);
-  /** Read as the finger lands: the tap that follows may clear the selection. */
-  const pressed = useRef<Selected | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const read = () => (message.current ? selectedIn(message.current) : NOTHING_SELECTED);
-  const show = () => {
-    setSelected(pressed.current ?? read());
-    pressed.current = null;
-    setOpen(true);
-  };
-  return (
-    <DropdownMenu open={open} onOpenChange={(now) => (now ? show() : setOpen(false))}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          ref={button}
-          variant="dim"
-          size="xs"
-          mode="icon"
-          className="w-7 px-0"
-          data-reach="band"
-          aria-label="Message actions"
-          data-testid="message-actions"
-          // The menu's own trigger opens as a finger lands, which is also how
-          // a scroll starts. A click is a finished tap.
-          onPointerDown={(event) => {
-            event.preventDefault();
-            pressed.current = read();
-          }}
-          onPointerCancel={() => { pressed.current = null; }}
-          onClick={show}
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="w-64"
-        data-testid="message-menu"
-        // A menu still fading out counts this tap as one outside it, and
-        // would close the menu the tap has just opened again.
-        onPointerDownOutside={(event) => {
-          if (button.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
-        }}
-      >
-        <MessageMenuItems item={item} selected={selected} />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 /** What can be done with a message, and with the text selected in it. */

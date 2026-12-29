@@ -33,6 +33,7 @@ function seedRealisticChat(project: { id: string; path: string }): void {
   const t6 = todayAt(9, 15);
   const t7 = todayAt(9, 16);
   const t8 = todayAt(9, 17);
+  const t9 = todayAt(9, 18);
 
   const items: Array<{ key: string; json: Record<string, unknown> }> = [
     {
@@ -145,13 +146,28 @@ function seedRealisticChat(project: { id: string; path: string }): void {
         kind: 'message',
         id: 'm-assistant-1',
         role: 'assistant',
-        text: 'Everything looks clean. The unit tests pass and the transcript rows align at both desktop and phone widths.',
+        text: 'Merged. Main now points at this commit:\n\n```sh\ngit rev-parse main\nac1282c5bdd1\n```',
         images: [],
         comparisons: [],
         widgets: [],
         done: true,
         parentId: null,
         at: t8.getTime(),
+      },
+    },
+    {
+      key: 'message:m-assistant-2',
+      json: {
+        kind: 'message',
+        id: 'm-assistant-2',
+        role: 'assistant',
+        text: 'Everything looks clean. The unit tests pass and the transcript rows align at both desktop and phone widths.',
+        images: [],
+        comparisons: [],
+        widgets: [],
+        done: true,
+        parentId: null,
+        at: t9.getTime(),
       },
     },
   ];
@@ -229,7 +245,7 @@ test('transcript timestamps render cleanly across desktop and phone viewports', 
     const chatRow = page.locator(`[data-testid="restore-row"][data-row-key="${CHAT_ID}"]`);
     await expect(chatRow.getByTestId('row-name')).toBeVisible({ timeout: 30_000 });
     await chatRow.getByTestId('row-name').click();
-    await expect(page.getByTestId('assistant-message')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('assistant-message').last()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('tool-row')).toBeVisible();
     await expect(page.getByTestId('thinking-block')).toBeVisible();
     await expect(page.getByTestId('note-row')).toBeVisible();
@@ -241,17 +257,50 @@ test('transcript timestamps render cleanly across desktop and phone viewports', 
       await page.screenshot({ path: join(SHOTS, 'before-desktop.png') });
     } else {
       const times = page.getByTestId('item-time');
-      // 7 visible rows (user, thinking, tool, folded note, permission, automated, assistant)
-      await expect(times).toHaveCount(7);
+      // 8 visible rows (user, thinking, tool, folded note, permission, automated, code-block reply, prose reply)
+      await expect(times).toHaveCount(8);
+      await expect(page.getByTestId('message-footer')).toHaveCount(0);
       const desktopOverflow = await page.evaluate(() => {
         const el = document.querySelector('[data-testid="transcript"]') as HTMLElement | null;
         return el ? el.scrollWidth - el.clientWidth : 0;
       });
       expect(desktopOverflow, 'desktop transcript must not overflow horizontally').toBeLessThanOrEqual(1);
+      // Verify the prose reply's timestamp sits inline (position: absolute) without overlapping text,
+      // while the code-block reply's timestamp sits in a thin strip below the block (position: static).
+      const layoutCheck = await page.evaluate(() => {
+        const userMsg = document.querySelector('[data-testid="user-message"]');
+        const userStamp = userMsg?.querySelector('[data-message-stamp]');
+        const userP = userMsg?.querySelector('.prose p:last-child');
+        const assistants = document.querySelectorAll('[data-testid="assistant-message"]');
+        const codeStamp = assistants[0]?.querySelector('[data-message-stamp]');
+        const proseMsg = assistants[1];
+        const proseTime = proseMsg?.querySelector('[data-testid="item-time"]');
+        const proseP = proseMsg?.querySelector('.prose p:last-child');
+        if (!userStamp || !userP || !codeStamp || !proseTime || !proseP) return { ok: false };
+        const userStampRect = userStamp.getBoundingClientRect();
+        const userPRect = userP.getBoundingClientRect();
+        const tRect = proseTime.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(proseP);
+        let overlaps = false;
+        for (const r of Array.from(range.getClientRects())) {
+          if (r.left < tRect.right && r.right > tRect.left && r.top < tRect.bottom && r.bottom > tRect.top) {
+            overlaps = true;
+          }
+        }
+        return {
+          ok: true,
+          userPos: getComputedStyle(userStamp).position,
+          userSameLine: userStampRect.top >= userPRect.top - 2 && userStampRect.bottom <= userPRect.bottom + 4,
+          codePos: getComputedStyle(codeStamp).position,
+          overlaps,
+        };
+      });
+      expect(layoutCheck).toEqual({ ok: true, userPos: 'absolute', userSameLine: true, codePos: 'static', overlaps: false });
       await page.screenshot({ path: join(SHOTS, 'after-desktop.png') });
 
       // Right-click message context menu shows full localized date/time
-      await page.getByTestId('assistant-message').click({ button: 'right' });
+      await page.getByTestId('assistant-message').last().click({ button: 'right', position: { x: 40, y: 12 } });
       await expect(page.getByTestId('message-menu-time')).toBeVisible();
       await page.waitForTimeout(250);
       await page.screenshot({ path: join(SHOTS, 'after-desktop-menu.png') });
@@ -261,7 +310,7 @@ test('transcript timestamps render cleanly across desktop and phone viewports', 
     // Phone view (pointer: coarse via Playwright mobile emulation)
     const phone = await phoneContext.newPage();
     await phone.goto(chatUrl);
-    await expect(phone.getByTestId('assistant-message')).toBeVisible({ timeout: 30_000 });
+    await expect(phone.getByTestId('assistant-message').last()).toBeVisible({ timeout: 30_000 });
     await expect(phone.getByTestId('tool-row')).toBeVisible();
     await phone.waitForTimeout(450);
 
@@ -269,13 +318,32 @@ test('transcript timestamps render cleanly across desktop and phone viewports', 
       await phone.screenshot({ path: join(SHOTS, 'before-phone.png') });
     } else {
       const phoneTimes = phone.getByTestId('item-time');
-      await expect(phoneTimes).toHaveCount(7);
+      await expect(phoneTimes).toHaveCount(8);
+      await expect(phone.getByTestId('message-footer')).toHaveCount(0);
       const phoneOverflow = await phone.evaluate(() => {
         const el = document.querySelector('[data-testid="transcript"]') as HTMLElement | null;
         return el ? el.scrollWidth - el.clientWidth : 0;
       });
       expect(phoneOverflow, 'phone transcript must not overflow horizontally').toBeLessThanOrEqual(1);
       await phone.screenshot({ path: join(SHOTS, 'after-phone.png') });
+
+      // Verify the in-box timestamp acts as a 44px touch target and opens the menu.
+      const lastReply = phone.getByTestId('assistant-message').last();
+      const actionBtn = lastReply.getByTestId('message-actions');
+      await expect(actionBtn).toBeVisible();
+      const reach = await actionBtn.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const [x, y] = [left + width / 2, top + height / 2];
+        return [[0, 0], [-20, 0], [20, 0], [0, -20], [0, 20]].map(([dx, dy]) =>
+          el.contains(document.elementFromPoint(x + dx!, y + dy!)),
+        );
+      });
+      expect(reach, 'touch timestamp button must answer a 44px hit target').toEqual([true, true, true, true, true]);
+      await actionBtn.tap();
+      await expect(phone.getByTestId('message-menu')).toBeVisible();
+      await expect(phone.getByTestId('message-menu-time')).toBeVisible();
+      await phone.waitForTimeout(250);
+      await phone.screenshot({ path: join(SHOTS, 'after-phone-menu.png') });
     }
   } finally {
     await desktopContext.close();
