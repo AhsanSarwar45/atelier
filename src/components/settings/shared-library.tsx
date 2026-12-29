@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { ArrowLeft, Check, CircleHelp, Eye, FileDown, Pencil, Pin, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,17 +25,20 @@ import { sendCommand } from '@/workbench/use-session';
 
 import { AgentMemories } from './agent-memories';
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Fact, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail, MoreMenu, StateDot, type Action, type Tone } from './library-list';
+import { SettingIcon } from './setting-icon';
+import { GUIDANCE_TABS } from './settings-map';
+import { confirmClose, useUnsavedChanges } from './unsaved-changes';
 
 type Condition = { op: string; path?: string; text?: string; pattern?: string; pointer?: string; key?: string; value?: unknown; name?: string; conditions?: Condition[]; condition?: Condition };
 type Kind = 'instruction' | 'skill' | 'output_style';
-type Category = Kind | 'command' | 'memory';
+export type Category = Kind | 'command' | 'memory' | 'files';
 interface Item { id: string; name: string; description: string; kind: Kind; content: string; when: Condition; requires: string[]; automatic: boolean; parameters: Record<string, string>; resources: Record<string, string>; bundle: string }
 interface Override { disabled?: boolean; content?: string | null; when?: Condition | null; automatic?: boolean | null; parameters?: Record<string, string> }
 interface Library { general_instructions?: string; items: Item[]; overrides: Record<string, Override>; output_style?: string | null }
 interface Evaluation { matched: boolean | null; reason: string; children: Evaluation[] }
 interface Row { item: Item; source: string; customized: boolean; state: string; evaluation: Evaluation; missing: string[]; folder_source?: string; folder?: { source: string; directory: string; revision: string } }
 interface Answer { library: Library; revision: string; source_revision: string; resolved: { revision: string; items: Row[] }; guidance: string; orphaned?: string[]; inherited: Item[] }
-const names: Record<Category, string> = { instruction: 'Instructions', skill: 'Skills', command: 'Commands', output_style: 'Output styles', memory: 'Memories' };
+const names = Object.fromEntries(GUIDANCE_TABS.map(({ id, label }) => [id, label])) as Record<Category, string>;
 // Memory reaches chats as resolved instructions; it is edited in its own view.
 const memoryItem = (id: string) => id.startsWith('atelier-memory-');
 const states: Record<string, string> = { available: 'Available', not_applicable: 'Inactive', unknown: 'Unknown', unavailable: 'Missing requirements', invalid: 'Invalid', disabled: 'Disabled', not_selected: 'Not selected', conflict: 'ID conflict' };
@@ -97,30 +100,34 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 const matches = (query: string, ...text: string[]) => !query.trim() || text.some(t => t.toLowerCase().includes(query.trim().toLowerCase()));
 
-export function SharedLibrary({ projectPath, projectInstructions }: { projectPath?: string; projectInstructions?: ReactNode }) {
+export function SharedLibrary({ projectPath, projectInstructions, category, onCategory, files }: {
+  projectPath?: string;
+  projectInstructions?: ReactNode;
+  /** The open tab, which is in the address. */
+  category: Category;
+  onCategory: (category: Category) => void;
+  /** The Files tab: the instruction and settings files themselves. */
+  files?: ReactNode;
+}) {
   const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [category, setCategory] = useState<Category>('instruction');
   // The unsaved global instructions live here, not in their editor, so they
   // survive opening another item's editor or an import.
   const [generalDraft, setGeneralDraft] = useState<string>();
-  useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get('guidance');
-    if (asked === 'output_style' || asked === 'memory') setCategory(asked);
-  }, []);
   const memoryView = category === 'memory';
-  const kind: Kind = category === 'command' ? 'skill' : category === 'memory' ? 'instruction' : category;
+  const filesView = category === 'files';
+  const kind: Kind = category === 'command' ? 'skill' : memoryView || category === 'files' ? 'instruction' : category;
   const projectRules = !!projectPath && kind === 'instruction';
   const itemLabel = category === 'command' ? 'command' : kind === 'output_style' ? 'output style' : kind;
   const [draft, setDraft] = useState<Item>();
+  // The draft as it was opened, so an untouched one closes without asking.
+  const [opening, setOpening] = useState('');
   const [idEdited, setIdEdited] = useState(false);
   const [editing, setEditing] = useState<Row>();
   const [folderRevision, setFolderRevision] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<{ row: Row; revision?: string; source?: string; files?: number }>();
-  // Leaving a draft throws it away, so it is asked about first.
-  const [discarding, setDiscarding] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [preview, setPreview] = useState('');
   const [previewing, setPreviewing] = useState(false);
@@ -139,12 +146,15 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
   }, [url]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   useEffect(() => { if (!projectPath) void request('/api/projects').then(r => r.json()).then(setProjects).catch(() => {}); }, [projectPath]);
-  useEffect(() => {
-    if (!draft) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn);
-  }, [draft]);
-  function choose(next: Category) { setCategory(next); setImports(undefined); setQuery(''); setOpened(false); setMemoryOpen(false); }
+  function closeDraft() { forgetDraft(); setDraft(undefined); setEditing(undefined); setFolderRevision(undefined); }
+  function openDraft(item: Item, from: Item = item) { setOpening(JSON.stringify(from)); setDraft(item); }
+  const forgetDraft = useUnsavedChanges(!!draft && JSON.stringify(draft) !== opening, closeDraft);
+  // The lists reset with the tab, however it was changed.
+  useEffect(() => { setImports(undefined); setQuery(''); setOpened(false); setMemoryOpen(false); }, [category]);
+  // The memory and file editors close with their tab; other drafts are kept here.
+  function choose(next: Category) { if (memoryView || filesView) confirmClose(() => onCategory(next)); else onCategory(next); }
+  /** Opens the tab a saved item belongs to. */
+  function show(home: Category, id: string) { setChosen(c => ({ ...c, [home]: id })); if (home !== category) onCategory(home); }
   function select(key: string) { setChosen(c => ({ ...c, [category]: key })); setImports(undefined); setOpened(true); }
   async function persist(library: Library) {
     if (!answer) return;
@@ -153,11 +163,13 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
       const response = await request(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ library, revision: answer.revision, source_revision: answer.source_revision }) });
       if (!response.ok) throw new Error(await response.text());
       setAnswer(await response.json());
+      // Closed before the tab changes, which would ask about it.
+      closeDraft();
       if (draft) {
         const home: Category = draft.kind === 'skill' ? draft.automatic ? 'skill' : 'command' : draft.kind;
-        setCategory(home); setChosen(c => ({ ...c, [home]: draft.id }));
+        show(home, draft.id);
       }
-      setDraft(undefined); setEditing(undefined); setNotice('Saved. Open chats update automatically.');
+      setNotice('Saved. Open chats update automatically.');
     } catch (e) { setError(String(e)); } finally { setSaving(false); }
   }
   function folderUrl(id: string) {
@@ -212,10 +224,10 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
         const response = await request(folderUrl(row.item.id));
         if (!response.ok) throw new Error(await response.text());
         const source: { item: Item; revision: string } = await response.json();
-        setFolderRevision(source.revision); setEditing(row); setDraft(source.item);
+        setFolderRevision(source.revision); setEditing(row); openDraft(source.item);
       } catch (e) { setError(String(e)); } finally { setSaving(false); }
     } else {
-      setEditing(row); setDraft(structuredClone(!projectPath ? answer?.library.items.find(i => i.id === row.item.id) ?? row.item : row.item));
+      setEditing(row); openDraft(structuredClone(!projectPath ? answer?.library.items.find(i => i.id === row.item.id) ?? row.item : row.item));
     }
   }
   async function persistFolder() {
@@ -225,13 +237,14 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
       const response = await request(folderUrl(draft.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: draft, revision: folderRevision }) });
       if (!response.ok) throw new Error(await response.text());
       const home: Category = draft.automatic ? 'skill' : 'command';
-      setCategory(home); setChosen(c => ({ ...c, [home]: draft.id })); setDraft(undefined); setEditing(undefined); setFolderRevision(undefined);
+      closeDraft(); show(home, draft.id);
       await load(); setNotice('Saved. Open chats update automatically.');
     } catch (e) { setError(String(e)); } finally { setSaving(false); }
   }
   function create(content = '', name = '') {
     setEditing(undefined); setImports(undefined); setIdEdited(false);
-    setDraft({ id: suggestedItemId(name, answer?.resolved.items.map(r => r.item.id) ?? []), name, content, description: '', kind, when: { op: 'always' }, requires: [], automatic: category !== 'command', parameters: {}, resources: {}, bundle: '' });
+    const blank: Item = { id: suggestedItemId(name, answer?.resolved.items.map(r => r.item.id) ?? []), name, content: '', description: '', kind, when: { op: 'always' }, requires: [], automatic: category !== 'command', parameters: {}, resources: {}, bundle: '' };
+    openDraft({ ...blank, content }, blank);
   }
   async function importNative() {
     try {
@@ -259,24 +272,19 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
   const savedGeneral = answer?.library.general_instructions ?? '';
   const generalText = generalDraft ?? savedGeneral;
   useEffect(() => setGeneralDraft(undefined), [savedGeneral]);
-  useEffect(() => {
-    if (generalText === savedGeneral) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [generalText, savedGeneral]);
+  useUnsavedChanges(generalText !== savedGeneral, () => setGeneralDraft(undefined), { ofPage: true });
 
   if (draft && answer) return <div className="mx-auto max-w-6xl" data-testid="shared-library">
-    {error && <Panel role="alert" tone="danger" className="mb-4 space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => { setDraft(undefined); setEditing(undefined); void load(); }}>Reload</Button></Panel>}
+    {error && <Panel role="alert" tone="danger" className="mb-4 space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => confirmClose(() => { closeDraft(); void load(); })}>Reload</Button></Panel>}
     {notice && <p role="status" className="mb-4 text-sm text-t-secondary">{notice}</p>}
     <section className="min-w-0" aria-label="Library item editor" data-testid="library-editor">
       <header className="sticky -top-4 z-10 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border/40 bg-surface-base/95 px-4 py-3 backdrop-blur sm:-top-6 sm:-mx-6 sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon" aria-label={`Back to ${names[category].toLowerCase()}`} disabled={saving} onClick={() => setDiscarding(true)}><ArrowLeft className="size-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label={`Back to ${names[category].toLowerCase()}`} disabled={saving} onClick={() => confirmClose(closeDraft)}><ArrowLeft className="size-4" /></Button>
           <h2 className="truncate text-base font-semibold">{inherited ? 'Customize' : editing ? 'Edit' : 'New'} {itemLabel}</h2>
           <Badge variant="outline" size="sm">{projectPath ? 'This project only' : 'All projects'}</Badge>
         </div>
-        <div className="flex gap-2"><Button variant="ghost" disabled={saving} onClick={() => { setDraft(undefined); setEditing(undefined); }}><X className="size-4 sm:hidden" /><Label>Cancel</Label></Button><Button disabled={saving || !draft.id || !draft.name.trim()} onClick={() => {
+        <div className="flex gap-2"><Button variant="ghost" disabled={saving} onClick={() => confirmClose(closeDraft)}><X className="size-4 sm:hidden" /><Label>Cancel</Label></Button><Button disabled={saving || !draft.id || !draft.name.trim()} onClick={() => {
           if (folderEditing) { void persistFolder(); return; }
           if (!editing && answer.library.items.some(item => item.id === draft.id)) { setError('This ID is already in use.'); return; }
           const library = structuredClone(answer.library);
@@ -305,13 +313,6 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
         </div>
       </div>
     </section>
-    <AlertDialog open={discarding} onOpenChange={setDiscarding}>
-      <AlertDialogContent>
-        <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-        <AlertDialogDescription>Your changes will be lost.</AlertDialogDescription>
-        <AlertDialogFooter><AlertDialogCancel>Keep editing</AlertDialogCancel><AlertDialogAction onClick={() => { setDraft(undefined); setEditing(undefined); }}>Discard</AlertDialogAction></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   </div>;
 
   const general = !projectPath && answer ? <GeneralInstructions saved={savedGeneral} text={generalText} setText={setGeneralDraft} saving={saving} onSave={text => persist({ ...answer.library, general_instructions: text })} /> : projectInstructions;
@@ -348,7 +349,7 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
         {projectRules && row.customized && <Fact label="Override"><span className="text-xs text-t-muted">This project has a saved override.</span></Fact>}
       </dl>
       <Document label={`${row.item.name} content`}>{row.item.content}</Document>
-      {projectRules && row.source === 'global' && <p className="text-sm"><Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library">Edit global instructions</a></Button></p>}
+      {projectRules && row.source === 'global' && <p className="text-sm"><Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&tab=instruction">Edit global instructions</a></Button></p>}
     </div>
   </article>;
 
@@ -375,9 +376,9 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
       </>}
     </ListHeader>
     {kind === 'output_style' && answer && <Panel tone="frame" inset="none" className="mb-3 space-y-1.5 p-2.5"><span className="text-xs font-medium text-t-muted">Active style</span><Picker label="Selected output style" disabled={saving} value={answer.library.output_style ?? (projectPath ? '__inherit' : '')} onChange={value => void persist({ ...answer.library, output_style: value === '__inherit' ? null : value })} choices={[...(projectPath ? [{ value: '__inherit', label: 'Use global setting' }] : []), { value: '', label: 'None' }, ...answer.resolved.items.filter(r => r.item.kind === 'output_style' && (projectPath || r.source !== 'project')).map(r => ({ value: r.item.id, label: r.item.name }))]} /></Panel>}
-        {pinned && <ListGroup><ListRow testId="library-item-general" title={projectPath ? 'Project instructions' : 'Global instructions'} subtitle={projectPath ? 'This project only' : 'Shared by all projects'} tone="good" stateLabel="Always active" icon={<Pin aria-hidden="true" className="size-3 shrink-0 text-t-muted" />} selected={current === GENERAL} onSelect={() => select(GENERAL)} /></ListGroup>}
+        {pinned && <ListGroup><ListRow testId="library-item-general" title={projectPath ? 'Project instructions' : 'Global instructions'} subtitle={projectPath ? 'This project only' : 'Shared by all projects'} tone="good" stateLabel="Always active" icon={<Pin />} selected={current === GENERAL} onSelect={() => select(GENERAL)} /></ListGroup>}
     <div data-testid={projectRules ? 'project-instruction-summary' : undefined}>
-      {groups.map(g => <ListGroup key={g.key} title={groups.length > 1 || pinned || projectRules ? g.title : undefined}>{g.rows.map(row => <ListRow key={row.item.id} testId={`library-item-${row.item.id}`} title={row.item.name} subtitle={row.item.description || (row.item.kind === 'skill' ? `/skill:${row.item.id}` : undefined)} tone={toneOf(row)} stateLabel={stateOf(row) + (row.customized ? ' · Customized' : '')} showState={row.state !== 'available' || kind === 'output_style'} selected={current === row.item.id} onSelect={() => select(row.item.id)}
+      {groups.map(g => <ListGroup key={g.key} title={groups.length > 1 || pinned || projectRules ? g.title : undefined}>{g.rows.map(row => <ListRow key={row.item.id} testId={`library-item-${row.item.id}`} title={row.item.name} subtitle={row.item.description || (row.item.kind === 'skill' ? `/skill:${row.item.id}` : undefined)} icon={<SettingIcon name={names[category]} className="text-current" />} tone={toneOf(row)} stateLabel={stateOf(row) + (row.customized ? ' · Customized' : '')} showState={row.state !== 'available' || kind === 'output_style'} selected={current === row.item.id} onSelect={() => select(row.item.id)}
         trailing={projectPath && row.item.kind === 'skill' && row.source !== 'built-in' ? <Switch checked={!override(row.item.id)?.disabled} aria-label={`Enable ${row.item.name} for this project`} disabled={saving} onCheckedChange={on => setProjectSkillEnabled(row.item.id, on)} /> : undefined} />)}</ListGroup>)}
     </div>
     {!pinned && !groups.length && <ListEmpty>{query ? 'No results' : `No ${names[category].toLowerCase()} yet.`}</ListEmpty>}
@@ -397,30 +398,30 @@ export function SharedLibrary({ projectPath, projectInstructions }: { projectPat
 
   const focused = memoryView ? memoryOpen : opened;
   return <div className="mx-auto flex max-w-6xl flex-col gap-5 max-sm:gap-3" data-testid="shared-library">
-    {error && <Panel role="alert" tone="danger" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => { setDraft(undefined); setEditing(undefined); void load(); }}>Reload</Button></Panel>}
+    {error && <Panel role="alert" tone="danger" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => confirmClose(() => { closeDraft(); void load(); })}>Reload</Button></Panel>}
     {notice && <p role="status" className="text-sm text-t-secondary">{notice}</p>}
     {!answer && !error && <p className="text-sm text-t-muted">Loading…</p>}
     {answer && <>
       {answer.orphaned?.map(id => <Panel key={id} tone="attention" className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>Global item deleted: <code>{id}</code></span>{!projectRules && <Button variant="ghost" size="sm" disabled={saving} onClick={() => { const library = structuredClone(answer.library); delete library.overrides[id]; void persist(library); }}>Remove override</Button>}</Panel>)}
-      {/* A phone has no room for five tabs or the page heading the top bar
+      {/* A phone has no room for six tabs or the page heading the top bar
           already shows, so there it is one picker naming the open list. While
           an item is open the item gets the whole screen. */}
       <div className={cn('flex items-center gap-2 sm:hidden', focused && 'hidden')}>
         <Select value={category} onValueChange={id => choose(id as Category)}>
           <SelectTrigger className="min-w-0 flex-1" aria-label="Category"><SelectValue /></SelectTrigger>
-          <SelectContent>{(Object.keys(names) as Category[]).map(id => <SelectItem key={id} value={id}>{names[id]}</SelectItem>)}</SelectContent>
+          <SelectContent>{(Object.keys(names) as Category[]).map(id => <SelectItem key={id} value={id}><span className="flex items-center gap-2"><SettingIcon name={names[id]} />{names[id]}</span></SelectItem>)}</SelectContent>
         </Select>
-        <MoreMenu><DropdownMenuItem onSelect={() => setPreviewing(true)}><Eye className="size-4" />View prompt</DropdownMenuItem>{!memoryView && !projectRules && <DropdownMenuItem onSelect={() => void importNative()}><FileDown className="size-4" />Import</DropdownMenuItem>}</MoreMenu>
+        <MoreMenu><DropdownMenuItem onSelect={() => setPreviewing(true)}><Eye className="size-4" />View prompt</DropdownMenuItem>{!memoryView && !filesView && !projectRules && <DropdownMenuItem onSelect={() => void importNative()}><FileDown className="size-4" />Import</DropdownMenuItem>}</MoreMenu>
       </div>
       {/* The screen heads the page, so the tabs and the page's tools share one row. */}
       <div className={cn('flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 max-sm:hidden', focused && 'max-lg:hidden')}>
-        <ToggleGroup type="single" size="sm" className="flex-wrap justify-start gap-1" aria-label="Library categories" value={category} onValueChange={id => { if (id) choose(id as Category); }}>{(Object.keys(names) as Category[]).map(id => <ToggleGroupItem key={id} value={id} aria-label={names[id]} className="gap-1.5">{names[id]}{id !== 'memory' && counts[id] + (id === 'instruction' && general ? 1 : 0) > 0 && <span aria-hidden="true" className="text-[0.6875rem] tabular-nums text-t-muted">{counts[id] + (id === 'instruction' && general ? 1 : 0)}</span>}</ToggleGroupItem>)}</ToggleGroup>
+        <ToggleGroup type="single" size="sm" className="flex-wrap justify-start gap-1" aria-label="Library categories" value={category} onValueChange={id => { if (id) choose(id as Category); }}>{(Object.keys(names) as Category[]).map(id => <ToggleGroupItem key={id} value={id} aria-label={names[id]} className="gap-1.5"><SettingIcon name={names[id]} />{names[id]}{id !== 'memory' && id !== 'files' && counts[id] + (id === 'instruction' && general ? 1 : 0) > 0 && <span aria-hidden="true" className="text-[0.6875rem] tabular-nums text-t-muted">{counts[id] + (id === 'instruction' && general ? 1 : 0)}</span>}</ToggleGroupItem>)}</ToggleGroup>
         <div className="flex min-h-9 flex-wrap items-center gap-2">
-        {!projectPath && !memoryView && <Picker className="w-56 [&>span]:truncate" label="Preview for project" value={preview} onChange={setPreview} choices={[{ value: '', label: 'Preview for project…' }, ...projects.map(p => ({ value: p.path, label: p.name }))]} />}
+        {!projectPath && !memoryView && !filesView && <Picker className="w-56 [&>span]:truncate" label="Preview for project" value={preview} onChange={setPreview} choices={[{ value: '', label: 'Preview for project…' }, ...projects.map(p => ({ value: p.path, label: p.name }))]} />}
         <Button variant="outline" size="sm" onClick={() => setPreviewing(true)}><Eye className="size-4" />View prompt</Button>
         </div>
       </div>
-      {memoryView ? <AgentMemories projectPath={projectPath} onChange={() => void load()} onOpenChange={setMemoryOpen} /> : <MasterDetail label={names[category]} open={opened} list={list} detail={detail} />}
+      {filesView ? <div className="-mx-4 h-[calc(100dvh-12rem)] min-h-96 sm:mx-0" data-testid="library-files">{files}</div> : memoryView ? <AgentMemories projectPath={projectPath} onChange={() => void load()} onOpenChange={setMemoryOpen} /> : <MasterDetail label={names[category]} open={opened} list={list} detail={detail} />}
     </>}
     <Dialog open={previewing} onOpenChange={setPreviewing}>
       <DialogContent className="sm:max-w-3xl" data-testid="library-preview">

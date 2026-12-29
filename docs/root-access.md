@@ -7,7 +7,7 @@ work once, in the chat, with a passkey, from your computer or your phone.
 
 ## Setting it up
 
-Open **Settings → Root access** and press **Enable**. Your computer's password
+Open **Settings → Access → Root access** and press **Enable**. Your computer's password
 window opens. Enter your password there. Atelier installs a small root helper
 as a system service.
 
@@ -16,12 +16,15 @@ Your password is only checked by the system. Atelier never sees or stores it.
 Run `atelier sudo setup` again after updating Atelier, so the root helper runs
 the new version.
 
+To remove the root helper, press **Disable** on the same page, or run
+`atelier sudo disable`. Agents can then no longer ask for root access.
+
 ## Approving
 
 - **On the computer Atelier runs on**, press **Approve** in the chat. Your
   computer's password window opens. You need no passkey here.
 - **From your phone or another device**, approve with a passkey. Open Atelier
-  on that device, go to **Settings → Root access** and press **Add passkey**.
+  on that device, go to **Settings → Access → Root access** and press **Add passkey**.
   The password window then opens on the computer, so add it while you are
   there. If you are away from the computer, press **Use setup code** and, on
   the computer, run:

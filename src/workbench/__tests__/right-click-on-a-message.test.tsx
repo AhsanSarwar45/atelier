@@ -1,6 +1,6 @@
 /**
- * A right-click on a message, or a long press on a phone, opens a menu of what
- * can be done with it (bw-yszdw). Asked here: that "Copy message" copies the
+ * A right-click on a message opens a menu of what can be done with it
+ * (bw-yszdw); a phone has a button for it (`copying-on-a-phone.test.tsx`). Asked here: that "Copy message" copies the
  * words as they were written, that text selected inside the message is offered
  * as well, and that a link or an image keeps the browser's own menu. In the open chat it
  * also offers Resend and Edit and resend on their own messages, Quote in reply,
@@ -64,13 +64,17 @@ it('offers the selected text when some of the message is selected', async () => 
   await waitFor(() => expect(written).toHaveBeenCalledWith('first words'));
 });
 
-it('opens on a long press from a finger', async () => {
+it('opens on a long press on a laptop’s touch screen, when the browser asks for a menu', async () => {
   vi.useFakeTimers();
   draw('long press');
   const message = screen.getByTestId('assistant-message');
   fireEvent.pointerDown(message, { pointerType: 'touch', clientX: 20, clientY: 20 });
   act(() => void vi.advanceTimersByTime(600));
+  expect(screen.queryByTestId('message-menu')).toBeNull();
+  fireEvent.contextMenu(message, { clientX: 20, clientY: 20 });
   expect(screen.queryByTestId('message-menu')).not.toBeNull();
+  // No button there: a mouse is the main pointer.
+  expect(screen.queryByTestId('message-actions')).toBeNull();
 });
 
 it('leaves a right-click on a link to the browser', () => {

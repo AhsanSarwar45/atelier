@@ -75,7 +75,7 @@ test('the Codex model list is the one its CLI reports, not a list of the app\'s 
   await page.keyboard.press('Escape');
   // Its efforts are the CLI's too, not a list of the app's own.
   await page.locator('#setting-codex-model_reasoning_effort').click();
-  await expect(page.getByRole('option', { name: 'Not set' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Provider default' })).toBeVisible();
   await expect.poll(async () => page.getByRole('option').count(), { timeout: 30_000 }).toBeGreaterThan(1);
   await page.waitForFunction(() => document.getAnimations().length === 0);
   await page.screenshot({ path: join(results, 'desktop-codex-efforts.png') });

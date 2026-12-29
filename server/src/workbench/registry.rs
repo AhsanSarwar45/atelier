@@ -1,9 +1,11 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod place;
 mod plans;
 mod questions;
 pub(crate) use questions::is_from_the_user;
 mod reload;
+use place::{Driver, Over, Unanswered};
 use reload::{ReloadReason, ReloadState};
 
 use super::actor::ChatDb;
@@ -130,22 +132,6 @@ enum DriverRequest {
     Retire(oneshot::Sender<Result<Value, String>>),
 }
 
-#[derive(Clone)]
-struct Driver {
-    requests: mpsc::UnboundedSender<DriverRequest>,
-    reconcile: Option<super::status::Reconciler>,
-    reload: ReloadState,
-    provider: &'static str,
-    /// The provider CLI build the agent was started on.
-    build: Option<String>,
-}
-impl std::ops::Deref for Driver {
-    type Target = mpsc::UnboundedSender<DriverRequest>;
-    fn deref(&self) -> &Self::Target {
-        &self.requests
-    }
-}
-
 /// The shortest time between two event-driven reconciles of one chat.
 const RECONCILE_GAP: Duration = Duration::from_millis(500);
 
@@ -213,7 +199,6 @@ impl ReconcilePace {
 async fn reconcile_session(
     database: &ChatDb,
     drivers: &RwLock<HashMap<String, Driver>>,
-    launching: &std::sync::atomic::AtomicUsize,
     session_id: &str,
 ) -> Result<Value, String> {
     // The probe is taken out and the table lock released before it runs.
@@ -229,23 +214,12 @@ async fn reconcile_session(
         .get(session_id)
         .filter(|driver| !driver.is_closed())
         .map(|driver| driver.reconcile.clone());
-    if let Some(probe) = probe {
-        return match probe {
-            Some(reconcile) => reconcile().await,
-            // Only test drivers lack an actual runtime probe.
-            None => Ok(Value::Null),
-        };
+    match probe {
+        Some(Some(reconcile)) => reconcile().await,
+        // Its agent starts, and says itself what the chat is doing.
+        Some(None) => Ok(Value::Null),
+        None => super::status::reconcile(database, session_id, None).await,
     }
-    if launching.load(std::sync::atomic::Ordering::Acquire) != 0
-        && database
-            .get_session(session_id.to_string())
-            .await?
-            // Its agent starts, or waits for the user first.
-            .is_some_and(|session| matches!(session.state.as_str(), "starting" | "waiting_permission"))
-        {
-            return Ok(Value::Null);
-        }
-    super::status::reconcile(database, session_id, None).await
 }
 
 /// A queued message the user sends now, whenever they wrote it: it passes over
@@ -450,16 +424,7 @@ async fn send_lines(
             .cloned();
         drop(live);
         match driver {
-            Some(driver) => {
-                let (reply, answer) = oneshot::channel();
-                match driver.send(DriverRequest::Command(prompt, reply)) {
-                    Ok(()) => answer
-                        .await
-                        .map_err(|_| "the agent stopped before taking the message".to_string())
-                        .and_then(|result| result),
-                    Err(_) => Err("the agent is no longer attached to this chat".to_string()),
-                }
-            }
+            Some(driver) => driver.give(&prompt).await.map_err(Unanswered::why),
             None => Err("this chat has no agent attached to send to".to_string()),
         }
     };
@@ -504,7 +469,7 @@ async fn drain_queue(
     let Ok(Some(session)) = database.get_session(session_id.to_string()).await else {
         return;
     };
-    let Some(driver) = drivers.read().await.get(session_id).filter(|d| !d.is_closed()).cloned()
+    let Some(driver) = drivers.read().await.get(session_id).filter(|d| !d.is_closed() && !d.is_starting()).cloned()
     else { return };
     if driver.reload != ReloadState::Ready && session.state != "waiting_for_agents" {
         // Postponed, it first asks for the state of the keyring, which can take
@@ -550,44 +515,34 @@ async fn drain_queue(
         }
     }
     if let Err(error) = send_lines(database, drivers, session_id, &lines).await {
-        if let Ok(event) = serde_json::from_value(json!({
-            "type":"error", "sessionId":session_id, "seq":0,
-            "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-            "message":format!("The queued message couldn't be sent and is still queued: {error}")
-        })) {
-            let _ = database.append(event).await;
-        }
+        append_error(database, session_id, format!("The queued message couldn't be sent and is still queued: {error}")).await;
     }
 }
 
-/// Why a command to a chat's agent was not done.
-enum Unanswered {
-    /// The chat has no agent, or the agent ended before it read the command.
-    Unread(String),
-    Refused(String),
-}
-
-impl From<String> for Unanswered {
-    fn from(why: String) -> Self {
-        Self::Refused(why)
+/// Say in the chat that something went wrong with its agent.
+async fn append_error(database: &ChatDb, session_id: &str, message: String) {
+    if let Ok(event) = serde_json::from_value(json!({
+        "type":"error", "sessionId":session_id, "seq":0,
+        "at":chrono::Utc::now().to_rfc3339(), "fatal":false, "message":message
+    })) {
+        let _ = database.append(event).await;
     }
 }
 
-struct LaunchGuard(Arc<std::sync::atomic::AtomicUsize>);
-impl Drop for LaunchGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-    }
-}
-
+/// Give a started agent its commands, one after another, until it ends. How
+/// long an agent may take to stop or close is up to who asks for it
+/// (`place.rs`), who ends it when it takes longer.
+///
+/// Answers the message of an agent that lost its session before it read it,
+/// which another agent has to get.
 async fn supervise_driver(
-    database: ChatDb,
-    session_id: String,
-    mut driver: Box<dyn ProviderDriver>,
-    mut requests: mpsc::UnboundedReceiver<DriverRequest>,
-    queued: QueuedNotes,
-) {
-    let mut pending: Option<reload::Reload> = None;
+    database: &ChatDb,
+    session_id: &str,
+    driver: &mut Box<dyn ProviderDriver>,
+    requests: &mut mpsc::UnboundedReceiver<DriverRequest>,
+    queued: &QueuedNotes,
+    pending: &mut Option<reload::Reload>,
+) -> Option<Command> {
     loop {
         match requests.try_recv() {
             Ok(request @ (DriverRequest::Reload(..) | DriverRequest::Settled)) => {
@@ -598,67 +553,41 @@ async fn supervise_driver(
                         None => continue,
                     },
                 };
-                let result = reload.apply(&database, &session_id, &mut driver, &mut pending).await;
+                let result = reload.apply(database, session_id, driver, pending).await;
                 if let Err(reason) = &result {
                     requests.close();
-                    if let Ok(event) = serde_json::from_value(json!({
-                        "type":"error", "sessionId":session_id, "seq":0,
-                        "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-                        "message":format!("Could not reload agent. {reason}")
-                    })) {
-                        let _ = database.append(event).await;
-                    }
+                    append_error(database, session_id, format!("Could not reload agent. {reason}")).await;
                 }
                 let failed = result.is_err();
                 if let Some(reply) = reply { let _ = reply.send(result); }
-                if failed { return; }
-                continue;
-            }
-            Ok(DriverRequest::Command(command, reply)) if command.kind == CommandKind::SessionStop => {
-                // Only Stop cancels a reload. An interrupt can be a new message
-                // that needs the new tools when the current turn ends.
-                pending = None;
-                // Stop must not wait on the agent it stops. Past the limit the
-                // driver is closed as far as it will close and dropped here, so
-                // nothing keeps draining it, and the registry ends the process.
-                let Ok(result) = tokio::time::timeout(STOP_WAIT, driver.command(&command)).await else {
-                    requests.close();
-                    let _ = tokio::time::timeout(Duration::from_secs(1), driver.close()).await;
-                    let _ = reply.send(Ok(json!({"ok":true,"detached":true,"unanswered":true})));
-                    return;
-                };
-                let detached = result
-                    .as_ref()
-                    .ok()
-                    .is_some_and(|value| value["detached"] == true);
-                if detached {
-                    requests.close();
-                }
-                let _ = reply.send(result);
-                if detached {
-                    return;
-                }
+                if failed { return None; }
                 continue;
             }
             Ok(DriverRequest::Command(command, reply)) => {
+                // Only Stop cancels a reload. An interrupt can be a new message
+                // that needs the new tools when the current turn ends.
+                if command.kind == CommandKind::SessionStop {
+                    *pending = None;
+                }
                 // Every prompt a chat's agent gets passes here, whichever
                 // way it was sent, so queued notes go with the next one.
-                let (command, notes) = with_queued_notes(&queued, &session_id, command);
+                let (command, notes) = with_queued_notes(queued, session_id, command);
                 let moving_on = command.kind == CommandKind::PromptSend && questions::is_users_own(command.at("from"));
                 let written_at = questions::written_at(&command);
                 let result = driver.command(&command).await;
                 let says = |word| result.as_ref().is_ok_and(|value| value[word] == true);
                 let (unread, detached) = (says("unread"), says("detached"));
-                if result.is_err() || unread {
-                    queue_again(&queued, &session_id, notes);
+                let waits = result.as_ref().is_ok_and(|value| value["waits"].is_string());
+                if result.is_err() || unread || waits {
+                    queue_again(queued, session_id, notes);
                 } else if moving_on {
-                    questions::moved_on(&database, &session_id, written_at).await;
+                    questions::moved_on(database, session_id, written_at).await;
                 }
                 if unread {
                     // Dropping the reply is how its sender is told
                     // (`Unanswered::Unread`).
                     requests.close();
-                    return;
+                    return None;
                 }
                 if detached {
                     // Close before acknowledging Stop. An immediate next prompt
@@ -667,7 +596,7 @@ async fn supervise_driver(
                 }
                 let _ = reply.send(result);
                 if detached {
-                    return;
+                    return None;
                 }
                 continue;
             }
@@ -680,42 +609,25 @@ async fn supervise_driver(
                 continue;
             }
             Ok(DriverRequest::Close(command, reply)) => {
-                // Close, like Stop, must not wait on the agent it releases. A
-                // busy agent answered so late that the browser gave up and the
-                // chat stayed open (bw-lid06). Past the limit the driver is
-                // dropped here and the registry ends the process.
-                let closing = async {
-                    let result = driver.command(&command).await;
-                    (result, driver.close().await)
-                };
-                let Ok((result, closed)) = tokio::time::timeout(CLOSE_WAIT, closing).await else {
-                    let _ = reply.send(Ok(json!({"ok":true,"unanswered":true})));
-                    return;
-                };
-                if let Err(error) = closed {
+                let result = driver.command(&command).await;
+                if let Err(error) = driver.close().await {
                     // Closing means Atelier has already detached this driver.
                     // A provider teardown failure is important conversation
                     // evidence, but cannot turn that completed detach into a
                     // refusal or leave the browser believing it is still live.
-                    if let Ok(event) = serde_json::from_value(json!({
-                        "type":"error", "sessionId":session_id, "seq":0,
-                        "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-                        "message":format!("the agent did not shut down cleanly: {error}")
-                    })) {
-                        let _ = database.append(event).await;
-                    }
+                    append_error(database, session_id, format!("the agent did not shut down cleanly: {error}")).await;
                 }
                 let _ = reply.send(result);
-                return;
+                return None;
             }
             Ok(DriverRequest::Retire(reply)) => {
                 let result = driver.retire().await;
                 let _ = reply.send(result);
-                return;
+                return None;
             }
             Err(mpsc::error::TryRecvError::Disconnected) => {
                 let _ = driver.close().await;
-                return;
+                return None;
             }
             Err(mpsc::error::TryRecvError::Empty) => {}
         }
@@ -723,7 +635,12 @@ async fn supervise_driver(
         match tokio::time::timeout(Duration::from_millis(50), driver.next()).await {
             Ok(Ok(said)) if said["detached"] == true => {
                 requests.close();
-                return;
+                return None;
+            }
+            // The message of a session the agent has lost.
+            Ok(Ok(said)) if said["unsent"].is_object() => {
+                let fields = said["unsent"].as_object().cloned().unwrap_or_default();
+                return Some(Command { kind: CommandKind::PromptSend, fields });
             }
             Ok(Ok(_)) => {}
             // A closed provider stream is terminal for this process handle.
@@ -738,14 +655,8 @@ async fn supervise_driver(
                     Ok(Err(why)) => format!("cleanup failed: {why}"),
                     Err(_) => "cleanup timed out after 250ms".to_string(),
                 };
-                if let Ok(event) = serde_json::from_value(json!({
-                    "type":"error", "sessionId":session_id, "seq":0,
-                    "at":chrono::Utc::now().to_rfc3339(), "fatal":false,
-                    "message":format!("Provider stream closed: {error}; {cleanup}")
-                })) {
-                    let _ = database.append(event).await;
-                }
-                return;
+                append_error(database, session_id, format!("Provider stream closed: {error}; {cleanup}")).await;
+                return None;
             }
             Err(_) => {}
         }
@@ -766,7 +677,8 @@ pub struct WorkbenchRegistry {
     database: ChatDb,
     factory: Arc<dyn SessionFactory>,
     drivers: Arc<RwLock<HashMap<String, Driver>>>,
-    launching: Arc<std::sync::atomic::AtomicUsize>,
+    /// Who has each chat's place (`place.rs`).
+    places: questions::Answering,
     paths: RegistryPaths,
     profiles: Profiles,
     /// The app's own settings, where the defaults that are Atelier's and not
@@ -889,10 +801,8 @@ impl WorkbenchRegistry {
     pub fn new(database: ChatDb, paths: RegistryPaths, factory: Arc<dyn SessionFactory>) -> Self {
         let profiles = Profiles::new(paths.profiles.clone(), paths.system.clone());
         let drivers = Arc::new(RwLock::new(HashMap::<String, Driver>::new()));
-        let launching = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let live = Arc::downgrade(&drivers);
-            let starts = launching.clone();
             let db = database.clone();
             let mut events = database.subscribe_all();
             handle.spawn(async move {
@@ -921,7 +831,7 @@ impl WorkbenchRegistry {
                             // Initialization may publish events before the handle is
                             // registered. Attached runtimes alone own event refreshes.
                             if live.read().await.contains_key(&id) {
-                                let _ = reconcile_session(&db, &live, &starts, &id).await;
+                                let _ = reconcile_session(&db, &live, &id).await;
                                 drain_queue(&db, &live, &id).await;
                             }
                         }
@@ -937,7 +847,7 @@ impl WorkbenchRegistry {
                             }
                         }
                         for id in due {
-                            let _ = reconcile_session(&db, &live, &starts, &id).await;
+                            let _ = reconcile_session(&db, &live, &id).await;
                             drain_queue(&db, &live, &id).await;
                         }
                     }
@@ -948,7 +858,7 @@ impl WorkbenchRegistry {
             database,
             factory,
             drivers,
-            launching,
+            places: Default::default(),
             paths,
             profiles,
             settings: None,
@@ -1152,7 +1062,7 @@ impl WorkbenchRegistry {
     }
 
     pub async fn window_now(&self, session_id: &str) -> Option<Result<Value, String>> {
-        let driver = self.drivers.read().await.get(session_id).cloned()?;
+        let driver = self.drivers.read().await.get(session_id).filter(|driver| !driver.is_starting()).cloned()?;
         let (reply, receive) = oneshot::channel();
         driver.send(DriverRequest::WindowNow(reply)).ok()?;
         Some(
@@ -1252,18 +1162,10 @@ impl WorkbenchRegistry {
     /// `has_driver` reads, and nothing is ever sent down it.
     #[cfg(test)]
     pub(crate) async fn pretend_driver(&self, session_id: &str) {
-        let (requests, mut receiver) = mpsc::unbounded_channel();
+        let (driver, mut receiver) = Driver::starting();
+        driver.started(Value::Null);
         tokio::spawn(async move { while receiver.recv().await.is_some() {} });
-        self.drivers.write().await.insert(
-            session_id.to_string(),
-            Driver {
-                requests,
-                reconcile: None,
-                reload: ReloadState::Ready,
-                provider: "pretend",
-                build: None,
-            },
-        );
+        self.drivers.write().await.insert(session_id.to_string(), driver);
         begin_supervising(&self.supervising, &self.database, &self.profiles, session_id).await;
     }
 
@@ -1292,78 +1194,6 @@ impl WorkbenchRegistry {
             fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
         };
         let _ = self.execute(&command).await;
-    }
-
-    async fn launch(&self, command: &Command) -> Result<Value, String> {
-        self.launching
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        let _launch = LaunchGuard(self.launching.clone());
-
-        // Read first: the chat's provider is known once it is launched, and a
-        // CLI replaced while the agent starts must count as newer than it.
-        let builds = reload::installed_builds();
-        let mut launched = self.factory.launch(self.database.clone(), command).await?;
-        let Some(driver) = launched.driver.take() else {
-            return Ok(launched.reply);
-        };
-        let mut drivers = self.drivers.write().await;
-        if drivers
-            .get(&launched.session_id)
-            .is_some_and(|driver| !driver.is_closed())
-        {
-            drop(drivers);
-            let mut driver = driver;
-            let _ = driver.close().await;
-            return Err(format!("session {} is already open", launched.session_id));
-        }
-        let (requests, receiver) = mpsc::unbounded_channel();
-        let session_id = launched.session_id;
-        let build = builds.get(driver.provider()).cloned().flatten();
-        let owner = requests.clone();
-        drivers.insert(
-            session_id.clone(),
-            Driver {
-                requests,
-                reconcile: driver.reconciler(),
-                reload: ReloadState::Ready,
-                provider: driver.provider(),
-                build,
-            },
-        );
-        drop(drivers);
-        begin_supervising(&self.supervising, &self.database, &self.profiles, &session_id).await;
-        let live = self.drivers.clone();
-        let database = self.database.clone();
-        let supervising = self.supervising.clone();
-        let accounts = self.profiles.clone();
-        let queued = self.queued.clone();
-        tokio::spawn(async move {
-            supervise_driver(database.clone(), session_id.clone(), driver, receiver, queued).await;
-            let ours = {
-                let mut live = live.write().await;
-                let ours = live
-                    .get(&session_id)
-                    .is_some_and(|current| current.same_channel(&owner));
-                if ours {
-                    live.remove(&session_id);
-                }
-                ours
-            };
-            // Even a dropped completion callback leaves no active status. The
-            // table is released first: every command looks in it, and none of
-            // them should wait for this chat's database write.
-            // A chat another agent already has is that agent's to answer for.
-            if ours || !live.read().await.contains_key(&session_id) {
-                if let Err(error) = questions::agent_ended(&database, &session_id).await {
-                    tracing::warn!(session_id, %error, "what an ended agent left open could not be closed");
-                }
-            }
-            if ours {
-                let _ = super::status::reconcile(&database, &session_id, None).await;
-            }
-            end_supervising(&supervising, &database, &accounts, &session_id).await;
-        });
-        Ok(launched.reply)
     }
 
     /// Opening is only a read operation. If this process already owns the
@@ -1495,7 +1325,15 @@ impl WorkbenchRegistry {
         })
     }
 
-    /// Turns root access on from Settings: setup runs as root through the
+    /// Disables root access from Settings, through the system's password window.
+    async fn root_disable() -> Result<Value, String> {
+        tokio::task::spawn_blocking(crate::root_grant::elevate::disable)
+            .await
+            .map_err(|error| error.to_string())??;
+        Ok(serde_json::json!({}))
+    }
+
+    /// Enables root access from Settings: setup runs as root through the
     /// system's password window and hands back the code for the first passkey.
     async fn root_setup() -> Result<Value, String> {
         let code = tokio::task::spawn_blocking(crate::root_grant::elevate::setup)
@@ -1553,85 +1391,17 @@ impl WorkbenchRegistry {
     }
 
     async fn driver_command(&self, command: &Command) -> Result<Value, String> {
-        self.give(command).await.map_err(|unanswered| match unanswered {
-            Unanswered::Unread(why) | Unanswered::Refused(why) => why,
-        })
+        self.give(command).await.map_err(Unanswered::why)
     }
 
-    /// Give a command to the driver of its chat.
+    /// Give a command to the agent of its chat, if it has one.
     async fn give(&self, command: &Command) -> Result<Value, Unanswered> {
         let session_id = Self::field(command, "sessionId")?;
-        let closing = command.kind == CommandKind::SessionClose;
-        let driver = if closing {
-            self.drivers.write().await.remove(session_id)
-        } else if command.kind == CommandKind::SessionStop {
-            // A replacement may already be starting. Revoke its continuation
-            // before waiting for the supervisor to process Stop.
-            self.drivers.write().await.get_mut(session_id).map(|driver| {
-                driver.reload = ReloadState::Ready;
-                driver.clone()
-            })
-        } else {
-            self.drivers.read().await.get(session_id).cloned()
+        let driver = self.drivers.read().await.get(session_id).filter(|driver| !driver.is_closed()).cloned();
+        match driver {
+            Some(driver) => driver.give(command).await,
+            None => Err(Unanswered::Unread(format!("no live session {session_id}"))),
         }
-        .ok_or_else(|| Unanswered::Unread(format!("no live session {session_id}")))?;
-        let (reply, receive) = oneshot::channel();
-        let request = if closing {
-            DriverRequest::Close(command.clone(), reply)
-        } else {
-            DriverRequest::Command(command.clone(), reply)
-        };
-        driver
-            .send(request)
-            .map_err(|_| Unanswered::Unread(format!("provider for {session_id} stopped")))?;
-        if closing {
-            let reply = tokio::time::timeout(CLOSE_WAIT + Duration::from_secs(3), receive).await;
-            match reply {
-                Ok(Ok(Ok(value))) if value["unanswered"] != true => return Ok(value),
-                Ok(Ok(Err(error))) => return Err(error.into()),
-                _ => {}
-            }
-            // Already out of the table, so nothing sends to it again. What it
-            // left running is ended now, and the chat sleeps as any closed
-            // chat does.
-            tracing::warn!(session_id, "the agent did not respond to Close in time; it was ended");
-            let _ = self.prepare_unattached(command, false).await;
-            self.mark_dormant(session_id).await?;
-            return Ok(json!({"ok":true,"unanswered":true}));
-        }
-        if command.kind != CommandKind::SessionStop {
-            return receive
-                .await
-                .map_err(|_| Unanswered::Unread(format!("provider for {session_id} stopped before replying")))?
-                .map_err(Unanswered::Refused);
-        }
-        // Stop is what a person presses when the chat will not answer, so it
-        // must not wait for the chat to answer it. The supervisor gives up on
-        // the agent after STOP_WAIT; this wait is only the backstop for a
-        // supervisor stuck before it read the request.
-        let reply = tokio::time::timeout(STOP_WAIT + Duration::from_secs(3), receive).await;
-        match reply {
-            Ok(Ok(Ok(value))) if value["unanswered"] != true => return Ok(value),
-            Ok(Ok(Err(error))) => return Err(error.into()),
-            Ok(Err(_)) => return Err(format!("provider for {session_id} stopped before replying").into()),
-            _ => {}
-        }
-        {
-            let mut live = self.drivers.write().await;
-            if live
-                .get(session_id)
-                .is_some_and(|current| current.same_channel(&driver))
-            {
-                live.remove(session_id);
-            }
-        }
-        tracing::warn!(session_id, "the agent did not respond Stop in time; it was ended");
-        // The process this app started for the chat is ended now, not at the
-        // next message: it may still be running tools. A process started by
-        // another program is left alone.
-        let _ = self.prepare_unattached(command, false).await;
-        self.mark_stopped(session_id).await?;
-        Ok(json!({"ok":true,"detached":true,"unanswered":true}))
     }
 
     /// Asleep, as a closed chat is.
@@ -1869,7 +1639,7 @@ impl WorkbenchRegistry {
             "starting" | "thinking" | "streaming" | "running_tool" | "waiting_for_agents" | "waiting_permission"
         );
         if !mid_turn {
-            self.retire_agent(session_id).await;
+            let _ = self.retire(session_id).await;
         }
         Ok(json!({"ok":true}))
     }
@@ -1898,19 +1668,8 @@ impl WorkbenchRegistry {
             });
             return Ok(());
         }
-        self.retire_agent(session_id).await;
+        let _ = self.retire(session_id).await;
         Ok(())
-    }
-
-    /// Close a chat's agent. The next message starts another.
-    async fn retire_agent(&self, session_id: &str) {
-        let driver = self.drivers.write().await.remove(session_id);
-        if let Some(driver) = driver {
-            let (reply, receive) = oneshot::channel();
-            if driver.send(DriverRequest::Retire(reply)).is_ok() {
-                let _ = receive.await;
-            }
-        }
     }
 
     pub(super) async fn pin_saved_session(database: &ChatDb, command: &Command) -> Result<Value, String> {
@@ -2081,13 +1840,7 @@ impl WorkbenchRegistry {
             {
                 continue;
             }
-            let driver = self.drivers.write().await.remove(&session_id);
-            if let Some(driver) = driver {
-                let (reply, receive) = oneshot::channel();
-                if driver.send(DriverRequest::Retire(reply)).is_ok() {
-                    let _ = receive.await;
-                }
-            }
+            let _retired = self.retire(&session_id).await;
             // Every chat whose transcript still asks to sign in to this
             // account, attached or not: its notice is cleared here, and the
             // chat says what to do now.
@@ -2183,21 +1936,10 @@ impl WorkbenchRegistry {
 
         let context = self.database.account_handoff(session_id.to_string()).await?;
 
-        // Remove first so a prompt arriving after the reply always takes the
-        // lazy attach path. Retiring closes only the process; unlike Chat Close
-        // it does not end the conversation or add an Asleep transition.
-        // Taken out in its own statement: bound in the `if let`, the table's
-        // write lock stayed locked until the provider had retired.
-        let retiring = self.drivers.write().await.remove(session_id);
-        if let Some(driver) = retiring {
-            let (reply, receive) = oneshot::channel();
-            driver
-                .send(DriverRequest::Retire(reply))
-                .map_err(|_| format!("provider for {session_id} stopped"))?;
-            receive
-                .await
-                .map_err(|_| format!("provider for {session_id} stopped before switching"))??;
-        }
+        // Retiring closes only the process; unlike Chat Close it does not end
+        // the conversation or add an Asleep transition. A prompt that arrives
+        // meanwhile starts an agent once the switch is written.
+        let _vacated = self.retire(session_id).await?;
 
         if context.is_empty() {
             self.database.clear_account_handoff(session_id.to_string()).await?;
@@ -2269,16 +2011,7 @@ impl WorkbenchRegistry {
         if super::worktrees::canonical(Path::new(&session.cwd)) == target {
             return Ok(());
         }
-        let retiring = self.drivers.write().await.remove(session_id);
-        if let Some(driver) = retiring {
-            let (reply, receive) = oneshot::channel();
-            driver
-                .send(DriverRequest::Retire(reply))
-                .map_err(|_| format!("provider for {session_id} stopped"))?;
-            receive
-                .await
-                .map_err(|_| format!("provider for {session_id} stopped before moving"))??;
-        }
+        let _vacated = self.retire(session_id).await?;
         if let (Some(records), Some(external)) = (super::records::of(&session.provider), session.external_id.as_deref()) {
             let account = self.account_dir(&session.provider, session.profile.as_deref());
             records
@@ -2511,7 +2244,7 @@ impl WorkbenchRegistry {
     /// refused by `protocol::Command` before they can reach this registry.
     /// Every read/interaction uses this same runtime reconciliation entrypoint.
     pub async fn reconcile_status(&self, session_id: &str) -> Result<Value, String> {
-        reconcile_session(&self.database, &self.drivers, &self.launching, session_id).await
+        reconcile_session(&self.database, &self.drivers, session_id).await
     }
 
     pub async fn execute(&self, command: &Command) -> Result<Value, String> {
@@ -2776,6 +2509,7 @@ impl WorkbenchRegistry {
             | CommandKind::SudoKeys
             | CommandKind::SudoEnroll => Self::root_helper(command).await,
             CommandKind::SudoSetup => Self::root_setup().await,
+            CommandKind::SudoDisable => Self::root_disable().await,
             CommandKind::McpList => {
                 let (cli, site) = self.site(command)?;
                 self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?)
@@ -3007,7 +2741,9 @@ impl WorkbenchRegistry {
                 if self.has_driver(session_id).await {
                     return Err("close the live session before deleting it".into());
                 }
-                self.prepare_unattached(command, false).await?;
+                // Kept until the chat is gone, so no agent starts in it.
+                let vacated = self.vacate(session_id, Over::Stopped, None).await;
+                self.end_by_conversation(command, &vacated).await?;
                 let session = self
                     .database
                     .get_session(session_id.to_string())
@@ -3053,20 +2789,19 @@ impl WorkbenchRegistry {
                 serde_json::to_value(fork).map_err(|error| error.to_string())
             }
             CommandKind::SessionOpen => {
-                if let Some(session) = self.already_live_open(command).await? {
-                    return Ok(session);
-                }
-                self.launch(&self.with_new_chat_defaults(command)).await
+                self.open(command).await
             }
             CommandKind::SessionStart | CommandKind::SessionResume => {
+                if self.starting(&self.chat_of(command).await?).await.is_some() {
+                    return self.launch(command, false).await;
+                }
                 if let Some(session) = self.already_live_open(command).await? {
                     return Ok(session);
                 }
                 if let Some(held) = self.start_held(command).await? {
                     return Ok(held);
                 }
-                self.prepare_unattached(command, false).await?;
-                self.launch(&self.with_new_chat_defaults(command)).await
+                self.launch(&self.with_new_chat_defaults(command), false).await
             }
             // Queue a message rather than interrupt the turn with it.
             //
@@ -3166,13 +2901,8 @@ impl WorkbenchRegistry {
                 // meantime, and pushing is the user asking for it now: the
                 // first prompt wakes its provider here exactly as an unqueued
                 // one does.
-                if !self.has_driver(session_id).await {
-                    let attached = async {
-                        self.prepare_unattached(command, command.at("takeover") == &json!(true))
-                            .await?;
-                        self.launch(command).await
-                    }
-                    .await;
+                if self.starting(session_id).await.is_some() || !self.has_driver(session_id).await {
+                    let attached = self.launch(command, command.at("takeover") == &json!(true)).await;
                     let queued_id = queued["id"].as_str().unwrap_or_default().to_string();
                     let launched = match attached {
                         Ok(launched) => launched,
@@ -3197,20 +2927,8 @@ impl WorkbenchRegistry {
                 }
                 send_queued(&self.database, &self.drivers, session_id, &queued).await
             }
-            CommandKind::SessionStop
-                if !self.has_driver(Self::field(command, "sessionId")?).await =>
-            {
-                self.prepare_unattached(command, false).await?;
-                self.mark_stopped(Self::field(command, "sessionId")?).await?;
-                Ok(json!({"ok":true,"detached":true}))
-            }
-            CommandKind::SessionClose
-                if !self.has_driver(Self::field(command, "sessionId")?).await =>
-            {
-                self.prepare_unattached(command, false).await?;
-                self.mark_dormant(Self::field(command, "sessionId")?).await?;
-                Ok(json!({"ok":true}))
-            }
+            CommandKind::SessionStop => self.stop(command).await,
+            CommandKind::SessionClose => self.close(command).await,
             CommandKind::PromptSend => self.send_prompt(command).await,
             CommandKind::QuestionAnswer => self.answer_question(command).await,
             CommandKind::PlanRespond => self.answer_plan(command).await,
@@ -3240,39 +2958,12 @@ impl WorkbenchRegistry {
             | CommandKind::SessionModel
             | CommandKind::SessionEffort
             | CommandKind::SessionCollaborationMode
-            | CommandKind::SessionConfigOption
-                if !self.has_driver(Self::field(command, "sessionId")?).await =>
-            {
-                Self::pin_saved_session(&self.database, command).await
-            }
+            | CommandKind::SessionConfigOption => match self.give(command).await {
+                Err(Unanswered::Unread(_) | Unanswered::Gone(_)) => Self::pin_saved_session(&self.database, command).await,
+                said => said.map_err(Unanswered::why),
+            },
             _ => self.driver_command(command).await,
         }
-    }
-
-    /// Give a message to the chat's agent.
-    ///
-    /// Opening a saved conversation is deliberately read-only. The first
-    /// prompt is what wakes (or resumes) its provider, so the driver is
-    /// attached here, also when the one before ended without reading it.
-    async fn send_prompt(&self, command: &Command) -> Result<Value, String> {
-        let session_id = Self::field(command, "sessionId")?;
-        if self.has_driver(session_id).await {
-            match self.give(command).await {
-                Ok(said) => return Ok(said),
-                Err(Unanswered::Refused(why)) => return Err(why),
-                Err(Unanswered::Unread(_)) => {}
-            }
-        }
-        self.prepare_unattached(command, command.at("takeover") == &json!(true)).await?;
-        let launched = self.launch(command).await?;
-        // Its agent waits for the user first, and the message with it. When
-        // the wait has failed already, the message stays in the queue.
-        if launched["state"] == "waiting_permission" {
-            let queued = self.queue_for_the_agent(command).await?;
-            note_queued(&self.database, session_id, &queued, false).await?;
-            return Ok(json!({"ok":true,"queued":queued}));
-        }
-        self.driver_command(command).await
     }
 
     /// Queue a message that was sent and not queued by the user. Returns the
@@ -3517,7 +3208,7 @@ impl WorkbenchRegistry {
             kind: CommandKind::SessionStopMain,
             fields: serde_json::Map::from_iter([("sessionId".into(), json!(session.id))]),
         };
-        let Ok(stopped) = self.driver_command(&stop).await else {
+        let Ok(stopped) = self.stop(&stop).await else {
             return false;
         };
         // A tool that cannot be sent to the background is still running, and
@@ -3572,16 +3263,15 @@ impl WorkbenchRegistry {
     }
 
     pub async fn shutdown(&self) {
-        let drivers = std::mem::take(&mut *self.drivers.write().await);
-        for (session_id, driver) in drivers {
-            let (reply, receive) = oneshot::channel();
+        let ids: Vec<String> = self.drivers.read().await.keys().cloned().collect();
+        futures::future::join_all(ids.iter().map(|id| async move {
             let command = Command {
                 kind: CommandKind::SessionClose,
-                fields: serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]),
+                fields: serde_json::Map::from_iter([("sessionId".into(), json!(id))]),
             };
-            let _ = driver.send(DriverRequest::Close(command, reply));
-            let _ = receive.await;
-        }
+            self.vacate(id, Over::Stopped, Some(place::Ask::Close(&command))).await
+        }))
+        .await;
     }
 }
 
@@ -4014,7 +3704,7 @@ mod tests {
         ));
         database.create_session(a_chat("idle")).await.unwrap();
         registry
-            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
+            .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})), false)
             .await
             .unwrap();
         (database, registry, probe, closed)
@@ -4026,13 +3716,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         database.create_session(a_chat("waiting_permission")).await.unwrap();
-        let drivers = RwLock::new(HashMap::new());
-        let state = async |launching: usize| {
-            reconcile_session(&database, &drivers, &launching.into(), "session-1").await.unwrap();
+        let (driver, _requests) = Driver::starting();
+        let drivers = RwLock::new(HashMap::from([("session-1".to_string(), driver)]));
+        let state = async || {
+            reconcile_session(&database, &drivers, "session-1").await.unwrap();
             database.get_session("session-1".into()).await.unwrap().unwrap().state
         };
-        assert_eq!(state(1).await, "waiting_permission");
-        assert_eq!(state(0).await, "dormant", "nothing starts it any more");
+        assert_eq!(state().await, "waiting_permission");
+        drivers.write().await.clear();
+        assert_eq!(state().await, "dormant", "nothing starts it any more");
     }
 
     /// To try the reload again takes a look at the keyring, which can take seconds.
@@ -4042,8 +3734,9 @@ mod tests {
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         database.create_session(a_chat("idle")).await.unwrap();
         leave_queued(&database, "session-1", "hello", Value::Null).await.unwrap();
-        let (requests, mut asked) = mpsc::unbounded_channel();
-        let driver = Driver { requests, reconcile: None, reload: ReloadState::Postponed, provider: "pretend", build: None };
+        let (mut driver, mut asked) = Driver::starting();
+        driver.started(Value::Null);
+        driver.reload = ReloadState::Postponed;
         let drivers = RwLock::new(HashMap::from([("session-1".to_string(), driver)]));
         let agent = async {
             match asked.recv().await {
@@ -5233,7 +4926,7 @@ mod tests {
         let opened = registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"provider":"claude"}),
+                json!({"sessionId":"session-1","provider":"claude"}),
             ))
             .await
             .unwrap();
@@ -5259,7 +4952,7 @@ mod tests {
         assert!(registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"provider":"broken"}),
+                json!({"sessionId":"session-1","provider":"broken"}),
             ))
             .await
             .is_err());
@@ -5378,7 +5071,7 @@ mod tests {
         registry
             .execute(&command(
                 CommandKind::SessionStart,
-                json!({"provider":"claude"}),
+                json!({"externalId":"external-1","provider":"claude"}),
             ))
             .await
             .unwrap();
@@ -5615,9 +5308,10 @@ mod tests {
             }),
         );
 
-        // Another provider initializing must not postpone recovery of this
+        // Another chat's agent starting must not postpone recovery of this
         // chat's stale Answering/Running state.
-        registry.launching.store(1, Ordering::Release);
+        let (another, _requests) = Driver::starting();
+        registry.drivers.write().await.insert("another".into(), another);
 
         let ready_events = |id: &'static str| {
             let database = database.clone();
@@ -6139,17 +5833,17 @@ mod tests {
     async fn native_workbench_supervisor_retires_a_dropped_provider_stream() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        let (send, receive) = mpsc::unbounded_channel();
-        let task = tokio::spawn(supervise_driver(
-            database.clone(),
-            "session-1".into(),
-            Box::new(DroppedDriver {
+        let (send, mut receive) = mpsc::unbounded_channel();
+        let task = {
+            let database = database.clone();
+            tokio::spawn(async move {
+                let mut driver: Box<dyn ProviderDriver> = Box::new(DroppedDriver {
                 database: database.clone(),
                 phase: 0,
-            }),
-            receive,
-            Default::default(),
-        ));
+            });
+                supervise_driver(&database, "session-1", &mut driver, &mut receive, &Default::default(), &mut None).await
+            })
+        };
         tokio::time::timeout(Duration::from_secs(2), task)
             .await
             .expect("a dead provider is released promptly")
@@ -6169,14 +5863,14 @@ mod tests {
     async fn closing_detaches_even_when_provider_teardown_fails() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        let (send, receive) = mpsc::unbounded_channel();
-        let task = tokio::spawn(supervise_driver(
-            database.clone(),
-            "session-1".into(),
-            Box::new(RefusesTeardown),
-            receive,
-            Default::default(),
-        ));
+        let (send, mut receive) = mpsc::unbounded_channel();
+        let task = {
+            let database = database.clone();
+            tokio::spawn(async move {
+                let mut driver: Box<dyn ProviderDriver> = Box::new(RefusesTeardown);
+                supervise_driver(&database, "session-1", &mut driver, &mut receive, &Default::default(), &mut None).await
+            })
+        };
         let (reply, answer) = oneshot::channel();
         send.send(DriverRequest::Close(
             command(CommandKind::SessionClose, json!({"sessionId":"session-1"})),

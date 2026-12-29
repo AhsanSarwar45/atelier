@@ -1,7 +1,9 @@
+import { useState } from 'react';
+
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SharedLibrary } from '@/components/settings/shared-library';
+import { SharedLibrary, type Category } from '@/components/settings/shared-library';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('@/lib/api', () => ({ request }));
@@ -12,13 +14,19 @@ function answer(source = 'global', state = 'available', overrides = {}) {
   return { library: { items: [], overrides, output_style: null }, revision: 'local-revision', source_revision: 'global-revision', inherited: [item], guidance: '', resolved: { revision: 'snapshot', items: [{ item, source, state, customized: false, evaluation: { matched: true, reason: 'Always', children: [] }, missing: [] }] } };
 }
 
+/** The page that holds the open tab, as the settings screens do in the address. */
+function Library({ projectPath }: { projectPath?: string }) {
+  const [category, setCategory] = useState<Category>('instruction');
+  return <SharedLibrary projectPath={projectPath} category={category} onCategory={setCategory} />;
+}
+
 describe('project skill switches', () => {
   beforeEach(() => request.mockReset());
 
   it.each(['global', 'project'])('saves only the project override for a %s skill', async source => {
     const initial = answer(source, 'available', { proof: { content: 'Keep customized text', parameters: { key: 'keep' } } });
     request.mockResolvedValue({ ok: true, json: async () => initial });
-    render(<SharedLibrary projectPath="/project one" />);
+    render(<Library projectPath="/project one" />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Proof for this project' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith('/api/settings/library?path=%2Fproject+one', expect.objectContaining({ method: 'PUT' })));
@@ -28,7 +36,7 @@ describe('project skill switches', () => {
 
   it('uses the saved preference even when the effective state is conflict', async () => {
     request.mockResolvedValue({ ok: true, json: async () => answer('global', 'conflict', { proof: { disabled: true } }) });
-    render(<SharedLibrary projectPath="/repo" />);
+    render(<Library projectPath="/repo" />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     const toggle = screen.getByRole('switch', { name: 'Enable Proof for this project' });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
@@ -42,7 +50,7 @@ describe('project skill switches', () => {
     request.mockImplementation(async (_url, options) => options?.method === 'PUT'
       ? { ok: false, text: async () => 'Settings changed. Reload before saving.' }
       : { ok: true, json: async () => answer() });
-    render(<SharedLibrary projectPath="/repo" />);
+    render(<Library projectPath="/repo" />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Enable Proof for this project' }));
     await screen.findByRole('alert');
@@ -51,14 +59,14 @@ describe('project skill switches', () => {
 
   it('does not offer project switches in global settings', async () => {
     request.mockImplementation(async url => ({ ok: true, json: async () => url === '/api/projects' ? [] : answer() }));
-    render(<SharedLibrary />);
+    render(<Library />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     expect(within(screen.getByTestId('library-item-proof')).queryByRole('switch')).toBeNull();
   });
 
   it('offers deletion only for items owned by the current scope', async () => {
     request.mockResolvedValue({ ok: true, json: async () => answer() });
-    render(<SharedLibrary projectPath="/repo" />);
+    render(<Library projectPath="/repo" />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     fireEvent.click(within(screen.getByTestId('library-item-proof')).getByRole('button'));
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
@@ -74,7 +82,7 @@ describe('project skill switches', () => {
       if (url.includes('/skill/delete?')) return { revision: 'whole-folder-revision', source: '/global/skills/proof', files: 3 };
       return deleted ? { ...initial, resolved: { ...initial.resolved, items: [] } } : folderAnswer;
     } }));
-    render(<SharedLibrary />);
+    render(<Library />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Skills' }));
     fireEvent.click(within(screen.getByTestId('library-item-proof')).getByRole('button'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));

@@ -930,9 +930,10 @@ visual_files = [".tsx", ".css", "assets/**/*.svg"]
 - **Types change card** (widget type `taskTypes`): one line saying what
   changed, with **Undo** for that change, `Undone` once undone, or the
   server's reason when it is refused.
-- **Settings > Task types**, and **Task types** in a project's settings:
-  every type with its description and default items, custom types marked,
-  and a switch that enables it or off for all projects or the project.
+- **Settings > Tasks > Types**, and the same tab in a project's settings:
+  one row per type, custom types marked, with a switch that enables or
+  disables it for all projects or the project. Clicking a row shows its
+  description, skills and default items.
   `general` stays on; a type the install disabled shows `Off for all
   projects` in a project.
 - **`@merge`** in the composer: "Merge branch" in the `@` menu, offered

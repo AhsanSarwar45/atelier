@@ -2,18 +2,22 @@
 
 /**
  * The task types a project's tasks may use (docs/tasks.md, "Task types"),
- * for the install (no project) or for one project: each type with its
- * description, default items and skills, and a switch that enables it or off
- * in this scope. The user adds a skill from the library or removes one. Agents add and edit types with `atelier task types`; the user sees
- * each change as a card in the chat and can undo it there.
+ * for the install (no project) or for one project: one line
+ * for each type with a switch that enables it in this scope, and its default
+ * items and skills under it. The user adds a skill from the library or removes
+ * one. Agents add and edit types with `atelier task types`; the user sees each
+ * change as a card in the chat and can undo it there.
  */
-import { useState } from 'react';
+import { createElement, useState } from 'react';
 
-import { X } from 'lucide-react';
+import { ChevronDown, ListChecks, X } from 'lucide-react';
 
 import { SettingsGroup } from '@/components/settings/section';
+import { SettingIcon } from '@/components/settings/setting-icon';
+import { taskTypeIcon, taskTypeName } from '@/components/settings/task-type-names';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Picker } from '@/components/ui/picker';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
@@ -49,7 +53,7 @@ export function TaskTypesSettings({ projectId }: { projectId?: string | null }) 
       await tasksApi.changeTypes(projectId, { action: on ? 'enable' : 'disable', scope, name });
       reread();
     } catch (e) {
-      setRefused(`Couldn't turn ${name} ${on ? 'on' : 'off'}. ${failure(e)}`);
+      setRefused(`Couldn’t ${on ? 'enable' : 'disable'} ${taskTypeName(name)}. ${failure(e)}`);
     } finally {
       setBusy(null);
     }
@@ -62,96 +66,150 @@ export function TaskTypesSettings({ projectId }: { projectId?: string | null }) 
       await tasksApi.changeTypes(projectId, { action: 'edit', scope, name, skills });
       reread();
     } catch (e) {
-      setRefused(`Couldn't change the skills of ${name}. ${failure(e)}`);
+      setRefused(`Couldn’t change the skills of ${taskTypeName(name)}. ${failure(e)}`);
     } finally {
       setBusy(null);
     }
   };
 
-  if (unread) return <ReadFailed what="The task types could not be loaded." why={unread} onRetry={reread} />;
-  if (!listing) return <Spinner />;
+  if (unread) return <ReadFailed what="Couldn’t load the task types." why={unread} onRetry={reread} />;
+  if (!listing) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-t-tertiary">
+        <Spinner /> Loading…
+      </p>
+    );
+  }
   const offInstall = new Set(listing.offInstall ?? []);
   const rows: Array<{ type: TaskTypeInfo | null; name: string; on: boolean }> = [
     ...listing.types.map((type) => ({ type, name: type.name, on: true })),
     ...(listing.off ?? []).map((name) => ({ type: null, name, on: false })),
   ];
   return (
-    <SettingsGroup
-      title="Task types"
-      description={projectId
-        ? 'The types this project\'s tasks may use. A project gets the types set for all projects, and can add its own and turn any off.'
-        : 'The types every project\'s tasks may use. A project can add its own and turn any off.'}
-      data-testid="task-types-settings"
-    >
+    <SettingsGroup title="Task types" data-testid="task-types-settings">
       {refused && <div role="alert" className="px-3 py-2 text-sm text-destructive">{refused}</div>}
-      {rows.map(({ type, name, on }) => {
-        const locked = name === ALWAYS_ON || (scope === 'project' && offInstall.has(name));
-        const items = type?.items ?? [];
-        const skills = type?.skills ?? [];
-        const addable = (listing.library ?? []).filter((skill) => !skills.includes(skill.id))
-          .map((skill) => ({ value: skill.id, label: skill.id, hint: skill.description }));
-        return (
-          <div key={name} data-testid="task-type-row" data-name={name} data-on={on ? 'yes' : 'no'} className="flex gap-3 px-3 py-3">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={cn('font-mono text-sm', on ? 'text-t-primary' : 'text-t-tertiary')}>{name}</span>
-                {type?.custom && <Badge variant="secondary" size="sm"><span>Custom</span></Badge>}
-                {scope === 'project' && offInstall.has(name) && <span className="text-xs text-t-tertiary">Off for all projects</span>}
-              </div>
-              {type?.description && <p className="text-xs text-t-tertiary">{type.description}</p>}
-              {items.length > 0 && (
-                <ul className="list-disc space-y-0.5 pl-4 text-xs text-t-secondary" aria-label={`${name} default items`}>
-                  {items.map((item) => <li key={item.id}>{item.text}</li>)}
+      {rows.map(({ type, name, on }) => (
+        <TypeRow
+          key={name}
+          name={name}
+          type={type}
+          on={on}
+          locked={name === ALWAYS_ON || (scope === 'project' && offInstall.has(name))}
+          disabledForAll={scope === 'project' && offInstall.has(name)}
+          library={listing.library ?? []}
+          busy={busy}
+          onSwitch={(next) => void turn(name, next)}
+          onSkills={(skills) => void setSkills(name, skills)}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+/** One type on one line; its description, default items and skills open under it. */
+function TypeRow({
+  name,
+  type,
+  on,
+  locked,
+  disabledForAll,
+  library,
+  busy,
+  onSwitch,
+  onSkills,
+}: {
+  name: string;
+  /** Null for a disabled type, which the server names and does not describe. */
+  type: TaskTypeInfo | null;
+  on: boolean;
+  locked: boolean;
+  disabledForAll: boolean;
+  library: NonNullable<TaskTypesListing['library']>;
+  /** The type a change is being saved for. */
+  busy: string | null;
+  onSwitch: (on: boolean) => void;
+  onSkills: (skills: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = taskTypeName(name);
+  const items = type?.items ?? [];
+  const skills = type?.skills ?? [];
+  const addable = library.filter((skill) => !skills.includes(skill.id)).map((skill) => ({ value: skill.id, label: skill.id, hint: skill.description }));
+  const about = (
+    <>
+      <span aria-hidden="true" className="shrink-0 text-t-muted [&>svg]:size-4">{createElement(taskTypeIcon(name))}</span>
+      <span className={cn('shrink-0 text-sm font-medium', on ? 'text-t-secondary' : 'text-t-tertiary')}>{label}</span>
+      {type?.custom && <Badge variant="secondary" size="sm">Custom</Badge>}
+      <span className="min-w-0 flex-1 truncate text-xs text-t-muted">{disabledForAll ? 'Disabled for all projects' : type?.description}</span>
+    </>
+  );
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} data-setting data-testid="task-type-row" data-name={name} data-on={on ? 'yes' : 'no'} className="px-3 py-2">
+      <div className="flex min-h-7 items-center gap-3">
+        {type ? (
+          <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left" aria-label={`${label} details`}>
+            {about}
+            <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-t-muted transition-transform', open && 'rotate-180')} />
+          </CollapsibleTrigger>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-3">{about}</div>
+        )}
+        {busy === name && <Spinner size="2xs" />}
+        <Switch aria-label={label} checked={on} disabled={locked || busy !== null} onCheckedChange={onSwitch} />
+      </div>
+      {type && (
+        <CollapsibleContent className="space-y-3 pb-1 pl-7 pt-2">
+          {type.description && <p className="text-xs text-t-tertiary">{type.description}</p>}
+          {items.length > 0 && (
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-medium text-t-secondary"><ListChecks aria-hidden="true" className="size-3.5 text-t-muted" />Default items</h3>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-t-secondary" aria-label={`${label} default items`}>
+                {items.map((item) => <li key={item.id}>{item.text}</li>)}
+              </ul>
+            </div>
+          )}
+          <div>
+            <h3 className="flex items-center gap-1.5 text-xs font-medium text-t-secondary"><SettingIcon name="Skills" className="[&>svg]:size-3.5" />Skills</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {skills.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5" aria-label={`${label} skills`}>
+                  {skills.map((skill) => (
+                    <li key={skill}>
+                      <Badge variant="secondary" size="sm" className="gap-0.5 pr-0.5">
+                        <span className="font-mono">{skill}</span>
+                        <Button
+                          variant="ghost"
+                          mode="icon"
+                          size="2xs"
+                          data-reach="own"
+                          aria-label={`Remove ${skill} from ${label}`}
+                          disabled={busy !== null}
+                          onClick={() => onSkills(skills.filter((kept) => kept !== skill))}
+                        >
+                          <X />
+                        </Button>
+                      </Badge>
+                    </li>
+                  ))}
                 </ul>
               )}
-              {type && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-xs text-t-tertiary">Skills</span>
-                  {skills.length > 0 && (
-                    <ul className="flex flex-wrap gap-1.5" aria-label={`${name} skills`}>
-                      {skills.map((skill) => (
-                        <li key={skill}>
-                          <Badge variant="secondary" size="sm" className="gap-0.5 pr-0.5">
-                            <span className="font-mono">{skill}</span>
-                            <Button
-                              variant="ghost"
-                              mode="icon"
-                              size="2xs"
-                              data-reach="own"
-                              aria-label={`Remove ${skill} from ${name}`}
-                              disabled={busy !== null}
-                              onClick={() => void setSkills(name, skills.filter((kept) => kept !== skill))}
-                            >
-                              <X />
-                            </Button>
-                          </Badge>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {addable.length > 0 && (
-                    <Picker
-                      appearance="inline"
-                      className="w-auto text-t-secondary"
-                      label={`Add a skill to ${name}`}
-                      placeholder="Add a skill"
-                      searchPlaceholder="Search skills"
-                      value=""
-                      choices={addable}
-                      disabled={busy !== null}
-                      onChange={(skill) => void setSkills(name, [...skills, skill])}
-                    />
-                  )}
-                </div>
+              {addable.length > 0 && (
+                <Picker
+                  appearance="inline"
+                  className="w-auto text-t-secondary"
+                  label={`Add a skill to ${label}`}
+                  placeholder="Add a skill"
+                  searchPlaceholder="Search skills"
+                  value=""
+                  choices={addable}
+                  disabled={busy !== null}
+                  onChange={(skill) => onSkills([...skills, skill])}
+                />
               )}
             </div>
-            <div className="flex shrink-0 items-start gap-2 pt-0.5">
-              {busy === name && <Spinner size="2xs" />}
-              <Switch aria-label={name} checked={on} disabled={locked || busy !== null} onCheckedChange={(next) => void turn(name, next)} />
-            </div>
           </div>
-        );
-      })}
-    </SettingsGroup>
+        </CollapsibleContent>
+      )}
+    </Collapsible>
   );
 }

@@ -14,6 +14,7 @@
 import type { ReactNode } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupOption } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
@@ -304,18 +305,23 @@ export function WatcherSettingsFields({ kind, draft, onChange, idPrefix, before 
         )}
       </SettingsGroup>
 
-      <SettingsGroup title="Limits" description="How much one run reads and remembers, and when the watcher gives up.">
-        {LIMITS.filter((limit) => guard || !limit.guardOnly).map((limit) => (
-          <SettingRow key={limit.id} label={limit.label} description={limit.description} htmlFor={id(`limit-${limit.id}`)}>
-            <NumberField
-              id={id(`limit-${limit.id}`)}
-              value={draft.limits[limit.id]}
-              unit={limit.unit}
-              onChange={(value) => onChange({ limits: { ...draft.limits, [limit.id]: value } })}
-            />
-          </SettingRow>
-        ))}
-      </SettingsGroup>
+      <Collapsible className="mb-8">
+        <CollapsibleTriggerRow>Advanced</CollapsibleTriggerRow>
+        <CollapsibleContent className="pt-3">
+          <SettingsGroup title="Limits" description="How much one run reads and remembers, and when the watcher gives up." className="mb-0">
+            {LIMITS.filter((limit) => guard || !limit.guardOnly).map((limit) => (
+              <SettingRow key={limit.id} label={limit.label} description={limit.description} htmlFor={id(`limit-${limit.id}`)}>
+                <NumberField
+                  id={id(`limit-${limit.id}`)}
+                  value={draft.limits[limit.id]}
+                  unit={limit.unit}
+                  onChange={(value) => onChange({ limits: { ...draft.limits, [limit.id]: value } })}
+                />
+              </SettingRow>
+            ))}
+          </SettingsGroup>
+        </CollapsibleContent>
+      </Collapsible>
     </>
   );
 }

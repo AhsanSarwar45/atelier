@@ -27,9 +27,9 @@ test('a wide screen keeps the list beside the open section, and Back steps betwe
   await expect(page.getByTestId('settings-nav')).toBeVisible();
   await expect(page.getByTestId('appearance-theme')).toBeVisible();
 
-  await page.getByTestId('settings-section-tags').click();
-  await expect(page).toHaveURL(/section=tags/);
-  await expect(page.getByRole('heading', { name: 'Tags' })).toBeVisible();
+  await page.getByTestId('settings-section-notifications').click();
+  await expect(page).toHaveURL(/section=notifications/);
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.getByTestId('settings-nav')).toBeVisible();
   await page.screenshot({ path: join(results, 'desktop.png') });
 
@@ -45,10 +45,10 @@ test('a phone shows the list, then the section over it, with a way back to the l
   await expect(page.getByTestId('settings-body')).toBeHidden();
   await page.screenshot({ path: join(results, 'phone-list.png') });
 
-  await page.getByTestId('settings-section-tags').click();
-  await expect(page).toHaveURL(/section=tags/);
+  await page.getByTestId('settings-section-notifications').click();
+  await expect(page).toHaveURL(/section=notifications/);
   await expect(page.getByTestId('settings-nav')).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Tags' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await page.screenshot({ path: join(results, 'phone-section.png') });
 
   await page.getByTestId('settings-sections').click();
@@ -70,14 +70,14 @@ test('the arrow gives back the page the user came from, however many sections we
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('About is a section like any other, and says what is running', async ({ page }) => {
+test('Updates is a section like any other, and says what is running', async ({ page }) => {
   // Until this existed the version was nowhere on any screen, and an update
   // could only ever be taken from a notice in the corner that a reader could
   // dismiss and then never find again (bw-p4le).
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/settings');
-  await page.getByTestId('settings-section-about').click();
-  await expect(page).toHaveURL(/section=about/);
+  await page.getByTestId('settings-section-updates').click();
+  await expect(page).toHaveURL(/section=updates/);
   await expect(page.getByTestId('about-settings')).toBeVisible();
 
   // The running version, whatever it is, and not a placeholder.
@@ -88,6 +88,6 @@ test('About is a section like any other, and says what is running', async ({ pag
 
 test('the old agent-files address still opens the files', async ({ page }) => {
   await page.goto('/settings/agent-files');
-  await expect(page).toHaveURL(/section=files/);
-  await expect(page.getByTestId('settings-section-files')).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/section=library&tab=files/);
+  await expect(page.getByTestId('settings-section-library')).toHaveAttribute('aria-current', 'page');
 });

@@ -34,7 +34,7 @@ test('a section opens from the project bar and a provider setting lands in the p
   try {
     await page.goto(`/project?id=${id}`);
     await page.getByRole('button', { name: 'Project settings' }).click();
-    await expect(page).toHaveURL(/settings=project/);
+    await expect(page).toHaveURL(/settings=/);
     await expect(page.getByTestId('project-general')).toBeVisible();
 
     await page.getByTestId('settings-section-claude').click();
@@ -83,9 +83,10 @@ test('a phone gets the list, then one section', async ({ page, request }) => {
     await expect(page.getByTestId('settings-nav')).toBeVisible();
     await expect(page.getByTestId('settings-body')).toBeHidden();
     await page.screenshot({ path: join(results, 'phone-list.png') });
-    await page.getByTestId('settings-section-instructions').click();
+    await page.getByTestId('settings-section-library').click();
     await expect(page.getByTestId('settings-nav')).toBeHidden();
-    await expect(page.getByTestId('settings-body').getByRole('heading', { name: 'Instructions' })).toBeVisible();
+    await page.getByRole('button', { name: /^Project instructions/ }).click();
+    await expect(page.getByRole('textbox', { name: 'Project instructions', exact: true })).toBeVisible();
     await page.screenshot({ path: join(results, 'phone-section.png') });
   } finally {
     await request.delete(`/api/projects/${id}`);
@@ -103,24 +104,23 @@ test('the instructions editor replaces the boxes that only became prompt text', 
   await page.setViewportSize({ width: 1280, height: 800 });
   const { id, repo } = await project(request, 'Spoken For');
   try {
-    await page.goto(`/project?id=${id}&settings=review`);
-    // The review section keeps only the settings the review check actually reads.
-    await expect(page.getByRole('combobox', { name: 'External review' })).toBeVisible();
+    await page.goto(`/project?id=${id}&settings=project`);
+    await expect(page.getByTestId('project-general')).toBeVisible();
     await expect(page.getByLabel('Evidence required')).toHaveCount(0);
     await expect(page.getByLabel('Visual proof for interface changes')).toHaveCount(0);
 
-    await page.getByTestId('settings-section-instructions').click();
-    await expect(page).toHaveURL(/settings=instructions/);
-    const editor = page.locator('#settings-instructions');
+    await page.getByTestId('settings-section-library').click();
+    await expect(page).toHaveURL(/settings=library/);
+    const editor = page.getByRole('textbox', { name: 'Project instructions', exact: true });
     await expect(editor).toBeVisible();
     await editor.fill('Bring the stack up on a free port of your own.\nNever touch port 3008.');
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Save project instructions' }).click();
     await expect(page.getByTestId('toast-title').filter({ hasText: 'Saved' })).toBeVisible();
     await page.screenshot({ path: join(results, 'instructions.png') });
 
     // The server kept it: a reload reads it back rather than the page state.
     await page.reload();
-    await expect(page.locator('#settings-instructions')).toHaveValue(/Never touch port 3008\./);
+    await expect(page.getByRole('textbox', { name: 'Project instructions', exact: true })).toHaveValue(/Never touch port 3008\./);
 
     const answer = await request.get(`/api/projects/${id}/settings`);
     expect(((await answer.json()) as { instructions: string }).instructions).toContain('Never touch port 3008.');

@@ -50,9 +50,9 @@ test('switches and checkboxes stay beside their words on a phone', async ({ page
   expect((await besideWords(page.getByTestId('limit-auto-resume'))).under).toBe(false);
   await page.screenshot({ path: join(results, 'limits.png') });
 
-  await open(page, '/settings?section=accounts', page.getByTestId('new-chat-auto-approve'));
+  await open(page, '/settings?section=default-agents', page.getByTestId('new-chat-auto-approve'));
   expect((await besideWords(page.getByTestId('new-chat-auto-approve'))).under).toBe(false);
-  await page.screenshot({ path: join(results, 'accounts.png') });
+  await page.screenshot({ path: join(results, 'default-agents.png') });
 });
 
 test('a select and a text box still take the full width under their words', async ({ page, request }) => {
@@ -97,15 +97,18 @@ async function placeholderFits(field: Locator) {
 }
 
 test('placeholders fit and path fields show the program name on a phone', async ({ page }) => {
-  await open(page, '/settings?section=memory', page.getByTestId('memory-limit'));
+  await open(page, '/settings?section=storage&tab=memory', page.getByTestId('memory-limit'));
   expect(await placeholderFits(page.getByTestId('memory-limit'))).toBe(true);
   await page.screenshot({ path: join(results, 'memory.png') });
 
-  await open(page, '/settings?section=terminal', page.locator('#terminal-shell'));
+  await open(page, '/settings?section=general', page.locator('#terminal-shell'));
   expect(await placeholderFits(page.locator('#terminal-shell'))).toBe(true);
-  await page.screenshot({ path: join(results, 'terminal.png') });
+  await page.screenshot({ path: join(results, 'general.png') });
 
-  await open(page, '/settings?section=dependencies', page.getByLabel('git path'));
+  await open(page, '/settings?section=updates', page.getByTestId('tool-git'));
+  // A tool's path is in its details.
+  for (const details of await page.locator('[data-testid^="tool-"]').getByRole('button', { name: / details$/ }).all()) await details.click();
+  await expect(page.getByLabel('git path')).toBeVisible();
   const paths = page.locator('input[aria-label$=" path"]');
   const long = await paths.evaluateAll((els) =>
     (els as HTMLInputElement[])
@@ -113,11 +116,11 @@ test('placeholders fit and path fields show the program name on a phone', async 
       .map((el) => ({ name: el.getAttribute('aria-label'), shown: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 })),
   );
   for (const field of long) expect(field.shown, `${field.name} hides its end`).toBe(true);
-  await page.screenshot({ path: join(results, 'dependencies.png') });
+  await page.screenshot({ path: join(results, 'updates.png') });
 });
 
 test('a group description keeps the full width beside the group buttons', async ({ page }) => {
-  await open(page, '/settings?section=storage', page.getByTestId('storage-rules'));
+  await open(page, '/settings?section=storage&tab=cleanup', page.getByTestId('storage-rules'));
   const lines = await page.getByTestId('storage-rules').evaluate((el) => {
     const p = el.querySelector(':scope > div > p')!;
     return Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight));

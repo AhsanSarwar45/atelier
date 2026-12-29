@@ -1,0 +1,85 @@
+/**
+ * The other settings pages that affect the same thing as the open one, as the
+ * links under its heading. A project's page links to the app's page of the
+ * same name, and that page links back while the address still names the
+ * project it was opened from (`project`).
+ */
+import type { RelatedLink } from '@/components/settings/related-links';
+import { settingsHref, type SettingsPlace } from '@/components/settings/settings-map';
+
+interface Related extends SettingsPlace {
+  label: string;
+  /** The page whose icon it has, when the label is not its name. */
+  icon?: string;
+}
+
+const DEFAULT_AGENTS: Related = { page: 'default-agents', label: 'Default agents' };
+const USAGE_LIMITS: Related = { page: 'limits', label: 'Usage limits' };
+const SIFT_AI: Related = { page: 'sift', tab: 'ai', label: 'Sift AI', icon: 'Sift' };
+const WATCHERS: Related = { page: 'watchers', label: 'Watchers' };
+const SKILLS: Related = { page: 'library', tab: 'skill', label: 'Skills' };
+const TASK_TYPES: Related = { page: 'task-types', tab: 'types', label: 'Task types' };
+
+/** By page, or by `page/tab`. */
+const APP: Record<string, Related[]> = {
+  notifications: [{ page: 'sift', tab: 'general', find: 'Notify about high scores', label: 'Sift notifications', icon: 'Sift' }],
+  accounts: [DEFAULT_AGENTS, USAGE_LIMITS],
+  'default-agents': [{ page: 'accounts', label: 'Accounts' }, SIFT_AI],
+  'library/skill': [TASK_TYPES],
+  'task-types/types': [SKILLS],
+  watchers: [USAGE_LIMITS],
+  'sift/general': [{ page: 'notifications', label: 'Notifications' }],
+  'sift/ai': [USAGE_LIMITS, DEFAULT_AGENTS],
+  limits: [SIFT_AI, WATCHERS],
+  updates: [{ page: 'accounts', label: 'Accounts' }],
+};
+const PROVIDER: Related[] = [{ page: 'accounts', label: 'Accounts' }, { page: 'library', tab: 'output_style', label: 'Output styles' }, { page: 'updates', find: 'Provider CLIs', label: 'Updates' }];
+
+const PROJECT: Record<string, Related[]> = {
+  'library/skill': [TASK_TYPES],
+  'task-types/types': [SKILLS],
+};
+/** App pages a project's page leads to, besides the one of the same name. */
+const PROJECT_TO_APP: Record<string, Related[]> = {
+  watchers: [USAGE_LIMITS],
+  workflows: [{ page: 'storage', tab: 'cleanup', label: 'Storage cleanup', icon: 'Storage' }],
+};
+/** Project pages an app page leads back to, besides the one of the same name. */
+const APP_TO_PROJECT: Record<string, Related[]> = {
+  'storage/cleanup': [{ page: 'workflows', label: 'Workflows' }],
+};
+/** The pages both settings have, besides the providers'. */
+const SHARED = ['library', 'task-types', 'watchers'];
+
+const at = (table: Record<string, Related[]>, page: string, tab: string) => table[`${page}/${tab}`] ?? table[page] ?? [];
+
+export function relatedLinks({
+  scope,
+  page,
+  tab,
+  project,
+  provider,
+}: {
+  scope: 'app' | 'project';
+  page: string;
+  tab: string;
+  /** The open project, or the one the app's settings were opened from. */
+  project: string | null;
+  /** Whether the page is a provider's. */
+  provider: boolean;
+}): RelatedLink[] {
+  const link = (to: 'app' | 'project') => ({ label, icon, ...place }: Related): RelatedLink => ({ label, icon, href: settingsHref(to, place, project) });
+  const same = provider || SHARED.includes(page);
+  if (scope === 'project') {
+    return [
+      ...(same ? [{ label: 'All projects', icon: 'General', href: settingsHref('app', { page, tab }, project) }] : []),
+      ...at(PROJECT, page, tab).map(link('project')),
+      ...at(PROJECT_TO_APP, page, tab).map(link('app')),
+    ];
+  }
+  return [
+    ...(same && project ? [{ label: 'This project', icon: 'Folder', href: settingsHref('project', { page, tab }, project) }] : []),
+    ...(provider ? PROVIDER : at(APP, page, tab)).map(link('app')),
+    ...(project ? at(APP_TO_PROJECT, page, tab).map(link('project')) : []),
+  ];
+}

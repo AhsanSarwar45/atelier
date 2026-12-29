@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { Brain, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { request } from '@/lib/api';
 
 import { ActionBar, BackToList, DetailEmpty, DetailHeader, Document, Label, ListEmpty, ListGroup, ListHeader, ListRow, MasterDetail } from './library-list';
+import { confirmClose, useUnsavedChanges } from './unsaved-changes';
 
 type Scope = 'global' | 'project';
 interface Memory { id: string; description: string; type: string; body: string }
@@ -37,6 +38,8 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Memory>();
+  // The draft as it was opened, so an untouched one closes without asking.
+  const [opening, setOpening] = useState('');
   const [editing, setEditing] = useState<Stored>();
   const [deleting, setDeleting] = useState<Stored>();
   const [chosen, setChosen] = useState<string>();
@@ -73,9 +76,12 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
   const everything = groups.flatMap(g => g.memories);
   const current = everything.find(m => key(m) === chosen) ?? everything[0];
   const editable = !!current && current.scope === scope;
+  function closeDraft() { setDraft(undefined); setEditing(undefined); }
+  useUnsavedChanges(!!draft && JSON.stringify(draft) !== opening, closeDraft);
   function startDraft(memory?: Stored) {
     setError(''); setNotice(''); setEditing(memory); setOpened(true);
-    setDraft(memory ? { id: memory.id, description: memory.description, type: memory.type, body: memory.body } : { id: '', description: '', type: projectPath ? 'project' : 'feedback', body: '' });
+    const next = memory ? { id: memory.id, description: memory.description, type: memory.type, body: memory.body } : { id: '', description: '', type: projectPath ? 'project' : 'feedback', body: '' };
+    setOpening(JSON.stringify(next)); setDraft(next);
   }
   const list = <>
     <ListHeader query={query} onQuery={setQuery} placeholder="Search memories">
@@ -85,13 +91,13 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
     {!listing && !error && <ListEmpty>Loading…</ListEmpty>}
     {listing && groups.map(g => <ListGroup key={g.key} title={groups.length > 1 || projectPath ? g.title : undefined}>
       {g.memories.length === 0 && <li><ListEmpty>No {projectPath ? 'project' : 'global'} memories yet.</ListEmpty></li>}
-      {g.memories.map(m => <ListRow key={key(m)} testId={`memory-${m.scope}-${m.id}`} title={m.id} subtitle={m.description} tone={g.editable ? 'good' : 'quiet'} stateLabel={typeNames[m.type] ?? m.type} showState selected={!draft && current === m} onSelect={() => { if (draft) return; setChosen(key(m)); setOpened(true); }} />)}
+      {g.memories.map(m => <ListRow key={key(m)} testId={`memory-${m.scope}-${m.id}`} title={m.id} subtitle={m.description} icon={<Brain />} tone={g.editable ? 'good' : 'quiet'} stateLabel={typeNames[m.type] ?? m.type} showState selected={!draft && current === m} onSelect={() => confirmClose(() => { closeDraft(); setChosen(key(m)); setOpened(true); })} />)}
     </ListGroup>)}
     {listing && query && !everything.length && <ListEmpty>No results.</ListEmpty>}
   </>;
   const editor = draft && <section className="min-w-0" data-testid="memory-editor" aria-label={editing ? 'Edit memory' : 'New memory'}>
     <DetailHeader title={editing ? 'Edit memory' : 'New memory'} meta={<Badge variant="outline" size="sm">{projectPath ? 'This project' : 'All projects'}</Badge>} actions={<>
-      <Button variant="ghost" size="sm" disabled={saving} onClick={() => { setDraft(undefined); setEditing(undefined); }}><X className="size-3.5 sm:hidden" /><Label>Cancel</Label></Button>
+      <Button variant="ghost" size="sm" disabled={saving} onClick={() => confirmClose(closeDraft)}><X className="size-3.5 sm:hidden" /><Label>Cancel</Label></Button>
       <Button size="sm" disabled={saving || !valid} onClick={() => void send('PUT', { scope, memory: draft, ...(editing ? { previous_id: editing.id, revision: editing.revision } : {}) }, `Saved ${draft.id}.`, `${scope}-${draft.id}`)}><Save className="size-3.5" /><Label>{saving ? 'Saving…' : 'Save'}</Label></Button>
     </>} />
     <div className="space-y-4 pt-4">
@@ -104,20 +110,20 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
     </div>
   </section>;
   const detail = <>
-    <BackToList onBack={() => { setOpened(false); setDraft(undefined); setEditing(undefined); }} label="Memories" />
+    <BackToList onBack={() => confirmClose(() => { closeDraft(); setOpened(false); })} label="Memories" />
     {editor}
     {!draft && current && <article className="min-w-0" data-testid="memory-detail">
       <DetailHeader title={<span className="break-all">{current.id}</span>} meta={<><span>{typeNames[current.type] ?? current.type}</span><span>{current.scope === 'global' ? 'Global' : 'This project'}</span>{!editable && <span>Read-only</span>}</>} actions={editable ? <ActionBar disabled={saving} primary={{ label: 'Edit', icon: <Pencil className="size-3.5" />, run: () => startDraft(current) }} rest={[{ label: 'Delete', icon: <Trash2 className="size-3.5" />, destructive: true, run: () => setDeleting(current) }]} /> : undefined} />
       <div className="space-y-4 pt-4">
         <p className="text-sm text-t-secondary">{current.description}</p>
         <Document label={`${current.id} memory`}>{current.body}</Document>
-        {!editable && <p className="text-sm"><Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&guidance=memory">Edit global memory</a></Button></p>}
+        {!editable && <p className="text-sm"><Button mode="link" underlined="solid" size="inherit" asChild><a href="/settings?section=library&tab=memory">Edit global memory</a></Button></p>}
       </div>
     </article>}
     {!draft && !current && listing && <DetailEmpty>No memories yet</DetailEmpty>}
   </>;
   return <section className="space-y-4" aria-label="Memories" data-testid="agent-memories">
-    {error && <Panel role="alert" tone="danger" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => { setDraft(undefined); setEditing(undefined); void load(); }}>Reload</Button></Panel>}
+    {error && <Panel role="alert" tone="danger" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => confirmClose(() => { closeDraft(); void load(); })}>Reload</Button></Panel>}
     {notice && <p role="status" className="text-sm text-t-secondary">{notice}</p>}
     <MasterDetail label="Memories" open={opened} list={list} detail={detail} />
     <AlertDialog open={!!deleting} onOpenChange={open => { if (!open && !saving) setDeleting(undefined); }}>

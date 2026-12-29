@@ -1,12 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
 /**
- * Settings that have a known set of answers are dropdowns: language, output
- * style (including the account's own style files). The install guide link in
- * Dependencies is readable (bw-nin9.4, bw-nin9.5).
+ * Settings that have a known set of answers are dropdowns, such as language.
+ * Output styles are in Agent guidance, which the provider's page links to. The
+ * install guide link of a tool in Updates is readable (bw-nin9.4, bw-nin9.5).
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/settings-choices.spec.ts
  */
@@ -18,31 +18,26 @@ test.beforeAll(() => {
   mkdirSync(results, { recursive: true });
 });
 
-test('language and output style are chosen from a list that includes the account\'s own styles', async ({ page }) => {
+test('language is chosen from a list, and output styles are in Agent guidance', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  mkdirSync(join(claudeDir, 'output-styles'), { recursive: true });
-  writeFileSync(join(claudeDir, 'output-styles', 'Terse.md'), '---\nname: Terse\n---\nSay less.\n');
-
   await page.goto('/settings?section=claude');
   await page.locator('#setting-claude-language').click();
   await page.getByRole('option', { name: 'Japanese' }).click();
   await expect.poll(() => JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8')).language).toBe('Japanese');
 
-  await page.locator('#setting-claude-outputStyle').click();
-  await expect(page.getByRole('option', { name: /^Terse/ })).toBeVisible();
-  await page.waitForTimeout(400); // the list finishes opening
-  await page.screenshot({ path: join(results, 'desktop-output-styles.png') });
-  await page.getByRole('option', { name: /^Terse/ }).click();
-  await expect.poll(() => JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf8')).outputStyle).toBe('Terse');
+  await page.getByRole('link', { name: 'Output styles', exact: true }).click();
+  await expect(page).toHaveURL(/section=library&tab=output_style/);
+  await expect(page.getByRole('combobox', { name: 'Selected output style' })).toBeVisible();
 });
 
 test('the install guide link is readable', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/settings?section=dependencies');
+  await page.goto('/settings?section=updates');
+  await page.getByRole('button', { name: 'Git details' }).click();
   const link = page.getByRole('link', { name: /Install guide/ }).first();
   await expect(link).toBeVisible();
   const colour = await link.evaluate((el) => getComputedStyle(el).color);
   // The old accent ink on the dark skin was near the panel's own colour.
   expect(colour).not.toBe('rgb(39, 39, 42)');
-  await page.screenshot({ path: join(results, 'desktop-dependencies.png') });
+  await page.screenshot({ path: join(results, 'desktop-updates.png') });
 });

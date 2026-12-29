@@ -46,6 +46,20 @@ pub fn plan(program: &str, unit_file: &str, as_root: bool) -> Vec<Vec<String>> {
         &["systemctl", "restart", "atelier-sudo.service"],
         if as_root { &[PROGRAM, "sudo", "enroll-code", "--json"] } else { &[PROGRAM, "sudo", "enroll-code"] },
     ];
+    with_sudo(&steps, as_root)
+}
+
+/// Every command that removes root access, in order. The passkeys and the
+/// record of grants stay, so enabling it again needs no new passkey.
+pub fn removal(installed: bool, as_root: bool) -> Vec<Vec<String>> {
+    let stop: &[&str] = &["systemctl", "disable", "--now", "atelier-sudo.service"];
+    let rest: [&[&str]; 3] = [&["rm", "-f", UNIT], &["systemctl", "daemon-reload"], &["rm", "-f", PROGRAM]];
+    // Without its unit file the service is already stopped, and systemctl fails.
+    let steps: Vec<&[&str]> = installed.then_some(stop).into_iter().chain(rest).collect();
+    with_sudo(&steps, as_root)
+}
+
+fn with_sudo(steps: &[&[&str]], as_root: bool) -> Vec<Vec<String>> {
     steps
         .iter()
         .map(|step| {
@@ -53,6 +67,49 @@ pub fn plan(program: &str, unit_file: &str, as_root: bool) -> Vec<Vec<String>> {
             sudo.into_iter().chain(step.iter().copied()).map(str::to_string).collect()
         })
         .collect()
+}
+
+fn confirmed(yes: bool) -> Result<bool, String> {
+    if yes {
+        return Ok(true);
+    }
+    print!("Go ahead? [y/N] ");
+    std::io::stdout().flush().ok();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    let agreed = answer.trim().eq_ignore_ascii_case("y");
+    if !agreed {
+        println!("Nothing was changed.");
+    }
+    Ok(agreed)
+}
+
+fn run_step(step: &[String]) -> Result<(), String> {
+    let status = Command::new(&step[0]).args(&step[1..]).stdout(std::process::Stdio::null()).status()
+        .map_err(|e| format!("could not run {}: {e}", step[0]))?;
+    if status.success() { Ok(()) } else { Err(format!("`{}` failed", step.join(" "))) }
+}
+
+/// Disables root access: the root helper is stopped and removed.
+pub fn disable(yes: bool) -> Result<i32, String> {
+    let as_root = unsafe { libc::geteuid() } == 0;
+    let steps = removal(std::path::Path::new(UNIT).exists(), as_root);
+    eprintln!("Disabling root access for Atelier. This runs{}:", if as_root { "" } else { ", with your password" });
+    for step in &steps {
+        eprintln!("  {}", step.join(" "));
+    }
+    if !confirmed(yes)? {
+        return Ok(1);
+    }
+    // Kept with the record, an approval would work again once root access is
+    // enabled again. A root helper that does not answer has none to end.
+    let grants = super::call(serde_json::json!({ "op": "list" })).unwrap_or_default();
+    for grant in grants["grants"].as_array().into_iter().flatten().filter(|grant| grant["state"] == "approved") {
+        super::call(serde_json::json!({ "op": "revoke", "id": grant["id"] }))?;
+    }
+    steps.iter().try_for_each(|step| run_step(step))?;
+    println!("Root access is disabled. Run `atelier sudo setup` to enable it again.");
+    Ok(0)
 }
 
 /// The user root access is for. From the password window or sudo, that is
@@ -92,23 +149,12 @@ pub fn run(yes: bool, json: bool) -> Result<i32, String> {
         eprintln!("  {}", step.join(" "));
     }
     eprintln!("Passkeys will work at: {}", ids.join(", "));
-    if !yes {
-        print!("Go ahead? [y/N] ");
-        std::io::stdout().flush().ok();
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
-        if !answer.trim().eq_ignore_ascii_case("y") {
-            println!("Nothing was changed.");
-            return Ok(1);
-        }
+    if !confirmed(yes)? {
+        return Ok(1);
     }
     let (code_step, install) = steps.split_last().expect("setup has steps");
     for step in install {
-        let status = Command::new(&step[0]).args(&step[1..]).stdout(std::process::Stdio::null()).status()
-            .map_err(|e| format!("could not run {}: {e}", step[0]))?;
-        if !status.success() {
-            return Err(format!("`{}` failed", step.join(" ")));
-        }
+        run_step(step)?;
     }
     let _ = std::fs::remove_file(unit_file);
     // The root helper was just restarted; give it a moment to open its socket.
@@ -143,5 +189,17 @@ mod tests {
         assert!(steps.iter().all(|s| s[0] == "sudo"));
         let unit = unit(1000, &["localhost".into(), "box.tail1.ts.net".into()]);
         assert!(unit.contains(&format!("ExecStart={PROGRAM} {SERVE} --owner-uid 1000 --rp-id localhost --rp-id box.tail1.ts.net")));
+    }
+
+    #[test]
+    fn disabling_stops_the_service_before_its_files_are_removed_and_keeps_the_passkeys() {
+        let steps = removal(true, true);
+        assert_eq!(steps[0], ["systemctl", "disable", "--now", "atelier-sudo.service"]);
+        assert!(steps.contains(&vec!["rm".into(), "-f".into(), UNIT.into()]));
+        assert!(steps.contains(&vec!["rm".into(), "-f".into(), PROGRAM.into()]));
+        assert!(steps.iter().flatten().all(|word| !word.contains(super::super::root_helper::STATE)));
+        // Run again after it stopped half way: there is no service to stop.
+        assert_eq!(removal(false, true)[0][0], "rm");
+        assert!(removal(true, false).iter().all(|step| step[0] == "sudo"));
     }
 }

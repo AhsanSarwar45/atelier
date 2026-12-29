@@ -22,7 +22,7 @@ for (const [name, width, height, theme] of [['phone', 390, 844, 'default'], ['ph
       { name: 'An economist', type: 'independent_expert', used_for: 'analysis', interest: '', note: 'Expects lower prices' },
     ];
     await sift(request, { fitting001: { analysis: analysis(80, { claims, source_list: sources }), title: 'A very long title about the prices of bread in all the villages of the region, part twelve' }, fitting002: { level: 60 }, fitting003: { level: 50, saved: 1 } });
-    const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&tab=claims', '/sift/video?id=yt:fitting001&tab=sources', '/sift/video?id=yt:fitting001&tab=score', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
+    const pages = ['/sift', '/sift?view=all', '/sift?view=library', '/sift?view=creators', '/sift?view=topics', '/settings?section=sift', '/settings?section=sift&tab=accounts', '/settings?section=sift&tab=ai', '/settings?section=sift&tab=points', '/sift/video?id=yt:fitting001', '/sift/video?id=yt:fitting001&tab=claims', '/sift/video?id=yt:fitting001&tab=sources', '/sift/video?id=yt:fitting001&tab=score', '/sift/video?id=yt:fitting001&panel=chat', '/sift/video?id=yt:fitting001&panel=transcript'];
     await page.setViewportSize({ width, height });
     await page.goto('/sift');
     await page.evaluate((chosen) => localStorage.setItem('beads-theme', chosen), theme);

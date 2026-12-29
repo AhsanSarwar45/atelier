@@ -26,7 +26,7 @@ import { changes, useSynced } from '@/workbench/synced';
 
 import { WorktreeDecision } from './cleanup-conditions';
 import { StateDot } from './library-list';
-import { AgentFields, type WorkflowAgent } from './workflow-agent';
+import { WorkflowAgentPicker, type WorkflowAgent } from './workflow-agent';
 
 import type { Workflow } from './workflows-settings';
 
@@ -238,7 +238,7 @@ export function RunDialog({ open, onOpenChange, workflow, projectId, projectPath
           <RunItems items={items} picked={picked} onPick={setPicked} />
         )}
         <div className="min-w-0 border-t border-border pt-2">
-          <AgentFields agent={agent} onChange={setAgent} projectId={projectId} projectPath={projectPath} idPrefix="run" />
+          <WorkflowAgentPicker id="run" agent={agent} onChange={setAgent} projectPath={projectPath} />
         </div>
         {error && <Panel tone="danger" role="alert" className="break-words text-sm text-danger">{error}</Panel>}
         <DialogFooter className="gap-2">
@@ -315,7 +315,7 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
         <span className="text-xs font-normal text-t-muted">{runs.length}</span>
       </h2>
       {error && <Panel tone="danger" role="alert" className="mb-2 text-sm text-danger">{error}</Panel>}
-      <div className="min-w-0 rounded-lg border border-border">
+      <Panel tone="frame" inset="none" className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-2">
           <Input
             containerClassName="min-w-40 flex-1"
@@ -389,17 +389,18 @@ export function RunsList({ runs, workflow, projectId, onChanged }: {
           </ul>
         )}
         {matching.length > COLLAPSED && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             aria-expanded={expanded}
             onClick={() => setExpanded((on) => !on)}
-            className="group/more flex w-full items-center justify-center gap-1.5 border-t border-border px-3 py-2 text-xs font-medium text-t-secondary transition-colors hover:bg-surface-hover hover:text-t-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="w-full rounded-t-none border-t border-border text-t-secondary"
           >
             {expanded ? 'Show fewer' : `Show all ${matching.length} runs`}
             <ChevronDown aria-hidden="true" className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-          </button>
+          </Button>
         )}
-      </div>
+      </Panel>
     </section>
   );
 }

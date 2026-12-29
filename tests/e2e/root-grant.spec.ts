@@ -102,7 +102,7 @@ const card = (page: Page) => page.locator('[data-testid="chat-widget"][data-widg
 
 test('on the computer, Settings shows root access on with no passkey prompt', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${origin}/settings?section=root-access`);
+  await page.goto(`${origin}/settings?section=access&tab=root`);
   await expect(page.getByText('On', { exact: true })).toBeVisible();
   await expect(page.getByText('0 passkeys')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add passkey' })).toHaveCount(0);

@@ -9,8 +9,9 @@
  */
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 
+import { providerDefault } from '@/components/settings/agent-picker';
 import type { Control, ProviderPageDef, ProviderSchema, SettingDef } from '@/components/settings/provider-schema';
 import {
   effective,
@@ -24,6 +25,7 @@ import {
   type SettingsView,
 } from '@/components/settings/provider-settings-api';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { providerSettingIcon } from '@/components/settings/setting-icons';
 import { useProviderModels } from '@/components/settings/use-provider-models';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +56,13 @@ function asText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** A value as its control names it. */
+function valueName(control: Control, value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  const listed = control.kind === 'choice' ? control.choices.find((c) => c.value === value) : undefined;
+  return listed?.label ?? asText(value);
+}
+
 function linesOf(value: unknown): string {
   return Array.isArray(value) ? value.map(asText).join('\n') : '';
 }
@@ -73,6 +82,7 @@ function ChoiceControl({
   scope,
   provider,
   model,
+  unset,
 }: {
   control: Extract<Control, { kind: 'choice' }>;
   value: unknown;
@@ -82,6 +92,8 @@ function ChoiceControl({
   provider: Provider;
   /** The model whose efforts are offered. */
   model?: string;
+  /** What the row says when this file has no value. */
+  unset: string;
 }) {
   const text = asText(value);
   const listed = control.plus !== undefined;
@@ -156,7 +168,7 @@ function ChoiceControl({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={UNSET}>Not set</SelectItem>
+        <SelectItem value={UNSET}>{unset}</SelectItem>
         {choices.map((c) => (
           <SelectItem key={c.value} value={c.value === '' ? EMPTY : c.value}>
             {c.label}
@@ -169,15 +181,15 @@ function ChoiceControl({
   );
 }
 
-function ToggleControl({ value, onChange, id }: { value: unknown; onChange: (v: unknown) => void; id: string }) {
+function ToggleControl({ value, onChange, id, unset }: { value: unknown; onChange: (v: unknown) => void; id: string; unset: string }) {
   const text = value === true ? 'true' : value === false ? 'false' : UNSET;
   return (
     <Select value={text} onValueChange={(v) => onChange(v === UNSET ? null : v === 'true')}>
-      <SelectTrigger id={id} className="w-36">
+      <SelectTrigger id={id} className="w-56">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={UNSET}>Not set</SelectItem>
+        <SelectItem value={UNSET}>{unset}</SelectItem>
         <SelectItem value="true">On</SelectItem>
         <SelectItem value="false">Off</SelectItem>
       </SelectContent>
@@ -299,6 +311,7 @@ function SettingControl({
   scope,
   provider,
   defaults,
+  unset,
 }: {
   def: SettingDef;
   value: unknown;
@@ -307,6 +320,7 @@ function SettingControl({
   scope: Scope;
   provider: Provider;
   defaults: ProviderDefaultsReply | null;
+  unset: string;
 }) {
   switch (def.control.kind) {
     case 'choice':
@@ -319,10 +333,11 @@ function SettingControl({
           scope={scope}
           provider={provider}
           model={def.default === 'effort' ? defaults?.defaultModel?.value : undefined}
+          unset={unset}
         />
       );
     case 'toggle':
-      return <ToggleControl value={value} onChange={onChange} id={id} />;
+      return <ToggleControl value={value} onChange={onChange} id={id} unset={unset} />;
     case 'text':
     case 'number':
       return <TextControl control={def.control} value={value} onChange={onChange} id={id} />;
@@ -336,13 +351,13 @@ function SettingControl({
 /** A page's own note, and the section of this app it leads to: this project's, on a project's screen. */
 function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>; scope: Scope }) {
   const link = note.link;
-  const parts: Record<string, string> = link?.guidance ? { guidance: link.guidance } : {};
   const open = (event: MouseEvent) => {
     if (!link || scope.kind !== 'project') return;
     event.preventDefault();
     const destination = new URL(window.location.href);
     destination.searchParams.set('settings', link.section);
-    for (const [key, value] of Object.entries(parts)) destination.searchParams.set(key, value);
+    if (link.tab) destination.searchParams.set('ptab', link.tab);
+    else destination.searchParams.delete('ptab');
     window.location.assign(destination);
   };
   return (
@@ -350,7 +365,7 @@ function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>;
       {note.text}{' '}
       {link && (
         <Button mode="link" underlined="solid" size="inherit" asChild>
-          <a href={`/settings?${new URLSearchParams({ section: link.section, ...parts })}`} onClick={open}>
+          <a href={`/settings?${new URLSearchParams({ section: link.section, ...(link.tab && { tab: link.tab }) })}`} onClick={open}>
             {link.label}
           </a>
         </Button>
@@ -450,6 +465,7 @@ export function ProviderSettingsPanel({
               const inForce = effective(view, schema.layers, def.key);
               const elsewhere = inForce.layer !== null && inForce.layer.id !== layer;
               const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;
+              const unset = elsewhere ? `Inherited (${valueName(def.control, inForce.value)})` : providerDefault(def.default === 'model' && !own ? defaults?.defaultModel?.displayName : undefined);
               const wide = def.control.kind === 'list' || def.control.kind === 'map';
               return (
                 <SettingRow
@@ -457,6 +473,7 @@ export function ProviderSettingsPanel({
                   htmlFor={id}
                   data-testid={`setting-${def.key}`}
                   stack={wide}
+                  icon={createElement(providerSettingIcon(def.label, def.control.kind))}
                   label={
                     <span className="flex items-center gap-2">
                       {def.label}
@@ -469,14 +486,14 @@ export function ProviderSettingsPanel({
                       {elsewhere && (
                         <span className="mt-1 block">
                           <Badge variant="secondary" size="sm" >
-                            {inForce.layer!.name}: {asText(inForce.value)}
+                            {inForce.layer!.name}: {valueName(def.control, inForce.value)}
                           </Badge>
                         </span>
                       )}
                     </>
                   }
                 >
-                  <SettingControl def={def} value={own} onChange={(v) => change(def, v)} id={id} scope={scope} provider={provider} defaults={defaults} />
+                  <SettingControl def={def} value={own} onChange={(v) => change(def, v)} id={id} scope={scope} provider={provider} defaults={defaults} unset={unset} />
                 </SettingRow>
               );
             })}

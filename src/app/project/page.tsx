@@ -10,6 +10,8 @@ import { EllipsisVertical, Folder, Home, ListTodo, MessageSquare } from 'lucide-
 
 import { BackLink } from '@/components/back-link';
 import { ProjectSwitcher } from '@/components/project-switcher';
+import { movedAddress } from '@/components/settings/settings-map';
+import { confirmClose } from '@/components/settings/unsaved-changes';
 import { Shell } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { Overlay } from '@/components/ui/overlay';
@@ -71,7 +73,7 @@ function ProjectTabs() {
   // The address decides which tab is showing and which chat is drawn in it, so
   // both survive a link, a fresh tab and the Back button
   // (docs/designs/app-shell.md §1.7).
-  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, retired } = whereFrom(params);
+  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, find, retired } = whereFrom(params);
   const { project, error: projectError, refetch } = useProject(projectId);
   // Where the user turned tasks off there is no Tasks tab, and an address
   // that names it opens the chat.
@@ -104,6 +106,12 @@ function ProjectTabs() {
     if (retired) router.replace(addressWith(params, { tab: 'tasks' }));
   }, [retired, router, params]);
 
+  // An address of a settings page that has moved becomes the current one.
+  useEffect(() => {
+    const moved = movedAddress('project', params);
+    if (moved && openSettings) router.replace(`/project?${moved}`);
+  }, [openSettings, router, params]);
+
   /** A move they made manually: it belongs in the history, so Back undoes it. */
   const go = useCallback(
     (patch: Parameters<typeof addressWith>[1]) => router.push(addressWith(params, patch)),
@@ -131,6 +139,8 @@ function ProjectTabs() {
   const openSearch = useCallback(() => setSearching(true), []);
   const closeSearch = useCallback(() => setSearching(false), []);
   useEffect(() => {
+    // The settings, while they are open, have a search of their own on this key.
+    if (openSettings) return;
     const pressed = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       if (event.target instanceof Element && event.target.closest('.xterm')) return;
@@ -139,7 +149,7 @@ function ProjectTabs() {
     };
     window.addEventListener('keydown', pressed);
     return () => window.removeEventListener('keydown', pressed);
-  }, []);
+  }, [openSettings]);
 
   const screen = (
     <Shell
@@ -212,7 +222,7 @@ function ProjectTabs() {
             // The list, not the first section: on a phone the list is the
             // screen settings open on, and a wide screen shows the first
             // section beside it anyway.
-            onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null })}
+            onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, find: null })}
           >
             <EllipsisVertical className="h-4 w-4 opacity-100" />
           </Button>
@@ -321,10 +331,12 @@ function ProjectTabs() {
             section={openSettings === 'list' ? null : openSettings}
             tab={ptab}
             item={pitem}
-            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null })}
-            onTab={(id, item) => goSettings({ ptab: id, pitem: item ?? null })}
-            onItem={(item) => goSettings({ pitem: item })}
-            backHref={addressWith(params, { settings: null, ptab: null, pitem: null })}
+            find={find}
+            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null, find: null })}
+            onHit={(hit) => goSettings({ settings: hit.page, ptab: hit.tab ?? null, pitem: null, find: hit.find ?? null })}
+            onTab={(id, item) => confirmClose(() => goSettings({ ptab: id, pitem: item ?? null, find: null }))}
+            onItem={(item) => goSettings({ pitem: item, find: null })}
+            backHref={addressWith(params, { settings: null, ptab: null, pitem: null, find: null })}
             backSteps={() => stepsOut((url) => !url.searchParams.has('settings'), settingsPushes.current)}
             onUpdated={refetch}
           />

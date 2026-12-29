@@ -73,6 +73,21 @@ async fn a_chat_runs_on_it_and_goes_on_after_a_reload() {
     assert_eq!((prompts.len(), prompts[1]["model"].as_str(), prompts[1]["who"].as_str()), (2, Some("small-one"), Some(FIRST)), "{prompts:?}");
 }
 
+/// A program can go on running after it has lost the chat's session. It read
+/// nothing of the message it refused, so a new agent gets that message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_an_agent_that_lost_the_session_goes_to_a_new_one() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask"})).await;
+    chat.send("FORGET").await;
+    assert_eq!(text(&chat.rest().await), "Forgotten.");
+    chat.send("Hello").await;
+    let said = text(&chat.rest().await);
+    assert_eq!(said, "Hello from Made Up.", "SESSION_LOST the message was not answered");
+    let prompts = log(&app, "prompt");
+    assert_eq!(prompts.len(), 2, "SESSION_LOST the message was not read exactly once: {prompts:?}");
+}
+
 /// Its agent never names the mode it was started in, so the chat keeps the one
 /// the user chose.
 #[tokio::test(flavor = "multi_thread")]

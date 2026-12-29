@@ -108,6 +108,49 @@ test('a catalogue plugin opens its page, is installed from it, and the installed
   await page.getByTestId('extension-remove-atelier-fixture').click();
 });
 
+test('a README with HTML is drawn as GitHub draws it, on a desktop and on a phone', async ({ page }) => {
+  await page.goto('/settings?section=claude&tab=plugins&account=system');
+  await page.getByTestId('marketplace-add').click();
+  await page.getByTestId('marketplace-add-input').fill(marketplace);
+  await page.getByTestId('marketplace-add-submit').click();
+  await expect(page.getByTestId('extension-marketplaces-atelier-fixture')).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId('plugin-browse').click();
+  await page.getByTestId('plugin-catalogue-search').fill('tidy notes');
+  await page.getByTestId(`plugin-catalogue-open-${TIDY}`).click();
+  const readme = page.getByTestId('plugin-page-readme');
+  await expect(readme.getByRole('heading', { level: 1, name: 'Tidy Notes' })).toBeVisible({ timeout: 30_000 });
+  await expect(readme).not.toContainText('<');
+  await expect(readme.getByRole('link', { name: 'Documentation' })).toBeVisible();
+
+  for (const [name, width, height] of [['desktop', 1280, 900], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    const logo = readme.getByAltText('Tidy Notes logo');
+    await logo.scrollIntoViewIfNeeded();
+    // The plugin's own image has loaded, and is centred.
+    await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    const frame = (await readme.boundingBox())!;
+    const box = (await logo.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(2);
+    // The badges share one row, inside the README.
+    const first = (await readme.getByAltText('Build passing').boundingBox())!;
+    const second = (await readme.getByAltText('MIT license').boundingBox())!;
+    expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+    expect(second.x).toBeGreaterThan(first.x + first.width - 1);
+    expect(await readme.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // A link longer than the screen wraps instead of being cut off.
+    const guide = (await readme.getByRole('link', { name: /^How to keep/ }).boundingBox())!;
+    expect(guide.x + guide.width).toBeLessThanOrEqual(frame.x + frame.width);
+    await page.screenshot({ path: join(results, `readme-html-${name}.png`) });
+  }
+
+  // A collapsed section opens from the keyboard.
+  await readme.getByText('Options').focus();
+  await page.keyboard.press('Enter');
+  await expect(readme.getByText('newest', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('extension-remove-atelier-fixture').click();
+});
+
 test('a catalogue server and an added server each open a page that says how they run', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings?section=codex&tab=mcp&account=system');

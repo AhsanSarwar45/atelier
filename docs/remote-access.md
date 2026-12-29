@@ -73,7 +73,7 @@ then enable **HTTPS Certificates**. It will ask you to acknowledge that machine
 names are published on a public certificate transparency ledger — that is a
 real consequence and the next section says what it means.
 
-Now open **Settings › Remote access** and turn **Reach it from anywhere** on.
+Now open **Settings › Access › Remote access** and turn **Reach it from anywhere** on.
 The section tells you which of installed, running, signed in and named is the
 one still missing, and names the single thing to do about each. With nothing
 missing, the switch puts Atelier on your tailnet and shows the `https`

@@ -26,7 +26,7 @@ the adapter's words.
 | What fills the context window | yes | no | no | no |
 | Sign in to an MCP server | yes | yes | in its terminal | no |
 | Commit messages, AI search, workers | yes | yes | yes | chats only |
-| Update from Settings → Dependencies | yes | yes | yes | updated with Atelier |
+| Update from Settings → Updates | yes | yes | yes | updated with Atelier |
 
 `POST /api/workbench/command` with `{"type": "providers.list"}` returns these
 answers for the version you run. Each value in `can` is `true` or the reason

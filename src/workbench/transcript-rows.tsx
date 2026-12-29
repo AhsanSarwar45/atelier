@@ -952,8 +952,8 @@ const MessageRow = memo(function MessageRow({
 }) {
   const sentBy = item.parentId;
   const rail = useRail();
-  // Right-click, or a long press on a phone, for what can be done with it
-  // (bw-yszdw).
+  // Right-click, or the Message actions button on a phone, for what can be
+  // done with it (bw-yszdw).
   const actions = useMessageActions(item);
   // A message box holds only words. Every widget (a task card, a chart, a
   // control, a root access grant) is a card of its own beside the words,
@@ -1016,7 +1016,8 @@ const MessageRow = memo(function MessageRow({
     </div>
     {/* Beside the box, not in it: the menu is portalled out of the page but
         not out of React, and a press on it would bubble into the message's
-        own handlers and ask for the menu again. */}
+        own handlers and ask for the menu again. The button on a phone is kept
+        out of a selection of the message the same way. */}
     {actions.menu}
     </>
   );

@@ -92,7 +92,7 @@ describe('control widgets', () => {
   });
 
   it('draws a settings group with the same form its settings page uses', async () => {
-    answer = () => ({ provider: 'claude', permissionMode: 'default' });
+    answer = (body) => body.type ? { profiles: [], models: [], efforts: [], providers: [], permissionMode: 'default' } : { provider: 'claude', profiles: {}, migrated: true, workers: null, autoApprove: false };
     render(<ChatWidgetView widget={{ type: 'control', control: 'setting', params: { group: 'new-chat' } }} />);
     expect(await screen.findByTestId('settings-group-new-chat')).toBeVisible();
   });

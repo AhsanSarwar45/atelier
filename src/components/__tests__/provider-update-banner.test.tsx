@@ -59,7 +59,7 @@ describe('ProviderUpdateBanner', () => {
     expect(notice).toHaveTextContent('v1.1.0');
     expect(notice).toHaveTextContent('You’re running v1.0.0');
     expect(notice).not.toHaveTextContent('Codex CLI');
-    expect(screen.getByRole('link', { name: /Details/ })).toHaveAttribute('href', '/settings?section=dependencies');
+    expect(screen.getByRole('link', { name: /Details/ })).toHaveAttribute('href', '/settings?section=updates&find=Provider%20CLIs');
   });
 
   it('shows nothing when every provider CLI is up to date, or the check fails', async () => {

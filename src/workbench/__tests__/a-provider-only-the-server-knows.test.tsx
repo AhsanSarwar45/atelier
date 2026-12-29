@@ -51,6 +51,8 @@ let asked: string[] = [];
 let providersAnswer: () => Promise<unknown>;
 
 const PAGES: Record<string, unknown> = {
+  '/api/tags': [],
+  '/api/settings/terminal': { shell: null, default: '/bin/sh', available: [] },
   '/api/settings/new-chat': { provider: null, profiles: {}, migrated: true, workers: null, autoApprove: false },
   '/api/settings/limits': { autoResume: false, stopAt: { 'made-up/system': 60 }, stopped: [] },
   '/api/settings/commit-message': { provider: null, profile: null, model: null, effort: null },
@@ -158,19 +160,19 @@ describe('a provider only the server knows', () => {
   it('can be the agent of a new chat', async () => {
     const { NewChatSettings } = await import('@/workbench/new-chat-settings');
     render(<NewChatSettings />);
-    expect(await choices('new-chat-provider')).toEqual(['Not set', 'Made Up', 'Bare']);
+    expect(await choices('new-chat-provider')).toEqual(['Automatic (Made Up)', 'Made Up', 'Bare']);
   });
 
   it('can write commit messages, unless it cannot answer outside a chat', async () => {
     const { CommitMessageSettings } = await import('@/workbench/commit-message-settings');
     render(<CommitMessageSettings />);
-    expect(await choices('commit-message-provider')).toEqual(['Default', 'Made Up']);
+    expect(await choices('commit-message-provider')).toEqual(['Automatic (Made Up)', 'Made Up']);
   });
 
   it('can answer AI searches, unless it cannot answer outside a chat', async () => {
     const { SearchSettings } = await import('@/workbench/search-settings');
     render(<SearchSettings />);
-    expect(await choices('search-provider')).toEqual(['Default', 'Made Up']);
+    expect(await choices('search-provider')).toEqual(['Automatic (Made Up)', 'Made Up']);
   });
 
   it('has a section in Settings, and one with nothing to set has none', async () => {
@@ -185,7 +187,7 @@ describe('a provider only the server knows', () => {
     const { ProjectSettingsScreen } = await import('@/components/project-settings-screen');
     const none = () => {};
     render(
-      <ProjectSettingsScreen projectId="p1" projectName="Coffee" projectPath="/coffee" section={null} tab={null} onOpen={none} onTab={none} backHref="/" onUpdated={none} />,
+      <ProjectSettingsScreen projectId="p1" projectName="Coffee" projectPath="/coffee" section={null} tab={null} onOpen={none} onTab={none} onHit={none} backHref="/" onUpdated={none} />,
     );
     expect(await screen.findByTestId('settings-section-made-up')).toHaveTextContent('Made Up');
     expect(screen.queryByTestId('settings-section-bare')).toBeNull();
@@ -210,6 +212,6 @@ describe('before the server has said which providers there are', () => {
     providersAnswer = () => new Promise(() => {});
     const { NewChatSettings } = await import('@/workbench/new-chat-settings');
     render(<NewChatSettings />);
-    expect(await choices('new-chat-provider')).toEqual(['Not set']);
+    expect(await choices('new-chat-provider')).toEqual(['Automatic']);
   });
 });

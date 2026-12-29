@@ -97,6 +97,18 @@ for unknown paths. Search parameters need no such fallback and carry the same
 three effects: a link that opens the same thing, a Back that goes back, and a
 state a second window agrees with. Prettier paths are their own job.
 
+Settings follow the same rule. Every page, tab and item has an address:
+
+```
+/settings?section=<page>&account=<id>&tab=<tab>&item=<id>&find=<setting>
+/project?id=<project>&settings=<page>&ptab=<tab>&pitem=<id>&find=<setting>
+```
+
+`find` scrolls to one setting and highlights it; the settings search and the
+related links use it. The pages, their groups, tabs and settings are one list,
+`src/components/settings/settings-map.ts`, and the addresses of pages that
+moved redirect from there.
+
 `?bead=<id>` is still read, as the old spelling of `card`, so links already
 pasted into cards and chats keep working.
 

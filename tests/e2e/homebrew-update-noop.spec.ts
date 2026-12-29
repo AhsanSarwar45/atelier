@@ -56,7 +56,7 @@ test('a Homebrew no-op displays failure and permits retry without reloading', as
     finish = () => emit(failed);
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/settings?section=about');
+  await page.goto('/settings?section=updates');
   const about = page.getByTestId('about-settings');
   await expect(about.getByTestId('about-update-now')).toBeVisible();
   await about.getByTestId('about-update-now').click();

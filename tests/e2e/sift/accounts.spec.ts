@@ -8,7 +8,7 @@ const COOKIES = '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t41024
 /// then: the warning that the account can be banned and the advice to use a separate one come before the input, nothing on the page shows the sign-in data afterwards, and Remove asks first
 test('an account is added after its warning', async ({ page, request }) => {
   const api = await sift(request);
-  await page.goto('/settings?section=sift');
+  await page.goto('/settings?section=sift&tab=accounts');
   const row = page.getByRole('group', { name: 'YouTube account' });
   await expect(row).toContainText('Not connected');
   await button(row, 'Connect').click();
@@ -34,7 +34,7 @@ test('an account is added after its warning', async ({ page, request }) => {
 /// then: the dialog says what is expected and nothing is stored
 test('a wrong cookie file is refused', async ({ page, request }) => {
   const api = await sift(request);
-  await page.goto('/settings?section=sift');
+  await page.goto('/settings?section=sift&tab=accounts');
   await button(page.getByRole('group', { name: 'Bilibili account' }), 'Connect').click();
   const dialog = page.getByRole('dialog', { name: 'Connect a Bilibili account' });
   await button(dialog, 'Continue').click();

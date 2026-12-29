@@ -57,6 +57,7 @@ wire_kinds!(CommandKind {
     SudoKeys => "sudo.keys",
     SudoEnroll => "sudo.enroll",
     SudoSetup => "sudo.setup",
+    SudoDisable => "sudo.disable",
     McpAdd => "mcp.add",
     McpRemove => "mcp.remove",
     McpSetEnabled => "mcp.set-enabled",

@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Download, ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 
+import { MarkdownBody } from '@/components/markdown-body';
 import { SettingsGroup, SettingRow } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -140,7 +141,7 @@ export function AboutSettings() {
       </SettingsGroup>
 
       {waiting && (
-        <SettingsGroup title={`Update to v${info?.latest}`}>
+        <SettingsGroup title={`Update to v${info?.latest}`} icon={<Download />}>
           <SettingRow
             label="Install the update"
             description={
@@ -231,7 +232,7 @@ export function AboutSettings() {
 
       {info?.release_notes && (
         <SettingsGroup
-          title="What's new"
+          title="What’s new"
           actions={
             info.download_url && (
               <Button asChild variant="dim" size="sm">
@@ -250,7 +251,7 @@ export function AboutSettings() {
             className="max-h-64 overflow-y-auto px-3 py-3 text-xs leading-relaxed text-t-secondary"
             data-testid="about-notes"
           >
-            <pre className="whitespace-pre-wrap break-words font-sans">{info.release_notes}</pre>
+            <MarkdownBody>{info.release_notes}</MarkdownBody>
           </div>
         </SettingsGroup>
       )}

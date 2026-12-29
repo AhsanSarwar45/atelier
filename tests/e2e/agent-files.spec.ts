@@ -33,8 +33,8 @@ test('reads provider files, edits one in place and creates a missing one', async
   const codex = process.env.CODEX_HOME!;
   rmSync(join(codex, 'AGENTS.md'), { force: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings?section=files');
-  await expect(page.getByTestId('settings-section-files')).toHaveAttribute('aria-current', 'page');
+  await page.goto('/settings?section=library&tab=files');
+  await expect(page.getByTestId('settings-section-library')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('files-account')).toContainText('System');
   await expect(page.getByRole('heading', { name: 'Claude', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
@@ -79,7 +79,7 @@ test('a provider has no Files tab; its files are under Agent files', async ({ pa
 
 test('uses file-list then reader navigation on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/settings?section=files');
+  await page.goto('/settings?section=library&tab=files');
   await expect(page.getByText('CLAUDE.md').first()).toBeVisible();
   await page.getByText('CLAUDE.md').first().click();
   await expect(page.getByRole('button', { name: 'All files' })).toBeVisible();
@@ -102,7 +102,7 @@ test('uses file-list then reader navigation on a phone', async ({ page }) => {
 
 test('a skill is one row named for the skill, not every file inside it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/settings?section=files');
+  await page.goto('/settings?section=library&tab=files');
   const list = page.getByRole('complementary', { name: 'Agent files' });
   // Screenshot taken before anything is asserted, so a run against the old discovery
   // still leaves the screenful it drew.

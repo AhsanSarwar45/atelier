@@ -39,18 +39,23 @@ export function AccountPicker({
   profiles,
   value,
   onChange,
+  label = 'Account',
+  className = 'w-full sm:w-64',
 }: {
   provider: Provider;
   profiles: ProfileChoice[];
   /** The chosen profile id; the system account when none is named. */
   value: string | null;
   onChange: (profileId: string) => void;
+  /** The control's accessible name. */
+  label?: string;
+  className?: string;
 }) {
   const chosen = value ?? SYSTEM_PROFILE;
   const standing = useStanding(provider);
   return (
     <Select value={chosen} onValueChange={onChange}>
-      <SelectTrigger className="w-full sm:w-64" aria-label="Account" data-testid={`account-picker-${provider}`}>
+      <SelectTrigger className={className} aria-label={label} data-testid={`account-picker-${provider}`}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

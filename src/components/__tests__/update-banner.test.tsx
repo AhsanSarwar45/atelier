@@ -122,7 +122,7 @@ describe('UpdateBanner', () => {
     // update can be started long after this notice has been put away.
     expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute(
       'href',
-      '/settings?section=about',
+      '/settings?section=updates',
     );
   });
 

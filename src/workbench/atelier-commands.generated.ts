@@ -140,6 +140,15 @@ export const ATELIER_COMMANDS = [
     "guide": null
   },
   {
+    "path": "sudo disable",
+    "args": "[--yes]",
+    "summary": "Disable root access for chats (asks for your password once)",
+    "example": "atelier sudo disable",
+    "effect": "write",
+    "audience": "owner",
+    "guide": null
+  },
+  {
     "path": "sudo enroll-code",
     "args": "[--json]",
     "summary": "Print a setup code for adding a passkey (run as root)",

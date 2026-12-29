@@ -5,17 +5,9 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { providerCan } from '@/workbench/providers';
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAccounts } from '@/workbench/agent-choice';
-import { SYSTEM_PROFILE, type Provider, type EffortChoice, type ModelChoice } from '@/workbench/protocol';
-import { ProviderIcon } from '@/workbench/provider-icon';
-import { providerName, providersThatCan, useProviders } from '@/workbench/providers';
-import { useModelsRevision } from '@/workbench/use-models-revision';
-import { sendCommand } from '@/workbench/use-session';
-
-import { SettingRow } from './section';
+import { AgentPicker, useAgentProviders } from './agent-picker';
 
 export interface WorkflowAgent {
   provider: string;
@@ -24,110 +16,22 @@ export interface WorkflowAgent {
   effort?: string;
 }
 
-const DEFAULT = 'default';
-const NONE = 'none';
-
-function accountKey(agent: WorkflowAgent): string {
-  return `${agent.provider}:${agent.profile_id || SYSTEM_PROFILE}`;
-}
-
-/** The models and efforts the chosen account offers. */
-function useModels(agent: WorkflowAgent | undefined, projectId: string, projectPath: string) {
-  const [offer, setOffer] = useState<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ models: [], efforts: [] });
-  const provider = agent?.provider;
-  const profileId = agent?.profile_id;
-  const revision = useModelsRevision(provider);
-  useEffect(() => {
-    if (!provider) return;
-    let gone = false;
-    void sendCommand<{ models: ModelChoice[]; efforts: EffortChoice[] }>({ type: 'workers.models', projectId, projectPath, provider, profileId: profileId ?? null })
-      .then((answer) => { if (!gone) setOffer({ models: answer.models ?? [], efforts: answer.efforts ?? [] }); })
-      .catch(() => { if (!gone) setOffer({ models: [], efforts: [] }); });
-    return () => { gone = true; };
-  }, [provider, profileId, projectId, projectPath, revision]);
-  return offer;
-}
-
-/** Agent, Model and Effort rows. */
-export function AgentFields({ agent, onChange, projectId, projectPath, idPrefix }: {
+export function WorkflowAgentPicker({ id, agent, onChange, projectPath }: {
+  id: string;
   agent: WorkflowAgent | undefined;
   onChange: (agent: WorkflowAgent | undefined) => void;
-  projectId: string;
   projectPath: string;
-  idPrefix: string;
 }) {
-  const providers = useProviders();
-  const accounts = useAccounts();
-  const { models, efforts } = useModels(agent, projectId, projectPath);
-
-  const options: { value: string; label: string; provider: Provider }[] = [];
-  for (const { provider, name, available } of providersThatCan(providers, 'accounts')) {
-    if (!available && agent?.provider !== provider) continue;
-    const listed = accounts[provider]?.length ? accounts[provider]! : [{ id: SYSTEM_PROFILE, provider, name, system: true }];
-    for (const profile of listed) {
-      options.push({
-        value: `${provider}:${profile.id}`,
-        label: listed.length > 1 ? `${name} · ${profile.name}` : name,
-        provider,
-      });
-    }
-  }
-  // An account no longer listed still shows, so the choice is never hidden.
-  if (agent && !options.some((o) => o.value === accountKey(agent))) {
-    options.push({ value: accountKey(agent), label: agent.profile_id ? `${providerName(providers, agent.provider)} · ${agent.profile_id}` : providerName(providers, agent.provider), provider: agent.provider });
-  }
-  // A model or effort the account no longer offers still shows by its name.
-  const modelOptions = agent?.model && !models.some((m) => m.value === agent.model)
-    ? [...models, { value: agent.model, displayName: agent.model } as ModelChoice]
-    : models;
-  const effortOptions = agent?.effort && !efforts.some((e) => e.value === agent.effort)
-    ? [...efforts, { value: agent.effort, displayName: agent.effort } as EffortChoice]
-    : efforts;
-
+  const { options } = useAgentProviders((p) => providerCan([p], p.provider, 'accounts'), agent?.provider);
   return (
-    <>
-      <SettingRow label="Agent" description="The provider and account each run's chat uses" htmlFor={`${idPrefix}-agent`}>
-        <Select
-          value={agent ? accountKey(agent) : NONE}
-          onValueChange={(value) => {
-            if (value === NONE) return onChange(undefined);
-            const [provider, profile] = value.split(':');
-            onChange({ provider, profile_id: profile === SYSTEM_PROFILE ? undefined : profile });
-          }}
-        >
-          <SelectTrigger id={`${idPrefix}-agent`} aria-label="Agent" className="w-full sm:w-72"><SelectValue placeholder="Choose an agent" /></SelectTrigger>
-          <SelectContent>
-            {!agent && <SelectItem value={NONE}>Choose an agent</SelectItem>}
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                <span className="flex items-center gap-2"><ProviderIcon provider={option.provider} className="size-3.5" />{option.label}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingRow>
-      {agent && (
-        <>
-          <SettingRow label="Model" htmlFor={`${idPrefix}-model`}>
-            <Select value={agent.model ?? DEFAULT} onValueChange={(model) => onChange({ ...agent, model: model === DEFAULT ? undefined : model })}>
-              <SelectTrigger id={`${idPrefix}-model`} aria-label="Model" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT}>Default</SelectItem>
-                {modelOptions.map((m) => <SelectItem key={m.value} value={m.value}>{m.displayName || m.value}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label="Effort" htmlFor={`${idPrefix}-effort`}>
-            <Select value={agent.effort ?? DEFAULT} onValueChange={(effort) => onChange({ ...agent, effort: effort === DEFAULT ? undefined : effort })}>
-              <SelectTrigger id={`${idPrefix}-effort`} aria-label="Effort" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT}>Default</SelectItem>
-                {effortOptions.map((e) => <SelectItem key={e.value} value={e.value}>{e.displayName || e.value}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-        </>
-      )}
-    </>
+    <AgentPicker
+      id={id}
+      value={{ provider: agent?.provider ?? null, profile: agent?.profile_id ?? null, model: agent?.model ?? null, effort: agent?.effort ?? null }}
+      providers={options}
+      projectPath={projectPath}
+      onChange={({ provider, profile, model, effort }) =>
+        onChange(provider ? { provider, profile_id: profile ?? undefined, model: model ?? undefined, effort: effort ?? undefined } : undefined)
+      }
+    />
   );
 }

@@ -26,16 +26,6 @@ const GROUPS: Record<string, () => ReactNode> = {
   limits: () => <LimitSettings />,
 };
 
-/** The settings section that shows each group, for `/settings?group=…` (controls.rs SETTING_GROUPS). */
-export const GROUP_SECTION: Record<string, string> = {
-  'new-chat': 'accounts',
-  search: 'search',
-  memory: 'memory',
-  update: 'about',
-  'commit-message': 'git',
-  limits: 'limits',
-};
-
 /**
  * The page a control lives on, its `{param}`s filled in. A query value a
  * widget does not name (one drawn before the param existed) is left out, so

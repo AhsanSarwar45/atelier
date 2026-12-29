@@ -195,7 +195,7 @@ Usage:
 Run `atelier tools` to check dependencies.
 
 `remote install` installs Tailscale. After setup, manage access in
-Settings > Remote access.
+Settings > Access > Remote access.
 
 Environment:
   ATELIER_PORT                Port (default {PORT})
@@ -295,7 +295,7 @@ mod tests {
             "the command that sets it up is not offered:\n{help}"
         );
         assert!(
-            help.contains("Settings > Remote access"),
+            help.contains("Settings > Access > Remote access"),
             "the settings screen with the switch is not named:\n{help}"
         );
         assert!(

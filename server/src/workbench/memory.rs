@@ -619,7 +619,7 @@ pub(super) fn read_stat(pid: u32) -> Option<Stat> {
 /// Every thread's children, since a child belongs to the thread that started
 /// it and not only to the main one.
 #[cfg(target_os = "linux")]
-fn children(pid: u32) -> Vec<u32> {
+pub(super) fn children(pid: u32) -> Vec<u32> {
     let Ok(threads) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
         return Vec::new();
     };

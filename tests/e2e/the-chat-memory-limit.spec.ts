@@ -91,7 +91,7 @@ test.describe('the chat memory limit', () => {
     await request.put('/api/settings/memory', { data: { limitGb: null } });
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/settings?section=memory');
+    await page.goto('/settings?section=storage&tab=memory');
     const field = page.getByTestId('memory-limit');
     await expect(page.getByTestId('memory-settings')).toBeVisible();
 
