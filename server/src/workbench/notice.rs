@@ -644,6 +644,34 @@ mod tests {
         }
     }
 
+    /// A turn ends as cancelled when the user stops it, or sends a message
+    /// over the question it is waiting on. Nothing was replied, and the next
+    /// reply is still news.
+    #[tokio::test]
+    async fn a_cancelled_turn_is_not_announced() {
+        for before in ["streaming", "waiting_permission"] {
+            let directory = tempfile::tempdir().unwrap();
+            let projects = Database::new_in_memory().unwrap();
+            let project = a_project(&projects, "keystone", false);
+            let board = a_board(directory.path());
+            board.create_session(a_chat("chat-1", &project, before)).await.unwrap();
+            let mut turn = crate::workbench::acp::normalize::AcpNormalizer::default();
+            turn.finish_turn("chat-1", "claude", &serde_json::json!({"stopReason":"cancelled"}));
+            let facts = turn.runtime_facts(true, false, &Default::default());
+            crate::workbench::status::reconcile(&board, "chat-1", Some(&facts)).await.unwrap();
+
+            assert_eq!(board.get_session("chat-1".into()).await.unwrap().unwrap().state, "idle");
+            assert!(
+                worth_pushing(&board, &projects, "chat-1", "idle").await.unwrap().is_none(),
+                "a turn cancelled while {before} was announced as a reply"
+            );
+            assert!(worth_saying(&board, &projects, false).await.unwrap().is_empty(), "it is in the tray");
+
+            moves(&board, &["streaming", "idle"]).await;
+            assert!(worth_pushing(&board, &projects, "chat-1", "idle").await.unwrap().is_some(), "the next reply was not announced");
+        }
+    }
+
     /// A chat that fails while starting did stop for the user.
     #[tokio::test]
     async fn a_chat_that_fails_to_start_is_announced() {

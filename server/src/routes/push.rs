@@ -119,8 +119,10 @@ struct Listening {
 }
 
 /// How often an idle connection says it is still there, which is what tells a
-/// phone that it has lost the server.
-const KEEP_ALIVE: Duration = Duration::from_secs(25);
+/// phone that it has lost the server. Each one wakes a sleeping phone, so it is
+/// no more often than needed. `SILENCE_MS` in the app's NotificationService.kt
+/// is more than twice this.
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
 /// GET /api/push/listen
 ///

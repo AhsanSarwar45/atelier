@@ -2701,6 +2701,10 @@ impl AcpNormalizer {
             .map(crate::workbench::provider_messages::standing)
             .unwrap_or(if failed { ("errored", "Provider failed") } else { ("idle", "Ready") });
         self.outcome = json!({"state":state,"label":label});
+        if raw["stopReason"] == "cancelled" {
+            // There is no reply to announce (`SessionPatch::cancelled`).
+            self.outcome["cancelled"] = json!(true);
+        }
         events.push(self.envelope(
             session_id, provider, raw,
             json!({"type":"session.state","state":state,"label":label}),
