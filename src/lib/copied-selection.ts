@@ -18,7 +18,7 @@ export function selectedContents(ranges: Range[]): HTMLElement {
   // A button, and an icon drawn for looks — a link's globe or site mark — are
   // the page's, not the message's.
   copied.querySelectorAll('[data-copy]').forEach((chip) => chip.replaceWith(chip.getAttribute('data-copy') ?? ''));
-  copied.querySelectorAll('button, [aria-hidden="true"]').forEach((drawnForLooks) => drawnForLooks.remove());
+  copied.querySelectorAll('button, [aria-hidden="true"], [data-message-stamp]').forEach((drawnForLooks) => drawnForLooks.remove());
   // What the page styles itself with means nothing in another app's paste.
   for (const element of copied.querySelectorAll('*')) {
     for (const { name } of Array.from(element.attributes)) {

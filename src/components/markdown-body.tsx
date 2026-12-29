@@ -103,8 +103,10 @@ export function copyWritten(event: ClipboardEvent<HTMLElement>): void {
   }
   const copied = document.createElement("div");
   for (let at = 0; at < selection.rangeCount; at++) copied.append(selection.getRangeAt(at).cloneContents());
+  const stamps = copied.querySelectorAll("[data-message-stamp]");
   const chips = copied.querySelectorAll("[data-copy]");
-  if (chips.length === 0) return;
+  if (chips.length === 0 && stamps.length === 0) return;
+  stamps.forEach((stamp) => stamp.remove());
   chips.forEach((chip) => chip.replaceWith(chip.getAttribute("data-copy") ?? ""));
   // Laid out, out of sight, so `innerText` keeps the paragraphs' line breaks.
   copied.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none;white-space:pre-wrap";

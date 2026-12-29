@@ -155,10 +155,14 @@ fn copy_if_present(target: &mut Map<String, Value>, event: &Event, field: &str) 
     }
 }
 
-fn item(kind: &str, id: String) -> Map<String, Value> {
+fn item(kind: &str, id: String, event: &Event) -> Map<String, Value> {
     let mut row = Map::new();
     row.insert("kind".into(), json!(kind));
     row.insert("id".into(), json!(id));
+    let at = millis(event);
+    if at > 0 {
+        row.insert("at".into(), json!(at));
+    }
     row
 }
 
@@ -324,7 +328,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 if find(&items, "message", &string(event, "messageId")).is_some() {
                     continue;
                 }
-                let mut row = item("message", string(event, "messageId"));
+                let mut row = item("message", string(event, "messageId"), event);
                 row.insert("role".into(), value(event, "role"));
                 row.insert("text".into(), json!(""));
                 row.insert("images".into(), json!([]));
@@ -372,7 +376,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     let current = items[at]["text"].as_str().unwrap_or_default();
                     items[at]["text"] = json!(format!("{current}{}", string(event, "text")));
                 } else {
-                    let mut row = item("thinking", id);
+                    let mut row = item("thinking", id, event);
                     row.insert("text".into(), value(event, "text"));
                     row.insert("done".into(), json!(false));
                     row.insert("parentId".into(), value(event, "parentToolCallId"));
@@ -398,7 +402,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             }
             EventKind::ToolStarted => {
                 let id = string(event, "toolCallId");
-                let mut row = item("tool", id.clone());
+                let mut row = item("tool", id.clone(), event);
                 row.insert("name".into(), value(event, "name"));
                 row.insert("title".into(), value(event, "title"));
                 row.insert("status".into(), json!("running"));
@@ -437,6 +441,10 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                         let began = items[at]["startedAt"].as_i64().unwrap_or_default();
                         if began > 0 {
                             row["startedAt"] = json!(began);
+                        }
+                        let first_at = items[at]["at"].as_i64().unwrap_or_default();
+                        if first_at > 0 {
+                            row["at"] = json!(first_at);
                         }
                         row["endedAt"] = items[at]["endedAt"].clone();
                         items[at] = row;
@@ -697,7 +705,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 }
             }
             EventKind::Note => {
-                let mut row = item("note", string(event, "noteId"));
+                let mut row = item("note", string(event, "noteId"), event);
                 row.insert("rank".into(), value(event, "rank"));
                 row.insert("noteKind".into(), value(event, "kind"));
                 row.insert("text".into(), value(event, "text"));
@@ -718,7 +726,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             // an older chat must still accept it and advance lastSeq.
             EventKind::ReportAvailable => {}
             EventKind::AskPermission => {
-                let mut row = item("ask", string(event, "askId"));
+                let mut row = item("ask", string(event, "askId"), event);
                 for field in [
                     "toolName",
                     "mcp",
@@ -752,7 +760,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 }
             }
             EventKind::QuestionRequested => {
-                let mut row = item("question", string(event, "requestId"));
+                let mut row = item("question", string(event, "requestId"), event);
                 row.insert("blocking".into(), value(event, "blocking"));
                 row.insert("questions".into(), value(event, "questions"));
                 row.insert("answers".into(), Value::Null);
@@ -783,7 +791,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                             row["status"] = json!("superseded");
                         }
                     }
-                    let mut row = item("plan", id);
+                    let mut row = item("plan", id, event);
                     row.insert("markdown".into(), value(event, "markdown"));
                     row.insert("actions".into(), value(event, "actions"));
                     row.insert("status".into(), json!("proposed"));
@@ -864,13 +872,13 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
             // (`store::current_notices`, `currentProviderMessages`). This is
             // what a reload is served from, so nothing here may drop a row.
             EventKind::ProviderMessage => {
-                let mut row = item("provider_message", format!("provider-message-{seq}"));
+                let mut row = item("provider_message", format!("provider-message-{seq}"), event);
                 row.insert("signal".into(), value(event, "signal"));
                 view.insert("error".into(), Value::Null);
                 items.push(Value::Object(row));
             }
             EventKind::Notice => {
-                let mut row = item("notice", format!("notice-{seq}"));
+                let mut row = item("notice", format!("notice-{seq}"), event);
                 row.insert("text".into(), value(event, "text"));
                 copy_if_present(&mut row, event, "family");
                 copy_if_present(&mut row, event, "audience");

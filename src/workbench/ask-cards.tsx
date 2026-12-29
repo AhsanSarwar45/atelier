@@ -21,6 +21,7 @@ import { RadioGroup, RadioGroupItem, RadioGroupOption } from '@/components/ui/ra
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { ItemTime, timestampOf } from '@/workbench/item-time';
 import { PinActions, PinRow } from '@/workbench/pin-row';
 import type { AskOption, WbpCommand } from '@/workbench/protocol';
 import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
@@ -66,11 +67,18 @@ function AnswerError({ children }: { children: string | null }) {
 }
 
 /** What sends an answer, where every pin has its answers when it is in one. */
-function Footer({ pinned, error, children }: { pinned: boolean; error: string | null; children: ReactNode }) {
+function Footer({ pinned, error, leading, children }: { pinned: boolean; error: string | null; leading?: ReactNode; children: ReactNode }) {
   return (
     <div className="mt-3 space-y-2">
       <AnswerError>{error}</AnswerError>
-      {pinned ? <PinActions>{children}</PinActions> : <div className="flex justify-end">{children}</div>}
+      {pinned ? (
+        <PinActions>{children}</PinActions>
+      ) : (
+        <div className={cn('flex items-center gap-2', leading ? 'justify-between' : 'justify-end')}>
+          {leading}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -98,6 +106,7 @@ export const PermissionCard = memo(function PermissionCard({
   sentBy,
   askedBy,
   says,
+  at,
 }: {
   sessionId: string;
   askId: string;
@@ -114,6 +123,7 @@ export const PermissionCard = memo(function PermissionCard({
   askedBy?: string | null;
   /** Drawn as a pin that says this. */
   says?: string;
+  at?: number | null;
 }) {
   const { sending, error, send } = useAnswer();
   const [answer, setAnswer] = useState('');
@@ -160,13 +170,16 @@ export const PermissionCard = memo(function PermissionCard({
         data-answered-by={chosenBy ?? undefined}
         data-tool-name={toolName}
         data-sent-by={sentBy ?? undefined}
-        className="text-sm text-muted-foreground"
+        className="flex items-baseline justify-between gap-2 text-sm text-muted-foreground"
       >
-        <span data-testid="permission-resolved" className="font-medium text-foreground">
-          {answered}
-        </span>
-        {' · '}
-        {title.includes('\n') ? <>{toolName}<AskedFor title={title} /></> : title}
+        <div className="min-w-0">
+          <span data-testid="permission-resolved" className="font-medium text-foreground">
+            {answered}
+          </span>
+          {' · '}
+          {title.includes('\n') ? <>{toolName}<AskedFor title={title} /></> : title}
+        </div>
+        <ItemTime at={at} />
       </Panel>
     );
   }
@@ -255,7 +268,10 @@ export const PermissionCard = memo(function PermissionCard({
       data-sent-by={sentBy ?? undefined}
     >
       {from}
-      <div className="text-sm font-medium text-foreground">{question ? toolName : `Allow ${toolName}?`}</div>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="text-sm font-medium text-foreground">{question ? toolName : `Allow ${toolName}?`}</div>
+        <ItemTime at={at} />
+      </div>
       {detail && <div className="mt-0.5">{detail}</div>}
       {link}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -280,11 +296,15 @@ export const PlanProposalCard = memo(function PlanProposalCard({
   const [feedback, setFeedback] = useState('');
   const { sending, error, send } = useAnswer();
   const action = item.actions.find((candidate) => candidate.id === selected) ?? null;
+  const at = pinned ? null : timestampOf(item);
 
   if (item.status === 'proposed' && item.actions.length === 0) {
     return (
       <Panel data-testid="plan-card" data-plan-state="published" className="space-y-3">
-        <div className="text-sm font-medium text-foreground">Plan</div>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-sm font-medium text-foreground">Plan</div>
+          <ItemTime at={at} />
+        </div>
         <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
       </Panel>
     );
@@ -296,7 +316,10 @@ export const PlanProposalCard = memo(function PlanProposalCard({
       <Panel data-testid="plan-card" data-plan-state={item.status} className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-medium text-foreground">Proposed plan</span>
-          <Badge variant="secondary">{item.status === 'changes_requested' ? 'Changes requested' : item.status}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{item.status === 'changes_requested' ? 'Changes requested' : item.status}</Badge>
+            <ItemTime at={at} />
+          </div>
         </div>
         <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
         {/* The badge already says changes were asked for; the text is what is left to show. */}
@@ -313,7 +336,12 @@ export const PlanProposalCard = memo(function PlanProposalCard({
 
   return (
     <OpenCard pinned={pinned} data-testid="plan-card" data-plan-state="proposed">
-      {!pinned && <div className="text-sm font-medium text-foreground">Proposed plan</div>}
+      {!pinned && (
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-sm font-medium text-foreground">Proposed plan</div>
+          <ItemTime at={at} />
+        </div>
+      )}
       <Panel tone="nested" inset="md" className={cn(!pinned && 'mt-3')}>
         <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
       </Panel>
@@ -393,10 +421,15 @@ export const QuestionCard = memo(function QuestionCard({
     return draft.optionIds.length > 0 || (draft.custom && Boolean(draft.customText.trim()));
   });
 
+  const at = pinned ? null : timestampOf(item);
+
   if (item.unanswered && !item.answers) {
     return (
       <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
-        <div className="text-sm font-medium text-foreground">Not answered</div>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-sm font-medium text-foreground">Not answered</div>
+          <ItemTime at={at} />
+        </div>
         {item.questions.map((question) => (
           <div key={question.id} className="text-sm font-medium text-muted-foreground">{question.header}</div>
         ))}
@@ -407,7 +440,10 @@ export const QuestionCard = memo(function QuestionCard({
   if (item.answers) {
     return (
       <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
-        <div className="text-sm font-medium text-foreground">Answered</div>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-sm font-medium text-foreground">Answered</div>
+          <ItemTime at={at} />
+        </div>
         {item.questions.map((question) => {
           const answer = item.answers!.find((candidate) => candidate.questionId === question.id);
           const labels = answer?.optionIds.map((id) => question.options.find((option) => option.id === id)?.label ?? id) ?? [];
@@ -546,7 +582,7 @@ export const QuestionCard = memo(function QuestionCard({
           );
         })}
       </div>
-      <Footer pinned={pinned} error={error}>
+      <Footer pinned={pinned} error={error} leading={at !== null ? <ItemTime at={at} /> : undefined}>
         <Button
           size="sm"
           disabled={!complete || sending}

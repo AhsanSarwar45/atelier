@@ -706,6 +706,41 @@
   }
 }
 
+/* In-bubble message timestamp: renders as a thin right-aligned strip by default
+   (when a message ends in a code block, table, blockquote, heading, or image),
+   and tucks into the bottom-right corner of the last paragraph or plain list
+   item with reserved inline space so prose never overlaps the timestamp. */
+[data-has-stamp] > [data-message-stamp] {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+
+[data-has-stamp]:has(> .prose:nth-last-child(2) > p:last-child) > [data-message-stamp] {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.5rem;
+  margin-top: 0;
+}
+
+[data-has-stamp]:has(> .prose:nth-last-child(2) > :is(ul, ol):last-child > li:last-child):not(:has(> .prose:nth-last-child(2) > :is(ul, ol):last-child > li:last-child > :is(pre, div, table, blockquote, hr, ul, ol))) > [data-message-stamp] {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.5rem;
+  margin-top: 0;
+}
+
+[data-has-stamp] > .prose:nth-last-child(2) > p:last-child::after,
+[data-has-stamp] > .prose:nth-last-child(2) > :is(ul, ol):last-child > li:last-child:not(:has(> :is(pre, div, table, blockquote, hr, ul, ol, p)))::after,
+[data-has-stamp] > .prose:nth-last-child(2) > :is(ul, ol):last-child > li:last-child:not(:has(> :is(pre, div, table, blockquote, hr, ul, ol))) > p:last-child::after {
+  content: '';
+  display: inline-block;
+  width: var(--message-stamp-w, 5rem);
+  height: 1px;
+  vertical-align: bottom;
+  pointer-events: none;
+}
+
 /* The moving segment of a progress bar that cannot say how far it has got
    (components/ui/progress.tsx). With reduced motion it holds still, half
    across, which still reads as a bar that is working rather than empty. */

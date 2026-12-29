@@ -2435,7 +2435,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // Nor is the one before it, which is no longer the last one sent.
     recallableNow.current = given ? null : pending;
     setRecallable(given ? null : pending);
-    setPendingSends((prev) => [...prev, { id: messageId, text, images }]);
+    setPendingSends((prev) => [...prev, { id: messageId, text, images, at: Date.now() }]);
     if (!given) {
       setDraft('');
       setAttached([]);
