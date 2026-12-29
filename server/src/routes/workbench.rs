@@ -178,6 +178,7 @@ impl WorkbenchState {
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
         watchers::start(state.clone());
+        state.follow_logins();
         state
     }
 
@@ -723,17 +724,35 @@ impl WorkbenchState {
         self.usage.of(&usage::key(provider, profile), reader, breakdown).await
     }
 
-    /// An account has just been signed in: forget everything read on its old
-    /// login and read it again now, so the plan chip comes back at once rather
-    /// than on some later beat.
-    pub(crate) async fn account_signed_in(&self, provider: &str, profile: &str) {
-        self.registry.retire_idle_on_account(provider, profile).await;
+    /// Read an account's usage again whenever somebody signs in to it or out.
+    fn follow_logins(&self) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut logins = self.registry.logins();
+        let state = self.clone();
+        handle.spawn(async move {
+            loop {
+                match logins.recv().await {
+                    Ok(change) => {
+                        let state = state.clone();
+                        tokio::spawn(async move { state.login_changed(&change).await });
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Forget everything read on an account's old login and read it again now,
+    /// so the plan chip is right at once rather than on some later beat.
+    async fn login_changed(&self, change: &crate::workbench::registry::LoginChange) {
+        let (provider, profile) = (&change.provider, &change.profile);
         let key = usage::key(provider, profile);
         self.usage.forget(&key).await;
         // A reading taken the moment the login lands can still say "nothing
         // known", before the account's files are all written. Asked again a
         // few times, a few seconds apart, rather than left to the next beat.
-        for attempt in 0..4 {
+        for attempt in 0..if change.signed_in { 4 } else { 1 } {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 self.usage.read_again(&key).await;
@@ -3160,22 +3179,6 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::stopped_by_owner(state, session).await;
-        }
-    }
-    // The one moment a login changes under the app's feet. Whatever was read
-    // on the old one is now wrong, and the chats that failed on it are waiting.
-    if matches!(
-        command.kind,
-        CommandKind::ProfileSignInStart | CommandKind::ProfileSignInRead | CommandKind::ProfileSignInPaste
-    ) && reply["state"] == "signed-in"
-    {
-        let provider = command.fields.get("provider").and_then(Value::as_str);
-        let profile = command.fields.get("profileId").and_then(Value::as_str);
-        if let (Some(provider), Some(profile)) = (provider.map(str::to_owned), profile.map(str::to_owned)) {
-            // Not awaited: a fresh reading can take fifteen seconds, and the
-            // dialog waiting on this reply should say "Signed in" now.
-            let state = state.clone();
-            tokio::spawn(async move { state.account_signed_in(&provider, &profile).await });
         }
     }
     // A chat moved to another provider has none of that provider's choices

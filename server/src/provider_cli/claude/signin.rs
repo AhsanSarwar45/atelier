@@ -9,6 +9,7 @@ use crate::provider_cli::capabilities::{SignIn, Who};
 /// back. Without a terminal it prints nothing at all.
 pub static SIGN_IN: SignIn = SignIn {
     args: &["auth", "login"],
+    prepare: None,
     page: "https://",
     one_time_code: |_| None,
     asks_for_code: Some("Paste code here"),

@@ -42,9 +42,8 @@ pub trait Accounts: Send + Sync {
     /// in the folder before it starts are written here too.
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()>;
     /// Make `run` use the program's own account, which it finds by itself
-    /// unless the environment says otherwise, or say why that account cannot
-    /// be used now.
-    fn point_at_system(&self, run: &mut Run) -> Result<(), String>;
+    /// unless the environment says otherwise.
+    fn point_at_system(&self, run: &mut Run);
     fn sign_in(&self) -> &'static SignIn;
     fn sign_out(&self, account: &Account) -> SignOut;
     fn who(&self) -> &'static Who;
@@ -60,6 +59,9 @@ pub trait Accounts: Send + Sync {
 /// print nothing and read nothing without one.
 pub struct SignIn {
     pub args: &'static [&'static str],
+    /// Get the account's folder ready, for a program that reads there where to
+    /// keep the login.
+    pub prepare: Option<fn(&Account) -> std::io::Result<AfterSignIn>>,
     /// How the address of the page to open starts, in what it prints.
     pub page: &'static str,
     /// The one-time code to enter on that page, in what it prints.
@@ -70,6 +72,11 @@ pub struct SignIn {
     /// choose something before the sign-in is complete.
     pub choice: fn(&str) -> Option<Choice>,
 }
+
+/// What is left to do in the account's folder once a sign-in has ended, told
+/// whether the account is signed in by it. If not, the folder has to be as it
+/// was before the sign-in was prepared.
+pub type AfterSignIn = Box<dyn FnOnce(bool) -> std::io::Result<()> + Send>;
 
 /// A question the program asks during a sign-in, with the answers it takes.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]

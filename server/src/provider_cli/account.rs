@@ -189,7 +189,7 @@ impl Run {
             }
             Account::System => {
                 if let Some(accounts) = self.cli.accounts().yes() {
-                    accounts.point_at_system(&mut self)?;
+                    accounts.point_at_system(&mut self);
                 }
             }
         }

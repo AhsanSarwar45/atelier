@@ -254,16 +254,23 @@ function SignInSteps({
     );
   }
   if (progress.state === 'failed') {
+    const lines = progress.said.split('\n').map((line) => line.trim()).filter(Boolean);
+    const reason = lines.at(-1);
     return (
       <div data-testid="account-signin-state">
         <p className="flex items-center gap-2 text-sm text-danger">
           <TriangleAlert className="h-4 w-4" />
           Sign-in failed.
         </p>
-        {/* What the program printed, as it printed it. It is the only party
-            that knows what went wrong, and a wording of our own here would be
-            a guess drawn over its answer. */}
-        {progress.said && (
+        {/* What the program printed, as it printed it, its last line first. It
+            is the only party that knows what went wrong, and a wording of our
+            own here would be a guess drawn over its answer. */}
+        {reason && (
+          <p className="mt-1 break-words text-sm text-t-primary" data-testid="account-signin-reason">
+            {reason}
+          </p>
+        )}
+        {lines.length > 1 && (
           <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2 text-xs text-t-muted">
             {progress.said}
           </pre>

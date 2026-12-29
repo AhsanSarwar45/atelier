@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 /// One process-level ownership reading, classified at the registry boundary.
 ///
@@ -682,6 +682,8 @@ pub struct WorkbenchRegistry {
     /// connection: a person who reloads the page mid-sign-in should find the
     /// same code waiting, not a new one (signin.rs).
     signins: Arc<super::signin::SignIns>,
+    /// Told of every account that was just signed in or out.
+    logins: broadcast::Sender<LoginChange>,
     /// How many drivers of this process each chat has, from the launch until
     /// its stretch has been handed back — longer than the drivers map holds
     /// one, which releases before the process is closed and done writing.
@@ -698,6 +700,14 @@ pub struct WorkbenchRegistry {
     queued: QueuedNotes,
     /// The answers on their way to a chat (`answer_question`).
     answering: questions::Answering,
+}
+
+/// An account that was just signed in or out.
+#[derive(Clone, Debug)]
+pub struct LoginChange {
+    pub provider: String,
+    pub profile: String,
+    pub signed_in: bool,
 }
 
 /// What each chat is told with its next message.
@@ -856,6 +866,7 @@ impl WorkbenchRegistry {
             profiles,
             settings: None,
             signins: Arc::default(),
+            logins: broadcast::channel(16).0,
             supervising: Arc::default(),
             owned: Default::default(),
             queued: Default::default(),
@@ -1362,20 +1373,36 @@ impl WorkbenchRegistry {
             .filter(|value| !value.is_empty())
     }
 
-    /// The answer to a sign-in command. Who signed in to an added account is
-    /// kept, for a provider that is asked again before every start.
-    fn signed_in(
-        &self,
-        cli: &'static dyn CliAdapter,
-        account: &Account,
-        progress: super::signin::Progress,
-    ) -> Result<Value, String> {
-        if let (Account::Added(added), Some(standing @ Standing::SignedIn { .. })) = (account, &progress.standing) {
+    /// The accounts that are signed in or out from here on.
+    pub fn logins(&self) -> broadcast::Receiver<LoginChange> {
+        self.logins.subscribe()
+    }
+
+    /// The account a sign-in command is about. Through the registry rather
+    /// than from the id as sent, so a sign-in cannot be aimed at a directory
+    /// no profile names.
+    fn signing_in(&self, command: &Command) -> Result<(&'static dyn CliAdapter, Account), String> {
+        let provider = Self::field(command, "provider")?;
+        let account = self.account(provider, Some(Self::field(command, "profileId")?))?;
+        Ok((provider_cli::find(&ProviderId::stored(provider))?, account))
+    }
+
+    /// What follows from a sign-in. Who signed in to an added account is kept,
+    /// for a provider that is asked again before every start.
+    async fn signed_in(self, cli: &'static dyn CliAdapter, account: Account, standing: Standing) -> Result<(), String> {
+        let provider = cli.about().id;
+        if let Account::Added(added) = &account {
             if cli.accounts().or_refuse()?.confirm_every_start() {
-                self.profiles.keep_person(cli.about().id, &added.id, standing.who())?;
+                self.profiles.keep_person(provider, &added.id, standing.who())?;
             }
         }
-        serde_json::to_value(progress).map_err(|why| why.to_string())
+        self.retire_idle_on_account(provider, account.id()).await;
+        self.login_changed(provider, &account, true);
+        Ok(())
+    }
+
+    fn login_changed(&self, provider: &str, account: &Account, signed_in: bool) {
+        let _ = self.logins.send(LoginChange { provider: provider.into(), profile: account.id().into(), signed_in });
     }
 
     async fn change_plugins(&self, command: &Command, change: Change<'_>) -> Result<Value, String> {
@@ -2571,6 +2598,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let account = self.account(provider, Self::maybe(command, "profileId"))?;
                 super::signin::sign_out(provider_cli::find(&ProviderId::stored(provider))?, &account).await?;
+                self.login_changed(provider, &account, false);
                 Ok(json!({"ok":true}))
             }
             CommandKind::ProfilesList => {
@@ -2613,34 +2641,23 @@ impl WorkbenchRegistry {
                 Ok(json!({ "standing": standing }))
             }
             CommandKind::ProfileSignInStart => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                // Through the registry rather than from the id as sent, so a
-                // sign-in cannot be aimed at a directory no profile names.
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.start(cli, &account).await?)
+                let (cli, account) = self.signing_in(command)?;
+                let (registry, signed_in) = (self.clone(), account.clone());
+                let then: super::signin::SignedIn = Box::new(move |standing| Box::pin(registry.signed_in(cli, signed_in, standing)));
+                serde_json::to_value(self.signins.start(cli, &account, then)?).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInRead => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.read(cli, &account).await?)
+                let (cli, account) = self.signing_in(command)?;
+                serde_json::to_value(self.signins.read(cli, &account)).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInPaste => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
+                let (cli, account) = self.signing_in(command)?;
                 let code = Self::field(command, "code")?;
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.paste(cli, &account, code).await?)
+                serde_json::to_value(self.signins.paste(cli, &account, code)?).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInCancel => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                let account = self.account(provider, Some(id))?;
-                self.signins.cancel(provider_cli::find(&ProviderId::stored(provider))?, &account)?;
+                let (cli, account) = self.signing_in(command)?;
+                self.signins.cancel(cli, &account).await;
                 Ok(json!({"ok":true}))
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,

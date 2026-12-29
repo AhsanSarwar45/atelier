@@ -223,13 +223,12 @@ impl Accounts for MadeUp {
         Ok(())
     }
 
-    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
-        Ok(())
-    }
+    fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
         &SignIn {
             args: &["login"],
+            prepare: None,
             page: "https://example.com/",
             one_time_code: |_| None,
             asks_for_code: Some("type the code here:"),

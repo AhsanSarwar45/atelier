@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for Antigravity's CLI (`agy` 1.6.4), for tests.
+"""A stand-in for Antigravity's CLI (`agy` 1.6.5), for tests.
 
 It needs no network, account or model. Every message has the shape the real
 program sent on 2026-12-27, and it refuses commands, flags and methods the real
@@ -9,8 +9,6 @@ one does not have, so nothing can come to depend on an invented one.
   keyring.json   the one system keyring entry, `{"email", "plan"}`, shared by
                  every account folder as the real one is
   keyring.locked the keyring is locked while this is there
-  keyring.gone   the user is logged out of the desktop while this is there
-  new.paused     a new chat is not opened while this is there
   usage.json     the answer of `agy usage --json`, when the test sets one
   version        the installed version; `update` installs `version.next`
   log.jsonl      one line for each start and each thing that happened, with the
@@ -334,8 +332,6 @@ class Server:
         return options
 
     def new(self, params, _):
-        while (FAKE / 'new.paused').exists():
-            time.sleep(0.05)
         session = str(uuid.uuid4())
         return self.opened(session, Saved(self.account, session, params.get('cwd') or ''), params, 'new')
 
@@ -884,7 +880,7 @@ def main():
     elif command == 'usage' and args[1:] in (['--json'], ['--output-format', 'json']):
         log(event='usage', email=account.email())
         if not account.who():
-            fail('not signed in; run agy login')
+            fail('Please sign in to view account usage. Launch the CLI without arguments to sign in.')
         print(json.dumps(usage_now()))
     elif command == 'conversations':
         conversations(account, args[1:])

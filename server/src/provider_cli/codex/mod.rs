@@ -255,9 +255,7 @@ impl Accounts for Codex {
         Ok(())
     }
 
-    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
-        Ok(())
-    }
+    fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
         &signin::SIGN_IN
