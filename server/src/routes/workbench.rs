@@ -3121,8 +3121,16 @@ async fn command(
     Ok(Json(owner_command(&state, command).await?))
 }
 
-/// Carry out a command of the user, sent by any of this app's pages.
-pub(crate) async fn owner_command(state: &WorkbenchState, mut command: Command) -> Result<Value, String> {
+/// Carry out a command of the user, sent by any of this app's pages. It is
+/// carried out to its end also when the page stops waiting for the reply.
+pub(crate) async fn owner_command(state: &WorkbenchState, command: Command) -> Result<Value, String> {
+    let state = state.clone();
+    tokio::spawn(async move { carry_out(&state, command).await })
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value, String> {
     use crate::workbench::protocol::CommandKind;
     // A chat with no topic gets one before it works on the message, and
     // reads what it was filed under in that same message.
@@ -3148,17 +3156,7 @@ pub(crate) async fn owner_command(state: &WorkbenchState, mut command: Command) 
         },
         _ => false,
     };
-    // An answer can start the chat's agent, and what is left of it must not end
-    // with a browser that stops waiting: the message would be sent and its
-    // question or plan left open.
-    let reply = if matches!(command.kind, CommandKind::QuestionAnswer | CommandKind::PlanRespond) {
-        let (state, command) = (state.clone(), command.clone());
-        tokio::spawn(async move { execute_for_owner(&state, &command).await })
-            .await
-            .map_err(|error| error.to_string())??
-    } else {
-        execute_for_owner(state, &command).await?
-    };
+    let reply = execute_for_owner(state, &command).await?;
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::stopped_by_owner(state, session).await;
