@@ -103,7 +103,7 @@ export function SoundOff({ player, always }: { player: Player; always: boolean }
   const off = usePlayer(player, (state) => state.muted || state.volume === 0);
   if (!off) return null;
   return (
-    <MediaButton label="Unmute" onClick={player.toggleMuted} className={cn(ON_BLACK.box, 'absolute left-2 top-2 sm:left-3 sm:top-3', !always && 'hidden [@media(pointer:coarse)]:inline-flex')}>
+    <MediaButton label="Unmute" onClick={player.toggleMuted} className={cn(ON_BLACK.box, !always && 'hidden [@media(pointer:coarse)]:inline-flex')}>
       <VolumeX />
     </MediaButton>
   );

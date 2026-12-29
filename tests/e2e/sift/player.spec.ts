@@ -157,6 +157,11 @@ test('an update waits while a video page is open', async ({ page, request }) => 
   sockets.splice(0).forEach((close) => close());
   await expect(button(page, 'Reload')).toBeVisible({ timeout: 20_000 });
   await playing(page);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('sift-bar').and(page.locator(':visible'))).toHaveCount(0);
+  await expect(button(page, 'Reload'), 'a phone offers it too').toBeInViewport();
+  await page.setViewportSize(desktop);
   expect(await marked(), 'the video page was not reloaded').toBe(1);
   named = 0;
   await page.goto('/sift?view=all');

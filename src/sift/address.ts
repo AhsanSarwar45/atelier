@@ -1,11 +1,14 @@
 /** The address of Sift's lists: the open section and what was chosen in it. */
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 
-import { openedByName } from '@/sift/list';
+import { drawnAlready, openedByName } from '@/sift/list';
+
+export const LISTS = '/sift';
+export const VIDEO = '/sift/video';
 
 export const VIEWS = ['forYou', 'all', 'library', 'creators', 'topics'] as const;
 export type View = (typeof VIEWS)[number];
@@ -34,23 +37,29 @@ export function hrefOf(address: Partial<Address>): string {
   if (address.view && address.view !== 'forYou') params.set('view', address.view);
   for (const name of CHOICES) if (address[name]) params.set(name, address[name]);
   const text = params.toString();
-  return text ? `/sift?${text}` : '/sift';
+  return text ? `${LISTS}?${text}` : LISTS;
 }
 
 /**
  * The address as the page draws it. It is kept here and written to the browser,
  * so that a section changes in the same frame as the press; the router's own
- * state follows behind and is taken over only when it has caught up.
+ * state follows behind and is taken over only when it has caught up. On a phone
+ * the lists stay under an open video, whose address is not theirs.
  */
 export function useAddress() {
   const params = useSearchParams();
+  const here = usePathname() !== VIDEO;
   const [address, setAddress] = useState(() => read(new URLSearchParams(params.toString())));
+  const shown = useRef(address);
+  shown.current = address;
   useEffect(() => {
+    if (!here) return;
     const text = params.toString();
     if (text !== new URLSearchParams(window.location.search).toString()) return;
     const next = read(new URLSearchParams(text));
-    setAddress((now) => (hrefOf(now) === hrefOf(next) ? now : next));
-  }, [params]);
+    if (hrefOf(shown.current) === hrefOf(next)) drawnAlready();
+    else setAddress(next);
+  }, [params, here]);
 
   /** Another section or creator, which Back leaves again. */
   const open = useCallback((next: Partial<Address>) => {

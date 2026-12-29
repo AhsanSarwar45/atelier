@@ -1,7 +1,7 @@
 /** The creators, and the page of one. */
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 
 import Link from 'next/link';
 
@@ -14,13 +14,13 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { VirtualGrid } from '@/components/ui/virtual-grid';
-import { PRODUCT_NAME } from '@/lib/identity';
 import { api, type Creator } from '@/sift/api';
 import { creatorHref, LoadingCards, RaisedCard, ThumbnailImage, thumbnail } from '@/sift/card';
 import { FilterBar, SortPick } from '@/sift/filters';
 import type { Section } from '@/sift/home';
 import { useCreators } from '@/sift/list';
 import { about } from '@/sift/live';
+import { useTitle } from '@/sift/title';
 import { NoResults, NoVideos, VideoList } from '@/sift/videos';
 import { count, SITE } from '@/sift/words';
 import { useSynced } from '@/workbench/synced';
@@ -148,9 +148,7 @@ export function CreatorPage({ address: { creator: key, sort }, open, choose }: S
   const { data: creator, error, refetch } = useSynced(`sift:creator:${key}`, about('videos'), () => api.creator(key), null);
   const query = useMemo(() => ({ view: 'all', creator: key, sort }), [key, sort]);
   const name = creator?.name ?? 'Creator';
-  useEffect(() => {
-    document.title = `${name} | ${PRODUCT_NAME}`;
-  }, [name]);
+  useTitle(name);
   return (
     <>
       <FilterBar>

@@ -190,7 +190,7 @@ test('two taps on a side jump', async ({ page, request }) => {
 
 /// given: a playing video in full screen on a phone
 /// when: a finger slides down and up on the right and on the left half, and two taps are made on a side, and the sound is slid to nothing
-/// then: the right half changes the volume and the left half the brightness of the image, each with a bar of the same length and its value; nothing pauses; one tap shows the controls, with Unmute; outside full screen the image is as it was made, and a finger on it scrolls the page
+/// then: the right half changes the volume and the left half the brightness of the image, each with a bar of the same length and its value; nothing pauses; one tap shows the controls, with Unmute; outside full screen the image is as it was made
 test('slides in full screen change volume and brightness', async ({ page, request }) => {
   await sift(request, { sliding001: { level: 80 } });
   await watch(page, 'sliding001');
@@ -206,9 +206,8 @@ test('slides in full screen change volume and brightness', async ({ page, reques
     bars.push(whole);
   };
 
-  await slideBy(page, 0.8, 60);
+  await slideBy(page, 0.8, -60);
   expect(await volume(), 'outside full screen a slide leaves the volume').toBe(1);
-  await page.evaluate(() => window.scrollTo(0, 0));
 
   // A phone turns by itself when it enters full screen.
   await page.setViewportSize({ width: 844, height: 390 });

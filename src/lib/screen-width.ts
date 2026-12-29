@@ -17,10 +17,12 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export const PHONE_SCREEN = '(max-width: 767px)';
 export const NOT_PHONE_SCREEN = '(min-width: 768px)';
+/** A phone however it is held: turned on its side it is wider than `md`, but has little height. */
+const HANDHELD_SCREEN = `${PHONE_SCREEN}, (max-height: 500px) and (pointer: coarse)`;
 
 export function isPhoneScreen(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.(PHONE_SCREEN).matches);
@@ -49,4 +51,15 @@ export function usePhoneScreen(): boolean {
   }, []);
 
   return phone;
+}
+
+function watchHandheldScreen(heard: () => void) {
+  const watched = window.matchMedia?.(HANDHELD_SCREEN);
+  watched?.addEventListener('change', heard);
+  return () => watched?.removeEventListener('change', heard);
+}
+
+/** Whether this is a phone, upright or on its side, for a screen that is laid out for one in both. */
+export function useHandheldScreen(): boolean {
+  return useSyncExternalStore(watchHandheldScreen, () => Boolean(window.matchMedia?.(HANDHELD_SCREEN).matches), () => false);
 }
