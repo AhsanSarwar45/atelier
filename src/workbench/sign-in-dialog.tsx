@@ -383,7 +383,7 @@ export function ChatSignIn(): ReactNode {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
-            ? `Signed in to ${profile.name}. Send your message again to continue.`
+            ? `Signed in to ${profile.name}.`
             : `The ${name} account “${profile.name}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (

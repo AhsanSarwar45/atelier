@@ -1,7 +1,8 @@
 #!/usr/bin/env -S python3 -I
 """A stand-in for Claude's chat adapter in the tests of Sift's video chats.
 It reports what it was given to world.py. Its reply names a time, and a prompt
-with "slowly" keeps it working for 30 seconds."""
+with "slowly" keeps it working for 30 seconds. With the file ~/signed-out it
+starts no conversation."""
 import json
 import os
 import sys
@@ -46,6 +47,8 @@ for line in sys.stdin:
     if method == "initialize":
         say({"id": number, "result": {"protocolVersion": 1, "authMethods": [], "agentCapabilities": {
             "loadSession": True, "promptCapabilities": {"embeddedContext": True, "image": True}, "sessionCapabilities": {"list": {}, "resume": {}}}}})
+    elif method == "session/new" and os.path.exists(os.path.expanduser("~/signed-out")):
+        say({"id": number, "error": {"code": -32000, "message": "Authentication required"}})
     elif method == "session/new":
         session = f"sift-chat-{os.getpid()}-{number}"
         FOLDERS[session] = given["cwd"]

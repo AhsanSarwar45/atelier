@@ -184,10 +184,13 @@ pub async fn start(Extension(sift): On, Path(id): Path<String>, Json(mut message
     tokio::spawn(begin(sift, id, video, chat, Command { kind: CommandKind::SessionStart, fields }, first)).await.map_err(|error| error.to_string())?
 }
 
-async fn begin(sift: Arc<Sift>, id: String, video: Video, chat: String, start: Command, first: Command) -> Answer {
+async fn begin(sift: Arc<Sift>, id: String, video: Video, chat: String, start: Command, mut first: Command) -> Answer {
     let state = &sift.workbench;
     let begun = async {
-        owner_command(state, start).await?;
+        if owner_command(state, start).await?["signIn"].is_string() {
+            // It goes once the user has signed in, which the chat asks for.
+            first.kind = CommandKind::PromptQueue;
+        }
         state.database().set_session_page(chat.clone(), SessionPage { title: video.shown, href: format!("/sift/video?id={id}") }).await?;
         let now = sift.clock.now();
         sift.store.write(|db| db.execute("INSERT INTO video_chat (chat, video, created) VALUES (?1, ?2, ?3)", params![chat, id, now]).map(drop))?;

@@ -224,7 +224,7 @@ impl Chat {
         session.state = "starting".into();
         let agent = match AcpDriver::connect(self.database.clone(), session, false, &cleared).await {
             Ok(agent) => agent,
-            Err(error) => return self.failed(&error).await,
+            Err(refusal) => return self.failed(&refusal.message).await,
         };
         if let Some(reconcile) = agent.reconciler() {
             *self.standing.lock().await = Standing::Agent(reconcile);

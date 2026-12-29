@@ -12,7 +12,7 @@ use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::reader::Form;
 use crate::provider_cli::tasks::SubagentSettings;
-use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Support};
+use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Refusal, Support};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
@@ -1305,17 +1305,27 @@ pub(in crate::workbench) async fn record_failure(
         )
         .await;
     let first = match signal {
-        Some(signal) => json!({"type":"provider.message", "sessionId":session.id, "seq":0, "at":now(), "signal":signal}),
-        None => json!({"type":"error", "sessionId":session.id, "seq":0, "at":now(), "message":message, "fatal":true, "source":"acp"}),
+        // A message sent to a chat that asks to sign in is refused for the
+        // same reason, and the chat says it once.
+        Some(signal) if says_already(database, &session.id, &signal).await => None,
+        Some(signal) => Some(json!({"type":"provider.message", "sessionId":session.id, "seq":0, "at":now(), "signal":signal})),
+        None => Some(json!({"type":"error", "sessionId":session.id, "seq":0, "at":now(), "message":message, "fatal":true, "source":"acp"})),
     };
     let events = [
         first,
-        json!({"type":"session.state", "sessionId":session.id, "seq":0, "at":now(), "state":state, "label":label}),
+        Some(json!({"type":"session.state", "sessionId":session.id, "seq":0, "at":now(), "state":state, "label":label})),
     ]
     .into_iter()
+    .flatten()
     .filter_map(|value| serde_json::from_value(value).ok())
     .collect();
     let _ = database.append_many(events).await;
+}
+
+/// Whether this condition, in these words, stands in the chat now.
+async fn says_already(database: &ChatDb, session_id: &str, signal: &Value) -> bool {
+    let standing = database.current_notices(session_id.to_string()).await.unwrap_or_default();
+    standing.iter().any(|notice| notice["id"] == signal["id"] && notice["detail"] == signal["detail"])
 }
 
 async fn permission(
@@ -2716,7 +2726,8 @@ impl AcpDriver {
         Ok(())
     }
 
-    pub async fn connect(database: ChatDb, session: Session, create: bool, cleared: &Cleared) -> Result<Self, String> {
+    /// Start the chat's agent. A refusal is in the chat already when it comes back.
+    pub async fn connect(database: ChatDb, session: Session, create: bool, cleared: &Cleared) -> Result<Self, Refusal> {
         let cli = cleared.cli();
         let provider = cli.about().id;
         let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
@@ -2771,7 +2782,7 @@ impl AcpDriver {
             Err(refusal) => {
                 let failure = refusal.sign_in.then(|| Failure::new(Kind::SignIn, refusal.message.clone()).blocking());
                 record_failure(&database, &session, &refusal.message, failure).await;
-                return Err(refusal.message);
+                return Err(refusal);
             }
         };
         let (controls, receiver) = mpsc::unbounded_channel();
@@ -3730,8 +3741,9 @@ impl AcpDriver {
             .map_err(|_| ("ACP adapter stopped during initialization".to_string(), None))
             .and_then(|result| result);
         if let Err((message, failure)) = initialized {
+            let sign_in = failure.as_ref().is_some_and(|failure| failure.kind == Kind::SignIn);
             record_failure(&database, &session, &message, failure).await;
-            return Err(message);
+            return Err(Refusal { message, sign_in });
         }
         let session = database
             .get_session(session.id.clone())

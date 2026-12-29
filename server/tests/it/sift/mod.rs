@@ -254,6 +254,17 @@ impl Sift {
         self.good("GET", path, Value::Null).await
     }
 
+    /// The chat as a window that opens it now draws it.
+    pub async fn drawn(&self, chat: &str) -> Value {
+        let address = format!("http://127.0.0.1:{}/api/workbench/events?session={chat}", self.port);
+        let mut events = reqwest::get(address).await.unwrap();
+        let mut told = String::new();
+        while !told.contains("\n\n") {
+            told += &String::from_utf8(events.chunk().await.unwrap().expect("the chat").to_vec()).unwrap();
+        }
+        serde_json::from_str(told.lines().find_map(|line| line.strip_prefix("data: ")).unwrap()).unwrap()
+    }
+
     pub async fn post(&self, path: &str, body: Value) -> Value {
         self.good("POST", path, body).await
     }

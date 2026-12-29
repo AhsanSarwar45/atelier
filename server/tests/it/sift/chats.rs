@@ -52,6 +52,21 @@ async fn the_agent_knows_the_video_and_the_time() {
     assert!(second.contains("0:12") && second.contains("Nobody expected that."), "{second}");
 }
 
+/// given: an account nobody is signed in to
+/// when: the first message about a video is sent
+/// then: the chat is there and asks for the sign-in, and the message waits in it
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_message_waits_for_the_sign_in() {
+    let app = watched().await;
+    std::fs::write(app.folder("home/signed-out"), "").unwrap();
+    let chat = app.post("videos/yt:chatted001/chats", json!({"text": "What does he mean?", "at": 7})).await["id"].as_str().unwrap().to_string();
+    assert_eq!(app.get("videos/yt:chatted001/chats").await[0]["id"], chat);
+    let drawn = app.drawn(&chat).await;
+    assert!(drawn["queued"].to_string().contains("What does he mean?"), "{drawn}");
+    assert!(drawn["items"].as_array().unwrap().iter().any(|item| item["signal"]["kind"] == "authentication"), "{drawn}");
+    assert_eq!(app.asked(json!({"kind": "agent", "what": "session/prompt"})).await.len(), 0);
+}
+
 /// given: a video with a chat
 /// when: another one is started
 /// then: both are listed with the video, and both are in the Sift project

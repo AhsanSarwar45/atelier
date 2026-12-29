@@ -493,28 +493,37 @@ impl SessionFactory for NativeProviderFactory {
             let notice = (!create && command.at("reload") != true).then_some("Continuing this chat.");
             let brief = command.at("brief")["text"].as_str().filter(|text| !text.is_empty());
             let trust = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
-            let mut driver: Box<dyn ProviderDriver> = match trust {
-                TrustCheck::Cleared(cleared) => {
-                    let driver = super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await?;
-                    if let Some(notice) = notice {
-                        append_notice(&database, &session.id, notice).await?;
+            let mut sign_in = None;
+            let mut driver: Option<Box<dyn ProviderDriver>> = match trust {
+                TrustCheck::Cleared(cleared) => match super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await {
+                    Ok(driver) => {
+                        if let Some(notice) = notice {
+                            append_notice(&database, &session.id, notice).await?;
+                        }
+                        Some(Box::new(driver))
                     }
-                    Box::new(driver)
-                }
+                    // The chat is made and asks to sign in. Its first message
+                    // after that starts its agent.
+                    Err(refusal) if create && refusal.sign_in => {
+                        sign_in = Some(refusal.message);
+                        None
+                    }
+                    Err(refusal) => return Err(refusal.message),
+                },
                 TrustCheck::Ask(question) => {
                     if create {
                         database.create_session(session.clone()).await?;
                         append_started(&database, &session, false).await?;
                     }
-                    Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?)
+                    Some(Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?))
                 }
             };
             let stored = database
                 .get_session(session.id.clone())
                 .await?
                 .unwrap_or(session);
-            match brief {
-                Some(text) if driver.has_agent() => {
+            match (brief, driver.as_mut().filter(|driver| driver.has_agent())) {
+                (Some(text), Some(driver)) => {
                     let prompt = Command {
                         kind: CommandKind::PromptSend,
                         fields: serde_json::Map::from_iter([
@@ -524,14 +533,14 @@ impl SessionFactory for NativeProviderFactory {
                     };
                     driver.command(&prompt).await?;
                 }
-                Some(text) => leave_queued(&database, &stored.id, text, Value::Null).await?,
-                None => {}
+                (Some(text), None) => leave_queued(&database, &stored.id, text, Value::Null).await?,
+                (None, _) => {}
             }
-            Ok(LaunchedSession {
-                session_id: stored.id.clone(),
-                reply: reply(&stored)?,
-                driver: Some(driver),
-            })
+            let mut reply = reply(&stored)?;
+            if let Some(why) = sign_in {
+                reply["signIn"] = json!(why);
+            }
+            Ok(LaunchedSession { session_id: stored.id.clone(), reply, driver })
         })
     }
 }

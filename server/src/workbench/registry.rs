@@ -1396,9 +1396,23 @@ impl WorkbenchRegistry {
                 self.profiles.keep_person(provider, &added.id, standing.who())?;
             }
         }
-        self.retire_idle_on_account(provider, account.id()).await;
+        let waiting = self.retire_idle_on_account(provider, account.id()).await;
         self.login_changed(provider, &account, true);
+        self.send_waiting(waiting);
         Ok(())
+    }
+
+    /// Send the message each of these chats has waiting. Their agents start
+    /// for it, so nobody waits for this.
+    fn send_waiting(self, chats: Vec<String>) {
+        tokio::spawn(async move {
+            for session_id in chats {
+                let fields = serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]);
+                if let Err(error) = self.execute(&Command { kind: CommandKind::PromptPush, fields }).await {
+                    tracing::warn!(chat = session_id, %error, "a waiting message could not be sent after signing in");
+                }
+            }
+        });
     }
 
     fn login_changed(&self, provider: &str, account: &Account, signed_in: bool) {
@@ -1841,7 +1855,10 @@ impl WorkbenchRegistry {
     /// disk. Retiring keeps the conversation, so the next message attaches a
     /// new process that resumes it on the new login. A chat mid-answer is left
     /// alone; it is not the one that failed.
-    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) {
+    ///
+    /// Answers the chats whose first message has waited for the sign-in.
+    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) -> Vec<String> {
+        let mut waiting = Vec::new();
         let chosen = (profile_id != super::profiles::SYSTEM).then(|| profile_id.to_string());
         let mut ids: Vec<String> = self.drivers.read().await.keys().cloned().collect();
         ids.extend(self.database.chats_told_to_sign_in().await.unwrap_or_default());
@@ -1864,8 +1881,11 @@ impl WorkbenchRegistry {
             // Every chat whose transcript still asks to sign in to this
             // account, attached or not: its notice is cleared here, and the
             // chat says what to do now.
-            let _ = self.after_signing_in(&session, profile_id).await;
+            if self.after_signing_in(&session, profile_id).await == Ok(true) {
+                waiting.push(session_id);
+            }
         }
+        waiting
     }
 
     /// Providers can assign their own condition IDs. Resolve each outstanding
@@ -1885,11 +1905,15 @@ impl WorkbenchRegistry {
             .collect()
     }
 
-    async fn after_signing_in(&self, session: &crate::workbench::store::Session, profile_id: &str) -> Result<(), String> {
+    /// Whether the chat's first message waits to be sent now.
+    async fn after_signing_in(&self, session: &crate::workbench::store::Session, profile_id: &str) -> Result<bool, String> {
         let mut events = self.sign_in_resolutions(&session.id).await?;
         if events.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
+        // Without a conversation of its provider it has not failed a message:
+        // it was made while the account was signed out.
+        let begun = session.external_id.is_some();
         let name = self
             .profiles
             .list(&session.provider)
@@ -1901,7 +1925,7 @@ impl WorkbenchRegistry {
         // the app talking about itself and starts hidden.
         let notice: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"notice", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
-            "text":format!("Signed in to {name}. Send your message again to continue."),
+            "text":if begun { format!("Signed in to {name}. Send your message again to continue.") } else { format!("Signed in to {name}.") },
             "family":"background", "audience":"you"
         }))
         .map_err(|error| error.to_string())?;
@@ -1912,7 +1936,7 @@ impl WorkbenchRegistry {
         .map_err(|error| error.to_string())?;
         events.extend([notice, state]);
         self.database.append_many(events).await?;
-        Ok(())
+        Ok(!begun && !self.database.queued_messages(session.id.clone()).await?.is_empty())
     }
 
     /// Move the next turn to another login, or to another provider, while

@@ -114,12 +114,9 @@ async fn start(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Res
             fields.insert(key.into(), json!(value));
         }
     }
-    let reply = state
-        .registry
-        .execute(&Command { kind: CommandKind::SessionStart, fields })
+    let reply = super::start_unattended(state, fields)
         .await
         .map_err(|error| ApiError::from(format!("the worker could not be started: {error}")))?;
-    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(id.as_str()) {
         return Err(format!("the worker came back without its id: {reply}").into());
     }

@@ -3199,6 +3199,20 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
     Ok(reply)
 }
 
+/// Start a chat for a worker or a workflow, which nobody has open. One whose
+/// account is signed out is kept, with its card to sign in, but it has not
+/// started for whoever asked.
+async fn start_unattended(state: &WorkbenchState, fields: serde_json::Map<String, Value>) -> Result<Value, String> {
+    use crate::workbench::protocol::CommandKind;
+    let reply = state.registry.execute(&Command { kind: CommandKind::SessionStart, fields }).await;
+    state.publish_external_sessions().await;
+    let reply = reply?;
+    match reply["signIn"].as_str() {
+        Some(why) => Err(why.into()),
+        None => Ok(reply),
+    }
+}
+
 /// Remove a chat that was started for something that then failed: close it if
 /// it is running, then delete it as the user's own delete does, or, where that
 /// is refused, the app's copy of it.
