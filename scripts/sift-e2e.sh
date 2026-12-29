@@ -23,8 +23,9 @@ export ATELIER_BINARY="${ATELIER_BINARY:-$target/sift-e2e/atelier}"
   sources="$(git ls-files -co --exclude-standard -- src public server/src server/build.rs server/Cargo.toml server/Cargo.lock package.json next.config.js \
     | while read -r file; do [ -f "$file" ] && sha256sum "$file"; done | sha256sum)"
   if [ "$ATELIER_BINARY" = "$target/sift-e2e/atelier" ] && [ "$(cat "$ATELIER_BINARY.sources" 2>/dev/null)" != "$sources" ]; then
-    npm run build
-    cargo build --manifest-path server/Cargo.toml
+    # A compiler cache that a build starts keeps running. It must not inherit the lock.
+    npm run build 9>&-
+    cargo build --manifest-path server/Cargo.toml 9>&-
     mkdir -p "$target/sift-e2e"
     cp "$target/debug/atelier" "$ATELIER_BINARY.new"
     mv "$ATELIER_BINARY.new" "$ATELIER_BINARY"

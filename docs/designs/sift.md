@@ -431,7 +431,7 @@ effort.
 - Sift also obeys the account's stop level in Settings > Usage limits.
 - The share depends on the account. Settings shows it with the number of videos
   behind it, and scoring pauses by itself at the 5%.
-- One video used between $1.70 and $3.10 at API prices in real runs with Opus and
+- One video used between $1.70 and $4.20 at API prices in real runs with Opus and
   high effort, nearly all of it for the two web checks. The weekly limit therefore
   decides how many videos are scored, and not the daily limit. A user who wants more
   scores raises the 5% or chooses a smaller model or a lower effort.

@@ -58,7 +58,7 @@ the click.
 | Seeking, YouTube, 12 jumps | 1.2 s | 0.12 s | 0.09 s |
 | Seeking, Bilibili, 12 jumps | 1.2 s | 0.27 s | 0.38 s |
 | English audio after seeking, 3 videos, 12 jumps | 2.5 s | 1.64 s | 1.60 s |
-| Scoring one video, with the web checks | 20 minutes | 52–72 s, from the design, without a web check | see Scoring |
+| Scoring one video, with the web checks | 20 minutes | 52–72 s, from the design, without a web check | 7.6 min, 4.7 to 10.4 min |
 | Extra memory in the server while Sift is idle | 50 MB | 109 MB, whole app | 10.5 MB |
 | Memory of the speech program | 3 GB, 0 MB when idle | 2.5 GB, never freed | 2.9 GB for a 3.5-hour video, 0 MB when idle |
 | JavaScript added to other pages while disabled | 0.002 MB | not applicable | 0.0009 MB |

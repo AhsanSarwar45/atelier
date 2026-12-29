@@ -87,5 +87,24 @@
     "rows_without_a_result": 0,
     "budgets_missed": 0,
     "old_folders_unchanged": true
+  },
+  "scoring": {
+    "date": "2026-12-29",
+    "how": "A news report, a political interview and a video about industry, scored with Opus and high effort in a disposable instance. Every verdict was read against the rules under \"What counts as evidence\" in sift.md. None rests on a news report, an opinion, a rating, or on what a government or a company asserts about others. The rule for a speaker's own work was added after the first video; with it, the main claim of the interview went from \"confirmed\" to \"partly\". opened_pages counts a page once per video.",
+    "videos": 3,
+    "claims": 18,
+    "verdicts_against_the_rules": 0,
+    "opened_pages": 55,
+    "minutes": [
+      4.7,
+      7.6,
+      10.4
+    ],
+    "minutes_median": 7.6,
+    "cost_at_api_prices": [
+      1.71,
+      2.94,
+      4.16
+    ]
   }
 }
