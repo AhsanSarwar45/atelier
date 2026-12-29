@@ -235,6 +235,8 @@ test('a merge permission request is pinned and allowed from its pin', async ({ p
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
   await expect(asked).toHaveCount(1);
   await expect(page.getByTestId('project-waiting').first()).toHaveText('1');
+  // A question starts folded to its line; the user opens it to answer.
+  await asked.locator('[aria-expanded="false"]').first().click();
   await asked.getByRole('radio', { name: /Read it from the environment/ }).click();
   await asked.getByRole('button', { name: /^(Submit|Send|Answer)/ }).click();
   await expect(page.getByTestId('waiting-bar')).toHaveCount(0, { timeout: 30_000 });
