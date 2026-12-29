@@ -106,12 +106,12 @@ describe('the tray of chats that need input', () => {
     await waitFor(() => expect(screen.getByTestId('tray-badge')).toHaveAttribute('data-open', 'false'));
   });
 
-  it('separates work that needs action from other updates', async () => {
+  it('separates work that needs action from updates', async () => {
     rows = [ASKING, FINISHED];
     await openTheTray();
 
     expect(screen.getByText('Needs action')).toBeVisible();
-    expect(screen.getByText('Other updates')).toBeVisible();
+    expect(screen.getByText('Updates')).toBeVisible();
     expect(screen.getByText('Waiting chat')).toBeVisible();
     expect(screen.getByText('Finished chat')).toBeVisible();
     expect(screen.getByTestId('tray-count')).toHaveTextContent('2');

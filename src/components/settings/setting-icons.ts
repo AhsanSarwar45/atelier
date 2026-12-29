@@ -69,7 +69,17 @@ const ICONS: Record<string, LucideIcon> = {
   // Notifications
   'This device': Monitor,
   'Needs action': BellRing,
-  'Other updates': Bell,
+  'Permission requests': ShieldQuestion,
+  Questions: MessageCircleQuestion,
+  'Plan approvals': ScrollText,
+  Errors: TriangleAlert,
+  'Task reviews': ClipboardCheck,
+  'Task proposals': ListTodo,
+  'Merge permission': GitMerge,
+  'Root access requests': KeyRound,
+  'Worker requests': Users,
+  'Finished responses': CircleCheck,
+  'High-scoring videos': TrendingUp,
   'Device notifications': Monitor,
   'Test notification': Send,
 

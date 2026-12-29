@@ -29,7 +29,7 @@ export interface AndroidAppStatus {
 
 export type AndroidAppMessage =
   | { type: 'status' | 'switch-server' | 'enable-notifications' | 'notification-settings' | 'allow-background' }
-  | { type: 'preferences'; needsAction: boolean; updates: boolean }
+  | { type: 'preferences'; needsAction: boolean; updates: boolean; off: string[] }
   | { type: 'download'; url: string; name: string };
 
 interface Bridge extends EventTarget {

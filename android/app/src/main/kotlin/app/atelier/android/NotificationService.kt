@@ -150,7 +150,7 @@ class NotificationService : Service() {
 
         private fun listen(onConnected: () -> Unit) {
             val (server, wants) = asked
-            var query = "needsAction=${wants.needsAction}&updates=${wants.updates}"
+            var query = wants.query
             servers.lastHeard(server)?.let { query += "&after=" + URLEncoder.encode(it, "UTF-8") }
             val connection = URL("$server/api/push/listen?$query").openConnection() as HttpURLConnection
             open = connection

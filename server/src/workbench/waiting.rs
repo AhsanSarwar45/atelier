@@ -288,6 +288,15 @@ fn proposals(connection: &Connection, project: Option<&str>) -> rusqlite::Result
 /// (`status::resolve`). A question can be answered whether or not its agent
 /// still runs (`WorkbenchRegistry::answer_question`).
 fn asks(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
+    asks_of(connection, project, None)
+}
+
+/// The kind of the latest request chat `session` waits on, if any.
+pub fn open_ask(connection: &Connection, session: &str) -> rusqlite::Result<Option<String>> {
+    Ok(asks_of(connection, None, Some(session))?.pop().map(|ask| ask.kind))
+}
+
+fn asks_of(connection: &Connection, project: Option<&str>, session: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
     let mut statement = connection.prepare(
         "SELECT s.project_id, s.id, i.json,
                 COALESCE(CASE WHEN n.since_state = s.state THEN n.since END, s.last_active_at)
@@ -296,11 +305,11 @@ fn asks(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<
            CROSS JOIN transcript_item i
              ON i.session_id = s.id AND i.item_key >= k.kind || ':' AND i.item_key < k.kind || ';'
            LEFT JOIN session_notice n ON n.session_id = s.id
-          WHERE (s.state = 'waiting_permission' OR k.kind = 'question') AND (?1 IS NULL OR s.project_id = ?1)
+          WHERE (s.state = 'waiting_permission' OR k.kind = 'question') AND (?1 IS NULL OR s.project_id = ?1) AND (?2 IS NULL OR s.id = ?2)
           ORDER BY i.position",
     )?;
     let rows: Vec<(String, String, String, String)> = statement
-        .query_map([project], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+        .query_map([project, session], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows
         .into_iter()

@@ -9,25 +9,12 @@ use std::sync::Mutex;
 
 use tokio::sync::mpsc;
 
-use super::Note;
+use super::{Note, Wants};
 
 /// Notes a phone may have waiting before it counts as gone.
 const UNSENT: usize = 64;
 /// Notes kept for a phone that is away and that the tray does not list.
 const KEPT: usize = 50;
-
-/// Which of the two kinds a phone asked for.
-#[derive(Clone, Copy, Debug)]
-pub struct Wants {
-    pub needs_action: bool,
-    pub updates: bool,
-}
-
-impl Wants {
-    pub fn wants(&self, note: &Note) -> bool {
-        if note.needs_action { self.needs_action } else { self.updates }
-    }
-}
 
 struct Phone {
     wants: Wants,
@@ -88,7 +75,7 @@ impl Phones {
 mod tests {
     use super::*;
 
-    const ALL: Wants = Wants { needs_action: true, updates: true };
+    const ALL: Wants = Wants { needs_action: true, updates: true, off: None };
 
     fn a_note(title: &str, in_tray: bool) -> Note {
         Note {
@@ -97,6 +84,7 @@ mod tests {
             href: "/".into(),
             tag: None,
             at: "2026-12-29T10:00:00Z".into(),
+            kind: "finished".into(),
             needs_action: false,
             in_tray,
         }

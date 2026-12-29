@@ -45,6 +45,8 @@ export interface Notification {
   /** Always a real project's name: a chat that cannot be named is not a row. */
   projectName: string;
   state: string;
+  /** Which kind of notification this is (`notification-kinds.ts`). */
+  kind: string;
   /** What this row says, in the user's words rather than a state name. */
   says: string;
   href: string;
@@ -99,7 +101,8 @@ export function useNotifications(): {
    * the two alike reads the first real answer as a whole screenful of news.
    */
   loaded: boolean;
-  clear: () => Promise<void>;
+  /** Mark these rows as read: the ones the user was shown. */
+  clear: (shown: Notification[]) => Promise<void>;
 } {
   const sessions = useLiveSessions();
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -139,18 +142,18 @@ export function useNotifications(): {
     void load();
   }, [load, standing, waiting]);
 
-  const clear = useCallback(async () => {
+  const clear = useCallback(async (shown: Notification[]) => {
     // Cleared against the states the user was actually shown, not the states
     // as they stand when the request lands: a chat that moved on in between is
     // still unread, which is the safe way to be wrong.
-    const seen = notifications.map((n) => ({ id: n.id, state: n.state, item: n.item }));
-    setNotifications([]);
+    const seen = shown.map((n) => ({ id: n.id, state: n.state, item: n.item }));
+    setNotifications((rows) => rows.filter((row) => !shown.some((one) => one.key === row.key)));
     try {
       await markRead(seen);
     } finally {
       await load();
     }
-  }, [notifications, load]);
+  }, [load]);
 
   return { notifications, loaded, clear };
 }

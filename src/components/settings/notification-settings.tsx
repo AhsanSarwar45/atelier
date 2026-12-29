@@ -15,6 +15,7 @@ import {
   useTestNotification,
 } from '@/workbench/android-app';
 import { thisDeviceIsSubscribed } from '@/workbench/device-push';
+import { NEEDS_ACTION, type NotificationKind, UPDATES } from '@/workbench/notification-kinds';
 import {
   disableDeviceNotifications,
   enableDeviceNotifications,
@@ -25,31 +26,38 @@ import {
 const ON = 'On, even when Atelier is closed';
 
 export function NotificationSettings() {
-  const { preferences, save } = useNotificationPreferences();
   const insideApp = useInsideAndroidApp();
-
-  const choose = (key: 'needsAction' | 'updates', checked: boolean) => {
-    const next = { ...preferences, [key]: checked };
-    save(next);
-    // The server pushes by what it was last told, so the checkboxes have to
-    // reach it too, not only this browser's storage.
-    void resendDevicePreferences(next);
-  };
-
   return <>
-    <SettingsGroup>
-      <SettingRow label="Needs action" description="Permission requests and errors" htmlFor="notify-action">
-        <Checkbox id="notify-action" checked={preferences.needsAction} onCheckedChange={(v) => choose('needsAction', v === true)} />
-      </SettingRow>
-      <SettingRow label="Other updates" description="Chats that finished" htmlFor="notify-updates">
-        <Checkbox id="notify-updates" checked={preferences.updates} onCheckedChange={(v) => choose('updates', v === true)} />
-      </SettingRow>
+    <SettingsGroup title="Needs action">
+      <KindRows kinds={NEEDS_ACTION} />
+    </SettingsGroup>
+    <SettingsGroup title="Updates" icon={<Bell />}>
+      <KindRows kinds={UPDATES} />
     </SettingsGroup>
     <SettingsGroup title="This device">
       {insideApp ? <AppRow /> : <BrowserRow />}
       <TestRow />
     </SettingsGroup>
   </>;
+}
+
+function KindRows({ kinds }: { kinds: NotificationKind[] }) {
+  const { preferences, save } = useNotificationPreferences();
+
+  const choose = (kind: string, checked: boolean) => {
+    const others = preferences.off.filter((one) => one !== kind);
+    const next = { ...preferences, off: checked ? others : [...others, kind] };
+    save(next);
+    // The server pushes by what it was last told, so the checkboxes have to
+    // reach it too, not only this browser's storage.
+    void resendDevicePreferences(next);
+  };
+
+  return kinds.map(({ kind, label, description }) => (
+    <SettingRow key={kind} label={label} description={description} htmlFor={`notify-${kind}`}>
+      <Checkbox id={`notify-${kind}`} checked={!preferences.off.includes(kind)} onCheckedChange={(checked) => choose(kind, checked === true)} />
+    </SettingRow>
+  ));
 }
 
 function BrowserRow() {

@@ -26,9 +26,9 @@ vi.mock('@/workbench/notification-preferences', async () => {
     ...real,
     showDeviceNotification: (...args: unknown[]) => shown(...args),
     // The user has device notifications on; that is the setting under test.
-    readNotificationPreferences: () => ({ needsAction: true, updates: true, device: true }),
+    readNotificationPreferences: () => ({ off: ['worker'], device: true }),
     useNotificationPreferences: () => ({
-      preferences: { needsAction: true, updates: true, device: true },
+      preferences: { off: ['worker'], device: true },
       save: vi.fn(),
     }),
   };

@@ -126,6 +126,63 @@ async fn a_phone_hears_only_the_kinds_it_asked_for() {
     phone.hears_nothing("a finished chat was announced to a phone that disabled other updates").await;
 }
 
+/// `off` lists the kinds that are off, as the settings page saves them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_not_sent_a_kind_that_is_off() {
+    let app = with_a_project().await;
+    let mut without = Phone::listens(&app, "?off=finished,review").await;
+    let mut with = Phone::listens(&app, "?off=review").await;
+    let mut chat = app.chat().await;
+    chat.send("hello").await;
+    chat.rest().await;
+    assert_eq!(with.note().await["body"], "Response ready");
+    without.hears_nothing("a finished response was announced to a phone with that kind off").await;
+}
+
+/// A worker's end is its orchestrator's to hear: only the orchestrator's own
+/// reply reaches the user.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_hears_the_orchestrator_and_not_its_worker() {
+    let app = with_a_project().await;
+    let mut phone = Phone::listens(&app, "").await;
+    let mut orchestrator = app.chat_with(json!({"workers": {"provider": crate::agy_app::PROVIDER}})).await;
+    let started = app
+        .post("/api/workbench/workers", json!({"action": "start", "session": orchestrator.id, "title": "Login form", "text": "hello"}))
+        .await;
+    let worker = started["workerId"].as_str().unwrap_or_else(|| panic!("no worker: {started}")).to_string();
+    // The report of the worker's end starts the orchestrator's turn.
+    orchestrator.rest().await;
+    let note = phone.note().await;
+    let href = note["href"].as_str().unwrap_or_default();
+    assert!(!href.contains(&worker), "the worker's end was announced to the user: {note}");
+    assert!(href.contains(&orchestrator.id), "{note}");
+    phone.hears_nothing("the worker's end was announced to the user").await;
+}
+
+/// The orchestrator hears that its worker waits, so the user does only after
+/// enabling worker requests.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workers_request_reaches_only_a_phone_that_enabled_them() {
+    let app = with_a_project().await;
+    // No `off` is the default, and a list without `worker` enables them.
+    let mut default = Phone::listens(&app, "?updates=false").await;
+    let mut enabled = Phone::listens(&app, "?off=finished").await;
+    let orchestrator = app.chat_with(json!({"workers": {"provider": crate::agy_app::PROVIDER}})).await;
+    let started = app
+        .post("/api/workbench/workers", json!({"action": "start", "session": orchestrator.id, "title": "Login form", "text": "SCENE-WORK"}))
+        .await;
+    let worker = started["workerId"].as_str().unwrap_or_else(|| panic!("no worker: {started}")).to_string();
+    let note = enabled.note().await;
+    assert!(note["href"].as_str().unwrap_or_default().contains(&worker) && note["needsAction"] == true, "{note}");
+    // The worker's report quotes its scene, so the orchestrator asks for a
+    // permission of its own, which is the user's to hear.
+    while let Some((_, note)) = default.frame(QUIET).await {
+        let href = note["href"].as_str().unwrap_or_default();
+        assert!(!href.contains(&worker), "a worker's request was announced by default: {note}");
+        assert!(href.contains(&orchestrator.id), "{note}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_test_notification_reaches_every_phone() {
     let app = with_a_project().await;

@@ -16,8 +16,10 @@
 use crate::db::Database;
 use crate::provider_cli;
 use crate::workbench::actor::ChatDb;
+use crate::workbench::store::Session;
+use crate::workbench::waiting::{self, Noticed, Waiting};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A chat stopped for the user: the front end's `waitsOnYou`, in Rust.
 pub fn waits_on_you(state: &str) -> bool {
@@ -35,11 +37,62 @@ pub fn worth_announcing(state: &str) -> bool {
 }
 
 /// The words the bell would use, so a phone and the page say the same thing.
-pub fn wording(state: &str) -> &'static str {
-    match state {
-        "waiting_permission" => "permission to use a tool",
-        "errored" => "it stopped with an error",
+/// `ask` is the kind of the open request a waiting chat has, when it is known.
+pub fn wording(state: &str, ask: Option<&str>) -> &'static str {
+    match (state, ask) {
+        ("waiting_permission", Some("question")) => "question to answer",
+        ("waiting_permission", Some("plan")) => "plan to approve",
+        ("waiting_permission", _) => "permission to use a tool",
+        ("errored", _) => "it stopped with an error",
         _ => "Response ready",
+    }
+}
+
+/// Who hears about a chat.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Listener {
+    User,
+    /// A worker's orchestrator, which is sent everything the worker reports.
+    /// The user is told only that the worker waits, and only if they enabled
+    /// the `worker` kind.
+    Orchestrator,
+    /// A watcher's own chat reports in the chat it watches.
+    Nobody,
+}
+
+/// A worker whose orchestrator was deleted reports to the user, because no one
+/// else hears of it.
+fn listener(session: &Session, exists: impl Fn(&str) -> bool) -> Listener {
+    if session.is_watcher_chat() {
+        Listener::Nobody
+    } else if session.is_worker() && session.parent_session_id.as_deref().is_some_and(exists) {
+        Listener::Orchestrator
+    } else {
+        Listener::User
+    }
+}
+
+/// The kind of notification a chat in `state` is, by the names in
+/// `tests/fixtures/notification-kinds.json`. `None` when it is not the user's
+/// to hear.
+fn chat_kind<'a>(listener: Listener, state: &str, ask: Option<&'a str>) -> Option<&'a str> {
+    match (listener, state) {
+        (Listener::Nobody, _) => None,
+        (Listener::Orchestrator, "waiting_permission") => Some("worker"),
+        (Listener::Orchestrator, _) => None,
+        (Listener::User, "waiting_permission") => Some(ask.unwrap_or("permission")),
+        (Listener::User, "errored") => Some("error"),
+        (Listener::User, _) => Some("finished"),
+    }
+}
+
+/// The kind of notification a waiting item is. A plan change is a proposal too.
+fn item_kind(listener: Listener, item: &Waiting) -> Option<&str> {
+    match listener {
+        Listener::Nobody => None,
+        Listener::Orchestrator => Some("worker"),
+        Listener::User if item.kind == "amend" => Some("proposal"),
+        Listener::User => Some(&item.kind),
     }
 }
 
@@ -121,6 +174,10 @@ pub struct Row {
     /// not a row at all, which is why there is no "unknown" to spell here.
     pub project_name: String,
     pub state: String,
+    /// Which kind of notification this is, by the names in
+    /// `tests/fixtures/notification-kinds.json`. Each device chooses the kinds
+    /// it wants.
+    pub kind: String,
     /// What this row says, in the user's words rather than a state name.
     pub says: String,
     pub href: String,
@@ -182,6 +239,14 @@ pub async fn worth_saying(
     let names = nameable(projects, include_test)?;
     let notices = chats.notices().await?;
     let sessions = chats.list_sessions(None).await?;
+    let items = waiting::all(chats, None).await?;
+    // The items are the oldest first, so the latest request is the one kept.
+    let asks: HashMap<&str, &str> = items
+        .iter()
+        .filter(|item| item.ask.is_some())
+        .filter_map(|item| Some((item.session_id.as_deref()?, item.kind.as_str())))
+        .collect();
+    let ids: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
 
     let mut rows: Vec<Row> = sessions
         .iter().filter(|&session| worth_announcing(&session.state)).filter(|&session| {
@@ -192,6 +257,8 @@ pub async fn worth_saying(
         }).cloned()
         .filter_map(|session| {
             let project_name = names.get(&session.project_id)?.clone();
+            let ask = asks.get(session.id.as_str()).copied();
+            let kind = chat_kind(listener(&session, |id| ids.contains(id)), &session.state, ask)?.to_string();
             let at = appeared(
                 notices.get(&session.id),
                 &session.state,
@@ -201,7 +268,8 @@ pub async fn worth_saying(
                 at,
                 href: chat_href(&session.project_id, &session.id),
                 needs_action: waits_on_you(&session.state),
-                says: wording(&session.state).to_string(),
+                says: wording(&session.state, ask).to_string(),
+                kind,
                 name: crate::workbench::chat_name::name_session(&session),
                 key: session.id.clone(),
                 item: None,
@@ -216,7 +284,7 @@ pub async fn worth_saying(
 
     // What waits on the user besides the chats' own questions, newest first
     // among the needs-action rows like everything else, minus what they cleared.
-    let mut items = waiting_rows(chats, &names, &sessions, |_, noticed| !noticed.read).await?;
+    let mut items = waiting_rows(chats, items, &names, &sessions, |noticed| !noticed.read).await?;
     items.reverse();
     rows.splice(0..0, items);
 
@@ -227,21 +295,21 @@ pub async fn worth_saying(
     Ok(rows)
 }
 
-/// The tray's row for each item waiting on the user (`waiting.rs`) in a
-/// project that can be named, oldest first, keeping those `keep` lets through.
+/// The tray's row for each of `items` (`waiting.rs`) in a project that can be
+/// named, in their order, keeping those `keep` lets through.
 ///
 /// The row opens the chat the answer goes back to, and is named by it; an item
 /// no chat is waiting for (a proposal's chat was deleted, say) opens the
 /// project's Tasks tab and is named by the project.
 async fn waiting_rows(
     chats: &ChatDb,
+    items: Vec<Waiting>,
     names: &HashMap<String, String>,
-    sessions: &[crate::workbench::store::Session],
-    keep: impl Fn(&crate::workbench::waiting::Waiting, &crate::workbench::waiting::Noticed) -> bool,
+    sessions: &[Session],
+    keep: impl Fn(&Noticed) -> bool,
 ) -> Result<Vec<Row>, String> {
-    let items = crate::workbench::waiting::all(chats, None).await?;
-    let noticed = chats.read_tasks(|store| crate::workbench::waiting::noticed(store.connection())).await?;
-    let sessions: HashMap<&str, &crate::workbench::store::Session> =
+    let noticed = chats.read_tasks(|store| waiting::noticed(store.connection())).await?;
+    let sessions: HashMap<&str, &Session> =
         sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     Ok(items
         .into_iter()
@@ -252,10 +320,12 @@ async fn waiting_rows(
             let chat = item.session_id.as_deref().and_then(|id| sessions.get(id));
             item.ask.is_none() || chat.is_none_or(|chat| chat.state != "waiting_permission")
         })
-        .filter(|item| keep(item, &noticed.get(&item.key).cloned().unwrap_or_default()))
+        .filter(|item| keep(&noticed.get(&item.key).cloned().unwrap_or_default()))
         .filter_map(|item| {
             let project_name = names.get(&item.project_id)?.clone();
             let chat = item.session_id.as_deref().and_then(|id| sessions.get(id).copied());
+            let listener = chat.map_or(Listener::User, |chat| listener(chat, |id| sessions.contains_key(id)));
+            let kind = item_kind(listener, &item)?.to_string();
             let (id, name, href) = match chat {
                 Some(chat) => (
                     chat.id.clone(),
@@ -277,6 +347,7 @@ async fn waiting_rows(
                 project_id: item.project_id,
                 project_name,
                 state: "waiting".into(),
+                kind,
                 says: item.short,
                 href,
                 needs_action: true,
@@ -299,7 +370,8 @@ async fn waiting_rows(
 pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Result<Vec<Row>, String> {
     let names = nameable(projects, false)?;
     let sessions = chats.list_sessions(None).await?;
-    let mut rows = waiting_rows(chats, &names, &sessions, |_, noticed| !noticed.read && !noticed.announced).await?;
+    let items = waiting::all(chats, None).await?;
+    let mut rows = waiting_rows(chats, items, &names, &sessions, |noticed| !noticed.read && !noticed.announced).await?;
     rows.retain(|row| !row.silent);
     Ok(rows)
 }
@@ -310,7 +382,8 @@ pub async fn waiting_worth_pushing(chats: &ChatDb, projects: &Database) -> Resul
 /// The same three questions `worth_saying` asks of the whole board, asked of
 /// one chat, so a phone and the page can never disagree about what is news:
 /// is this state worth a word at all, has the user already been told it, and
-/// is the chat in a project they are still working in.
+/// is it theirs to hear: a chat in a project they are still working in that
+/// reports to them.
 ///
 /// "Already told" is two separate facts, and they are kept apart on purpose.
 /// A chat the user READ in this state needs no push — they have seen it. A chat
@@ -345,12 +418,26 @@ pub async fn worth_pushing(
     let Some(project_name) = names.get(&session.project_id).cloned() else {
         return Ok(None);
     };
+    let has_orchestrator = match session.parent_session_id.clone() {
+        Some(orchestrator) => chats.get_session(orchestrator).await?.is_some(),
+        None => false,
+    };
+    let ask = if state == "waiting_permission" {
+        let id = session.id.clone();
+        chats.read_tasks(move |store| waiting::open_ask(store.connection(), &id)).await?
+    } else {
+        None
+    };
+    let Some(kind) = chat_kind(listener(&session, |_| has_orchestrator), state, ask.as_deref()).map(str::to_string) else {
+        return Ok(None);
+    };
 
     Ok(Some(Row {
         at: appeared(notices.get(session_id), state, &session.last_active_at),
         href: chat_href(&session.project_id, session_id),
         needs_action: waits_on_you(state),
-        says: wording(state).to_string(),
+        says: wording(state, ask.as_deref()).to_string(),
+        kind,
         id: session_id.to_string(),
         key: session_id.to_string(),
         item: None,
@@ -361,6 +448,10 @@ pub async fn worth_pushing(
         silent: false,
     }))
 }
+
+#[cfg(test)]
+#[path = "notice_kinds_tests.rs"]
+mod kinds_tests;
 
 #[cfg(test)]
 mod tests {
@@ -438,9 +529,13 @@ mod tests {
             assert!(!worth_announcing(state), "{state} was announced while nothing waited");
         }
 
-        assert_eq!(wording("waiting_permission"), "permission to use a tool");
-        assert_eq!(wording("errored"), "it stopped with an error");
-        assert_eq!(wording("idle"), "Response ready");
+        assert_eq!(wording("waiting_permission", None), "permission to use a tool");
+        assert_eq!(wording("waiting_permission", Some("permission")), "permission to use a tool");
+        assert_eq!(wording("waiting_permission", Some("question")), "question to answer");
+        assert_eq!(wording("waiting_permission", Some("plan")), "plan to approve");
+        assert_eq!(wording("errored", None), "it stopped with an error");
+        // A question that outlived its reply is not what the reply says.
+        assert_eq!(wording("idle", Some("question")), "Response ready");
     }
 
     /// What a chat is called when nothing has named it.

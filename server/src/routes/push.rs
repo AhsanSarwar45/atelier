@@ -19,7 +19,7 @@ use futures::{stream, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::push::{self, phones::Wants, Note, Registration};
+use crate::push::{self, Note, Registration, Wants};
 use crate::routes::projects::AppState;
 use crate::routes::workbench::WorkbenchState;
 use crate::workbench::notice;
@@ -116,6 +116,9 @@ struct Listening {
     needs_action: bool,
     #[serde(default = "yes")]
     updates: bool,
+    /// The kinds that are off, separated by commas; empty when every kind is
+    /// on. An app from before there were kinds does not send it.
+    off: Option<String>,
 }
 
 /// How often an idle connection says it is still there, which is what tells a
@@ -134,12 +137,13 @@ async fn listen(
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     let failed = |why: String| (StatusCode::INTERNAL_SERVER_ERROR, why);
     let projects = workbench.projects().ok_or_else(|| failed("the projects are not open yet".into()))?;
-    let wants = Wants { needs_action: asked.needs_action, updates: asked.updates };
+    let off = asked.off.map(|off| off.split(',').filter(|kind| !kind.is_empty()).map(str::to_string).collect());
+    let wants = Wants { needs_action: asked.needs_action, updates: asked.updates, off };
     let ready = serde_json::json!({ "at": chrono::Utc::now().to_rfc3339() });
     // Listening starts before the tray is read, so nothing falls between them.
-    let new = projects.phones.listen(wants);
+    let new = projects.phones.listen(wants.clone());
     let missed = match asked.after {
-        Some(after) => missed(&workbench, projects, wants, after).await.map_err(failed)?,
+        Some(after) => missed(&workbench, projects, &wants, after).await.map_err(failed)?,
         None => Vec::new(),
     };
     let told: Vec<_> = missed.iter().map(|note| (note.tag().to_string(), note.at.clone())).collect();
@@ -156,7 +160,7 @@ async fn listen(
 async fn missed(
     workbench: &WorkbenchState,
     projects: &crate::db::Database,
-    wants: Wants,
+    wants: &Wants,
     after: chrono::DateTime<chrono::Utc>,
 ) -> Result<Vec<Note>, String> {
     let rows = notice::worth_saying(workbench.database(), projects, false).await?;
@@ -261,7 +265,7 @@ mod tests {
 
         let devices = push::registrations(&db).unwrap();
         assert_eq!(devices.len(), 1, "the same endpoint was stored twice");
-        assert!(!devices[0].updates, "the second registration did not replace the first");
+        assert!(!devices[0].wants.updates, "the second registration did not replace the first");
     }
 
     #[tokio::test]

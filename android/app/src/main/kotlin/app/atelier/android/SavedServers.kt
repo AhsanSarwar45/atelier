@@ -1,6 +1,7 @@
 package app.atelier.android
 
 import android.content.Context
+import java.net.URLEncoder
 import java.time.DateTimeException
 import java.time.OffsetDateTime
 
@@ -10,7 +11,17 @@ interface Storage {
 }
 
 /** Which notifications the user wants from a server: the checkboxes in Settings > Notifications. */
-data class Wants(val needsAction: Boolean, val updates: Boolean)
+data class Wants(
+    val needsAction: Boolean,
+    val updates: Boolean,
+    /** The kinds that are off, or null while the page has not said, which leaves the choice to the server. */
+    val off: List<String>? = null,
+) {
+    /** What the server is asked for (`/api/push/listen`). */
+    val query: String
+        get() = "needsAction=$needsAction&updates=$updates" +
+            off?.let { "&off=" + URLEncoder.encode(it.joinToString(","), "UTF-8") }.orEmpty()
+}
 
 /** The servers the user connected to, and where the app left off at each. */
 class SavedServers(private val storage: Storage) {
@@ -26,7 +37,7 @@ class SavedServers(private val storage: Storage) {
 
     fun remove(url: String) {
         storage.write(ALL, (all - url).joinToString("\n").ifEmpty { null })
-        // The page's own storage keeps the notification checkboxes, so [WANTS] stays to agree with them.
+        // The page's own storage keeps the notification checkboxes, so [WANTS] and [KINDS] stay to agree with them.
         for (kept in listOf(PAGE, HEARD)) storage.write(kept + url, null)
         if (current == url) storage.write(CURRENT, null)
     }
@@ -50,12 +61,14 @@ class SavedServers(private val storage: Storage) {
 
     fun wants(url: String): Wants {
         val off = storage.read(WANTS + url).orEmpty().split(' ')
-        return Wants(needsAction = "needsAction" !in off, updates = "updates" !in off)
+        val kinds = storage.read(KINDS + url)?.split(',')?.filter { it.isNotEmpty() }
+        return Wants(needsAction = "needsAction" !in off, updates = "updates" !in off, off = kinds)
     }
 
     fun choose(url: String, wants: Wants) {
         val off = listOfNotNull("needsAction".takeIf { !wants.needsAction }, "updates".takeIf { !wants.updates })
         storage.write(WANTS + url, off.joinToString(" ").ifEmpty { null })
+        storage.write(KINDS + url, wants.off?.joinToString(","))
     }
 
     /** Whether Android has asked the user about notifications yet. */
@@ -75,8 +88,10 @@ class SavedServers(private val storage: Storage) {
         private const val ASKED = "asked for notifications"
         private const val PAGE = "page "
         private const val HEARD = "heard "
-        /** The kinds that are off, so nothing stored means that both are on. */
+        /** Which of the two groups are off, so nothing stored means that both are on. */
         private const val WANTS = "off "
+        /** The kinds that are off. Every kind on is stored too, as an empty list. */
+        private const val KINDS = "kinds off "
 
         fun of(context: Context): SavedServers {
             val preferences = context.applicationContext.getSharedPreferences("servers", Context.MODE_PRIVATE)

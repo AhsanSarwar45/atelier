@@ -165,7 +165,9 @@ class MainActivity : Activity(), ServerPage.Owner {
             )
             "allow-background" -> allowBackground()
             "preferences" -> page?.server?.let {
-                servers.choose(it, Wants(message.getBoolean("needsAction"), message.getBoolean("updates")))
+                // A server from before there were kinds does not send them.
+                val off = message.optJSONArray("off")?.let { kinds -> List(kinds.length(), kinds::getString) }
+                servers.choose(it, Wants(message.getBoolean("needsAction"), message.getBoolean("updates"), off))
                 NotificationService.start(this)
             }
             "download" -> page?.server?.let { download(ServerAddress.page(it, message.getString("url")), message.getString("name")) }
