@@ -35,9 +35,8 @@ pub async fn fill(database: ChatDb, session: Session, account: PathBuf) {
         };
         tokio::task::spawn_blocking(look).await.ok().flatten().unwrap_or_default()
     };
-    // A record that tells nothing is in a form that is not known here. The
-    // agent wrote it, so it can still tell the chat.
-    if more && from_record(&database, &session, &account).await == Ok(true) {
+    if more {
+        let _ = from_record(&database, &session, &account).await;
         return;
     }
     if complete_history_choice(&database, &session.id).await == Ok(HistoryChoice::Leave) {
@@ -111,11 +110,10 @@ fn with_served_models(mut menu: Value, session_id: &str, models: Vec<Value>) -> 
     serde_json::from_value(menu).ok()
 }
 
-/// Read a chat from its provider's record. Whether the chat has now what the
-/// record says.
-async fn from_record(database: &ChatDb, session: &Session, account: &Path) -> Result<bool, String> {
+/// Read a chat from its provider's record.
+async fn from_record(database: &ChatDb, session: &Session, account: &Path) -> Result<(), String> {
     let (Some(reader), Some(id)) = (records::of(&session.provider), session.external_id.as_deref()) else {
-        return Ok(false);
+        return Ok(());
     };
     let chat = SavedChat { session, id, account };
     let choice = complete_history_choice(database, &session.id).await?;
@@ -130,19 +128,15 @@ async fn from_record(database: &ChatDb, session: &Session, account: &Path) -> Re
         let size = records::find(&session.provider, account, id).and_then(|record| Some(record.metadata().ok()?.len()));
         follow_from(database, session, size).await?;
     }
-    Ok(true)
+    Ok(())
 }
 
-async fn read_whole(database: &ChatDb, reader: &'static dyn Records, chat: SavedChat<'_>) -> Result<bool, String> {
+async fn read_whole(database: &ChatDb, reader: &'static dyn Records, chat: SavedChat<'_>) -> Result<(), String> {
     let session = chat.session;
     let began = Instant::now();
     let past = match reader.read(chat).await {
-        Ok(Some(past)) if past.events.is_empty() => {
-            append_menu(database, session, past.menu).await?;
-            return Ok(false);
-        }
         Ok(Some(past)) => past,
-        Ok(None) => return Ok(false),
+        Ok(None) => return Ok(()),
         Err(error) => {
             // The chat can still be continued, so it still has its choices.
             if let Ok(menu) = reader.menu(chat).await {
@@ -177,7 +171,7 @@ async fn read_whole(database: &ChatDb, reader: &'static dyn Records, chat: Saved
     let version = reader.version();
     let mut events = Vec::with_capacity(past.events.len() + 3);
     events.push(menu_event(session, past.menu).await?);
-    if database.timeline_count(session.id.clone()).await? > 0 {
+    if !past.events.is_empty() && database.timeline_count(session.id.clone()).await? > 0 {
         events.push(reset_event(&session.id)?);
     }
     events.push(event(session, version, pinned)?);
@@ -195,8 +189,7 @@ async fn read_whole(database: &ChatDb, reader: &'static dyn Records, chat: Saved
     // hiding the only copy, so that the chat went blank on its second open.
     // Before the followed size, which this clears.
     database.mark_imported(session.id.clone()).await?;
-    follow_from(database, session, past.through).await?;
-    Ok(true)
+    follow_from(database, session, past.through).await
 }
 
 async fn follow_from(database: &ChatDb, session: &Session, through: Option<u64>) -> Result<(), String> {

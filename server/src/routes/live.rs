@@ -410,9 +410,6 @@ pub(crate) async fn follow_native_record(
     // second is a database write per chat per quarter second (bw-fbzd.5).
     let mut remembered: Option<i64> = None;
     let mut was_supervised = false;
-    // The record was written anew, and what it says now takes the place of what
-    // the chat has. One that says nothing takes no place.
-    let mut from_the_start = false;
 
     loop {
         tokio::select! {
@@ -434,7 +431,6 @@ pub(crate) async fn follow_native_record(
             let beside_a_driver = supervised || was_supervised;
             was_supervised = supervised;
             if beside_a_driver {
-                from_the_start = false;
                 match reader.notes().yes() {
                     None => {
                         tail.to_end();
@@ -467,7 +463,9 @@ pub(crate) async fn follow_native_record(
                 if state.database().was_driven_here(session.id.clone()).await.unwrap_or(true) {
                     tail.to_end();
                 } else {
-                    from_the_start = true;
+                    if let Ok(reset) = reset_event(&session.id) {
+                        let _ = state.database().append(reset).await;
+                    }
                     tail.seek(0);
                     follower.start_again();
                 }
@@ -485,12 +483,6 @@ pub(crate) async fn follow_native_record(
                     break;
                 }
             };
-            if from_the_start && !events.is_empty() {
-                from_the_start = false;
-                if let Ok(reset) = reset_event(&session.id) {
-                    let _ = state.database().append(reset).await;
-                }
-            }
             for value in events {
                 let Some(event) = record_event(&session.provider, &session.id, session.external_id.as_deref(), value) else { continue };
                 if let Ok(Some(event)) = state.database().append(event).await {

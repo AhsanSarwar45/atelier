@@ -46,6 +46,14 @@ pub fn steps_through(transcript: &Path) -> (Vec<Step>, u64) {
     (steps, place.byte)
 }
 
+/// Whether a step in it is known here. The transcript is the program's own
+/// file, and a later release can write it in another form.
+pub fn is_known(transcript: &Path) -> bool {
+    let Ok(file) = File::open(transcript) else { return false };
+    let mut lines = BufReader::new(file).lines().map_while(Result::ok);
+    lines.any(|line| Step::read(&line).is_some_and(|step| step.kind() != Kind::Other))
+}
+
 /// What the program adds to the message for an agent of a workflow, which it
 /// writes like a message of the user.
 const OF_A_WORKFLOW: &str = "When you are done, call the finish tool with your result.";

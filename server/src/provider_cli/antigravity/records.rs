@@ -86,11 +86,14 @@ impl Records for Antigravity {
         summaries::folder_of(place.ancestors().nth(3)?, place.file_name()?.to_str()?)
     }
 
-    fn says_more_than_the_agent(&self, _: &Path) -> bool {
-        true
+    /// One in a form that is not known here says nothing. The agent keeps the
+    /// conversation in its own database and can still send it.
+    fn says_more_than_the_agent(&self, record: &Path) -> bool {
+        transcript::is_known(record)
     }
 
-    /// The agent is not asked to send a chat that has a transcript.
+    /// The agent does not say it either, and a transcript that says it is read
+    /// instead.
     fn call_times(&self, _: &Path) -> CallTimes {
         CallTimes::new()
     }
@@ -99,7 +102,11 @@ impl Records for Antigravity {
         let (record, cwd) = (self.find(chat.account, chat.id), PathBuf::from(&chat.session.cwd));
         Box::pin(async move {
             let Some(record) = record else { return Ok(None) };
-            tokio::task::spawn_blocking(move || Some(past(&record, cwd))).await.map_err(|error| error.to_string())
+            let read = move || {
+                // Taken for the whole chat, it would leave the chat empty for good.
+                transcript::is_known(&record).then(|| past(&record, cwd)).ok_or("The conversation's transcript is in a form that is not known here.")
+            };
+            Ok(Some(tokio::task::spawn_blocking(read).await.map_err(|error| error.to_string())??))
         })
     }
 
