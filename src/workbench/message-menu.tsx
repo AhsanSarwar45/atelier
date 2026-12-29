@@ -50,6 +50,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -58,8 +59,10 @@ import { isTouchScreen, useTouchScreen } from '@/hooks/use-touch-screen';
 import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
 import { selectedContents, selectionWithAddresses } from '@/lib/copied-selection';
 import { htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
+import { cn } from '@/lib/utils';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
+import { fullTimestamp, ItemTime, timestampOf } from '@/workbench/item-time';
 import { chipUnder } from '@/workbench/path-chip';
 
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
@@ -174,12 +177,13 @@ export interface MessageActions {
 }
 
 /** The menu for one message. */
-export function useMessageActions(item: Message): MessageActions {
+export function useMessageActions(item: Message, footerClassName?: string): MessageActions {
   const ref = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   /** What the last press was made with; not every browser says on `contextmenu`. */
   const pressedWith = useRef('');
   const touch = useTouchScreen();
+  const at = timestampOf(item);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     pressedWith.current = event.pointerType;
@@ -193,6 +197,8 @@ export function useMessageActions(item: Message): MessageActions {
     setAsked({ x: event.clientX, y: event.clientY, selected: selectedIn(event.currentTarget) });
   }, []);
 
+  const showFooter = touch || at !== null;
+
   return {
     box: { ref, onContextMenu, onPointerDown },
     menu: (
@@ -205,7 +211,25 @@ export function useMessageActions(item: Message): MessageActions {
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {touch && <MessageActionsButton item={item} message={ref} />}
+        {showFooter && (
+          <div
+            data-testid="message-footer"
+            className={cn(
+              'mt-1 flex select-none items-center gap-1.5',
+              item.role === 'user'
+                ? 'justify-end'
+                : touch && at !== null
+                  ? 'justify-between'
+                  : touch
+                    ? 'justify-end'
+                    : 'justify-start',
+              footerClassName,
+            )}
+          >
+            <ItemTime at={at} />
+            {touch && <MessageActionsButton item={item} message={ref} />}
+          </div>
+        )}
       </>
     ),
   };
@@ -226,50 +250,49 @@ function MessageActionsButton({ item, message }: { item: Message; message: RefOb
     setOpen(true);
   };
   return (
-    <div className="mt-1 flex select-none justify-end">
-      <DropdownMenu open={open} onOpenChange={(now) => (now ? show() : setOpen(false))}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            ref={button}
-            variant="dim"
-            size="xs"
-            mode="icon"
-            className="w-7 px-0"
-            data-reach="band"
-            aria-label="Message actions"
-            data-testid="message-actions"
-            // The menu's own trigger opens as a finger lands, which is also how
-            // a scroll starts. A click is a finished tap.
-            onPointerDown={(event) => {
-              event.preventDefault();
-              pressed.current = read();
-            }}
-            onPointerCancel={() => { pressed.current = null; }}
-            onClick={show}
-          >
-            <MoreHorizontal aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="w-64"
-          data-testid="message-menu"
-          // A menu still fading out counts this tap as one outside it, and
-          // would close the menu the tap has just opened again.
-          onPointerDownOutside={(event) => {
-            if (button.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
+    <DropdownMenu open={open} onOpenChange={(now) => (now ? show() : setOpen(false))}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={button}
+          variant="dim"
+          size="xs"
+          mode="icon"
+          className="w-7 px-0"
+          data-reach="band"
+          aria-label="Message actions"
+          data-testid="message-actions"
+          // The menu's own trigger opens as a finger lands, which is also how
+          // a scroll starts. A click is a finished tap.
+          onPointerDown={(event) => {
+            event.preventDefault();
+            pressed.current = read();
           }}
+          onPointerCancel={() => { pressed.current = null; }}
+          onClick={show}
         >
-          <MessageMenuItems item={item} selected={selected} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-64"
+        data-testid="message-menu"
+        // A menu still fading out counts this tap as one outside it, and
+        // would close the menu the tap has just opened again.
+        onPointerDownOutside={(event) => {
+          if (button.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
+        }}
+      >
+        <MessageMenuItems item={item} selected={selected} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 /** What can be done with a message, and with the text selected in it. */
 function MessageMenuItems({ item, selected }: { item: Message; selected: Selected }) {
   const replies = useContext(MessageRepliesContext);
+  const at = timestampOf(item);
   return (
     <>
       {selected.text && (
@@ -336,6 +359,17 @@ function MessageMenuItems({ item, selected }: { item: Message; selected: Selecte
               </DropdownMenuItem>
             </>
           )}
+        </>
+      )}
+      {at !== null && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel
+            data-testid="message-menu-time"
+            className="text-xs font-normal tabular-nums text-muted-foreground"
+          >
+            {fullTimestamp(at)}
+          </DropdownMenuLabel>
         </>
       )}
     </>

@@ -42,6 +42,7 @@ import { DiffTable } from '@/workbench/diff-table';
 import { forHowLong } from '@/workbench/elapsed';
 import type { TranscriptTool } from '@/workbench/fold';
 import { ImageComparisonView } from '@/workbench/image-comparison';
+import { ItemTime, timestampOf } from '@/workbench/item-time';
 import { diffLines, hunksToRows } from '@/workbench/line-diff';
 import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
 import { useMessageActions } from '@/workbench/message-menu';
@@ -56,6 +57,7 @@ import { lookOf, markOf } from '@/workbench/system-message-style';
 import { NEEDS_SIGNING_IN, opensOn, saidBy, type MachineRow } from '@/workbench/system-messages';
 import { ranOfAcp, whatItRan, whileItRuns } from '@/workbench/tool-call-summary';
 import { useLatestItem, type TranscriptItem } from '@/workbench/use-session';
+import { whenItAppeared } from '@/workbench/when';
 
 /**
  * Before and after in two columns, with only the lines that differ marked, and
@@ -549,6 +551,7 @@ export const ToolRow = memo(function ToolRow({
             )
           )}
           <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
+          <ItemTime at={timestampOf(item)} />
         </Row>
         {/* What the subagent this call started is doing NOW, in its own words.
             Only while it is still going: once the call is over, what it did is
@@ -627,6 +630,7 @@ export const SystemMessageLine = memo(
     const look = lookOf(row.family);
     const Mark = markOf(row.family);
     const opens = opensOn(row);
+    const latestAt = row.lines[row.lines.length - 1]?.at;
     return (
       <div
         data-testid="note-row"
@@ -668,6 +672,7 @@ export const SystemMessageLine = memo(
               {/* Where a command says OK or FAILED, this says which of the six it
                   is — so the colour is never the only thing carrying it. */}
               <span className="ml-auto shrink-0 uppercase tracking-wide">{row.family}</span>
+              <ItemTime at={latestAt} />
             </Row>
           </Tooltip>
           {/* Said plainly, with the way out beside it: the provider's own
@@ -675,14 +680,17 @@ export const SystemMessageLine = memo(
               has to be signed in again (bw-lep5.1). */}
           {NEEDS_SIGNING_IN.has(row.kind) && row.current && <ChatSignIn />}
           {open &&
-            row.lines.map((line, i) => (
-              <Body
-                key={i}
-                label={row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}
-                text={line.body ?? line.text}
-                testId="note-body"
-              />
-            ))}
+            row.lines.map((line, i) => {
+              const lineWhen = line.at ? ` · ${whenItAppeared(new Date(line.at).toISOString())}` : '';
+              return (
+                <Body
+                  key={i}
+                  label={`${row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}${lineWhen}`}
+                  text={line.body ?? line.text}
+                  testId="note-body"
+                />
+              );
+            })}
         </Panel>
       </div>
     );
@@ -699,7 +707,7 @@ function sameRow(a: MachineRow, b: MachineRow): boolean {
     a.rank === b.rank &&
     a.current === b.current &&
     a.lines.length === b.lines.length &&
-    a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body)
+    a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body && line.at === b.lines[i]?.at)
   );
 }
 /**
@@ -741,6 +749,7 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
         <Brain className="h-3.5 w-3.5 shrink-0" />
         <span className="shrink-0">{item.done ? 'Thought' : 'Thinking'}</span>
         {!open && <span className="truncate font-normal normal-case opacity-70">{firstLine}</span>}
+        <ItemTime at={timestampOf(item)} className="ml-auto" />
       </Row>
       {open && (
         <div className="mt-1 border-l-2 border-border/60 pl-3">
@@ -954,7 +963,7 @@ const MessageRow = memo(function MessageRow({
   const rail = useRail();
   // Right-click, or the Message actions button on a phone, for what can be
   // done with it (bw-yszdw).
-  const actions = useMessageActions(item);
+  const actions = useMessageActions(item, fromSubagentCall(sentBy) && rail ? 'ml-6 pl-3' : undefined);
   // A message box holds only words. Every widget (a task card, a chart, a
   // control, a root access grant) is a card of its own beside the words,
   // never a card inside the box, whether a command printed it or the agent
@@ -1086,7 +1095,7 @@ function automatedOf(item: Extract<TranscriptItem, { kind: 'message' }>): Automa
  * line with a mark for who sent it, not as a message they typed. What the agent
  * was told in full is on hover, and under the line when it is unfolded.
  */
-const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full, mentions }: { id: string; automated: Automated; full: string; mentions: Mentions }) {
+const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, full, mentions, at }: { id: string; automated: Automated; full: string; mentions: Mentions; at: number | null }) {
   const [open, setOpen] = useState(false);
   const body = useMemo(() => automatedBody(full, automated.lines[0] ?? ''), [full, automated.lines]);
   const marks = automated.lines.map((line) => markFor(automated.kind, line));
@@ -1107,6 +1116,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
             );
           })}
         </div>
+        <ItemTime at={at} />
         <Button type="button" variant="ghost" size="none" data-testid="automated-message-toggle" aria-expanded={open}
           aria-label={open ? 'Hide full message' : 'Show full message'}
           className="size-4 shrink-0 text-muted-foreground" onClick={() => setOpen((o) => !o)}>
@@ -1346,7 +1356,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     default: {
       // What Atelier sent into the chat on its own is a line, not their message.
       const automated = item.kind === 'message' ? automatedOf(item) : null;
-      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} />;
+      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} at={timestampOf(item)} />;
       return <MessageRow item={item} mentions={mentions} onLook={onLook} />;
     }
   }
