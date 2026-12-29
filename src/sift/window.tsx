@@ -1,19 +1,21 @@
 /**
- * What Sift's window shows for its address: the lists or a video. On a phone
- * they lie over each other. The lists stay under an open video, and a video
- * that is brought down plays on over the lists as a mini player.
+ * What Sift shows in the window: its lists or a video. On a phone they lie over
+ * each other. The lists stay under an open video, and a video that is brought
+ * down plays on as a mini player over every page of Atelier. It is opened again
+ * where it is, so the page below it stays as it was.
  */
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 
+import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useHandheldScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
-import { LISTS, VIDEO } from '@/sift/address';
+import { useSift } from '@/sift/enabled';
 import { whenEnabled } from '@/sift/guard';
-import { ROOM } from '@/sift/player/sheet';
+import { LISTS, VIDEO, type ChangeAddress } from '@/sift/paths';
 import { InFront } from '@/sift/title';
 
 const Home = whenEnabled(() => import('@/sift/home').then((m) => m.Home));
@@ -38,69 +40,122 @@ function stepsToLists(): number {
   return 0;
 }
 
-function Window() {
+function Window({ onCover }: { /** Told whether an open video hides the page of Atelier below it. */ onCover: (covers: boolean) => void }) {
   const search = useSearchParams().toString();
-  const open = usePathname() === VIDEO;
+  const path = usePathname();
+  const onLists = path === LISTS;
+  const onVideo = path === VIDEO;
   const phone = useHandheldScreen();
-  /** The address of the video that stays when the lists are opened. */
+  const { enabled, error } = useSift().data;
+  const runs = enabled && !error;
+  /** The address of the video that stays when another page is opened. */
   const [kept, setKept] = useState<string | null>(null);
+  /** It is open over a page that is not Sift's, whose address stays. */
+  const [over, setOver] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [room, setRoom] = useState(ROOM);
+  /** What a page leaves free at its end for the mini player. */
+  const [room, setRoom] = useState(0);
   /** The lists are drawn under a video once they were seen, or once the video has started. */
   const [started, setStarted] = useState(false);
   /** The address of the lists, for when they are not behind the video. */
   const lists = useRef('');
-  const video = open ? search : phone ? kept : null;
+  const video = onVideo ? search : phone && runs ? kept : null;
   const params = useMemo(() => new URLSearchParams(video ?? ''), [video]);
+  const mini = !onVideo && !over && video !== null;
 
   useEffect(() => {
-    if (open) return;
+    if (!onLists) return;
     lists.current = search;
     setStarted(true);
-  }, [open, search]);
+  }, [onLists, search]);
+  const gone = video === null;
   useEffect(() => {
-    if (!open && !phone) setKept(null);
-  }, [open, phone]);
+    if (!gone) return;
+    setKept(null);
+    setMoving(false);
+  }, [gone]);
+  // Another page is opened below it, or Back is pressed.
+  useEffect(() => setOver(false), [path, search, gone]);
+  useEffect(() => {
+    if (!over) return;
+    const down = () => setOver(false);
+    window.addEventListener('popstate', down);
+    return () => window.removeEventListener('popstate', down);
+  }, [over]);
 
-  const minimise = useCallback(() => {
-    const steps = stepsToLists();
+  const covers = over && !gone && !moving;
+  useEffect(() => {
+    onCover(covers);
+    return () => onCover(false);
+  }, [covers, onCover]);
+  useEffect(() => {
+    if (!mini) return;
+    const { style } = document.documentElement;
+    style.setProperty('--mini-player', `${room}px`);
+    return () => void style.removeProperty('--mini-player');
+  }, [mini, room]);
+
+  const minimise = useSteadyCallback(() => {
+    const steps = over ? 1 : stepsToLists();
     if (steps > 0) window.history.go(-steps);
     else window.history.replaceState(null, '', lists.current ? `${LISTS}?${lists.current}` : LISTS);
-  }, []);
-  const expand = useCallback(() => window.history.pushState(null, '', `${VIDEO}?${kept}`), [kept]);
-  const close = useCallback(() => {
-    setKept(null);
-    setRoom(ROOM);
-  }, []);
+  });
+  const expand = useSteadyCallback(() => {
+    // The entry is for Back, which brings the video down.
+    window.history.pushState(null, '', onLists ? `${VIDEO}?${kept}` : undefined);
+    setOver(!onLists);
+  });
+  const show = useSteadyCallback((next: string) => {
+    if (onVideo) window.history.pushState(null, '', `${VIDEO}?${next}`);
+    else setKept(next);
+  });
+  const change = useSteadyCallback<Parameters<ChangeAddress>, void>((edit) => {
+    const address = new URLSearchParams(onVideo ? window.location.search : (kept ?? ''));
+    edit(address);
+    if (onVideo) window.history.replaceState(null, '', `${VIDEO}?${address}`);
+    else setKept(address.toString());
+  });
+  /** Over a page of Atelier, a link to another video changes only the video, and one to a page brings it down. */
+  const follow = (event: MouseEvent) => {
+    const link = (event.target as Element).closest('a');
+    if (!over || !link || link.target || link.origin !== window.location.origin) return;
+    if (link.pathname !== VIDEO) return setOver(false);
+    event.preventDefault();
+    show(link.search.slice(1));
+  };
+  const close = useCallback(() => setKept(null), []);
   const start = useCallback(() => setStarted(true), []);
 
-  const mini = !open && video !== null;
   return (
     <>
-      {(!open || (phone && started)) && (
-        <InFront.Provider value={!open}>
-          <div
-            className={cn(phone ? 'fixed inset-0' : 'contents', open && !moving && 'invisible')}
-            style={mini ? ({ '--mini-player': `${room}px` } as CSSProperties) : undefined}
-          >
+      {(onLists || (onVideo && phone && started)) && (
+        <InFront.Provider value={onLists}>
+          <div className={cn(phone ? 'fixed inset-0' : 'contents', onVideo && !moving && 'invisible')}>
             <Home />
           </div>
         </InFront.Provider>
       )}
       {video !== null && (
-        <InFront.Provider value={open}>
-          <VideoPage params={params} phone={phone} mini={mini} moving={moving} onMoving={setMoving} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
+        <InFront.Provider value={onVideo}>
+          <div className="contents" onClickCapture={follow}>
+            <VideoPage params={params} phone={phone} mini={mini} moving={moving} onMoving={setMoving} onAddress={change} onShow={show} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
+          </div>
         </InFront.Provider>
       )}
     </>
   );
 }
 
-export function SiftWindow() {
-  // The address is read while the page is drawn, which only a browser can do.
+/** Around every page of Atelier. */
+export function SiftWindow({ children }: { children: ReactNode }) {
+  const [covered, setCovered] = useState(false);
   return (
-    <Suspense fallback={null}>
-      <Window />
-    </Suspense>
+    <>
+      {/* The address is read while the page is drawn, which only a browser can do. */}
+      <Suspense fallback={null}>
+        <Window onCover={setCovered} />
+      </Suspense>
+      <div className={cn('contents', covered && 'invisible')}>{children}</div>
+    </>
   );
 }

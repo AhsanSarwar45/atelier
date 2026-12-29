@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 
 const InStack = React.createContext(false);
 
@@ -12,12 +13,14 @@ const InStack = React.createContext(false);
  * The room around them stays clickable.
  */
 export function NoticeStack({ className, children, ...props }: React.ComponentProps<'div'>) {
+  const edge = useWindowEdge();
   return (
     <InStack.Provider value={true}>
       <div
+        ref={edge}
         data-slot="notice-stack"
         className={cn(
-          'pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex max-h-dvh flex-col gap-3 overflow-y-auto p-4',
+          'pointer-events-none fixed bottom-0 left-0 right-0 z-30 flex max-h-dvh flex-col gap-3 overflow-y-auto p-4 empty:hidden',
           'sm:left-auto sm:max-w-[26rem]',
           className,
         )}

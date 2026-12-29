@@ -1,6 +1,6 @@
 /**
- * The page of a video on a phone as a sheet over the lists. Brought down, only
- * its image is left, as a mini player that floats in a corner. A finger moves it
+ * The page of a video on a phone as a sheet over the page below it. Brought down,
+ * only its image is left, as a mini player that floats in a corner. A finger moves it
  * to another corner, two change its size, and a tap brings the page up again.
  */
 'use client';
@@ -8,17 +8,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
-import { isPhoneScreen } from '@/lib/screen-width';
+import { betweenEdges, onWindowEdges } from '@/lib/window-edges';
 
-/** The mini player, in points. The margin is to the edges, the top bar and the sections. */
+/** The mini player, in points. The margin is to the edges and to the bars along them. */
 const MINI = { width: 208, least: 160, margin: 8, radius: 12 } as const;
 const heightOf = (width: number) => (width * 9) / 16;
-/** What a list leaves free at its end for a mini player of a width. */
-const roomFor = (width: number) => Math.ceil(heightOf(width)) + MINI.margin;
-export const ROOM = roomFor(MINI.width);
-/** What the sections take at the lower edge of an upright phone, and the top bar without and with them. */
-const SECTIONS_HEIGHT = 56;
-const BAR_HEIGHT = { upright: 56, wide: 96 } as const;
 /** Pulled over this share of the way, the sheet goes the rest by itself. */
 const FAR = 0.25;
 /** So does a finger that is lifted while it moves faster than this, in points per millisecond. */
@@ -64,7 +58,7 @@ interface SheetProps {
   onMoving: (moving: boolean) => void;
   onMinimise: () => void;
   onExpand: () => void;
-  /** Told what the lists leave free for the mini player, once its size changed. */
+  /** Told what a page leaves free at its end for the mini player, once its size or its corner changed. */
   onRoom: (room: number) => void;
 }
 
@@ -87,10 +81,11 @@ export function useSheet({ on, mini, full, onMoving, onMinimise, onExpand, onRoo
 
   const spot = () => {
     const { right, low, held } = card.current;
-    const upright = isPhoneScreen();
     const width = Math.min(card.current.width, root!.offsetWidth - 2 * MINI.margin);
     const x = right ? root!.offsetWidth - MINI.margin - width : MINI.margin;
-    const y = low ? root!.offsetHeight - MINI.margin - heightOf(width) - (upright ? SECTIONS_HEIGHT : 0) : MINI.margin + (upright ? BAR_HEIGHT.upright : BAR_HEIGHT.wide);
+    const { from: above, to: below } = betweenEdges(root!);
+    const highest = above + MINI.margin;
+    const y = low ? Math.max(highest, below - MINI.margin - heightOf(width)) : highest;
     return { width, height: heightOf(width), ...(held ?? { x, y }) };
   };
 
@@ -127,11 +122,14 @@ export function useSheet({ on, mini, full, onMoving, onMinimise, onExpand, onRoo
     else draw(1);
     onMoving(false);
   });
+  const tellRoom = () => onRoom(card.current.low ? Math.ceil(spot().height) + MINI.margin : 0);
+  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const settle = useSteadyCallback((to: 0 | 1) => {
+    if (root && to === 1) tellRoom();
     if (goal.current === to || !root || !image || !bar) return;
     if (goal.current === null && place.current === to) return arrive(to);
     clearTimeout(timer.current);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return arrive(to);
+    if (still()) return arrive(to);
     onMoving(true);
     if (goal.current === null) draw(place.current);
     goal.current = to;
@@ -152,14 +150,16 @@ export function useSheet({ on, mini, full, onMoving, onMinimise, onExpand, onRoo
   }, [on, mini, full, settle, root, image, bar]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const resized = useSteadyCallback(() => {
+  const resized = useSteadyCallback((transition?: string) => {
     if (!on || full || pulled.current.length > 0 || holding.current) return;
     if (goal.current !== null) draw(goal.current, TRANSITION);
-    else if (place.current === 1) draw(1);
+    else if (place.current === 1) draw(1, transition);
   });
+  // It gives way to a message box that grows, and to the bars of another page.
+  useEffect(() => onWindowEdges(() => resized(still() ? '' : TRANSITION)), [resized]);
   useEffect(() => {
     if (!root || !image) return;
-    const watcher = new ResizeObserver(resized);
+    const watcher = new ResizeObserver(() => resized());
     watcher.observe(root);
     watcher.observe(image);
     return () => watcher.disconnect();
@@ -231,14 +231,14 @@ export function useSheet({ on, mini, full, onMoving, onMinimise, onExpand, onRoo
     const hold = holding.current;
     holding.current = null;
     if (!hold || !root) return;
-    if (hold.sized) onRoom(roomFor(card.current.width));
-    else if (hold.track.length > 0) {
+    if (!hold.sized && hold.track.length > 0) {
       const { x, y, width, height } = spot();
       card.current.right = x + width / 2 + speedOf(hold.track, 'across') * SLIDE > root.offsetWidth / 2;
       card.current.low = y + height / 2 + speedOf(hold.track, 'along') * SLIDE > root.offsetHeight / 2;
       card.current.held = null;
-      draw(1, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? '' : TRANSITION);
+      draw(1, still() ? '' : TRANSITION);
     }
+    tellRoom();
   });
   const hold = useMemo<Hold>(() => ({ move: carry, size, end: letGo }), [carry, size, letGo]);
 

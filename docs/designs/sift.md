@@ -136,14 +136,15 @@ flowchart LR
 | Shared AI runs | `server/src/ai_run/`, used by Sift and by Atelier's other one-off requests |
 | Data | `<data dir>/sift/`: `sift.db`, `tools/`, `models/`, `cache/`, `chats/` |
 
-Code outside these folders may use Sift in five places only: the route mount,
-the start of its supervisor, the settings section, the menu entry, and the
-`atelier sift` command. A check script looks for Sift's name and imports and
+Code outside these folders may use Sift in six places only: the route mount,
+the start of its supervisor, the settings section, the menu entry, the window
+in which a video plays over every page, and the `atelier sift` command. A check script looks for Sift's name and imports and
 fails on any other use. This keeps Sift removable without a module system.
 
 Where Atelier itself must behave differently, it gets a general feature that
 does not name Sift: a project managed by Atelier, a link and extra context on a
-chat, and a page that delays a reload.
+chat, a page that delays a reload, and the free room that a page has between its
+bars for something that floats over it.
 
 `cache/` is limited to 2 GB, as today, and the oldest files are removed first.
 
@@ -196,16 +197,18 @@ The side panel is closed until the user presses Chat or Transcript, so the
 video keeps its full width by default. On a phone the player stays at the top
 and the panel is a sheet below it.
 
-**Mini player.** On a phone, upright or on its side, a video fills the window
-without the top bar. The Minimize button at its top left, a pull downwards or Back
-turns it into a mini player like YouTube's: only the video, which plays on in a
-corner over the lists, with Play or Pause and Close on it. A tap opens it again, a
-finger moves it to any corner, and two fingers change its size. A list can always be
-scrolled until its end is above the mini player. A pull follows the finger; it
-completes when it is quick or goes a quarter of the way, and otherwise returns. In
-full screen the middle of the video is pulled, since the sides change brightness and
-volume. Another video takes the place of the one that plays. On a wide screen a video
-has its own page and stops when the user leaves it.
+**Mini player.** On a phone, upright or on its side, a video fills the window without
+the top bar. The Minimize button at its top left, a pull downwards or Back turns it
+into a mini player like YouTube's: only the video, which plays on in a corner over the
+lists, with Play or Pause and Close on it. A tap opens it again, a finger moves it to
+any corner, and two fingers change its size. It plays on over every other page of
+Atelier, too, clear of the page's bars and of a chat's message box. A tap there opens
+the video over that page, and Back or Minimize returns to the page as it was. The end
+of a list or a chat can always be scrolled to above the mini player. A pull follows
+the finger; it completes when it is quick or goes a quarter of the way, and otherwise
+returns. In full screen the middle of the video is pulled, since the sides change
+brightness and volume. Another video takes the place of the one that plays. On a wide
+screen a video has its own page and stops when the user leaves it.
 
 ## Feature list
 

@@ -32,6 +32,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 export const NEAR = 64;
 
 export interface StickToBottom {
+  /**
+   * Whether the pane is in the page. Rows that measure it are rendered from
+   * then on: rows that are mounted together with it would find no pane, and a
+   * virtualizer without one draws nothing.
+   */
+  mounted: boolean;
   /** Whether the pane is at the bottom, so auto-scroll is on. */
   atBottom: boolean;
   /** Scroll to the bottom and turn auto-scroll back on. */
@@ -269,7 +275,8 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
     };
     const watch = new ResizeObserver(grew);
     watch.observe(box);
-    if (content) watch.observe(content);
+    // Its padding counts as well: that grows when a video plays over the page.
+    if (content) watch.observe(content, { box: 'border-box' });
     return () => watch.disconnect();
   }, [box, content, toTheEnd]);
 
@@ -282,5 +289,5 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
   );
   const contentRef = useCallback((node: HTMLElement | null) => setContent(node), []);
 
-  return { atBottom, toTheEnd, stand, paneRef, contentRef };
+  return { mounted: box !== null, atBottom, toTheEnd, stand, paneRef, contentRef };
 }

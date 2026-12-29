@@ -54,7 +54,7 @@ function Shelves({ open }: Pick<Section, 'open'>) {
   if (!data) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the library." why={error.message} onRetry={refetch} /> : <LoadingCards />;
   if (data.every((page) => page.total === 0)) return <NothingHere open={open} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain pb-[calc(1rem+var(--mini-player,0px))] pt-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain pb-[calc(1rem+var(--mini-player))] pt-4">
       {SHELVES.map(({ filter, name }, at) => {
         const { items, total } = data[at];
         if (total === 0) return null;

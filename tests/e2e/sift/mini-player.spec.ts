@@ -28,7 +28,7 @@ async function isMini(page: Page, corner: { right?: boolean; low?: boolean } = {
   const height = (width * 9) / 16;
   const place = [
     right ? window.width - MARGIN - width : MARGIN,
-    low ? window.height - MARGIN - height - (upright ? SECTIONS : 0) : MARGIN + (upright ? 56 : 96),
+    low ? window.height - MARGIN - height - (upright ? SECTIONS : 0) : MARGIN + (upright ? 57 : 96),
     width,
     height,
   ].map(Math.round);
@@ -315,4 +315,118 @@ test('a video that was opened by its address', async ({ page, request }) => {
   await button(player(page), 'Minimize').tap();
   await expect(shown(page).first()).toBeVisible();
   await expect(player(page)).toHaveCount(0);
+});
+
+/** It is in the lower right corner, between the last message and the message box of a chat, which is at its end. */
+async function isInChat(page: Page, last: Locator): Promise<void> {
+  await expect(mini(page)).toBeVisible();
+  const place = async () => {
+    const [{ x, y, width, height }, box, message] = [await image(page), (await messageBox(page).boundingBox())!, (await last.boundingBox())!];
+    return { side: Math.round(x + width), overBox: y + height > box.y, farFromBox: y + height < box.y - 40, overMessage: y < message.y + message.height, farFromMessage: y > message.y + message.height + 60 };
+  };
+  await expect.poll(place).toEqual({ side: 390 - MARGIN, overBox: false, farFromBox: false, overMessage: false, farFromMessage: false });
+  await expect(page.getByTestId('back-to-now')).toHaveAttribute('data-shown', 'no');
+}
+const messageBox = (page: Page) => page.getByTestId('chat-tab').getByRole('textbox', { name: /message/i });
+const replies = (page: Page) => page.getByTestId('transcript').getByText(/He explains this at/);
+
+/** A video brought down over the chat about it, whose first message is longer than the window. The user went there through the projects. */
+async function downInChat(page: Page, request: Parameters<typeof sift>[0], id: string): Promise<string> {
+  const api = await sift(request, { [`${id}1`]: { level: 80, title: 'Bread and work', duration: 120 }, [`${id}2`]: { level: 70, title: 'Rain', duration: 120 } });
+  const { id: chat } = await api.post(`videos/yt:${id}1/chats`, { text: Array.from({ length: 60 }, (_, at) => `Line ${at + 1} of the question`).join('\n\n') });
+  await page.goto('/');
+  await page.getByTestId('shell-menu').tap();
+  await page.getByRole('menuitem', { name: 'Sift' }).tap();
+  await card(page, 'Bread and work').getByRole('link').first().tap();
+  await playing(page);
+  await mark(page);
+  await button(player(page), 'Minimize').tap();
+  await isMini(page);
+  await page.getByTestId('sift-bar').getByRole('link').first().tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(mini(page)).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('project-card').first().tap();
+  await page.getByTestId('chat-rail-toggle').tap();
+  await page.getByTestId('chat-rail').getByTestId('row-name').first().tap();
+  await expect(page).toHaveURL(new RegExp(`/project\\?.*chat=${chat}`));
+  await expect(replies(page)).toBeVisible();
+  return page.url();
+}
+
+/// given: a video that plays, and a chat with a long message
+/// when: the user leaves Sift for the projects, opens the chat, writes a message of several lines, opens the video there, goes back with Back and with Minimize, and sends the message
+/// then: the same video plays all the time, between the last message and the message box; it opens over the chat, which is as it was afterwards, at the same address
+test('a video plays on while the user goes to a chat', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const chat = await downInChat(page, request, 'leaving00');
+  await isInChat(page, replies(page));
+  await expect(page).toHaveTitle(/Sift/);
+  await page.screenshot({ path: SHOT('phone-mini-player-chat') });
+  const single = (await image(page)).y;
+  await messageBox(page).tap();
+  for (const line of ['What does he', 'mean by', 'that?']) {
+    if (line !== 'What does he') await page.keyboard.press('Shift+Enter');
+    await page.keyboard.insertText(line);
+  }
+  await isInChat(page, replies(page));
+  expect((await image(page)).y, 'the message box pushes it up').toBeLessThan(single - 20);
+
+  for (const back of [() => page.goBack(), () => button(player(page), 'Minimize').tap()]) {
+    const before = await time(page);
+    await button(mini(page), 'Expand').tap();
+    await isOpen(page);
+    await expect(messageBox(page)).toBeHidden();
+    await expect(page).toHaveURL(chat);
+    await playing(page);
+    expect(await time(page)).toBeGreaterThanOrEqual(before);
+    await back();
+    await isInChat(page, replies(page));
+    await expect(page).toHaveURL(chat);
+    await expect(messageBox(page)).toContainText('that?');
+  }
+  await page.getByTestId('chat-tab').getByRole('button', { name: 'Send' }).tap();
+  await expect(replies(page)).toHaveCount(2, { timeout: 30_000 });
+  await isInChat(page, replies(page).last());
+  await playing(page);
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+});
+
+/// given: a video that was brought down over the chat about it
+/// when: it is opened there, another tab of its page and another video are chosen, the settings are opened, the chat's link to its video is followed, and the mini player is closed over the chat
+/// then: only the video changes, and the chat stays below; it plays on over the settings; the link opens the video in Sift; closed, it is gone and the chat uses the whole height
+test('the page of a video over a chat', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const chat = await downInChat(page, request, 'staying00');
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await page.getByRole('tab', { name: 'Score' }).tap();
+  await expect(page.getByRole('tab', { name: 'Score' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(chat);
+  await card(page, 'Rain').getByRole('link').first().tap();
+  await expect(page.getByRole('heading', { name: 'Rain' })).toBeVisible();
+  await expect(page).toHaveURL(chat);
+  await playing(page);
+  await button(player(page), 'Minimize').tap();
+  await isInChat(page, replies(page));
+  await expect(mini(page)).toHaveAccessibleName('Mini player: Rain');
+
+  await page.getByTestId('shell-menu').tap();
+  await page.getByTestId('shell-menu-settings').tap();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(mini(page)).toBeInViewport({ ratio: 1 });
+  await playing(page);
+  await page.screenshot({ path: SHOT('phone-mini-player-settings') });
+  await page.goBack();
+  await isInChat(page, replies(page));
+
+  await page.getByTestId('chat-page').tap();
+  await expect(page).toHaveURL(/\/sift\/video\?id=yt(:|%3A)staying001/);
+  await isOpen(page);
+  await expect(page.getByRole('heading', { name: 'Bread and work' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(chat);
+  await isInChat(page, replies(page));
+  await button(mini(page), 'Close').tap();
+  await expect(page.locator('video')).toHaveCount(0);
+  await expect.poll(async () => { const [message, box] = [(await replies(page).boundingBox())!, (await messageBox(page).boundingBox())!]; return box.y - message.y - message.height; }, { message: 'no room is left free' }).toBeLessThan(70);
 });

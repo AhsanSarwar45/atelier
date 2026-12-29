@@ -53,6 +53,7 @@ import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
 import { AgentView } from '@/workbench/agent-view';
@@ -767,7 +768,7 @@ function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean;
         tabIndex={shown ? 0 : -1}
         onClick={onClick}
         className={cn(
-          'absolute bottom-4 right-4 z-10 shadow-lg transition-all',
+          'absolute bottom-[calc(1rem+var(--mini-player))] right-4 z-10 shadow-lg transition-all',
           shown ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
         )}
       >
@@ -2013,7 +2014,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
    */
-  const { atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
+  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
+  const edge = useWindowEdge();
 
   // A search's jump is made once and then dropped from the address, so the
   // history holds the chat and not the match: Back returns to where the chat
@@ -3802,7 +3804,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the user watching
             the end must stay at the end through both. */}
-        <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 py-4">
+        <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 pb-[calc(1rem+var(--mini-player))] pt-4">
         {view.loading && (
           <div
             data-testid="chat-loading"
@@ -3820,7 +3822,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {rows.length === 0 && hisDoing(view.items, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
-        {!view.loading && (
+        {!view.loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
           <MessageRepliesContext.Provider value={replies}>
           <DrawnTranscript
@@ -3869,7 +3871,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       </div>
       </SplitPaths.Provider>
 
-      <div className="border-t border-border/60 px-4 py-3">
+      <div ref={edge} className="border-t border-border/60 px-4 py-3">
         {/* Nothing to write in while another program holds the conversation.
             The box used to be drawn in full and refuse every keystroke, which
             is a door with a lock on it where there is no door: typing here

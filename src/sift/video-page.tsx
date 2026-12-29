@@ -20,7 +20,7 @@ import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { Frame } from '@/sift/bar';
 import { isTranslating, isUntranslated, useCaptions, type Spoken } from '@/sift/captions';
-import { CreatorLink, Facts, videoHref, VideoRow } from '@/sift/card';
+import { CreatorLink, Facts, VideoRow } from '@/sift/card';
 import { VideoChats } from '@/sift/chat';
 import { inOrder } from '@/sift/claims';
 import { ClaimCounts, Part } from '@/sift/details';
@@ -28,6 +28,7 @@ import { Loading, OpenSettings } from '@/sift/guard';
 import { changed, following } from '@/sift/list';
 import { about, useStatus } from '@/sift/live';
 import { PanelButtons, SidePanel, usePanel } from '@/sift/panel';
+import type { ChangeAddress } from '@/sift/paths';
 import { loadLibrary, Player, usePlayer } from '@/sift/player/player';
 import { useSheet } from '@/sift/player/sheet';
 import { hasSubstitute } from '@/sift/player/stage';
@@ -228,15 +229,18 @@ function Reload({ className }: { className?: string }) {
 }
 
 interface VideoPageProps {
-  /** The address of the video, also while the lists are open. */
+  /** The address of the video, also while another page is open. */
   params: URLSearchParams;
   /** The video fills the window and can be brought down. */
   phone: boolean;
-  /** The lists are open, and the video plays over them. */
+  /** Another page is open, and the video plays over it. */
   mini: boolean;
-  /** Neither here nor there: the lists are seen, too. */
+  /** Neither here nor there: the page below is seen, too. */
   moving: boolean;
   onMoving: (moving: boolean) => void;
+  onAddress: ChangeAddress;
+  /** Opens the video of another address in place of this one. */
+  onShow: (search: string) => void;
   /** Told the address of the video that is open. */
   onOpen: (search: string) => void;
   /** Told once the video has started, so that nothing else is loaded before it. */
@@ -247,7 +251,7 @@ interface VideoPageProps {
   onClose: () => void;
 }
 
-export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
+export function VideoPage({ params, phone, mini, moving, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
   const id = params.get('id') ?? '';
   const from = params.get('t');
   const { data, error, loaded, refetch } = useSynced(id ? `sift:video:${id}` : null, about('videos'), () => api.video(id), null);
@@ -259,12 +263,16 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onSta
   const theater = useSyncExternalStore(player.subscribe, () => player.state().theater, () => false);
   const spoken = useCaptions(video);
   const next = useNext(id);
-  useEffect(holdReload, []);
-  const panel = usePanel(params);
-  const tabs = useTab(params);
+  const panel = usePanel(params, onAddress);
+  const tabs = useTab(params, onAddress);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+
+  // An update of Atelier waits for the video, unless it was put aside.
+  const stopped = usePlayer(player, (state) => state.paused);
+  const holds = !mini || !stopped;
+  useEffect(() => (holds ? holdReload() : undefined), [holds]);
 
   const sheet = useSheet({ on: phone, mini, full, onMoving, onMinimise, onExpand, onRoom });
   const away = mini && !moving;
@@ -325,8 +333,8 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onSta
   }, [following1, opened]);
 
   const goNext = useCallback(() => {
-    if (following1) window.history.pushState(null, '', videoHref(following1));
-  }, [following1]);
+    if (following1) onShow(new URLSearchParams({ id: following1 }).toString());
+  }, [following1, onShow]);
   const save = useCallback(() => {
     if (!video) return;
     void mark({ saved: !video.saved });
@@ -416,7 +424,7 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onSta
     </Frame>
   );
   return (
-    <div ref={sheet.setRoot} data-testid="video-sheet" className={phone ? 'fixed inset-0 z-40' : 'contents'}>
+    <div ref={sheet.setRoot} data-testid="video-sheet" className={phone ? 'fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] top-0 z-40' : 'contents'}>
       {page}
     </div>
   );
