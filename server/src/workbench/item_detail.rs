@@ -639,8 +639,20 @@ pub fn absolute_links(markdown: &str, repo: &str, path: &str) -> String {
     };
     static LINK: OnceLock<Regex> = OnceLock::new();
     static IMG: OnceLock<Regex> = OnceLock::new();
+    static ANCHOR: OnceLock<Regex> = OnceLock::new();
+    static SOURCE: OnceLock<Regex> = OnceLock::new();
     let link = LINK.get_or_init(|| Regex::new(r"(!?)\[([^\]]*)\]\(\s*([^)\s]+)([^)]*)\)").unwrap());
     let img = IMG.get_or_init(|| Regex::new(r#"(<img\b[^>]*?\bsrc=)(["'])([^"']+)(["'])"#).unwrap());
+    let anchor = ANCHOR.get_or_init(|| Regex::new(r#"(<a\b[^>]*?\bhref=)(["'])([^"']+)(["'])"#).unwrap());
+    let source = SOURCE.get_or_init(|| Regex::new(r#"(<source\b[^>]*?\bsrcset=)(["'])([^"']+)(["'])"#).unwrap());
+    // One HTML attribute's address, put after `base` when it is relative.
+    let attribute = |caps: &regex::Captures, base: &str| {
+        let target = &caps[3];
+        if !relative(target) {
+            return caps[0].to_string();
+        }
+        format!("{}{}{base}{}{}", &caps[1], &caps[2], target.trim_start_matches("./"), &caps[4])
+    };
     let once = link.replace_all(markdown, |caps: &regex::Captures| {
         let (bang, words, target, rest) = (&caps[1], &caps[2], &caps[3], &caps[4]);
         if !relative(target) {
@@ -650,12 +662,18 @@ pub fn absolute_links(markdown: &str, repo: &str, path: &str) -> String {
         let base = if bang == "!" { &raw } else { &page };
         format!("{bang}[{words}]({base}{target}{rest})")
     });
-    img.replace_all(&once, |caps: &regex::Captures| {
-        let target = &caps[3];
-        if !relative(target) {
-            return caps[0].to_string();
-        }
-        format!("{}{}{raw}{}{}", &caps[1], &caps[2], target.trim_start_matches("./"), &caps[4])
+    let once = img.replace_all(&once, |caps: &regex::Captures| attribute(caps, &raw));
+    let once = anchor.replace_all(&once, |caps: &regex::Captures| attribute(caps, &page));
+    source.replace_all(&once, |caps: &regex::Captures| {
+        // `srcset` lists addresses, each with an optional width or density.
+        let set: Vec<String> = caps[3]
+            .split(", ")
+            .map(|candidate| match candidate.trim() {
+                one if relative(one) => format!("{raw}{}", one.trim_start_matches("./")),
+                one => one.to_string(),
+            })
+            .collect();
+        format!("{}{}{}{}", &caps[1], &caps[2], set.join(", "), &caps[4])
     })
     .into_owned()
 }
@@ -832,5 +850,17 @@ mod tests {
         assert!(out.contains("[top](#top)"));
         assert!(out.contains("<img src=\"https://raw.githubusercontent.com/o/r/HEAD/plugins/p/img/b.png\">"));
         assert_eq!(github_repo("https://github.com/o/r/tree/main/src/x"), Some(("o/r".into(), "src/x".into())));
+    }
+
+    #[test]
+    fn native_workbench_item_detail_points_html_links_at_github() {
+        let md = "<a href=\"LICENSE\"><img src=\"b.svg\"></a> <a class='x' href='./docs/a.md'>A</a> <a href=\"#top\">Top</a> <a href=\"https://x.test\">X</a>";
+        let out = absolute_links(md, "o/r", "plugins/p");
+        assert!(out.contains("<a href=\"https://github.com/o/r/blob/HEAD/plugins/p/LICENSE\">"), "{out}");
+        assert!(out.contains("href='https://github.com/o/r/blob/HEAD/plugins/p/docs/a.md'"), "{out}");
+        assert!(out.contains("href=\"#top\""), "{out}");
+        assert!(out.contains("href=\"https://x.test\""), "{out}");
+        let dark = absolute_links("<source media=\"x\" srcset=\"./a.png 1x, https://x.test/b.png 2x\">", "o/r", "");
+        assert!(dark.contains("srcset=\"https://raw.githubusercontent.com/o/r/HEAD/a.png 1x, https://x.test/b.png 2x\""), "{dark}");
     }
 }

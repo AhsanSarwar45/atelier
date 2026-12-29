@@ -3,9 +3,10 @@
  *
  * Card fields and chat messages both come through here, so a heading, a table,
  * a fenced block or an address looks the same wherever it was written. There is
- * no second renderer; a place that needs different spacing passes `tight`.
+ * no second renderer; a place that needs different spacing passes `tight`, and
+ * a document that may carry HTML of its own, such as a README, passes `html`.
  */
-import { memo, useMemo, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { isValidElement, memo, useMemo, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import {
   Check,
@@ -18,6 +19,8 @@ import {
 } from "lucide-react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
@@ -29,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { toast } from "@/hooks/use-toast";
 import { COPY_REFUSED, copyText } from "@/lib/clipboard";
+import { DOCUMENT_SCHEMA, hasImage, rehypePlaceholders } from "@/lib/document-html";
 import { cn } from "@/lib/utils";
 import { rehypeMentions, type Piece } from "@/workbench/mentions";
 import { usePathActions } from "@/workbench/path-menu";
@@ -175,6 +179,7 @@ const PROSE_CLASSES =
 function textOf(children: ReactNode): string {
   if (typeof children === 'string') return children;
   if (Array.isArray(children)) return children.map(textOf).join('');
+  if (isValidElement<{ children?: ReactNode }>(children)) return textOf(children.props.children);
   return '';
 }
 
@@ -430,7 +435,7 @@ function WebLinkBadge({ href, target, children }: { href: string; target: WebTar
   const definition = WEB_KINDS[target.kind];
   return (
     <Tooltip label={`Open ${definition.title.toLowerCase()} on ${target.host}`}>
-      <Badge asChild variant="primary" appearance="outline" size="sm" shape="circle" className={cn('mx-0.5 align-middle no-underline', definition.color)}>
+      <Badge asChild variant="primary" appearance="outline" size="sm" shape="circle" wrap className={cn('mx-0.5 break-normal align-middle no-underline [overflow-wrap:anywhere]', definition.color)}>
         <a href={href} target="_blank" rel="noopener noreferrer" data-testid="markdown-web-badge" data-web-kind={target.kind}>
           <SiteIcon target={target} />
           <span>{label}</span>
@@ -509,6 +514,17 @@ function localImageSource(src: string, base?: string): string | null {
   return `/api/fs/media?path=${encodeURIComponent(target.path)}`;
 }
 
+/** `localImageSource` for each address in a `srcset`, keeping its descriptor. */
+function localSourceSet(srcSet: string, base?: string): string {
+  return srcSet
+    .split(/,\s+/)
+    .map((candidate) => {
+      const [address, ...descriptor] = candidate.trim().split(/\s+/);
+      return [localImageSource(address, base) ?? address, ...descriptor].join(' ');
+    })
+    .join(', ');
+}
+
 /**
  * GitHub's own additions, because that is the dialect agents and card fields
  * are written in: tables, task lists, strikethrough, and a bare address
@@ -517,6 +533,15 @@ function localImageSource(src: string, base?: string): string | null {
 type PluggableList = NonNullable<Options["rehypePlugins"]>;
 
 const REMARK_PLUGINS: PluggableList = [remarkGfm, remarkBreaks];
+
+/** Parses a document's own HTML and removes whatever is not safe to draw. */
+const HTML_PLUGINS: PluggableList = [rehypePlaceholders, rehypeRaw, [rehypeSanitize, DOCUMENT_SCHEMA]];
+
+/**
+ * Images in a document sit in the line, so a row of badges is a row and
+ * `align="center"` centres a logo.
+ */
+const DOCUMENT_CLASSES = "[&_img]:my-0 [&_img]:inline-block [&_summary]:cursor-pointer";
 
 /**
  * Code highlighting, set up once for the page.
@@ -608,10 +633,17 @@ export function MarkdownBody({
   className,
   mentions,
   base,
+  html = false,
 }: {
   children: string;
   className?: string;
   mentions?: Mentions;
+  /**
+   * Whether the words are a document that may carry HTML, such as a README,
+   * drawn the way GitHub draws it: sanitized elements. Off, as in a chat, a
+   * tag is text somebody typed and stays visible as written.
+   */
+  html?: boolean;
   /**
    * The folder these words were read out of, which is what a link inside them
    * is written against. The Files tab knows it and passes it; a chat message
@@ -642,15 +674,25 @@ export function MarkdownBody({
         <img
           {...props}
           src={local ?? src}
-          className={cn('max-h-[70vh] max-w-full rounded-lg object-contain', props.className)}
+          // The stylesheet's `height: auto` outranks a height written on the
+          // image, so one given without a width is set here.
+          style={html && props.height && !props.width ? { height: Number(props.height) || undefined } : undefined}
+          className={cn('max-h-[70vh] max-w-full object-contain', !html && 'rounded-lg', props.className)}
           data-testid={local ? 'markdown-local-image' : 'markdown-image'}
         />
       );
     },
+    source: ({ node: _node, ...props }) => (
+      <source {...props} srcSet={props.srcSet && localSourceSet(props.srcSet, base)} />
+    ),
     // A link leaves for its own tab and cannot reach back into this one.
-    a: ({ node: _node, ...props }) => {
+    a: ({ node, ...props }) => {
       const href = String(props.href ?? '');
       const local = localTarget(href, base);
+      // A linked image in a document is drawn as the image, not inside a badge.
+      if (html && hasImage(node)) {
+        return <a {...props} target="_blank" rel="noopener noreferrer" data-path-mention={local?.path} data-testid="markdown-image-link" />;
+      }
       if (local) return (
         <FileLinkBadge href={href} target={local}>
           {props.children}
@@ -668,19 +710,24 @@ export function MarkdownBody({
       // What it stands for rides on a box that draws nothing (`copyWritten`).
       return chip === null ? <span {...props} /> : <span data-copy={marks['data-copy']} className="contents">{chip}</span>;
     },
-  }), [base, mentions]);
+  }), [base, html, mentions]);
   const rehypePlugins = useMemo<PluggableList>(
-    () => (mentions ? [rehypeHighlightOnce, [rehypeMentions, mentions.split]] : [rehypeHighlightOnce]),
-    [mentions],
+    () => [
+      ...(html ? HTML_PLUGINS : []),
+      rehypeHighlightOnce,
+      ...(mentions ? [[rehypeMentions, mentions.split] as PluggableList[number]] : []),
+    ],
+    [html, mentions],
   );
   // A code block still being written is coloured once it closes, not again on
   // every frame it grows.
-  const plainPlugins = useMemo<PluggableList>(() => (mentions ? [[rehypeMentions, mentions.split]] : []), [mentions]);
-  const blocks = useMemo(() => markdownBlocks(children), [children]);
+  const plainPlugins = useMemo<PluggableList>(() => rehypePlugins.filter((plugin) => plugin !== rehypeHighlightOnce), [rehypePlugins]);
+  // An HTML element may hold several blocks, so a document is parsed whole.
+  const blocks = useMemo(() => (html ? [children] : markdownBlocks(children)), [children, html]);
   const lastIsOpen = endsInOpenFence(blocks[blocks.length - 1] ?? "");
   return (
     <>
-    <div className={cn(PROSE_CLASSES, className)} {...paths.chips} onCopy={copyWritten}>
+    <div className={cn(PROSE_CLASSES, html && DOCUMENT_CLASSES, className)} {...paths.chips} onCopy={copyWritten}>
       {blocks.map((block, index) => (
         <MarkdownBlock
           key={index}

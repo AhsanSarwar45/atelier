@@ -210,7 +210,7 @@ export function ItemPage({
             </p>
           ) : readme ? (
             <Panel inset="none" className="min-w-0 overflow-hidden p-5" data-testid={`${testId}-readme`}>
-              <MarkdownBody base={readmeBase}>{readme}</MarkdownBody>
+              <MarkdownBody html base={readmeBase}>{readme}</MarkdownBody>
             </Panel>
           ) : null}
         </div>
