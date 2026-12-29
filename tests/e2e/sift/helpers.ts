@@ -207,7 +207,7 @@ export async function hold(page: Page): Promise<void> {
   await expect(button(player(page), 'Play')).toBeVisible();
 }
 
-/** Nothing on the page is wider than the window. */
+/** Nothing on the page is wider than the window, and nothing has a scrollbar for a few points that its content is too tall. */
 export async function fits(page: Page, where: string): Promise<void> {
   const wide = await page.evaluate(() => {
     const scrolls = (part: Element | null): boolean => part !== null && (['auto', 'scroll'].includes(getComputedStyle(part).overflowX) || scrolls(part.parentElement));
@@ -215,4 +215,10 @@ export async function fits(page: Page, where: string): Promise<void> {
   });
   expect(wide, `${where}: parts are cut off`).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${where}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+  const barely = await page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((part) => part.scrollHeight > part.clientHeight && part.scrollHeight - part.clientHeight < 8 && part.clientHeight > 0 && ['auto', 'scroll'].includes(getComputedStyle(part).overflowY))
+      .map((part) => part.outerHTML.slice(0, 160)),
+  );
+  expect(barely, `${where}: parts scroll up and down by a few points`).toEqual([]);
 }

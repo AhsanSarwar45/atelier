@@ -198,13 +198,14 @@ and the panel is a sheet below it.
 
 **Mini player.** On a phone, upright or on its side, a video fills the window
 without the top bar. The Minimize button at its top left, a pull downwards or Back
-turns it into a mini player at the lower edge, where the same video plays on over
-the lists: image, title, creator, Play or Pause, Close. A tap or a pull upwards opens
-it again. A pull follows the finger; it completes when it is quick or goes a quarter
-of the way, and otherwise returns. In full screen the middle of the video is pulled,
-since the sides change brightness and volume. Another video takes the place of the
-one that plays. On a wide screen a video has its own page and stops when the user
-leaves it.
+turns it into a mini player like YouTube's: only the video, which plays on in a
+corner over the lists, with Play or Pause and Close on it. A tap opens it again, a
+finger moves it to any corner, and two fingers change its size. A list can always be
+scrolled until its end is above the mini player. A pull follows the finger; it
+completes when it is quick or goes a quarter of the way, and otherwise returns. In
+full screen the middle of the video is pulled, since the sides change brightness and
+volume. Another video takes the place of the one that plays. On a wide screen a video
+has its own page and stops when the user leaves it.
 
 ## Feature list
 

@@ -20,6 +20,7 @@ import { FilterBar, SortPick } from '@/sift/filters';
 import type { Section } from '@/sift/home';
 import { useCreators } from '@/sift/list';
 import { about } from '@/sift/live';
+import { ABOVE_MINI_PLAYER } from '@/sift/sections';
 import { useTitle } from '@/sift/title';
 import { NoResults, NoVideos, VideoList } from '@/sift/videos';
 import { count, SITE } from '@/sift/words';
@@ -103,6 +104,7 @@ export function Creators({ address: { q, sort }, choose }: Section) {
         onShown={list.shown}
         place={list.place}
         label="Creators"
+        className={ABOVE_MINI_PLAYER}
         footer={
           data.more === 'loading' ? (
             <div className="flex justify-center py-6 text-t-muted">

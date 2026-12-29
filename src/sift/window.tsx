@@ -13,7 +13,7 @@ import { useHandheldScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { LISTS, VIDEO } from '@/sift/address';
 import { whenEnabled } from '@/sift/guard';
-import { MINI_HEIGHT } from '@/sift/player/sheet';
+import { ROOM } from '@/sift/player/sheet';
 import { InFront } from '@/sift/title';
 
 const Home = whenEnabled(() => import('@/sift/home').then((m) => m.Home));
@@ -45,6 +45,7 @@ function Window() {
   /** The address of the video that stays when the lists are opened. */
   const [kept, setKept] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [room, setRoom] = useState(ROOM);
   /** The lists are drawn under a video once they were seen, or once the video has started. */
   const [started, setStarted] = useState(false);
   /** The address of the lists, for when they are not behind the video. */
@@ -67,7 +68,10 @@ function Window() {
     else window.history.replaceState(null, '', lists.current ? `${LISTS}?${lists.current}` : LISTS);
   }, []);
   const expand = useCallback(() => window.history.pushState(null, '', `${VIDEO}?${kept}`), [kept]);
-  const close = useCallback(() => setKept(null), []);
+  const close = useCallback(() => {
+    setKept(null);
+    setRoom(ROOM);
+  }, []);
   const start = useCallback(() => setStarted(true), []);
 
   const mini = !open && video !== null;
@@ -77,7 +81,7 @@ function Window() {
         <InFront.Provider value={!open}>
           <div
             className={cn(phone ? 'fixed inset-0' : 'contents', open && !moving && 'invisible')}
-            style={mini ? ({ '--mini-player': `${MINI_HEIGHT}px` } as CSSProperties) : undefined}
+            style={mini ? ({ '--mini-player': `${room}px` } as CSSProperties) : undefined}
           >
             <Home />
           </div>
@@ -85,7 +89,7 @@ function Window() {
       )}
       {video !== null && (
         <InFront.Provider value={open}>
-          <VideoPage params={params} phone={phone} mini={mini} moving={moving} onMoving={setMoving} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onClose={close} />
+          <VideoPage params={params} phone={phone} mini={mini} moving={moving} onMoving={setMoving} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
         </InFront.Provider>
       )}
     </>

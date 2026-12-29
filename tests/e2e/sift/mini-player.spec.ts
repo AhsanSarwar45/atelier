@@ -16,11 +16,41 @@ const paused = (page: Page) => page.evaluate(() => document.querySelector('video
 const mark = (page: Page) => page.evaluate(() => { document.querySelector('video')!.dataset.same = 'yes'; });
 const same = (page: Page) => page.evaluate(() => document.querySelector('video')?.dataset.same);
 
-/** The video is a small image at the left of the mini player, whose lower edge is at `edge`. */
-async function isMini(page: Page, edge: number): Promise<void> {
+/** The size of the mini player at first, and what is between it and the edges, the top bar and the sections. */
+const [WIDTH, HEIGHT, MARGIN] = [208, 117, 8];
+const SECTIONS = 56;
+
+/** Only the video is left, in a corner, over the lists. */
+async function isMini(page: Page, corner: { right?: boolean; low?: boolean } = {}, width = WIDTH): Promise<void> {
+  const { right = true, low = true } = corner;
+  const window = page.viewportSize()!;
+  const upright = window.width < window.height;
+  const height = (width * 9) / 16;
+  const place = [
+    right ? window.width - MARGIN - width : MARGIN,
+    low ? window.height - MARGIN - height - (upright ? SECTIONS : 0) : MARGIN + (upright ? 56 : 96),
+    width,
+    height,
+  ].map(Math.round);
   await expect(mini(page)).toBeVisible();
-  await expect.poll(async () => { const { x, y, height } = await image(page); return [x, y + height, height].map(Math.round); }, { message: 'the mini player is at its place' }).toEqual([0, edge, 64]);
+  for (const [what, box] of [['the image', () => image(page)], ['the buttons', async () => (await mini(page).boundingBox())!]] as const) {
+    await expect.poll(async () => { const { x, y, width: wide, height: high } = await box(); return [x, y, wide, high].map(Math.round); }, { message: `${what} at its place` }).toEqual(place);
+  }
   await expect(button(mini(page), 'Close')).toBeInViewport();
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-testid="video-sheet"]') !== null, [place[0] - 4, place[1] + 20]), 'nothing else of its page is there').toBe(false);
+}
+
+/** The end of the list can be scrolled to above a height. */
+async function endsAbove(page: Page, height: number): Promise<void> {
+  await expect.poll(async () => {
+    await shown(page).last().evaluate((part) => {
+      let list = part.parentElement!;
+      while (getComputedStyle(list).overflowY !== 'auto') list = list.parentElement!;
+      list.scrollTop = list.scrollHeight;
+    });
+    const { y, height: high } = (await shown(page).last().boundingBox())!;
+    return y + high;
+  }, { message: 'the last card ends above the mini player' }).toBeLessThanOrEqual(height);
 }
 
 /** The page of the video fills the window, without the search. */
@@ -34,16 +64,17 @@ async function isOpen(page: Page, width = 390): Promise<void> {
 }
 
 /** One finger from a point. A step takes a frame and `wait` milliseconds. `held` runs before it is lifted. */
-async function pull(page: Page, from: { x: number; y: number }, by: number, { steps = 12, wait = 0, held }: { steps?: number; wait?: number; held?: () => Promise<void> } = {}): Promise<void> {
+async function pull(page: Page, from: { x: number; y: number }, by: number | { x: number; y: number }, { steps = 12, wait = 0, held }: { steps?: number; wait?: number; held?: () => Promise<void> } = {}): Promise<void> {
+  const way = typeof by === 'number' ? { x: 0, y: by } : by;
   const touch = await page.context().newCDPSession(page);
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x, y, id: 1 }] });
-  await send('touchStart', from.y);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', share: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x + way.x * share, y: from.y + way.y * share, id: 1 }] });
+  await send('touchStart', 0);
   for (let step = 1; step <= steps; step += 1) {
-    await send('touchMove', from.y + (by * step) / steps);
+    await send('touchMove', step / steps);
     if (wait) await page.waitForTimeout(wait);
   }
   await held?.();
-  await send('touchEnd', from.y + by);
+  await send('touchEnd', 1);
   await touch.detach();
 }
 
@@ -66,18 +97,16 @@ test('a video becomes a mini player', async ({ page, request }) => {
 
   await button(player(page), 'Minimize').tap();
   await expect(page).toHaveURL(/\/sift\?view=all$/);
-  await isMini(page, 844 - 56);
+  await isMini(page);
   await expect(page).toHaveTitle(/^All videos/);
   await expect(page.getByRole('searchbox')).toBeVisible();
-  await expect(mini(page)).toContainText('Bread and work');
-  await expect(mini(page)).toContainText('Good Shop');
+  await expect(mini(page)).toHaveAccessibleName('Mini player: Bread and work');
+  await expect(mini(page), 'only the video shows').toHaveText('');
   await expect(button(player(page), 'Playback settings'), 'the page of the video is gone').toBeHidden();
   await playing(page);
   await page.screenshot({ path: SHOT('phone-mini-player') });
 
-  await shown(page).last().scrollIntoViewIfNeeded();
-  const last = (await shown(page).last().boundingBox())!;
-  expect(last.y + last.height, 'the last card ends above the mini player').toBeLessThanOrEqual(844 - 56 - 64 + 1);
+  await endsAbove(page, 844 - SECTIONS - MARGIN - HEIGHT);
 
   await page.getByRole('tab', { name: 'Library' }).tap();
   await expect(page).toHaveURL(/view=library/);
@@ -98,16 +127,16 @@ test('a video becomes a mini player', async ({ page, request }) => {
 
   await button(player(page), 'Minimize').tap();
   await expect(page, 'the section that was open last').toHaveURL(/view=library/);
-  await isMini(page, 844 - 56);
+  await isMini(page);
   await button(mini(page), 'Close').tap();
   await expect(player(page)).toHaveCount(0);
   await expect(page.locator('video')).toHaveCount(0);
 });
 
 /// given: an open video on a phone
-/// when: a finger pulls the image down a little and slowly, further, and quickly; and pulls the mini player up
-/// then: a little brings it back, further and quickly make it the mini player, and up opens it; meanwhile the image follows the finger and the lists show; nothing pauses
-test('a finger brings the video down and up', async ({ page, request }) => {
+/// when: a finger pulls the image down a little and slowly, further, and quickly
+/// then: a little brings it back, further and quickly make it the mini player; meanwhile the image follows the finger and the lists show; nothing pauses
+test('a finger brings the video down', async ({ page, request }) => {
   await sift(request, { pulling001: { level: 80, duration: 120 }, pulling002: { level: 70 } });
   await page.goto('/sift');
   await card(page, 'Video pulling001').getByRole('link').first().tap();
@@ -124,28 +153,74 @@ test('a finger brings the video down and up', async ({ page, request }) => {
       const { x, y, width } = await image(page);
       expect(y, 'it follows the finger').toBeGreaterThan(230);
       expect(y, 'it follows the finger').toBeLessThanOrEqual(300);
-      expect([Math.round(x), width < 330, width > 200], 'it becomes smaller').toEqual([0, true, true]);
+      expect([x > 50, x < 90, width < 330, width > 300], 'it goes to the corner and becomes smaller').toEqual([true, true, true, true]);
       await expect(page.getByRole('tablist', { name: 'Sections' })).toBeVisible();
       await page.screenshot({ path: SHOT('phone-pulled') });
       await page.waitForTimeout(150);
     },
   });
   await expect(page).toHaveURL(/\/sift$/);
-  await isMini(page, 844 - 56);
+  await isMini(page);
 
-  await pull(page, await onImage(page), -300, { wait: 10 });
+  await page.touchscreen.tap(...(Object.values(await onImage(page)) as [number, number]));
   await expect(page).toHaveURL(/\/sift\/video/);
   await isOpen(page);
 
   await pull(page, await onImage(page, 0.8), 80, { steps: 4 });
-  await isMini(page, 844 - 56);
+  await isMini(page);
   expect(await paused(page), 'a pull is not a tap').toBe(false);
   expect(await same(page)).toBe('yes');
 });
 
+/// given: the mini player
+/// when: a finger moves it slowly to the other side, flicks it up from its Pause button, and moves it a little; two fingers spread; it is tapped, and brought down again
+/// then: it follows the finger and rests in the nearest corner, or the one it was flicked to; it becomes larger, and the lists leave room for that; it plays all the time; it comes down to the side it was on
+test('a finger moves the mini player to another corner, and two change its size', async ({ page, request }) => {
+  await sift(request, Object.fromEntries(['moving0001', 'moving0002', 'moving0003', 'moving0004'].map((id) => [id, { level: 80, duration: 120 }])));
+  await page.goto('/sift?view=all');
+  await card(page, 'Video moving0001').getByRole('link').first().tap();
+  await playing(page);
+  await button(player(page), 'Minimize').tap();
+  await isMini(page);
+
+  await pull(page, await onImage(page), { x: -160, y: -60 }, {
+    wait: 5,
+    held: async () => {
+      await page.waitForTimeout(150);
+      const { x, y } = await image(page);
+      expect([Math.round(x), Math.round(y)], 'it follows the finger').toEqual([390 - MARGIN - WIDTH - 160, 844 - SECTIONS - MARGIN - HEIGHT - 60]);
+    },
+  });
+  await isMini(page, { right: false });
+  await pull(page, await onImage(page, 0.1, 0.2), -150, { steps: 4 });
+  await isMini(page, { right: false, low: false });
+  expect(await paused(page), 'moving it is not a press on Pause').toBe(false);
+  await page.screenshot({ path: SHOT('phone-mini-player-moved') });
+  await pull(page, await onImage(page), 40, { wait: 20, held: () => page.waitForTimeout(150) });
+  await isMini(page, { right: false, low: false });
+  await pull(page, await onImage(page), 560, { wait: 5 });
+  await isMini(page, { right: false });
+
+  const touch = await page.context().newCDPSession(page);
+  const { x, y } = await onImage(page);
+  const spread = (type: 'touchStart' | 'touchMove', by: number) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: x - by, y, id: 1 }, { x: x + by, y, id: 2 }] });
+  await spread('touchStart', 40);
+  for (const by of [45, 50, 55, 60]) await spread('touchMove', by);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await isMini(page, { right: false }, WIDTH * 1.5);
+  await endsAbove(page, 844 - SECTIONS - MARGIN - HEIGHT * 1.5);
+  await playing(page);
+
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await button(player(page), 'Minimize').tap();
+  await isMini(page, { right: false }, WIDTH * 1.5);
+});
+
 /// given: a phone on its side
 /// when: a video is brought down there, from the page and from full screen, with the button and with a finger from the middle and from the side
-/// then: the mini player is at the lower edge, full screen is left, and a finger on the side only changes the volume
+/// then: the mini player is in the lower corner, full screen is left, and a finger on the side only changes the volume
 test('a video becomes a mini player on its side and from full screen', async ({ page, request }) => {
   await sift(request, { turning001: { level: 80, duration: 120 }, turning002: { level: 70 } });
   await page.setViewportSize({ width: 844, height: 390 });
@@ -155,7 +230,7 @@ test('a video becomes a mini player on its side and from full screen', async ({ 
   await isOpen(page, 844);
   await page.screenshot({ path: SHOT('phone-side-video') });
   await pull(page, await onImage(page), 150, { wait: 10 });
-  await isMini(page, 390);
+  await isMini(page);
   await page.screenshot({ path: SHOT('phone-side-mini-player') });
 
   const fill = async () => {
@@ -173,15 +248,15 @@ test('a video becomes a mini player on its side and from full screen', async ({ 
   expect((await image(page)).height, 'still in full screen').toBe(390);
   await page.screenshot({ path: SHOT('phone-side-full-screen') });
   await pull(page, { x: 422, y: 100 }, 200, { wait: 5 });
-  await isMini(page, 390);
+  await isMini(page);
   expect(await page.evaluate(() => document.fullscreenElement)).toBeNull();
   await playing(page);
 
   await fill();
   await button(player(page), 'Minimize').tap();
-  await isMini(page, 390);
+  await isMini(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await isMini(page, 844 - 56);
+  await isMini(page);
   await playing(page);
 });
 
@@ -194,7 +269,7 @@ test('Back brings a video down, and another one takes its place', async ({ page,
   await card(page, 'Video backing000').getByRole('link').first().tap();
   await playing(page);
   await button(player(page), 'Minimize').tap();
-  await isMini(page, 844 - 56);
+  await isMini(page);
 
   const other = card(page, 'Video backing008');
   await expect(async () => {
@@ -207,15 +282,15 @@ test('Back brings a video down, and another one takes its place', async ({ page,
   await expect(page.getByRole('heading', { name: 'Video backing008' })).toBeVisible();
   await playing(page);
   await page.goBack();
-  await isMini(page, 844 - 56);
-  await expect(mini(page)).toContainText('Video backing008');
+  await isMini(page);
+  await expect(mini(page)).toHaveAccessibleName('Mini player: Video backing008');
   await expect(other, 'the list is where it was left').toBeInViewport();
   await expect(page.locator('video')).toHaveCount(1);
 
   await button(mini(page), 'Expand').tap();
   await isOpen(page);
   await page.goBack();
-  await isMini(page, 844 - 56);
+  await isMini(page);
   await expect(other).toBeInViewport();
 });
 
@@ -228,7 +303,7 @@ test('a video that was opened by its address', async ({ page, request }) => {
   await mark(page);
   await button(player(page), 'Minimize').tap();
   await expect(page).toHaveURL(/\/sift$/);
-  await isMini(page, 844 - 56);
+  await isMini(page);
   await expect(shown(page).first()).toBeVisible();
   expect(await same(page)).toBe('yes');
   await button(mini(page), 'Expand').tap();

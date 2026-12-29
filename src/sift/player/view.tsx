@@ -181,7 +181,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
           className={cn(
             'relative overflow-hidden',
             full ? 'min-h-0 w-full flex-1' : 'mx-auto aspect-video',
-            // As wide as the image itself, which the mini player shows alone.
+            // As wide as the image itself, which is all that the mini player shows.
             !full && (sheet ? 'z-20 w-[min(100%,calc(var(--stage-height)*16/9))]' : 'max-h-[var(--stage-height)] w-full'),
             mini && 'pointer-events-none',
           )}
@@ -222,7 +222,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
           <Said player={player} />
         </div>
         {sheet && (
-          <MiniPlayer player={player} video={video} hidden={!mini && !sheet.moving} passive={failure !== null} pull={sheet.pull} onExpand={sheet.expand} onClose={sheet.close} setBar={sheet.setBar} />
+          <MiniPlayer player={player} video={video} hidden={!mini && !sheet.moving} passive={failure !== null} hold={sheet.hold} onExpand={sheet.expand} onClose={sheet.close} setBar={sheet.setBar} />
         )}
         {video && substitute && failure ? (
           !away && <SubstituteNote player={player} card={video} failure={failure} stopped={stopped} />

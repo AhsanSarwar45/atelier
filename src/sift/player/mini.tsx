@@ -1,15 +1,15 @@
-/** The mini player on a phone: the image, the title, and what can be done with it. */
+/** What lies on the image once it is the mini player: Play or Pause, Close, and how much was watched. */
 'use client';
 
 import { useRef, type PointerEvent } from 'react';
 
 import { Pause, Play, X } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { MediaButton } from '@/components/ui/media-controls';
 import { cn } from '@/lib/utils';
 import type { Card } from '@/sift/api';
 import { useMoment, usePlayer, type Player } from '@/sift/player/player';
-import type { Pull } from '@/sift/player/sheet';
+import type { Hold } from '@/sift/player/sheet';
 import { STILL } from '@/sift/player/surface';
 import { titleOf } from '@/sift/words';
 
@@ -20,7 +20,7 @@ interface MiniPlayerProps {
   hidden: boolean;
   /** Without the player's own Play and Pause, as over YouTube's player. */
   passive: boolean;
-  pull: Pull;
+  hold: Hold;
   onExpand: () => void;
   onClose: () => void;
   setBar: (bar: HTMLElement | null) => void;
@@ -33,54 +33,67 @@ function Watched({ player }: { player: Player }) {
   return <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-primary" style={{ transform: `scaleX(${share})` }} />;
 }
 
-/** Lies under the image, which leaves the presses on it to this. */
-export function MiniPlayer({ player, video, hidden, passive, pull, onExpand, onClose, setBar }: MiniPlayerProps) {
+export function MiniPlayer({ player, video, hidden, passive, hold, onExpand, onClose, setBar }: MiniPlayerProps) {
   const paused = usePlayer(player, (state) => state.paused);
-  const press = useRef<{ y: number; at: number; moved: boolean } | null>(null);
+  /** The fingers on it, by their pointers, and how far apart two were at first. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const press = useRef({ x: 0, y: 0, apart: 0, moved: false });
+  const apart = () => {
+    const [one, other] = [...fingers.current.values()];
+    return Math.hypot(one.x - other.x, one.y - other.y);
+  };
   const onPointerDown = (event: PointerEvent) => {
-    press.current = event.pointerType !== 'mouse' && event.isPrimary ? { y: event.clientY, at: event.timeStamp, moved: false } : null;
+    if (fingers.current.size === 2) return;
+    if (event.pointerType === 'mouse') return void (press.current.moved = false);
+    const at = { x: event.clientX, y: event.clientY };
+    fingers.current.set(event.pointerId, at);
+    if (fingers.current.size === 1) press.current = { ...at, apart: 0, moved: false };
+    else Object.assign(press.current, { apart: Math.max(1, apart()), moved: true });
   };
   const onPointerMove = (event: PointerEvent) => {
+    const finger = fingers.current.get(event.pointerId);
+    if (!finger) return;
+    Object.assign(finger, { x: event.clientX, y: event.clientY });
     const now = press.current;
-    if (!now || !event.isPrimary) return;
-    if (!now.moved) {
-      const by = event.clientY - now.y;
-      if (Math.abs(by) < STILL) return;
-      now.moved = true;
-      now.y += Math.sign(by) * STILL;
-      pull.move(0, now.at);
-    }
-    pull.move(event.clientY - now.y, event.timeStamp);
+    if (fingers.current.size === 2) return hold.size(apart() / now.apart);
+    now.moved ||= Math.hypot(finger.x - now.x, finger.y - now.y) >= STILL;
+    if (now.moved) hold.move(finger.x - now.x, finger.y - now.y, event.timeStamp);
   };
-  const end = () => press.current?.moved && pull.end();
+  const onPointerEnd = (event: PointerEvent) => {
+    if (fingers.current.delete(event.pointerId) && fingers.current.size === 0 && press.current.moved) hold.end();
+  };
   const Icon = paused ? Play : Pause;
   return (
-    <div ref={setBar} className={cn('absolute inset-0 z-10 bg-surface-raised text-t-primary opacity-0', hidden && 'invisible')}>
-      <div role="group" aria-label="Mini player" className="relative flex h-16 items-center border-t border-t-default pl-[7.75rem] pr-1">
-        <button
-          type="button"
-          aria-label="Expand"
-          className="absolute inset-0 touch-none focus-visible:outline-2 focus-visible:outline-ring"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={end}
-          onPointerCancel={end}
-          onClick={() => !press.current?.moved && onExpand()}
-        />
-        <div className="pointer-events-none min-w-0 flex-1 text-sm">
-          <p className="truncate font-medium">{video && titleOf(video)}</p>
-          <p className="truncate text-xs text-t-tertiary">{video?.channel}</p>
-        </div>
-        {!passive && (
-          <Button variant="ghost" size="icon" className="relative size-11 shrink-0" aria-label={paused ? 'Play' : 'Pause'} onClick={player.toggle}>
-            <Icon aria-hidden="true" className="size-5 fill-current" />
-          </Button>
+    <div
+      ref={setBar}
+      role="group"
+      aria-label={video ? `Mini player: ${titleOf(video)}` : 'Mini player'}
+      className={cn('absolute left-0 top-0 z-30 touch-none overflow-hidden rounded-xl text-white opacity-0', hidden && 'invisible')}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onClickCapture={(event) => {
+        // Moving it is not a press on what the finger was on.
+        if (event.detail > 0 && press.current.moved) event.stopPropagation();
+      }}
+    >
+      <button type="button" aria-label="Expand" className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white" onClick={onExpand} />
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between bg-gradient-to-b from-black/80 to-transparent pb-3 [&>button]:pointer-events-auto">
+        {passive ? (
+          <span />
+        ) : (
+          <MediaButton label={paused ? 'Play' : 'Pause'} onClick={player.toggle} className="size-11">
+            <Icon className="fill-current" />
+          </MediaButton>
         )}
-        <Button variant="ghost" size="icon" className="relative size-11 shrink-0" aria-label="Close" onClick={onClose}>
-          <X aria-hidden="true" className="size-5" />
-        </Button>
-        <Watched player={player} />
+        <MediaButton label="Close" onClick={onClose} className="size-11">
+          <X />
+        </MediaButton>
       </div>
+      <Watched player={player} />
+      {/* Its edge, over a list that can be as dark or as light as the video. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/25" />
     </div>
   );
 }

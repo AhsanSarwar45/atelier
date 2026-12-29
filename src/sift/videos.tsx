@@ -22,6 +22,7 @@ import type { Section } from '@/sift/home';
 import { openedFrom, useVideos } from '@/sift/list';
 import { useStatus, useTopics } from '@/sift/live';
 import { prepareFirst } from '@/sift/prepare';
+import { ABOVE_MINI_PLAYER } from '@/sift/sections';
 import { AddTopic } from '@/sift/topics';
 import { count } from '@/sift/words';
 
@@ -65,6 +66,7 @@ export function VideoList({ query, large = false, label, empty, onShown }: {
         onShown={list.shown}
         place={list.place}
         label={label}
+        className={ABOVE_MINI_PLAYER}
         footer={
           data.more === 'loading' ? (
             <div className="flex justify-center py-6 text-t-muted">

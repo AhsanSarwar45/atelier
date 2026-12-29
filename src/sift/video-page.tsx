@@ -243,10 +243,11 @@ interface VideoPageProps {
   onStarted: () => void;
   onMinimise: () => void;
   onExpand: () => void;
+  onRoom: (room: number) => void;
   onClose: () => void;
 }
 
-export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onStarted, onMinimise, onExpand, onClose }: VideoPageProps) {
+export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
   const id = params.get('id') ?? '';
   const from = params.get('t');
   const { data, error, loaded, refetch } = useSynced(id ? `sift:video:${id}` : null, about('videos'), () => api.video(id), null);
@@ -265,7 +266,7 @@ export function VideoPage({ params, phone, mini, moving, onMoving, onOpen, onSta
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const sheet = useSheet({ on: phone, mini, full, onMoving, onMinimise, onExpand });
+  const sheet = useSheet({ on: phone, mini, full, onMoving, onMinimise, onExpand, onRoom });
   const away = mini && !moving;
 
   useTitle(video ? titleOf(video) : 'Sift');

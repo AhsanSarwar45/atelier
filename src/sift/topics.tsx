@@ -118,7 +118,7 @@ export function Topics() {
       );
     }
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+var(--mini-player,0px))] pt-4 sm:px-6">
         <div className="mx-auto flex max-w-4xl flex-col gap-3">
           {topics.map((topic) => (
             <TopicCard key={topic.id} topic={topic} onChanged={refetch} />
