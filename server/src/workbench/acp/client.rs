@@ -1305,9 +1305,9 @@ pub(in crate::workbench) async fn record_failure(
         )
         .await;
     let first = match signal {
-        // A message sent to a chat that asks to sign in is refused for the
-        // same reason, and the chat says it once.
-        Some(signal) if says_already(database, &session.id, &signal).await => None,
+        // A new chat that asks to sign in keeps its one card when the message
+        // sent to it is refused for the same reason.
+        Some(signal) if session.external_id.is_none() && says_already(database, &session.id, &signal).await => None,
         Some(signal) => Some(json!({"type":"provider.message", "sessionId":session.id, "seq":0, "at":now(), "signal":signal})),
         None => Some(json!({"type":"error", "sessionId":session.id, "seq":0, "at":now(), "message":message, "fatal":true, "source":"acp"})),
     };
