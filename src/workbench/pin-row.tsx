@@ -61,19 +61,23 @@ export function Folded({ open, ...rest }: { open: boolean } & Omit<ComponentProp
   return open || opened ? <div {...rest} hidden={!open} /> : null;
 }
 
-/** A pin whose answers are too long for a row: it opens to them. */
-export function PinFold({ says, beside, open, onToggle, children }: {
+/**
+ * A pin whose answers are too long for a row: a question's options, a plan,
+ * what a root grant covers. It starts folded to the line that says what it
+ * asks and opens to the rest on a click. Open, a few of them filled a phone's
+ * chat and left none of it to read, so nothing outside opens one for the user.
+ */
+export function PinFold({ says, beside, children }: {
   says: string;
   /** Its state, at the end of the line. */
   beside?: ReactNode;
-  open: boolean;
-  onToggle: () => void;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <>
-      <Row gap="md" aria-expanded={open} onClick={onToggle} className="min-h-12">
+      <Row gap="md" aria-expanded={open} onClick={() => setOpen((was) => !was)} className="min-h-12">
         <Says className="min-w-0 flex-1">{says}</Says>
         {beside}
         <Chevron className="size-4 shrink-0" aria-hidden="true" />

@@ -12,7 +12,7 @@
     { "key": "proposal:p1:4", "kind": "proposal", "importance": "blocking", "proposal": 4, "title": "Search filters", "says": "Proposal: Search filters", "answers": ["Create task", "Work without a task", "Request changes", "Cancel"] },
     { "key": "permission:s1:ask-1", "kind": "permission", "importance": "blocking", "title": "Bash", "says": "Allow Bash?", "answers": ["Allow once", "Reject"],
       "ask": { "kind": "ask", "id": "ask-1", "toolName": "Bash", "title": "rm -rf build", "options": [{ "id": "allow-once", "label": "Allow once", "kind": "allow_once" }, { "id": "reject", "label": "Reject", "kind": "reject_once" }], "chosen": null, "parentId": null, "askedBy": null } },
-    { "key": "question:s1:question-1", "kind": "question", "importance": "blocking", "title": "Database", "says": "Question: Database", "answers": ["Answer"],
+    { "key": "question:s1:question-1", "kind": "question", "importance": "blocking", "title": "Database", "says": "Which database?", "answers": ["Answer"],
       "ask": { "kind": "question", "id": "question-1", "blocking": true, "questions": [{ "id": "db", "header": "Database", "prompt": "Which database?", "selection": "single", "options": [{ "id": "pg", "label": "Postgres" }, { "id": "lite", "label": "SQLite" }], "allowCustom": false, "secret": false }], "answers": null, "parentId": null, "askedBy": null } },
     { "key": "plan:s1:plan-1", "kind": "plan", "importance": "blocking", "title": "Proposed plan", "says": "Proposed plan", "answers": ["Continue"],
       "ask": { "kind": "plan", "id": "plan-1", "markdown": "Move the cache first.", "actions": [{ "id": "approve", "kind": "approve", "label": "Approve" }], "status": "proposed", "actionId": null, "feedback": null, "parentId": null, "askedBy": null } },

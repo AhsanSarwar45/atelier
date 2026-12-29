@@ -83,12 +83,20 @@ function Pins() {
   return <WaitingBar items={[PIN]} tasks={new Map()} />;
 }
 const pinned = () => render(<Pins />);
+/** The pin, opened to the whole grant: it starts folded to one line. */
+async function opened() {
+  pinned();
+  fireEvent.click(await screen.findByRole('button', { name: /^Root access/ }));
+}
 
 describe('the pinned root access', () => {
-  it('opens a waiting grant itself, and folds it to one line once approved', async () => {
+  it('starts a waiting grant folded, opens it on a click, and folds it to one line once approved', async () => {
     pinned();
+    const line = await screen.findByRole('button', { name: /^Root access/ });
+    expect(line).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    fireEvent.click(line);
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /^Root access/ })).toHaveAttribute('aria-expanded', 'true');
     grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString() };
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Root access/ })).toHaveAttribute('aria-expanded', 'false'));
@@ -116,7 +124,7 @@ describe('the root access line in the transcript', () => {
 
 describe('root access card', () => {
   it('lists what the agent asked for and why', async () => {
-    pinned();
+    await opened();
     const card = await screen.findByTestId('waiting-bar');
     expect(await screen.findByText('Root access: Fix audio after the kernel update')).toBeVisible();
     expect(screen.getByText('wireplumber crashes on the new kernel')).toBeVisible();
@@ -129,7 +137,7 @@ describe('root access card', () => {
   });
 
   it('approves with a passkey over the grant\'s own challenge', async () => {
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
     expect(challenges).toEqual([decode('Y2hhbGxlbmdlLTE')]);
@@ -139,7 +147,7 @@ describe('root access card', () => {
 
   it('on the computer, approves with the password window for the grant as shown, with no passkey prompt', async () => {
     vi.mocked(onTheComputer).mockReturnValue(true);
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual({ type: 'sudo.approve', id: 'g1', challenge: 'Y2hhbGxlbmdlLTE' }));
     expect(challenges).toEqual([]);
@@ -147,7 +155,7 @@ describe('root access card', () => {
 
   it('on the computer, approves less after an item is unticked, naming the narrowed grant', async () => {
     vi.mocked(onTheComputer).mockReturnValue(true);
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -156,7 +164,7 @@ describe('root access card', () => {
   });
 
   it('approves less after an item is unticked', async () => {
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '/etc/modprobe.d/alsa-base.conf' }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
@@ -168,7 +176,7 @@ describe('root access card', () => {
   });
 
   it('denies without asking for a passkey', async () => {
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: 'Deny' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.deny', id: 'g1' })));
     expect(challenges).toEqual([]);
@@ -176,14 +184,14 @@ describe('root access card', () => {
 
   it('says plainly when full access has no rollback', async () => {
     grant = { ...waiting(), scope: 'anything', rollback: 'none', packages: null, services: [], files: [] };
-    pinned();
+    await opened();
     expect(await screen.findByText('No rollback')).toBeVisible();
   });
 
   it('asks only for the items added to an approved grant', async () => {
     grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString(),
       added: { packages: { install: ['alsa-ucm'] }, challenge: 'bW9yZQ' } };
-    pinned();
+    await opened();
     expect(await screen.findByText('Wants 1 more', { exact: false })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.approve', id: 'g1' })));
@@ -192,7 +200,7 @@ describe('root access card', () => {
 
   it('can be revoked while it is running', async () => {
     grant = { ...waiting(), state: 'approved', endsAt: new Date(Date.now() + 45 * 60_000).toISOString() };
-    pinned();
+    await opened();
     fireEvent.click(await screen.findByRole('button', { name: /^Root access/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ type: 'sudo.revoke', id: 'g1' })));
@@ -223,7 +231,7 @@ describe('root access card', () => {
 describe('an approval in progress', () => {
   it('says it is waiting for the password, and Approve cannot be pressed again', async () => {
     grant = { ...waiting(), approval: { step: 'password' } };
-    pinned();
+    await opened();
     expect(await screen.findByText('Waiting for your password in the system window')).toBeVisible();
     expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
@@ -239,7 +247,7 @@ describe('an approval in progress', () => {
 
   it('shows why the last approval did not go through, and Approve works again', async () => {
     grant = { ...waiting(), problem: 'Authentication canceled' };
-    pinned();
+    await opened();
     expect(await screen.findByRole('alert')).toHaveTextContent('Authentication canceled');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
   });
@@ -250,7 +258,7 @@ describe('a grant that names commands', () => {
     grant = { ...waiting(), packages: null, services: [], files: ['/etc/default/grub'],
       commands: [['grub2-mkconfig', '-o', '/boot/grub2/grub.cfg']] };
     vi.mocked(onTheComputer).mockReturnValue(true);
-    pinned();
+    await opened();
     const bar = await screen.findByTestId('waiting-bar');
     expect(await within(bar).findByText('grub2-mkconfig -o /boot/grub2/grub.cfg')).toBeVisible();
     expect(within(bar).getByText('Run')).toBeVisible();

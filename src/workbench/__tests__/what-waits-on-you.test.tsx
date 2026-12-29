@@ -169,8 +169,9 @@ describe('the bar above the composer', () => {
     const { WaitingBar } = await import('@/workbench/waiting-bar');
     const bar = (items: Waiting[]) => <WaitingBar items={items} tasks={TASKS} />;
     const { rerender } = render(bar([question]));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unit tests' }));
     const pin = screen.getByRole('button', { name: /Question: Checks/ });
+    fireEvent.click(pin);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Unit tests' }));
 
     // Folded by its own line, then by two more things that wait.
     fireEvent.click(pin);
