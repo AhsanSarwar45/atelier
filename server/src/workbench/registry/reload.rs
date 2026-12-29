@@ -278,14 +278,7 @@ impl Reload {
                 // The retiring process must not overwrite the new agent's status.
                 entry.reconcile = None;
             }
-            tokio::time::timeout(CLOSE_WAIT, driver.retire())
-                .await
-                .map_err(|_| "The previous agent did not disconnect in time.")??;
-            let build = crate::workbench::provider_build::current(&session.provider);
-            let replacement = self.factory.launch(database.clone(), &resume).await?;
-            *driver = replacement
-                .driver
-                .ok_or("No agent available to resume this chat.")?;
+            let build = place::replace(self.factory.as_ref(), database, id, driver, &resume).await?;
             // Include messages that arrived while the agent was connecting.
             let waiting = !database.queued_messages(id.to_string()).await?.is_empty();
             let mut table = live.write().await;

@@ -764,7 +764,7 @@ mod tests {
             board.update_session("chat-1".into(), state, None).await.unwrap();
             let rows = worth_saying(&board, &projects, false).await.unwrap();
             let said: Vec<_> = rows.iter().filter(|row| row.item.is_some()).map(|row| (row.says.as_str(), row.name.as_str())).collect();
-            assert_eq!(said, [("Question: Database", "Chat chat-1")], "{ended}");
+            assert_eq!(said, [("Which database?", "Chat chat-1")], "{ended}");
             assert!(rows.iter().all(|row| row.needs_action || row.item.is_none()));
             assert!(rows.iter().all(|row| row.silent == row.item.is_some()), "only the question's row is silent ({ended}): {rows:?}");
             assert!(waiting_worth_pushing(&board, &projects).await.unwrap().is_empty(), "a question was pushed because its agent ended ({ended})");

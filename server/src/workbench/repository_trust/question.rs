@@ -24,6 +24,8 @@ use crate::workbench::status::{self, Reconciler, RuntimeFacts, NEEDS_INPUT};
 
 /// What a chat's status says while it waits for the password.
 const KEYRING: &str = "Unlock the system keyring";
+const LOCKED: &str = "The agent has not started: the system keyring is locked.";
+const UNANSWERED: &str = "The agent has not started: this chat waits for your answer about its repository.";
 
 pub struct Asking {
     chat: Chat,
@@ -192,8 +194,11 @@ impl Asking {
                 Ok(json!({"ok":true}))
             }
             (Stage::Ended, _) => Ok(json!({"detached":true, "unread":true})),
-            (Stage::Unlocking { .. }, _) => Err("The agent has not started: the system keyring is locked.".into()),
-            _ => Err("The agent has not started: this chat waits for your answer about its repository.".into()),
+            // The message waits in the chat's queue with it.
+            (Stage::Unlocking { .. }, CommandKind::PromptSend) => Ok(json!({"waits":LOCKED})),
+            (_, CommandKind::PromptSend) => Ok(json!({"waits":UNANSWERED})),
+            (Stage::Unlocking { .. }, _) => Err(LOCKED.into()),
+            _ => Err(UNANSWERED.into()),
         }
     }
 
@@ -316,7 +321,7 @@ impl Chat {
 
     async fn start(self, cleared: Cleared, asks: Asks) -> Stage {
         // Read now: its settings may have been changed while it waited.
-        let session = match self.database.get_session(self.session_id.clone()).await {
+        let mut session = match self.database.get_session(self.session_id.clone()).await {
             Ok(Some(session)) => session,
             Ok(None) => return Stage::Ended,
             Err(error) => return self.failed(&error).await,
@@ -327,6 +332,7 @@ impl Chat {
                 Err(error) => self.failed(&error).await,
             };
         }
+        session.state = "starting".into();
         let agent = match AcpDriver::connect(self.database.clone(), session, false, &cleared).await {
             Ok(agent) => agent,
             Err(error) => return self.failed(&error).await,

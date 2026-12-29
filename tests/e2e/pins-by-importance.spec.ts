@@ -175,14 +175,26 @@ test('a tool permission is pinned, said once in the chat list, and answered from
   await expect(page.getByTestId('project-waiting')).toHaveCount(0);
 });
 
-test('a question is pinned and answered from its pin with the keyboard', async ({ page, request }) => {
+test('a question is pinned folded on a phone, and answered from its pin with the keyboard', async ({ page, request }) => {
   const chat = await startChat(request, 'Choose a direction');
-  await openChat(page, chat);
+  await openChat(page, chat, PHONE);
   await command(request, { type: 'prompt.send', sessionId: chat, text: 'Which direction?' });
 
   const waits = pin(page, 'question');
   await expect(waits).toHaveAttribute('data-importance', 'blocking', { timeout: 30_000 });
-  await page.screenshot({ path: join(SHOTS, 'question.png') });
+  await settled(page);
+  await page.screenshot({ path: join(SHOTS, 'question-phone.png') });
+  // Folded to the line that says the question, so the chat above stays in view.
+  const fold = waits.locator('[aria-expanded]').first();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  const bar = (await page.getByTestId('waiting-bar').boundingBox())!;
+  expect(bar.height, 'the folded question takes more than a fifth of a phone screen').toBeLessThan(PHONE.height / 5);
+  expect(await pastTheEdge(page)).toEqual([]);
+  await fold.focus();
+  await page.keyboard.press('Enter');
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await settled(page);
+  await page.screenshot({ path: join(SHOTS, 'question-phone-open.png') });
   await waits.getByRole('radio', { name: /Read it from the environment/ }).focus();
   await page.keyboard.press('Space');
   await waits.getByRole('button', { name: /^(Submit|Send|Answer)/ }).focus();
@@ -223,6 +235,8 @@ test('a merge permission request is pinned and allowed from its pin', async ({ p
   await expect(page.getByTestId('stop-button')).toHaveCount(0);
   await expect(asked).toHaveCount(1);
   await expect(page.getByTestId('project-waiting').first()).toHaveText('1');
+  // A question starts folded to its line; the user opens it to answer.
+  await asked.locator('[aria-expanded="false"]').first().click();
   await asked.getByRole('radio', { name: /Read it from the environment/ }).click();
   await asked.getByRole('button', { name: /^(Submit|Send|Answer)/ }).click();
   await expect(page.getByTestId('waiting-bar')).toHaveCount(0, { timeout: 30_000 });

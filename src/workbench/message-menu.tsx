@@ -1,10 +1,14 @@
 'use client';
 
 /**
- * The menu behind a right-click on a message in a chat, or a long press on a
- * phone (bw-yszdw).
+ * The menu behind a right-click on a message in a chat, or behind the message's
+ * Message actions button on a phone (bw-yszdw).
  *
- * It hangs off the point that was pressed, the way the path chips' menu does
+ * A phone's long press selects text, and the browser draws the handles that
+ * extend the selection. A menu opened by the same press covered the handles and
+ * kept the one word selected at that moment, so a phone gets a button instead.
+ *
+ * A right-click's menu hangs off the point that was pressed, the way the path chips' menu does
  * (`path-menu.tsx`), and stays out of the way of what already has a menu of its
  * own: a file chip keeps the chip's menu, a link keeps the browser's, which
  * is where "Open in new tab" lives, and so does an image, which is where
@@ -17,7 +21,8 @@
  *
  * "Copy message" and "Copy selection" copy the way Ctrl+C does: the words as
  * read for a plain paste, and the words drawn as HTML for a rich one, so a
- * link pastes as a link. "Copy as Markdown" and "Copy selection as Markdown"
+ * link pastes as a link. On a phone the plain text has each link's address too,
+ * for an app that pastes only that. "Copy as Markdown" and "Copy selection as Markdown"
  * copy the words as written (`markdown-html.ts`).
  *
  * Copying works anywhere a message is drawn. Everything that reaches the chat
@@ -35,13 +40,23 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
-import { Copy, FileCode, Link, Pencil, Quote, RotateCcw, TextSelect } from 'lucide-react';
+import { Copy, FileCode, Link, MoreHorizontal, Pencil, Quote, RotateCcw, TextSelect } from 'lucide-react';
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { PointerAnchor } from '@/components/ui/point-anchor';
+import { isTouchScreen, useTouchScreen } from '@/hooks/use-touch-screen';
 import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
+import { selectedContents, selectionWithAddresses } from '@/lib/copied-selection';
 import { htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
@@ -92,10 +107,6 @@ export function quoted(text: string): string {
   return `${text.trim().split('\n').map((line) => (line ? `> ${line}` : '>')).join('\n')}\n\n`;
 }
 
-
-/** How long a touch must last before it counts as a long press (right-click). */
-const LONG_PRESS_MS = 500;
-
 /** Where the menu was asked for, and the selection it was asked over. */
 interface Asked {
   x: number;
@@ -115,29 +126,33 @@ interface Selected {
 
 const NOTHING_SELECTED: Selected = { text: '', html: '', markdown: '' };
 
-/** The attributes a selection's HTML keeps: what a link, image or table means. */
-const KEPT_ATTRIBUTES = new Set(['href', 'src', 'alt', 'title', 'start', 'colspan', 'rowspan']);
+/**
+ * The part of `range` inside `box`, when that is everything it selects. A
+ * selection dragged to the end of a message often ends at the start of whatever
+ * follows, with nothing there selected.
+ */
+function rangeWithin(box: HTMLElement, range: Range): Range | null {
+  if (box.contains(range.commonAncestorContainer)) return range;
+  if (!range.intersectsNode(box)) return null;
+  const inside = range.cloneRange();
+  if (!box.contains(range.startContainer)) inside.setStart(box, 0);
+  if (!box.contains(range.endContainer)) inside.setEnd(box, box.childNodes.length);
+  return inside.toString().trim() === range.toString().trim() ? inside : null;
+}
 
 /** Text selected inside `box` right now, or nothing. */
 function selectedIn(box: HTMLElement): Selected {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return NOTHING_SELECTED;
-  const range = selection.getRangeAt(0);
-  if (!box.contains(range.commonAncestorContainer)) return NOTHING_SELECTED;
-  const copied = document.createElement('div');
-  copied.append(range.cloneContents());
-  // A chip stands for what was written (`markdown-body.tsx`, `copyWritten`).
-  // A button, and an icon drawn for looks — a link's globe or site mark — are
-  // the page's, not the message's.
-  copied.querySelectorAll('[data-copy]').forEach((chip) => chip.replaceWith(chip.getAttribute('data-copy') ?? ''));
-  copied.querySelectorAll('button, [aria-hidden="true"]').forEach((drawnForLooks) => drawnForLooks.remove());
-  // What the page styles itself with means nothing in another app's paste.
-  for (const element of copied.querySelectorAll('*')) {
-    for (const { name } of Array.from(element.attributes)) {
-      if (!KEPT_ATTRIBUTES.has(name)) element.removeAttribute(name);
-    }
-  }
-  return { text: selection.toString(), html: copied.innerHTML, markdown: htmlToMarkdown(copied) };
+  const range = rangeWithin(box, selection.getRangeAt(0));
+  if (!range) return NOTHING_SELECTED;
+  const contents = selectedContents([range]);
+  const written = isTouchScreen() ? selectionWithAddresses([range]) : null;
+  return {
+    text: written?.text ?? selection.toString(),
+    html: written?.html ?? contents.innerHTML,
+    markdown: htmlToMarkdown(contents),
+  };
 }
 
 /** A press that something inside the message answers for itself. */
@@ -146,146 +161,183 @@ function hasItsOwnMenu(target: EventTarget | null): boolean {
   return Boolean((target as HTMLElement | null)?.closest?.('a[href], img'));
 }
 
-/** What a message puts on itself, and the menu it draws inside itself. */
+/** What a message puts on itself, and what it draws beside itself. */
 export interface MessageActions {
   /** Spread onto the message's own box. */
   box: {
+    ref: RefObject<HTMLDivElement>;
     onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
-    onPointerUp: () => void;
-    onPointerCancel: () => void;
-    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
   };
+  /** The right-click menu, and on a touch screen the button that opens the same one. */
   menu: ReactNode;
 }
 
-/** The right-click menu for one message. */
+/** The menu for one message. */
 export function useMessageActions(item: Message): MessageActions {
-  const replies = useContext(MessageRepliesContext);
+  const ref = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Where the finger went down, so a scroll can be told from a press. */
-  const from = useRef<{ x: number; y: number } | null>(null);
+  /** What the last press was made with; not every browser says on `contextmenu`. */
+  const pressedWith = useRef('');
+  const touch = useTouchScreen();
 
-  const letGo = useCallback(() => {
-    from.current = null;
-    if (pressTimer.current === null) return;
-    clearTimeout(pressTimer.current);
-    pressTimer.current = null;
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    pressedWith.current = event.pointerType;
   }, []);
 
-  const onContextMenu = useCallback(
-    (event: ReactMouseEvent<HTMLElement>) => {
-      if (hasItsOwnMenu(event.target)) return;
-      event.preventDefault();
-      letGo();
-      setAsked({ x: event.clientX, y: event.clientY, selected: selectedIn(event.currentTarget) });
-    },
-    [letGo],
-  );
-
-  // A touch has no second button, so it says the same thing by staying still.
-  // Android also sends a `contextmenu` after a long press; whichever comes
-  // first opens the menu and the other finds it already open.
-  const onPointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      letGo();
-      if (event.pointerType === 'mouse' || hasItsOwnMenu(event.target)) return;
-      const box = event.currentTarget;
-      const { clientX: x, clientY: y } = event;
-      from.current = { x, y };
-      pressTimer.current = setTimeout(() => {
-        pressTimer.current = null;
-        setAsked({ x, y, selected: selectedIn(box) });
-      }, LONG_PRESS_MS);
-    },
-    [letGo],
-  );
-
-  // A finger that wandered is a scroll, not a press.
-  const onPointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      const start = from.current;
-      if (start === null) return;
-      if (Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) > 10) letGo();
-    },
-    [letGo],
-  );
+  const onContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    if (hasItsOwnMenu(event.target)) return;
+    // A long press on a phone. Preventing it would cancel the text selection.
+    if (isTouchScreen() && pressedWith.current !== 'mouse') return;
+    event.preventDefault();
+    setAsked({ x: event.clientX, y: event.clientY, selected: selectedIn(event.currentTarget) });
+  }, []);
 
   return {
-    box: { onContextMenu, onPointerDown, onPointerUp: letGo, onPointerCancel: letGo, onPointerMove },
-    menu: asked && (
-      <DropdownMenu open modal={false} onOpenChange={(now) => { if (!now) setAsked(null); }}>
-        <PointerAnchor at={{ left: asked.x, top: asked.y }} />
-        <DropdownMenuContent align="start" side="bottom" sideOffset={0} className="w-64" data-testid="message-menu">
-          {asked.selected.text && (
-            <>
-              <DropdownMenuItem
-                data-testid="message-menu-copy-selection"
-                onSelect={() => copyRichAndSay(asked.selected.text, asked.selected.html, 'Selection copied')}
-              >
-                <TextSelect />
-                Copy selection
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                data-testid="message-menu-copy-selection-markdown"
-                onSelect={() => copyAndSay(asked.selected.markdown, 'Selection copied as Markdown')}
-              >
-                <FileCode />
-                Copy selection as Markdown
-              </DropdownMenuItem>
-            </>
-          )}
-          <DropdownMenuItem
-            data-testid="message-menu-copy"
-            onSelect={() => copyRichAndSay(markdownToPlain(item.text), markdownToHtml(item.text), 'Message copied')}
-          >
-            <Copy />
-            Copy message
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="message-menu-copy-markdown" onSelect={() => copyAndSay(item.text, 'Copied as Markdown')}>
-            <FileCode />
-            Copy as Markdown
-          </DropdownMenuItem>
-          {replies && (
-            <>
-              <DropdownMenuItem
-                data-testid="message-menu-copy-link"
-                onSelect={() => copyAndSay(new URL(replies.linkTo(item.id), window.location.origin).toString(), 'Link copied')}
-              >
-                <Link />
-                Copy link to message
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {/* What was selected, when something was; otherwise all of it. */}
-              <DropdownMenuItem data-testid="message-menu-quote" onSelect={() => replies.quote(asked.selected.markdown || item.text)}>
-                <Quote />
-                Quote in reply
-              </DropdownMenuItem>
-              {/* Only what the user wrote to this chat: a subagent's prompt was
-                  written by the main agent, not the user. */}
-              {item.role === 'user' && !item.parentId && (
-                <>
-                  <DropdownMenuItem data-testid="message-menu-edit" onSelect={() => {
-                    const { draft, images } = messageAsDraft(item);
-                    replies.edit(draft, images);
-                  }}>
-                    <Pencil />
-                    Edit and resend
-                  </DropdownMenuItem>
-                  <DropdownMenuItem data-testid="message-menu-resend" onSelect={() => {
-                    const { draft, images } = messageAsDraft(item);
-                    replies.resend(draft, images);
-                  }}>
-                    <RotateCcw />
-                    Resend
-                  </DropdownMenuItem>
-                </>
-              )}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+    box: { ref, onContextMenu, onPointerDown },
+    menu: (
+      <>
+        {asked && (
+          <DropdownMenu open modal={false} onOpenChange={(now) => { if (!now) setAsked(null); }}>
+            <PointerAnchor at={{ left: asked.x, top: asked.y }} />
+            <DropdownMenuContent align="start" side="bottom" sideOffset={0} className="w-64" data-testid="message-menu">
+              <MessageMenuItems item={item} selected={asked.selected} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {touch && <MessageActionsButton item={item} message={ref} />}
+      </>
     ),
   };
+}
+
+/** The button under a message on a touch screen, and its menu. */
+function MessageActionsButton({ item, message }: { item: Message; message: RefObject<HTMLDivElement> }) {
+  const [open, setOpen] = useState(false);
+  /** Kept while the menu closes, so its items stay put as it fades. */
+  const [selected, setSelected] = useState(NOTHING_SELECTED);
+  /** Read as the finger lands: the tap that follows may clear the selection. */
+  const pressed = useRef<Selected | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const read = () => (message.current ? selectedIn(message.current) : NOTHING_SELECTED);
+  const show = () => {
+    setSelected(pressed.current ?? read());
+    pressed.current = null;
+    setOpen(true);
+  };
+  return (
+    <div className="mt-1 flex select-none justify-end">
+      <DropdownMenu open={open} onOpenChange={(now) => (now ? show() : setOpen(false))}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={button}
+            variant="dim"
+            size="xs"
+            mode="icon"
+            className="w-7 px-0"
+            data-reach="band"
+            aria-label="Message actions"
+            data-testid="message-actions"
+            // The menu's own trigger opens as a finger lands, which is also how
+            // a scroll starts. A click is a finished tap.
+            onPointerDown={(event) => {
+              event.preventDefault();
+              pressed.current = read();
+            }}
+            onPointerCancel={() => { pressed.current = null; }}
+            onClick={show}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="w-64"
+          data-testid="message-menu"
+          // A menu still fading out counts this tap as one outside it, and
+          // would close the menu the tap has just opened again.
+          onPointerDownOutside={(event) => {
+            if (button.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
+          }}
+        >
+          <MessageMenuItems item={item} selected={selected} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/** What can be done with a message, and with the text selected in it. */
+function MessageMenuItems({ item, selected }: { item: Message; selected: Selected }) {
+  const replies = useContext(MessageRepliesContext);
+  return (
+    <>
+      {selected.text && (
+        <>
+          <DropdownMenuItem
+            data-testid="message-menu-copy-selection"
+            onSelect={() => copyRichAndSay(selected.text, selected.html, 'Selection copied')}
+          >
+            <TextSelect />
+            Copy selection
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-testid="message-menu-copy-selection-markdown"
+            onSelect={() => copyAndSay(selected.markdown, 'Selection copied as Markdown')}
+          >
+            <FileCode />
+            Copy selection as Markdown
+          </DropdownMenuItem>
+        </>
+      )}
+      <DropdownMenuItem
+        data-testid="message-menu-copy"
+        onSelect={() => copyRichAndSay(markdownToPlain(item.text, { addresses: isTouchScreen() }), markdownToHtml(item.text), 'Message copied')}
+      >
+        <Copy />
+        Copy message
+      </DropdownMenuItem>
+      <DropdownMenuItem data-testid="message-menu-copy-markdown" onSelect={() => copyAndSay(item.text, 'Copied as Markdown')}>
+        <FileCode />
+        Copy as Markdown
+      </DropdownMenuItem>
+      {replies && (
+        <>
+          <DropdownMenuItem
+            data-testid="message-menu-copy-link"
+            onSelect={() => copyAndSay(new URL(replies.linkTo(item.id), window.location.origin).toString(), 'Link copied')}
+          >
+            <Link />
+            Copy link to message
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {/* What was selected, when something was; otherwise all of it. */}
+          <DropdownMenuItem data-testid="message-menu-quote" onSelect={() => replies.quote(selected.markdown || item.text)}>
+            <Quote />
+            Quote in reply
+          </DropdownMenuItem>
+          {/* Only what the user wrote to this chat: a subagent's prompt was
+              written by the main agent, not the user. */}
+          {item.role === 'user' && !item.parentId && (
+            <>
+              <DropdownMenuItem data-testid="message-menu-edit" onSelect={() => {
+                const { draft, images } = messageAsDraft(item);
+                replies.edit(draft, images);
+              }}>
+                <Pencil />
+                Edit and resend
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="message-menu-resend" onSelect={() => {
+                const { draft, images } = messageAsDraft(item);
+                replies.resend(draft, images);
+              }}>
+                <RotateCcw />
+                Resend
+              </DropdownMenuItem>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
 }

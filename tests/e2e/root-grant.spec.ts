@@ -121,6 +121,7 @@ test('an agent\'s grant is approved in the chat with the computer password, and 
     files: ['/etc/pipewire/pipewire.conf'],
   }))) as { id: string };
   await chatWith(page, grant);
+  await openPin(page);
   await expect(bar(page).getByText('Fix audio after the kernel update')).toBeVisible();
 
   expect(() => sudo(['package', 'install', grant.id, 'pipewire'])).toThrow();
@@ -151,6 +152,7 @@ test('a slow password still approves, says what it is waiting for, and opens one
       services: [{ name: 'wireplumber', actions: ['restart'] }],
     }))) as { id: string };
     await chatWith(page, grant);
+    await openPin(page);
     const pin = bar(page);
     await pin.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(pin.getByText('Waiting for your password in the system window')).toBeVisible({ timeout: 5_000 });
@@ -193,6 +195,12 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
  */
 const bar = (page: Page) => page.locator('[data-testid="waiting-line"][data-kind="root-access"]');
 const barToggle = (page: Page) => bar(page).getByRole('button', { name: /^Root access/ });
+/** A waiting grant's pin starts folded to its line; the user opens it to answer. */
+async function openPin(page: Page) {
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 });
+  await barToggle(page).click();
+  await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'true');
+}
 
 function ask(title: string, scope: 'listed' | 'anything' = 'listed'): { id: string } {
   return JSON.parse(sudo(['request', '--json'], JSON.stringify({
@@ -205,6 +213,7 @@ test('a waiting grant is pinned above the composer, and the transcript shows one
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: fix audio');
   await chatWith(page, grant);
+  await openPin(page);
   await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByTestId('root-grant-line')).toContainText('Pinned: fix audio');
@@ -215,6 +224,7 @@ test('once approved, the bar folds to one line with the time left and stays in v
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: fold once answered');
   await chatWith(page, grant);
+  await openPin(page);
   await bar(page).getByRole('button', { name: 'Approve' }).click();
   await expect(barToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(barToggle(page)).toContainText(/\d+ (h|min)( \d+ min)? left/);
@@ -241,6 +251,7 @@ test('a grant for any command shows its warning with no box inside the bar', asy
   await page.setViewportSize({ width: 1280, height: 900 });
   const grant = ask('Pinned: any command', 'anything');
   await chatWith(page, grant);
+  await openPin(page);
   await expect(bar(page).getByText('Any command as root')).toBeVisible();
   const boxes = await bar(page).evaluate((root) => [...root.querySelectorAll('*')].filter((el) => {
     const s = getComputedStyle(el);
@@ -254,6 +265,7 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
     await page.setViewportSize(size);
     const grant = ask('Reinstall the graphics driver and rebuild the initramfs after a failed kernel update that left the NVIDIA module unbuilt');
     await chatWith(page, grant);
+    await openPin(page);
     await expect(bar(page).getByRole('button', { name: 'Approve' })).toBeVisible();
     const overflow = await bar(page).evaluate((el) => [...el.querySelectorAll('*')].some((child) => child.scrollWidth > child.clientWidth + 1 && getComputedStyle(child).overflowX === 'visible'));
     expect(overflow).toBe(false);

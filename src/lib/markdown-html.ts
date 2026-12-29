@@ -42,11 +42,43 @@ export function markdownToHtml(markdown: string): string {
 /**
  * The words as a reader sees them, laid out the way the browser copies a
  * selection, with each list item retaining its bullet or number.
+ *
+ * `addresses` writes each link's address after its words, for a copy made on a
+ * phone, where an app may paste only the plain text.
  */
-export function markdownToPlain(markdown: string): string {
+export function markdownToPlain(markdown: string, { addresses = false } = {}): string {
   const tree = drawn(markdown);
   markListItems(tree);
+  if (addresses) writeAddresses(tree);
   return toText(tree).trim();
+}
+
+/** Drawn HTML — a selection out of a message — as plain text with each link's address. */
+export function drawnToPlain(node: Node): string {
+  const tree = fromDom(node) as HastElement;
+  writeAddresses(tree);
+  return toText(tree).trim();
+}
+
+/** `KEY-1 (https://…)`; an address that is its own words is not repeated. */
+function writeAddresses(node: HastRoot | HastElement): void {
+  for (const child of node.children) {
+    if (child.type !== 'element') continue;
+    const href = child.tagName === 'a' ? String(child.properties.href ?? '') : '';
+    if (!/^https?:/i.test(href)) {
+      writeAddresses(child);
+      continue;
+    }
+    const words = toText(child).trim();
+    if (isAddress(words, href)) continue;
+    child.children.push({ type: 'text', value: words ? ` (${href})` : href });
+  }
+}
+
+/** Whether a link's words are its address, give or take the scheme and escapes. */
+function isAddress(words: string, href: string): boolean {
+  const bare = (address: string) => address.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  return [words, encodeURI(words)].some((written) => bare(written) === bare(href));
 }
 
 function markListItems(node: HastRoot | HastElement): void {

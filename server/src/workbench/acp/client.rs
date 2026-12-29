@@ -806,7 +806,7 @@ fn keep_plan(cli: &dyn CliAdapter, account: &Account, meta: Option<&Meta>) {
 fn steering(provider: &str, content: Vec<ContentBlock>, reply: Reply) -> Result<Control, String> {
     Ok(match controls_of(provider)?.steer.or_refuse()? {
         Steer::Method(method) => Control::Steer { method, content, reply },
-        Steer::SecondPrompt => Control::Prompt { content, reply },
+        Steer::SecondPrompt => Control::Prompt { content, command: None, reply },
     })
 }
 
@@ -818,6 +818,10 @@ enum Control {
     /// Sent during a turn, it is where the turn goes on.
     Prompt {
         content: Vec<ContentBlock>,
+        /// The message this was made from, to give to another agent if this
+        /// one turns out to have lost the session. `None` when it is not to be
+        /// sent a second time.
+        command: Option<Command>,
         reply: Reply,
     },
     Steer {
@@ -2503,7 +2507,9 @@ pub struct AcpDriver {
     database: ChatDb,
     session: Session,
     controls: mpsc::UnboundedSender<Control>,
-    ended: mpsc::UnboundedReceiver<String>,
+    /// What [`ProviderDriver::next`] answers: a message the agent could not
+    /// take, or why the connection ended.
+    ended: mpsc::UnboundedReceiver<Result<Value, String>>,
     permissions: Arc<PermissionBroker>,
     elicitations: Arc<ElicitationBroker>,
     /// What this agent said it can be handed in a prompt.
@@ -2522,6 +2528,20 @@ pub struct AcpDriver {
     normalizer: Arc<Mutex<AcpNormalizer>>,
     reconcile: super::super::status::Reconciler,
     in_flight: super::super::status::Requests,
+    _connection: Connection,
+}
+
+/// The task that runs the connection and owns the agent's process. Dropping
+/// this ends both, also while the connection is still being made.
+#[derive(Default)]
+struct Connection(Option<tokio::task::JoinHandle<()>>);
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(task) = &self.0 {
+            task.abort();
+        }
+    }
 }
 
 impl AcpDriver {
@@ -2533,6 +2553,7 @@ impl AcpDriver {
         content: Vec<ContentBlock>,
         from: Option<&Value>,
         written_at: Option<i64>,
+        command: Option<&Command>,
     ) -> Result<Value, String> {
         let active = self.normalizer.lock().await.request_is_active(&self.in_flight);
         if active {
@@ -2565,7 +2586,12 @@ impl AcpDriver {
         let mut accepted = if active {
             self.steer(content).await?
         } else {
-            self.control(|reply| Control::Prompt { content, reply })
+            let command = command.filter(|command| command.at("resent") != true).cloned().map(|mut command| {
+                command.fields.insert("messageId".into(), json!(message_id));
+                command.fields.insert("resent".into(), json!(true));
+                command
+            });
+            self.control(|reply| Control::Prompt { content, command, reply })
                 .await?
         };
         (self.reconcile)().await?;
@@ -2824,7 +2850,10 @@ impl AcpDriver {
             })
         });
         let task_reconcile = reconcile.clone();
-        tokio::spawn(async move {
+        // An agent that takes the place of one in the middle of a turn goes on
+        // with that turn, so connecting it does not say that the chat is idle.
+        let mid_turn = super::super::status::is_mid_turn(&session.state);
+        let connection = Connection(Some(tokio::spawn(async move {
             let replaying = Arc::new(AtomicBool::new(false));
             let updates_db = task_database.clone();
             let updates_session = task_session.id.clone();
@@ -2958,6 +2987,7 @@ impl AcpDriver {
             let connection_ready = ready.clone();
             let stop_reply = Arc::new(Mutex::new(None::<Reply>));
             let connection_stop_reply = stop_reply.clone();
+            let connection_unsent = ended_send.clone();
             // Closing is answered once the connection has ended and dropping it
             // has killed the adapter's process group, not when the loop breaks:
             // the SDK keeps writing the end of its turn to the transcript until
@@ -2978,6 +3008,7 @@ impl AcpDriver {
                     let replaying = replaying.clone();
                     let closing = task_closing.clone();
                     let stop_reply = connection_stop_reply.clone();
+                    let unsent = connection_unsent.clone();
                     let close_reply = connection_close_reply.clone();
                     let saved_menu = task_saved_menu.clone();
                     let io = task_io.clone();
@@ -3299,7 +3330,7 @@ impl AcpDriver {
                                 task_session.id.clone(),
                                 SessionPatch {
                                     external_id: Some(Some(remote_id.clone())),
-                                    state: Some("idle".into()),
+                                    state: (!mid_turn).then(|| "idle".into()),
                                     permission_mode: Some(pinned_mode.clone()),
                                     model: Some(pinned_model.clone()),
                                     effort: Some(pinned_effort.clone()),
@@ -3336,13 +3367,15 @@ impl AcpDriver {
                             "model":pinned_model,
                             "effort":pinned_effort, "collaborationMode":pinned_collaboration
                         }))?).await.map_err(acp_error)?;
-                        ready_reconcile().await.map_err(acp_error)?;
+                        if !mid_turn {
+                            ready_reconcile().await.map_err(acp_error)?;
+                        }
                         if let Some(ready) = ready.lock().await.take() {
                             let _ = ready.send(Ok(remote_id.clone()));
                         }
                         while let Some(control) = receiver.recv().await {
                             match control {
-                                Control::Prompt { content, reply } => {
+                                Control::Prompt { content, command, reply } => {
                                     let generation = normalizer.lock().await.begin_prompt();
                                     let request_lease = super::super::status::RequestLease::new(in_flight.clone(), generation);
                                     let prompt_connection = connection.clone();
@@ -3353,10 +3386,11 @@ impl AcpDriver {
                                     let prompt_reconcile = task_reconcile.clone();
                                     let chat_model = task_session.model.clone();
                                     let signed_in = signed_in.clone();
+                                    let unsent = unsent.clone();
                                     let spawned = connection.spawn(async move {
                                         let _request_lease = request_lease;
                                         let result = prompt_connection
-                                            .send_request(PromptRequest::new(remote_id, content))
+                                            .send_request(PromptRequest::new(remote_id.clone(), content))
                                             .block_task()
                                             .await;
                                         let events = match result {
@@ -3387,6 +3421,17 @@ impl AcpDriver {
                                             // English to get the meaning back
                                             // (bw-d516).
                                             Err(error) => {
+                                                let gone = remote_session_is_gone(provider, &error, &remote_id.to_string());
+                                                if let Some(command) = command.filter(|_| gone) {
+                                                    if normalizer.lock().await.owns_prompt(generation)
+                                                        && unsent.send(Ok(json!({"unsent":command.fields}))).is_ok()
+                                                    {
+                                                        // The agent that takes this one's place
+                                                        // goes on with the turn. It is open until
+                                                        // this connection ends.
+                                                        std::future::pending::<()>().await;
+                                                    }
+                                                }
                                                 let failure = serde_json::to_value(&error)
                                                     .unwrap_or_else(|_| json!({
                                                         "code": i32::from(error.code),
@@ -3677,9 +3722,9 @@ impl AcpDriver {
                 settled.pop();
                 let _ = stopped_database.append_many(settled).await;
                 record_failure(&stopped_database, &stopped_session, &message, failure).await;
-                let _ = ended_send.send(message);
+                let _ = ended_send.send(Err(message));
             };
-        });
+        })));
         let initialized = initialized
             .await
             .map_err(|_| ("ACP adapter stopped during initialization".to_string(), None))
@@ -3713,6 +3758,7 @@ impl AcpDriver {
             normalizer: driver_normalizer,
             reconcile,
             in_flight: driver_in_flight,
+            _connection: connection,
         })
     }
 
@@ -3890,6 +3936,7 @@ impl AcpDriver {
                     content,
                     command.fields.get("from"),
                     command.at("writtenAt").as_i64(),
+                    Some(command),
                 )
                 .await?;
                 if !native_command { self.pending_guidance = None; }
@@ -4115,6 +4162,7 @@ impl AcpDriver {
                         vec![ContentBlock::Text(TextContent::new(instruction.clone()))],
                         None,
                         None,
+                        None,
                     )
                     .await?;
                 self.database
@@ -4187,11 +4235,7 @@ impl ProviderDriver for AcpDriver {
 
     fn next<'a>(&'a mut self) -> DriverFuture<'a> {
         Box::pin(async move {
-            Err(self
-                .ended
-                .recv()
-                .await
-                .unwrap_or_else(|| "ACP adapter stopped unexpectedly".into()))
+            self.ended.recv().await.unwrap_or_else(|| Err("ACP adapter stopped unexpectedly".into()))
         })
     }
 
@@ -5007,6 +5051,7 @@ mod tests {
                 normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
                 reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
                 in_flight: Default::default(),
+                _connection: Default::default(),
             };
             let command = Command {
                 kind: CommandKind::PromptSend,
@@ -5021,7 +5066,7 @@ mod tests {
                 fields: serde_json::Map::from_iter([("text".into(), json!("/compact"))]),
             };
             let (result, ()) = tokio::join!(driver.run(&native), async {
-                let Control::Prompt { content, reply } = requests.recv().await.unwrap() else {
+                let Control::Prompt { content, reply, .. } = requests.recv().await.unwrap() else {
                     panic!("expected native command");
                 };
                 assert_eq!(serde_json::to_value(content).unwrap(), json!([{"type":"text","text":"/compact"}]));
@@ -5031,7 +5076,7 @@ mod tests {
             assert!(driver.pending_guidance.is_some());
             for attempt in 0..3 {
                 let (result, ()) = tokio::join!(driver.run(&command), async {
-                    let Control::Prompt { content, reply } = requests.recv().await.unwrap() else {
+                    let Control::Prompt { content, reply, .. } = requests.recv().await.unwrap() else {
                         panic!("expected prompt");
                     };
                     let wire = serde_json::to_value(content).unwrap();
@@ -5080,6 +5125,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(activity)),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight,
+            _connection: Default::default(),
         };
         let sent = tokio::spawn(async move {
             driver
@@ -5088,6 +5134,7 @@ mod tests {
                     "Use the safer route",
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Use the safer route"))],
+                    None,
                     None,
                     None,
                 )
@@ -5136,6 +5183,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight: Default::default(),
+            _connection: Default::default(),
         };
         let interrupt = Command {
             kind: CommandKind::SessionInterrupt,
@@ -5176,6 +5224,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight: Default::default(),
+            _connection: Default::default(),
         };
         let on = Command {
             kind: CommandKind::SessionAutoApprove,
@@ -5242,6 +5291,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(activity)),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight,
+            _connection: Default::default(),
         };
         let sent = tokio::spawn(async move {
             driver
@@ -5250,6 +5300,7 @@ mod tests {
                     "Never mind",
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Never mind"))],
+                    None,
                     None,
                     None,
                 )
@@ -5309,6 +5360,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight: Default::default(),
+            _connection: Default::default(),
         };
         let sent = tokio::spawn(async move {
             driver
@@ -5317,6 +5369,7 @@ mod tests {
                     "Start here",
                     &[],
                     vec![ContentBlock::Text(TextContent::new("Start here"))],
+                    None,
                     None,
                     None,
                 )
@@ -5804,6 +5857,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight: Default::default(),
+            _connection: Default::default(),
         };
 
         driver
@@ -5889,6 +5943,7 @@ mod tests {
             normalizer: Arc::new(Mutex::new(AcpNormalizer::default())),
             reconcile: Arc::new(|| Box::pin(async { Ok(json!({})) })),
             in_flight: Default::default(),
+            _connection: Default::default(),
         };
 
         driver

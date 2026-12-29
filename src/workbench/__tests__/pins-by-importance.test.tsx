@@ -96,8 +96,8 @@ for (const row of ROWS) {
     await pins(sentItem(row));
     expect(said()).toEqual([row.says]);
     const pin = lines()[0]!;
-    // A pin of something already answered stays folded; its answers are one click away.
-    const fold = within(pin).queryByRole('button', { expanded: false, name: new RegExp(row.title) });
+    // A pin whose answers take more than a line starts folded; they are one click away.
+    const fold = within(pin).queryByRole('button', { expanded: false, name: new RegExp(row.says.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
     if (fold) fireEvent.click(fold);
     for (const name of row.answers) {
       await waitFor(() => expect(within(pin).queryByRole('button', { name }), `${row.kind} is pinned without ${name}`).not.toBeNull());
@@ -163,4 +163,38 @@ it('draws every pin, and every card with the user’s answers, through one place
   expect(using(/<RootAccessBar\b/), 'root access still has a bar of its own').toEqual([]);
   expect(using(/<WaitingBar\b/)).toEqual(['workbench/chat-tab.tsx']);
   expect(using(/<(PermissionCard|QuestionCard|PlanProposalCard|RootGrantDetails|ProposalActions)\b/), 'a card with answers is drawn outside the one place').toEqual(['workbench/decisions.tsx']);
+});
+
+// A pin whose answers take more than a line (a question's options, a plan, what
+// a root grant covers) starts folded to the line that says what it asks. Open,
+// a few of them filled the chat on a phone and left nothing of it to read.
+for (const [kind, importance] of [['question', 'blocking'], ['plan', 'blocking'], ['root-access', 'blocking']] as const) {
+  it(`starts folded: a ${kind} pin shows one line until it is opened`, async () => {
+    const row = of(kind, importance);
+    await pins(sentItem(row));
+    const pin = lines()[0]!;
+    const fold = await within(pin).findByRole('button', { name: new RegExp(row.says) });
+    expect(fold, `the ${kind} pin is open before the user opens it`).toHaveAttribute('aria-expanded', 'false');
+    for (const name of row.answers) {
+      expect(within(pin).queryByRole('button', { name }), `${name} shows while the ${kind} pin is folded`).toBeNull();
+    }
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    for (const name of row.answers) {
+      await waitFor(() => expect(within(pin).queryByRole('button', { name }), `the opened ${kind} pin has no ${name}`).not.toBeNull());
+    }
+  });
+}
+
+it('starts folded: a long question stays within two lines, and opens from the keyboard', async () => {
+  const says = `Which of these ${'very '.repeat(80)}long options should the migration use?`;
+  await pins(sentItem({ ...of('question'), says }));
+  const pin = lines()[0]!;
+  const fold = within(pin).getByRole('button', { name: /Which of these/ });
+  expect(fold, 'the long question opens on its own').toHaveAttribute('aria-expanded', 'false');
+  expect(within(fold).getByTestId('waiting-line-says').className).toMatch(/line-clamp-2/);
+  fold.focus();
+  expect(fold).toHaveFocus();
+  fireEvent.click(fold);
+  expect(fold).toHaveAttribute('aria-expanded', 'true');
 });

@@ -13,14 +13,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tokio::task::JoinHandle;
 
 #[derive(Clone)]
 pub struct NativeProviderFactory {
     /// Every account a chat can start on, which is where its starting model,
     /// effort and permission mode are read from.
     accounts: super::profiles::Profiles,
-    imports: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
+    /// One lock for each chat, held by its history import while it runs.
+    imports: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl NativeProviderFactory {
@@ -32,26 +32,25 @@ impl NativeProviderFactory {
     }
 
     async fn schedule_import(&self, database: ChatDb, session: Session) {
-        let mut imports = self.imports.lock().await;
-        if imports
-            .get(&session.id)
-            .is_some_and(|task| !task.is_finished())
-        {
-            return;
-        }
-        imports.remove(&session.id);
+        let import = self.imports.lock().await.entry(session.id.clone()).or_default().clone();
+        let Ok(running) = import.try_lock_owned() else { return };
         let account = self.accounts.chat_dir(&session.provider, session.profile.as_deref());
-        imports.insert(session.id.clone(), tokio::spawn(super::import::fill(database, session, account)));
+        tokio::spawn(async move {
+            let _running = running;
+            super::import::fill(database, session, account).await;
+        });
     }
 
     /// A live provider must never race the detached cold-read reconciliation.
     /// Joining here keeps transcript.reset/import batches strictly before the
     /// first new prompt and lets the live driver become the sole event source.
+    /// The import can also run an agent on the chat's conversation, and a
+    /// provider can allow only one. A start that is stopped while it waits
+    /// here leaves the import in place for the next start to wait for.
     async fn finish_import(&self, session_id: &str) {
-        let task = self.imports.lock().await.remove(session_id);
-        if let Some(task) = task {
-            let _ = task.await;
-        }
+        let Some(import) = self.imports.lock().await.get(session_id).cloned() else { return };
+        let _finished = import.lock().await;
+        self.imports.lock().await.remove(session_id);
     }
 }
 
@@ -293,7 +292,7 @@ pub(super) fn new_session(
     })
 }
 
-async fn existing(database: &ChatDb, command: &Command) -> Result<Option<Session>, String> {
+pub(super) async fn existing(database: &ChatDb, command: &Command) -> Result<Option<Session>, String> {
     if let Some(id) = field(command, "sessionId") {
         if let Some(session) = database.get_session(id.to_string()).await? {
             return Ok(Some(session));
@@ -427,7 +426,10 @@ impl SessionFactory for NativeProviderFactory {
 
             let (mut session, create) = match found {
                 Some(mut session) => {
-                    session.state = "starting".into();
+                    // Another agent for a turn that has begun: it goes on.
+                    if command.at("midTurn") != true {
+                        session.state = "starting".into();
+                    }
                     (session, false)
                 }
                 None => {
@@ -690,6 +692,12 @@ mod tests {
         assert_eq!(text.matches("Postgres").count(), 1, "the text was stored twice: {text}");
     }
 
+    /// What an import of `chat-1` holds while it runs.
+    async fn running_import(factory: &NativeProviderFactory) -> tokio::sync::OwnedMutexGuard<()> {
+        let import = factory.imports.lock().await.entry("chat-1".into()).or_default().clone();
+        import.lock_owned().await
+    }
+
     #[tokio::test]
     async fn live_attach_waits_for_cold_history_reconciliation() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -697,18 +705,34 @@ mod tests {
         let factory = NativeProviderFactory::new(unused_accounts());
         let completed = Arc::new(AtomicBool::new(false));
         let task_completed = completed.clone();
-        factory.imports.lock().await.insert(
-            "chat-1".into(),
-            tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                task_completed.store(true, Ordering::SeqCst);
-            }),
-        );
+        let running = running_import(&factory).await;
+        tokio::spawn(async move {
+            let _running = running;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            task_completed.store(true, Ordering::SeqCst);
+        });
 
         factory.finish_import("chat-1").await;
 
         assert!(completed.load(Ordering::SeqCst));
         assert!(!factory.imports.lock().await.contains_key("chat-1"));
+    }
+
+    /// The import runs an agent of its own on the chat's conversation, and a
+    /// provider can allow only one.
+    #[tokio::test]
+    async fn a_start_after_one_that_was_stopped_still_waits_for_the_import() {
+        let factory = NativeProviderFactory::new(unused_accounts());
+        let running = running_import(&factory).await;
+        let soon = std::time::Duration::from_millis(50);
+
+        let stopped = tokio::time::timeout(soon, factory.finish_import("chat-1")).await;
+        assert!(stopped.is_err(), "the first start did not wait for the import");
+        let next = tokio::time::timeout(soon, factory.finish_import("chat-1")).await;
+        assert!(next.is_err(), "the next start did not wait for the import");
+
+        drop(running);
+        tokio::time::timeout(std::time::Duration::from_secs(5), factory.finish_import("chat-1")).await.unwrap();
     }
 
     /// A project with one commit and one worktree beside it, as a person who

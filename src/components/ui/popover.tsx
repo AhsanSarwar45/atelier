@@ -4,15 +4,8 @@ import * as React from "react"
 
 import * as PopoverPrimitive from "@radix-ui/react-popover"
 
+import { useTouchScreen } from "@/hooks/use-touch-screen"
 import { cn } from "@/lib/utils"
-
-const TOUCH_SCREEN = "(pointer: coarse)"
-
-function watchTouchScreen(heard: () => void) {
-  const watched = window.matchMedia?.(TOUCH_SCREEN)
-  watched?.addEventListener("change", heard)
-  return () => watched?.removeEventListener("change", heard)
-}
 
 /*
  * Modal on a touch screen unless told otherwise. A finger tapping outside an
@@ -22,11 +15,7 @@ function watchTouchScreen(heard: () => void) {
  * popover is open, so the tap only closes it. A mouse keeps the page live.
  */
 function Popover({ modal, ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  const touch = React.useSyncExternalStore(
-    watchTouchScreen,
-    () => Boolean(window.matchMedia?.(TOUCH_SCREEN).matches),
-    () => false,
-  )
+  const touch = useTouchScreen()
   return <PopoverPrimitive.Root modal={modal ?? touch} {...props} />
 }
 
