@@ -77,6 +77,7 @@ it('saves where and when notes go, the run limits, and the judge and ask-why swi
   fireEvent.click(screen.getByRole('radio', { name: 'The chat itself' }));
   fireEvent.click(screen.getByRole('radio', { name: 'When its turn ends' }));
   fireEvent.click(screen.getByLabelText('Urgent stops'));
+  fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
   fireEvent.change(screen.getByLabelText('Activity read'), { target: { value: '5000' } });
   fireEvent.change(screen.getByLabelText('Tool output kept'), { target: { value: '300' } });
   fireEvent.change(screen.getByLabelText('Requests read'), { target: { value: '2000' } });

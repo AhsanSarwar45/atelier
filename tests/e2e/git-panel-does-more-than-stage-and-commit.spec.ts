@@ -127,12 +127,12 @@ test.describe('the Git tab beyond stage and commit', () => {
   });
 
   test('the agent that writes commit messages is chosen in Settings and kept', async ({ page }) => {
-    await page.goto('/settings?section=git');
+    await page.goto('/settings?section=default-agents&find=Commit messages');
     await expect(page.getByTestId('commit-message-settings')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/settings-before.png` });
 
     await page.getByTestId('commit-message-provider').click();
-    await page.getByRole('option', { name: 'Claude' }).click();
+    await page.getByRole('option', { name: 'Claude', exact: true }).click();
     await expect(page.getByTestId('commit-message-provider')).toContainText('Claude');
     await page.getByTestId('commit-message-model').click();
     await expect(page.getByRole('option', { name: 'Default' })).toHaveCount(1);

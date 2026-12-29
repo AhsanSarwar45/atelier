@@ -16,9 +16,9 @@ import Link from 'next/link';
 
 import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 
-
 import { CleanupFields, WorktreeDecision } from '@/components/settings/cleanup-conditions';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import { useUnsavedChanges } from '@/components/settings/unsaved-changes';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -98,7 +98,8 @@ function valid(rule: StorageRule): boolean {
   return Number.isInteger(rule.amount) && rule.amount >= 1 && rule.amount * UNIT_DAYS[rule.unit] <= LONGEST_DAYS;
 }
 
-export function StorageSettings() {
+/** One tab of the page: `usage`, or `cleanup`. The memory limit is its own component. */
+export function StorageSettings({ tab }: { tab: 'usage' | 'cleanup' }) {
   // Bumped after anything is cleared, so every list here is read again.
   const [ran, setRan] = useState(0);
   const changed = useCallback(() => setRan((n) => n + 1), []);
@@ -114,10 +115,18 @@ export function StorageSettings() {
   }, []);
   return (
     <div data-testid="storage-settings">
-      <UsageSection ran={ran} onChanged={changed} />
-      <RulesSection projects={projects} onRan={changed} />
-      <LargestChats ran={ran} projects={projects} onChanged={changed} />
-      <ArchivedChats ran={ran} projects={projects} onChanged={changed} />
+      {tab === 'usage' ? (
+        <>
+          <UsageSection ran={ran} />
+          <LargestChats ran={ran} projects={projects} onChanged={changed} />
+        </>
+      ) : (
+        <>
+          <RulesSection projects={projects} onRan={changed} />
+          <FreeUpSection ran={ran} onChanged={changed} />
+          <ArchivedChats ran={ran} projects={projects} onChanged={changed} />
+        </>
+      )}
     </div>
   );
 }
@@ -132,7 +141,8 @@ function dateWords(at: string): string {
 
 // ===== Usage =====
 
-function UsageSection({ ran, onChanged }: { ran: number; onChanged: () => void }) {
+/** The storage usage, read again each time something is cleared and while chats are first being measured. */
+function useUsage(ran: number) {
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -161,9 +171,21 @@ function UsageSection({ ran, onChanged }: { ran: number; onChanged: () => void }
     return () => window.clearTimeout(timer);
   }, [measuring, usage, load]);
 
-  if (unread && !usage) {
-    return <ReadFailed className="mb-8" data-testid="storage-usage-error" what="Couldn’t load storage usage." why={unread} onRetry={() => void load(true)} />;
-  }
+  const failed = unread && !usage && (
+    <ReadFailed className="mb-8" data-testid="storage-usage-error" what="Couldn’t load storage usage." why={unread} onRetry={() => void load(true)} />
+  );
+  return { usage, loading, load, failed };
+}
+
+function FreeUpSection({ ran, onChanged }: { ran: number; onChanged: () => void }) {
+  const { usage, failed } = useUsage(ran);
+  if (failed) return failed;
+  return usage && <FreeUpSpace usage={usage} onChanged={onChanged} />;
+}
+
+function UsageSection({ ran }: { ran: number }) {
+  const { usage, loading, load, failed } = useUsage(ran);
+  if (failed) return failed;
 
   const refresh = (
     <Button variant="outline" size="sm" onClick={() => void load(true)} disabled={loading} data-testid="storage-refresh">
@@ -178,7 +200,6 @@ function UsageSection({ ran, onChanged }: { ran: number; onChanged: () => void }
         {usage ? <UsageBreakdown usage={usage} /> : <div className="flex h-40 items-center justify-center"><Spinner /></div>}
       </SettingsGroup>
       {usage && <ChatAges usage={usage} />}
-      {usage && <FreeUpSpace usage={usage} onChanged={onChanged} />}
     </>
   );
 }
@@ -312,6 +333,7 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
   }, [attempt]);
 
   const dirty = serverRules !== null && (JSON.stringify(serverRules.rules) !== JSON.stringify(draft));
+  useUnsavedChanges(dirty, () => setDraft(serverRules?.rules ?? []));
   const allValid = draft.every(valid);
   const found = useMemo(() => conflicts(draft), [draft]);
 
@@ -1087,6 +1109,7 @@ function ArchivedChats({ ran, projects, onChanged }: { ran: number; projects: Pr
         return (
           <SettingRow
             key={chat.id}
+            icon={<Archive />}
             label={name}
             description={`${projectName(projects, chat.projectId)} · Archived ${dateWords(chat.archivedAt)} · ${bytesWords(chat.size)}`}
             data-testid="storage-archived-chat"

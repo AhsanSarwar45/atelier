@@ -1,5 +1,5 @@
 /**
- * "Not set" and "set to an empty string" are two values: the first leaves the
+ * "Provider default" and "set to an empty string" are two values: the first leaves the
  * setting out of the file, the second writes one that a CLI may read as a
  * choice of its own.
  */
@@ -68,10 +68,10 @@ async function pick(name: string) {
 
 it('shows an empty string as the choice it stands for, and its absence as not set', async () => {
   file = { agentMode: '' };
-  expect(await shown()).toHaveTextContent('Default');
+  expect(await shown()).toHaveTextContent(/^Default$/);
   cleanup();
   file = {};
-  expect(await shown()).toHaveTextContent('Not set');
+  expect(await shown()).toHaveTextContent('Provider default');
 });
 
 it('writes the empty string, and takes the setting out when it is not set', async () => {
@@ -79,7 +79,7 @@ it('writes the empty string, and takes the setting out when it is not set', asyn
   await shown();
   await pick('Default');
   await waitFor(() => expect(patches).toEqual([{ agentMode: '' }]));
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Starting mode' })).toHaveTextContent('Default'));
-  await pick('Not set');
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Starting mode' })).toHaveTextContent(/^Default$/));
+  await pick('Provider default');
   await waitFor(() => expect(patches).toEqual([{ agentMode: '' }, { agentMode: null }]));
 });

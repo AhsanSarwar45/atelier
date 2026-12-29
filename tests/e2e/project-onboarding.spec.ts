@@ -21,7 +21,6 @@ test('a new project reviews inferred settings and can edit the saved policy', as
 
     await expect(page.getByLabel('Project Name')).toBeVisible();
     await page.getByLabel('Project Name').fill('Onboarding Proof');
-    await expect(page.getByLabel('Use task tracking for project work')).not.toBeChecked();
     await page.getByRole('combobox', { name: 'Store project settings' }).click();
     await page.getByRole('option', { name: 'In the repository' }).click();
     const initialized = page.waitForResponse((response) => response.url().endsWith('/api/projects/initialize'));
@@ -36,20 +35,16 @@ test('a new project reviews inferred settings and can edit the saved policy', as
     expect(project).not.toBeNull();
 
     await page.getByTestId('project-card').filter({ hasText: 'Onboarding Proof' }).getByLabel('Project settings').click();
-    await expect(page).toHaveURL(/settings=project/);
+    await expect(page).toHaveURL(/settings=/);
     await expect(page.getByTestId('project-settings')).toBeVisible();
-    await page.getByTestId('settings-section-workflow').click();
-    await page.getByLabel('Project summary').fill('The settings screen owns this project policy.');
-    await page.getByTestId('settings-section-review').click();
-    await page.getByRole('combobox', { name: 'External review' }).click();
-    await page.getByRole('option', { name: 'Never' }).click();
+    await page.getByTestId('settings-section-project').click();
+    await page.getByLabel('Summary').fill('The settings screen owns this project policy.');
     await page.screenshot({ path: join(process.cwd(), 'tests/results/project-settings.png'), fullPage: true });
     await page.getByTestId('project-settings-save').click();
     await expect(page.getByTestId('project-settings-save')).toBeHidden();
 
     const saved = await (await request.get(`/api/projects/${project!.id}/settings`)).json();
     expect(saved.manifest.project.summary).toBe('The settings screen owns this project policy.');
-    expect(saved.manifest.review.external_review).toBe('never');
     expect(saved.storage).toBe('repository');
   } finally {
     if (project) await request.delete(`/api/projects/${project.id}`);

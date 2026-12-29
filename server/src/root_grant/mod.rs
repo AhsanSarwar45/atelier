@@ -57,7 +57,7 @@ pub fn call(request: Value) -> Result<Value, String> {
 pub fn call_within(request: Value, wait: Option<Duration>) -> Result<Value, String> {
     let at = socket();
     let mut stream = UnixStream::connect(&at).map_err(|e| {
-        format!("root access is not set up here ({}: {e}). The user enables it in Settings > Root access.", at.display())
+        format!("root access is not set up here ({}: {e}). The user enables it in Settings > Access > Root access.", at.display())
     })?;
     stream.set_read_timeout(wait).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(ANSWER_WAIT)).map_err(|e| e.to_string())?;
@@ -126,7 +126,7 @@ fn require_current_helper(request: &Value) -> Result<(), String> {
     let any_command = request["scope"] == "anything";
     let message = format!(
         "the installed root helper is out of date (version {installed}, this Atelier needs {}). \
-         Ask the user to click Update in Settings > Root access, then ask again.",
+         Ask the user to click Update in Settings > Access > Root access, then ask again.",
         root_helper::ROOT_HELPER_VERSION
     );
     if names_commands || any_command {
@@ -148,6 +148,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
             root_helper::serve(config)?;
             Ok(0)
         }
+        "disable" => setup::disable(args.iter().any(|a| a == "--yes")),
         "setup" => setup::run(args.iter().any(|a| a == "--yes"), args.iter().any(|a| a == "--json")),
         "request" => {
             let mut request = stdin_json()?;
@@ -288,7 +289,7 @@ pub fn cli(args: &[String]) -> Result<i32, String> {
                 println!("{}", json!({ "code": reply["code"], "minutes": reply["minutes"] }));
             } else {
                 println!("Setup code: {}", reply["code"].as_str().unwrap_or(""));
-                println!("In Atelier, open Settings > Root access, choose Use setup code and enter it. It expires in {} minutes.", reply["minutes"]);
+                println!("In Atelier, open Settings > Access > Root access, choose Use setup code and enter it. It expires in {} minutes.", reply["minutes"]);
             }
             Ok(0)
         }

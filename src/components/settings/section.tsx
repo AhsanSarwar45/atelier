@@ -10,11 +10,13 @@
  */
 import type { ReactNode } from 'react';
 
+import { SettingIcon } from '@/components/settings/setting-icon';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
 
 export function SettingsGroup({
   title,
+  icon,
   description,
   children,
   className,
@@ -22,6 +24,8 @@ export function SettingsGroup({
   ...rest
 }: {
   title?: string;
+  /** Drawn before the title. Without one, the title's own icon is (setting-icons.ts). */
+  icon?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -37,7 +41,12 @@ export function SettingsGroup({
         // squeeze the description into a column of short lines.
         <div className="mb-3">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            {title && <h2 className="min-w-0 text-base font-semibold text-t-primary">{title}</h2>}
+            {title && (
+              <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold text-t-primary">
+                <SettingIcon name={title} icon={icon} />
+                {title}
+              </h2>
+            )}
             {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
           </div>
           {description && <p className="mt-0.5 text-sm text-t-tertiary">{description}</p>}
@@ -52,6 +61,7 @@ export function SettingsGroup({
 
 export function SettingRow({
   label,
+  icon,
   description,
   htmlFor,
   children,
@@ -60,6 +70,8 @@ export function SettingRow({
   ...rest
 }: {
   label: ReactNode;
+  /** Drawn before the name. Without one, the name's own icon is (setting-icons.ts). */
+  icon?: ReactNode;
   description?: ReactNode;
   /** The control's id, so the label focuses it. */
   htmlFor?: string;
@@ -72,6 +84,7 @@ export function SettingRow({
   const Label = htmlFor ? 'label' : 'div';
   return (
     <div
+      data-setting
       data-testid={rest['data-testid']}
       className={cn(
         'flex gap-3 px-3 py-3',
@@ -81,11 +94,14 @@ export function SettingRow({
         className,
       )}
     >
-      <div className={cn('min-w-0', stack ? 'flex-1' : 'shrink grow-[999] basis-48 sm:basis-0')}>
-        <Label htmlFor={htmlFor} className="block text-sm font-medium text-t-secondary">
-          {label}
-        </Label>
-        {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
+      <div className={cn('flex min-w-0 gap-3', stack ? 'flex-1' : 'shrink grow-[999] basis-48 sm:basis-0')}>
+        <SettingIcon name={typeof label === 'string' ? label : undefined} icon={icon} className="mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <Label htmlFor={htmlFor} className="block text-sm font-medium text-t-secondary">
+            {label}
+          </Label>
+          {description && <div className="mt-0.5 text-xs text-t-muted">{description}</div>}
+        </div>
       </div>
       {children && (
         // Beside the words the box is as wide as its control, because the

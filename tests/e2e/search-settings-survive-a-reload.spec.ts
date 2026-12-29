@@ -18,7 +18,7 @@ test.beforeAll(() => {
 
 test('the chosen provider and model survive a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/settings?section=search');
+  await page.goto('/settings?section=default-agents&find=Chat search');
   await expect(page.getByTestId('search-settings')).toBeVisible();
   await page.screenshot({ path: join(results, 'before.png') });
 

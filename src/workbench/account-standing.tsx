@@ -16,8 +16,8 @@ import { useEffect, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 
 import { Tooltip } from '@/components/ui/tooltip';
+import { askProvider } from '@/workbench/ask-provider';
 import type { Provider, ProfileStanding } from '@/workbench/protocol';
-import { sendCommand } from '@/workbench/use-session';
 
 type Standing = Record<string, ProfileStanding>;
 
@@ -30,7 +30,7 @@ const listeners = new Set<() => void>();
 function ask(provider: Provider): Promise<Standing> {
   const cached = asked.get(provider);
   if (cached && Date.now() - cached.at < KEPT_MS) return cached.answer;
-  const answer = sendCommand<{ standing: Standing }>({ type: 'profiles.standing', provider }).then(
+  const answer = askProvider<{ standing: Standing }>({ type: 'profiles.standing', provider }).then(
     (r) => r.standing ?? {},
   );
   asked.set(provider, { at: Date.now(), answer });

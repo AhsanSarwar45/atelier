@@ -1,40 +1,51 @@
 /**
- * A screen made of sections: one bar, a list of the sections, and the open
- * section beside it.
+ * A screen made of pages: one bar, a menu of the pages under their group
+ * headings, and the open page beside it.
  *
- * On a wide screen the list stands in a column on the left and the section
- * fills the rest. On a phone there is no room for both, so the list is the
- * first screen and a section opens over it, with its own way back — the same
- * swap the agent-files browser makes between its tree and its reader.
+ * On a wide screen the menu stands in a column on the left and the page fills
+ * the rest. On a phone there is no room for both, so the menu is the first
+ * screen and a page opens over it, with its own way back — the same swap the
+ * agent-files browser makes between its tree and its reader.
  *
- * The open section is the caller's to hold, because it belongs in the address:
- * `/settings?section=accounts` opens the same section a link to it would, and
+ * The open page is the caller's to hold, because it belongs in the address:
+ * `/settings?section=accounts` opens the same page a link to it would, and
  * Back steps out of it (docs/designs/app-shell.md §1.7). This component only
- * says which section was pressed.
+ * says which page was pressed.
+ *
+ * The search above the menu finds settings on every page. Its results stand
+ * in place of the page, which stays mounted so an editor keeps its text.
  *
  * The settings screen and the project's settings are both drawn with it, so
- * the two agree on where the list is, how a section is headed and how a phone
+ * the two agree on where the menu is, how a page is headed and how a phone
  * moves between them (bw-2t1c.2).
  */
 'use client';
 
-import type { ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
+import { RelatedLinks, type RelatedLink } from '@/components/settings/related-links';
+import { SettingIcon } from '@/components/settings/setting-icon';
+import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
+import { SettingsResults, SettingsSearchField, useFindSetting, useSettingsSearch } from '@/components/settings/settings-search';
+import { confirmLeave, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
 import { AppLinks, ToolButton } from '@/components/shell';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Row } from '@/components/ui/row';
 import { Spinner } from '@/components/ui/spinner';
 import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 
-export interface SettingsSectionDef {
-  id: string;
-  label: string;
-  /** One line under the label in the list, for a section whose name is not enough. */
-  hint?: string;
-  icon?: ReactNode;
+function PageHeading({ page }: { page: SettingsPageDef }) {
+  return (
+    <h2 className="flex items-center gap-2.5 text-lg font-semibold text-t-primary">
+      <SettingIcon name={page.label} icon={page.icon} className="[&>svg]:size-5" />
+      {page.label}
+    </h2>
+  );
 }
 
 export function SettingsScreen({
@@ -42,53 +53,99 @@ export function SettingsScreen({
   backHref,
   sections,
   section,
+  tab = null,
+  find = null,
   onOpen,
+  onHit,
   children,
   bar,
+  related = [],
   backSteps,
   wide,
-  fill,
   waiting = false,
 }: {
   title: string;
   /** How many history entries the arrow steps over; see BackLink. */
   backSteps?: number | (() => number);
-  /** The open section fills the body instead of a reading column (the file browser). */
+  /** The open page fills the body instead of a reading column. */
   wide?: boolean;
-  /** The open section fills the body edge to edge and scrolls itself (the file browser). */
-  fill?: boolean;
-  /** The address names a section that is not in the list yet, because the list is still being read. */
+  /** The address names a page that is not in the menu yet, because the menu is still being read. */
   waiting?: boolean;
   /** Where the bar's arrow goes when nothing of ours is behind this screen. */
   backHref: string;
-  sections: SettingsSectionDef[];
-  /** The open section's id; `null` is the list itself, which only a phone draws on its own. */
+  sections: readonly SettingsPageDef[];
+  /** The page the address names; `null` is the menu itself, which only a phone draws on its own. */
   section: string | null;
-  /** The user pressed a section (or, on a phone, the way back to the list: `null`). */
+  /** The open tab, so a setting is found again after a tab opens. */
+  tab?: string | null;
+  /** The text of the setting to scroll to on the open page. */
+  find?: string | null;
+  /** The user pressed a page (or, on a phone, the way back to the menu: `null`). */
   onOpen: (id: string | null) => void;
-  /** The open section's contents. */
+  /** The user chose a search result. */
+  onHit: (hit: SettingsHit) => void;
+  /** The open page's contents. */
   children: ReactNode;
   /** Anything else the bar carries, after the title. */
   bar?: ReactNode;
+  /** Links under the page's heading to the pages that affect the same thing. */
+  related?: readonly RelatedLink[];
 }) {
   const phone = usePhoneScreen();
-  // A wide screen always shows a section: the first one, when the address names none.
+  // A wide screen always shows a page: the first one, when the address names none.
   const shown = waiting ? null : (section ?? (phone ? null : (sections[0]?.id ?? null)));
   const open = sections.find((s) => s.id === shown) ?? null;
+  const missing = !waiting && section !== null && !open;
+  const page = Boolean(open) || waiting || missing;
+
+  const body = useRef<HTMLElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const hit = (chosen: SettingsHit) =>
+    confirmLeave(() => {
+      search.setQuery('');
+      onHit(chosen);
+    });
+  const search = useSettingsSearch(sections, hit);
+  const { searching } = search;
+  useFindSetting(body, searching ? null : find, `${shown} ${tab}`);
+  const go = (id: string | null) =>
+    confirmLeave(() => {
+      search.setQuery('');
+      onOpen(id);
+    });
+
+  // The open page's row stays in view, and a page opens at its top.
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+    if (body.current) body.current.scrollTop = 0;
+  }, [shown]);
+
+  const results = <SettingsResults search={search} onHit={hit} />;
 
   return (
     <div data-testid="settings-screen" className="flex h-dvh flex-col overflow-hidden bg-surface-base">
+      <UnsavedChangesDialog />
       <div
         data-shell-bar
         data-testid="settings-bar"
-        className="flex h-12 shrink-0 items-center gap-2 border-b border-border/40 bg-background/80 px-3"
+        className="relative flex h-12 shrink-0 items-center gap-2 border-b border-border/40 bg-background/80 px-3"
       >
-        {phone && open ? (
+        {page && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="sr-only [clip-path:inset(50%)] focus:not-sr-only focus:[clip-path:none] focus:absolute focus:left-3 focus:top-2 focus:z-10 focus:bg-background focus:px-3 focus:py-1.5"
+            onClick={() => body.current?.focus()}
+          >
+            Skip to content
+          </Button>
+        )}
+        {phone && page ? (
           <ToolButton
             size="md"
             icon={<ChevronLeft />}
-            label="All sections"
-            onClick={() => onOpen(null)}
+            label="All settings"
+            onClick={() => go(null)}
             data-testid="settings-sections"
           />
         ) : (
@@ -104,61 +161,85 @@ export function SettingsScreen({
       </div>
       <div className="flex min-h-0 flex-1">
         <nav
-          aria-label={`${title} sections`}
+          ref={nav}
+          aria-label={title}
           data-testid="settings-nav"
           className={cn(
             'w-full shrink-0 overflow-y-auto border-border/40 md:w-56 md:border-r',
-            phone && (open || waiting) && 'hidden',
+            phone && page && 'hidden',
           )}
         >
-          <ul className="py-2 md:p-2">
-            {sections.map((s) => (
-              <li key={s.id}>
-                <Row
-                  inset="md"
-                  radius={phone ? 'none' : 'md'}
-                  ruled={phone}
-                  selected={!phone && s.id === shown}
-                  aria-current={s.id === shown ? 'page' : undefined}
-                  data-testid={`settings-section-${s.id}`}
-                  onClick={() => onOpen(s.id)}
-                  className="flex items-center gap-3"
-                >
-                  {s.icon && <span className="shrink-0 text-t-muted [&>svg]:size-4">{s.icon}</span>}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{s.label}</span>
-                    {s.hint && <span className="block truncate text-xs text-t-muted">{s.hint}</span>}
-                  </span>
-                  {phone && <ChevronRight className="size-4 shrink-0 text-t-muted" aria-hidden="true" />}
-                </Row>
-              </li>
-            ))}
-          </ul>
+          <div className="sticky top-0 z-10 bg-surface-base p-3 md:px-2 md:pb-1 md:pt-3">
+            <SettingsSearchField search={search} />
+          </div>
+          {phone && searching ? (
+            <div className="px-3 pb-4">{results}</div>
+          ) : (
+            <ul className="pb-3 md:px-2">
+              {sections.map((s, i) => (
+                <Fragment key={s.id}>
+                  {s.group !== sections[i - 1]?.group && (
+                    <li className="px-4 pb-1 pt-4 text-xs font-medium text-t-muted md:px-3" data-testid="settings-group-heading">
+                      {s.group}
+                    </li>
+                  )}
+                  <li>
+                    <Row
+                      inset={phone ? 'lg' : 'sm'}
+                      gap="lg"
+                      radius={phone ? 'none' : 'md'}
+                      ruled={phone}
+                      selected={!phone && !searching && s.id === shown}
+                      aria-current={s.id === shown ? 'page' : undefined}
+                      data-testid={`settings-section-${s.id}`}
+                      onClick={() => go(s.id)}
+                      className={cn(!phone && 'px-3')}
+                    >
+                      <SettingIcon name={s.label} icon={s.icon} />
+                      <span className="min-w-0 flex-1 truncate text-sm">{s.label}</span>
+                      {phone && <ChevronRight className="size-4 shrink-0 text-t-muted" aria-hidden="true" />}
+                    </Row>
+                  </li>
+                </Fragment>
+              ))}
+            </ul>
+          )}
         </nav>
         <main
+          ref={body}
+          tabIndex={-1}
           data-testid="settings-body"
-          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto', phone && !open && !waiting && 'hidden')}
+          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none', phone && !page && 'hidden')}
         >
-          {/* The one heading a section gets. A phone already names it in the
-              bar, so there it is not drawn twice; a section never heads itself
+          {!phone && searching && <div className="mx-auto max-w-3xl p-4 sm:p-6">{results}</div>}
+          {/* The one heading a page gets. A phone already names it in the
+              bar, so there it is not drawn twice; a page never heads itself
               with its own name. */}
-          {waiting && (
-            <p className="flex items-center gap-2 p-6 text-sm text-t-tertiary">
-              <Spinner /> Loading…
-            </p>
-          )}
-          {open && fill && (
-            <div className="flex h-full min-h-0 flex-col">
-              {!phone && <h2 className="shrink-0 px-4 pb-2 pt-6 text-lg font-semibold text-t-primary">{open.label}</h2>}
-              <div className="min-h-0 flex-1">{children}</div>
-            </div>
-          )}
-          {open && !fill && (
-            <div className={cn('mx-auto p-4 sm:p-6', !wide && 'max-w-3xl')}>
-              {!phone && <h2 className="mb-5 text-lg font-semibold text-t-primary">{open.label}</h2>}
-              {children}
-            </div>
-          )}
+          <div hidden={!phone && searching}>
+            {waiting && (
+              <p className="flex items-center gap-2 p-6 text-sm text-t-tertiary">
+                <Spinner /> Loading…
+              </p>
+            )}
+            {missing && (
+              <EmptyState title="Page not found" className="h-full">
+                <Button variant="outline" size="sm" onClick={() => go(null)}>
+                  All settings
+                </Button>
+              </EmptyState>
+            )}
+            {open && (
+              <div className={cn('mx-auto p-4 sm:p-6', !wide && 'max-w-3xl')}>
+                {(!phone || related.length > 0) && (
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                    {!phone && <PageHeading page={open} />}
+                    <RelatedLinks links={related} />
+                  </div>
+                )}
+                {children}
+              </div>
+            )}
+          </div>
         </main>
       </div>
     </div>

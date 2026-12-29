@@ -112,7 +112,7 @@ describe('Storage cleanup', () => {
   });
 
   it('shows the conditions in the existing rule editor', async () => {
-    render(<StorageSettings />);
+    render(<StorageSettings tab="cleanup" />);
     const card = within(await screen.findByTestId('storage-rule'));
     for (const label of ['Workflow status', 'Task status', 'Chat activity', 'Git status', 'Shared worktrees']) {
       expect(card.queryByText(label), 'Missing cleanup condition ' + label).not.toBeNull();
@@ -123,7 +123,7 @@ describe('Storage cleanup', () => {
   });
 
   it('previews each worktree with its decision and reason', async () => {
-    render(<StorageSettings />);
+    render(<StorageSettings tab="cleanup" />);
     const card = await screen.findByTestId('storage-rule');
     await waitFor(() => expect(card, 'Missing worktree preview').toHaveTextContent('/repo/worktrees/ready'));
     expect(card).toHaveTextContent('Workflow completed');
@@ -139,7 +139,7 @@ describe('Storage cleanup', () => {
     }]);
     for (const width of [375, 1440]) {
       vi.stubGlobal('innerWidth', width);
-      const view = render(<StorageSettings />);
+      const view = render(<StorageSettings tab="cleanup" />);
       const card = await screen.findByTestId('storage-rule');
       await waitFor(() => expect(card, 'Worktree path unavailable at ' + width).toHaveTextContent(path));
       view.unmount();
@@ -148,7 +148,7 @@ describe('Storage cleanup', () => {
 
   it('shows a failed preview and prevents an uninformed deletion', async () => {
     vi.spyOn(storage, 'preview').mockRejectedValue(new Error('Could not read worktrees'));
-    render(<StorageSettings />);
+    render(<StorageSettings tab="cleanup" />);
     const section = await screen.findByTestId('storage-rules');
     await waitFor(() => expect(section, 'Missing preview error').toHaveTextContent('Could not read worktrees'));
     expect(within(section).getByRole('button', { name: 'Run now' })).toBeDisabled();

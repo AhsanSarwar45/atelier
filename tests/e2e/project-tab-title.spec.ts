@@ -16,7 +16,7 @@ test('project and settings layouts keep their browser titles through child navig
 
   try {
     await page.goto('/');
-    await page.getByRole('link', { name: 'Open Aspen' }).click();
+    await page.getByRole('link', { name: 'Aspen', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/project\\?id=${project.id}`));
     await expect(page).toHaveTitle('Aspen | Atelier');
 
@@ -39,15 +39,15 @@ test('project and settings layouts keep their browser titles through child navig
     await expect(page).toHaveTitle('Aspen | Atelier');
     await page.screenshot({ path: 'tests/results/bw-5t45-project-title.png' });
 
-    await page.goto('/settings?section=appearance');
+    await page.goto('/settings?section=general');
     await expect(page).toHaveTitle('Settings | Atelier');
-    await page.getByRole('button', { name: /Agent files/ }).click();
-    await expect(page).toHaveURL(/section=files/);
+    await page.getByRole('button', { name: /^Agent guidance/ }).click();
+    await expect(page).toHaveURL(/section=library/);
     await expect(page).toHaveTitle('Settings | Atelier');
     await page.screenshot({ path: 'tests/results/bw-5t45-settings-title.png' });
 
     await page.goto('/settings/agent-files');
-    await expect(page).toHaveURL(/\/settings\?section=files/);
+    await expect(page).toHaveURL(/\/settings\?section=library&tab=files/);
     await expect(page).toHaveTitle('Settings | Atelier');
   } finally {
     await request.delete(`/api/projects/${project.id}`);

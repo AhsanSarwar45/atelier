@@ -97,7 +97,7 @@ and on Windows the usual per-user program folders, plus `System32`.
 That is what lets the copy your computer starts at login find them, since a
 service inherits no shell and so no PATH at all. What it cannot find is a
 provider installed through a version manager is picked up when your own PATH
-names it; its exact path can also be saved in Settings → Dependencies.
+names it; its exact path can also be saved in Settings → Updates.
 
 `atelier tools` prints each of them, whether it is here, and where — so a
 missing one is something you can see rather than something you infer from a
@@ -166,7 +166,7 @@ Node.js or npm.
 
 It serves on http://localhost:3008 unless `ATELIER_PORT` says otherwise, and
 `ATELIER_DATA_DIR` moves where it keeps its data. Who may reach it is a
-setting, under Settings › Remote access.
+setting, under Settings › Access › Remote access.
 
 ### Open it on your phone
 
@@ -191,7 +191,7 @@ If nothing answers at all, your computer's firewall is blocking the port —
 open 3008, or whichever port you set.
 
 To keep it to this computer alone, set **Answer on** to `127.0.0.1` under
-Settings › Remote access; it then says so instead of offering an address that
+Settings › Access › Remote access; it then says so instead of offering an address that
 will not answer.
 
 ### Open it from anywhere else
@@ -201,7 +201,7 @@ question, because Atelier has no password and a port answering the internet is
 a machine given away. [Reaching Atelier from outside your
 network](docs/remote-access.md) says what to do instead, and what never to do.
 The short of it: run `atelier remote install` once, then turn **Reach it from
-anywhere** on under Settings › Remote access. That puts a private network in
+anywhere** on under Settings › Access › Remote access. That puts a private network in
 front of Atelier, and the same section closes the port behind it and names
 the address to open.
 

@@ -33,7 +33,8 @@ const PARTS: { part: Part; name: string; description: string }[] = [
 const INTERVALS: Choice[] = [[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [180, '3 hours'], [720, '12 hours']].map(([value, label]) => ({ value: String(value), label: String(label) }));
 const ACTIONS: Choice[] = Object.entries(SEGMENT_ACTION).map(([value, label]) => ({ value, label }));
 
-export function EnabledSettings({ oldApp }: { oldApp: boolean }) {
+/** One tab of the page: `general`, `accounts`, `ai` or `points`. */
+export function EnabledSettings({ tab, oldApp }: { tab: string; oldApp: boolean }) {
   const { data: settings, error, refetch } = useSettings();
   const { data: status } = useStatus();
   const save = (changes: object) =>
@@ -42,13 +43,20 @@ export function EnabledSettings({ oldApp }: { oldApp: boolean }) {
       refetch();
     });
 
+  if (tab === 'accounts') {
+    return (
+      <SettingsGroup>
+        <AccountRows />
+      </SettingsGroup>
+    );
+  }
+  const unread = !settings && error && <ReadFailed what="Couldn’t load Sift’s settings." why={error.message} onRetry={refetch} />;
+  if (tab === 'ai') return settings ? <AiFields settings={settings} save={save} /> : unread;
+  if (tab === 'points') return settings ? <PointFields settings={settings} save={save} refetch={refetch} /> : unread;
   return (
     <>
       {status && <Install install={status.install} />}
-      {settings ? <Fields settings={settings} save={save} refetch={refetch} /> : error && <ReadFailed what="Couldn’t load Sift’s settings." why={error.message} onRetry={refetch} />}
-      <SettingsGroup title="Accounts">
-        <AccountRows />
-      </SettingsGroup>
+      {settings ? <GeneralFields settings={settings} save={save} /> : unread}
       {oldApp && <Import />}
       <p className="text-xs text-t-muted">
         Skip segments come from{' '}
@@ -104,15 +112,60 @@ function Install({ install }: { install: SiftStatus['install'] }) {
   return null;
 }
 
-function Fields({ settings, save, refetch }: { settings: Settings; save: (changes: object) => void; refetch: () => void }) {
-  const { ai, usage, criteria, defaults, notifications } = settings;
-  const usual = Object.entries(defaults).every(([name, range]) => criteria[name]?.low === range.low && criteria[name]?.high === range.high);
-  const share = usageShare(usage);
-  const shareText = share ? `Sift used ${share} with ${count(usage.videos ?? 0, 'video')}` : usage.known === false ? 'This account reports no weekly usage, so only the daily limit applies' : 'Pauses scoring until the account’s limit resets';
+interface FieldsProps {
+  settings: Settings;
+  save: (changes: object) => void;
+}
 
+function GeneralFields({ settings, save }: FieldsProps) {
+  const { notifications } = settings;
   return (
     <>
-      <SettingsGroup title="AI" description="Changes apply to new videos.">
+      <SettingsGroup title="Videos">
+        <SettingRow label="Search interval">
+          <Pick label="Search interval" value={String(settings.searchMinutes)} choices={settings.searchMinutes ? INTERVALS : [{ value: '0', label: 'Never' }, ...INTERVALS]} onChange={(minutes) => save({ searchMinutes: Number(minutes) })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Languages">
+        <SettingRow label="Languages you understand" description="Videos in these languages are not translated">
+          <Languages settings={settings} onChange={(languages) => save({ languages })} />
+        </SettingRow>
+        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor="sift-translate">
+          <Switch id="sift-translate" checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Skip segments" description="YouTube videos only.">
+        {Object.entries(SEGMENT).map(([category, label]) => (
+          <SettingRow key={category} label={label}>
+            <Pick label={label} value={settings.segments[category] ?? 'off'} choices={ACTIONS} onChange={(action) => save({ segments: { [category]: action as SegmentAction } })} />
+          </SettingRow>
+        ))}
+      </SettingsGroup>
+
+      <SettingsGroup title="Notifications">
+        <SettingRow label="Notify about high scores" htmlFor="sift-notify">
+          <Switch id="sift-notify" checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
+        </SettingRow>
+        <SettingRow label="Notify from score">
+          <NumberField label="Notify from score" min={0} max={100} value={notifications.from} onChange={(from) => save({ notifications: { from } })} />
+        </SettingRow>
+        <SettingRow label="Maximum per day">
+          <NumberField label="Maximum per day" min={0} max={50} whole value={notifications.perDay} onChange={(perDay) => save({ notifications: { perDay } })} />
+        </SettingRow>
+      </SettingsGroup>
+    </>
+  );
+}
+
+function AiFields({ settings, save }: FieldsProps) {
+  const { ai, usage } = settings;
+  const share = usageShare(usage);
+  const shareText = share ? `Sift used ${share} with ${count(usage.videos ?? 0, 'video')}` : usage.known === false ? 'This account reports no weekly usage, so only the daily limit applies' : 'Pauses scoring until the account’s limit resets';
+  return (
+    <>
+      <SettingsGroup title="Agents" description="Changes apply to new videos.">
         {PARTS.map(({ part, name, description }) => (
           <SettingRow key={part} stack label={name} description={part === 'scoring' && !ai.scoring.model ? 'Nothing is scored until you select a model' : description}>
             <AgentChoice name={name} agent={shown(ai[part])} offered={ai[part].offered} onChange={(agent) => save({ ai: { [part]: part === 'scoring' ? agent : own(agent, ai.scoring) } })} />
@@ -130,20 +183,16 @@ function Fields({ settings, save, refetch }: { settings: Settings; save: (change
         <SettingRow label="Weekly usage limit" description={usage.until ? `${shareText}. Paused until ${moment(usage.until)}` : shareText}>
           <NumberField label="Weekly usage limit" unit="%" min={0} max={100} value={usage.limitPercent} onChange={(limitPercent) => save({ usage: { limitPercent } })} />
         </SettingRow>
-        <SettingRow label="Search interval">
-          <Pick label="Search interval" value={String(settings.searchMinutes)} choices={settings.searchMinutes ? INTERVALS : [{ value: '0', label: 'Never' }, ...INTERVALS]} onChange={(minutes) => save({ searchMinutes: Number(minutes) })} />
-        </SettingRow>
       </SettingsGroup>
+    </>
+  );
+}
 
-      <SettingsGroup title="Languages">
-        <SettingRow label="Languages you understand" description="Videos in these languages are not translated">
-          <Languages settings={settings} onChange={(languages) => save({ languages })} />
-        </SettingRow>
-        <SettingRow label="Translate in the background" description="When disabled, a video is translated when you open it" htmlFor="sift-translate">
-          <Switch id="sift-translate" checked={settings.backgroundTranslation} onCheckedChange={(backgroundTranslation) => save({ backgroundTranslation })} />
-        </SettingRow>
-      </SettingsGroup>
-
+function PointFields({ settings, save, refetch }: FieldsProps & { refetch: () => void }) {
+  const { criteria, defaults } = settings;
+  const usual = Object.entries(defaults).every(([name, range]) => criteria[name]?.low === range.low && criteria[name]?.high === range.high);
+  return (
+    <>
       <SettingsGroup
         title="Points"
         description="Every score starts at 50."
@@ -172,26 +221,6 @@ function Fields({ settings, save, refetch }: { settings: Settings; save: (change
       </SettingsGroup>
 
       <CustomCriteria custom={settings.custom} refetch={refetch} />
-
-      <SettingsGroup title="Skip segments" description="YouTube videos only.">
-        {Object.entries(SEGMENT).map(([category, label]) => (
-          <SettingRow key={category} label={label}>
-            <Pick label={label} value={settings.segments[category] ?? 'off'} choices={ACTIONS} onChange={(action) => save({ segments: { [category]: action as SegmentAction } })} />
-          </SettingRow>
-        ))}
-      </SettingsGroup>
-
-      <SettingsGroup title="Notifications">
-        <SettingRow label="Notify about high scores" htmlFor="sift-notify">
-          <Switch id="sift-notify" checked={notifications.enabled} onCheckedChange={(enabled) => save({ notifications: { enabled } })} />
-        </SettingRow>
-        <SettingRow label="Notify from score">
-          <NumberField label="Notify from score" min={0} max={100} value={notifications.from} onChange={(from) => save({ notifications: { from } })} />
-        </SettingRow>
-        <SettingRow label="Maximum per day">
-          <NumberField label="Maximum per day" min={0} max={50} whole value={notifications.perDay} onChange={(perDay) => save({ notifications: { perDay } })} />
-        </SettingRow>
-      </SettingsGroup>
     </>
   );
 }

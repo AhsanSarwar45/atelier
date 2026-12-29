@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ manifest: {
 }, updateSettings: vi.fn() }));
 mocks.updateSettings.mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', storage: 'personal' });
 vi.mock('@/lib/api', () => ({
+  providers: { settingsSchema: async () => ({ pages: [], layers: [], writes: { account: [], project: [] } }) },
   request: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ library: { items: [], overrides: {} }, revision: 'one', source_revision: 'one', resolved: { revision: 'one', items: [] }, guidance: '', inherited: [] }) }),
   projects: {
     settings: vi.fn().mockResolvedValue({ manifest: mocks.manifest, instructions: 'Start command: npm run dev', storage: 'personal', path: '/data/project.toml' }),
@@ -24,14 +25,13 @@ vi.mock('next/navigation', () => ({
 
 describe('project settings', () => {
   it('shows and saves the policy values that drive the project', async () => {
-    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), backHref: '/', onUpdated: vi.fn() };
-    // An old link to the retired workflow section opens the project section.
-    const { rerender } = render(<ProjectSettingsScreen {...shared} section="workflow" />);
+    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn() };
+    const { rerender } = render(<ProjectSettingsScreen {...shared} section="project" />);
 
     expect(await screen.findByDisplayValue('A workbench')).toBeVisible();
     expect(screen.queryByText(/task tracking/i)).toBeNull();
 
-    rerender(<ProjectSettingsScreen {...shared} section="instructions" />);
+    rerender(<ProjectSettingsScreen {...shared} section="library" />);
     expect(await screen.findByDisplayValue('Start command: npm run dev')).toBeVisible();
 
     rerender(<ProjectSettingsScreen {...shared} section="project" />);
@@ -46,12 +46,12 @@ describe('project settings', () => {
   /// editing them has to reach the save the same way a manifest field does
   /// (bw-a9ln.5).
   it('saves an edit made to the instructions', async () => {
-    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), backHref: '/', onUpdated: vi.fn() };
-    render(<ProjectSettingsScreen {...shared} section="instructions" />);
+    const shared = { projectId: 'p1', projectName: 'Keystone', projectPath: '/dev/keystone', tab: null, onOpen: vi.fn(), onTab: vi.fn(), onHit: vi.fn(), backHref: '/', onUpdated: vi.fn() };
+    render(<ProjectSettingsScreen {...shared} section="library" />);
 
     const editor = await screen.findByDisplayValue('Start command: npm run dev');
     fireEvent.change(editor, { target: { value: 'Never touch port 3008.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save project instructions' }));
 
     await waitFor(() => expect(mocks.updateSettings).toHaveBeenCalledWith('p1', expect.anything(), 'Never touch port 3008.'));
   });

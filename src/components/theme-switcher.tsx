@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 
-import { Check, Palette } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,10 +48,6 @@ export function ThemeSwitcher() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 text-sm text-t-muted">
-        <Palette className="size-3.5" aria-hidden="true" />
-        <span>Select a theme</span>
-      </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {THEMES.map((theme) => {
           const isActive = theme.id === activeTheme;

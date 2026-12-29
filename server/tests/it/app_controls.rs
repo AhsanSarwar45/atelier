@@ -55,26 +55,55 @@ fn fences(out: &Output) -> Vec<Value> {
         .collect()
 }
 
-const SECTIONS: &[&str] = &[
-    "appearance", "notifications", "accounts", "library", "claude", "codex", "files", "search", "git",
-    "task-types", "limits", "memory", "storage", "terminal", "remote", "root-access", "dependencies", "tags", "about",
+/// Each control's place in the settings: its id, and its address from the page
+/// on. The ids are held by chats, so one stays when its place moves.
+const SECTIONS: &[(&str, &str)] = &[
+    ("appearance", "general"),
+    ("terminal", "general&find=Terminal"),
+    ("tags", "general&find=Project%20tags"),
+    ("notifications", "notifications"),
+    ("accounts", "accounts"),
+    ("default-agents", "default-agents"),
+    ("search", "default-agents&find=Chat%20search"),
+    ("git", "default-agents&find=Commit%20messages"),
+    ("library", "library"),
+    ("files", "library&tab=files"),
+    ("claude", "claude"),
+    ("codex", "codex"),
+    ("task-types", "task-types"),
+    ("watchers", "watchers"),
+    ("sift", "sift"),
+    ("limits", "limits"),
+    ("storage", "storage"),
+    ("memory", "storage&tab=memory"),
+    ("remote", "access&tab=remote"),
+    ("root-access", "access&tab=root"),
+    ("about", "updates"),
+    ("dependencies", "updates&find=Provider%20CLIs"),
 ];
-const PROJECT_SECTIONS: &[&str] =
-    &["project", "library", "chat-names", "task-types", "workflows", "claude", "codex", "files"];
+const PROJECT_SECTIONS: &[(&str, &str)] = &[
+    ("project", "project"),
+    ("chat-names", "project&find=Chat%20names"),
+    ("library", "library"),
+    ("files", "library&ptab=files"),
+    ("claude", "claude"),
+    ("codex", "codex"),
+    ("task-types", "task-types"),
+    ("watchers", "watchers"),
+    ("workflows", "workflows"),
+    ("topics", "topics"),
+];
 
 #[test]
 fn every_settings_section_is_a_control_that_links_to_its_page() {
     let all = controls();
-    for section in SECTIONS {
+    for (section, at) in SECTIONS {
         let one = control(&all, &format!("section.{section}"));
-        assert_eq!(one["link"], format!("/settings?section={section}"), "section.{section} links elsewhere");
+        assert_eq!(one["link"], format!("/settings?section={at}"), "section.{section} links elsewhere");
     }
-    for section in PROJECT_SECTIONS {
+    for (section, at) in PROJECT_SECTIONS {
         let one = control(&all, &format!("project-section.{section}"));
-        assert_eq!(
-            one["link"], format!("/project?id={{project}}&settings={section}"),
-            "project-section.{section} links elsewhere"
-        );
+        assert_eq!(one["link"], format!("/project?id={{project}}&settings={at}"), "project-section.{section} links elsewhere");
     }
 }
 
@@ -126,6 +155,9 @@ fn find_answers_a_question_with_the_control_that_does_it() {
         ("turn a plugin on", "plugin"),
         ("change the theme", "section.appearance"),
         ("default model for new chats", "setting"),
+        ("watcher presets", "section.watchers"),
+        ("sift", "section.sift"),
+        ("project topics", "project-section.topics"),
     ] {
         let out = run(&["app", "find", question, "--json"]);
         assert!(out.status.success(), "atelier app find {question:?}: {}", text(&out));

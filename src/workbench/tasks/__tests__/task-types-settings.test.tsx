@@ -57,10 +57,11 @@ describe('the task types settings', () => {
     expect(rows.map((row) => row.getAttribute('data-name'))).toEqual(['bug', 'render_change', 'api_change', 'qa']);
     const api = rows[2]!;
     expect(api).toHaveTextContent('A change to the HTTP API');
+    fireEvent.click(within(api).getByRole('button', { name: 'API change details' }));
     expect(api).toHaveTextContent('docs/api.md describes the change');
     expect(calls[0]!.url).toContain('/api/workbench/task-types?project=p1');
 
-    fireEvent.click(within(rows[1]!).getByRole('switch', { name: 'render_change' }));
+    fireEvent.click(within(rows[1]!).getByRole('switch', { name: 'Render change' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]!.body).toEqual({ project: 'p1', change: { action: 'disable', scope: 'project', name: 'render_change' } });
   });
@@ -70,8 +71,8 @@ describe('the task types settings', () => {
     render(<TaskTypesSettings projectId="p1" />);
     const rows = await screen.findAllByTestId('task-type-row');
     const qa = rows.find((row) => row.getAttribute('data-name') === 'qa')!;
-    expect(within(qa).getByRole('switch', { name: 'qa' })).not.toBeChecked();
-    fireEvent.click(within(qa).getByRole('switch', { name: 'qa' }));
+    expect(within(qa).getByRole('switch', { name: 'QA' })).not.toBeChecked();
+    fireEvent.click(within(qa).getByRole('switch', { name: 'QA' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]!.body).toEqual({ project: 'p1', change: { action: 'enable', scope: 'project', name: 'qa' } });
   });

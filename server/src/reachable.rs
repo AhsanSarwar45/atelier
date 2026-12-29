@@ -401,7 +401,7 @@ pub fn openable_at(
             Some(url) => vec![here, format!("Network            {url}")],
             None => vec![
                 here,
-                "Local access only. Change this in Settings > Remote access."
+                "Local access only. Change this in Settings > Access > Remote access."
                     .to_string(),
             ],
         },
@@ -528,7 +528,7 @@ mod tests {
         // to name is no longer carried into the installed service, so a
         // reader who set it would see nothing happen (bw-hdor.1).
         assert!(
-            said.contains("Settings > Remote access"),
+            said.contains("Settings > Access > Remote access"),
             "it does not say where to change it: {said}"
         );
     }

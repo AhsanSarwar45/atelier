@@ -334,7 +334,7 @@ test('points and own criteria are changed in Settings', async ({ page, request }
   const api = await sift(request, { points0001: { level: 60 } });
   const score = async () => (await api.get('videos/yt:points0001')).score as number;
   const before = await score();
-  await page.goto('/settings?section=sift');
+  await page.goto('/settings?section=sift&tab=points');
   const row = page.getByRole('group', { name: 'Reasoning' });
   await row.getByRole('spinbutton', { name: 'Highest' }).fill('5');
   await row.getByRole('spinbutton', { name: 'Highest' }).press('Enter');
@@ -358,28 +358,33 @@ test('points and own criteria are changed in Settings', async ({ page, request }
 /// then: every choice is kept, the estimated weekly usage is shown, and the credits are listed
 test('the other settings are kept', async ({ page, request }) => {
   await sift(request);
-  await page.goto('/settings?section=sift');
-  const fill = async (name: string, value: string) => { const field = page.getByRole('spinbutton', { name }); await field.fill(value); await field.press('Enter'); };
+  const open = (tab: string) => page.goto(`/settings?section=sift&tab=${tab}`);
+  const number = (name: string) => page.getByRole('spinbutton', { name });
+  const choice = (name: string) => page.getByRole('combobox', { name });
+  const fill = async (name: string, value: string) => { await number(name).fill(value); await number(name).press('Enter'); };
+  const choose = async (name: string, option: string) => { await choice(name).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
+  await open('ai');
   await fill('Daily limit', '40');
   await fill('Weekly usage limit', '3');
+  await choose('Translation model', 'Sonnet');
+  await open('general');
   await fill('Notify from score', '90');
-  for (const [name, option] of [['Search interval', '3 hours'], ['Sponsor', 'Show'], ['Translation model', 'Sonnet']]) {
-    await page.getByRole('combobox', { name }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-  }
+  await choose('Search interval', '3 hours');
+  await choose('Sponsor', 'Show');
   await button(page, 'Add language').click();
   await page.getByRole('option', { name: 'Urdu' }).click();
   await page.keyboard.press('Escape');
   await page.reload();
-  await expect(page.getByRole('spinbutton', { name: 'Daily limit' })).toHaveValue('40');
-  await expect(page.getByRole('spinbutton', { name: 'Weekly usage limit' })).toHaveValue('3');
-  await expect(page.getByRole('spinbutton', { name: 'Notify from score' })).toHaveValue('90');
-  await expect(page.getByRole('combobox', { name: 'Search interval' })).toContainText('3 hours');
-  await expect(page.getByRole('combobox', { name: 'Sponsor' })).toContainText('Show');
-  await expect(page.getByRole('combobox', { name: 'Translation model' })).toContainText('Sonnet');
+  await expect(number('Notify from score')).toHaveValue('90');
+  await expect(choice('Search interval')).toContainText('3 hours');
+  await expect(choice('Sponsor')).toContainText('Show');
   await expect(page.getByText('Urdu')).toBeVisible();
-  await expect(page.getByText(/about \d+(\.\d+)?% of the weekly limit/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'SponsorBlock' })).toBeVisible();
+  await open('ai');
+  await expect(number('Daily limit')).toHaveValue('40');
+  await expect(number('Weekly usage limit')).toHaveValue('3');
+  await expect(choice('Translation model')).toContainText('Sonnet');
+  await expect(page.getByText(/about \d+(\.\d+)?% of the weekly limit/)).toBeVisible();
 });
 
 /// given: a background that stopped because the weekly share is used up, after it scored a video that takes another view than most

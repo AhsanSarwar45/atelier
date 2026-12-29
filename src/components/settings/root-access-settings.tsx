@@ -18,6 +18,15 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -47,6 +56,7 @@ export function RootAccessSettings() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [withCode, setWithCode] = useState(false);
   const [code, setCode] = useState('');
+  const [disabling, setDisabling] = useState(false);
 
   const read = useCallback(() => {
     sendCommand<Keys>({ type: 'sudo.keys' }).then(setKeys, () => setKeys(null));
@@ -68,13 +78,18 @@ export function RootAccessSettings() {
     }
   };
 
-  const turnOn = () => run("Couldn't enable root access", () => sendCommand({ type: 'sudo.setup' }));
+  const enable = () => run('Couldn’t enable root access', () => sendCommand({ type: 'sudo.setup' }));
 
-  const add = () => run("Couldn't add passkey", async () => {
+  const add = () => run('Couldn’t add passkey', async () => {
     const made = await createPasskey();
     const typed = code.trim();
     await sendCommand({ type: 'sudo.enroll', ...(withCode && typed ? { code: typed } : {}), ...made });
   });
+
+  const disable = () => {
+    setDisabling(false);
+    void run('Couldn’t disable root access', () => sendCommand({ type: 'sudo.disable' }));
+  };
 
   if (keys === undefined) {
     return <p className="flex items-center gap-2 text-sm text-t-tertiary"><Spinner /> Loading…</p>;
@@ -91,7 +106,7 @@ export function RootAccessSettings() {
     return (
       <SettingsGroup description="Let chats run commands as root after you approve them.">
         <SettingRow label="Root access" description="Off">
-          <Button size="sm" disabled={busy} onClick={() => void turnOn()}>
+          <Button size="sm" disabled={busy} onClick={() => void enable()}>
             {busy && <Spinner />} Enable
           </Button>
         </SettingRow>
@@ -108,12 +123,16 @@ export function RootAccessSettings() {
     <SettingsGroup description="Let chats run commands as root after you approve them.">
       {rootHelperVersion(keys) < ROOT_HELPER_VERSION ? (
         <SettingRow label="Root access" description="Update required">
-          <Button size="sm" disabled={busy} onClick={() => void run("Couldn't update root access", () => sendCommand({ type: 'sudo.setup' }))}>
+          <Button size="sm" disabled={busy} onClick={() => void run('Couldn’t update root access', () => sendCommand({ type: 'sudo.setup' }))}>
             {busy && <Spinner />} Update
           </Button>
         </SettingRow>
       ) : (
-        <SettingRow label="Root access" description="On" />
+        <SettingRow label="Root access" description="On">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setDisabling(true)}>
+            {busy && <Spinner />} Disable
+          </Button>
+        </SettingRow>
       )}
       <SettingRow
         label="Passkeys"
@@ -164,6 +183,18 @@ export function RootAccessSettings() {
           </form>
         </SettingRow>
       )}
+      <AlertDialog open={disabling} onOpenChange={setDisabling}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Disable root access?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Approved grants end now, and chats can’t ask for root access. Passkeys are kept.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={disable}>Disable</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsGroup>
   );
 }

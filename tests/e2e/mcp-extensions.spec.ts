@@ -164,16 +164,16 @@ test('a project lists its .mcp.json servers and its extensions', async ({ page, 
     await expect(page.getByTestId('provider-tab-plugins')).toHaveAttribute('data-state', 'active');
     await page.screenshot({ path: join(results, 'desktop-project-plugins.png') });
 
-    // …but under Agent files.
-    await page.getByTestId('settings-section-files').click();
-    await expect(page.getByTestId('agent-file-SKILL.md').first()).toBeVisible();
-    await expect(page.getByTestId('agent-file-reviewer.md').first()).toBeVisible();
+    // …but under Agent guidance.
+    await page.getByTestId('settings-section-library').click();
+    await page.getByRole('radio', { name: 'Files', exact: true }).click();
+    await expect(page.getByTestId('library-files').getByRole('button', { name: /^deploy/ })).toBeVisible();
+    await expect(page.getByTestId('library-files').getByRole('button', { name: /^reviewer\.md/ })).toBeVisible();
     await page.screenshot({ path: join(results, 'desktop-project-files.png') });
 
-    // Codex has no plugins, so no such tab.
     await page.getByTestId('settings-section-codex').click();
     await expect(page.getByTestId('provider-tab-mcp')).toBeVisible();
-    await expect(page.getByTestId('provider-tab-plugins')).toHaveCount(0);
+    await expect(page.getByTestId('provider-tab-plugins')).toBeVisible();
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

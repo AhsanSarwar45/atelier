@@ -128,7 +128,7 @@ test('an update of a CLI only root can change asks for the password', async ({ p
 
 test('settings lists each provider CLI update and updates it from the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/settings?section=dependencies');
+  await page.goto('/settings?section=updates');
 
   const claude = page.getByTestId('provider-update-claude');
   await expect(claude).toContainText('v1.0.0');

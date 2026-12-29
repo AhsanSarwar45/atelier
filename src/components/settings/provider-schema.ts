@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import * as api from '@/lib/api';
 import type { Provider, SettingsLayer } from '@/workbench/protocol';
+import { providersThatCan, type ProviderInfo } from '@/workbench/providers';
 
 /** Whose settings a screen shows: one account's, or one project's. */
 export type ScopeKind = 'account' | 'project';
@@ -83,7 +84,7 @@ export interface ProviderPageDef {
   id: string;
   label: string;
   /** A sentence above the settings, and the section of this app it leads to. */
-  note?: { text: string; link?: { label: string; section: string; guidance?: string } };
+  note?: { text: string; link?: { label: string; section: string; tab?: string } };
   groups: SettingGroupDef[];
 }
 
@@ -97,6 +98,29 @@ export interface ProviderSchema {
 
 /** Read once a page load: a schema changes only when the app is updated. */
 const read = new Map<Provider, ProviderSchema>();
+
+/** The schemas read so far of the providers that have settings; the rest arrive one by one. A failed read leaves its provider out. */
+export function useProviderSchemas(providers: readonly ProviderInfo[]): ReadonlyMap<Provider, ProviderSchema> {
+  const [, drawAgain] = useState(0);
+  const wanted = providersThatCan([...providers], 'settings').map((p) => p.provider).join(' ');
+  useEffect(() => {
+    let live = true;
+    for (const provider of wanted.split(' ').filter((id) => id && !read.has(id))) {
+      api.providers
+        .settingsSchema(provider)
+        .then((is) => {
+          read.set(provider, is);
+          if (live) drawAgain((n) => n + 1);
+        })
+        // The provider's own page says why, with a way to retry.
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return read;
+}
 
 export interface SchemaRead {
   schema: ProviderSchema | null;

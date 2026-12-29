@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { ArrowLeft, GitMerge, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookMarked, GitMerge, Plus, Save, Trash2 } from 'lucide-react';
 
 import {
   AlertDialog,
@@ -39,6 +39,7 @@ import { LedgerEntries, type LedgerEntry } from '@/workbench/ledger-view';
 import { useOpenItem } from './item-page';
 import { DetailHeader, Label, ListEmpty, ListGroup, ListHeader, ListRow, MoreMenu } from './library-list';
 import { SettingRow, SettingsGroup } from './section';
+import { confirmLeave, useUnsavedChanges } from './unsaved-changes';
 import { slugOf } from './workflows-settings';
 
 export interface LedgerTopic {
@@ -132,6 +133,7 @@ export function TopicsSettings({ projectId, item, onItem }: {
                 testId={`topic-row-${topic.slug}`}
                 title={topic.name}
                 subtitle={`${counted(topic.entries, 'entry', 'entries')} · ${counted(topic.chats, 'chat', 'chats')}`}
+                icon={<BookMarked />}
                 tone="quiet"
                 stateLabel=""
                 selected={false}
@@ -165,6 +167,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
   const [into, setInto] = useState('');
   const [entries, setEntries] = useState<LedgerEntry[]>();
   const dirty = JSON.stringify(draft) !== JSON.stringify(start);
+  const forget = useUnsavedChanges(dirty, () => setDraft(start));
   const others = topics.filter((t) => t.slug !== topic?.slug);
 
   useEffect(() => {
@@ -187,7 +190,9 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
     setSaving(true);
     setError('');
     try {
-      await onChanged(await work());
+      const next = await work();
+      forget();
+      await onChanged(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -208,14 +213,14 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
 
   function openChat(chat: string) {
     const search = typeof window === 'undefined' ? '' : window.location.search;
-    router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null }));
+    confirmLeave(() => router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null, find: null })));
   }
 
   const mergeName = others.find((t) => t.slug === into)?.name ?? '';
 
   return (
     <div className="min-w-0">
-      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={onBack} data-testid="back-to-list">
+      <Button variant="ghost" size="sm" className="-ml-2 mb-2" onClick={() => confirmLeave(onBack)} data-testid="back-to-list">
         <ArrowLeft className="size-4" />
         Topics
       </Button>

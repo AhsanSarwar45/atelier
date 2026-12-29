@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
@@ -91,7 +92,7 @@ export function TerminalSettings() {
     return (
       <ReadFailed
         data-testid="terminal-shell-error"
-        what="The terminal's shell setting could not be loaded."
+        what="Couldn’t load the terminal shell."
         why={unread}
         onRetry={() => setAttempt((n) => n + 1)}
       />
@@ -99,66 +100,64 @@ export function TerminalSettings() {
   }
 
   if (!shell) {
-    return <p className="text-sm text-t-tertiary">Loading the shell setting…</p>;
+    return (
+      <SettingsGroup title="Terminal">
+        <p className="p-3 text-sm text-t-tertiary">Loading…</p>
+      </SettingsGroup>
+    );
   }
 
   // Empty means nothing chosen, which is a state of its own rather than a path
   // of zero length; the server is told null and deletes what it had.
   const wanted = typed.trim() === '' ? null : typed.trim();
+  const changed = wanted !== (shell.shell ?? null);
 
   return (
-    <div>
-      <label htmlFor="terminal-shell" className="block text-sm font-medium text-t-secondary">
-        Shell
-      </label>
-      <p className="mt-1 text-sm text-t-tertiary">
-        The program a terminal tab runs. Leave it empty to open whatever this computer opens on
-        its own.
-      </p>
-      <div className="mt-2 flex items-center gap-2">
-        <Input
-          id="terminal-shell"
-          list={SUGGESTIONS}
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void choose(wanted);
-          }}
-          placeholder={`System default (${shell.default})`}
-          aria-describedby={refused ? 'terminal-shell-refused' : 'terminal-shell-hint'}
-          aria-invalid={refused ? true : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          tail
-          className="flex-1 font-mono text-xs placeholder:font-sans"
-        />
-        <Button size="sm" disabled={saving} onClick={() => void choose(wanted)} data-testid="terminal-shell-save">
-          Save
-        </Button>
-      </div>
-      <datalist id={SUGGESTIONS} data-testid="terminal-shells">
-        {shell.available.map((path) => (
-          <option key={path} value={path} />
-        ))}
-      </datalist>
-      {refused && (
-        <p
-          id="terminal-shell-refused"
-          data-testid="terminal-shell-refused"
-          role="alert"
-          className="mt-2 text-sm text-danger"
-        >
-          {refused}
-        </p>
-      )}
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p id="terminal-shell-hint" className="text-xs text-t-muted">
-          Applies to new terminal tabs.
-        </p>
-        <Button variant="outline" size="sm" disabled={saving} onClick={() => void choose(null)}>
-          Use system default
-        </Button>
-      </div>
-    </div>
+    <SettingsGroup title="Terminal">
+      <SettingRow
+        stack
+        label="Shell"
+        htmlFor="terminal-shell"
+        description={<span id="terminal-shell-hint">The program new terminal tabs run. Leave empty for the system default.</span>}
+      >
+        <div className="w-full">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              id="terminal-shell"
+              list={SUGGESTIONS}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && changed) void choose(wanted);
+              }}
+              placeholder={`System default (${shell.default})`}
+              aria-describedby={refused ? 'terminal-shell-refused' : 'terminal-shell-hint'}
+              aria-invalid={refused ? true : undefined}
+              autoComplete="off"
+              spellCheck={false}
+              tail
+              containerClassName="min-w-48 flex-1"
+              className="font-mono text-xs placeholder:font-sans"
+            />
+            <Button size="sm" disabled={saving || !changed} onClick={() => void choose(wanted)} data-testid="terminal-shell-save">
+              Save
+            </Button>
+            <Button variant="outline" size="sm" disabled={saving || shell.shell === null} onClick={() => void choose(null)}>
+              Use system default
+            </Button>
+          </div>
+          <datalist id={SUGGESTIONS} data-testid="terminal-shells">
+            {shell.available.map((path) => (
+              <option key={path} value={path} />
+            ))}
+          </datalist>
+          {refused && (
+            <p id="terminal-shell-refused" data-testid="terminal-shell-refused" role="alert" className="mt-2 text-sm text-danger">
+              {refused}
+            </p>
+          )}
+        </div>
+      </SettingRow>
+    </SettingsGroup>
   );
 }

@@ -83,22 +83,26 @@ export function ListRow({ testId, title, subtitle, tone, stateLabel, showState, 
   subtitle?: string;
   tone: Tone;
   stateLabel: string;
-  /** Print the state in words; otherwise only the dot and a screen reader say it. */
+  /** Print the state in words; otherwise only the dot and a screen reader give it. */
   showState?: boolean;
   selected: boolean;
   onSelect: () => void;
   trailing?: ReactNode;
-  icon?: ReactNode;
+  /** What kind of entry it is; the state is a dot on its corner. */
+  icon: ReactNode;
 }) {
   return (
     <li data-testid={testId} data-selected={selected || undefined} className={cn('relative flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors', selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50')}>
       <Row look="quiet" inset="none" aria-current={selected || undefined} onClick={onSelect} className="min-w-0 flex-1 focus-visible:ring-0 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring">
         <span className="flex min-w-0 items-center gap-2">
-          {icon ?? <StateDot tone={tone} />}
+          <span aria-hidden="true" className="relative shrink-0 text-t-muted [&>svg]:size-4">
+            {icon}
+            {stateLabel && <StateDot tone={tone} className="absolute -bottom-0.5 -right-0.5 ring-2 ring-background" />}
+          </span>
           <span className="truncate text-sm font-medium">{title}</span>
           <span className={cn('ml-auto shrink-0 text-[0.6875rem] text-t-muted', !showState && 'sr-only')}>{stateLabel}</span>
         </span>
-        {subtitle && <span className="mt-0.5 block truncate pl-3.5 text-xs text-t-muted">{subtitle}</span>}
+        {subtitle && <span className="mt-0.5 block truncate pl-6 text-xs text-t-muted">{subtitle}</span>}
       </Row>
       {trailing && <div className="relative z-10 shrink-0">{trailing}</div>}
     </li>

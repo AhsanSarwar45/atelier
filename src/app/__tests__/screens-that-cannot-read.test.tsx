@@ -32,6 +32,7 @@ const terminalSettingsMock = vi.fn();
 vi.mock('@/lib/api', () => ({
   terminalSettings: () => terminalSettingsMock(),
   saveTerminalSettings: vi.fn(),
+  providers: { settingsSchema: async () => ({ pages: [], layers: [], writes: { account: [], project: [] } }) },
 }));
 
 // The shell opens the window's one connection through the status chip, and the
@@ -116,7 +117,7 @@ describe('the settings screen', () => {
 
   it('says the tags could not be loaded rather than that there are none', async () => {
     getTagsMock.mockRejectedValue(new Error('the server did not respond'));
-    address = 'section=tags';
+    address = 'section=general';
 
     render(<SettingsPage />);
 
@@ -135,7 +136,7 @@ describe('the settings screen', () => {
   it("says the terminal's shell setting could not be loaded rather than showing a blank form", async () => {
     getTagsMock.mockResolvedValue([]);
     terminalSettingsMock.mockRejectedValue(new Error('the server did not respond'));
-    address = 'section=terminal';
+    address = 'section=general';
 
     render(<SettingsPage />);
 

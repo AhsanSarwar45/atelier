@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { Plus } from 'lucide-react';
+import { Plus, Workflow as WorkflowIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { ReadFailed } from '@/components/ui/read-failed';
@@ -158,6 +158,7 @@ export function WorkflowsSettings({ projectId, projectPath, item, onItem }: {
                 testId={`workflow-row-${workflow.id}`}
                 title={workflow.name}
                 subtitle={`${triggerSummary(workflow)} · ${stageCount(workflow.stages.length)}`}
+                icon={<WorkflowIcon />}
                 tone={workflow.enabled ? 'good' : 'quiet'}
                 stateLabel={workflow.enabled ? 'Enabled' : 'Disabled'}
                 showState

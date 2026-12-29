@@ -7,6 +7,7 @@
  * written to. A JSON `null` in a patch deletes the key.
  */
 import type { ProviderSchema } from '@/components/settings/provider-schema';
+import { askProvider } from '@/workbench/ask-provider';
 import type { ProviderDefaultsReply } from '@/workbench/model-rows';
 import type { Provider, SettingsLayer } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
@@ -58,7 +59,7 @@ export async function writeSettings(
 }
 
 export async function readDefaults(provider: Provider, scope: Scope): Promise<ProviderDefaultsReply> {
-  return sendCommand<ProviderDefaultsReply>({ type: 'provider-defaults.read', provider, profileId: scope.profileId });
+  return askProvider<ProviderDefaultsReply>({ type: 'provider-defaults.read', provider, profileId: scope.profileId });
 }
 
 export async function writeDefault(

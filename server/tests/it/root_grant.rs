@@ -448,7 +448,7 @@ fn every_sudo_command_is_listed_with_its_guide() {
         let command = path(agent).unwrap_or_else(|| panic!("`atelier {agent}` is not listed"));
         assert_eq!(command["guide"], "atelier-sudo", "`atelier {agent}` is taught by the atelier-sudo skill");
     }
-    for owner in ["sudo setup", "sudo enroll-code", "sudo approve", "sudo revoke", "sudo undo", "sudo serve"] {
+    for owner in ["sudo setup", "sudo disable", "sudo enroll-code", "sudo approve", "sudo revoke", "sudo undo", "sudo serve"] {
         assert!(path(owner).is_some(), "`atelier {owner}` is not listed");
     }
 }
@@ -643,7 +643,7 @@ fn an_out_of_date_root_helper_refuses_a_grant_it_would_get_wrong() {
         let out = sudo_against(&socket, scratch.path(), &["sudo", "request", "--json"], &scope);
         let said = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "the request went ahead: {scope}");
-        assert!(said.contains("out of date") && said.contains("Settings > Root access"), "{said}");
+        assert!(said.contains("out of date") && said.contains("Settings > Access > Root access"), "{said}");
     }
     assert!(seen.lock().unwrap().is_empty(), "the old root helper was sent {:?}", seen.lock().unwrap());
     // A grant it handles correctly still goes ahead.

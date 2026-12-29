@@ -104,6 +104,11 @@ pub fn setup() -> Result<String, String> {
     code_from(&[current()?, "sudo".into(), "setup".into(), "--yes".into(), "--json".into()])
 }
 
+/// `atelier sudo disable`, as root.
+pub fn disable() -> Result<(), String> {
+    as_root(&[current()?, "sudo".into(), "disable".into(), "--yes".into()]).map(drop)
+}
+
 /// The program that talks to the root helper as root: the root helper's own
 /// root-owned copy, so the password window names a program the user cannot
 /// have changed.

@@ -9,7 +9,7 @@
  * The server and the browser's passkey prompt are stood in for; whether the
  * root helper really checks the code is answered in server/tests/it/root_grant.rs.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ROOT_HELPER_VERSION, RootAccessSettings } from '@/components/settings/root-access-settings';
@@ -35,6 +35,7 @@ function server(count: number | null, installed = ROOT_HELPER_VERSION) {
       return { count: passkeys, rpIds: ['localhost'], helper: rootHelperVersion } as never; // the root helper's version field
     }
     if (c.type === 'sudo.setup') { passkeys = passkeys ?? 0; rootHelperVersion = ROOT_HELPER_VERSION; return { code: '135790' } as never; }
+    if (c.type === 'sudo.disable') { passkeys = null; return {} as never; }
     if (c.type === 'sudo.enroll') { passkeys = (passkeys ?? 0) + 1; return { count: passkeys } as never; }
     throw new Error(`unexpected ${c.type}`);
   });
@@ -75,6 +76,19 @@ describe('root access settings', () => {
     expect(enroll).toMatchObject(made);
     expect(enroll).not.toHaveProperty('code');
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('is disabled only after confirming', async () => {
+    server(1);
+    render(<RootAccessSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Disable root access?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+    expect(sent().map((c) => c.type)).not.toContain('sudo.disable');
+    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disable' }));
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeVisible();
+    expect(sent().map((c) => c.type)).toContain('sudo.disable');
   });
 
   it('offers an update when the installed root helper is too old to approve with a password', async () => {

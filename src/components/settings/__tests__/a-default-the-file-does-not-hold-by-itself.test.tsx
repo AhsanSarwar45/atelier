@@ -78,11 +78,11 @@ it('shows the saved model and its effort by their names in the lists', async () 
   expect(await setting('Effort')).toHaveTextContent('Low');
 });
 
-it('shows nothing chosen as not set, not as the model that runs then', async () => {
+it('shows nothing chosen as the provider default, and names the model that is', async () => {
   saved = { model: null, effort: null };
   draw();
-  expect(await setting('Model')).toHaveTextContent('Not set');
-  expect(await setting('Effort')).toHaveTextContent('Not set');
+  await waitFor(async () => expect(await setting('Model')).toHaveTextContent('Provider default (Big)'));
+  expect(await setting('Effort')).toHaveTextContent('Provider default');
 });
 
 it('names a saved model the account no longer offers', async () => {
@@ -100,9 +100,9 @@ it('offers the efforts of the default model', async () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     return names;
   };
-  await waitFor(async () => expect(await offered()).toEqual(['Not set', 'Low']));
+  await waitFor(async () => expect(await offered()).toEqual(['Provider default', 'Low']));
   await pick('Model', 'Small');
-  await waitFor(async () => expect(await offered()).toEqual(['Not set', 'Low', 'High']));
+  await waitFor(async () => expect(await offered()).toEqual(['Provider default', 'Low', 'High']));
 });
 
 it('saves a choice as the default, and takes it back', async () => {
@@ -111,8 +111,8 @@ it('saves a choice as the default, and takes it back', async () => {
   await pick('Model', 'Small');
   await waitFor(async () => expect(await setting('Effort')).toHaveTextContent('High'));
   expect(await setting('Model')).toHaveTextContent('Small');
-  await pick('Model', 'Not set');
-  await waitFor(async () => expect(await setting('Effort')).toHaveTextContent('Not set'));
+  await pick('Model', 'Provider default');
+  await waitFor(async () => expect(await setting('Effort')).toHaveTextContent('Provider default'));
   expect(written).toEqual([
     { kind: 'model', value: 'small-4' },
     { kind: 'model', value: null },
