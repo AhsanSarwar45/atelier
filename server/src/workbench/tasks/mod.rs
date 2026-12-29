@@ -1808,10 +1808,12 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 if plan.is_object() {
                     checks::require_checks(&task.kind, plan, &mut errors);
                 }
+                if let Some(found) = &request.check_results {
+                    checks::collect_missing_files(&task.kind, &task.plan, plan, &found.hashes, &mut errors);
+                }
             }
             errors.finish(Some(()))?;
             if checked {
-                check_state::file_amend(&mut task, plan, request.check_results.as_ref())?;
                 check_state::apply_amend(&mut task, plan, request.check_results.as_ref())?;
             }
             task.plan = plan.clone();

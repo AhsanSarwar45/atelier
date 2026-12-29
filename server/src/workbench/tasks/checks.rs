@@ -380,24 +380,20 @@ pub fn is_checked(plan: &Value) -> bool {
 /// The raw `checks` of each plan item, `(item id, checks)`, in plan order:
 /// the type's item list, or the plan's own checks under `PLAN_ITEM`, then
 /// each `requirements` entry that has checks (its type's default items).
-pub fn plan_items(kind: &str, plan: &Value) -> Vec<(String, Value)> {
-    let mut items: Vec<(String, Value)> = match super::types::item_lists(kind) {
-        Some((key, _)) => plan[key]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| Some((item["id"].as_str()?.to_string(), item.get("checks").cloned().unwrap_or(Value::Null))))
-            .collect(),
-        None => vec![(PLAN_ITEM.to_string(), plan.get("checks").cloned().unwrap_or(Value::Null))],
+/// An item without an id is an error in the plan; its checks are still read.
+fn listed_checks<'a>(kind: &str, plan: &'a Value) -> Vec<(Option<&'a str>, &'a Value)> {
+    let listed = |key: &str| plan[key].as_array().into_iter().flatten().map(|item| (item["id"].as_str(), &item["checks"]));
+    let mut items: Vec<_> = match super::types::item_lists(kind) {
+        Some((key, _)) => listed(key).collect(),
+        None => vec![(Some(PLAN_ITEM), &plan["checks"])],
     };
-    items.extend(
-        plan["requirements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|item| Some((item["id"].as_str()?.to_string(), item.get("checks").filter(|checks| !checks.is_null())?.clone()))),
-    );
+    items.extend(listed("requirements").filter(|(_, checks)| !checks.is_null()));
     items
+}
+
+/// `listed_checks` of the items that have an id.
+pub fn plan_items(kind: &str, plan: &Value) -> Vec<(String, Value)> {
+    listed_checks(kind, plan).into_iter().filter_map(|(id, checks)| Some((id?.to_string(), checks.clone()))).collect()
 }
 
 /// Every item's checks, parsed.
@@ -436,20 +432,20 @@ pub fn require_checks(kind: &str, plan: &Value, errors: &mut Errors) {
     }
 }
 
+/// The files a raw check names. They are read even when its other fields have
+/// errors, so a missing file is reported with them.
+fn files_of(check: &Value) -> Vec<String> {
+    check.as_object().map(|row| collect_paths(row, "files", "", &mut Errors::default())).unwrap_or_default()
+}
+
 /// Every file the plan's checks name, in order, without repeats.
 pub fn check_files(kind: &str, plan: &Value) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    let mut files = Vec::new();
-    for (_, checks) in item_checks(kind, plan) {
-        for check in checks {
-            for file in check.files {
-                if seen.insert(file.clone()) {
-                    files.push(file);
-                }
-            }
-        }
-    }
-    files
+    listed_checks(kind, plan)
+        .into_iter()
+        .flat_map(|(_, checks)| checks.as_array().into_iter().flatten().flat_map(files_of))
+        .filter(|file| seen.insert(file.clone()))
+        .collect()
 }
 
 /* ------------------------------------------------------------------ lint */
@@ -1008,6 +1004,21 @@ pub fn changed_checks(kind: &str, old: &Value, new: &Value) -> Vec<(String, Vec<
             (!changed.is_empty()).then_some((item, changed))
         })
         .collect()
+}
+
+/// `amend`: the files of new and changed checks must be in the chat's folder.
+pub fn collect_missing_files(kind: &str, old: &Value, new: &Value, hashes: &BTreeMap<String, String>, errors: &mut Errors) {
+    let before = plan_items(kind, old);
+    for (id, checks) in listed_checks(kind, new) {
+        let had = before.iter().find(|(item, _)| Some(item.as_str()) == id).and_then(|(_, checks)| checks.as_array());
+        for check in checks.as_array().into_iter().flatten().filter(|check| !had.is_some_and(|had| had.contains(check))) {
+            for path in files_of(check).iter().filter(|path| hashes.get(*path).is_some_and(|sha| sha == MISSING)) {
+                let item = id.map(|id| format!("{id}: ")).unwrap_or_default();
+                let name = check["name"].as_str().unwrap_or("a check");
+                errors.add(format!("{item}\"{name}\" names {path}, which is not in the chat's folder"));
+            }
+        }
+    }
 }
 
 /// Measure, in the task's folder, what `measure` needs for a task with

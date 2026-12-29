@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atelier::workbench::tasks::{self, catalog::Catalog, checks::{CheckResults, Run}, Outcome, TaskError};
+use atelier::workbench::tasks::{self, catalog::Catalog, checks::{draft_check_results, CheckResults, Run}, Outcome, TaskError};
 use atelier::workbench::{library, references};
 use crate::gaps::*;
 use serde_json::{json, Value};
@@ -117,6 +117,22 @@ fn a_single_error_is_given_without_a_list() {
     assert_eq!(refused(propose(&store, &payload)), "title is 130 characters; the limit is 120");
 }
 
+/// A check's files are read even when its other fields have errors.
+#[test]
+fn a_missing_file_is_named_with_the_other_errors_of_its_check() {
+    let (_d, store) = task_store();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("save.sh"), "exit 1\n").unwrap();
+    let mut payload = feature();
+    payload["plan"]["criteria"][0]["checks"][0]["files"] = json!(["save.sh", "order.sh"]);
+    payload["plan"]["criteria"][1]["checks"][0]["files"] = json!(["images.sh"]);
+    payload["plan"]["criteria"][1]["checks"][0]["kind"] = json!("tset");
+    payload["plan"]["criteria"][1].as_object_mut().unwrap().remove("id");
+    let found = draft_check_results(folder.path(), "feature", &payload["plan"], &[]);
+    let message = refused(tasks::propose(&store.store, "p", "s1", &payload, Some(&found), 1, &types()));
+    assert_errors(&message, &["id is required", "\"tset\" is not a check kind", "missing from the chat's folder: order.sh, images.sh."]);
+}
+
 // --- amend and done ----------------------------------------------------------
 
 fn ask_as_sent(store: &Db, action: &str, number: Option<i64>, payload: Value, check_results: Option<CheckResults>) -> Result<Outcome, TaskError> {
@@ -147,6 +163,24 @@ fn an_amend_is_refused_once_with_every_error() {
         "(id \"tidy\"): text is required",
         "(id \"sweep\") has no checks",
         "reason is required",
+    ]);
+}
+
+#[test]
+fn an_amend_names_missing_files_with_the_other_errors() {
+    let (_d, store) = task_store();
+    let folder = tempfile::tempdir().unwrap();
+    let number = started(&store);
+    let sweep = |name: &str, file: &str| shell_check(name, "sh sweep.sh", "FAILED", &[file]);
+    let mut unreadable = sweep("dust", "dust.sh");
+    unreadable["kind"] = json!("tset");
+    let plan = json!({"steps": [{"id": "tidy", "text": "Tidy it", "checks": [check("tidy"), sweep("floor", "floor.sh"), unreadable]}]});
+    let found = draft_check_results(folder.path(), "chore", &plan, &[]);
+    assert_errors(&refused(ask_as_sent(&store, "amend", Some(number), json!({"plan": plan}), Some(found))), &[
+        "\"tset\" is not a check kind",
+        "reason is required",
+        "tidy: \"floor\" names floor.sh, which is not in the chat's folder",
+        "tidy: \"dust\" names dust.sh, which is not in the chat's folder",
     ]);
 }
 
