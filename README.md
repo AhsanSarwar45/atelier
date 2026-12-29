@@ -196,11 +196,11 @@ will not answer.
 
 #### Android app
 
-Open **Settings › Notifications** in the phone's browser and select **Download**
-to install the app. It stays open in the background, opens where you left it
-and shows notifications while the phone is on your network, with nothing to set
-up on the computer. **Switch server** in the top right menu connects it to
-another computer.
+Select **Install app** in the top right menu of the phone's browser, or open
+**Settings › Android app**, and select **Download**. The app has its own window,
+stays open in the background, opens where you left it and shows notifications
+while the phone is on your network, with nothing to set up on the computer.
+**Switch server** in the top right menu connects it to another computer.
 
 `scripts/android.sh apk` builds it into `public/`, where the next frontend
 build picks it up. It needs a JDK 21 and an Android SDK.

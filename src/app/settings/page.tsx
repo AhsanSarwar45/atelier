@@ -18,6 +18,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
+import { AndroidAppSettings } from '@/components/settings/android-app-settings';
 import { AppearanceSettings } from '@/components/settings/appearance-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { PageTabs } from '@/components/settings/page-tabs';
@@ -165,6 +166,7 @@ function Settings() {
         </>
       )}
       {known === 'notifications' && <NotificationSettings />}
+      {known === 'android-app' && <AndroidAppSettings />}
       {known === 'accounts' && <AccountsSettings />}
       {known === 'default-agents' && (
         <>

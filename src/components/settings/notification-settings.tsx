@@ -2,17 +2,14 @@
 
 import { useEffect, useState } from 'react';
 
-import { BatteryCharging, Bell, Download, ExternalLink, Send, Smartphone } from 'lucide-react';
+import { BatteryCharging, Bell, ExternalLink, Send } from 'lucide-react';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
-  ANDROID_APP_FILE,
-  ANDROID_APP_VERSION,
   type AndroidAppStatus,
   tellAndroidApp,
-  useAndroidAppFile,
   useAndroidAppStatus,
   useInsideAndroidApp,
   useTestNotification,
@@ -49,14 +46,13 @@ export function NotificationSettings() {
       </SettingRow>
     </SettingsGroup>
     <SettingsGroup title="This device">
-      {insideApp ? <AppRows /> : <BrowserRows />}
+      {insideApp ? <AppRow /> : <BrowserRow />}
       <TestRow />
     </SettingsGroup>
   </>;
 }
 
-/** What a browser can do, and the Android app when this server has it. */
-function BrowserRows() {
+function BrowserRow() {
   const { preferences, save } = useNotificationPreferences();
   // The screens are built ahead of time, so the first render happens with no
   // browser at all and every one of these questions answers "no". Asking again
@@ -68,11 +64,8 @@ function BrowserRows() {
   // while a window is open (bw-ndlu.3).
   const [pushing, setPushing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const appOffered = useAndroidAppFile();
-  const [address, setAddress] = useState('');
   useEffect(() => {
     setPermission('Notification' in window ? Notification.permission : 'unsupported');
-    setAddress(window.location.origin);
     void thisDeviceIsSubscribed().then(setPushing, () => undefined);
   }, []);
 
@@ -104,7 +97,7 @@ function BrowserRows() {
           : 'On while an Atelier window is open'
         : 'Show outside the Atelier window';
 
-  return <>
+  return (
     <SettingRow label="Device notifications" description={deviceDescription}>
       <Button
         size="sm"
@@ -114,17 +107,7 @@ function BrowserRows() {
         onClick={() => void device()}
       >{preferences.device ? 'Enabled' : 'Enable'}</Button>
     </SettingRow>
-    {appOffered && (
-      <SettingRow label="Android app" description="Notifications on your local network" data-testid="android-app">
-        <Button size="sm" variant="outline" asChild>
-          <a href={ANDROID_APP_FILE} download><Download aria-hidden="true" /> Download</a>
-        </Button>
-        <Button size="sm" variant="outline" asChild>
-          <a href={`atelier://connect?url=${encodeURIComponent(address)}`}><Smartphone aria-hidden="true" /> Open in app</a>
-        </Button>
-      </SettingRow>
-    )}
-  </>;
+  );
 }
 
 const APP_STATE: Record<AndroidAppStatus['notifications'], string> = {
@@ -134,12 +117,11 @@ const APP_STATE: Record<AndroidAppStatus['notifications'], string> = {
 };
 
 /** Inside the Android app, where Android decides what is allowed. */
-function AppRows() {
+function AppRow() {
   const status = useAndroidAppStatus();
-  const appOffered = useAndroidAppFile();
   if (!status) return <SettingRow label="Device notifications" />;
   const restricted = status.notifications === 'on' && !status.background;
-  return <>
+  return (
     <SettingRow
       label="Device notifications"
       description={restricted ? 'Android may stop them while Atelier is closed' : APP_STATE[status.notifications]}
@@ -160,14 +142,7 @@ function AppRows() {
         </Button>
       )}
     </SettingRow>
-    {appOffered && status.version < ANDROID_APP_VERSION && (
-      <SettingRow label="Android app" description="A new version is available">
-        <Button size="sm" variant="outline" asChild>
-          <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> Update</a>
-        </Button>
-      </SettingRow>
-    )}
-  </>;
+  );
 }
 
 function TestRow() {

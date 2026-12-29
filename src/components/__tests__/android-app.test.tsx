@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AndroidAppSettings } from '@/components/settings/android-app-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { Shell } from '@/components/shell';
 import { Terminals } from '@/workbench/terminal-tabs';
@@ -19,6 +20,13 @@ import { Terminals } from '@/workbench/terminal-tabs';
 type Message = { type: string; [field: string]: unknown };
 
 const APK = 'application/vnd.android.package-archive';
+
+/** A phone's browser, by the name Chrome gives itself there. */
+function onAndroid() {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+  );
+}
 
 /** What the page asked the server for, as "METHOD path". */
 let asked: string[];
@@ -49,6 +57,7 @@ beforeEach(() => {
 afterEach(() => {
   delete (window as unknown as { AtelierApp?: unknown }).AtelierApp;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** The page as the Android app shows it. Returns what the page sent the app. */
@@ -119,6 +128,31 @@ describe('the top-right menu', () => {
     // And the app that would show it exists.
     expect(readFileSync('src/components/shell.tsx', 'utf8'), 'Switch server is not built').toContain('Switch server');
   });
+
+  it('has Install app in a browser on Android', async () => {
+    onAndroid();
+    drawShell();
+    await waitFor(() => expect(asked).toContain('HEAD /atelier.apk'));
+    const item = await within(await openMenu()).findByRole('menuitem', { name: 'Install app' });
+    expect(item).toHaveAttribute('href', '/settings?section=android-app');
+    expect(item.querySelector('svg'), 'the item has no icon').not.toBeNull();
+  });
+
+  it('has no Install app when this server has no Android app', async () => {
+    onAndroid();
+    apk = null;
+    drawShell();
+    await waitFor(() => expect(asked).toContain('HEAD /atelier.apk'));
+    expect(within(await openMenu()).queryByText('Install app')).toBeNull();
+  });
+
+  it.each([['on a computer', () => undefined], ['inside the Android app', () => { onAndroid(); insideTheApp(); }]])('has no Install app %s', async (_, set) => {
+    set();
+    drawShell();
+    expect(within(await openMenu()).getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByText('Install app')).toBeNull();
+    expect(asked).not.toContain('HEAD /atelier.apk');
+  });
 });
 
 describe('notification settings inside the Android app', () => {
@@ -158,38 +192,56 @@ describe('notification settings inside the Android app', () => {
     expect(sent).toContainEqual({ type: 'preferences', needsAction: true, updates: false });
   });
 
+});
+
+describe('the Android app’s settings page inside the app', () => {
   it('offers a newer app, and only then', async () => {
     insideTheApp({ version: 0 });
-    const old = render(<NotificationSettings />);
+    const old = render(<AndroidAppSettings />);
     expect(await screen.findByRole('link', { name: 'Update' })).toHaveAttribute('href', '/atelier.apk');
     old.unmount();
 
     insideTheApp({ version: 9999 });
-    render(<NotificationSettings />);
-    expect(await screen.findByText('On, even when Atelier is closed')).toBeInTheDocument();
+    render(<AndroidAppSettings />);
+    expect(await screen.findByText('Version 9999')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Update' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
   });
+
+  it('shows the server and switches it', async () => {
+    const sent = insideTheApp();
+    render(<AndroidAppSettings />);
+    expect(await screen.findByText(location.host)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch server' }));
+    expect(kinds(sent)).toContain('switch-server');
+  });
 });
 
-describe('notification settings in a browser', () => {
+describe('the Android app’s settings page in a browser', () => {
   it('offers the Android app and connects it to this address', async () => {
-    render(<NotificationSettings />);
+    render(<AndroidAppSettings />);
     const download = await screen.findByRole('link', { name: 'Download' });
     expect(download).toHaveAttribute('href', '/atelier.apk');
-    expect(screen.getByText('Android app')).toBeInTheDocument();
+    expect(screen.getByText('Atelier for Android')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open in app' }))
       .toHaveAttribute('href', `atelier://connect?url=${encodeURIComponent(location.origin)}`);
-    expect(screen.queryByText('Mobile notifications'), 'the advice that does not work is still there').toBeNull();
   });
 
   it('offers no download when this server has no Android app', async () => {
     apk = null;
-    render(<NotificationSettings />);
-    await waitFor(() => expect(asked, 'the page never checked for the Android app').toContain('HEAD /atelier.apk'));
-    await screen.findByText('Device notifications');
+    render(<AndroidAppSettings />);
+    expect(await screen.findByText('Not included in this build')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
-    expect(screen.queryByText('Android app')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in app' })).toBeNull();
+  });
+});
+
+describe('notification settings in a browser', () => {
+  it('leave the Android app to its own page', async () => {
+    render(<NotificationSettings />);
+    await screen.findByText('Not supported by this browser');
+    expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+    expect(screen.queryByText('Mobile notifications'), 'the advice that does not work is still there').toBeNull();
   });
 
   it('still says On, even when Atelier is closed, after a reload', async () => {

@@ -36,7 +36,7 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- "Open in app" in Settings > Notifications of a browser. -->
+        <!-- "Open in app" in Settings > Android app of a browser. -->
         <activity
             android:name=".ServersActivity"
             android:exported="true"

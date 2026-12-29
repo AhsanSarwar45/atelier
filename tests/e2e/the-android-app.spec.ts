@@ -20,6 +20,8 @@ const SHOTS = process.env.SHOTS_DIR ?? 'tests/results/the-android-app';
 const FIXTURE = join(__dirname, '..', '.android-app-run');
 const REPO = join(FIXTURE, 'repo');
 const PHONE = { width: 390, height: 844 };
+/** What Chrome on a phone calls itself. */
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
 const DESKTOP = { width: 1280, height: 800 };
 /** What the scripted agent answers at once, and what it answers with a question. */
 const ANSWERED = 'say you read this';
@@ -183,20 +185,56 @@ test.describe('the Android app', () => {
     }
   });
 
-  test('is offered in Settings, which also sends a test notification', async ({ browser, request, baseURL }) => {
+  test('is installed from the top right menu of a phone, and from Settings', async ({ browser, request, baseURL }) => {
     test.skip(!existsSync('public/atelier.apk'), 'needs the app; run scripts/android.sh apk first');
     const file = await request.get('/atelier.apk');
     expect(file.headers()['content-type']).toBe('application/vnd.android.package-archive');
     expect((await file.body()).subarray(0, 2).toString()).toBe('PK');
 
+    const phone = await browser.newContext({ baseURL, viewport: PHONE, userAgent: ANDROID });
+    const page = await phone.newPage();
+    await page.goto('/');
+    await page.getByTestId('shell-menu').click();
+    const install = page.getByRole('menuitem', { name: 'Install app' });
+    await expect(install).toBeVisible();
+    await shoot(page, 'menu-phone-install');
+    await install.click();
+    await expect(page).toHaveURL(/section=android-app/);
+    await expect(page.getByRole('link', { name: 'Open in app' })).toHaveAttribute('href', `atelier://connect?url=${encodeURIComponent(baseURL!)}`);
+    await page.mouse.move(0, 0);
+    await shoot(page, 'page-phone');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download' }).click();
+    expect((await downloading).suggestedFilename()).toBe('atelier.apk');
+    await phone.close();
+
+    const desktop = await browser.newContext({ baseURL, viewport: DESKTOP });
+    const wide = await desktop.newPage();
+    await wide.goto('/settings?section=android-app');
+    await expect(wide.getByRole('link', { name: 'Download' })).toBeVisible();
+    await shoot(wide, 'page-desktop');
+    await desktop.close();
+
+    const inside = await browser.newContext({ baseURL, viewport: PHONE, userAgent: ANDROID });
+    const app = await inside.newPage();
+    await insideTheApp(app);
+    await app.goto('/settings?section=android-app');
+    await expect(app.getByText('Version 1', { exact: true })).toBeVisible();
+    await expect(app.getByRole('link', { name: 'Download' })).toHaveCount(0);
+    await shoot(app, 'page-app');
+    await app.getByRole('button', { name: 'Switch server' }).click();
+    expect(await said(app)).toContain('switch-server');
+    await inside.close();
+  });
+
+  test('has its notifications in Settings, which also sends a test notification', async ({ browser, baseURL }) => {
     const phone = await listen(baseURL!);
     try {
       for (const [name, viewport] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
         const context = await browser.newContext({ baseURL, viewport });
         const page = await context.newPage();
         await page.goto('/settings?section=notifications');
-        await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/atelier.apk');
-        await expect(page.getByRole('link', { name: 'Open in app' })).toHaveAttribute('href', `atelier://connect?url=${encodeURIComponent(baseURL!)}`);
         const before = phone.notes.length;
         await page.getByRole('button', { name: 'Send test notification' }).click();
         await expect(page.getByText('Sent', { exact: true })).toBeVisible();

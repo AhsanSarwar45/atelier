@@ -85,9 +85,15 @@ const APP_BEFORE: SettingsPageDef[] = [
       { label: 'Needs action', words: 'approval question alert sound' },
       { label: 'Other updates', words: 'finished failed alert sound' },
       { label: 'Device notifications', words: 'push browser permission' },
-      { label: 'Android app', words: 'phone mobile apk download install' },
       { label: 'Test notification', words: 'send push phone mobile' },
     ],
+  },
+  {
+    id: 'android-app',
+    label: 'Android app',
+    group: 'App',
+    words: 'switch server',
+    settings: [{ label: 'Atelier for Android', words: 'phone mobile apk download install update version' }],
   },
   { id: 'accounts', label: 'Accounts', group: 'Agents', words: 'sign in login subscription api key profile default' },
   {

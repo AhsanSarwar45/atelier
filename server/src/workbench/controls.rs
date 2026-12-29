@@ -53,6 +53,7 @@ const SECTIONS: &[Place] = &[
     ("terminal", "Terminal", "terminal shell", &["terminal", "shell"], "general&find=Terminal"),
     ("tags", "Project tags", "project tags", &["tags", "tag", "labels"], "general&find=Project%20tags"),
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"], "notifications"),
+    ("android-app", "Android app", "installing Atelier on an Android phone", &["android", "android app", "phone app", "mobile app", "apk", "install app", "switch server"], "android-app"),
     ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"], "accounts"),
     ("default-agents", "Default agents", "the agents of new chats, workers, chat search and commit messages", &["default agent", "default agents", "new chats", "workers", "default model"], "default-agents"),
     ("search", "Chat search", "the agent that answers AI chat search", &["search", "ai search", "chat search"], "default-agents&find=Chat%20search"),

@@ -216,6 +216,22 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {}
   },
   {
+    "id": "section.android-app",
+    "title": "Android app",
+    "summary": "Settings for installing Atelier on an Android phone",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.android-app"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=android-app",
+    "example": {}
+  },
+  {
     "id": "section.accounts",
     "title": "Accounts",
     "summary": "Settings for provider accounts",

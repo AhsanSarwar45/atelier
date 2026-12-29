@@ -45,6 +45,9 @@ export function tellAndroidApp(message: AndroidAppMessage): boolean {
   return app !== undefined;
 }
 
+/** Opens the app's list of servers. */
+export const switchServer = () => void tellAndroidApp({ type: 'switch-server' });
+
 /** Whether the page is shown by the app. The first render is made without a browser, so it says no. */
 export function useInsideAndroidApp(): boolean {
   const [inside, setInside] = useState(false);
@@ -90,17 +93,25 @@ export function OpenFromAndroidApp() {
   return null;
 }
 
-/** Whether this server has the app to download. */
-export function useAndroidAppFile(): boolean {
-  const [offered, setOffered] = useState(false);
+/** Whether this server has the app to download, or null until it is known. Not checked while `check` is false. */
+export function useAndroidAppFile(check = true): boolean | null {
+  const [included, setIncluded] = useState<boolean | null>(null);
   useEffect(() => {
+    if (!check) return;
     let current = true;
     request(ANDROID_APP_FILE, { method: 'HEAD' })
-      .then((answer) => { if (current) setOffered(answer.ok && answer.headers.get('content-type') === APK_TYPE); })
+      .then((answer) => { if (current) setIncluded(answer.ok && answer.headers.get('content-type') === APK_TYPE); })
       .catch(() => undefined);
     return () => { current = false; };
-  }, []);
-  return offered;
+  }, [check]);
+  return included;
+}
+
+/** Whether to offer the app here: in a browser on Android, when this server has it. */
+export function useAndroidAppOffer(): boolean {
+  const [android, setAndroid] = useState(false);
+  useEffect(() => setAndroid(bridge() === undefined && navigator.userAgent.includes('Android')), []);
+  return useAndroidAppFile(android) === true;
 }
 
 /** Sends every device a test notification; `text` says how that went. */

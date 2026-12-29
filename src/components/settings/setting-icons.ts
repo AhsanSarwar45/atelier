@@ -21,6 +21,7 @@ const ICONS: Record<string, LucideIcon> = {
   // Pages
   General: Settings2,
   Notifications: Bell,
+  'Android app': Smartphone,
   Accounts: Users,
   'Default agents': Bot,
   'Agent guidance': NotebookPen,
@@ -70,8 +71,11 @@ const ICONS: Record<string, LucideIcon> = {
   'Needs action': BellRing,
   'Other updates': Bell,
   'Device notifications': Monitor,
-  'Android app': Smartphone,
   'Test notification': Send,
+
+  // Android app
+  'Atelier for Android': Smartphone,
+  'Current server': Server,
 
   // Default agents, and every other agent that is chosen
   'New chats': MessageSquare,
