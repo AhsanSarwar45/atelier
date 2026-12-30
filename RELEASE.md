@@ -122,9 +122,10 @@ a day. A release without them still works, but takes longer.
 Homebrew is the only package manager this project publishes to. Only
 Linux x64 is built.
 
-Separately, `.github/workflows/ci.yml` runs on every push to `main` and checks the
-Nix `npmDepsHash` is current. When it has drifted the run fails and prints the
-value to use; it holds read-only rights and cannot write to the published line.
+Separately, `.github/workflows/ci.yml` runs on every push to `main` and checks
+that the Nix package builds and starts. A release needs no Nix hash update: the
+flake uses the hashes in `package-lock.json`. The run holds read-only rights and
+cannot write to the published line.
 
 ### 4. After the release
 
