@@ -2169,7 +2169,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
    */
-  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
+  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, onAdjusted, paneRef, contentRef } = useStickToBottom(pane);
   const edge = useWindowEdge();
 
   // A search's jump is made once and then dropped from the address, so the
@@ -4029,6 +4029,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             onArrived={arrived}
             toTheEnd={toTheEnd}
             stand={stand}
+            onAdjusted={onAdjusted}
           />
           </ImageMenuArea>
           </AddImageContext.Provider>

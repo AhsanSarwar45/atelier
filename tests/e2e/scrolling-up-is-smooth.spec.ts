@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { chromium, expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
 
 import { discardFixture, makeFixtureProject } from './fixture-project';
 import {
@@ -12,6 +13,12 @@ import {
   type LongChat,
   type Spoken,
 } from './fixture-record';
+
+const test = process.env.CDP_URL ? base.extend({
+  browser: [async ({}, use) => {
+    await use(await chromium.connectOverCDP(process.env.CDP_URL!));
+  }, { scope: 'worker' }],
+}) : base;
 
 /**
  * Scrolling up through a long chat, and what it does to the words being read.
@@ -53,7 +60,7 @@ const WHEEL = 200;
 /** How many messages the chat contains. Several pages of forty. */
 const MESSAGES = 200;
 
-const RUN = join(__dirname, '..', '.workbench-run-smooth');
+const RUN = join(process.env.WORKBENCH_E2E_RUN ?? join(__dirname, '..', '.e2e-run'), 'smooth');
 
 const SHOTS = join(process.cwd(), 'tests', 'results');
 
@@ -90,6 +97,7 @@ async function makeGround(
     away: async () => {
       chat.remove();
       await request.delete(`/api/projects/${listed.id}`);
+      discardFixture(where);
     },
   };
 }
@@ -97,6 +105,9 @@ async function makeGround(
 /** Opens the chat and waits until its end is drawn and standing still. */
 async function readChat(page: Page, ground: Ground): Promise<void> {
   await page.goto(`/project?id=${ground.projectId}&tab=chat`);
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page.getByTestId('chat-rail-toggle').click();
+  }
   await expect(page.getByTestId('chat-sidebar')).toBeVisible({ timeout: HELLO_MS });
   const row = page.locator(`[data-testid="restore-row"][data-external-id="${ground.chat.sessionId}"]`);
   await row.waitFor({ timeout: HELLO_MS });
@@ -155,12 +166,15 @@ interface Watched {
  * Frame by frame rather than before-and-after: a jump is over in one frame and
  * a pane that lands back where it started leaves nothing to find afterwards.
  */
-async function watch(page: Page): Promise<void> {
-  await page.evaluate(() => {
+async function watch(page: Page, visible = false): Promise<void> {
+  await page.evaluate((visible) => {
     const box = document.querySelector('[data-testid="transcript"]') as HTMLElement;
     const seen = () => box.getBoundingClientRect();
     const rows = [...box.querySelectorAll<HTMLElement>('[data-transcript-key]')];
-    const found = rows.find((r) => r.getBoundingClientRect().top > seen().top + 8) ?? rows[0];
+    const found = visible ? rows.find((r) => {
+      const rect = r.getBoundingClientRect();
+      return rect.top <= seen().top + 40 && rect.bottom > seen().top + 40;
+    }) : rows.find((r) => r.getBoundingClientRect().top > seen().top + 8) ?? rows[0];
     const key = found?.dataset.transcriptKey ?? '';
     const state: {
       key: string;
@@ -184,7 +198,7 @@ async function watch(page: Page): Promise<void> {
       state.raf = requestAnimationFrame(look);
     };
     look();
-  });
+  }, visible);
 }
 
 /** Stops the watch and reads what it saw. */
@@ -256,9 +270,10 @@ async function wheelsUpAndReads(
   steps = 1,
   quiet = 1500,
   far = WHEEL,
+  visible = false,
 ): Promise<Watched> {
   await page.getByTestId('transcript').hover();
-  await watch(page);
+  await watch(page, visible);
   for (let i = 0; i < steps; i += 1) {
     await page.mouse.wheel(0, -far / steps);
     if (i + 1 < steps) await page.waitForTimeout(40);
@@ -290,6 +305,307 @@ async function justAboveTheMark(page: Page): Promise<void> {
   });
   await page.waitForTimeout(400);
 }
+
+/** Keep reversals and missing rows, even when the final position is correct. */
+function movements(frames: Frame[]) {
+  const start = frames[0]!.row;
+  expect(start).not.toBeNull();
+  const offsets = frames.map(frame => frame.row === null ? null : frame.row - start!);
+  return offsets.filter((offset, index) => offset !== offsets[index - 1]);
+}
+
+test.describe('manual transcript scrolling', () => {
+  test.setTimeout(60_000);
+
+  test('the reading position stays fixed through streaming, work status and session errors', async ({ page, request }) => {
+    const ground = await makeGround(request, 'work-status', n => 'Previous reply ' + n);
+    try {
+      // Use the real snapshot, then supply the events that would normally come
+      // from an active session without asking a provider to run anything.
+      let send!: (event: Record<string, unknown>) => void;
+      await page.routeWebSocket(/\/api\/live/, socket => {
+        const server = socket.connectToServer();
+        let seq = 0;
+        let scope = '';
+        server.onMessage(raw => {
+          const frame = JSON.parse(typeof raw === 'string' ? raw : gunzipSync(raw).toString());
+          if (frame.tag === 'chat.snapshot') {
+            scope = frame.scope;
+            seq = JSON.parse(frame.data).lastSeq;
+            send = event => socket.send(JSON.stringify({
+              tag: 'chat', scope, data: JSON.stringify({ sessionId: scope, seq: ++seq, at: new Date().toISOString(), ...event }),
+            }));
+          } else if (frame.tag === 'chat' && frame.scope === scope) {
+            seq = Math.max(seq, JSON.parse(frame.data).seq);
+          }
+          socket.send(raw);
+        });
+      });
+      await readChat(page, ground);
+      const pane = page.getByTestId('transcript');
+      const working = pane.getByTestId('working-line');
+      await pane.hover();
+      await page.mouse.wheel(0, -240);
+      await settled(page);
+      const { top, end } = await place(page);
+      expect(end - top).toBe(240);
+      await watch(page, true);
+      const state = (state: string) => send({ type: 'session.state', state, label: null, since: new Date().toISOString() });
+      state('streaming');
+      send({ type: 'message.started', messageId: 'status-reply', role: 'assistant' });
+      send({ type: 'text.delta', messageId: 'status-reply', text: 'Checking the log.' });
+      await expect(working).toBeVisible();
+      await expect(pane.getByText('Checking the log.')).toBeVisible();
+      send({ type: 'text.delta', messageId: 'status-reply', text: '\n\nThe tests finished.' });
+      await expect(pane.getByText('The tests finished.')).toBeVisible();
+      send({ type: 'message.completed', messageId: 'status-reply' });
+      state('compacting');
+      await expect(pane.getByTestId('compaction-progress-bar')).toBeVisible();
+      state('waiting_permission');
+      await expect(working).toHaveAttribute('data-waiting', 'true');
+      send({ type: 'error', message: 'Connection interrupted', fatal: false });
+      await expect(pane.getByText('Connection interrupted')).toBeVisible();
+      state('idle');
+      await expect(working).toHaveCount(0);
+      await expect(pane.getByText('Connection interrupted')).toHaveCount(0);
+      await settled(page);
+      expect(movements((await stopWatch(page)).frames)).toEqual([0]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('small upward wheel steps accumulate from the end', async ({ page, request }) => {
+    const ground = await makeGround(request, 'small-steps', raggedChatSaid);
+    try {
+      await readChat(page, ground);
+      const opened = await place(page);
+      expect(opened.end - opened.top).toBe(0);
+      const { frames } = await wheelsUpAndReads(page, 6, 350, 72, true);
+      expect(movements(frames)).toEqual([0, 12, 24, 36, 48, 60, 72]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('a live update after a small wheel step keeps the line in place', async ({ page, request }) => {
+    const ground = await makeGround(request, 'near-end', raggedChatSaid);
+    try {
+      await readChat(page, ground);
+      await page.getByTestId('transcript').hover();
+      const before = await place(page);
+      await watch(page, true);
+      await page.mouse.wheel(0, -12);
+      await page.waitForTimeout(200);
+      ground.chat.says('The checks finished.');
+      await expect.poll(async () => (await place(page)).loaded, { timeout: 12_000 }).toBeGreaterThan(before.loaded);
+      await settled(page);
+      const { frames } = await stopWatch(page);
+      await page.screenshot({ path: test.info().outputPath('near-end.png') });
+      expect(movements(frames)).toEqual([0, 12]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('a delayed page preserves a reversal and a concurrent reply', async ({ page, request }) => {
+    const ground = await makeGround(request, 'late-history', n => `Message ${n} of a long chat.`);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await readChat(page, ground);
+      await page.route('**/api/workbench/history?*', async route => {
+        const response = await route.fetch();
+        await held;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      const before = await place(page);
+      await page.getByTestId('transcript').hover();
+      await page.mouse.wheel(0, -10_000);
+      await expect(page.getByTestId('older-loading')).toBeVisible({ timeout: 5000 });
+      await page.mouse.wheel(0, 150);
+      await expect.poll(async () => (await place(page)).top).toBe(150);
+      await page.mouse.wheel(0, -60);
+      await expect.poll(async () => (await place(page)).top).toBe(90);
+      await watch(page, true);
+      ground.chat.says('One more message while scrolling.');
+      await expect.poll(async () => (await place(page)).loaded, { timeout: 12_000 }).toBe(before.loaded + 1);
+      release();
+      await expect.poll(async () => (await place(page)).loaded).toBeGreaterThan(before.loaded + 1);
+      await settled(page);
+      const { frames } = await stopWatch(page);
+      await page.screenshot({ path: test.info().outputPath('late-history.png') });
+      expect(movements(frames)).toEqual([0]);
+    } finally {
+      release();
+      await ground.away();
+    }
+  });
+
+  test('continuous upward scrolling measures new rows without extra travel', async ({ page, request }) => {
+    const ground = await makeGround(request, 'continuous', raggedChatSaidWithImages);
+    try {
+      await readChat(page, ground);
+      for (let step = 0; step < 36; step++) {
+        const { frames } = await wheelsUpAndReads(page, 4, 120, 400, true);
+        expect(movements(frames), `step ${step + 1}`).toEqual([0, 100, 200, 300, 400]);
+      }
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('Page Up keeps the reading position through a live update', async ({ page, request }) => {
+    const ground = await makeGround(request, 'keyboard', n => `Message ${n} of a long chat.`);
+    try {
+      await readChat(page, ground);
+      const before = await place(page);
+      await page.getByTestId('transcript').click({ position: { x: 48, y: 150 }, timeout: 3000 });
+      await page.keyboard.press('PageUp');
+      await expect.poll(async () => (await place(page)).top).toBeLessThan(before.top);
+      await settled(page);
+      await watch(page, true);
+      ground.chat.says('A new message after Page Up.');
+      await expect.poll(async () => (await place(page)).loaded, { timeout: 12_000 }).toBeGreaterThan(before.loaded);
+      await settled(page);
+      expect(movements((await stopWatch(page)).frames)).toEqual([0]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('a failed history request can retry without moving the reading line', async ({ page, request }) => {
+    const ground = await makeGround(request, 'retry', n => 'Message ' + n);
+    try {
+      await readChat(page, ground);
+      const pane = page.getByTestId('transcript');
+      const before = await place(page);
+      await page.route('**/api/workbench/history?*', route => route.fulfill({ status: 503 }), { times: 1 });
+      const failed = page.waitForResponse(response => response.status() === 503 && response.url().includes('/history?'));
+      await pane.hover();
+      await page.mouse.wheel(0, -10000);
+      await failed;
+      await settled(page);
+      expect((await place(page)).loaded).toBe(before.loaded);
+      await watch(page, true);
+      await page.mouse.wheel(0, -24);
+      await expect.poll(async () => (await place(page)).loaded).toBeGreaterThan(before.loaded);
+      await settled(page);
+      expect(movements((await stopWatch(page)).frames)).toEqual([0]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  test('growing the composer and changing pane height keep the visible line steady', async ({ page, request }) => {
+    const ground = await makeGround(request, 'resize', n => 'Message ' + n);
+    try {
+      await readChat(page, ground);
+      const pane = page.getByTestId('transcript');
+      await pane.hover();
+      await page.mouse.wheel(0, -420);
+      await settled(page);
+      const height = () => pane.evaluate(el => el.clientHeight);
+      const start = await height();
+      await watch(page, true);
+      await page.getByTestId('composer').fill('A longer draft. '.repeat(80));
+      await expect.poll(height).toBeLessThan(start);
+      const smaller = await height();
+      const viewport = page.viewportSize()!;
+      await page.setViewportSize({ ...viewport, height: viewport.height - 100 });
+      await expect.poll(height).toBeLessThan(smaller);
+      await page.getByTestId('composer').fill('');
+      await page.setViewportSize(viewport);
+      await expect.poll(height).toBe(start);
+      await settled(page);
+      expect(movements((await stopWatch(page)).frames)).toEqual([0]);
+    } finally {
+      await ground.away();
+    }
+  });
+
+  for (const width of [390, 768, 1440]) {
+    test(`history loads preserve every wheel step at width ${width}`, async ({ page, request }) => {
+      const ground = await makeGround(request, `precise-${width}`, raggedChatSaidWithImages);
+      try {
+        await page.setViewportSize({ width, height: 850 });
+        await readChat(page, ground);
+        await expect(page.getByTestId('transcript')).toBeVisible();
+        expect(await page.evaluate(() => window.innerWidth)).toBe(width);
+        await settled(page);
+        let loads = 0;
+        for (let attempt = 0; attempt < 12; attempt++) {
+          await justAboveTheMark(page);
+          const before = await place(page);
+          const { frames } = await wheelsUpAndReads(page, 8, 600, WHEEL, true);
+          const start = frames[0]!.row!;
+          expect(start).not.toBeNull();
+          let previous = 0;
+          for (const frame of frames) {
+            expect(frame.row).not.toBeNull();
+            const delta = frame.row! - start;
+            expect(delta).toBeGreaterThanOrEqual(previous);
+            expect(delta).toBeLessThanOrEqual(WHEEL);
+            expect(delta % (WHEEL / 8)).toBe(0);
+            previous = delta;
+          }
+          expect(previous).toBe(WHEEL);
+          if ((await place(page)).loaded > before.loaded) loads++;
+          if (loads === 2) break;
+        }
+        await page.screenshot({ path: test.info().outputPath(`history-${width}.png`) });
+        expect(loads, 'two separate history requests must complete during wheel input').toBe(2);
+      } finally {
+        await ground.away();
+      }
+    });
+  }
+});
+
+test.describe('phone transcript scrolling', () => {
+  test.use({ viewport: { width: 390, height: 850 }, hasTouch: true, isMobile: true });
+
+  test('a touch drag keeps the visible line when a delayed page arrives', async ({ page, request }) => {
+    test.setTimeout(35_000);
+    const ground = await makeGround(request, 'touch', n => `Message ${n} of a long chat.`);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await readChat(page, ground);
+      const before = await place(page);
+      await page.route('**/api/workbench/history?*', async route => {
+        await held;
+        await route.continue();
+      }, { times: 1 });
+      await justAboveTheMark(page);
+      const pane = (await page.getByTestId('transcript').boundingBox())!;
+      expect(pane.width).toBeLessThanOrEqual(390);
+      const cdp = await page.context().newCDPSession(page);
+      const x = pane.x + pane.width / 2;
+      const y = pane.y + 85;
+      const start = (await place(page)).top;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 10; step++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + step * 22 }] });
+      }
+      await page.waitForTimeout(250);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      await expect(page.getByTestId('older-loading')).toBeVisible({ timeout: 3000 });
+      expect((await place(page)).top).toBeLessThan(start);
+      await watch(page, true);
+      release();
+      await expect.poll(async () => (await place(page)).loaded).toBeGreaterThan(before.loaded);
+      await settled(page);
+      const { frames } = await stopWatch(page);
+      await page.screenshot({ path: test.info().outputPath('touch.png') });
+      expect(movements(frames)).toEqual([0]);
+    } finally {
+      release();
+      await ground.away();
+    }
+  });
+});
 
 test.describe('scrolling up through a long chat', () => {
   test.describe.configure({ mode: 'serial' });

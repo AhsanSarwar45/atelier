@@ -8,7 +8,7 @@
  * pane mounts after the first render.
  */
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useStickToBottom } from '../use-stick-to-bottom';
 
@@ -85,8 +85,134 @@ beforeEach(() => {
     frames.push(f);
     return frames.length;
   });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    if (id > 0 && id <= frames.length) frames[id - 1] = () => {};
+  });
   box = pane();
   paneRef = { current: null };
+});
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('manual transcript scrolling', () => {
+  it.each(['wheel', 'keyboard', 'touch'])('keeps a small upward %s movement through a live update', (input) => {
+    const { rerender } = watching();
+    act(() => {
+      if (input === 'wheel') box.dispatchEvent(new WheelEvent('wheel', { deltaY: -12 }));
+      if (input === 'keyboard') box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+      if (input === 'touch') {
+        box.dispatchEvent(new Event('touchstart'));
+        box.dispatchEvent(new Event('touchmove'));
+      }
+    });
+    act(() => {
+      at = END - 12;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    tall += 160;
+    rerender();
+    expect(at, 'auto-follow overrode manual movement').toBe(END - 12);
+  });
+
+  it('keeps a scrollbar drag during position restoration', () => {
+    const { result } = watching();
+    act(() => { result.current.stand(() => 320); });
+    expect(at).toBe(320);
+    act(() => {
+      at = 255;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    act(frame);
+    expect(at, 'restoration undid a scrollbar drag').toBe(255);
+  });
+
+  it('continues restoring after a tap and releases the position on a touch drag', () => {
+    const { result } = watching();
+    let target = 320;
+    act(() => { result.current.stand(() => target); });
+    box.dispatchEvent(new Event('touchstart'));
+    box.dispatchEvent(new Event('touchend'));
+    target += 40;
+    act(frame);
+    expect(at).toBe(360);
+    act(() => {
+      box.dispatchEvent(new Event('touchstart'));
+      box.dispatchEvent(new Event('touchmove'));
+      at = 250;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    act(frame);
+    expect(at).toBe(250);
+  });
+
+  it('resumes following when the user reaches the end again', () => {
+    const { rerender } = watching();
+    scrolls(150);
+    tall += 80;
+    rerender();
+    expect(at).toBe(150);
+    scrolls(end());
+    tall += 60;
+    seen -= 30;
+    rerender();
+    expect(at).toBe(end());
+  });
+
+  it('lets a wheel interrupt a smooth return to the latest message', () => {
+    const { result, rerender } = watching();
+    scrolls(200);
+    act(() => result.current.toTheEnd('smooth'));
+    act(() => {
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -50 }));
+      at = 150;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    act(frame);
+    act(() => { box.dispatchEvent(new Event('scrollend')); });
+    tall += 100;
+    rerender();
+    expect(at).toBe(150);
+  });
+
+  it('continues following when the wheel moves inside command output', () => {
+    const { rerender } = watching();
+    const output = document.createElement('div');
+    output.style.overflowY = 'auto';
+    output.scrollTop = 120;
+    box.appendChild(output);
+    act(() => output.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -30 })));
+    tall += 100;
+    rerender();
+    expect(at).toBe(end());
+  });
+
+  it('continues restoring a linked row through a measurement adjustment', () => {
+    const { result } = watching();
+    let target = 330;
+    act(() => { result.current.stand(() => target); });
+    act(() => {
+      at += 76;
+      result.current.onAdjusted(at);
+      box.dispatchEvent(new Event('scroll'));
+    });
+    target = 420;
+    act(frame);
+    expect(at).toBe(target);
+  });
+
+  it('stays at the end when a touch moves horizontally or toward the end', () => {
+    const { rerender } = watching();
+    const touch = (type: string, x: number, y: number) => {
+      const event = Object.assign(new Event(type), { touches: [{ clientX: x, clientY: y }] });
+      act(() => box.dispatchEvent(event));
+    };
+    touch('touchstart', 50, 50);
+    touch('touchmove', 75, 51);
+    touch('touchmove', 75, 30);
+    tall += 100;
+    rerender();
+    expect(at).toBe(end());
+  });
 });
 
 describe('stick-to-bottom auto-scroll', () => {

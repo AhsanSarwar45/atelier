@@ -11,15 +11,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
  * chat scrolled to the bottom on every transcript change, which pulled the
  * user back down several times a second while reading history (bw-n6yh).
  *
- * Whether the pane is at the bottom is computed from its scroll position
- * (distance from the bottom), not stored as a mode, so it cannot get out of
- * sync with what is on screen.
+ * A small gap is allowed while following. Once the user moves away, only
+ * reaching the end or explicitly returning to it resumes following.
  *
- * The app also scrolls the pane: to stay at the bottom, and to keep the
- * user's position when older messages are prepended. Those scrolls record
- * their target; a scroll event that lands on the target is ignored. A scroll
- * that lands anywhere else is treated as the user's, which is how dragging
- * the scrollbar (no wheel or key event) is detected.
+ * The app also scrolls the pane to stay at the bottom or restore a saved
+ * position. A scroll away from the recorded target can be a scrollbar
+ * drag, even when there was no wheel or keyboard event.
  *
  * The pane mounts late: a chat renders its "pick a project" line first and
  * the scrolling pane only once it knows which conversation to show. So the
@@ -48,6 +45,8 @@ export interface StickToBottom {
    * function that stops early.
    */
   stand: (where: () => number | undefined) => () => void;
+  /** Record the position the virtualizer wrote while measuring the rows. */
+  onAdjusted: (top: number) => void;
   /** Ref callback for the scrolling pane. */
   paneRef: (node: HTMLElement | null) => void;
   /** Ref callback for the element that contains the rows, so its size changes are observed. */
@@ -57,6 +56,17 @@ export interface StickToBottom {
 /** The scrollTop at which the pane is scrolled to the bottom. */
 function end(box: HTMLElement): number {
   return box.scrollHeight - box.clientHeight;
+}
+
+/** An inner scroll area, such as command output, can consume the gesture. */
+export function scrollsInside(pane: HTMLElement, target: EventTarget | null, delta: number): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== pane) {
+    const remaining = delta < 0 ? node.scrollTop : node.scrollHeight - node.clientHeight - node.scrollTop;
+    if (remaining > 0 && /^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return true;
+    node = node.parentElement;
+  }
+  return false;
 }
 
 export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null>, near = NEAR): StickToBottom {
@@ -115,18 +125,20 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
           there2.scrollTo({ top: now, behavior: 'smooth' });
         });
       } else {
+        gliding.current = false;
         there.scrollTop = top;
       }
     },
     [pane, stick, still],
   );
 
-  // Pins the pane to a row rather than the bottom: a search result, the row a
-  // chat was last scrolled to, or the row being read when older rows are
-  // prepended. Rows render with an estimated height and are measured a frame
-  // or two later, so the position is restored until it is stable for three
-  // frames, for two seconds at most. Any other scroll (the user, or
-  // `toTheEnd`) cancels it.
+  const onAdjusted = useCallback((top: number) => {
+    if (standing.current) aimed.current = top;
+  }, []);
+
+  // Pin a search result or a saved position while row heights settle.
+  // Stop after three stable frames or two seconds. User input and an
+  // explicit return to the end cancel the restoration immediately.
   const stand = useCallback(
     (where: () => number | undefined) => {
       still();
@@ -137,15 +149,17 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
       const there = pane.current;
       if (!there) return stop;
       stick(false);
-      aimed.current = null;
+      aimed.current = there.scrollTop;
       gliding.current = false;
       const until = performance.now() + 2000;
       let steady = 0;
       const put = () => {
+        if (stood.current !== run) return;
         const want = where();
         if (want === undefined) steady = 0;
         else if (Math.abs(there.scrollTop - want) > 0.5) {
           there.scrollTop = want;
+          aimed.current = there.scrollTop;
           steady = 0;
         } else steady += 1;
         if (steady < 3 && performance.now() <= until) {
@@ -153,6 +167,7 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
           return;
         }
         standing.current = 0;
+        aimed.current = null;
         stick(end(there) - there.scrollTop <= near);
       };
       put();
@@ -164,18 +179,21 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
   const read = useCallback(() => {
     if (!box) return;
     const now = { top: box.scrollTop, end: end(box) };
-    // While pinned to a row, scrolls come from the app. The rows around it are
-    // still being measured, so reaching the bottom on the way does not mean
-    // the user scrolled there; the position after the pin ends decides.
+    // The scrollbar can move without a wheel, touch or keyboard event.
+    // Only an event at the last position we wrote belongs to restoration.
     if (standing.current) {
-      left.current = now;
-      return;
+      if (now.top === aimed.current) {
+        left.current = now;
+        return;
+      }
+      still();
+      stick(false);
     }
     // At the target, or at the bottom. A scroll aimed past a bottom that has
     // since moved up ends when the pane runs out of room; waiting for the
     // exact target would leave the smooth scroll unfinished forever.
     const landed =
-      (aimed.current !== null && Math.abs(now.top - aimed.current) <= 1) || now.top >= now.end - 1;
+      (aimed.current !== null && Math.abs(now.top - aimed.current) < 1) || now.top > now.end - 1;
     // A smooth scroll fires many scroll events short of its target. None of
     // them are the user's; only arriving ends it.
     if (gliding.current && !landed) return;
@@ -203,8 +221,8 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
       return;
     }
     left.current = now;
-    stick(now.end - now.top <= near);
-  }, [box, near, stick, toTheEnd]);
+    stick(sticking.current && now.end - now.top <= near);
+  }, [box, near, stick, still, toTheEnd]);
 
   // After every render, while auto-scroll is on. Streamed content renders
   // piece by piece, so the pane must be scrolled between layout and paint;
@@ -221,6 +239,8 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
     read();
     /** The user has taken over scrolling; drop any app scroll target. */
     const userScrolled = () => {
+      still();
+      if (gliding.current) stick(false);
       aimed.current = null;
       gliding.current = false;
     };
@@ -229,14 +249,19 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
     // wants history: turning auto-scroll off here stops the layout effect
     // above from scrolling the prepended page back to the bottom.
     const wheeled = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0 || scrollsInside(box, event.target, event.deltaY)) return;
       userScrolled();
-      still();
       if (event.deltaY < 0) stick(false);
     };
     const keyed = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.target instanceof Element &&
+          event.target.closest('input, textarea, select, [contenteditable=true], [role=slider]')) return;
+      const up = ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey);
+      if (!up && !['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)) return;
+      if (scrollsInside(box, event.target, up ? -1 : 1)) return;
       userScrolled();
-      still();
-      if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) stick(false);
+      if (up) stick(false);
     };
     // A smooth scroll that ended early. Rows measured during it adjust
     // scrollTop, which stops a smooth scroll where it is, short of the
@@ -247,21 +272,42 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
       aimed.current = null;
       if (sticking.current) toTheEnd('smooth');
     };
-    // `touchmove`, not `touchstart`, cancels a pin: every touch scroll starts
-    // with touchstart, including the tap that requested the pin (bw-ad3r.15).
-    // Only a drag means the user wants to scroll elsewhere.
+    // A tap on a link may have just requested a pin (bw-ad3r.15).
+    let touch: Touch | undefined;
+    const started = (event: TouchEvent) => { touch = event.touches?.[0]; };
+    const dragged = (event: TouchEvent) => {
+      const from = touch;
+      touch = event.touches?.[0];
+      if (event.touches?.length > 1) return;
+      let up = true;
+      if (from && touch) {
+        const delta = from.clientY - touch.clientY;
+        if (Math.abs(delta) <= Math.abs(from.clientX - touch.clientX) || scrollsInside(box, event.target, delta)) return;
+        up = delta < 0;
+      }
+      userScrolled();
+      if (up) stick(false);
+    };
+    const pressed = (event: PointerEvent) => {
+      if (event.target === box && event.clientX >= box.getBoundingClientRect().left + box.clientWidth) {
+        userScrolled();
+        stick(false);
+      }
+    };
     box.addEventListener('scroll', read, { passive: true });
     box.addEventListener('scrollend', ended, { passive: true });
     box.addEventListener('wheel', wheeled, { passive: true });
-    box.addEventListener('touchstart', userScrolled, { passive: true });
-    box.addEventListener('touchmove', still, { passive: true });
+    box.addEventListener('pointerdown', pressed, { passive: true });
+    box.addEventListener('touchstart', started, { passive: true });
+    box.addEventListener('touchmove', dragged, { passive: true });
     box.addEventListener('keydown', keyed);
     return () => {
       box.removeEventListener('scroll', read);
       box.removeEventListener('scrollend', ended);
       box.removeEventListener('wheel', wheeled);
-      box.removeEventListener('touchstart', userScrolled);
-      box.removeEventListener('touchmove', still);
+      box.removeEventListener('pointerdown', pressed);
+      box.removeEventListener('touchstart', started);
+      box.removeEventListener('touchmove', dragged);
       box.removeEventListener('keydown', keyed);
     };
   }, [box, stick, read, still, toTheEnd]);
@@ -289,5 +335,5 @@ export function useStickToBottom(pane: React.MutableRefObject<HTMLElement | null
   );
   const contentRef = useCallback((node: HTMLElement | null) => setContent(node), []);
 
-  return { mounted: box !== null, atBottom, toTheEnd, stand, paneRef, contentRef };
+  return { mounted: box !== null, atBottom, toTheEnd, stand, onAdjusted, paneRef, contentRef };
 }
