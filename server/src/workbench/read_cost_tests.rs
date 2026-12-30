@@ -37,6 +37,7 @@ fn a_long_chat(store: &Store, id: &str, calls: usize) {
         assert!(store.append_event(&serde_json::from_value::<Event>(event).unwrap()).unwrap());
     };
     let output = "a line of the build's output\n".repeat(400);
+    store.begin_event_batch().unwrap();
     for call in 0..calls {
         add("tool.started", json!({"toolCallId": format!("call-{call}"), "name": "Bash", "title": "Build", "input": {"command": "cargo build"}}));
         add("tool.completed", json!({"toolCallId": format!("call-{call}"), "ok": true, "output": output}));
@@ -45,6 +46,7 @@ fn a_long_chat(store: &Store, id: &str, calls: usize) {
         add("message.completed", json!({"messageId": format!("answer-{call}")}));
     }
     add("tool.started", json!({"toolCallId": "running", "name": "Bash", "title": "Test", "input": {"command": "cargo test"}}));
+    store.commit_event_batch().unwrap();
 }
 
 /// One more answer in chat `id`.

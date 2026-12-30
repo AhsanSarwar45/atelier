@@ -65,9 +65,11 @@ fn history(id: &str, messages: usize, times: usize) -> Vec<Event> {
 fn write(path: &Path, id: &str, events: &[Event]) {
     let store = Store::open(path).unwrap();
     store.create_session(&a_chat(id)).unwrap();
+    store.begin_event_batch().unwrap();
     for event in events {
         store.append_event(event).unwrap();
     }
+    store.commit_event_batch().unwrap();
 }
 
 /// The pages a cold reader takes from the file to open chat `id`. Both chats

@@ -60,6 +60,7 @@ pub(crate) async fn app() -> App {
     for path in [&data, &home.join(".claude"), &home.join(".codex"), &tools, &folder] {
         std::fs::create_dir_all(path).unwrap();
     }
+    crate::settings_fixture::seed(&data);
     write_cli(&tools.join("claude"), "1.0.0", OLD);
     write_cli(&tools.join("codex"), "0.5.0", OLD);
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/provider-models/agent");
