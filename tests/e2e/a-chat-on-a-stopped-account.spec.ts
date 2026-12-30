@@ -97,7 +97,7 @@ test('a new chat on a stopped account opens and says why it cannot send', async 
     await page.waitForURL((url) => Boolean(url.searchParams.get('chat')));
     const chat = new URL(page.url()).searchParams.get('chat')!;
 
-    // The chat was made and stays open, and says why it cannot send.
+    // The chat was made and stays on screen, and says why it cannot send.
     const banner = page.getByTestId('usage-stopped');
     await expect(banner).toBeVisible({ timeout: 30_000 });
     await expect(banner).toHaveAttribute('data-level', '90');
@@ -105,7 +105,7 @@ test('a new chat on a stopped account opens and says why it cannot send', async 
     await expect(page.getByText('Stopped: usage at 90%')).toBeVisible();
     await expect(page.getByTestId('account-picker')).toHaveAttribute('data-current', profile.id);
     const row = (await (await request.get(`/api/workbench/session/${chat}`)).json()) as { session?: { state: string }; state?: string };
-    expect((row.session ?? row).state).not.toBe('dormant');
+    expect((row.session ?? row).state, 'it has no agent').toBe('dormant');
 
     // What is typed is kept, and nothing is sent.
     const composer = page.getByTestId('composer');

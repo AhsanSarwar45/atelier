@@ -1227,7 +1227,7 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
 }
 
 /// Only a chat's running agent says what the chat is doing. For a chat that
-/// has none the event says it is at rest, whatever it was written to say, and
+/// has none the event says it is closed, whatever it was written to say, and
 /// a chat that has one is open, so it is never called closed.
 fn say_only_what_is_true(store: &Store, session_id: &str, event: &mut Event) -> Result<(), String> {
     let ended = string(event, "source").as_deref() == Some(live_status::AGENT_ENDED);
@@ -1237,10 +1237,7 @@ fn say_only_what_is_true(store: &Store, session_id: &str, event: &mut Event) -> 
         }
         live_status::READY
     } else {
-        let Some(session) = store.get_session_at_rest(session_id).map_err(|error| error.to_string())? else {
-            return Ok(());
-        };
-        live_status::resting(&session)
+        live_status::CLOSED
     };
     for (field, value) in [("state", state.into()), ("label", label.into()), ("detail", serde_json::Value::Null), ("call", serde_json::Value::Null)] {
         event.fields.insert(field.into(), value);

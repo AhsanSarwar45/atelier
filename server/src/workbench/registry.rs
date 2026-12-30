@@ -1227,20 +1227,9 @@ impl WorkbenchRegistry {
     /// asking the provider factory to "open" it would incorrectly demote the
     /// live row to dormant and race a second driver against the first one.
     ///
-    /// A driver is the usual proof of ownership, but not the only one. A local
-    /// chat that has not been told which model to use is created awake and
-    /// deliberately driverless — there is nothing to start until the model is
-    /// known — and reading it by address is exactly what happens next, because
-    /// starting a chat navigates straight to it. Judged on the driver alone
-    /// that read demoted the chat to "Closed" 116ms after it was made, which
-    /// then dropped it out of the sidebar, whose live half keeps only what is
-    /// awake. The chat the user had just asked for went to sleep on arrival
-    /// (bw-u6cl.2).
-    ///
-    /// Deliberately narrow: only a local chat that is *still awake* and has no
-    /// model yet. Once it is dormant this process no longer owns it and the
-    /// stale-state healing below is right again — which is what
-    /// `reading_by_address_reconciles_a_stale_saved_session` holds.
+    /// Two chats have no driver and nothing to start: a local one that waits
+    /// for its model, and one made on a stopped account. Both are answered as
+    /// they are saved.
     /// A new chat on an account stopped at its stop level (`usage_stop`) is
     /// made without its agent: the user can open it and write in it, and it
     /// says why nothing can be sent. Its first message once the stop lifts
@@ -1291,10 +1280,11 @@ impl WorkbenchRegistry {
         let Some(session) = session else {
             return Ok(None);
         };
-        let awaiting_its_model = session.state != "dormant" && model_rows::waits_for_one(&session);
-        // Made without its agent on a stopped account (`start_held`): awake
-        // for as long as the stop holds, like a chat that waits for its model.
-        let held = session.state != "dormant"
+        let awaiting_its_model = model_rows::waits_for_one(&session);
+        // Made without its agent on a stopped account (`start_held`), which
+        // it goes without for as long as the stop holds.
+        let never_started = session.external_id.is_none() && session.last_spoke_at.is_none();
+        let held = never_started
             && super::usage_stop::stopped_level(&session.provider, session.profile.as_deref()).is_some();
         if !self.has_driver(&session.id).await && !awaiting_its_model && !held {
             return Ok(None);
