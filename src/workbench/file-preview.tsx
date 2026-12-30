@@ -242,7 +242,7 @@ function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: 
 
   const zoom = transform.scale;
   const minZoom = zoomFloor(stage, shape);
-  const { viewportRef, handlers, cursor, pannable, dragging, zoomTo } = useZoomPan({
+  const { viewportRef, viewport, handlers, cursor, pannable, dragging, zoomTo } = useZoomPan({
     transform,
     onChange: setTransform,
     minScale: minZoom,
@@ -251,14 +251,13 @@ function ImagePreview({ path, src, swap }: { path: string; src?: string; swap?: 
   });
 
   useEffect(() => {
-    const node = viewportRef.current;
-    if (!node) return;
-    const measure = () => setStage({ width: node.clientWidth, height: node.clientHeight });
+    if (!viewport) return;
+    const measure = () => setStage({ width: viewport.clientWidth, height: viewport.clientHeight });
     measure();
     const watch = new ResizeObserver(measure);
-    watch.observe(node);
+    watch.observe(viewport);
     return () => watch.disconnect();
-  }, [viewportRef]);
+  }, [viewport]);
 
   const step = (by: number) => zoomTo(steppedZoom(zoom, by, minZoom, MAX_ZOOM));
   const fitted = fitZoom(stage, shape);

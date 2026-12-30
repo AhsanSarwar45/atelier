@@ -12,7 +12,7 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Camera, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
 import { type Mentions } from '@/components/markdown-body';
 import { ReferenceBadge } from '@/components/reference-badge';
@@ -47,6 +47,8 @@ import { useShutOnNavigation } from '@/hooks/use-shut-on-navigation';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTasksOn } from '@/hooks/use-tasks-on';
+import { toast } from '@/hooks/use-toast';
+import { isTouchScreen } from '@/hooks/use-touch-screen';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
@@ -57,6 +59,8 @@ import { useWindowEdge } from '@/lib/window-edges';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
 import { AgentView } from '@/workbench/agent-view';
+import { tellPhotoPlace } from '@/workbench/android-app';
+import { AttachButton } from '@/workbench/attach-button';
 import { opens } from '@/workbench/attachment-look';
 import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
@@ -68,7 +72,8 @@ import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } 
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
-import { draftFiles, withoutFile } from '@/workbench/draft-files';
+import { draftFiles, withoutFile, type DraftFile } from '@/workbench/draft-files';
+import { DraftViewer } from '@/workbench/draft-viewer';
 import {
   readUnsentLine,
   useTypedSomething,
@@ -82,6 +87,7 @@ import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { forgetFreshChatSettings, useFreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
+import { AddImageContext, ImageMenuArea } from '@/workbench/image-menu';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
 import { MemoryBadge } from '@/workbench/memory-badge';
@@ -995,10 +1001,10 @@ const ComposerBody = memo(function ComposerBody({
   disk,
   attached,
   setAttached,
-  onLook,
   steerError,
   sendError,
   picker,
+  gallery,
   camera,
   typing,
   absorb,
@@ -1011,13 +1017,13 @@ const ComposerBody = memo(function ComposerBody({
   disk: Disk;
   attached: DraftImage[];
   setAttached: Dispatch<SetStateAction<DraftImage[]>>;
-  onLook: OnLook;
   steerError: string | null;
   sendError: string | null;
   picker: RefObject<HTMLInputElement>;
+  gallery: RefObject<HTMLInputElement>;
   camera: RefObject<HTMLInputElement>;
   typing: RefObject<ComposerHandle>;
-  absorb: (files: FileList | File[] | null, at?: number) => void;
+  absorb: (files: FileList | File[] | null, at?: number) => Promise<DraftImage[]>;
   completeFiles: Parameters<typeof ComposerEditor>[0]['extra'];
   describe: DescribeReference;
   onKey: (e: ComposerKey) => boolean;
@@ -1045,7 +1051,25 @@ const ComposerBody = memo(function ComposerBody({
     const path = resolveReference(reference, where);
     return path !== null && disk.real(path);
   }, [where, disk]);
-  const trayFiles = useMemo(() => tray.map((named) => named.file).filter(opens), [tray]);
+  const openable = useMemo(() => tray.filter((named) => opens(named.file)), [tray]);
+  /** The file that was clicked, while it is open full size. */
+  const [opened, setOpened] = useState<ImagePayload | null>(null);
+  const remove = (named: DraftFile) => {
+    if (named.image) setAttached((all) => all.filter((image) => image.id !== named.image!.id));
+    setDraft((text) => withoutFile(text, named));
+  };
+  const replace = (old: DraftFile, image: ImagePayload) => {
+    if (old.image) {
+      const { id } = old.image;
+      setAttached((all) => all.map((one) => (one.id === id ? { ...image, id } : one)));
+      return;
+    }
+    // A path the user typed names a file on disk, which stays as it is. The
+    // marked copy is attached where the path was written.
+    const id = imageId();
+    setAttached((all) => [...all, { ...image, id }]);
+    setDraft((text) => text.slice(0, old.from) + imageMarker(id) + text.slice(old.to));
+  };
 
   return (
     <>
@@ -1059,11 +1083,8 @@ const ComposerBody = memo(function ComposerBody({
             <AttachmentTile
               key={named.key}
               file={named.file}
-              onOpen={() => onLook(named.file, trayFiles)}
-              onRemove={() => {
-                if (named.image) setAttached((all) => all.filter((image) => image.id !== named.image!.id));
-                setDraft((text) => withoutFile(text, named));
-              }}
+              onOpen={() => setOpened(named.file)}
+              onRemove={() => remove(named)}
             />
           ))}
         </div>
@@ -1087,6 +1108,7 @@ const ComposerBody = memo(function ComposerBody({
           raises a change event. */}
       {[
         { ref: picker, 'data-testid': 'image-input', multiple: true },
+        { ref: gallery, 'data-testid': 'gallery-input', accept: 'image/*', multiple: true },
         // `capture` opens the camera itself: the one of the phone, or the one
         // of the Android app.
         { ref: camera, 'data-testid': 'photo-input', accept: 'image/*', capture: 'environment' as const },
@@ -1099,10 +1121,10 @@ const ComposerBody = memo(function ComposerBody({
           tabIndex={-1}
           aria-hidden
           onChange={(e) => {
-            const chosen = e.target.files;
-            void Promise.resolve(absorb(chosen)).finally(() => {
-              e.target.value = '';
-            });
+            // The files are out of the list once this returns.
+            const added = absorb(e.target.files);
+            e.target.value = '';
+            if (input.ref === camera) void added.then(([photo]) => tellPhotoPlace(photo?.id));
           }}
         />
       ))}
@@ -1125,7 +1147,8 @@ const ComposerBody = memo(function ComposerBody({
         }}
         onFiles={(files, at) => absorb(files, at)}
         images={attached}
-        onOpenImage={onLook}
+        // The badge can hold the image as it was before it was marked.
+        onOpenImage={({ id }) => setOpened(openable.find(({ image }) => image?.id === id)?.file ?? null)}
         onKey={onKey}
         extra={completeFiles}
         describe={describe}
@@ -1139,6 +1162,9 @@ const ComposerBody = memo(function ComposerBody({
         // edge, no shadow and no colour of its own.
         className="w-full leading-6"
       />
+      {opened && (
+        <DraftViewer files={openable} first={opened} onReplace={replace} onRemove={remove} onClose={() => setOpened(null)} />
+      )}
     </>
   );
 });
@@ -2020,6 +2046,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (typing.current && takeComposerFocus(sessionId)) typing.current.focus();
   });
   const picker = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   /** The POST being accepted; Escape waits for it before sending Stop. */
   const sending = useRef<Promise<{ messageId?: string; queued?: QueuedMessage }> | null>(null);
@@ -2683,22 +2710,27 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    *
    * A file that fails to read or that the store will not keep is said out loud
    * too, rather than left as an unhandled rejection.
+   *
+   * Returns the files that were attached.
    */
-  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length) {
+  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length): Promise<DraftImage[]> {
     const chosen = Array.from(files ?? []);
-    if (!chosen.length) return;
+    if (!chosen.length) return [];
+    // The subagent's own window covers what is said at the message input.
+    const refuse = (why: string) => (agentOpen ? toast({ title: "Couldn't attach file", description: why, variant: 'destructive' }) : setSendError(why));
     const refused = chosen.map((file) => whyNot(file)).filter((why): why is string => why !== null);
     const taking = chosen.filter((file) => whyNot(file) === null);
-    if (refused.length) setSendError(refused.join(' '));
-    if (!taking.length) return;
+    if (refused.length) refuse(refused.join(' '));
+    if (!taking.length) return [];
     let read: DraftImage[];
     try {
       read = await Promise.all(
         taking.map(async (file) => ({ ...(await readAndKeep(file)), id: imageId() })),
       );
     } catch (e) {
-      setSendError(`Couldn't attach file. ${e instanceof Error ? e.message : String(e)}`);
-      return;
+      const why = e instanceof Error ? e.message : String(e);
+      refuse(agentOpen ? why : `Couldn't attach file. ${why}`);
+      return [];
     }
     if (!refused.length) setSendError(null);
     setAttached((prev) => [...prev, ...read]);
@@ -2706,11 +2738,22 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // belongs in the sentence the user is writing (bw-ad3r.7).
     const markers = read.map((image) => imageMarker(image.id)).join(' ');
     setDraft((was) => `${was.slice(0, at)}${markers}${was.slice(at)}`);
+    return read;
   }
   // Steady identities so the memoized composer and send buttons skip the
   // redraw every streamed word gives this shell.
   const composerKeySteady = useSteadyCallback(composerKey);
-  const absorbSteady = useSteadyCallback((files: FileList | File[] | null, at?: number) => void absorb(files, at));
+  const absorbSteady = useSteadyCallback((files: FileList | File[] | null, at?: number) => absorb(files, at));
+  const addImage = useSteadyCallback(async (file: File) => {
+    const added = await absorb([file]);
+    if (added.length === 0) return;
+    // The subagent's own window covers the message input.
+    if (agentOpen) toast({ title: 'Added to message' });
+    // On a phone the focus would bring up the keyboard, over the conversation.
+    else if (!isTouchScreen()) typing.current?.focus();
+  });
+  /** Null where there is no message input to put an image in. */
+  const addsImages = ownership.kind === 'elsewhere' || facts?.folderMissing ? null : addImage;
   const submitSteady = useSteadyCallback(() => void submit());
   const holdSteady = useSteadyCallback(() => void hold());
 
@@ -2933,7 +2976,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             />
           )}
           {switchError && <p className="text-xs text-destructive">{switchError}</p>}
-          <DialogFooter className="gap-2 sm:space-x-0">
+          <DialogFooter>
             {moving ? (
               <Button
                 variant="primary"
@@ -3213,35 +3256,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const settingsRow = useMemo(() => (
     <>
           <div className="mt-1.5 flex items-center gap-1 [container-name:composer] [container-type:inline-size]">
-            {/* A plain button, not the toolbar's: that one speaks through a
-                tooltip and only works inside the bar that hosts one. */}
-            <Tooltip label="Attach an image or a file">
-              <Button
-                variant="ghost"
-                mode="icon"
-                size="sm"
-                aria-label="Attach an image or a file"
-                data-testid="attach-image"
-                radius="full" className="text-muted-foreground"
-                onClick={() => picker.current?.click()}
-              >
-                <Paperclip className="h-4 w-4" />
-              </Button>
-            </Tooltip>
-            <Tooltip label="Take a photo">
-              <Button
-                variant="ghost"
-                mode="icon"
-                size="sm"
-                aria-label="Take a photo"
-                data-testid="take-photo"
-                // A device that is held in the hand has a camera to point.
-                radius="full" className="hidden text-muted-foreground [@media(pointer:coarse)]:inline-flex"
-                onClick={() => camera.current?.click()}
-              >
-                <Camera className="h-4 w-4" />
-              </Button>
-            </Tooltip>
+            <AttachButton camera={camera} gallery={gallery} files={picker} />
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
@@ -3862,6 +3877,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {!view.loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
           <MessageRepliesContext.Provider value={replies}>
+          <AddImageContext.Provider value={addsImages}>
+          <ImageMenuArea>
           <DrawnTranscript
             /* Scroll anchors and pending history requests belong to one snapshot.
                Live updates and unchanged reconnects keep the same virtualizer. */
@@ -3879,6 +3896,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             toTheEnd={toTheEnd}
             stand={stand}
           />
+          </ImageMenuArea>
+          </AddImageContext.Provider>
           </MessageRepliesContext.Provider>
           </ChatAccount.Provider>
         )}
@@ -3942,10 +3961,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             disk={disk}
             attached={attached}
             setAttached={setAttached}
-            onLook={setLooking}
             steerError={steerError}
             sendError={sendError}
             picker={picker}
+            gallery={gallery}
             camera={camera}
             typing={typing}
             absorb={absorbSteady}
@@ -4008,6 +4027,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       )}
       </div>
 
+      <AddImageContext.Provider value={addsImages}>
       {looking && <AttachmentViewer image={looking.image} set={looking.set} onClose={() => setLookingAt(null)} />}
       {/* Read from the row as it stands right now, never from what was clicked:
           an agent opened while it works goes on working, and its clock, its
@@ -4023,6 +4043,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           onClose={() => setOpenAgent(null)}
         />
       )}
+      </AddImageContext.Provider>
     </div>,
   );
 }

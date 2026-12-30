@@ -11,9 +11,9 @@
  *
  * A right-click's menu hangs off the point that was pressed, the way the path chips' menu does
  * (`path-menu.tsx`), and stays out of the way of what already has a menu of its
- * own: a file chip keeps the chip's menu, a link keeps the browser's, which
- * is where "Open in new tab" lives, and so does an image, which is where
- * "Copy image" and "Save image as" live.
+ * own: a file chip keeps the chip's menu, an image keeps the image's
+ * (`image-menu.tsx`), and a link keeps the browser's, which is where
+ * "Open in new tab" lives.
  *
  * What it offers is decided when it opens rather than when it is drawn: text
  * the user had selected inside this message is read at the press, because
@@ -68,6 +68,7 @@ import { cn } from '@/lib/utils';
 import { offerForSelection } from '@/workbench/android-selection';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
+import { imageUnder } from '@/workbench/image-menu';
 import { linkIdOf } from '@/workbench/item-links';
 import { fullTimestamp, ItemActionsButton, ItemTime, shortTimestamp, stampWidthPx, timestampOf } from '@/workbench/item-time';
 import { chipUnder } from '@/workbench/path-chip';
@@ -170,7 +171,7 @@ function selectedIn(box: HTMLElement): Selected {
 
 /** A press that something inside the item answers for itself. */
 function hasItsOwnMenu(target: EventTarget | null): boolean {
-  if (chipUnder(target)) return true;
+  if (chipUnder(target) || imageUnder(target)) return true;
   return Boolean((target as HTMLElement | null)?.closest?.('a[href], img, input, textarea, [contenteditable="true"]'));
 }
 

@@ -2,43 +2,55 @@
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <androidx.camera.view.PreviewView
-        android:id="@+id/preview"
+    <!-- CameraPanel sets its size and place. -->
+    <FrameLayout
+        android:id="@+id/camera_sheet"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:implementationMode="compatible"
-        app:scaleType="fillCenter" />
+        android:background="@android:color/black">
 
-    <ImageButton
-        android:id="@+id/close"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|start"
-        android:layout_marginBottom="28dp"
-        android:layout_marginStart="24dp"
-        android:background="@drawable/camera_button"
-        android:contentDescription="@string/close"
-        android:src="@drawable/ic_close"
-        android:tint="#ffffff" />
+        <!-- "compatible" can be moved and have its corners cut off. -->
+        <androidx.camera.view.PreviewView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:implementationMode="compatible"
+            app:scaleType="fillCenter" />
 
-    <ImageButton
-        android:id="@+id/shutter"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/shutter"
-        android:contentDescription="@string/take_photo" />
+        <FrameLayout
+            android:id="@+id/camera_buttons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom">
 
-    <ImageButton
-        android:id="@+id/switch_camera"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginBottom="28dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/camera_button"
-        android:contentDescription="@string/switch_camera"
-        android:src="@drawable/ic_switch_camera"
-        android:visibility="gone" />
+            <ImageButton
+                android:id="@+id/close"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center_vertical|start"
+                android:layout_marginStart="35dp"
+                android:background="@drawable/camera_button"
+                android:contentDescription="@string/close"
+                android:src="@drawable/ic_back" />
+
+            <ImageButton
+                android:id="@+id/shutter"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:layout_gravity="center"
+                android:background="@drawable/shutter"
+                android:contentDescription="@string/take_photo" />
+
+            <ImageButton
+                android:id="@+id/more"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center_vertical|end"
+                android:layout_marginEnd="35dp"
+                android:background="@drawable/camera_button"
+                android:contentDescription="@string/more_options"
+                android:src="@drawable/ic_more"
+                android:visibility="gone" />
+        </FrameLayout>
+    </FrameLayout>
 </merge>
