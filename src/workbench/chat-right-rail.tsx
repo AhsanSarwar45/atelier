@@ -34,8 +34,9 @@ import { Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { NOT_PHONE_SCREEN, usePhoneScreen } from '@/lib/screen-width';
+import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import { DEVICE_PREFERENCES, LEFT_RAIL, railOpen, RIGHT_RAIL } from '@/workbench/device-preferences';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
 import { GitView } from '@/workbench/git-view';
 import { LedgerPanel } from '@/workbench/ledger-view';
@@ -43,9 +44,6 @@ import type { AgentControl, RestoreRow } from '@/workbench/protocol';
 import { SubagentPanel } from '@/workbench/subagent-panel';
 import { WatchersSection } from '@/workbench/watchers-section';
 import { OrchestratorLink, useStopWorkers, WorkersList } from '@/workbench/workers-section';
-
-/** Where the rail's open-or-shut is remembered between visits. */
-const RIGHT_RAIL = 'workbench.right-rail';
 
 /**
  * Open unless they shut it, and remembered.
@@ -59,12 +57,10 @@ export function useRightRail(): [boolean, () => void] {
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
-    // Their own choice beats everything. With no choice made, a wide screen has
-    // room for a column beside the conversation and a phone has not — a rail
-    // that opens over the transcript on first sight is a rail they shut once and
-    // then reads the app around.
-    const chosen = localStorage.getItem(RIGHT_RAIL);
-    setOpen(chosen === null ? window.matchMedia(NOT_PHONE_SCREEN).matches : chosen !== '0');
+    const read = () => setOpen(railOpen(RIGHT_RAIL));
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   const flip = useCallback(() => {
@@ -77,9 +73,6 @@ export function useRightRail(): [boolean, () => void] {
   return [open, flip];
 }
 
-/** Where the chat list's open-or-shut on a wide screen is remembered. */
-const LEFT_RAIL = 'workbench.left-rail';
-
 /**
  * Whether the chat list stands beside the conversation on a wide screen: open
  * unless they shut it, and remembered the same way as the rail above. A phone
@@ -89,7 +82,10 @@ export function useLeftRail(): [boolean, () => void] {
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
-    setOpen(localStorage.getItem(LEFT_RAIL) !== '0');
+    const read = () => setOpen(railOpen(LEFT_RAIL));
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   const flip = useCallback(() => {

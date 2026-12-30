@@ -778,9 +778,15 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
     match words.first().map(String::as_str) {
         Some("controls") => {
             // `scripts/app-controls.mjs` writes the screens' list from this.
-            let all = if rest.iter().any(|word| word == "--for-screens") { controls::for_screens() } else { controls::list() };
+            let all = if rest.iter().any(|word| word == "--for-screens") {
+                controls::for_screens()
+            } else if !json || rest.iter().any(|word| word == "--resolved") {
+                controls::list()
+            } else {
+                controls::inventory()
+            };
             if json {
-                println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+                println!("{}", serde_json::to_string(&all).unwrap_or_default());
             } else {
                 for one in &all {
                     println!("{:<30}{}", one["id"].as_str().unwrap_or_default(), one["summary"].as_str().unwrap_or_default());

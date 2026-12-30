@@ -75,6 +75,7 @@ import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } 
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
+import { DEVICE_PREFERENCES } from '@/workbench/device-preferences';
 import { draftFiles, withoutFile, type DraftFile } from '@/workbench/draft-files';
 import { DraftViewer } from '@/workbench/draft-viewer';
 import {
@@ -2099,7 +2100,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const [offKinds, setOffKinds] = useState<ReadonlySet<KindId>>(EVERYTHING);
 
   useEffect(() => {
-    setOffKinds(remembered());
+    const read = () => setOffKinds(remembered());
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, []);
 
   /** Written where it is changed, for the reason spelled out on `flipOpenAll`. */

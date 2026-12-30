@@ -536,7 +536,8 @@ impl From<Now> for SessionActivity {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, serde::Serialize, PartialEq)]
+#[serde(rename_all="camelCase")]
 pub struct TokenStats {
     pub turns: i64,
     pub tool_calls: i64,

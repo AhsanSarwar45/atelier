@@ -47,6 +47,7 @@ import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { useOpenSearch } from '@/search/opener';
 import { ChatRightRail, useRightRail } from '@/workbench/chat-right-rail';
+import { DEVICE_PREFERENCES } from '@/workbench/device-preferences';
 import { FilePreview, PREVIEWS_NEEDING_TEXT, previewKind, viewerDraws } from '@/workbench/file-preview';
 import FileTree from '@/workbench/file-tree';
 import { FileViewer, type ViewedFile } from '@/workbench/file-viewer';
@@ -265,7 +266,10 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
   useEffect(() => {
     if (!projectId) return;
     const key = openFilesKey(projectId);
-    setStrip({ key, files: openFilesFrom(localStorage.getItem(key)) });
+    const read = () => setStrip({ key, files: openFilesFrom(localStorage.getItem(key)) });
+    read();
+    window.addEventListener(DEVICE_PREFERENCES, read);
+    return () => window.removeEventListener(DEVICE_PREFERENCES, read);
   }, [projectId]);
 
   useEffect(() => {

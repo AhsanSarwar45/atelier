@@ -57,6 +57,9 @@ pub use support::Support;
 /// Everything shared code asks about one provider. Nothing here answers for an
 /// adapter, so one that leaves a question out does not compile.
 pub trait CliAdapter: Send + Sync {
+    /// Arguments for a bounded review under a named personal agent.
+    fn review_args(&self, _name: &str) -> Option<Vec<String>> { None }
+
     fn about(&self) -> &'static About;
     /// Whether a chat can start on this computer now.
     fn availability(&self) -> BoxFuture<'_, Availability>;

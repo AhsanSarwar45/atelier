@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::workbench::controls;
 
 /// One command: the words after `atelier`, and what it is.
+#[derive(Copy,Clone)]
 pub struct Spec {
     /// The words after `atelier`, separated by single spaces.
     pub path: &'static str,
@@ -52,7 +53,7 @@ const SETTINGS: &str = "atelier-settings";
 const SUDO: &str = "atelier-sudo";
 const SIFT: &str = "atelier-sift";
 
-pub const COMMANDS: &[Spec] = &[
+pub const ORIGINAL: &[Spec] = &[
     owner("run", "[--no-browser]", "Start Atelier and open it", "atelier run --no-browser", "run"),
     owner("init", "[folder]", "Configure a project", "atelier init .", "write"),
     owner("where", "", "Show the app's URLs", "atelier where", "read"),
@@ -62,10 +63,10 @@ pub const COMMANDS: &[Spec] = &[
     owner("version", "", "Show the version", "atelier version", "read"),
     agent(RULES, "commands", "[--json]", "List every atelier command", "atelier commands --json", "read"),
     owner("hook", "NAME", "Run a session hook named in a project's settings", "atelier hook doing", "run"),
-    owner("service status", "", "Show whether Atelier starts at login", "atelier service status", "read"),
-    owner("service install", "", "Start Atelier at login", "atelier service install", "write"),
-    owner("service uninstall", "", "Disable starting Atelier at login", "atelier service uninstall", "write"),
-    owner("remote status", "", "Show remote access status", "atelier remote status", "read"),
+    agent(SETTINGS, "service status", "", "Show whether Atelier starts at login", "atelier service status", "read"),
+    agent(SETTINGS, "service install", "", "Start Atelier at login", "atelier service install", "write"),
+    agent(SETTINGS, "service uninstall", "", "Disable starting Atelier at login", "atelier service uninstall", "write"),
+    agent(SETTINGS, "remote status", "", "Show remote access status", "atelier remote status", "read"),
     owner("remote install", "[--yes]", "Install private remote access", "atelier remote install", "write"),
     owner("sudo setup", "[--yes]", "Set up root access for chats (asks for your password once)", "atelier sudo setup", "write"),
     owner("sudo disable", "[--yes]", "Disable root access for chats (asks for your password once)", "atelier sudo disable", "write"),
@@ -73,8 +74,8 @@ pub const COMMANDS: &[Spec] = &[
     owner("sudo serve", "[--socket PATH] [--state DIR] [--rp-id NAME]...", "Run the root helper service (runs as root)", "atelier sudo serve", "run"),
     owner("sudo approve", "ID", "Approve a grant with a passkey assertion on stdin", "atelier sudo approve g1a2b3c4d < assertion.json", "write"),
     owner("sudo deny", "ID", "Deny a grant that is waiting", "atelier sudo deny g1a2b3c4d", "write"),
-    owner("sudo revoke", "ID", "End an approved grant now", "atelier sudo revoke g1a2b3c4d", "write"),
-    owner("sudo undo", "ID", "Undo every change a grant made", "atelier sudo undo g1a2b3c4d", "write"),
+    agent(SUDO, "sudo revoke", "ID", "End an approved grant now", "atelier sudo revoke g1a2b3c4d", "write"),
+    agent(SUDO, "sudo undo", "ID", "Undo every change a grant made", "atelier sudo undo g1a2b3c4d", "write"),
     agent(SUDO, "sudo request", "[--json]", "Ask the user for root access from JSON on stdin", "atelier sudo request < grant.json", "write"),
     agent(SUDO, "sudo wait", "ID [--timeout SECONDS]", "Wait for the user to answer a grant", "atelier sudo wait g1a2b3c4d", "read"),
     agent(SUDO, "sudo status", "ID", "Show a grant and what it changed", "atelier sudo status g1a2b3c4d", "read"),
@@ -221,9 +222,9 @@ pub const COMMANDS: &[Spec] = &[
     agent(LIBRARY, "library delete", "ID --scope global|project", "Delete a library item", "atelier library delete deploy-notes --scope project", "delete"),
     agent(SETTINGS, "settings list", "", "List the settings an agent may read and change", "atelier settings list", "read"),
     agent(SETTINGS, "settings get", "NAME", "Print one group of settings as JSON", "atelier settings get search", "read"),
-    agent(SETTINGS, "settings set", "NAME [--input FILE]", "Replace one group of settings from JSON on stdin", "atelier settings set search < search.json", "write"),
-    agent(SETTINGS, "app controls", "[--json]", "List the app's settings: what each changes, where it is and who can change it", "atelier app controls --json", "read"),
-    agent(SETTINGS, "app find", "TEXT [--json]", "Search settings by description", "atelier app find sign in to an mcp server", "read"),
+    agent(SETTINGS, "settings set", "NAME [VALUE] [--input FILE]", "Set a single field or replace a settings group from JSON", "atelier settings set search < search.json", "write"),
+    agent(SETTINGS, "app controls", "[--json] [--resolved]", "List controls and commands. Use --resolved for provider pages and choices", "atelier app controls --json", "read"),
+    agent(SETTINGS, "app find", "TEXT [--json]", "Search Atelier commands and settings by intent", "atelier app find sign in to an mcp server", "read"),
     agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show setting group=new-chat", "read"),
     agent(SETTINGS, "mcp list", "[--provider PROVIDER] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list", "read"),
     agent(SETTINGS, "mcp login", "ID [--provider PROVIDER]", "Show the user the sign-in for an MCP server", "atelier mcp login linear", "read"),
@@ -231,7 +232,321 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "plugin list", "[--provider PROVIDER] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list", "read"),
     agent(SETTINGS, "plugin enable", "ID [--provider PROVIDER]", "Enable a plugin", "atelier plugin enable skilltap@market", "write"),
     agent(SETTINGS, "plugin disable", "ID [--provider PROVIDER]", "Disable a plugin", "atelier plugin disable skilltap@market", "write"),
+
 ];
+pub const EXTRA: &[Spec] = &[
+    agent(SETTINGS, "context", "[--startup]", "Show the current chat, project, worktree, accounts, tools and pending work", "atelier context --startup", "read"),
+    agent(SETTINGS, "status", "", "Show the current chat's state and active settings", "atelier status", "read"),
+    agent(SETTINGS, "capabilities", "", "List registered commands, effective permissions and available tools", "atelier capabilities", "read"),
+    agent(SETTINGS, "history", "[--chat ID] [--status STATUS]", "List changes and denied actions in this project", "atelier history --status applied", "read"),
+    agent(SETTINGS, "undo", "CHANGE_ID", "Undo a recorded change if the current value still matches", "atelier undo CHANGE_ID", "write"),
+    agent(SETTINGS, "doctor", "[--chat ID | --worker ID | --workflow RUN | --provider PROVIDER [--model MODEL] | --connector ID | --plugin ID] [--resume | --fix [--stalled-after SECONDS] [--compact-at PERCENT]]", "Diagnose a failure or attempt recovery with --fix", "atelier doctor --chat self", "run"),
+    agent(SETTINGS, "provider list", "[--all]", "List installed providers or include unavailable providers with --all", "atelier provider list --all", "read"),
+    agent(SETTINGS, "provider show", "PROVIDER", "Show a provider's installation, version, models and features", "atelier provider show PROVIDER", "read"),
+    agent(SETTINGS, "provider models", "PROVIDER [--account ID] [--model MODEL]", "List models and effort levels for a provider account", "atelier provider models PROVIDER --account ID", "read"),
+    agent(SETTINGS, "provider capabilities", "PROVIDER", "Inspect supported tools, settings and permission modes", "atelier provider capabilities PROVIDER", "read"),
+    agent(SETTINGS, "provider defaults", "[PROVIDER] [--account ID]", "Read the default model, effort and permission mode", "atelier provider defaults PROVIDER --account ID", "read"),
+    agent(SETTINGS, "provider settings", "[PROVIDER] [--account ID] [--project ID]", "List provider configuration files and writable layers", "atelier provider settings PROVIDER", "read"),
+    agent(SETTINGS, "provider configure", "[PROVIDER] [--account ID] [--project ID] --layer LAYER (--input FILE | --data JSON)", "Apply a JSON patch to a writable provider settings layer", "atelier provider configure PROVIDER --layer LAYER --input patch.json", "write"),
+    agent(SETTINGS, "provider update", "PROVIDER", "Start an update for the selected provider", "atelier provider update PROVIDER", "run"),
+    agent(SETTINGS, "account list", "[--provider PROVIDER]", "List accounts, sign-in status, usage and availability", "atelier account list", "read"),
+    agent(SETTINGS, "account show", "ID [--provider PROVIDER]", "Inspect an account's identity, usage, models and tools", "atelier account show ID --provider PROVIDER", "read"),
+    agent(SETTINGS, "account usage", "[ID] [--provider PROVIDER]", "Show usage windows, remaining capacity and reset times", "atelier account usage ID --provider PROVIDER", "read"),
+    agent(SETTINGS, "account refresh", "[ID] [--provider PROVIDER]", "Refresh account status and resume eligible queued chats", "atelier account refresh --provider PROVIDER", "run"),
+    agent(SETTINGS, "account available", "[--provider PROVIDER]", "List signed-in accounts that can start work", "atelier account available", "read"),
+    agent(SETTINGS, "account recommend", "[--for ROLE] [--provider PROVIDER] [--account ID] [--selection auto|preferred|strict] [--model MODEL] [--effort LEVEL] [--tool TOOL] [--reviewer NAME] [--prefer ID] [--refresh] [--allow-paid BOOL] [--require-paid] [--budget AMOUNT]", "Recommend a compatible account and explain alternatives and exclusions", "atelier account recommend --for external-review", "read"),
+    agent(SETTINGS, "account create", "NAME [--provider PROVIDER]", "Create a provider account profile", "atelier account create Review --provider PROVIDER", "write"),
+    agent(SETTINGS, "account rename", "ID NAME [--provider PROVIDER]", "Rename a provider account profile", "atelier account rename ID Review --provider PROVIDER", "write"),
+    agent(SETTINGS, "account default", "ID [--provider PROVIDER]", "Choose the default account for new chats with this provider", "atelier account default ID --provider PROVIDER", "write"),
+    agent(SETTINGS, "account delete", "ID [--provider PROVIDER]", "Delete a provider account profile", "atelier account delete ID --provider PROVIDER", "delete"),
+    agent(SETTINGS, "account login", "ID [--provider PROVIDER]", "Start account sign-in and show any required authentication step", "atelier account login ID --provider PROVIDER", "run"),
+    agent(SETTINGS, "account logout", "ID [--provider PROVIDER]", "Sign out of an account", "atelier account logout ID --provider PROVIDER", "write"),
+    agent(SETTINGS, "account copy", "SOURCE_ID TARGET_ID [--provider PROVIDER]", "Copy model, effort and permission defaults between accounts", "atelier account copy SOURCE_ID TARGET_ID --provider PROVIDER", "write"),
+    agent(SETTINGS, "account wait", "ID [--provider PROVIDER] [--available] [--timeout SECONDS]", "Wait for an account to become available", "atelier account wait ID --provider PROVIDER --timeout 60", "read"),
+    agent(SETTINGS, "review available", "[--provider PROVIDER] [--account ID] [--reviewer NAME]", "List eligible accounts for an independent external review", "atelier review available", "read"),
+    agent(SETTINGS, "review recommend", "[--provider PROVIDER] [--account ID] [--reviewer NAME] [--selection auto|preferred|strict]", "Choose a compatible reviewer and account", "atelier review recommend --reviewer reviewer", "read"),
+    agent(SETTINGS, "review start", "--base REV --head REV [--provider PROVIDER] [--account ID] [--reviewer NAME] [--criteria TEXT] [--evidence TEXT] [--timeout SECONDS]", "Start an independent review of the diff between two commits", "atelier review start --base HEAD^ --head HEAD", "run"),
+    agent(SETTINGS, "review status", "ID", "Show the state and selected account for a review", "atelier review status ID", "read"),
+    agent(SETTINGS, "review result", "ID [--wait SECONDS]", "Read a completed review's verdict and findings", "atelier review result ID --wait 60", "read"),
+    agent(CHATS, "chat show", "ID", "Show a chat's state, account, revision and settings", "atelier chat show self", "read"),
+    agent(CHATS, "chat settings", "ID", "Inspect a chat's current model, permissions and options", "atelier chat settings self", "read"),
+    agent(CHATS, "chat create", "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--text TEXT] [--workers on]", "Create a chat and optionally send the first message", "atelier chat create --title \"Build review\" --text \"Investigate the failure\" --selection auto", "write"),
+    agent(CHATS, "chat set", "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]", "Update chat settings or preview changes with --dry-run", "atelier chat set ID --effort high --dry-run", "write"),
+    agent(CHATS, "chat switch", "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]", "Switch the provider or account now or after the current turn", "atelier chat switch ID --account auto --apply after-turn", "write"),
+    agent(CHATS, "chat fork", "ID [--at MESSAGE] [--provider PROVIDER] [--account ID]", "Start a new chat from an existing conversation", "atelier chat fork ID", "write"),
+    agent(CHATS, "chat stop", "ID", "Stop work and keep the chat session open", "atelier chat stop ID", "run"),
+    agent(CHATS, "chat close", "ID", "End the chat process and retain the conversation", "atelier chat close ID", "run"),
+    agent(CHATS, "chat resume", "ID", "Resume a closed chat with its history", "atelier chat resume ID", "run"),
+    agent(CHATS, "chat archive", "ID", "Close and archive a chat", "atelier chat archive ID", "write"),
+    agent(CHATS, "chat restore", "ID", "Remove a chat from the archive", "atelier chat restore ID", "write"),
+    agent(CHATS, "chat delete", "ID", "Close and delete a chat session", "atelier chat delete ID", "delete"),
+    agent(CHATS, "chat messages", "ID [--limit N] [--before SEQ] [--include-queued]", "Read chat messages and optionally include the queue", "atelier chat messages self --limit 20", "read"),
+    agent(CHATS, "chat queue", "ID", "List queued messages for a chat in delivery order", "atelier chat queue ID", "read"),
+    agent(CHATS, "chat cancel", "ID MESSAGE", "Remove one queued chat message", "atelier chat cancel ID MESSAGE", "delete"),
+    agent(CHATS, "chat reorder", "ID MESSAGE --before OTHER_MESSAGE", "Move a queued message before another message", "atelier chat reorder ID MESSAGE --before OTHER_MESSAGE", "write"),
+    agent(CHATS, "chat export", "ID [--limit N] [--before SEQ] [--include-queued]", "Export transcript entries as JSON", "atelier chat export ID", "read"),
+    agent(CHATS, "chat import", "(--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--title TITLE]", "Create a chat with an imported transcript as context", "atelier chat import --input transcript.json", "write"),
+    agent(CHATS, "chat history", "ID [--limit N] [--before SEQ] [--include-queued]", "Read transcript entries including messages and tool calls", "atelier chat history self --limit 20", "read"),
+    agent(CHATS, "chat tools", "ID [--limit N] [--before SEQ] [--include-queued]", "List tool calls in a chat", "atelier chat tools self", "read"),
+    agent(CHATS, "chat processes", "ID", "List the processes running for a chat", "atelier chat processes self", "read"),
+    agent(CHATS, "chat questions", "ID [--wait SECONDS]", "Read pending questions and optionally wait for one", "atelier chat questions ID --wait 5", "read"),
+    agent(CHATS, "chat answer", "ID REQUEST (--input FILE | --data JSON)", "Answer a pending chat question with a JSON response", "atelier chat answer ID REQUEST --input answer.json", "write"),
+    agent(CHATS, "chat stop-main", "ID", "Stop the main agent in a chat", "atelier chat stop-main ID", "run"),
+    agent(CHATS, "chat compact", "ID", "Ask the agent to compact the conversation", "atelier chat compact ID", "run"),
+    agent(CHATS, "chat restore-folder", "ID [--branch BRANCH]", "Restore a missing chat folder", "atelier chat restore-folder ID", "write"),
+    agent(CHATS, "chat wait", "ID [--timeout SECONDS]", "Wait until a chat finishes its turn or needs input", "atelier chat wait ID --timeout 60", "read"),
+    agent(WORKERS, "worker enable", "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]", "Enable delegation and configure worker defaults", "atelier worker enable --account auto", "write"),
+    agent(WORKERS, "worker disable", "", "Disable new workers in this chat", "atelier worker disable", "write"),
+    agent(WORKERS, "worker defaults", "", "Show the current chat's worker defaults and locked fields", "atelier worker defaults", "read"),
+    agent(WORKERS, "worker start", "--text BRIEF [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--selection auto|preferred|strict] [--preset ID] [--project ID] [--cwd PATH | --new-branch BRANCH] [--instructions TEXT] [--topic SLUG] [--skill ID] [--output-style ID] [--watcher ID] [--attach FILE] [--request-id KEY] [--wait-for-account] [--close-on-accept]", "Start a worker with a brief and selected settings", "atelier worker start --title Verification --text \"Run the focused tests\"", "run"),
+    agent(WORKERS, "worker show", "ID", "Show a worker's state, account, revision and settings", "atelier worker show ID", "read"),
+    agent(WORKERS, "worker settings", "ID", "Inspect a worker's current model, permissions and options", "atelier worker settings ID", "read"),
+    agent(WORKERS, "worker set", "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]", "Update worker settings or preview changes with --dry-run", "atelier worker set ID --effort high --dry-run", "write"),
+    agent(WORKERS, "worker switch", "ID [--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--title TITLE] [--apply now|after-turn|interrupt] [--revision REV] [--retry-conflicts] [--dry-run]", "Switch the provider or account now or after the current turn", "atelier worker switch ID --account auto --apply after-turn", "write"),
+    agent(WORKERS, "worker list", "", "List this chat's workers", "atelier worker list", "read"),
+    agent(WORKERS, "worker read", "ID [--limit N] [--before SEQ] [--include-queued]", "Read a worker's transcript", "atelier worker read ID --limit 20", "read"),
+    agent(WORKERS, "worker send", "ID --text TEXT [--queue | --urgent]", "Send a worker a message now or queue it for later", "atelier worker send ID --text \"Report the failing test\" --queue", "run"),
+    agent(WORKERS, "worker queue", "ID", "List queued messages for a worker in delivery order", "atelier worker queue ID", "read"),
+    agent(WORKERS, "worker cancel", "ID MESSAGE", "Remove one queued worker message", "atelier worker cancel ID MESSAGE", "delete"),
+    agent(WORKERS, "worker stop", "ID | --all", "Stop work and keep the worker session open", "atelier worker stop ID", "run"),
+    agent(WORKERS, "worker close", "ID | --all", "End the worker process and retain the conversation", "atelier worker close ID", "run"),
+    agent(WORKERS, "worker resume", "ID", "Resume a closed worker with its history", "atelier worker resume ID", "run"),
+    agent(WORKERS, "worker restart", "ID", "Close and resume a worker session", "atelier worker restart ID", "run"),
+    agent(WORKERS, "worker accept", "ID", "Accept a worker's result and close it if configured", "atelier worker accept ID", "write"),
+    agent(WORKERS, "worker answer", "ID REQUEST (--input FILE | --data JSON)", "Answer a pending worker question with a JSON response", "atelier worker answer ID REQUEST --input answer.json", "write"),
+    agent(WORKERS, "worker transfer", "ID --to WORKER", "Send a worker's transcript to another worker as a handoff", "atelier worker transfer ID --to WORKER", "run"),
+    agent(WORKERS, "worker tree", "", "Show the parent chat and its workers", "atelier worker tree", "read"),
+    agent(WORKERS, "worker progress", "ID", "Show a worker's current state and progress", "atelier worker progress ID", "read"),
+    agent(WORKERS, "worker usage", "ID", "Inspect a worker's usage, cost and context", "atelier worker usage ID", "read"),
+    agent(WORKERS, "worker reports", "", "List the current chat's worker sessions and states", "atelier worker reports", "read"),
+    agent(WORKERS, "worker wait", "ID [--timeout SECONDS]", "Wait until a worker finishes its turn or needs input", "atelier worker wait ID --timeout 60", "read"),
+    agent(WORKERS, "worker reload", "ID", "Reload a worker's tools and guidance", "atelier worker reload ID", "run"),
+    agent(WORKERS, "worker archive", "ID", "Close and archive a worker", "atelier worker archive ID", "write"),
+    agent(WORKERS, "worker restore", "ID", "Remove a worker from the archive", "atelier worker restore ID", "write"),
+    agent(WORKERS, "worker delete", "ID", "Close and delete a worker session", "atelier worker delete ID", "delete"),
+    agent(WORKERS, "worker defaults set", "[--provider PROVIDER] [--account ID] [--model MODEL] [--effort LEVEL] [--permission-mode MODE] [--collaboration-mode MODE] [--auto-approve BOOL] [--option KEY=VALUE] [--lock FIELD,...]", "Update the default settings for new workers", "atelier worker defaults set --effort high", "write"),
+    agent(SETTINGS, "permissions set", "[--chat ID] [--deny NAME,...] [--allow NAME,...]", "Restrict permissions or delegate a subset to a child worker", "atelier permissions set --chat ID --deny file.write", "write"),
+    agent(SETTINGS, "permissions show", "ID", "Show granted and denied permissions for a chat or worker", "atelier permissions show self", "read"),
+    agent(SETTINGS, "events watch", "[--after CURSOR] [--type TYPE] [--timeout SECONDS] [--limit N]", "Wait for matching events after a cursor", "atelier events watch --type worker.completed --limit 1 --timeout 60", "read"),
+    agent(SETTINGS, "events cursor", "", "Read the latest event cursor before subscribing", "atelier events cursor", "read"),
+    agent(SETTINGS, "preset save", "(--input FILE | --data JSON)", "Save a reusable role preset from JSON", "atelier preset save --input preset.json", "write"),
+    agent(SETTINGS, "preset list", "", "List built-in and saved role presets", "atelier preset list", "read"),
+    agent(SETTINGS, "preset show", "ID", "Show the settings in a role preset", "atelier preset show external-review", "read"),
+    agent(SETTINGS, "preset delete", "ID", "Delete a saved preset from this project", "atelier preset delete ID", "delete"),
+    agent(SETTINGS, "settings describe", "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER]", "Inspect a setting's value, source, allowed values and activation time", "atelier settings describe new-chat.model", "read"),
+    agent(SETTINGS, "settings reset", "KEY [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]", "Remove an override to restore the inherited value", "atelier settings reset tasks.enabled --project ID --dry-run", "write"),
+    agent(SETTINGS, "settings search", "QUERY [--scope SCOPE]", "Find settings by key or description", "atelier settings search \"automatic approval\"", "read"),
+    agent(SETTINGS, "settings history", "KEY [--chat ID] [--status STATUS]", "List changes to one setting", "atelier settings history new-chat.model", "read"),
+    agent(SETTINGS, "settings undo", "CHANGE_ID", "Undo a recorded settings change", "atelier settings undo CHANGE_ID", "write"),
+    agent(SETTINGS, "settings patch", "(--input FILE | --data JSON) [--scope global | --project ID | --account ID | --chat ID | --worker ID | --device ID] [--provider PROVIDER] [--dry-run] [--revision REV]", "Apply a JSON object of setting keys and values", "atelier settings patch --input settings.json --dry-run", "write"),
+    agent(SETTINGS, "dashboard projects", "[--all]", "List dashboard projects and optionally include archived projects", "atelier dashboard projects", "read"),
+    agent(SETTINGS, "dashboard recent", "[--project ID] [--limit N] [--all]", "Show recently active chats", "atelier dashboard recent --limit 10", "read"),
+    agent(SETTINGS, "dashboard activity", "[--project ID] [--limit N] [--all]", "List recent chat activity by project", "atelier dashboard activity --limit 20", "read"),
+    agent(SETTINGS, "dashboard counts", "[--project ID] [--all]", "Count chats by state", "atelier dashboard counts", "read"),
+    agent(SETTINGS, "dashboard show", "[--project ID] [--limit N] [--all]", "Show dashboard projects, activity and chat counts", "atelier dashboard show", "read"),
+    agent(SETTINGS, "inbox list", "[--project ID] [--limit N] [--all]", "List chats that need attention", "atelier inbox list", "read"),
+    agent(SETTINGS, "inbox waiting", "[--project ID] [--limit N] [--all]", "List chats waiting for agents or permission", "atelier inbox waiting", "read"),
+    agent(SETTINGS, "inbox errors", "[--project ID] [--limit N] [--all]", "Find chats with errors or stopped work", "atelier inbox errors", "read"),
+    agent(SETTINGS, "inbox decisions", "[--project ID] [--limit N] [--all]", "List pending questions and approval requests", "atelier inbox decisions", "read"),
+    agent(SETTINGS, "notification list", "", "List workbench notifications", "atelier notification list", "read"),
+    agent(SETTINGS, "notification read", "[--chat ID] [--input FILE | --data JSON]", "Mark notifications as read", "atelier notification read --chat self", "write"),
+    agent(SETTINGS, "notification test", "[--input FILE | --data JSON]", "Send a test push notification", "atelier notification test --input notification.json", "run"),
+    agent(SETTINGS, "notification subscribe", "(--input FILE | --data JSON)", "Register a device's push subscription", "atelier notification subscribe --input subscription.json", "write"),
+    agent(SETTINGS, "notification unsubscribe", "(--input FILE | --data JSON)", "Remove a device's push subscription", "atelier notification unsubscribe --input subscription.json", "delete"),
+    agent(PROJECTS, "project probe", "PATH", "Inspect a folder and detect project settings", "atelier project probe .", "read"),
+    agent(PROJECTS, "project init", "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]", "Initialize settings and register a project folder", "atelier project init PATH --name \"Example project\"", "write"),
+    agent(PROJECTS, "project register", "PATH [--name NAME] [--summary TEXT] [--storage personal|repository]", "Register an existing project with Atelier", "atelier project register PATH", "write"),
+    agent(PROJECTS, "project edit", "[ID] [--name NAME] [--summary TEXT] [--instructions TEXT]", "Update a project's name, summary or instructions", "atelier project edit ID --summary \"Team workspace\"", "write"),
+    agent(PROJECTS, "project archive", "ID", "Archive a project", "atelier project archive ID", "write"),
+    agent(PROJECTS, "project restore", "ID", "Restore an archived project", "atelier project restore ID", "write"),
+    agent(PROJECTS, "project remove", "ID", "Remove a project from Atelier", "atelier project remove ID", "delete"),
+    agent(PROJECTS, "project tags", "[ID] [--add TAG] [--remove TAG]", "List or change the tags on a project", "atelier project tags ID --add research", "write"),
+    agent(PROJECTS, "project storage", "[ID]", "Show where the project manifest and instructions are stored", "atelier project storage", "read"),
+    agent(PROJECTS, "project migrate", "[ID] --storage personal|repository", "Move a project manifest between personal and repository storage", "atelier project migrate ID --storage personal", "write"),
+    agent(PROJECTS, "project name-preview", "[ID] [--title TITLE]", "Preview a chat title with the project's naming template", "atelier project name-preview --title \"Review changes\"", "read"),
+    agent(PROJECTS, "worktree create", "--branch BRANCH [--name NAME] [--base REF] [--existing]", "Create a worktree on a new or existing branch", "atelier worktree create --branch review --base HEAD", "write"),
+    agent(PROJECTS, "worktree show", "[PATH_OR_BRANCH]", "Show a worktree's location, branch and measured size", "atelier worktree show", "read"),
+    agent(PROJECTS, "worktree measure", "[PATH_OR_BRANCH]", "Measure a worktree's disk usage", "atelier worktree measure", "read"),
+    agent(PROJECTS, "worktree restore", "PATH --branch BRANCH", "Recreate a missing worktree from its branch", "atelier worktree restore worktrees/review --branch review", "write"),
+    agent(SETTINGS, "search chats", "QUERY [--limit N] [--all]", "Find matching chats and return one result per chat", "atelier search chats \"release review\"", "read"),
+    agent(SETTINGS, "search files", "QUERY [--limit N] [--page] [--cursor CURSOR] [--sort SORT]", "Find matching lines in project files", "atelier search files TODO --limit 20", "read"),
+    agent(SETTINGS, "search messages", "QUERY [--limit N] [--all]", "Find matching messages across chats", "atelier search messages \"build failed\"", "read"),
+    agent(SETTINGS, "search ask", "QUESTION [--filters TEXT]", "Ask a question about files in the project", "atelier search ask \"Where are settings loaded?\"", "run"),
+    agent(SETTINGS, "subagent list", "[--chat ID]", "List active and finished subagents", "atelier subagent list", "read"),
+    agent(SETTINGS, "subagent show", "ID [--chat ID]", "Inspect a subagent's state", "atelier subagent show ID", "read"),
+    agent(SETTINGS, "subagent send", "ID --text TEXT [--chat ID]", "Send instructions to a subagent", "atelier subagent send ID --text \"Report the results\"", "run"),
+    agent(SETTINGS, "subagent park", "ID [--chat ID]", "Move a supported subagent to the background", "atelier subagent park ID", "write"),
+    agent(SETTINGS, "subagent stop", "ID [--chat ID]", "Stop a running subagent", "atelier subagent stop ID", "run"),
+    agent(SETTINGS, "process list", "[--chat ID]", "List processes and containers running for a chat", "atelier process list", "read"),
+    agent(SETTINGS, "process show", "PID [--chat ID]", "Show details of a chat process", "atelier process show PID", "read"),
+    agent(SETTINGS, "process stop", "PID --start-time TIME [--chat ID]", "Stop a chat process after checking its start time", "atelier process stop PID --start-time TIME", "run"),
+    agent(SETTINGS, "tool-call show", "ID [--chat ID]", "Show a tool call's input, status and output", "atelier tool-call show ID", "read"),
+    agent(SETTINGS, "tool-call result", "ID [--chat ID]", "Read the stored result of a tool call", "atelier tool-call result ID", "read"),
+    agent(SETTINGS, "attachment list", "[--chat ID] [--before SEQ]", "List available attachments and assets in a chat", "atelier attachment list", "read"),
+    agent(SETTINGS, "attachment upload", "FILE", "Import a workspace file as an attachment", "atelier attachment upload report.txt", "write"),
+    agent(SETTINGS, "attachment show", "ID [--chat ID] [--before SEQ]", "Show an attachment's name, path and size", "atelier attachment show ID", "read"),
+    agent(SETTINGS, "attachment download", "ID --output FILE [--chat ID] [--before SEQ]", "Save an attachment to a new workspace file", "atelier attachment download ID --output report.txt", "write"),
+    agent(SETTINGS, "attachment reuse", "ID [--chat ID] [--before SEQ]", "Get a reference to an existing attachment", "atelier attachment reuse ID", "read"),
+    agent(SETTINGS, "artifact list", "[--chat ID] [--before SEQ]", "List artifacts from a chat", "atelier artifact list", "read"),
+    agent(SETTINGS, "artifact show", "ID [--chat ID] [--before SEQ]", "Read an artifact and its metadata", "atelier artifact show ID", "read"),
+    agent(SETTINGS, "artifact download", "ID --output FILE [--chat ID] [--before SEQ]", "Save an artifact to a new workspace file", "atelier artifact download ID --output report.json", "write"),
+    agent(SETTINGS, "presentation widgets", "[--chat ID] [--before SEQ]", "List presentation widgets in a chat", "atelier presentation widgets", "read"),
+    agent(SETTINGS, "presentation images", "[--chat ID] [--before SEQ]", "List images presented in a chat", "atelier presentation images", "read"),
+    agent(SETTINGS, "presentation comparisons", "[--chat ID] [--before SEQ]", "List image comparisons presented in a chat", "atelier presentation comparisons", "read"),
+    agent(SETTINGS, "presentation videos", "[--chat ID] [--before SEQ]", "List videos presented in a chat", "atelier presentation videos", "read"),
+    agent(SETTINGS, "presentation artifacts", "[--chat ID] [--before SEQ]", "List artifact presentations in a chat", "atelier presentation artifacts", "read"),
+    agent(SETTINGS, "mention resolve", "NAME [--limit N]", "Resolve a mention to a project file or chat", "atelier mention resolve @README.md", "read"),
+    agent(SETTINGS, "connector list", "[--provider PROVIDER] [--account ID] [--project ID]", "List connectors for an account or project", "atelier connector list", "read"),
+    agent(SETTINGS, "connector show", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Show a connector's configuration and status", "atelier connector show ID", "read"),
+    agent(SETTINGS, "connector add", "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]", "Add a connector from a JSON configuration", "atelier connector add ID --source SOURCE --input server.json", "write"),
+    agent(SETTINGS, "connector remove", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Remove a connector from the selected configuration", "atelier connector remove ID --source SOURCE", "delete"),
+    agent(SETTINGS, "connector enable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Enable a configured connector", "atelier connector enable ID --source SOURCE", "write"),
+    agent(SETTINGS, "connector disable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Disable a configured connector", "atelier connector disable ID --source SOURCE", "write"),
+    agent(SETTINGS, "connector login", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Start sign-in for a connector", "atelier connector login ID", "run"),
+    agent(SETTINGS, "connector logout", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Sign out of a connector", "atelier connector logout ID", "write"),
+    agent(SETTINGS, "connector cancel", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Cancel a pending connector sign-in", "atelier connector cancel ID", "write"),
+    agent(SETTINGS, "connector reconnect", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Restart authentication for a connector", "atelier connector reconnect ID", "run"),
+    agent(SETTINGS, "connector tools", "ID [--provider PROVIDER] [--account ID] [--project ID]", "List a connector's advertised tools", "atelier connector tools ID", "read"),
+    agent(SETTINGS, "connector configure", "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]", "Apply a connector configuration from JSON", "atelier connector configure ID --source SOURCE --input server.json", "write"),
+    agent(SETTINGS, "mcp add", "ID --source SOURCE (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]", "Add a MCP server from a JSON configuration", "atelier mcp add ID --source SOURCE --input server.json", "write"),
+    agent(SETTINGS, "mcp remove", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Remove a MCP server from the selected configuration", "atelier mcp remove ID --source SOURCE", "delete"),
+    agent(SETTINGS, "mcp enable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Enable a configured MCP server", "atelier mcp enable ID --source SOURCE", "write"),
+    agent(SETTINGS, "mcp disable", "ID --source SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Disable a configured MCP server", "atelier mcp disable ID --source SOURCE", "write"),
+    agent(SETTINGS, "mcp detail", "--data JSON [--provider PROVIDER] [--account ID] [--project ID]", "Read MCP server details from its repository metadata", "atelier mcp detail --data '{\"repository\":\"URL\"}'", "read"),
+    agent(SETTINGS, "mcp catalogue", "[--provider PROVIDER] [--account ID] [--project ID]", "Browse the catalogue of MCP servers", "atelier mcp catalogue", "read"),
+    agent(SETTINGS, "plugin find", "QUERY [--provider PROVIDER] [--account ID] [--project ID]", "Search installed plugins by keyword", "atelier plugin find review", "read"),
+    agent(SETTINGS, "plugin show", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Inspect a plugin's details and status", "atelier plugin show ID", "read"),
+    agent(SETTINGS, "plugin install", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Install a plugin for an account or project", "atelier plugin install ID", "write"),
+    agent(SETTINGS, "plugin uninstall", "ID [--provider PROVIDER] [--account ID] [--project ID]", "Uninstall a plugin", "atelier plugin uninstall ID", "delete"),
+    agent(SETTINGS, "plugin configure", "ID --layer LAYER (--input FILE | --data JSON) [--provider PROVIDER] [--account ID] [--project ID]", "Apply a JSON patch to a plugin's provider settings", "atelier plugin configure ID --layer LAYER --input patch.json", "write"),
+    agent(SETTINGS, "marketplace list", "[--provider PROVIDER] [--account ID] [--project ID]", "Show plugins available through configured marketplaces", "atelier marketplace list", "read"),
+    agent(SETTINGS, "marketplace add", "SOURCE [--provider PROVIDER] [--account ID] [--project ID]", "Register a plugin marketplace", "atelier marketplace add SOURCE", "write"),
+    agent(SETTINGS, "marketplace remove", "NAME [--provider PROVIDER] [--account ID] [--project ID]", "Remove a plugin marketplace", "atelier marketplace remove NAME", "delete"),
+    agent(SETTINGS, "library effective", "[--scope global|project]", "Inspect resolved guidance and library items", "atelier library effective --scope project", "read"),
+    agent(SETTINGS, "agent-file list", "[--provider PROVIDER] [--account ID]", "List available agent files and supported file locations", "atelier agent-file list", "read"),
+    agent(SETTINGS, "agent-file read", "PATH [--provider PROVIDER] [--account ID]", "Read an agent file from a supported location", "atelier agent-file read PATH", "read"),
+    agent(SETTINGS, "agent-file write", "PATH (--text TEXT | --input FILE | --data JSON) [--provider PROVIDER] [--account ID]", "Write an agent file at a supported location", "atelier agent-file write PATH --text \"Run the focused tests\"", "write"),
+    agent(SETTINGS, "agent-file delete", "PATH [--provider PROVIDER] [--account ID]", "Delete a selected agent file", "atelier agent-file delete PATH", "delete"),
+    agent(LEDGER, "tool ledger topic rename", "SLUG [--name NAME] [--slug NEW_SLUG] [--summary TEXT]", "Change a ledger topic's name, slug or summary", "atelier tool ledger topic rename SLUG --name \"Project review\"", "write"),
+    agent(LEDGER, "tool ledger topic merge", "SLUG --into TARGET", "Merge a ledger topic into another topic", "atelier tool ledger topic merge SLUG --into TARGET", "write"),
+    agent(LEDGER, "tool ledger topic delete", "SLUG", "Delete a ledger topic", "atelier tool ledger topic delete SLUG", "delete"),
+    agent(TASKS, "task proposals", "", "List this chat's pending task proposals", "atelier task proposals", "read"),
+    agent(TASKS, "task results", "N", "Show a task's status, result and check runs", "atelier task results N", "read"),
+    agent(TASKS, "task evidence", "N", "Read a task's checks, evidence and history", "atelier task evidence N", "read"),
+    agent(TASKS, "task review", "N", "Inspect the review state and recorded decisions for a task", "atelier task review N", "read"),
+    agent(TASKS, "task merge", "N", "Inspect a task's merge status and pending permission request", "atelier task merge N", "read"),
+    agent(TASKS, "task release", "N", "Unassign a task held by this chat", "atelier task release N", "write"),
+    agent(GRIDS, "grid evidence", "SLUG [ROW COL]", "Show evidence for a coverage grid or one cell", "atelier grid evidence SLUG ROW COL", "read"),
+    agent(GRIDS, "grid create-task", "SLUG [--rows IDS] [--cols IDS] [--only-gaps] [--propose] [--dry-run]", "Create, propose or preview a task for selected grid cells", "atelier grid create-task SLUG --only-gaps --dry-run", "write"),
+    agent(WORKFLOWS, "workflow stages", "", "Show the current workflow stage for each active chat", "atelier workflow stages", "read"),
+    agent(WORKFLOWS, "workflow items", "WORKFLOW", "Run a workflow's item query", "atelier workflow items WORKFLOW", "run"),
+    agent(WORKFLOWS, "workflow history", "", "List workflow runs in this project", "atelier workflow history", "read"),
+    agent(WORKFLOWS, "workflow pause", "RUN", "Stop a workflow run and save its current stage", "atelier workflow pause RUN", "write"),
+    agent(WORKFLOWS, "workflow continue", "RUN", "Continue a workflow run waiting for input", "atelier workflow continue RUN", "run"),
+    agent(WORKFLOWS, "workflow retry", "RUN", "Retry a blocked workflow stage", "atelier workflow retry RUN", "run"),
+    agent(WORKFLOWS, "workflow triggers", "", "List workflow triggers in this project", "atelier workflow triggers", "read"),
+    agent(SETTINGS, "file list", "[DIRECTORY]", "List files and folders in the workspace", "atelier file list .", "read"),
+    agent(SETTINGS, "file read", "PATH", "Read a file's contents and revision", "atelier file read README.md", "read"),
+    agent(SETTINGS, "file write", "PATH (--text TEXT | --input FILE | --data JSON) [--if-sha SHA]", "Create or update a workspace file with an optional revision check", "atelier file write notes.txt --text \"Review complete\"", "write"),
+    agent(SETTINGS, "file rename", "PATH NEW_NAME", "Rename a file or folder", "atelier file rename notes.txt review.txt", "write"),
+    agent(SETTINGS, "file duplicate", "PATH DESTINATION", "Copy a file to a new path", "atelier file duplicate notes.txt backup.txt", "write"),
+    agent(SETTINGS, "file move", "PATH DESTINATION", "Move a file or folder within the workspace", "atelier file move notes.txt docs/notes.txt", "write"),
+    agent(SETTINGS, "file delete", "PATH", "Delete a workspace file or folder", "atelier file delete PATH", "delete"),
+    agent(SETTINGS, "file preview", "PATH", "Preview a workspace file", "atelier file preview README.md", "read"),
+    agent(SETTINGS, "file media", "PATH", "Read a media file as base64 with its size and path", "atelier file media image.png", "read"),
+    agent(SETTINGS, "editor state", "--device ID", "List files open on a device", "atelier editor state --device ID", "read"),
+    agent(SETTINGS, "editor open", "PATH --device ID [--window WINDOW]", "Queue a request to open a file in the editor", "atelier editor open README.md --device ID", "write"),
+    agent(SETTINGS, "editor close", "PATH --device ID [--window WINDOW]", "Queue a request to close a file in the editor", "atelier editor close README.md --device ID", "write"),
+    agent(SETTINGS, "editor diff", "[PATH] [--staged]", "Read an editor file's Git diff", "atelier editor diff README.md", "read"),
+    agent(SETTINGS, "git status", "", "Show the current branch and working tree status", "atelier git status", "read"),
+    agent(SETTINGS, "git branches", "", "List branches and identify the current branch", "atelier git branches", "read"),
+    agent(SETTINGS, "git branch", "BRANCH [--track]", "Create and check out a Git branch", "atelier git branch BRANCH", "write"),
+    agent(SETTINGS, "git switch", "BRANCH [--track]", "Check out an existing branch", "atelier git switch BRANCH", "write"),
+    agent(SETTINGS, "git diff", "[PATH] [--staged]", "Show unstaged or staged changes", "atelier git diff --staged", "read"),
+    agent(SETTINGS, "git stage", "PATH... | --all", "Add files to the Git index", "atelier git stage README.md", "write"),
+    agent(SETTINGS, "git unstage", "PATH... | --all", "Remove files from the index and keep local edits", "atelier git unstage README.md", "write"),
+    agent(SETTINGS, "git discard", "PATH... | --all", "Discard changes to the selected files", "atelier git discard PATH", "delete"),
+    agent(SETTINGS, "git commit", "--message TEXT [--amend]", "Commit staged changes or amend the latest commit", "atelier git commit --message \"Update the guide\"", "write"),
+    agent(SETTINGS, "git message", "", "Generate a commit message from the current changes", "atelier git message", "run"),
+    agent(SETTINGS, "git log", "[--ref REF] [--file PATH] [--author NAME] [--grep TEXT] [--since DATE] [--until DATE] [--skip N] [--limit N]", "List commits filtered by file, author, message or date", "atelier git log --limit 10", "read"),
+    agent(SETTINGS, "git show", "SHA", "Inspect a commit and its changes", "atelier git show HEAD", "read"),
+    agent(SETTINGS, "git remotes", "", "List Git remote names", "atelier git remotes", "read"),
+    agent(SETTINGS, "git stash", "push|pop", "Stash changes or apply and remove the latest stash", "atelier git stash push", "write"),
+    agent(SETTINGS, "git conflicts", "", "List files with unresolved merge conflicts", "atelier git conflicts", "read"),
+    agent(SETTINGS, "git resolve", "PATH... --side ours|theirs", "Resolve conflicts by selecting one side", "atelier git resolve PATH --side ours", "write"),
+    agent(SETTINGS, "git sync", "fetch|pull|push [--set-upstream]", "Fetch, pull or push Git changes", "atelier git sync fetch", "run"),
+    agent(SETTINGS, "terminal list", "", "List terminal sessions in the current project", "atelier terminal list", "read"),
+    agent(SETTINGS, "terminal open", "[--shell PATH] [--cwd DIRECTORY]", "Start a shell in the workspace", "atelier terminal open --cwd .", "run"),
+    agent(SETTINGS, "terminal attach", "ID", "Read a terminal's current output and session details", "atelier terminal attach ID", "read"),
+    agent(SETTINGS, "terminal send", "ID --text TEXT", "Send text to a running shell", "atelier terminal send ID --text \"pwd\"", "run"),
+    agent(SETTINGS, "terminal read", "ID [--wait SECONDS]", "Read terminal output after an optional delay", "atelier terminal read ID --wait 1", "read"),
+    agent(SETTINGS, "terminal history", "ID [--wait SECONDS]", "Read a terminal's buffered output", "atelier terminal history ID", "read"),
+    agent(SETTINGS, "terminal close", "ID", "Close a terminal session", "atelier terminal close ID", "run"),
+    agent(SETTINGS, "usage show", "[--provider PROVIDER] [--account ID]", "Show an account's current usage and limits", "atelier usage show", "read"),
+    agent(SETTINGS, "usage windows", "[--provider PROVIDER] [--account ID]", "Read usage windows and reset times", "atelier usage windows --provider PROVIDER --account ID", "read"),
+    agent(SETTINGS, "usage history", "", "Read recorded spending and usage", "atelier usage history", "read"),
+    agent(SETTINGS, "usage reset", "RESET_ID --attempt ATTEMPT_ID [--provider PROVIDER] [--account ID]", "Request an account usage reset with a unique attempt ID", "atelier usage reset RESET_ID --attempt ATTEMPT_ID", "run"),
+    agent(SETTINGS, "usage cost", "", "Show spending across chats", "atelier usage cost", "read"),
+    agent(SETTINGS, "usage tokens", "[--chat ID]", "Read a chat's token usage", "atelier usage tokens --chat self", "read"),
+    agent(SETTINGS, "usage context", "[--chat ID]", "Inspect context usage for a chat", "atelier usage context --chat self", "read"),
+    agent(SETTINGS, "usage breakdown", "[--provider PROVIDER] [--account ID]", "Show a detailed usage breakdown when available", "atelier usage breakdown --provider PROVIDER", "read"),
+    agent(SETTINGS, "storage usage", "", "Show disk usage by category", "atelier storage usage", "read"),
+    agent(SETTINGS, "storage largest", "[--limit N]", "List the chats using the most disk space", "atelier storage largest --limit 10", "read"),
+    agent(SETTINGS, "storage rules", "[--input FILE | --data JSON]", "Read storage cleanup rules or replace them with JSON", "atelier storage rules --input rules.json", "write"),
+    agent(SETTINGS, "storage preview", "[--input FILE | --data JSON]", "Preview storage cleanup using saved or supplied rules", "atelier storage preview", "read"),
+    agent(SETTINGS, "storage cleanup", "", "Run the saved storage cleanup rules", "atelier storage cleanup", "run"),
+    agent(SETTINGS, "storage archives", "", "List archived chats and their storage usage", "atelier storage archives", "read"),
+    agent(SETTINGS, "storage restore", "ID", "Restore an archived chat", "atelier storage restore ID", "write"),
+    agent(SETTINGS, "storage delete", "ID", "Delete an archived chat permanently", "atelier storage delete ID", "delete"),
+    agent(SETTINGS, "storage unused", "", "Delete unused storage files", "atelier storage unused", "delete"),
+    agent(SETTINGS, "storage compact", "", "Compact the storage database", "atelier storage compact", "run"),
+    agent(SETTINGS, "memory usage", "", "Show memory usage by process", "atelier memory usage", "read"),
+    agent(SETTINGS, "memory processes", "", "List processes contributing to memory usage", "atelier memory processes", "read"),
+    agent(SETTINGS, "memory terminate", "PID --start-time TIME [--chat ID]", "Stop a chat subprocess after verifying its start time", "atelier memory terminate PID --start-time TIME", "run"),
+    agent(SETTINGS, "system health", "", "Check the workbench server's health", "atelier system health", "read"),
+    agent(SETTINGS, "system logs", "", "Read recent Atelier events", "atelier system logs", "read"),
+    agent(SETTINGS, "system version", "", "Show the running Atelier version", "atelier system version", "read"),
+    agent(SETTINGS, "system dependencies", "", "Inspect installed dependencies and available executables", "atelier system dependencies", "read"),
+    agent(SETTINGS, "system paths", "", "Show the executable, data directory and workspace paths", "atelier system paths", "read"),
+    agent(SETTINGS, "system diagnose", "", "Check server health and dependency status", "atelier system diagnose", "read"),
+    agent(SETTINGS, "update check", "", "Check for an Atelier update", "atelier update check", "read"),
+    agent(SETTINGS, "update install", "", "Start installing the available Atelier update", "atelier update install", "run"),
+    agent(SETTINGS, "update skip", "VERSION", "Skip notifications for one Atelier version", "atelier update skip VERSION", "write"),
+    agent(SETTINGS, "update providers", "", "Check installed provider versions and available updates", "atelier update providers", "read"),
+    agent(SETTINGS, "remote configure", "(--input FILE | --data JSON)", "Update remote access settings from JSON", "atelier remote configure --input remote.json", "write"),
+    agent(SETTINGS, "remote diagnose", "", "Inspect the remote access configuration and connection status", "atelier remote diagnose", "read"),
+    agent(SIFT, "sift enable", "", "Enable Sift", "atelier sift enable", "write"),
+    agent(SIFT, "sift disable", "", "Disable Sift", "atelier sift disable", "write"),
+    agent(SIFT, "sift delete", "", "Delete stored Sift data", "atelier sift delete", "delete"),
+    agent(SIFT, "sift status", "", "Show Sift's current status", "atelier sift status", "read"),
+    agent(SIFT, "sift retry", "", "Retry starting Sift after a failure", "atelier sift retry", "run"),
+    agent(SIFT, "sift search", "[--input FILE | --data JSON]", "Run a Sift topic search", "atelier sift search --input search.json", "run"),
+    agent(SIFT, "sift accounts", "", "List accounts connected to Sift", "atelier sift accounts", "read"),
+    agent(SIFT, "sift creators", "", "List tracked video creators", "atelier sift creators", "read"),
+    agent(SIFT, "sift criteria", "[--input FILE | --data JSON]", "Read scoring criteria or add a criterion from JSON", "atelier sift criteria --input criterion.json", "write"),
+    agent(SIFT, "sift notifications", "", "List Sift notifications", "atelier sift notifications", "read"),
+    agent(SIFT, "sift import", "(--input FILE | --data JSON)", "Import videos into Sift", "atelier sift import --input videos.json", "write"),
+    agent(SIFT, "sift progress", "", "Inspect current Sift processing progress", "atelier sift progress", "read"),
+    agent(SIFT, "sift queue", "", "Show the current Sift queue status", "atelier sift queue", "read"),
+    agent(SIFT, "sift playback", "VIDEO [--input FILE | --data JSON]", "Read video details or update the saved playback position", "atelier sift playback VIDEO", "write"),
+    agent(SIFT, "sift segments", "VIDEO", "List video segments", "atelier sift segments VIDEO", "read"),
+    agent(SIFT, "sift translate", "VIDEO [--input FILE | --data JSON]", "Request a new translation for a video", "atelier sift translate VIDEO", "run"),
+    agent(SIFT, "sift chat", "VIDEO [--input FILE | --data JSON]", "List video chats or start one from JSON", "atelier sift chat VIDEO", "run"),
+    agent(SETTINGS, "device list", "", "List devices that have synchronized with Atelier", "atelier device list", "read"),
+    agent(SETTINGS, "device show", "DEVICE", "Inspect a device's last reported state", "atelier device show DEVICE", "read"),
+    agent(SETTINGS, "device windows", "DEVICE", "List browser windows and connection status", "atelier device windows DEVICE", "read"),
+    agent(SETTINGS, "device open", "DEVICE [--window ID] (--chat ID | --file PATH | --message ID [--chat-id CHAT] | --settings KEY)", "Queue navigation on a device and return the request ID", "atelier device open DEVICE --settings appearance.theme", "write"),
+    agent(SETTINGS, "device preferences", "DEVICE", "Read synchronized device preferences", "atelier device preferences DEVICE", "read"),
+    agent(SETTINGS, "device sync", "DEVICE", "Inspect the latest synchronization state for a device", "atelier device sync DEVICE", "read"),
+    agent(SETTINGS, "device pending", "DEVICE", "List device actions awaiting acknowledgement", "atelier device pending DEVICE", "read"),
+    agent(SETTINGS, "device acknowledgements", "DEVICE", "Show which device actions were applied or failed", "atelier device acknowledgements DEVICE", "read"),
+    agent(SETTINGS, "device notifications", "DEVICE", "Read a device's notification status", "atelier device notifications DEVICE", "read"),
+    agent(SETTINGS, "device drafts", "DEVICE", "Check access to private drafts on a device", "atelier device drafts DEVICE", "read"),
+    agent(SETTINGS, "device controls", "DEVICE [--window ID]", "Inspect controls and their enabled state in a browser window", "atelier device controls DEVICE", "read"),
+    agent(SETTINGS, "device screen", "DEVICE [--window ID]", "Show the current screen, selection and open files", "atelier device screen DEVICE", "read"),
+];
+
+pub static COMMANDS:std::sync::LazyLock<Vec<Spec>>=std::sync::LazyLock::new(||ORIGINAL.iter().chain(EXTRA).copied().collect());
 
 /// Areas reached as `atelier tool AREA …` as well as `atelier AREA …`.
 const TOOL_ALIASES: &[&str] = &["task", "grid", "case", "workflow", "chat", "project", "worktree", "library", "settings", "app", "mcp", "plugin"];
@@ -243,8 +558,11 @@ pub fn json() -> Value {
             .iter()
             .map(|c| {
                 json!({
-                    "path": c.path, "args": c.args, "summary": c.summary, "example": c.example,
+                    "path": c.path, "args": c.args, "summary": c.summary, "example": example(c),
                     "effect": c.effect, "audience": c.audience, "guide": c.guide,
+                    "json": c.audience=="agent","inputs":c.args,"outputs":output(c),
+                    "permissions":[permission(c.path)], "exitCodes":{"0":"success","1":"operation failed","2":"invalid arguments"},
+                    "recovery":format!("atelier {} --help",c.path),
                 })
             })
             .collect(),
@@ -314,7 +632,7 @@ fn canonical(args: &[String]) -> Vec<String> {
 }
 
 /// The listed command `words` start with, longest first.
-fn matched(words: &[String]) -> Option<&'static Spec> {
+pub(crate) fn matched(words: &[String]) -> Option<&'static Spec> {
     COMMANDS
         .iter()
         .filter(|spec| {
@@ -420,9 +738,85 @@ mod tests {
     #[test]
     fn every_path_is_unique_and_every_example_runs_its_path() {
         let mut seen = std::collections::BTreeSet::new();
-        for spec in COMMANDS {
+        for spec in COMMANDS.iter() {
             assert!(seen.insert(spec.path), "{} is listed twice", spec.path);
             assert!(spec.example.starts_with(&format!("atelier {}", spec.path)), "{}", spec.path);
         }
     }
+}
+
+pub fn permission(path:&str)->&'static str {
+    match path.split(' ').next().unwrap_or_default(){
+        "tool" if path.starts_with("tool worker ")=>"worker.manage",
+        "library"=>"settings.global",
+        "worker" =>"worker.manage","account"|"provider"=>"account.manage","permissions"=>"permissions.manage",
+        "file" if matches!(path,"file read"|"file list"|"file preview"|"file media")=>"file.read",
+        "project"=>"project.manage","file"|"git"|"terminal"|"agent-file"|"editor"=>"file.write",
+        "tool" if path.starts_with("tool ledger")=>"settings.project","settings"=>"settings.global","plugin"|"connector"|"mcp"=>"plugin.install",
+        "worktree"=>"worktree.manage","system"|"update"|"remote"|"service"|"storage"|"sudo"=>"system.manage",
+        "task"=>"task.decide","workflow"=>"workflow.decide","device" if path=="device drafts"=>"device.drafts",
+        _=>"chat.manage"
+    }
+}
+pub fn example(c:&Spec)->String{
+    if c.audience!="agent" || c.example.contains("--json"){return c.example.to_string()}
+    let (cmd,tail)=c.example.split_once(" <").unwrap_or((c.example,""));
+    if tail.is_empty(){format!("{cmd} --json")}else{format!("{cmd} --json <{tail}")}
+}
+pub fn output(c:&Spec)->Value{
+    json!({"resource":c.path.split_whitespace().next(),"effect":c.effect,"format":"json"})
+}
+
+/// Dispatch registered agent requests. Plain legacy invocations retain their
+/// original text and widget output. JSON never interleaves progress messages.
+pub async fn dispatch(args:&[String])->Option<i32>{
+    use crate::workbench::app_cli::{send,flag,input};
+    let spec=matched(args)?;
+    let path=spec.path;
+    let extended=EXTRA.iter().any(|s|s.path==path);
+    let json_mode=args.iter().any(|s|s=="--json");
+    let tail:Vec<String>=args.iter().skip(path.split(' ').count()).filter(|s|*s!="--json").cloned().collect();
+    let structured=match path{
+        "settings set"|"settings get"=>tail.first().is_some_and(|s|s.contains('.')),
+        "settings list"=>json_mode && std::env::var_os("ATELIER_CHAT_SESSION_ID").is_some(),
+        "chat reload"=>!tail.is_empty() && std::env::var_os("ATELIER_CHAT_SESSION_ID").is_some(),
+        "chat send"|"chat read"|"chat list"|"project show"|"project list"|"workflow save"|"workflow start"|"workflow wait"|"library save"=>json_mode,
+        _=>false
+    };
+    let actor=std::env::var(crate::workbench::memory::CHAT_ENV).unwrap_or_default();
+    if !extended && !structured{
+        // A legacy writer still has to pass the calling chat's policy. Keep
+        // its argument parsing, input stream and output format intact.
+        if !actor.is_empty() && spec.audience=="agent" && spec.effect!="read" {
+            let body=json!({"path":path,"args":tail,"actor":actor,"input":null,"cwd":std::env::current_dir().unwrap_or_default(),"authorizeOnly":true});
+            let check=send(reqwest::Method::POST,"/api/workbench/agent",&[],&body).await
+                .unwrap_or_else(|e|json!({"error":{"code":"unavailable","message":e}}));
+            if check["result"]!=true {
+                if json_mode {println!("{}",check["error"])}
+                else {eprintln!("atelier: {}",check["error"]["message"].as_str().unwrap_or("Could not verify chat permissions"))}
+                return Some(1)
+            }
+        }
+        if !json_mode || spec.audience!="agent" || spec.args.contains("--json") || path.starts_with("app "){return None}
+        let output=std::process::Command::new(std::env::current_exe().ok()?).args(args.iter().filter(|s|*s!="--json"))
+            .stdin(std::process::Stdio::inherit()).output();
+        return Some(match output{
+            Ok(o) if o.status.success()=>{
+                let result=serde_json::from_slice(&o.stdout).unwrap_or_else(|_|json!({"output":String::from_utf8_lossy(&o.stdout)}));
+                println!("{result}");0
+            }
+            Ok(o)=>{println!("{}",json!({"code":"operation_failed","message":String::from_utf8_lossy(&o.stderr),"nextCommand":format!("atelier {path} --help")}));1}
+            Err(e)=>{println!("{}",json!({"code":"launch_failed","message":e.to_string()}));1}
+        })
+    }
+    let needs_input=matches!(path,"chat import"|"provider configure"|"preset save"|"workflow save"|"settings patch"|"library save"|"worker answer"|"chat answer" ) || matches!(path,"file write"|"agent-file write") && flag(&tail,"--text").is_none();
+    let data=if let Some(data)=flag(&tail,"--data"){match serde_json::from_str(data){Ok(v)=>v,Err(e)=>{println!("{}",json!({"code":"invalid_input","message":e.to_string()}));return Some(2)}}}else if needs_input || flag(&tail,"--input").is_some(){
+        match input(&tail){Ok(v)=>v,Err(e)=>{println!("{}",json!({"code":"invalid_input","message":e}));return Some(2)}}
+    }else{Value::Null};
+    let body=json!({"path":path,"args":tail,"actor":actor,"input":data,"cwd":std::env::current_dir().unwrap_or_default()});
+    let response=send(reqwest::Method::POST,"/api/workbench/agent",&[],&body).await.unwrap_or_else(|e|json!({"error":{"code":"unavailable","message":e}}));
+    let ok=response.get("result").is_some();
+    let out=if ok{&response["result"]}else{&response["error"]};
+    if json_mode {println!("{out}")} else {println!("{}",serde_json::to_string_pretty(out).unwrap_or_default())}
+    Some(if ok{0}else{1})
 }
