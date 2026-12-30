@@ -9,6 +9,7 @@ use portable_pty::CommandBuilder;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+use super::capabilities::Accounts;
 use super::CliAdapter;
 use crate::launch::Purpose;
 
@@ -26,6 +27,14 @@ impl Account {
         match self {
             Self::System => crate::workbench::profiles::SYSTEM,
             Self::Added(added) => &added.id,
+        }
+    }
+
+    /// The folder it is kept in.
+    pub fn kept_in(&self, accounts: &dyn Accounts) -> PathBuf {
+        match self {
+            Self::System => accounts.system_folder(&directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf()).unwrap_or_default()),
+            Self::Added(added) => added.folder.clone(),
         }
     }
 }

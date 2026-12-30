@@ -48,6 +48,10 @@ impl Usage for Antigravity {
         None
     }
 
+    fn limits(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
     fn breakdown(&self) -> Support<dyn Breakdown> {
         Support::Yes(&Antigravity)
     }

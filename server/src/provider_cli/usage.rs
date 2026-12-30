@@ -23,6 +23,8 @@ pub trait Usage: Send + Sync {
     /// The last reading the provider's own program saved, while it is recent
     /// enough to show. Its `at` is when the program took it.
     fn saved(&self, folder: &Path) -> Option<PlanUsage>;
+    /// Whether an account has limits that it can be stopped before.
+    fn limits(&self) -> Support<()>;
     /// What the usage was spent on.
     fn breakdown(&self) -> Support<dyn Breakdown>;
     /// Using a reset the account holds.
@@ -77,6 +79,9 @@ pub struct PlanUsage {
     /// The limits the plan has, in the order they are shown.
     pub windows: Vec<PlanWindow>,
     pub credits: Option<PlanCredits>,
+    /// The money an account that pays for what it uses has left, one for each
+    /// currency.
+    pub balances: Vec<Balance>,
     pub driving: Vec<Driving>,
     /// Usage resets the account holds, or `None` when the provider did not say.
     pub resets: Option<PlanResets>,
@@ -87,8 +92,15 @@ pub struct PlanUsage {
 impl PlanUsage {
     /// An account without a plan to read.
     pub fn none(plan: Option<String>, at: String) -> Self {
-        Self { available: false, plan, windows: vec![], credits: None, driving: vec![], resets: None, at }
+        Self { available: false, plan, windows: vec![], credits: None, balances: vec![], driving: vec![], resets: None, at }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Balance {
+    pub left: f64,
+    /// ISO 4217, such as `USD`.
+    pub currency: String,
 }
 
 /// One limit: how much of it is used, and when it starts again.

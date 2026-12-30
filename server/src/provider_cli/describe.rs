@@ -64,6 +64,7 @@ pub fn can(cli: &dyn CliAdapter) -> Value {
         ("accounts", said(cli.accounts())),
         ("severalAccounts", said(cli.accounts().and(|accounts| accounts.several()))),
         ("usage", said(cli.usage())),
+        ("usageLimits", said(cli.usage().and(|usage| usage.limits()))),
         ("usageBreakdown", said(cli.usage().and(|usage| usage.breakdown()))),
         ("usageReset", said(cli.usage().and(|usage| usage.reset()))),
         ("defaults", said(cli.defaults())),

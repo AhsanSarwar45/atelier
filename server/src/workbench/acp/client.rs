@@ -690,6 +690,10 @@ pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Resu
     let cli_build = super::super::provider_build::current(&session.provider);
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
     let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
+    // A list is no reason for a download.
+    if let Some(program) = provider_cli::to_fetch(cli) {
+        return Err(format!("{} is not downloaded yet.", program.name));
+    }
     let cleared = repository_trust::outside_a_project(cli)?;
     let agent = adapter::agent(&cleared, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
@@ -1439,6 +1443,9 @@ async fn permission(
             "parentToolCallId":sent_by,
             "options":options, "acp":raw
         });
+        if let Some(reason) = raw["toolCall"].pointer("/_meta/atelier/reason").and_then(Value::as_str) {
+            asked["reason"] = json!(reason);
+        }
         if let Some(call) = &call {
             call.mark(&mut asked);
         }

@@ -39,8 +39,8 @@ use serde::Serialize;
 use tokio::sync::{oneshot, watch, Notify};
 
 use crate::launch::Purpose;
-use crate::provider_cli::capabilities::{AfterSignIn, Choice, SignIn, SignOut};
-use crate::provider_cli::{Account, CliAdapter, Run, Standing};
+use crate::provider_cli::capabilities::{AfterSignIn, Choice, Field, Prompt, SignIn, SignOut, Who};
+use crate::provider_cli::{self, Account, CliAdapter, Run, Standing};
 
 /// How long to wait on a program that answers a question, before deciding it
 /// is not going to. Generous: a cold start on a loaded machine is not a
@@ -67,8 +67,8 @@ const KEEP_LAST: usize = 8 * 1024;
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
-    /// `starting`, `open-the-link`, `paste-the-code`, `verifying`, `choose`,
-    /// `signed-in`, `failed`.
+    /// `downloading`, `starting`, `open-the-link`, `paste-the-code`,
+    /// `verifying`, `choose`, `signed-in`, `failed`.
     pub state: &'static str,
     /// The address to open, once the program has printed one.
     pub url: Option<String>,
@@ -76,6 +76,8 @@ pub struct Progress {
     pub code: Option<String>,
     /// Why the last code was refused, while the program waits for another.
     pub refused: Option<String>,
+    /// What it waits for or verifies, where that is no code from the page.
+    pub asks: Option<&'static Field>,
     /// The question to answer, while the program waits for a choice.
     pub choice: Option<Choice>,
     /// The last of what the program printed, plainly, for the user to read
@@ -104,13 +106,17 @@ pub async fn standing(cli: &'static dyn CliAdapter, account: &Account) -> Standi
 }
 
 async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Standing, String> {
-    let who = cli.accounts().or_refuse()?.who();
+    let accounts = cli.accounts().or_refuse()?;
+    let (args, in_a_terminal, read) = match accounts.who() {
+        Who::Program { args, in_a_terminal, read } => (args, in_a_terminal, read),
+        Who::Folder(read) => return Ok(read(&account.kept_in(accounts))),
+    };
     let mut run = Run::new(cli)?;
-    run.args(who.args);
-    if who.in_a_terminal {
+    run.args(*args);
+    if *in_a_terminal {
         run.env("NO_COLOR", "1").env("TERM", "xterm-256color");
         let command = run.unconfirmed(account)?.in_a_terminal(Purpose::Agent);
-        return Ok((who.read)(&asked_on_a_terminal(command, cli.about().name).await?, account));
+        return Ok(read(&asked_on_a_terminal(command, cli.about().name).await?, account));
     }
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
     command.stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -123,7 +129,7 @@ async fn ask_who(cli: &'static dyn CliAdapter, account: &Account) -> Result<Stan
     let mut said = String::from_utf8_lossy(&finished.stdout).into_owned();
     said.push('\n');
     said.push_str(&String::from_utf8_lossy(&finished.stderr));
-    Ok((who.read)(&said, account))
+    Ok(read(&said, account))
 }
 
 /// Ask a program a question on a terminal, and hand back what it printed with
@@ -190,6 +196,12 @@ pub async fn sign_out(cli: &'static dyn CliAdapter, account: &Account) -> Result
         }
         (SignOut::Remove(_), Account::System) => return Err(format!("Sign out of {} in a terminal.", cli.about().name)),
     };
+    if provider_cli::to_fetch(cli).is_some() {
+        if standing(cli, account).await == Standing::SignedOut {
+            return Ok(());
+        }
+        provider_cli::fetch(cli).await?;
+    }
     let mut run = Run::new(cli)?;
     run.args(args);
     let mut command = run.unconfirmed(account)?.command(Purpose::Agent);
@@ -218,14 +230,19 @@ pub type SignedIn = Box<dyn FnOnce(Standing) -> BoxFuture<'static, Result<(), St
 struct Attempt {
     cli: &'static dyn CliAdapter,
     said: Arc<Mutex<Said>>,
-    /// The terminal's own end of the conversation, for typing a code back.
-    typing: Mutex<Box<dyn Write + Send>>,
+    /// Where the program runs, or `None` while it is still downloaded. Behind a
+    /// lock because a terminal is `Send` and not `Sync`, and this whole
+    /// registry is shared across tasks.
+    terminal: Mutex<Option<Terminal>>,
     stop: Notify,
     end: watch::Sender<Option<End>>,
-    /// Kept so the user and the writer above stay attached to a terminal.
-    /// Behind a lock because a terminal is `Send` and not `Sync`, and this
-    /// whole registry is shared across tasks.
-    _terminal: Mutex<Box<dyn MasterPty + Send>>,
+}
+
+struct Terminal {
+    /// Its own end of the conversation, for typing a code back.
+    typing: Box<dyn Write + Send>,
+    /// Kept so the program and the writer above stay attached to it.
+    _master: Box<dyn MasterPty + Send>,
 }
 
 /// What the program has printed, with the terminal's own marks taken out.
@@ -239,6 +256,8 @@ struct Said {
 #[derive(Clone)]
 struct Answer {
     typed: String,
+    /// What the program asked for.
+    to: Option<&'static Prompt>,
     /// How much was printed before it was entered. What follows is the
     /// program's reply to it.
     at: usize,
@@ -247,8 +266,8 @@ struct Answer {
 /// What the program waits for.
 #[derive(Debug, PartialEq)]
 enum Waits {
-    /// A code. The reason is why the one before was refused.
-    ForCode(Option<String>),
+    /// A line, and why the one before was refused.
+    ForLine { prompt: &'static Prompt, refused: Option<String> },
     ForChoice(Choice),
     /// Nothing: it is busy with the last answer.
     Verifying,
@@ -275,17 +294,18 @@ impl Said {
                 return Waits::ForChoice(choice);
             }
         }
-        match (reply, sign_in.asks_for_code) {
-            (None, Some(asks)) if self.text.contains(asks) => Waits::ForCode(None),
-            (None, _) => Waits::Elsewhere,
-            (Some((answer, printed)), Some(asks)) => match printed.rfind(asks) {
-                // The question again, with no answer behind it.
-                Some(at) if !printed[at..].contains('\n') && !printed[at..].trim_end().ends_with(&answer.typed) => {
-                    Waits::ForCode(reason(&printed[..at], &answer.typed))
-                }
-                _ => Waits::Verifying,
-            },
-            (Some(_), None) => Waits::Verifying,
+        let printed = reply.map_or(self.text.as_str(), |(_, printed)| printed);
+        let last = sign_in.prompts.iter().filter_map(|prompt| Some((printed.rfind(prompt.says)?, prompt))).max_by_key(|(at, _)| *at);
+        match (reply, last) {
+            (None, Some((_, prompt))) => Waits::ForLine { prompt, refused: None },
+            (None, None) => Waits::Elsewhere,
+            // A question, with no answer behind it. It is a refusal only where
+            // the same one was answered.
+            (Some((answer, _)), Some((at, prompt))) if !printed[at..].contains('\n') && !printed[at..].trim_end().ends_with(&answer.typed) => {
+                let again = answer.to == Some(prompt);
+                Waits::ForLine { prompt, refused: again.then(|| reason(&printed[..at], &answer.typed)).flatten() }
+            }
+            (Some(_), _) => Waits::Verifying,
         }
     }
 }
@@ -367,15 +387,16 @@ fn interrupted() -> Progress {
         url: None,
         code: None,
         refused: None,
+        asks: None,
         choice: None,
         said: "The sign-in was interrupted. Start again.".into(),
         standing: None,
     }
 }
 
-/// Run the provider's own sign-in on this account.
+/// Run the provider's own sign-in on this account, once its program is here.
 fn begin(cli: &'static dyn CliAdapter, account: &Account, then: SignedIn) -> Result<Arc<Attempt>, String> {
-    let sign_in = cli.accounts().or_refuse()?.sign_in();
+    cli.accounts().or_refuse()?;
     // The directory has to be there before the program is told to keep an
     // identity in it, or the first thing it does is fail to write. The
     // system account names no directory and needs none made.
@@ -384,6 +405,22 @@ fn begin(cli: &'static dyn CliAdapter, account: &Account, then: SignedIn) -> Res
             format!("The account's folder could not be created at {}: {why}", added.folder.display())
         })?;
     }
+    let attempt = Arc::new(Attempt {
+        cli,
+        said: Arc::default(),
+        terminal: Mutex::new(None),
+        stop: Notify::new(),
+        end: watch::channel(None).0,
+    });
+    let running = provider_cli::to_fetch(cli).is_none().then(|| open(&attempt, account)).transpose()?;
+    tokio::spawn(see_through(Arc::clone(&attempt), account.clone(), running, then));
+    Ok(attempt)
+}
+
+/// Start the program of a sign-in.
+fn open(attempt: &Attempt, account: &Account) -> Result<Running, String> {
+    let cli = attempt.cli;
+    let sign_in = cli.accounts().or_refuse()?.sign_in();
     let mut run = Run::new(cli)?;
     // Colour is what the reading below has to undo, and nothing here draws
     // it. Most programs take the hint.
@@ -421,19 +458,22 @@ fn begin(cli: &'static dyn CliAdapter, account: &Account, then: SignedIn) -> Res
     };
     drop(pair.slave);
 
-    let said = Arc::new(Mutex::new(Said::default()));
-    let attempt = Arc::new(Attempt {
-        cli,
-        said: Arc::clone(&said),
-        typing: Mutex::new(typing),
-        stop: Notify::new(),
-        end: watch::channel(None).0,
-        _terminal: Mutex::new(pair.master),
-    });
-    let running = Running { child, silent: drain(reader, said), after };
-    tokio::spawn(see_through(Arc::clone(&attempt), account.clone(), running, then));
-    Ok(attempt)
+    if let Ok(mut terminal) = attempt.terminal.lock() {
+        *terminal = Some(Terminal { typing, _master: pair.master });
+    }
+    Ok(Running { child, silent: drain(reader, Arc::clone(&attempt.said)), after })
 }
+
+/// Download the program of a sign-in, then start it.
+async fn fetched(attempt: &Attempt, account: &Account) -> Result<Running, String> {
+    tokio::select! {
+        () = attempt.stop.notified() => return Err(CANCELLED.into()),
+        fetched = provider_cli::fetch(attempt.cli) => fetched?,
+    }
+    open(attempt, account)
+}
+
+const CANCELLED: &str = "The sign-in was cancelled.";
 
 /// The program of a sign-in, and what is left to do when it ends.
 struct Running {
@@ -445,7 +485,15 @@ struct Running {
 
 /// Follow a sign-in to its end, and tell how it ended once everything that
 /// belongs to it is done.
-async fn see_through(attempt: Arc<Attempt>, account: Account, mut running: Running, then: SignedIn) {
+async fn see_through(attempt: Arc<Attempt>, account: Account, running: Option<Running>, then: SignedIn) {
+    let started = match running {
+        Some(running) => Ok(running),
+        None => fetched(&attempt, &account).await,
+    };
+    let mut running = match started {
+        Ok(running) => running,
+        Err(why) => return attempt.fail(&why),
+    };
     let worked = match ended(&attempt, &mut running.child).await {
         Ok(true) => {
             let _ = tokio::time::timeout(LAST_WORDS_WITHIN, running.silent).await;
@@ -472,10 +520,12 @@ async fn see_through(attempt: Arc<Attempt>, account: Account, mut running: Runni
         Ok(None) => Ok(End::Failed),
         Err(why) => Err(why),
     };
-    attempt.end.send_replace(Some(end.unwrap_or_else(|why| {
-        attempt.add(&why);
-        End::Failed
-    })));
+    match end {
+        Ok(end) => {
+            attempt.end.send_replace(Some(end));
+        }
+        Err(why) => attempt.fail(&why),
+    }
 }
 
 /// Wait for the program to end, and tell whether it says that it worked. The
@@ -485,7 +535,7 @@ async fn ended(attempt: &Attempt, child: &mut Box<dyn portable_pty::Child + Send
     tokio::pin!(abandoned);
     loop {
         tokio::select! {
-            () = attempt.stop.notified() => return Err("The sign-in was cancelled.".into()),
+            () = attempt.stop.notified() => return Err(CANCELLED.into()),
             () = &mut abandoned => return Err("The sign-in was not finished in time.".into()),
             () = tokio::time::sleep(LOOK_EVERY) => match child.try_wait() {
                 Ok(None) => {}
@@ -594,11 +644,16 @@ impl Attempt {
     /// Enter a code, or the answer to a choice.
     fn enter(&self, typed: &str) -> Result<(), String> {
         const LOST: &str = "Couldn't send input to the sign-in process.";
-        let mut typing = self.typing.lock().map_err(|_| LOST.to_string())?;
+        let mut terminal = self.terminal.lock().map_err(|_| LOST.to_string())?;
+        let typing = &mut terminal.as_mut().ok_or(LOST)?.typing;
         // Before it is written, because the reply to it may come at once.
         let before = {
             let mut said = self.said.lock().map_err(|_| LOST.to_string())?;
-            let answer = Answer { typed: typed.to_string(), at: said.text.len() };
+            let to = match self.cli.accounts().yes().map(|accounts| said.waits(accounts.sign_in())) {
+                Some(Waits::ForLine { prompt, .. }) => Some(prompt),
+                _ => None,
+            };
+            let answer = Answer { typed: typed.to_string(), to, at: said.text.len() };
             said.answer.replace(answer)
         };
         typing.write_all(format!("{typed}\r").as_bytes()).and_then(|()| typing.flush()).map_err(|why| {
@@ -607,6 +662,12 @@ impl Attempt {
             }
             format!("The answer could not be sent to the sign-in process: {why}")
         })
+    }
+
+    /// End it here, for this reason.
+    fn fail(&self, why: &str) {
+        self.add(why);
+        self.end.send_replace(Some(End::Failed));
     }
 
     /// Add a line of Atelier's own to what the program printed.
@@ -625,12 +686,18 @@ impl Attempt {
     fn progress(&self) -> Progress {
         let end = self.end.borrow().clone();
         let sign_in = self.cli.accounts().yes().map(|accounts| accounts.sign_in());
-        let (said, waits) = match (self.said.lock(), sign_in) {
-            (Ok(said), Some(sign_in)) => (said.text.clone(), said.waits(sign_in)),
-            _ => (String::new(), Waits::Elsewhere),
+        let (said, waits, answered) = match (self.said.lock(), sign_in) {
+            (Ok(said), Some(sign_in)) => (said.text.clone(), said.waits(sign_in), said.answer.as_ref().and_then(|answer| answer.to)),
+            _ => (String::new(), Waits::Elsewhere, None),
         };
         let url = sign_in.and_then(|sign_in| address_in(&said, sign_in.page));
-        let (mut refused, mut choice) = (None, None);
+        let (mut refused, mut asks, mut choice) = (None, None, None);
+        // Until it runs, the user waits for its download.
+        let downloads = self.cli.managed().filter(|_| end.is_none() && self.terminal.lock().is_ok_and(|terminal| terminal.is_none()));
+        let said = downloads.map_or(said, |managed| {
+            let (what, so_far) = managed.progress();
+            format!("{what} ({so_far})")
+        });
         let state = match (&end, waits) {
             (Some(End::SignedIn(_)), _) => "signed-in",
             (Some(End::Failed), _) => "failed",
@@ -639,12 +706,17 @@ impl Attempt {
                 "choose"
             }
             // Until it asks for the code there is nothing to hand it to.
-            (None, Waits::ForCode(why)) => {
+            (None, Waits::ForLine { prompt, refused: why }) => {
                 refused = why;
+                asks = prompt.field.as_ref();
                 "paste-the-code"
             }
-            (None, Waits::Verifying) => "verifying",
+            (None, Waits::Verifying) => {
+                asks = answered.and_then(|prompt| prompt.field.as_ref());
+                "verifying"
+            }
             (None, Waits::Elsewhere) if url.is_some() => "open-the-link",
+            (None, Waits::Elsewhere) if downloads.is_some() => "downloading",
             (None, Waits::Elsewhere) => "starting",
         };
         Progress {
@@ -652,6 +724,7 @@ impl Attempt {
             url,
             code: sign_in.and_then(|sign_in| (sign_in.one_time_code)(&said)),
             refused,
+            asks,
             choice,
             said: said.trim().to_string(),
             standing: match end {
@@ -666,20 +739,22 @@ impl Attempt {
 mod tests {
     use super::*;
 
+    const CODE: Prompt = Prompt::code("Paste code");
+    const KEY: Prompt = Prompt { says: "Paste key", field: Some(Field { label: "Key", placeholder: "k-…", secret: true, link: None }) };
     const SIGN_IN: SignIn = SignIn {
         args: &[],
         prepare: None,
         page: "https://",
         one_time_code: |_| None,
-        asks_for_code: Some("Paste code"),
+        prompts: &[CODE, KEY],
         choice: |said| said.ends_with("Which one? ").then(|| Choice { question: "Which one?".into(), options: vec![] }),
     };
 
     fn answered(typed: &str) -> Said {
         let mut said = Said::default();
         said.print("Open https://example.com/\nPaste code > ");
-        assert_eq!(said.waits(&SIGN_IN), Waits::ForCode(None));
-        said.answer = Some(Answer { typed: typed.into(), at: said.text.len() });
+        assert_eq!(said.waits(&SIGN_IN), Waits::ForLine { prompt: &CODE, refused: None });
+        said.answer = Some(Answer { typed: typed.into(), to: Some(&CODE), at: said.text.len() });
         said
     }
 
@@ -700,7 +775,14 @@ mod tests {
         said.print("\nPaste code > my-code");
         assert_eq!(said.waits(&SIGN_IN), Waits::Verifying);
         said.print("\nThat is not a code.\nCopy all of it.\n\nPaste code > ");
-        assert_eq!(said.waits(&SIGN_IN), Waits::ForCode(Some("That is not a code. Copy all of it.".into())));
+        assert_eq!(said.waits(&SIGN_IN), Waits::ForLine { prompt: &CODE, refused: Some("That is not a code. Copy all of it.".into()) });
+    }
+
+    #[test]
+    fn another_question_after_an_answer_is_no_refusal() {
+        let mut said = answered("my-code");
+        said.print("\nThe account needs a key.\nPaste key > ");
+        assert_eq!(said.waits(&SIGN_IN), Waits::ForLine { prompt: &KEY, refused: None });
     }
 
     #[test]
@@ -710,7 +792,7 @@ mod tests {
         assert!(said.text.len() <= KEEP_LAST && said.text.starts_with('…'));
         assert_eq!(said.waits(&SIGN_IN), Waits::Verifying);
         said.print("\nPaste code > ");
-        assert!(matches!(said.waits(&SIGN_IN), Waits::ForCode(Some(_))));
+        assert!(matches!(said.waits(&SIGN_IN), Waits::ForLine { refused: Some(_), .. }));
     }
 
     #[test]

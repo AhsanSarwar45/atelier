@@ -188,7 +188,7 @@ pub struct AcpNormalizer {
     /// from that ({@link AcpNormalizer::on_record}).
     reports: HashMap<String, Report>,
     cumulative_usage: TokenTally,
-    agent_usage_tokens: HashMap<String, i64>,
+    agent_usage: HashMap<String, TokenTally>,
 }
 
 impl Default for AcpNormalizer {
@@ -250,7 +250,7 @@ impl Default for AcpNormalizer {
             chat: None,
             reports: HashMap::new(),
             cumulative_usage: TokenTally::default(),
-            agent_usage_tokens: HashMap::new(),
+            agent_usage: HashMap::new(),
         }
     }
 }
@@ -386,27 +386,27 @@ impl AcpNormalizer {
             .or_else(|| raw["usage"].is_object().then(|| (TokenTally::prompt(&raw["usage"]), "acp-prompt")))
     }
 
-    fn add_agent_usage(
-        &mut self,
-        agent_id: &str,
-        tokens: i64,
-        included_in_prompt_usage: bool,
-    ) -> bool {
-        let tokens = tokens.max(0);
-        let previous = self
-            .agent_usage_tokens
-            .entry(agent_id.to_string())
-            .or_default();
-        if tokens <= *previous {
+    /// Whether the chat's total grew by what a subagent used so far.
+    fn add_agent_usage(&mut self, agent_id: &str, usage: &AgentUsage) -> bool {
+        let now = TokenTally { total: usage.tokens.max(0), ..usage.kinds.clone() };
+        let previous = self.agent_usage.entry(agent_id.to_string()).or_default();
+        if now.total <= previous.total {
             return false;
         }
-        let delta = tokens - *previous;
-        *previous = tokens;
-        if !included_in_prompt_usage {
-            self.cumulative_usage.total = self.cumulative_usage.total.saturating_add(delta);
+        let new = now.since(previous);
+        *previous = now;
+        self.cumulative_usage.delegated = self.cumulative_usage.delegated.saturating_add(new.total);
+        if !usage.in_prompt_usage {
+            self.cumulative_usage.add(&new);
         }
-        self.cumulative_usage.delegated = self.cumulative_usage.delegated.saturating_add(delta);
-        !included_in_prompt_usage
+        !usage.in_prompt_usage
+    }
+
+    /// The same, as the event that tells the chat.
+    fn agent_cost(&mut self, session_id: &str, provider: &str, raw: &Value, agent_id: &str, usage: &AgentUsage) -> Option<Event> {
+        self.add_agent_usage(agent_id, usage).then(|| {
+            self.envelope(session_id, provider, raw, json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}))
+        })
     }
 
     /// Replace the negotiated catalogues, keeping the ones the agent announces
@@ -950,6 +950,9 @@ impl AcpNormalizer {
         }
         if let Some(note) = &said.note {
             events.push(self.opaque_note(session_id, provider, raw, &note.kind, note.text.clone(), &note.body));
+        }
+        if let Some(text) = &said.notice {
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"notice","text":text,"family":"background","audience":"you"})));
         }
         if let Some(standing) = said.standing {
             events.extend(self.agent_standing(session_id, provider, raw, standing));
@@ -1835,10 +1838,8 @@ impl AcpNormalizer {
             self.runs.remove(call);
         }
         events.push(self.envelope(session_id, provider, raw, event));
-        if over && self.add_agent_usage(call, usage.tokens, usage.in_prompt_usage) {
-            events.push(self.envelope(session_id, provider, raw, json!({
-                "type":"cost", "cost":self.cumulative_usage.value(), "source":"acp-subagent"
-            })));
+        if over {
+            events.extend(self.agent_cost(session_id, provider, raw, call, usage));
         }
         events
     }
@@ -2150,15 +2151,9 @@ impl AcpNormalizer {
                     if self.subagent_tools.contains(&id) && (said.in_background || said.ends_with_turn) {
                         self.deferred_agents.entry(id.clone()).or_default();
                     } else if self.subagent_tools.remove(&id) {
-                        let AgentUsage { seconds, tokens, calls, model, in_prompt_usage } = said.usage.clone().unwrap_or_default();
-                        if self.add_agent_usage(&id, tokens, in_prompt_usage) {
-                            events.push(self.envelope(
-                                session_id,
-                                provider,
-                                raw,
-                                json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                            ));
-                        }
+                        let usage = said.usage.clone().unwrap_or_default();
+                        events.extend(self.agent_cost(session_id, provider, raw, &id, &usage));
+                        let AgentUsage { seconds, tokens, calls, model, .. } = usage;
                         let state = if status == "completed" { "done" } else { "failed" };
                         self.agent_reports
                             .insert(id.clone(), (state.to_string(), summary.clone()));
@@ -2372,17 +2367,19 @@ impl AcpNormalizer {
                         ),
                     );
                 }
-                vec![self.envelope(
-                    session_id,
-                    provider,
-                    raw,
-                    json!({
-                        "type":"agent.finished", "agentId":update["asyncTaskId"],
-                        "state":state, "result":summary,
-                        "seconds":0, "tokens":0, "calls":0, "model":Value::Null,
-                        "acp":update
-                    }),
-                )]
+                let usage = said.usage.clone().unwrap_or_default();
+                let mut event = json!({
+                    "type":"agent.finished", "agentId":update["asyncTaskId"],
+                    "state":state, "result":summary,
+                    "seconds":usage.seconds, "tokens":usage.tokens, "calls":usage.calls, "model":usage.model,
+                    "acp":said.kept.as_ref().unwrap_or(update)
+                });
+                if let Some(workflow) = &said.workflow {
+                    event["workflow"] = workflow.clone();
+                }
+                let task = update["asyncTaskId"].as_str().unwrap_or_default();
+                let cost = self.agent_cost(session_id, provider, raw, task, &usage);
+                cost.into_iter().chain([self.envelope(session_id, provider, raw, event)]).collect()
             }
             Some("subagent_spawned") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default().to_string();
@@ -2435,7 +2432,9 @@ impl AcpNormalizer {
             }
             Some("subagent_state_update") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default();
-                let AgentUsage { seconds, tokens, calls, model, in_prompt_usage: included } = said.usage.clone().unwrap_or_default();
+                let usage = said.usage.clone().unwrap_or_default();
+                let cost = self.agent_cost(session_id, provider, raw, child, &usage);
+                let AgentUsage { seconds, tokens, calls, model, .. } = usage;
                 let state = match update["state"].as_str() {
                     Some("completed") => "done",
                     Some("cancelled") => "stopped",
@@ -2443,13 +2442,7 @@ impl AcpNormalizer {
                     _ => "running",
                 };
                 if state == "running" {
-                    let mut events = Vec::new();
-                    if self.add_agent_usage(child, tokens, included) {
-                        events.push(self.envelope(
-                            session_id, provider, raw,
-                            json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                        ));
-                    }
+                    let mut events = Vec::from_iter(cost);
                     events.push(self.envelope(session_id, provider, raw, json!({
                         "type":"agent.progress","agentId":child,"seconds":seconds,"tokens":tokens,"calls":calls,
                         "doing":update["detail"].as_str().unwrap_or("Working"),"state":"running","acp":update
@@ -2472,13 +2465,7 @@ impl AcpNormalizer {
                         child.to_string(),
                         (state.to_string(), said.clone().unwrap_or_default()),
                     );
-                    let mut events = Vec::new();
-                    if self.add_agent_usage(child, tokens, included) {
-                        events.push(self.envelope(
-                            session_id, provider, raw,
-                            json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                        ));
-                    }
+                    let mut events = Vec::from_iter(cost);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2504,25 +2491,17 @@ impl AcpNormalizer {
             }
             Some("subagent_usage_update") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default();
-                let usage = &update["usage"];
-                let tokens = usage["tokens"].as_i64().unwrap_or_default().max(0);
-                let included = usage["includedInPromptUsage"].as_bool().unwrap_or(false);
-                let mut events = Vec::new();
-                if self.add_agent_usage(child, tokens, included) {
-                    events.push(self.envelope(
-                        session_id, provider, raw,
-                        json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                    ));
-                }
+                let usage = AgentUsage::read(&update["usage"]);
+                let mut events = Vec::from_iter(self.agent_cost(session_id, provider, raw, child, &usage));
                 events.push(self.envelope(
                     session_id,
                     provider,
                     raw,
                     json!({
                         "type":"agent.progress", "agentId":child,
-                        "seconds":usage["seconds"].as_i64().unwrap_or_default().max(0),
-                        "tokens":tokens,
-                        "calls":usage["calls"].as_i64().unwrap_or_default().max(0),
+                        "seconds":usage.seconds,
+                        "tokens":usage.tokens,
+                        "calls":usage.calls,
                         "finalUsage":true, "acp":update
                     }),
                 ));
@@ -2646,7 +2625,7 @@ impl AcpNormalizer {
         }
         let mut counted = false;
         for (agent, Report { usage, .. }) in &reports {
-            counted |= self.add_agent_usage(agent, usage.tokens, usage.in_prompt_usage);
+            counted |= self.add_agent_usage(agent, usage);
         }
         if counted {
             events.push(self.envelope(session_id, provider, raw, json!({
@@ -4666,6 +4645,33 @@ mod tests {
         assert_eq!(finished["type"], "agent.finished");
         assert_eq!(finished["state"], "done");
         assert_eq!(finished["result"], "Built");
+    }
+
+    /// The kinds of tokens are added up too, a subagent that runs again is
+    /// counted once, and so is a workflow that ends after its call.
+    #[test]
+    fn what_subagents_and_workflows_used_is_part_of_the_chats_tokens() {
+        let mut normalizer = AcpNormalizer::default();
+        let mut cost = |update: Value| {
+            let events = normalizer.update("local", "deepseek", &json!({"sessionId":"remote","update":update}));
+            let events: Vec<_> = events.iter().map(|event| serde_json::to_value(event).unwrap()).collect();
+            let of = |kind: &str| events.iter().find(|event| event["type"] == kind).cloned().unwrap_or_default();
+            (of("cost")["cost"].clone(), of("agent.finished"))
+        };
+        let used = |fresh: i64, cached: i64| json!({"atelier.dev/usage":{
+            "seconds":4, "tokens":fresh + cached + 20, "calls":2, "model":"some-model", "includedInPromptUsage":false,
+            "inputTokens":fresh, "cachedReadTokens":cached, "outputTokens":20, "totalTokens":fresh + cached + 20}});
+        cost(json!({"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"reader","task":"Read"}));
+        let ended = |usage: Value| json!({"sessionUpdate":"subagent_state_update","subagentSessionId":"child","state":"completed","_meta":usage});
+        let (first, _) = cost(ended(used(100, 50)));
+        assert_eq!((&first["input"], &first["cacheRead"], &first["total"], &first["delegated"]), (&json!(100), &json!(50), &json!(170), &json!(170)));
+        let (again, _) = cost(ended(used(130, 60)));
+        assert_eq!((&again["input"], &again["cacheRead"], &again["output"], &again["total"]), (&json!(130), &json!(60), &json!(20), &json!(210)));
+
+        cost(json!({"sessionUpdate":"async_task_spawned","asyncTaskId":"run","taskType":"workflow","name":"look"}));
+        let (all, run) = cost(json!({"sessionUpdate":"async_task_state_update","asyncTaskId":"run","state":"completed","_meta":used(10, 0)}));
+        assert_eq!((&all["total"], &all["delegated"]), (&json!(240), &json!(240)));
+        assert_eq!((&run["tokens"], &run["calls"], &run["model"]), (&json!(30), &json!(2), &json!("some-model")));
     }
 
     /// One command, told in four messages, put back together as one terminal.

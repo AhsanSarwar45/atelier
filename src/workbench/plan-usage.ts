@@ -53,6 +53,13 @@ export interface PlanCredits {
   remaining: number | null;
 }
 
+/** Money an account that is paid in advance has left. */
+export interface Balance {
+  left: number;
+  /** ISO 4217, such as `USD`. */
+  currency: string;
+}
+
 /** What the machine's own record says the spend went on. */
 export interface Driving {
   /** `day` is the last 24 hours; `week` the last seven days. */
@@ -108,7 +115,7 @@ export interface ResetOutcome {
 /** All plan usage, as the app holds it. */
 export interface PlanUsage {
   /**
-   * False on an API key or a cloud account: anywhere a plan is not what pays. Everything below is then empty, and the app draws no chip
+   * False where there is nothing to read, as on a cloud account. Everything below is then empty, and the app draws no chip
    * rather than a zero, because a zero there reads as "nothing spent".
    */
   available: boolean;
@@ -117,6 +124,8 @@ export interface PlanUsage {
   /** Every limit of the account, in the order the provider lists them. */
   windows: PlanWindow[];
   credits: PlanCredits | null;
+  /** One for each currency, on an account that is paid in advance. */
+  balances: Balance[];
   driving: Driving[];
   /** Usage resets the account holds, or null when the provider did not say. */
   resets: PlanResets | null;
@@ -130,6 +139,7 @@ export const NOTHING_KNOWN: PlanUsage = {
   plan: null,
   windows: [],
   credits: null,
+  balances: [],
   driving: [],
   resets: null,
   at: '',
@@ -154,6 +164,16 @@ export function moneyReads(amount: number, currency: string | null): string {
     }
   }
   return amount.toFixed(2);
+}
+
+/** A balance as money: `$12.50`. */
+export function balanceReads({ left, currency }: Balance): string {
+  return moneyReads(left, currency);
+}
+
+/** Only an empty balance stops an answer. */
+export function balanceSeverity({ left }: Balance): Severity {
+  return left > 0 ? 'normal' : 'critical';
 }
 
 /** What is known of the credits: `Off`, `20% used · $4.00 of $20.00`, `1,234 left`. */
@@ -226,9 +246,9 @@ export function chipWindows(windows: PlanWindow[]): PlanWindow[] {
   return fullest ? [fullest] : [];
 }
 
-/** A window's name inside a sentence: `this week`. */
+/** A label inside a sentence: `this week`, and `API key` as it is. */
 export function inSentence(label: string): string {
-  return label.charAt(0).toLowerCase() + label.slice(1);
+  return label.replace(/^\p{Lu}(?!\p{Lu})/u, (first) => first.toLowerCase());
 }
 
 /**

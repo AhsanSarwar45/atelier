@@ -31,6 +31,7 @@ pub mod managed;
 pub mod mcp;
 pub mod models;
 pub mod one_shot;
+pub mod patch;
 pub mod plain;
 pub mod plugins;
 pub mod project_code;
@@ -233,12 +234,24 @@ pub fn can_run(cli: &dyn CliAdapter) -> Result<(), String> {
     }
 }
 
+/// What Atelier has to download before the provider's program can run.
+pub fn to_fetch(cli: &dyn CliAdapter) -> Option<&'static managed::Managed> {
+    cli.managed().filter(|managed| managed.installed().is_none())
+}
+
 /// Before the provider's program runs: download it, where Atelier does that
 /// and it is not here yet.
 pub async fn fetch(cli: &dyn CliAdapter) -> Result<(), String> {
-    match cli.managed() {
+    match to_fetch(cli) {
         Some(managed) => managed.fetch().await,
         None => Ok(()),
+    }
+}
+
+/// Bring the programs Atelier downloaded to the versions it names now.
+pub async fn keep_current() {
+    for managed in all().iter().filter_map(|cli| cli.managed()) {
+        managed.keep_current().await;
     }
 }
 

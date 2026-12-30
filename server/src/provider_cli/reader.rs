@@ -95,6 +95,9 @@ pub struct Said {
     pub outlives_turn: Option<LeftRunning>,
     pub terminal: Option<Terminal>,
     pub usage: Option<AgentUsage>,
+    /// Something about this chat the user should know, such as what the agent
+    /// cannot do on this computer.
+    pub notice: Option<String>,
     /// A finished subagent runs again.
     pub resumed: bool,
     /// The kind of background task, where the agent has its own word for a
@@ -210,10 +213,25 @@ pub struct Exit {
 pub struct AgentUsage {
     pub seconds: i64,
     pub tokens: i64,
+    /// The same tokens by kind, where the agent tells them apart.
+    pub kinds: TokenTally,
     pub calls: i64,
     pub model: Value,
     /// The tokens are also counted with the chat's own prompt.
     pub in_prompt_usage: bool,
+}
+
+impl AgentUsage {
+    pub fn read(usage: &Value) -> Self {
+        Self {
+            seconds: count(usage, "seconds"),
+            tokens: count(usage, "tokens"),
+            kinds: TokenTally::prompt(usage),
+            calls: count(usage, "calls"),
+            model: usage["model"].clone(),
+            in_prompt_usage: usage["includedInPromptUsage"].as_bool().unwrap_or(false),
+        }
+    }
 }
 
 /// What a subagent answered, and what it used for that.
@@ -323,13 +341,7 @@ pub fn shared(update: &Value) -> Said {
         printed: output.and_then(|row| row["data"].as_str()).map(str::to_string),
         exit: exit.map(|row| Exit { code: row["exit_code"].clone(), signal: row["signal"].clone() }),
     });
-    let usage = Some(&meta["atelier.dev/usage"]).filter(|usage| usage.is_object()).map(|usage| AgentUsage {
-        seconds: count(usage, "seconds"),
-        tokens: count(usage, "tokens"),
-        calls: count(usage, "calls"),
-        model: usage["model"].clone(),
-        in_prompt_usage: usage["includedInPromptUsage"].as_bool().unwrap_or(false),
-    });
+    let usage = Some(&meta["atelier.dev/usage"]).filter(|usage| usage.is_object()).map(AgentUsage::read);
     let turn = match (meta["atelier"]["turnPhase"].as_str(), meta["atelier"]["cycle"].as_str()) {
         (Some("waiting_for_agents"), _) => Some(Turn::WaitsForAgents),
         (_, Some("running")) => Some(Turn::Began),
@@ -432,6 +444,20 @@ impl TokenTally {
         self.cache_read = self.cache_read.saturating_add(next.cache_read);
         self.cache_write = self.cache_write.saturating_add(next.cache_write);
         self.delegated = self.delegated.saturating_add(next.delegated);
+    }
+
+    /// What came after `before`, an earlier count of the same thing.
+    pub fn since(&self, before: &Self) -> Self {
+        let more = |now: i64, before: i64| now.saturating_sub(before).max(0);
+        Self {
+            input: more(self.input, before.input),
+            output: more(self.output, before.output),
+            total: more(self.total, before.total),
+            thinking: more(self.thinking, before.thinking),
+            cache_read: more(self.cache_read, before.cache_read),
+            cache_write: more(self.cache_write, before.cache_write),
+            delegated: more(self.delegated, before.delegated),
+        }
     }
 
     pub fn value(&self) -> Value {

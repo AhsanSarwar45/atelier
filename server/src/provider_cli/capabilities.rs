@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
+use serde::Serialize;
 use serde_json::Value;
 
 use super::account::{Account, Run, Standing};
@@ -55,6 +56,37 @@ pub trait Accounts: Send + Sync {
     fn confirm_every_start(&self) -> bool;
 }
 
+/// A line the program waits for during a sign-in.
+#[derive(Debug, PartialEq)]
+pub struct Prompt {
+    /// What it prints while it waits.
+    pub says: &'static str,
+    /// The field for the line, or `None` for the code the page hands out.
+    pub field: Option<Field>,
+}
+
+impl Prompt {
+    pub const fn code(says: &'static str) -> Self {
+        Self { says, field: None }
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Field {
+    pub label: &'static str,
+    pub placeholder: &'static str,
+    /// It is hidden while it is typed.
+    pub secret: bool,
+    /// The page where the user finds what to enter.
+    pub link: Option<Link>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Link {
+    pub label: &'static str,
+    pub url: &'static str,
+}
+
 /// The program's own sign-in. It runs in a terminal, because a program may
 /// print nothing and read nothing without one.
 pub struct SignIn {
@@ -66,8 +98,8 @@ pub struct SignIn {
     pub page: &'static str,
     /// The one-time code to enter on that page, in what it prints.
     pub one_time_code: fn(&str) -> Option<String>,
-    /// What it prints when it waits for a code from that page.
-    pub asks_for_code: Option<&'static str>,
+    /// The lines it may wait for: a code from that page, or something else.
+    pub prompts: &'static [Prompt],
     /// The question it waits on in what it printed, where it has the user
     /// choose something before the sign-in is complete.
     pub choice: fn(&str) -> Option<Choice>,
@@ -102,12 +134,18 @@ pub enum SignOut {
 }
 
 /// The question who is signed in.
-pub struct Who {
-    pub args: &'static [&'static str],
-    /// It answers in full only in a terminal.
-    pub in_a_terminal: bool,
-    /// Read what it printed about this account, on both its outputs.
-    pub read: fn(&str, &Account) -> Standing,
+pub enum Who {
+    /// The program answers it.
+    Program {
+        args: &'static [&'static str],
+        /// It answers in full only in a terminal.
+        in_a_terminal: bool,
+        /// Read what it printed about this account, on both its outputs.
+        read: fn(&str, &Account) -> Standing,
+    },
+    /// The account's folder answers it, for a program that does not say or
+    /// that may not be on this computer yet.
+    Folder(fn(&Path) -> Standing),
 }
 
 /// The API the provider's agent sends its requests to, where the user can

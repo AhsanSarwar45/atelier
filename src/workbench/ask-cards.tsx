@@ -101,6 +101,7 @@ export const PermissionCard = memo(function PermissionCard({
   allowText,
   secret,
   href,
+  reason,
   chosen,
   chosenBy,
   sentBy,
@@ -117,6 +118,8 @@ export const PermissionCard = memo(function PermissionCard({
   allowText?: boolean;
   secret?: boolean;
   href?: string;
+  /** Why the agent needs it, in its own words. */
+  reason?: string;
   chosen: string | null;
   chosenBy?: typeof ANSWERED_BY_APP;
   sentBy?: string | null;
@@ -198,6 +201,7 @@ export const PermissionCard = memo(function PermissionCard({
   // it in mono, as though the second line were the file it was about
   // (bw-t26l.20). Agents that do send a bare tool name still get both.
   const detail = title !== toolName && <AskedFor title={title} />;
+  const why = reason && <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">{reason}</p>;
   const link = href && (
     <p className="mt-2 break-all text-xs">
       <Button mode="link" underlined="solid" size="inherit" asChild>
@@ -209,6 +213,10 @@ export const PermissionCard = memo(function PermissionCard({
     <Button
       key={o.id}
       size="sm"
+      // An answer can name the whole command it always allows. The card shows
+      // that command in full, so the button stops at two lines of it.
+      autoHeight
+      className="max-w-full whitespace-normal py-1 text-left"
       // The refusal is drawn as the quiet one. Asking whether the kind
       // was "deny" was asking about a word ACP does not use, so on every
       // real card the No button came out styled exactly like the Yes
@@ -225,7 +233,7 @@ export const PermissionCard = memo(function PermissionCard({
       data-ask-kind={o.kind}
       onClick={() => send({ type: 'ask.answer', sessionId, askId, optionId: o.id })}
     >
-      {o.label}
+      <span className="line-clamp-2 [overflow-wrap:anywhere]">{o.label}</span>
     </Button>
   ));
   const typed = allowText && (
@@ -251,7 +259,7 @@ export const PermissionCard = memo(function PermissionCard({
 
   if (says !== undefined) {
     return (
-      <PinRow says={says} detail={(from || detail || link) && <>{from}{detail}{link}</>} actions={buttons.length > 0 && buttons}>
+      <PinRow says={says} detail={(from || detail || why || link) && <>{from}{detail}{why}{link}</>} actions={buttons.length > 0 && buttons}>
         {typed && <div className="flex">{typed}</div>}
         <AnswerError>{error}</AnswerError>
       </PinRow>
@@ -273,6 +281,7 @@ export const PermissionCard = memo(function PermissionCard({
         <ItemTime at={at} />
       </div>
       {detail && <div className="mt-0.5">{detail}</div>}
+      {why}
       {link}
       <div className="mt-3 flex flex-wrap gap-2">
         {buttons}

@@ -45,6 +45,10 @@ impl Usage for Codex {
         None
     }
 
+    fn limits(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
     fn breakdown(&self) -> Support<dyn Breakdown> {
         Support::No("Codex does not say what the usage was spent on.")
     }
@@ -143,6 +147,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
             enabled: plan["credits"]["hasCredits"] == true || plan["credits"]["unlimited"] == true,
             ..PlanCredits::default()
         }),
+        balances: vec![],
         driving: vec![],
         resets: resets(&raw["rateLimitResetCredits"]),
         at,

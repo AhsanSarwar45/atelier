@@ -16,7 +16,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 
-import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Eye, Grid3x3, Hand, MessageSquare, MessagesSquare, RotateCcw, Users, Workflow } from 'lucide-react';
+import { Ban, Bot, Brain, Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, ExternalLink, Eye, Grid3x3, Hand, MessageSquare, MessagesSquare, RotateCcw, Users, Workflow } from 'lucide-react';
 
 import { FILE_BADGE_CLASS, FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { MarkdownBody, type Mentions } from '@/components/markdown-body';
@@ -679,6 +679,16 @@ export const SystemMessageLine = memo(
               sentence names a token, and what it means is that this account
               has to be signed in again (bw-lep5.1). */}
           {NEEDS_SIGNING_IN.has(row.kind) && row.current && <ChatSignIn />}
+          {row.action && row.current && (
+            <div className="mt-1.5 pb-1 font-sans">
+              <Button asChild variant="outline" size="sm">
+                <a href={row.action.href} target="_blank" rel="noreferrer">
+                  <ExternalLink className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  {row.action.label}
+                </a>
+              </Button>
+            </div>
+          )}
           {open &&
             row.lines.map((line, i) => {
               const lineWhen = line.at ? ` · ${whenItAppeared(new Date(line.at).toISOString())}` : '';
@@ -706,6 +716,8 @@ function sameRow(a: MachineRow, b: MachineRow): boolean {
     a.kind === b.kind &&
     a.rank === b.rank &&
     a.current === b.current &&
+    a.action?.href === b.action?.href &&
+    a.action?.label === b.action?.label &&
     a.lines.length === b.lines.length &&
     a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body && line.at === b.lines[i]?.at)
   );

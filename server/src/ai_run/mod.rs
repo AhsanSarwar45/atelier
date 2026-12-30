@@ -347,7 +347,7 @@ fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
     let read = provider_cli::reader_of(provider).failure(message.trim());
     let message = read.as_ref().map_or(message, |read| &read.text).trim();
     let kind = kind.unwrap_or(match read.as_ref().map(|read| read.kind) {
-        Some(Kind::Limit | Kind::RateLimit) => FailureKind::UsageLimit,
+        Some(Kind::Limit | Kind::Balance | Kind::RateLimit) => FailureKind::UsageLimit,
         Some(Kind::SignIn) => FailureKind::SignedOut,
         Some(Kind::ModelUnavailable) => FailureKind::ModelUnavailable,
         Some(Kind::Network | Kind::Overloaded) => FailureKind::Offline,

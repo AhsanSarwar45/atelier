@@ -30,6 +30,8 @@ import { cn } from '@/lib/utils';
 import { usePlanUsage } from '@/workbench/live';
 import { CHIP_GAP } from '@/workbench/model-mode-chips';
 import {
+  balanceReads,
+  balanceSeverity,
   chipReads,
   chipWindows,
   clearsReads,
@@ -464,10 +466,12 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
     request(`/api/workbench/usage?${params}`).catch(() => {});
   }, [hasUsage, provider, profile]);
   const now = new Date();
-  const { windows } = usage;
+  const { windows, balances } = usage;
+  const hasPlan = !hasUsage || typeof can?.usageLimits !== 'string';
+  const title = hasPlan && !balances.length ? 'Plan usage' : 'Usage';
 
   return (
-    <Overlay testId="usage-view" label="Plan usage" onClose={onClose}>
+    <Overlay testId="usage-view" label={title} onClose={onClose}>
       {/* Capped and scrolled inside, as the token panel is: an uncapped box
           runs off the bottom of the window the moment the account has enough
           models to list (bw-3ug7.14). */}
@@ -476,7 +480,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
         data-available={usage.available}
       >
         <div className="flex items-center gap-2 border-b border-border/60 p-4">
-          <h2 className="text-base font-semibold text-foreground">Plan usage</h2>
+          <h2 className="text-base font-semibold text-foreground">{title}</h2>
           {usage.plan && (
             <Badge variant="secondary" appearance="light" size="sm" data-testid="usage-plan">
               {usage.plan}
@@ -496,15 +500,30 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" data-testid="usage-scroll">
-        {windows.length > 0 ? (
+        {windows.length > 0 && (
           <Panel inset="md" className="space-y-3">
             {windows.map((w) => (
               <Window key={w.key} window={w} now={now} />
             ))}
           </Panel>
-        ) : (
+        )}
+
+        {balances.length > 0 && (
+          <Panel inset="md" className="flex items-baseline gap-3 text-sm" data-testid="usage-balance">
+            <h3 className="font-semibold text-foreground">Balance</h3>
+            <span className="ml-auto flex flex-wrap justify-end gap-x-4 font-mono">
+              {balances.map((balance) => (
+                <span key={balance.currency} className={balanceSeverity(balance) === 'critical' ? 'text-danger' : 'text-foreground'}>
+                  {balanceReads(balance)}
+                </span>
+              ))}
+            </span>
+          </Panel>
+        )}
+
+        {windows.length === 0 && balances.length === 0 && (
           <Panel inset="md" className="text-sm text-muted-foreground">
-            {typeof can?.usage === 'string' ? can.usage : 'Plan usage unavailable'}
+            {typeof can?.usage === 'string' ? can.usage : hasPlan ? 'Plan usage unavailable' : 'Balance unavailable'}
           </Panel>
         )}
 
@@ -553,31 +572,49 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
  * (bw-malh.7). The label it announces is the whole sentence, because "wk 22%"
  * read aloud is not a sentence.
  *
+ * An account that is paid in advance has its balance there.
+ *
  * Draws nothing at all when there is no plan behind the account: a chip
  * reading "—%" beside the cost would be a limit the user does not have.
  */
 export function PlanChip({ usage, onOpen }: { usage: PlanUsage; onOpen: () => void }) {
-  const windows = usage.available ? chipWindows(usage.windows) : [];
-  if (windows.length === 0) return null;
+  if (!usage.available) return null;
   const now = new Date();
-  const title = [...windows.map((w) => `${w.label}: ${windowReads(w, now)}`), 'View plan usage'].join('\n');
+  const chips = [
+    ...chipWindows(usage.windows).map((w) => ({
+      key: w.key,
+      reads: chipReads(w),
+      says: `${w.label}: ${windowReads(w, now)}`,
+      percent: w.percent,
+      severity: w.severity,
+    })),
+    ...usage.balances.map((balance) => ({
+      key: `balance-${balance.currency}`,
+      reads: balanceReads(balance),
+      says: `Balance: ${balanceReads(balance)}`,
+      percent: null,
+      severity: balanceSeverity(balance),
+    })),
+  ];
+  if (chips.length === 0) return null;
+  const title = [...chips.map((chip) => chip.says), usage.windows.length ? 'View plan usage' : 'View usage'].join('\n');
   return (
     <span className={cn('flex items-center', CHIP_GAP)} data-testid="plan-chips">
-      {windows.map((w) => (
-        <Tooltip key={w.key} label={title}>
-          <Badge variant={severityVariant(w.severity)} appearance="light" size="sm">
+      {chips.map((chip) => (
+        <Tooltip key={chip.key} label={title}>
+          <Badge variant={severityVariant(chip.severity)} appearance="light" size="sm">
             <Button
               type="button"
               variant="foreground"
               size="inherit"
               data-testid="plan-chip"
-              data-window={w.key}
-              data-percent={w.percent ?? ''}
-              data-severity={w.severity}
-              aria-label={`${w.label}: ${windowReads(w, now)}`}
+              data-window={chip.key}
+              data-percent={chip.percent ?? ''}
+              data-severity={chip.severity}
+              aria-label={chip.says}
               onClick={onOpen}
             >
-              {chipReads(w)}
+              {chip.reads}
             </Button>
           </Badge>
         </Tooltip>

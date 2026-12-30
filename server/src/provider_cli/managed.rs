@@ -87,27 +87,33 @@ impl Managed {
     }
 
     /// Have the program on this computer, downloading it if it is missing.
-    /// What arrived of a download that ended early is used by the next one.
-    pub async fn fetch(&self) -> Result<(), String> {
+    /// The download goes on when nobody waits for it any more, and what
+    /// arrived of one that ended early is used by the next.
+    pub async fn fetch(&'static self) -> Result<(), String> {
         if self.installed().is_some() {
             return Ok(());
         }
         if let Some(named) = self.named() {
             return Err(format!("{} names {}, which is not a program.", self.variable, named.display()));
         }
-        let _one = self.fetching.one.lock().await;
-        if self.installed().is_some() {
-            return Ok(());
-        }
-        self.fetching.done.store(0, Relaxed);
-        self.download().await.map_err(|why| format!("{} could not be downloaded. {}.", self.name, why.trim_end_matches('.')))
+        let fetched = tokio::spawn(async move {
+            let _one = self.fetching.one.lock().await;
+            if self.installed().is_some() {
+                return Ok(());
+            }
+            self.fetching.done.store(0, Relaxed);
+            self.download().await
+        });
+        fetched.await.unwrap_or_else(|error| Err(error.to_string()))
+            .map_err(|why| format!("{} could not be downloaded. {}.", self.name, why.trim_end_matches('.')))
     }
 
-    /// What someone who waits for [`Managed::fetch`] is told.
-    pub fn progress(&self) -> String {
+    /// What someone who waits for [`Managed::fetch`] is told: what happens,
+    /// and how far it is.
+    pub fn progress(&self) -> (String, String) {
         let of = |bytes: u64| bytes / 1_000_000;
         let total = self.package().map_or(0, |package| of(package.bytes));
-        format!("Downloading {} ({} of {total} MB)", self.name, of(self.fetching.done.load(Relaxed)))
+        (format!("Downloading {}", self.name), format!("{} of {total} MB", of(self.fetching.done.load(Relaxed))))
     }
 
     /// Add what every start of the program needs.
@@ -117,7 +123,7 @@ impl Managed {
 
     /// Replace the version an earlier Atelier used, so the next chat does not
     /// wait for the new one.
-    pub async fn keep_current(&self) {
+    pub async fn keep_current(&'static self) {
         let Ok(place) = self.place() else { return };
         if self.named().is_some() || earlier(&place).is_empty() {
             return;
@@ -156,7 +162,7 @@ impl Managed {
 
     fn of_this_platform(&self, list: &str) -> Result<Package, String> {
         let here = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-        let packages: Vec<Package> = serde_json::from_str(list).map_err(|error| format!("The list of downloads could not be read: {error}"))?;
+        let packages: Vec<Package> = serde_json::from_str(list).map_err(|error| format!("Couldn't read the list of downloads: {error}"))?;
         packages.into_iter().find(|package| package.platform == here).ok_or_else(|| format!("{} is not available for {here}.", self.name))
     }
 
@@ -199,15 +205,15 @@ fn earlier(place: &Path) -> Vec<PathBuf> {
 /// The program itself is last: once it is there, the rest is too.
 fn unpack(package: &Path, to: &Path, packaged: &str, file: &str) -> Result<(), String> {
     let said = |error: std::io::Error| error.to_string();
-    let read = |error: zip::result::ZipError| format!("The package could not be read: {error}");
-    let mut held = zip::ZipArchive::new(std::fs::File::open(package).map_err(said)?).map_err(read)?;
+    let read = |error: zip::result::ZipError| format!("Couldn't read the package: {error}");
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(package).map_err(said)?).map_err(read)?;
     let program = |path: &str| path.rsplit('/').next().filter(|name| name.starts_with(packaged)).map(String::from);
-    let stem = held.file_names().filter_map(program)
+    let stem = archive.file_names().filter_map(program)
         .map(|name| name.strip_suffix(std::env::consts::EXE_SUFFIX).unwrap_or(&name).to_string())
         .min_by_key(String::len)
         .ok_or("The package holds no program")?;
     let own = format!("{file}{}", std::env::consts::EXE_SUFFIX);
-    let mut kept: Vec<(String, String)> = held.file_names()
+    let mut kept: Vec<(String, String)> = archive.file_names()
         .filter_map(|path| match program(path) {
             Some(name) => Some((path.to_string(), name.replacen(&stem, file, 1))),
             None => path.contains("/licenses/").then(|| Some((path.to_string(), path.rsplit('/').next()?.to_string())))?,
@@ -218,7 +224,7 @@ fn unpack(package: &Path, to: &Path, packaged: &str, file: &str) -> Result<(), S
     for (path, name) in kept {
         let part = to.join("file.part");
         let mut out = std::fs::File::create(&part).map_err(said)?;
-        std::io::copy(&mut held.by_name(&path).map_err(read)?, &mut out).map_err(said)?;
+        std::io::copy(&mut archive.by_name(&path).map_err(read)?, &mut out).map_err(said)?;
         #[cfg(unix)]
         out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(said)?;
         out.sync_all().map_err(said)?;
@@ -248,11 +254,11 @@ mod tests {
     fn the_program_the_files_beside_it_and_the_licenses_are_unpacked() {
         let folder = tempfile::tempdir().unwrap();
         let suffix = std::env::consts::EXE_SUFFIX;
-        let (program, helper) = (format!("m/run/maker-x64{suffix}"), format!("m/run/maker-x64-rg{suffix}"));
-        let package = package(folder.path(), &[&helper, &program, "m/__init__.py", "m.info/licenses/LICENSE"]);
+        let (program, ripgrep) = (format!("m/run/maker-x64{suffix}"), format!("m/run/maker-x64-rg{suffix}"));
+        let package = package(folder.path(), &[&ripgrep, &program, "m/__init__.py", "m.info/licenses/LICENSE"]);
         unpack(&package, folder.path(), "maker-", "ours").unwrap();
         let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
-        assert_eq!((read(&format!("ours{suffix}")), read(&format!("ours-rg{suffix}"))), (program, helper));
+        assert_eq!((read(&format!("ours{suffix}")), read(&format!("ours-rg{suffix}"))), (program, ripgrep));
         assert_eq!(read("LICENSE"), "m.info/licenses/LICENSE");
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 4, "and nothing else but the package");
     }

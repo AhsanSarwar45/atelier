@@ -8,9 +8,10 @@
  * and code shown, its answer polled — is the same wherever it starts, so it
  * lives here once and both places draw it (bw-lep5.1).
  *
- * Nothing here ever sees a password or a token. The provider's own program
- * does the signing in, against its own directory, and this shows the link and
- * the code it printed.
+ * Nothing here ever sees a password or a token of the browser. The provider's
+ * own program does the signing in, against its own directory, and this shows
+ * the link and the code it printed. An API key the user enters goes to that
+ * program too.
  */
 'use client';
 
@@ -29,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { forgetStanding } from '@/workbench/account-standing';
+import { inSentence } from '@/workbench/plan-usage';
 import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
 import { useProviderName } from '@/workbench/providers';
 import { SignInCodeField, SigningIn, SignInPage } from '@/workbench/sign-in-code-field';
@@ -98,6 +100,9 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const watchingProvider = signing?.provider;
   const done = watching === 'signed-in' || watching === 'failed';
   const verifying = handing || watching === 'verifying';
+  const asks = signing?.progress.asks ?? null;
+  // With no page to sign in on, what is asked for is the only step.
+  const entering = typing || (asks !== null && !signing?.progress.url);
   useEffect(() => {
     // Not while an answer is on its way: what is read then is from before it.
     if (!watchingId || !watchingProvider || done || handing) return;
@@ -185,11 +190,11 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               material on a screen that is meant to be used. */}
           <DialogDescription className="sr-only">
             {signing
-              ? `You'll sign in with ${provider}. Atelier never sees your password.`
+              ? `You'll sign in with ${provider}.${asks?.secret ? '' : ' Atelier never sees your password.'}`
               : ''}
           </DialogDescription>
         </DialogHeader>
-        {signing && (!verifying || typing) && (
+        {signing && (verifying ? typing : typing || !entering) && (
           <SignInSteps progress={signing.progress} verifying={verifying} onChoose={(answer) => void hand(answer)} />
         )}
         {/* A program that can take a code asks for one the moment it starts,
@@ -198,7 +203,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
             code they will never be shown sends them looking for one. So the
             box is behind a sentence, for the flows that do hand one over —
             an SSO sign-in, or a browser on another machine. */}
-        {signing?.progress.state === 'paste-the-code' && !typing && !verifying && (
+        {signing?.progress.state === 'paste-the-code' && !entering && !verifying && (
           <Button
             type="button"
             mode="link"
@@ -209,18 +214,20 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
             onClick={() => setTyping(true)}
             data-testid="account-signin-has-code"
           >
-            Enter a sign-in code
+            {asks ? `Enter the ${inSentence(asks.label)}` : 'Enter a sign-in code'}
           </Button>
         )}
-        {signing && !done && typing && (
+        {signing && !done && entering && (
           <SignInCodeField
+            key={asks?.label}
+            asks={asks}
             verifying={verifying}
             refused={undelivered ?? signing.progress.refused ?? null}
             onSubmit={(code) => void hand(code)}
           />
         )}
-        {verifying && !typing && <SigningIn />}
-        {undelivered && !typing && !verifying && (
+        {verifying && !entering && <SigningIn />}
+        {undelivered && !entering && !verifying && (
           <p role="alert" className="break-words text-sm text-danger">
             {undelivered}
           </p>
@@ -306,11 +313,11 @@ function SignInSteps({
       </div>
     );
   }
-  if (progress.state === 'starting' || !progress.url) {
+  if (progress.state === 'downloading' || progress.state === 'starting' || !progress.url) {
     return (
       <p className="flex items-center gap-2 text-sm text-t-muted" data-testid="account-signin-state">
         <Spinner />
-        Starting…
+        {progress.state === 'downloading' ? progress.said : 'Starting…'}
       </p>
     );
   }

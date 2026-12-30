@@ -4,7 +4,7 @@ use super::actor::ChatDb;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
-use super::repository_trust::{self, question::Asking, TrustCheck};
+use super::repository_trust::{self, question::Unstarted, TrustCheck};
 use super::store::{Session, SessionPatch};
 use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
@@ -313,10 +313,11 @@ pub(super) async fn append_state(
     session_id: &str,
     state: &str,
     label: &str,
+    detail: Option<&str>,
 ) -> Result<(), String> {
     let event: Event = serde_json::from_value(json!({
         "type":"session.state", "sessionId":session_id, "seq":0, "at":now(),
-        "state":state, "label":label
+        "state":state, "label":label, "detail":detail
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await?;
@@ -372,7 +373,7 @@ impl SessionFactory for NativeProviderFactory {
             session.state = "idle".into();
             database.create_session(session.clone()).await?;
             append_started(&database, &session, false).await?;
-            append_state(&database, &session.id, "idle", "Usage limit").await?;
+            append_state(&database, &session.id, "idle", "Usage limit", None).await?;
             let stored = database.get_session(session.id.clone()).await?.unwrap_or(session);
             Ok(LaunchedSession {
                 session_id: stored.id.clone(),
@@ -392,7 +393,7 @@ impl SessionFactory for NativeProviderFactory {
                         // Only an unfinished/idle attachment becomes asleep on open.
                         if !matches!(session.state.as_str(), "stopped" | "errored" | "dormant") {
                             session.state = "dormant".into();
-                            append_state(&database, &session.id, "dormant", "Asleep").await?;
+                            append_state(&database, &session.id, "dormant", "Asleep", None).await?;
                         }
                         session
                     }
@@ -407,7 +408,7 @@ impl SessionFactory for NativeProviderFactory {
                             &self.accounts,
                         )?;
                         database.create_session(session.clone()).await?;
-                        append_state(&database, &session.id, "dormant", "Asleep").await?;
+                        append_state(&database, &session.id, "dormant", "Asleep", None).await?;
                         session
                     }
                 };
@@ -479,7 +480,7 @@ impl SessionFactory for NativeProviderFactory {
                 }))
                 .map_err(|error| error.to_string())?;
                 database.append(menu).await?;
-                append_state(&database, &session.id, "idle", "Choose a model").await?;
+                append_state(&database, &session.id, "idle", "Choose a model", None).await?;
                 let stored = database
                     .get_session(session.id.clone())
                     .await?
@@ -495,7 +496,7 @@ impl SessionFactory for NativeProviderFactory {
             let trust = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
             let mut sign_in = None;
             let mut driver: Option<Box<dyn ProviderDriver>> = match trust {
-                TrustCheck::Cleared(cleared) => match super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await {
+                TrustCheck::Cleared(cleared) if provider_cli::to_fetch(cli).is_none() => match super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await {
                     Ok(driver) => {
                         if let Some(notice) = notice {
                             append_notice(&database, &session.id, notice).await?;
@@ -510,12 +511,12 @@ impl SessionFactory for NativeProviderFactory {
                     }
                     Err(refusal) => return Err(refusal.message),
                 },
-                TrustCheck::Ask(question) => {
+                trust => {
                     if create {
                         database.create_session(session.clone()).await?;
                         append_started(&database, &session, false).await?;
                     }
-                    Some(Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?))
+                    Some(Box::new(Unstarted::begin(database.clone(), session.id.clone(), cli, trust, notice).await?))
                 }
             };
             let stored = database
@@ -537,6 +538,9 @@ impl SessionFactory for NativeProviderFactory {
                 (None, _) => {}
             }
             let mut reply = reply(&stored)?;
+            if driver.as_ref().is_some_and(|driver| !driver.has_agent()) {
+                reply["waits"] = json!(true);
+            }
             if let Some(why) = sign_in {
                 reply["signIn"] = json!(why);
             }

@@ -63,7 +63,7 @@ import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
-import { chatState, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
+import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
 import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } from '@/workbench/composer-attachments';
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
@@ -109,6 +109,7 @@ import {
   providerInfo,
   providerIsAvailable,
   providerName,
+  ChatModels,
   useModelName,
   useModelWords,
   useProviderList,
@@ -2300,17 +2301,17 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const external = !isOpenElsewhere || !externalId ? null : externalSessionsStale ? withoutActivity(said) : said;
 
   /**
-   * When the agent started owing an answer. The counting itself is the working
+   * When the agent began what it does now. The counting itself is the working
    * line's own business — a beat here redrew the whole conversation once a
    * second for as long as the agent worked (bw-uiyz.5).
    */
   const [busySince, setBusySince] = useState<number | null>(null);
   useEffect(() => {
-    setBusySince(busy ? Date.now() : null);
+    setBusySince(counting(view.state) ? Date.now() : null);
     // Restarted whenever the WORDS change, not merely the kind of work: two
     // reads in a row are both `running_tool`, and counting from the first would
     // show a one-second read as forty (bw-f1q.17).
-  }, [busy, view.state, view.stateLabel]);
+  }, [view.state, view.stateLabel]);
   /**
    * When the whole turn began — the quiet second number.
    *
@@ -3665,6 +3666,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   );
 
   const shell = (inner: React.ReactNode) => (
+    <ChatModels.Provider value={composer.models}>
     <LiveTasksContext.Provider value={liveTasks}>
     <ComposerPrefillContext.Provider value={sessionId ? prefillComposer : null}>
     {/* The height is the shell's to give: this box fills what the bars left. */}
@@ -3697,6 +3699,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </div>
     </ComposerPrefillContext.Provider>
     </LiveTasksContext.Provider>
+    </ChatModels.Provider>
   );
 
   // A chat that has been asked for but does not yet exist. The click moves the

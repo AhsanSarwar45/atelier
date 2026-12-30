@@ -1154,9 +1154,10 @@ async fn tokens(
     let spend = records::of(&session.provider).and_then(|records| records.spend());
     let record = spend.and_then(|_| records::find(&session.provider, &state.account_dir(&session), session.external_id.as_deref()?));
     let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
-        let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
-        json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+        let delegated = cost["delegated"].as_i64().unwrap_or_default();
+        let own = cost["total"].as_i64().unwrap_or_default() - delegated;
+        json!({"own":{"total":own},"subagents":{"total":delegated},"total":cost,
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":cost,"turns":stats.turns}]})
     }));
     let breakdown = provider_cli::find(&ProviderId::stored(&session.provider)).ok().map(|cli| cli.controls().context_breakdown.or_refuse()).transpose();
     let (window, missing) = match breakdown {

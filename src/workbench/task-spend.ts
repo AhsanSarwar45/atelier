@@ -36,9 +36,9 @@ export interface ModelShare {
 /** A whole task's spending, as its record has it. */
 export interface TaskSpend {
   /** What the conversation itself spent. */
-  own: Split;
+  own: Pick<Split, 'total'>;
   /** What its subagents spent, all told. */
-  subagents: Split;
+  subagents: Pick<Split, 'total'>;
   /** The two added: what the task cost. */
   total: Split;
   /** Turns the models answered — the chat's own, not its subagents'. */

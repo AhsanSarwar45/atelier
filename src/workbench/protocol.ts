@@ -761,6 +761,8 @@ export type WbpEvent = EventBase &
         allowText?: boolean;
         secret?: boolean;
         href?: string;
+        /** Why the agent needs it, in its own words. */
+        reason?: string;
         parentToolCallId?: string;
       }
     | { type: 'ask.resolved'; askId: string; chosen: string; by?: typeof ANSWERED_BY_APP }
@@ -1056,19 +1058,32 @@ export interface ProfileStanding {
   unknown: string | null;
 }
 
+/** A line a sign-in asks for, such as an API key. */
+export interface SignInAsks {
+  label: string;
+  placeholder: string;
+  /** Not shown while it is entered. */
+  secret: boolean;
+  /** Where the user gets one. */
+  link?: { label: string; url: string } | null;
+}
+
 /** How far along a sign-in is (server/src/workbench/signin.rs). */
 export interface SignInProgress {
   /**
+   * `downloading` while Atelier fetches the program, which `said` then counts;
    * `starting` while the program is still coming up, `open-the-link` once
    * there is an address to open, `paste-the-code` while the provider waits for
    * the code the browser handed back, `verifying` from that code until it has
    * answered, `choose` while it waits for the answer to a question of its own,
    * then `signed-in` or `failed`.
    */
-  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'verifying' | 'choose' | 'signed-in' | 'failed';
+  state: 'downloading' | 'starting' | 'open-the-link' | 'paste-the-code' | 'verifying' | 'choose' | 'signed-in' | 'failed';
   url: string | null;
   /** The one-time code to type into the page, for the flow that uses one. */
   code: string | null;
+  /** What the program waits for or verifies, where that is no code from the page. */
+  asks?: SignInAsks | null;
   /** Why the last code was refused, while the program waits for another. */
   refused?: string | null;
   /** The question to answer, while the program waits for a choice. */

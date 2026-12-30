@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from '@/lib/api';
 import { AgentView } from '@/workbench/agent-view';
 import { EMPTY, foldAll, reduce, type SubagentRow } from '@/workbench/fold';
-import type { WbpEvent } from '@/workbench/protocol';
+import type { ModelChoice, WbpEvent } from '@/workbench/protocol';
+import { ChatModels } from '@/workbench/providers';
 import { SubagentPanel } from '@/workbench/subagent-panel';
 
 vi.mock('@/lib/api', () => ({ request: vi.fn() }));
@@ -49,6 +50,20 @@ beforeEach(() => {
   vi.mocked(request).mockImplementation(async (url) => (String(url).includes('parent=agent-two') ? said('Checking each caller') : empty()));
 });
 afterEach(cleanup);
+
+it('names a model as the chat\u2019s own list does, on the card, the run and its agents', () => {
+  const models = [{ value: 'house-flash', displayName: 'House-V4.1-Flash' }] as ModelChoice[];
+  const row = run({ model: 'house-flash', workflow: { ...WORKFLOW, agents: [agent('agent-one', 'find callers', 1, { model: 'house-flash' })] } });
+  render(
+    <ChatModels.Provider value={models}>
+      <SubagentPanel items={[]} agents={[{ ...row, workflow: undefined }]} sessionId="chat-1" controls={[]} onOpen={vi.fn()} />
+      {pane(row)}
+    </ChatModels.Provider>,
+  );
+  expect(screen.getByTestId('subagent-row')).toHaveTextContent('House-V4.1-Flash');
+  expect(screen.getByTestId('agent-view')).toHaveTextContent('House-V4.1-Flash');
+  expect(document.body).not.toHaveTextContent('House flash');
+});
 
 describe('the card', () => {
   const card = (row: SubagentRow) => {

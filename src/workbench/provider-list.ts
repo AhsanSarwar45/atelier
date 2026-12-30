@@ -17,6 +17,7 @@ export type Ability =
   | 'accounts'
   | 'severalAccounts'
   | 'usage'
+  | 'usageLimits'
   | 'usageBreakdown'
   | 'usageReset'
   | 'defaults'

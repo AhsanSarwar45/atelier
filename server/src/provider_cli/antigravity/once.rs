@@ -18,7 +18,7 @@ use super::{calls, conversations, failure, files, signin, Antigravity};
 use crate::ai_run::{FailureKind, Request, Tokens, Tools};
 use crate::provider_cli::account::{Account, Run};
 use crate::provider_cli::models::Models;
-use crate::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, Next, OneShot, Supports};
+use crate::provider_cli::one_shot::{json_in, Asked, Failed, Heard, Input, ModelSize, Next, OneShot, Supports};
 use crate::provider_cli::tools::{self, Call};
 
 const AGENT: &str = "atelier-answer";
@@ -98,10 +98,7 @@ impl OneShot for Antigravity {
 
     fn forget(&self, account: Account, conversation: String) -> BoxFuture<'static, ()> {
         Box::pin(async move {
-            let folder = match &account {
-                Account::System => signin::system_folder(),
-                Account::Added(added) => added.folder.clone(),
-            };
+            let folder = signin::folder_of(&account);
             if let Err(error) = conversations::delete(&account, &folder, &conversation).await {
                 tracing::warn!(%error, conversation, "a conversation that is no chat was not deleted");
             }
@@ -292,13 +289,6 @@ impl Exchange {
 
 fn line_of(id: &Value, name: &str, answer: Value) -> Vec<u8> {
     line(json!({"jsonrpc": "2.0", "id": id, name: answer}))
-}
-
-/// An answer that is JSON, or JSON in a Markdown code fence.
-fn json_in(text: &str) -> Option<Value> {
-    let text = text.trim();
-    let fenced = text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")).and_then(|rest| rest.split_once('\n'));
-    serde_json::from_str(fenced.map_or(text, |(_, inside)| inside)).ok()
 }
 
 #[cfg(test)]

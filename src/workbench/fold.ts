@@ -228,6 +228,8 @@ export interface TranscriptAsk {
   allowText?: boolean;
   secret?: boolean;
   href?: string;
+  /** Why the agent needs it, in its own words. */
+  reason?: string;
   chosen: string | null;
   /**
    * Who pressed the button. Absent for every card the user answered themselves,
@@ -1082,6 +1084,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           allowText: e.allowText,
           secret: e.secret,
           href: e.href,
+          reason: e.reason,
           chosen: null,
           parentId: e.parentToolCallId ?? null,
           ...(e.execution ? { execution: e.execution } : {}),
@@ -1658,6 +1661,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           allowText: e.allowText,
           secret: e.secret,
           href: e.href,
+          reason: e.reason,
           chosen: null,
           parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(agents, e.parentToolCallId ?? null),

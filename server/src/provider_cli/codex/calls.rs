@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 
 use super::script;
+use crate::provider_cli::patch;
 use crate::provider_cli::tools::{self, Call, Mcp};
 
 /// The call an update is about, where Codex names its tool. Most calls carry a
@@ -33,7 +34,7 @@ pub fn collaboration(tool: &str, input: Value) -> Call {
 /// A call by the name it has in a rollout or in a stored row.
 pub fn call(name: &str, input: Value) -> Call {
     match name {
-        "apply_patch" => patched(&said(&input)),
+        "apply_patch" => patch::call(&said(&input)),
         "exec" | "exec_command" | "shell" => ran(&input),
         "wait" => Call::new(tools::WAIT, json!({})),
         tools::BASH => Call { carries: script::carries(input["command"].as_str().unwrap_or_default()), ..Call::new(name, input) },
@@ -114,17 +115,10 @@ fn server_of(name: &str, input: &Value) -> Option<(String, String)> {
 fn ran(input: &Value) -> Call {
     let text = said(input);
     if text.contains("tools.apply_patch(") || text.contains("*** Begin Patch") {
-        return patched(&text);
+        return patch::call(&text);
     }
     let command = text.chars().take(500).collect::<String>();
     Call { carries: script::carries(&text), ..Call::new(tools::BASH, json!({"command":command})) }
-}
-
-fn patched(patch: &str) -> Call {
-    let files = script::patched_files(patch);
-    let input = files.first().map_or_else(|| json!({}), |first| json!({"file_path":first, "files":files}));
-    let carries = if files.len() > 1 { script::edits(&files) } else { Vec::new() };
-    Call { carries, ..Call::new(tools::EDIT, input) }
 }
 
 /// What the call was given, as text: the whole input, or the one argument that

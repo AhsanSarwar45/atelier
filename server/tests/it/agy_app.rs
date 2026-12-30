@@ -423,6 +423,8 @@ impl Chat<'_> {
             let event = self.frame(what).await.1;
             if event["type"] == "session.state" {
                 match event["state"].as_str().unwrap_or_default() {
+                    // A message sent now stops the turn and goes on in the next.
+                    "idle" if event["continues"] == true => {}
                     "idle" | "errored" | "stopped" | "dormant" => self.busy = false,
                     "starting" => {}
                     _ => self.busy = true,
@@ -484,11 +486,12 @@ impl Chat<'_> {
         self.command("ask.answer", json!({"askId": asked["askId"], "optionId": option["id"]})).await;
     }
 
-    /// The answers of the agent, as a window that opens the chat now draws them.
+    /// The answers of the agent, without those of its subagents, as a window
+    /// that opens the chat now draws them.
     pub(crate) async fn answers(&self) -> Vec<String> {
         let drawn = self.app.drawn(&self.id).await;
         drawn["items"].as_array().unwrap().iter()
-            .filter(|item| item["role"] == "assistant").filter_map(|item| item["text"].as_str().map(str::to_string)).collect()
+            .filter(|item| item["role"] == "assistant" && item["parentId"].is_null()).filter_map(|item| item["text"].as_str().map(str::to_string)).collect()
     }
 }
 

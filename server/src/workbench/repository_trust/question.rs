@@ -1,14 +1,18 @@
-//! The driver of a chat that asks about its repository before its agent
-//! starts. Once it has started, every call goes to the agent.
+//! The driver of a chat whose agent cannot start yet: the chat asks about its
+//! repository first, or the agent's program is still to be downloaded. Once
+//! the agent has started, every call goes to it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use super::{look, Cleared, TrustCheck, Question, DECLINE, TRUST, WITHOUT};
-use crate::provider_cli::CliAdapter;
+use crate::provider_cli::managed::Managed;
+use crate::provider_cli::{self, CliAdapter};
 use crate::workbench::acp::client::{record_failure, AcpDriver};
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event};
@@ -17,18 +21,33 @@ use crate::workbench::registry::{note_queued, DriverFuture, ProviderDriver, Work
 use crate::workbench::status::{self, Reconciler, RuntimeFacts};
 
 const UNANSWERED: &str = "The agent has not started: this chat waits for your answer about its repository.";
+const DOWNLOADING: &str = "The agent has not started: its program is still being downloaded.";
 
-pub struct Asking {
+/// How often a chat says how far the download is.
+const TELLS_EVERY: Duration = Duration::from_secs(2);
+
+pub struct Unstarted {
     chat: Chat,
     stage: Stage,
 }
 
 enum Stage {
     Asked { question: Question, ask_id: String },
+    Fetching(Fetching),
     /// What the chat does next, for example starting its agent.
     Moving(JoinHandle<Stage>),
     Started(AcpDriver),
     Ended,
+}
+
+/// The agent's program is downloaded, and the agent starts after that.
+struct Fetching {
+    program: &'static Managed,
+    fetched: BoxFuture<'static, Result<(), String>>,
+    tells: tokio::time::Interval,
+    /// How far the chat says it is.
+    told: String,
+    cleared: Cleared,
 }
 
 #[derive(Clone)]
@@ -51,12 +70,14 @@ enum Standing {
     Agent(Reconciler),
 }
 
-impl Asking {
-    /// Put the question to a chat that is already stored.
-    pub async fn ask(database: ChatDb, session_id: String, question: Question, notice: Option<&'static str>) -> Result<Self, String> {
-        let standing = Arc::new(Mutex::new(Standing::Written));
-        let chat = Chat { database, session_id, cli: question.cli, notice, standing };
-        let stage = chat.asked(question).await?;
+impl Unstarted {
+    /// Begin with a chat that is already stored.
+    pub async fn begin(database: ChatDb, session_id: String, cli: &'static dyn CliAdapter, trust: TrustCheck, notice: Option<&'static str>) -> Result<Self, String> {
+        let chat = Chat { database, session_id, cli, notice, standing: Arc::new(Mutex::new(Standing::Written)) };
+        let stage = match trust {
+            TrustCheck::Ask(question) => chat.asked(question).await?,
+            TrustCheck::Cleared(cleared) => chat.clone().begin(cleared).await,
+        };
         Ok(Self { chat, stage })
     }
 
@@ -85,7 +106,7 @@ impl Asking {
                 let (chat, folder) = (self.chat.clone(), question.folder.clone());
                 self.stage = Stage::Moving(tokio::spawn(async move {
                     match look(&chat.database, chat.cli, &folder).await {
-                        Ok(TrustCheck::Cleared(cleared)) => chat.start(cleared).await,
+                        Ok(TrustCheck::Cleared(cleared)) => chat.begin(cleared).await,
                         // Something was added since the question was asked.
                         Ok(TrustCheck::Ask(question)) => match chat.asked(question).await {
                             Ok(asked) => asked,
@@ -99,7 +120,7 @@ impl Asking {
             WITHOUT => {
                 let cleared = question.without().ok_or_else(|| format!("unknown answer {chosen}"))?;
                 self.chat.starts(ask_id, chosen).await?;
-                self.stage = Stage::Moving(tokio::spawn(self.chat.clone().start(cleared)));
+                self.stage = Stage::Moving(tokio::spawn(self.chat.clone().begin(cleared)));
                 Ok(json!({"ok":true}))
             }
             DECLINE => {
@@ -117,18 +138,18 @@ impl Asking {
         *self.chat.standing.lock().await = Standing::Written;
         self.stage = Stage::Ended;
         self.chat.keep_the_messages().await?;
-        append_state(&self.chat.database, &self.chat.session_id, state, label).await
+        append_state(&self.chat.database, &self.chat.session_id, state, label, None).await
     }
 
     async fn run(&mut self, command: &Command) -> Result<Value, String> {
         match (self.settled().await, command.kind) {
             (Stage::Started(agent), _) => agent.command(command).await,
-            (Stage::Asked { .. }, CommandKind::AskAnswer) => self.answer(command).await,
-            // No turn runs, and the question stays.
-            (Stage::Asked { .. }, CommandKind::SessionInterrupt) => Ok(json!({"ok":true})),
-            (Stage::Asked { .. }, CommandKind::QuestionAnswer) => Ok(json!({"ok":false,"pending":false})),
+            (Stage::Asked { .. } | Stage::Fetching(_), CommandKind::AskAnswer) => self.answer(command).await,
+            // No turn runs, and the chat goes on waiting.
+            (Stage::Asked { .. } | Stage::Fetching(_), CommandKind::SessionInterrupt) => Ok(json!({"ok":true})),
+            (Stage::Asked { .. } | Stage::Fetching(_), CommandKind::QuestionAnswer) => Ok(json!({"ok":false,"pending":false})),
             (
-                Stage::Asked { .. },
+                Stage::Asked { .. } | Stage::Fetching(_),
                 CommandKind::SessionMode
                 | CommandKind::SessionAutoApprove
                 | CommandKind::SessionModel
@@ -146,7 +167,9 @@ impl Asking {
             }
             (Stage::Ended, _) => Ok(json!({"detached":true, "unread":true})),
             // The message waits in the chat's queue with it.
+            (Stage::Fetching(_), CommandKind::PromptSend) => Ok(json!({"waits":DOWNLOADING})),
             (_, CommandKind::PromptSend) => Ok(json!({"waits":UNANSWERED})),
+            (Stage::Fetching(_), _) => Err(DOWNLOADING.into()),
             _ => Err(UNANSWERED.into()),
         }
     }
@@ -156,6 +179,17 @@ impl Asking {
             Stage::Started(agent) => return agent.next().await,
             Stage::Ended => return Ok(json!({"detached":true})),
             Stage::Moving(_) => return Ok(Value::Null),
+            Stage::Fetching(download) => {
+                let fetched = tokio::select! {
+                    fetched = &mut download.fetched => Some(fetched),
+                    _ = download.tells.tick() => None,
+                };
+                match fetched {
+                    Some(fetched) => self.fetched(fetched),
+                    None => self.tell().await?,
+                }
+                return Ok(Value::Null);
+            }
             Stage::Asked { question, .. } => {
                 let _ = question.trusted.changed().await;
             }
@@ -166,7 +200,7 @@ impl Asking {
             self.stage = Stage::Moving(tokio::spawn(async move {
                 match look(&chat.database, chat.cli, &question.folder).await {
                     Ok(TrustCheck::Cleared(cleared)) => match chat.starts(&ask_id, TRUST).await {
-                        Ok(()) => chat.start(cleared).await,
+                        Ok(()) => chat.begin(cleared).await,
                         Err(error) => chat.failed(&error).await,
                     },
                     _ => Stage::Asked { question, ask_id },
@@ -175,9 +209,34 @@ impl Asking {
         }
         Ok(Value::Null)
     }
+
+    /// Say how far the download is, where that has changed.
+    async fn tell(&mut self) -> Result<(), String> {
+        let Stage::Fetching(download) = &mut self.stage else { return Ok(()) };
+        let (what, so_far) = download.program.progress();
+        if so_far != download.told {
+            append_state(&self.chat.database, &self.chat.session_id, "starting", &what, Some(&so_far)).await?;
+            download.told = so_far;
+        }
+        Ok(())
+    }
+
+    /// The download has ended.
+    fn fetched(&mut self, fetched: Result<(), String>) {
+        let chat = self.chat.clone();
+        if let Stage::Fetching(Fetching { cleared, .. }) = std::mem::replace(&mut self.stage, Stage::Ended) {
+            self.stage = Stage::Moving(tokio::spawn(async move {
+                if let Err(why) = fetched {
+                    return chat.failed(&why).await;
+                }
+                let _ = append_state(&chat.database, &chat.session_id, "starting", "Starting", None).await;
+                chat.start(cleared).await
+            }));
+        }
+    }
 }
 
-impl Drop for Asking {
+impl Drop for Unstarted {
     fn drop(&mut self) {
         if let Stage::Moving(next) = &self.stage {
             next.abort();
@@ -211,7 +270,20 @@ impl Chat {
     async fn starts(&self, ask_id: &str, chosen: &str) -> Result<(), String> {
         *self.standing.lock().await = Standing::Written;
         self.resolved(ask_id, chosen).await?;
-        append_state(&self.database, &self.session_id, "starting", "Starting").await
+        append_state(&self.database, &self.session_id, "starting", "Starting", None).await
+    }
+
+    /// Start the agent, once its program is here.
+    async fn begin(self, cleared: Cleared) -> Stage {
+        let Some(program) = provider_cli::to_fetch(self.cli) else {
+            return self.start(cleared).await;
+        };
+        let (what, told) = program.progress();
+        if let Err(error) = append_state(&self.database, &self.session_id, "starting", &what, Some(&told)).await {
+            return self.failed(&error).await;
+        }
+        let tells = tokio::time::interval(TELLS_EVERY);
+        Stage::Fetching(Fetching { program, fetched: Box::pin(program.fetch()), tells, told, cleared })
     }
 
     async fn start(self, cleared: Cleared) -> Stage {
@@ -270,7 +342,7 @@ impl Chat {
     }
 }
 
-impl ProviderDriver for Asking {
+impl ProviderDriver for Unstarted {
     fn prepare_reload(&self) {
         if let Stage::Started(agent) = &self.stage {
             agent.prepare_reload();
@@ -278,7 +350,7 @@ impl ProviderDriver for Asking {
     }
 
     fn has_agent(&self) -> bool {
-        !matches!(self.stage, Stage::Asked { .. } | Stage::Ended)
+        !matches!(self.stage, Stage::Asked { .. } | Stage::Fetching(_) | Stage::Ended)
     }
 
     fn reconciler(&self) -> Option<Reconciler> {

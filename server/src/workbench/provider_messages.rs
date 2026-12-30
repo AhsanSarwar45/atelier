@@ -76,6 +76,7 @@ pub fn standing(signal: &Value) -> (&'static str, &'static str) {
     };
     let word = match signal["kind"].as_str().unwrap_or_default() {
         "usage_limit" => "Limit reached",
+        "insufficient_balance" => "Insufficient balance",
         "rate_limit" => "Rate limited",
         "authentication" => "Sign-in required",
         "authorization" => "Not allowed",

@@ -736,6 +736,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     "allowText",
                     "secret",
                     "href",
+                    "reason",
                 ] {
                     copy_if_present(&mut row, event, field);
                 }
