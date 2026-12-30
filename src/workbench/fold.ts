@@ -457,6 +457,10 @@ export interface SessionView {
    * sentence the call's own card draws (bw-gci9).
    */
   stateCall: RanCall | null;
+  /** When the current active step began, ms since epoch, or null when not counting. */
+  stateSince: number | null;
+  /** When the current busy turn began, ms since epoch, or null when not in a turn. */
+  turnSince: number | null;
   cost: Cost | null;
   /**
    * How full the conversation is, as the model last reported it, against the
@@ -531,6 +535,8 @@ export const EMPTY: SessionView = {
   stateLabel: 'Starting',
   stateDetail: null,
   stateCall: null,
+  stateSince: null,
+  turnSince: null,
   cost: null,
   context: null,
   todos: [],
@@ -657,6 +663,66 @@ function closeSignInRequests(items: TranscriptItem[]): TranscriptProviderMessage
   return closed;
 }
 
+function parseMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+const STEP_COUNTING = new Set<SessionState>([
+  'starting',
+  'thinking',
+  'streaming',
+  'running_tool',
+  'waiting_for_agents',
+  'waiting_permission',
+  'compacting',
+]);
+
+const TURN_COUNTING = new Set<SessionState>([
+  'thinking',
+  'streaming',
+  'running_tool',
+  'waiting_for_agents',
+  'waiting_permission',
+  'compacting',
+]);
+
+function nextStateTimestamps(
+  prev: { state: SessionState; stateLabel: string; stateDetail: string | null; stateSince: number | null; turnSince: number | null },
+  e: Extract<WbpEvent, { type: 'session.state' }>,
+): { stateSince: number | null; turnSince: number | null } {
+  const atMs = parseMs(e.at);
+  const nextLabel = e.label ?? '';
+  const nextDetail = e.detail ?? null;
+  let stateSince: number | null;
+  if (!STEP_COUNTING.has(e.state)) {
+    stateSince = null;
+  } else {
+    const explicit = parseMs(e.since);
+    if (explicit !== null) {
+      stateSince = explicit;
+    } else if (
+      prev.state === e.state &&
+      prev.stateLabel === nextLabel &&
+      (prev.stateDetail ?? '') === (nextDetail ?? '') &&
+      prev.stateSince !== null
+    ) {
+      stateSince = prev.stateSince;
+    } else {
+      stateSince = atMs;
+    }
+  }
+  let turnSince: number | null;
+  if (!TURN_COUNTING.has(e.state)) {
+    turnSince = null;
+  } else {
+    const explicit = parseMs(e.turnSince);
+    turnSince = explicit ?? prev.turnSince ?? atMs;
+  }
+  return { stateSince, turnSince };
+}
+
 function eventAt(e: { at?: string }): { at: number } | Record<string, never> {
   const ms = e.at ? Date.parse(e.at) : NaN;
   return Number.isFinite(ms) && ms > 0 ? { at: ms } : {};
@@ -697,16 +763,20 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       next.profile = e.profile ?? null;
       return next;
 
-    case 'session.state':
+    case 'session.state': {
+      const times = nextStateTimestamps(view, e);
       next.state = e.state;
       next.stateLabel = e.label ?? '';
       next.stateDetail = e.detail ?? null;
       next.stateCall = e.call ?? null;
+      next.stateSince = times.stateSince;
+      next.turnSince = times.turnSince;
       if (e.state !== 'errored') next.error = null;
       // A turn that is over owes no thinking count to the next one.
       if (e.state === 'idle' || e.state === 'errored' || e.state === 'stopped') next.thinkingTokens = 0;
       next.agents = nothingIsDriving(view.agents, e.state);
       return next;
+    }
 
     case 'prompt.queued':
       // The same message can arrive twice, from the live stream and from a
@@ -1315,15 +1385,19 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
         view.profile = e.profile ?? null;
         break;
 
-      case 'session.state':
+      case 'session.state': {
+        const times = nextStateTimestamps(view, e);
         view.state = e.state;
         view.stateLabel = e.label ?? '';
         view.stateDetail = e.detail ?? null;
         view.stateCall = e.call ?? null;
+        view.stateSince = times.stateSince;
+        view.turnSince = times.turnSince;
         if (e.state !== 'errored') view.error = null;
         if (e.state === 'idle' || e.state === 'errored' || e.state === 'stopped') view.thinkingTokens = 0;
         view.agents = nothingIsDriving(view.agents, e.state);
         break;
+      }
 
       case 'message.started':
         messageAt.set(e.messageId, items.length);

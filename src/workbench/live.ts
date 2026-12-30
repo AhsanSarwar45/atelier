@@ -324,7 +324,7 @@ function announce(): void {
 }
 
 function fromSummary(
-  s: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null },
+  s: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null; busySince?: string | null },
 ): LiveSession {
   return {
     id: s.id,
@@ -342,10 +342,9 @@ function fromSummary(
     activityCall: s.activityCall ?? null,
     waitingFor: null,
     lastActiveAt: s.lastActiveAt,
-    // Nothing in the list says when the turn began, so a chat found already
-    // working counts from the last thing it was seen to do. That is the moment
-    // its state was last published, which is what the count means anyway.
-    busySince: counting(s.state) ? s.lastActiveAt : null,
+    // Prefer the server's `busySince` (the real time this step began) and fall
+    // back to `lastActiveAt` only for older servers that omit it.
+    busySince: counting(s.state) ? (s.busySince ?? s.lastActiveAt) : null,
     lastSpokeAt: s.lastSpokeAt ?? null,
     startedAt: s.createdAt,
   };
@@ -399,13 +398,17 @@ function moves(id: string, next?: SessionState): boolean {
  * nothing exercised it (bw-96is.12).
  */
 export function countingFrom(
-  had: { state: SessionState; activity: string; busySince: string | null } | undefined,
-  now: { state: SessionState; label: string; at: string },
+  had: { state: SessionState; activity: string; activityDetail?: string; busySince: string | null } | undefined,
+  now: { state: SessionState; label: string; detail?: string; at: string },
 ): string | null {
   // Not working, so nothing to count; a chat waiting on the user counts too,
   // which is what `counting` decides.
   if (!counting(now.state)) return null;
-  const same = had && had.state === now.state && had.activity === now.label;
+  const same =
+    had &&
+    had.state === now.state &&
+    had.activity === now.label &&
+    (had.activityDetail ?? '') === (now.detail ?? '');
   return same ? (had.busySince ?? now.at) : now.at;
 }
 
@@ -567,7 +570,7 @@ function absorb(frame: WatchFrame): void {
         activity: e.label ?? '',
         activityDetail: e.detail ?? '',
         activityCall: e.call ?? null,
-        busySince: countingFrom(had, { state: e.state, label: e.label ?? '', at: e.at }),
+        busySince: countingFrom(had, { state: e.state, label: e.label ?? '', detail: e.detail ?? '', at: e.at }),
       };
       // session.state is authoritative for live, replay and snapshots alike.
       // Notices never keep a hidden copy of an earlier running state to restore.

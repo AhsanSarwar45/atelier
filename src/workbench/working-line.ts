@@ -87,8 +87,9 @@ export function workingLine(now: {
   /** How long this project's compacting runs take, when it has enough of its own. */
   typicalMs?: number | null;
 }): WorkingLineNow | null {
-  const reported = now.running?.seconds ?? 0;
-  const began = now.running?.startedAt || null;
+  const useCall = now.state.doing === 'running';
+  const reported = useCall ? (now.running?.seconds ?? 0) : 0;
+  const began = useCall ? (now.running?.startedAt || null) : null;
   if (now.busy) {
     return {
       // The one reading's word, which IS the driver's own when the driver named
@@ -116,14 +117,15 @@ export function workingLine(now: {
   // Never `waiting`: that state means the chat needs input from this user, and
   // a chat open in an external session needs input from that session instead.
   if (now.state.working) {
+    const externalCall = now.state.doing === 'compacting' ? null : now.running;
     return {
-      label: now.running?.title ?? now.state.word,
+      label: externalCall?.title ?? now.state.word,
       detail: now.state.detail,
       typicalMs: now.typicalMs ?? null,
       doing: now.state.doing,
-      since: began ?? now.state.since,
+      since: (externalCall?.startedAt || null) ?? now.state.since,
       turn: now.state.turnSince,
-      reported,
+      reported: externalCall?.seconds ?? 0,
       waiting: false,
       thought: 0,
     };

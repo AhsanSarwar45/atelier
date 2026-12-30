@@ -484,6 +484,10 @@ export type WbpEvent = EventBase &
          * `detail` is the floor for one it does not (bw-gci9).
          */
         call?: RanCall | null;
+        /** When this state+label+detail began (ISO), sent on snapshots from live_status. */
+        since?: string | null;
+        /** When the current busy turn began (ISO), sent on snapshots from live_status. */
+        turnSince?: string | null;
       }
     /**
      * Everything this session can offer: the commands and skills the install
@@ -1731,11 +1735,11 @@ export interface SessionFacts {
  * handler (docs/agent-workbench.md §8.6).
  */
 export type WatchFrame =
-  | { kind: 'snapshot'; sessions: (SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null })[] }
+  | { kind: 'snapshot'; sessions: (SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null; busySince?: string | null })[] }
   /** A chat that was just started, or that has another title. */
-  | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
+  | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null; busySince?: string | null } }
   /** One chat's row as it stands, after a batch of its history was imported. */
-  | { kind: 'row'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
+  | { kind: 'row'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null; busySince?: string | null } }
   /**
    * Every conversation open in a live external process right now, by the tool's own
    * id for it, each with what that process says it is doing — sent once when

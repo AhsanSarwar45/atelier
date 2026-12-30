@@ -2443,29 +2443,19 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const external = !isOpenElsewhere || !externalId ? null : externalSessionsStale ? withoutActivity(said) : said;
 
   /**
-   * When the agent began what it does now. The counting itself is the working
-   * line's own business — a beat here redrew the whole conversation once a
-   * second for as long as the agent worked (bw-uiyz.5).
+   * When the agent began what it does now, from the real event/server start
+   * timestamp rather than local component mount time, so switching chats or
+   * reloading never resets elapsed time to 0s.
    */
-  const [busySince, setBusySince] = useState<number | null>(null);
-  useEffect(() => {
-    setBusySince(counting(view.state) ? Date.now() : null);
-    // Restarted whenever the WORDS change, not merely the kind of work: two
-    // reads in a row are both `running_tool`, and counting from the first would
-    // show a one-second read as forty (bw-f1q.17).
-  }, [view.state, view.stateLabel]);
+  const liveBusySince = live?.busySince ? Date.parse(live.busySince) : NaN;
+  const busySince = counting(view.state)
+    ? (view.stateSince ?? (Number.isFinite(liveBusySince) && liveBusySince > 0 ? liveBusySince : null))
+    : null;
   /**
-   * When the whole turn began — the quiet second number.
-   *
-   * The same clock the one above used to be, kept where nothing restarts it:
-   * this one moves only when a turn starts or ends, so what the step clock
-   * gives up by counting steps is not lost, only moved off the loud number
-   * (bw-jaoz.14.4).
+   * When the whole turn began — the quiet second number, also anchored to the
+   * real turn start timestamp rather than local mount time.
    */
-  const [turnSince, setTurnSince] = useState<number | null>(null);
-  useEffect(() => {
-    setTurnSince(busy ? Date.now() : null);
-  }, [busy]);
+  const turnSince = busy ? view.turnSince : null;
   /**
    * The shared activity reading used by the transcript footer and composer.
    * A chat open in an external session uses that session's own status; ours

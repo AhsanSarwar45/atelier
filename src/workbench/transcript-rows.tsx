@@ -898,7 +898,7 @@ export function WorkingLine({
     return () => clearInterval(timer);
   }, []);
 
-  const counted = since ? Math.floor((Date.now() - since) / 1000) : 0;
+  const counted = since ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : 0;
   // The provider's own count for the call it names, and our own only when it has
   // not counted yet. Never the larger of the two: that is how one call's clock
   // ended up beside another call's name.
@@ -906,7 +906,7 @@ export function WorkingLine({
   // The whole answer's length, which used to be the only number here. It says
   // how long this has been going on; it cannot say whether anything is stuck,
   // so it stands behind the step rather than in front of it (bw-jaoz.14.4).
-  const turnSeconds = turn ? Math.floor((Date.now() - turn) / 1000) : 0;
+  const turnSeconds = turn ? Math.max(0, Math.floor((Date.now() - turn) / 1000)) : 0;
   // The one state whose end can be predicted, and the one state that writes
   // nothing at all while it runs, so the clock is otherwise all a reader has.
   const filling = doing === 'compacting' && since ? summaryFill(Date.now() - since, typicalMs ?? undefined) : null;

@@ -65,6 +65,8 @@ pub(crate) fn empty_view() -> Map<String, Value> {
     view.insert("stateLabel".into(), json!("Starting"));
     view.insert("stateDetail".into(), Value::Null);
     view.insert("stateCall".into(), Value::Null);
+    view.insert("stateSince".into(), Value::Null);
+    view.insert("turnSince".into(), Value::Null);
     view.insert("cost".into(), Value::Null);
     view.insert("context".into(), Value::Null);
     view.insert("todos".into(), json!([]));
@@ -166,14 +168,19 @@ fn item(kind: &str, id: String, event: &Event) -> Map<String, Value> {
     row
 }
 
-/// When an event happened, ms since the epoch, or 0 when it does not say.
-pub(super) fn millis(event: &Event) -> i64 {
+/// When an RFC3339 timestamp field on an event happened, ms since the epoch.
+fn field_millis(event: &Event, field: &str) -> Option<i64> {
     event
         .fields
-        .get("at")
+        .get(field)
         .and_then(Value::as_str)
         .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
-        .map_or(0, |at| at.timestamp_millis())
+        .map(|at| at.timestamp_millis())
+}
+
+/// When an event happened, ms since the epoch, or 0 when it does not say.
+pub(super) fn millis(event: &Event) -> i64 {
+    field_millis(event, "at").unwrap_or(0)
 }
 
 fn find(items: &[Value], kind: &str, id: &str) -> Option<usize> {
@@ -305,18 +312,56 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 view.insert("profile".into(), value(event, "profile"));
             }
             EventKind::SessionState => {
+                let prev_state = view.get("state").and_then(Value::as_str).unwrap_or_default().to_string();
+                let prev_label = view.get("stateLabel").and_then(Value::as_str).unwrap_or_default().to_string();
+                let prev_detail = view.get("stateDetail").and_then(Value::as_str).unwrap_or_default().to_string();
+                let prev_since = view.get("stateSince").cloned().unwrap_or(Value::Null);
+                let prev_turn = view.get("turnSince").cloned().unwrap_or(Value::Null);
+
                 let state = value(event, "state");
+                let state_str = state.as_str().unwrap_or_default();
+                let next_label = value(event, "label");
+                let next_detail = value(event, "detail");
+                let at_ms = field_millis(event, "at");
+
+                let state_since = if !super::status::is_active(state_str) {
+                    Value::Null
+                } else if let Some(ms) = field_millis(event, "since") {
+                    json!(ms)
+                } else if prev_state == state_str
+                    && prev_label == next_label.as_str().unwrap_or_default()
+                    && prev_detail == next_detail.as_str().unwrap_or_default()
+                    && prev_since.is_i64()
+                {
+                    prev_since
+                } else {
+                    at_ms.map(Value::from).unwrap_or(Value::Null)
+                };
+
+                let busy = super::status::is_mid_turn(state_str) || state_str == "waiting_for_agents";
+                let turn_since = if !busy {
+                    Value::Null
+                } else if let Some(ms) = field_millis(event, "turnSince") {
+                    json!(ms)
+                } else if prev_turn.is_i64() {
+                    prev_turn
+                } else {
+                    at_ms.map(Value::from).unwrap_or(Value::Null)
+                };
+
                 view.insert("state".into(), state.clone());
-                view.insert("stateLabel".into(), value(event, "label"));
+                view.insert("stateLabel".into(), next_label);
                 // What it is doing, in the words of its own call. Kept beside
                 // the standing rather than folded into the label: the screen
                 // draws its own word for the standing and this beside it, and
                 // a label carrying both would leave it nothing to separate
                 // (bw-xfb4).
-                view.insert("stateDetail".into(), value(event, "detail"));
+                view.insert("stateDetail".into(), next_detail);
                 // And the call itself, for the screen to say in its own words —
                 // the same sentence the call's own card draws (bw-gci9).
                 view.insert("stateCall".into(), value(event, "call"));
+                view.insert("stateSince".into(), state_since);
+                view.insert("turnSince".into(), turn_since);
                 if state != "errored" {
                     view.insert("error".into(), Value::Null);
                 }

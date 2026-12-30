@@ -97,6 +97,7 @@ mod worktree_cleanup;
 mod grid_without_approvals;
 mod grid_branches;
 mod ledger;
+mod active_command_elapsed;
 mod app_controls;
 mod made_up_adapter;
 mod made_up_provider;

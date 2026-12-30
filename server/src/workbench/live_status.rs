@@ -32,8 +32,10 @@ struct Entry {
     lease: u64,
     /// The newest `session.state` event.
     event: Value,
-    /// Since when the chat has been in this state under this label.
+    /// Since when the chat has been in this state under this label and detail.
     since: String,
+    /// Since when the current busy turn has been running, or `None` when idle/starting.
+    turn_since: Option<String>,
     /// The event's number, or 0 while nothing has been said.
     seq: i64,
 }
@@ -49,6 +51,7 @@ impl Entry {
 pub struct Now {
     pub event: Value,
     pub since: String,
+    pub turn_since: Option<String>,
     pub seq: i64,
 }
 
@@ -58,7 +61,12 @@ impl Now {
     }
 
     fn of(entry: &Entry) -> Self {
-        Self { event: entry.event.clone(), since: entry.since.clone(), seq: entry.seq }
+        Self {
+            event: entry.event.clone(),
+            since: entry.since.clone(),
+            turn_since: entry.turn_since.clone(),
+            seq: entry.seq,
+        }
     }
 }
 
@@ -90,7 +98,7 @@ impl Live {
             "type": "session.state", "sessionId": id, "seq": 0, "at": at,
             "state": STARTING.0, "label": STARTING.1, "detail": null, "call": null,
         });
-        table.chats.insert(id.to_string(), Entry { lease, event, since: at, seq: 0 });
+        table.chats.insert(id.to_string(), Entry { lease, event, since: at, turn_since: None, seq: 0 });
         lease
     }
 
@@ -139,8 +147,19 @@ impl Live {
         }
         let mut said = serde_json::to_value(event).unwrap_or_default();
         said["seq"] = json!(seq);
-        if said["state"] != entry.event["state"] || label(&said) != label(&entry.event) {
+        let next_state = said["state"].as_str().unwrap_or_default();
+        if said["state"] != entry.event["state"]
+            || label(&said) != label(&entry.event)
+            || detail(&said) != detail(&entry.event)
+        {
             entry.since = at.to_string();
+        }
+        if is_busy(next_state) {
+            if entry.turn_since.is_none() {
+                entry.turn_since = Some(at.to_string());
+            }
+        } else {
+            entry.turn_since = None;
         }
         entry.event = said;
         entry.seq = seq;
@@ -195,6 +214,14 @@ impl Live {
 
 fn label(event: &Value) -> &str {
     event["label"].as_str().unwrap_or_default()
+}
+
+fn detail(event: &Value) -> &str {
+    event["detail"].as_str().unwrap_or_default()
+}
+
+fn is_busy(state: &str) -> bool {
+    super::status::is_mid_turn(state) || state == "waiting_for_agents"
 }
 
 #[cfg(test)]
