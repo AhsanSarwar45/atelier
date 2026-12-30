@@ -5,20 +5,13 @@
  */
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 import { usePlayer, type Player } from '@/sift/player/player';
 import { hearAndroidApp, tellAndroidApp, useInsideAndroidApp } from '@/workbench/android-app';
 
 /** How often the place of the image is read, in milliseconds. The window grows out of it. */
 const READ_EVERY = 1000;
-
-/** Whether Atelier is that window now. */
-export function useFloats(): boolean {
-  const [floats, setFloats] = useState(false);
-  useEffect(() => hearAndroidApp((said) => { if (said.type === 'floating') setFloats(said.floating); }), []);
-  return floats;
-}
 
 export function useFloatingWindow(player: Player, floats: boolean): void {
   const inside = useInsideAndroidApp();
