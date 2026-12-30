@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
-import { ChevronDown, Headphones } from 'lucide-react';
+import { ChevronDown, Headphones, ListVideo } from 'lucide-react';
 
 import { FloatingLayer } from '@/components/ui/floating';
 import { MediaButton, ON_BLACK } from '@/components/ui/media-controls';
@@ -25,7 +25,7 @@ import { Surface } from '@/sift/player/surface';
 
 /** Below this width the controls share one menu. */
 const NARROW = 640;
-/** In full screen the controls go away after this long without a movement. */
+/** What lies on the image goes away after this long without a movement: on a phone, and in full screen. */
 const IDLE = 2600;
 const NO_CLAIMS: Claim[] = [];
 const NO_SHORTCUTS: ReturnType<typeof shortcutsOf> = [];
@@ -69,7 +69,7 @@ interface VideoPlayerProps {
   /** The image has all of the window, and nothing lies on it. */
   floats: boolean;
   /** On a phone, what brings the player down and up again. */
-  sheet: (ReturnType<typeof useSheet> & { mini: boolean; moving: boolean; close: () => void }) | null;
+  sheet: (ReturnType<typeof useSheet> & { mini: boolean; moving: boolean; close: () => void; /** Opens the videos, where the page below is another one. */ toVideos: (() => void) | null }) | null;
 }
 
 export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, floats, sheet }: VideoPlayerProps) {
@@ -85,7 +85,6 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
   const drawn = usePlayer(player, (state) => state.drawn);
   const listening = usePlayer(player, (state) => state.listening);
   const light = usePlayer(player, (state) => lightOf(state.brightness));
-  const { idle, wake, rest } = useIdle(full && !paused && !menu && !help && !failure);
   const id = video?.id ?? null;
   const foreign = video !== null && video.subtitleStatus !== null;
   const chapters = video?.chapters ?? [];
@@ -94,6 +93,9 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
   const noCaptions = spoken.lines !== null && spoken.lines.length === 0;
 
   const mini = sheet?.mini ?? false;
+  const { idle, wake, rest } = useIdle((full || (sheet !== null && !mini)) && !paused && !menu && !help && !failure);
+  /** The controls lie on the image in full screen only. */
+  const hidesControls = full && idle;
   const away = mini && !sheet!.moving;
   const bare = mini || floats;
 
@@ -158,7 +160,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
     region?.focus({ preventScroll: true });
     player.toggle();
   };
-  // A finger has nothing to move over the image, so in full screen it shows the controls first.
+  // A finger has nothing to move over the image, so a tap shows what lies on it.
   const showControls = () => {
     region?.focus({ preventScroll: true });
     if (idle) wake();
@@ -172,10 +174,11 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
       tabIndex={-1}
       aria-label="Video player"
       data-full={full || undefined}
-      className={cn(ON_BLACK.bar, 'relative flex w-full flex-col outline-none', full && 'fixed inset-0 z-50 h-full', idle && 'cursor-none')}
+      className={cn(ON_BLACK.bar, 'relative flex w-full flex-col outline-none', full && 'fixed inset-0 z-50 h-full', hidesControls && 'cursor-none')}
       onPointerMove={(event) => event.pointerType === 'mouse' && wake()}
       onKeyDown={wake}
-      onFocus={wake}
+      // A press on a control below the image is not meant for what lies on it.
+      onFocus={(event) => (full || event.target.matches(':focus-visible')) && wake()}
       onClick={giveBackFocus}
     >
       <FloatingLayer container={full ? region : null}>
@@ -198,7 +201,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
             <div ref={player.attach} className={cn('absolute inset-0 [&>video]:size-full [&>video]:object-contain', !drawn && 'opacity-0')} />
           </div>
           {listening && <Headphones aria-hidden="true" className="absolute inset-0 m-auto size-16 text-white/80" />}
-          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} pull={sheet?.pull ?? null} />
+          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full || sheet ? showControls : press} pull={sheet?.pull ?? null} />
           {video && (
             <>
               {!bare && (
@@ -213,14 +216,23 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
               {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}
             </>
           )}
-          {!bare && !idle && (
-            <div className="absolute left-2 top-2 flex gap-2 sm:left-3 sm:top-3">
+          {!bare && (
+            // One below the other, which leaves a phone room for a claim beside them.
+            <div className="pointer-events-none absolute left-2 top-2 flex flex-col gap-2 [&>*]:pointer-events-auto sm:left-3 sm:top-3">
+              {video && !failure && !hidesControls && <SoundOff player={player} always={narrow} />}
               {sheet && (
-                <MediaButton label="Minimize" onClick={sheet.minimise} className={ON_BLACK.box}>
-                  <ChevronDown />
-                </MediaButton>
+                // Out of sight, but not gone: a screen reader has no image to tap.
+                <div className={cn('flex flex-col gap-2 transition-opacity duration-200 motion-reduce:transition-none', idle && '!pointer-events-none opacity-0')}>
+                  <MediaButton label="Minimize" onClick={sheet.minimise} className={ON_BLACK.box}>
+                    <ChevronDown />
+                  </MediaButton>
+                  {sheet.toVideos && (
+                    <MediaButton label="Videos" onClick={sheet.toVideos} className={ON_BLACK.box}>
+                      <ListVideo />
+                    </MediaButton>
+                  )}
+                </div>
               )}
-              {video && !failure && <SoundOff player={player} always={narrow} />}
             </div>
           )}
           <Said player={player} />
@@ -231,7 +243,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, flo
         {video && substitute && failure ? (
           !away && <SubstituteNote player={player} card={video} failure={failure} stopped={stopped} />
         ) : (
-          <div className={cn(full ? cn(ON_BLACK.over, 'absolute inset-x-0 bottom-0 pt-10 transition-opacity duration-200') : ON_BLACK.bar, idle && 'pointer-events-none opacity-0', away && 'invisible')}>
+          <div className={cn(full ? cn(ON_BLACK.over, 'absolute inset-x-0 bottom-0 pt-10 transition-opacity duration-200') : ON_BLACK.bar, hidesControls && 'pointer-events-none opacity-0', away && 'invisible')}>
             {video && (
               <Controls
                 player={player}

@@ -1,5 +1,5 @@
 /** Sift on a phone: scripts/sift-e2e.sh phone */
-import { analysis, at, button, card, cards, evidence, expect, fits, hold, player, playing, sift, SHOT, test, time, watch } from './helpers';
+import { analysis, at, button, card, cards, evidence, expect, fits, hold, player, playing, shows, sift, SHOT, test, time, watch } from './helpers';
 
 import type { Page } from '@playwright/test';
 
@@ -162,7 +162,7 @@ const paused = (page: Page) => page.evaluate(() => document.querySelector('video
 
 /// given: a playing video on a phone
 /// when: one side of the image is tapped twice, tapped further, and then the other side; and a side and the middle are tapped once
-/// then: it jumps 10 seconds for the first two taps and 10 more for each further one, back on the left and ahead on the right, and keeps playing; a single tap pauses or plays
+/// then: it jumps 10 seconds for the first two taps and 10 more for each further one, back on the left and ahead on the right; a single tap shows or hides the button on the image; it keeps playing
 test('two taps on a side jump', async ({ page, request }) => {
   await sift(request, { tapping001: { level: 80 } });
   await watch(page, 'tapping001');
@@ -181,10 +181,13 @@ test('two taps on a side jump', async ({ page, request }) => {
   await expect(jump).toHaveText('−10 s');
   await at(page, later - 9, 2);
   await expect(jump).toBeHidden();
+  const minimise = button(player(page), 'Minimize');
+  await expect.poll(() => shows(minimise), 'it goes away by itself').toBe(0);
   await tap(page, 0.15);
-  await expect.poll(() => paused(page), { message: 'one tap on a side pauses' }).toBe(true);
+  await expect.poll(() => shows(minimise), 'one tap on a side shows it').toBe(1);
   await tap(page, 0.5);
-  await expect.poll(() => paused(page), { message: 'one tap in the middle plays' }).toBe(false);
+  await expect.poll(() => shows(minimise), { message: 'one tap in the middle hides it', timeout: 1500 }).toBe(0);
+  expect(await paused(page), 'a tap does not pause').toBe(false);
   await expect(jump).toBeHidden();
 });
 
@@ -211,6 +214,8 @@ test('slides in full screen change volume and brightness', async ({ page, reques
 
   // A phone turns by itself when it enters full screen.
   await page.setViewportSize({ width: 844, height: 390 });
+  // The browser leaves out the click of a tap within a tenth of a second of a slide.
+  await page.waitForTimeout(300);
   await button(player(page), 'Full screen').tap();
   await expect(button(player(page), 'Exit full screen')).toBeAttached();
   await expect.poll(async () => (await page.locator('video').boundingBox())!.width).toBe(844);

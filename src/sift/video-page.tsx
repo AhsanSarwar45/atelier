@@ -249,12 +249,14 @@ interface VideoPageProps {
   /** Told once the video has started, so that nothing else is loaded before it. */
   onStarted: () => void;
   onMinimise: () => void;
+  /** Opens the videos in place of the page below, or null where they are that page. */
+  onVideos: (() => void) | null;
   onExpand: () => void;
   onRoom: (room: number) => void;
   onClose: () => void;
 }
 
-export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
+export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onVideos, onExpand, onRoom, onClose }: VideoPageProps) {
   const id = params.get('id') ?? '';
   const from = params.get('t');
   const { data, error, loaded, refetch } = useSynced(id ? `sift:video:${id}` : null, about('videos'), () => api.video(id), null);
@@ -376,7 +378,7 @@ export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAdd
             style={{ '--stage-height': theater ? 'calc(100dvh - 11.5rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
           >
             <div className={cn('mx-auto w-full', !theater && 'lg:max-w-[--page-width] lg:[--stage-height:none]')} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
-              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} floats={floats} sheet={phone ? { ...sheet, mini, moving, close: onClose } : null} />
+              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} floats={floats} sheet={phone ? { ...sheet, mini, moving, close: onClose, toVideos: onVideos } : null} />
             </div>
           </div>
           {error && !video ? (
