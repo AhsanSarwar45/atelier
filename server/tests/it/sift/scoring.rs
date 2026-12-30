@@ -216,12 +216,15 @@ async fn a_video_without_claims_needs_no_check() {
 async fn a_usage_limit_is_not_a_try() {
     let app = sift(json!({"aiFails": {"reading": ["limit", "limit", "limit", "ok"]}})).await;
     app.topic("Economy", &["limited001"]).await;
-    let now = app.until("status", "the wait is shown", |now| now["notice"]["kind"] == "usageLimit").await;
-    assert!(now["notice"]["until"].is_string(), "{now}");
+    let mut previous = Value::Null;
     for _ in 0..3 {
+        let now = app.until("status", "the next usage limit is shown", |now| {
+            now["notice"]["kind"] == "usageLimit" && now["notice"]["until"] != previous
+        }).await;
+        assert!(now["notice"]["until"].is_string(), "{now}");
+        previous = now["notice"]["until"].clone();
         assert_eq!(app.get("videos/yt:limited001").await["status"], "queued");
         app.later(26.0 * 3600.0, 20.0);
-        tokio::time::sleep(Duration::from_millis(1500)).await;
     }
     app.scored("yt:limited001").await;
 }

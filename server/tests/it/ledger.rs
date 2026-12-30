@@ -2650,10 +2650,16 @@ async fn the_outcome_judges_call_counts_in_the_watchers_cost() {
     first_told(&fixture, "orch", before, NOTE, 5000).await.unwrap_or_else(|| panic!("the note never reached the orchestrator"));
     turn(&fixture, "orch", "o1", "scene:outcome-acted The patch did not apply; re-run the timing on a build that has it.").await;
     assert_eq!(outcome_of_note(&fixture).await, "acted", "the note was not marked acted");
-    tokio::time::sleep(Duration::from_millis(3000)).await;
-    let ran = watchers(&fixture, json!({"action": "runs", "session": "orch", "watcher": "verification"})).await;
-    let runs_cost: f64 = ran["runs"].as_array().into_iter().flatten().map(|r| r["cost"].as_f64().unwrap_or(0.0)).sum();
-    let listed = listed_watcher(&fixture, "orch", "verification").await;
-    let cost = listed["stats"]["cost"].as_f64().unwrap_or(0.0);
-    assert!((cost - (runs_cost + 0.01)).abs() < 0.001, "the judge's call is not in the watcher's cost: listed {cost}, runs {runs_cost}: {listed}");
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let ran = watchers(&fixture, json!({"action": "runs", "session": "orch", "watcher": "verification"})).await;
+        let runs_cost: f64 = ran["runs"].as_array().into_iter().flatten().map(|r| r["cost"].as_f64().unwrap_or(0.0)).sum();
+        let listed = listed_watcher(&fixture, "orch", "verification").await;
+        let cost = listed["stats"]["cost"].as_f64().unwrap_or(0.0);
+        if (cost - (runs_cost + 0.01)).abs() < 0.001 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the judge's call is not in the watcher's cost: listed {cost}, runs {runs_cost}: {listed}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

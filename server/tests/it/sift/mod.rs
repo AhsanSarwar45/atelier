@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, Weak};
 
 mod accounts;
 mod bilibili;
@@ -93,7 +94,21 @@ fn wait_for_line(child: &mut Child, what: &str) {
     said.recv_timeout(Duration::from_secs(90)).expect("the program starts");
 }
 
+/// Only the encoded input files are shared. Dropping the last test removes
+/// the cache, and every app keeps its own clock, requests and downloads.
+fn encoded_media() -> Arc<tempfile::TempDir> {
+    static CACHE: Mutex<Weak<tempfile::TempDir>> = Mutex::new(Weak::new());
+    let mut cache = CACHE.lock().unwrap();
+    if let Some(directory) = cache.upgrade() {
+        return directory;
+    }
+    let directory = Arc::new(tempfile::tempdir().unwrap());
+    *cache = Arc::downgrade(&directory);
+    directory
+}
+
 pub struct Sift {
+    _media: Arc<tempfile::TempDir>,
     app: Option<Child>,
     client: reqwest::Client,
     world: Child,
@@ -131,14 +146,16 @@ async fn start_app(state: Value, extra: &[(&str, &str)], seed_databases: bool) -
     write_clock(&scratch.path().join("clock"), 0.0, 20.0);
     std::fs::write(scratch.path().join("home/.claude/.credentials.json"),
         json!({"claudeAiOauth": {"accessToken": "stub", "refreshToken": "stub", "expiresAt": 4102444800000_i64, "scopes": ["user:profile"], "subscriptionType": "max"}}).to_string()).unwrap();
+    let media = encoded_media();
     let world_port = free_port();
     let mut world = Command::new("python3")
         .arg("-I").arg(fixtures().join("world.py")).arg(world_port.to_string()).arg(scratch.path().join("media"))
+        .arg(media.path())
         .stdout(Stdio::piped()).spawn().unwrap();
     wait_for_line(&mut world, "ready");
     let extra = extra.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
     let mut sift = Sift {
-        app: None, client: reqwest::Client::new(), world, port: free_port(), world_port, extra, scratch,
+        _media: media, app: None, client: reqwest::Client::new(), world, port: free_port(), world_port, extra, scratch,
     };
     sift.world(state).await;
     sift.start();

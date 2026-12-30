@@ -1,6 +1,6 @@
 """The outside world for the tests of Sift, on one port.
 
-`world.py PORT FOLDER` answers as the download server, yt-dlp, YouTube's,
+`world.py PORT FOLDER [CACHE]` answers as the download server, yt-dlp, YouTube's,
 Bilibili's and RuTube's servers, SponsorBlock, the AI and the speech program. Sift sends
 every request to `$ATELIER_SIFT_TEST_SERVER/HOST/PATH`; the programs in `bin/`
 forward what they are asked to /yt-dlp, /ai and /speech.
@@ -11,6 +11,7 @@ every request so far.
 """
 import base64
 import copy
+import fcntl
 import hashlib
 import itertools
 import json
@@ -19,12 +20,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 PORT, FOLDER = int(sys.argv[1]), sys.argv[2]
+CACHE = sys.argv[3] if len(sys.argv) > 3 else FOLDER
 HERE = os.path.dirname(os.path.abspath(__file__))
 ME = f"http://127.0.0.1:{PORT}"
 LOCK, MEDIA_LOCK, LOG = threading.Lock(), threading.Lock(), []
@@ -107,9 +110,13 @@ DOWNLOADS = ["yt-dlp", "quickjs", "atelier-speech", "recognition", "english", "v
 
 
 def downloads():
-    return [{"id": name, "url": f"{ME}/files/{name}", "sha256": hashlib.sha256(download(name)).hexdigest(),
-             "bytes": len(download(name)), "unpacked": len(download(name)),
-             **({"version": STATE["ytdlp"]} if name == "yt-dlp" else {})} for name in DOWNLOADS]
+    files = []
+    for name in DOWNLOADS:
+        data = download(name)
+        files.append({"id": name, "url": f"{ME}/files/{name}", "sha256": hashlib.sha256(data).hexdigest(),
+                      "bytes": len(data), "unpacked": len(data),
+                      **({"version": STATE["ytdlp"]} if name == "yt-dlp" else {})})
+    return files
 
 
 # -------------------------------------------------------------------- media
@@ -117,24 +124,34 @@ def downloads():
 SIZES = {"160": (256, 144, 100), "136": (1280, 720, 900), "137": (1920, 1080, 1800)}
 
 
-def media(seconds, track):
-    """A silent-enough test video in one fragmented file with a segment index, as the sites serve it."""
-    path = os.path.join(FOLDER, f"media-{seconds}-{track}.mp4")
-    with MEDIA_LOCK:
-        if not os.path.exists(path):
-            if track in SIZES:
-                width, height, rate = SIZES[track]
-                # Hours of video are made in seconds and stay small.
-                fps, rate = (10, rate) if seconds <= 600 else (1, max(rate // 10, 10))
-                what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
-                        "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", str(2 * fps), "-pix_fmt", "yuv420p"]
-            else:
-                what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k" if seconds <= 600 else "16k"]
-            subprocess.run(["ffmpeg", "-v", "error", "-y", *what, "-movflags", "+dash+global_sidx+frag_keyframe" if track in SIZES else "+dash+global_sidx",
-                            "-frag_duration", "2000000", path + ".part.mp4"], check=True)
-            os.replace(path + ".part.mp4", path)
+def encode(args):
+    """Encode identical inputs once across concurrent instances of the fixture."""
+    key = hashlib.sha256(json.dumps(args).encode()).hexdigest()
+    path = os.path.join(CACHE, key + ".mp4")
+    if not os.path.exists(path):
+        with open(path + ".lock", "a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not os.path.exists(path):
+                with tempfile.TemporaryDirectory(dir=CACHE) as work:
+                    output = os.path.join(work, "video.mp4")
+                    subprocess.run(["ffmpeg", "-v", "error", "-y", *args, output], check=True)
+                    os.replace(output, path)
     with open(path, "rb") as file:
         return file.read()
+
+
+def media(seconds, track):
+    """A test video in one fragmented file with a segment index, as the sites serve it."""
+    if track in SIZES:
+        width, height, rate = SIZES[track]
+        # Hours of video are made in seconds and stay small.
+        fps, rate = (10, rate) if seconds <= 600 else (1, max(rate // 10, 10))
+        what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast",
+                "-b:v", f"{rate}k", "-minrate", f"{rate}k", "-maxrate", f"{rate}k", "-bufsize", f"{rate}k", "-x264-params", "nal-hrd=cbr", "-g", str(2 * fps), "-pix_fmt", "yuv420p"]
+    else:
+        what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k" if seconds <= 600 else "16k"]
+    flags = "+dash+global_sidx+frag_keyframe" if track in SIZES else "+dash+global_sidx"
+    return encode([*what, "-movflags", flags, "-frag_duration", "2000000"])
 
 
 def boxes(data, at=0):
@@ -169,7 +186,6 @@ def pieces(seconds, track):
     with MEDIA_LOCK:
         if (seconds, track) in PIECES:
             return PIECES[seconds, track]
-        path = os.path.join(FOLDER, f"pieces-{seconds}-{track}.mp4")
         if track in RUTUBE_SIZES:
             width, height, rate = RUTUBE_SIZES[track]
             fps = 25 if seconds <= 120 else 10
@@ -177,10 +193,7 @@ def pieces(seconds, track):
                     "-g", str(KEYS_APART * fps), "-keyint_min", str(KEYS_APART * fps), "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-movflags", "+empty_moov+default_base_moof+frag_keyframe"]
         else:
             what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *what, path], check=True)
-        with open(path, "rb") as file:
-            data = file.read()
-        os.remove(path)
+        data = encode(what)
     first = data.index(b"moof") - 4
     head = data[:first].replace(b"edts", b"free")
     rate = int.from_bytes(data[(at := inside(head, b"moov", b"trak", b"mdia", b"mdhd") + 12):at + 4], "big")
