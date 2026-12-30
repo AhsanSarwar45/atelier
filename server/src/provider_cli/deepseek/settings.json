@@ -63,6 +63,10 @@
                   {
                     "value": "plan",
                     "label": "Plan"
+                  },
+                  {
+                    "value": "danger-full-access",
+                    "label": "Full access"
                   }
                 ]
               }

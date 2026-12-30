@@ -442,7 +442,9 @@ test('its settings page has its defaults, the commands it always allows and its 
   await shoot(page, 'settings-page');
   const section = page.getByTestId('provider-section-deepseek');
   await section.locator('#setting-deepseek-permission').click();
-  await expect(page.getByRole('option', { name: 'Full access' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Full access' }).click();
+  await expect.poll(saved).toMatchObject({ permission: 'danger-full-access' });
+  await section.locator('#setting-deepseek-permission').click();
   await page.getByRole('option', { name: 'Read only' }).click();
   await expect.poll(saved).toMatchObject({ permission: 'read-only' });
 

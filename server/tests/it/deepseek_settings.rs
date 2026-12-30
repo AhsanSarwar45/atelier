@@ -38,10 +38,14 @@ async fn a_default_model_must_be_one_it_has() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_mode_that_never_asks_cannot_be_the_default() {
+async fn full_access_as_the_default_starts_a_new_chat_that_does_not_ask() {
     let app = app().await;
-    app.refusal(default("permission", json!("danger-full-access"))).await;
-    app.command(default("permission", json!("read-only"))).await;
+    let now = app.command(default("permission", json!("danger-full-access"))).await;
+    assert_eq!(now["permissionMode"], "danger-full-access", "{now}");
+    let mut chat = app.chat_with(json!({"permissionMode": null})).await;
+    chat.send("SCENE-ACCESS workspace-write . echo out >> made.txt").await;
+    let turn = chat.rest().await;
+    assert_eq!(of_type(&turn, "ask.permission").len(), 0, "{turn:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
