@@ -56,6 +56,7 @@ const WATCHED: &[(&str, &str, &str, Option<&str>)] = &[
     ("grid_template", "grids", "project_id", None),
     ("workflow_run", "runs", "project_path", None),
     ("root_grant_chat", "rootAccess", "session_id", None),
+    ("merge_request", "asks", "project_id", None),
 ];
 
 const SCHEMA: &str = r#"

@@ -99,7 +99,8 @@ impl Importance {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waiting {
-    /// One occurrence: `review:PROJECT:N:SEQ`, `merge:PROJECT:N:REQUEST`,
+    /// One occurrence: `review:PROJECT:N:SEQ`, `merge:PROJECT:N:REQUEST` for a
+    /// task's merge, `merge:CHAT:REQUEST` for a chat's own,
     /// `proposal:PROJECT:ID`, `permission:CHAT:ASK`, `root-access:GRANT:STATE`.
     pub key: String,
     /// `review`, `amend`, `merge`, `proposal`, `permission`, `question`,
@@ -119,6 +120,9 @@ pub struct Waiting {
     pub ask: Option<Value>,
     /// The root grant's id.
     pub grant: Option<String>,
+    /// A chat's own merge request (`merge_request.rs`): its `id` and the target
+    /// `branch`. A task's merge request is on the task.
+    pub merge: Option<Value>,
     /// The task's, proposal's or grant's title, or what the chat asks about.
     pub title: String,
     /// The line the composer bar and the Tasks tab draw.
@@ -147,6 +151,7 @@ impl Waiting {
             col: None,
             ask: None,
             grant: None,
+            merge: None,
             title: title.into(),
             short: says.clone(),
             says,
@@ -184,6 +189,7 @@ pub fn list(connection: &Connection, project: Option<&str>) -> rusqlite::Result<
     let mut found = tasks(connection, project)?;
     found.extend(proposals(connection, project)?);
     found.extend(asks(connection, project)?);
+    found.extend(merges(connection, project)?);
     oldest_first(&mut found);
     Ok(found)
 }
@@ -278,6 +284,22 @@ fn proposals(connection: &Connection, project: Option<&str>) -> rusqlite::Result
         })
     })?;
     rows.collect()
+}
+
+/// The merges chats ask for with `@merge`.
+fn merges(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
+    let open = super::merge_request::open(connection, project)?;
+    Ok(open
+        .into_iter()
+        .map(|request| {
+            let says = format!("Merge into {} needs permission", request.base);
+            let title = request.title.as_deref().unwrap_or(&says);
+            Waiting {
+                merge: Some(json!({ "id": request.id, "branch": request.base })),
+                ..Waiting::new("merge", Importance::Blocking, ask_key("merge", &request.session_id, &request.id), &request.project_id, Some(&request.session_id), title, says.clone(), request.at)
+            }
+        })
+        .collect())
 }
 
 /// The open permissions and plans of every chat stopped on one, and the open

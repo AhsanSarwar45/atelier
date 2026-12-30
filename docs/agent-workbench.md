@@ -228,7 +228,8 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 `session.start`, `session.open` (read it without waking it — see
 docs/designs/app-shell.md §1.9), `session.resume`, `prompt.send` (text +
 attachments + mentions), `ask.answer` (`askId, optionId, updatedInput?,
-freeText?`), `session.stop`, `session.end`, `session.mode` (`mode`) and
+freeText?`), `merge.answer` (`requestId, allow`: the chat's own merge request,
+docs/tasks.md), `session.stop`, `session.end`, `session.mode` (`mode`) and
 `session.model` (`model`) — both acting on the LIVE session and both kept in
 the user's own settings afterwards (§8.2.3) — and
 `compact`, `clear`. A typed command is not its own message: it is sent as
