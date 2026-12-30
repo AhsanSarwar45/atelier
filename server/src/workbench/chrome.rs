@@ -141,7 +141,7 @@ impl State {
         let pid = self.pid()?;
         owns(pid, &self.profile()).then_some(pid)
     }
-    /// The port this worktree keeps, chosen once from 9400..9499.
+    /// Keep the same claim across launches, even with many idle worktrees.
     fn reserve_port(&self) -> Result<u16, String> {
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("chrome: {}: {e}", self.dir.display()))?;
         let _lock = Lock::take(&self.dir)?;
@@ -158,7 +158,16 @@ impl State {
         let port = PORTS
             .clone()
             .find(|p| port_free(*p) && claim(*p, &self.dir))
-            .ok_or("chrome: no free port in 9400..9499")?;
+            .or_else(|| {
+                // Idle worktrees retain their claims. Ask the OS for a vacant
+                // port when the preferred range is full, without evicting one.
+                (0..16).find_map(|_| {
+                    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?;
+                    let port = socket.local_addr().ok()?.port();
+                    claim(port, &self.dir).then_some(port)
+                })
+            })
+            .ok_or("chrome: could not reserve a free port")?;
         std::fs::write(self.dir.join("port"), port.to_string()).map_err(|e| e.to_string())?;
         Ok(port)
     }
@@ -471,6 +480,23 @@ pub fn npx() -> Option<PathBuf> {
     crate::routes::find_tool("npx", &[])
 }
 
+/// Reuse the exact pinned installation without running npm on every
+/// provider handshake. Ignore project dependencies and other versions.
+fn installed_devtools() -> Option<PathBuf> {
+    let (name, version) = MCP_PACKAGE.split_once('@')?;
+    let root = PathBuf::from(std::env::var_os("HOME")?).join(".npm/_npx");
+    std::fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+        let package = entry.path().join("node_modules").join(name);
+        let bytes = std::fs::read(package.join("package.json")).ok()?;
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        if manifest["name"] != name || manifest["version"] != version {
+            return None;
+        }
+        let binary = package.join("build/src/bin/chrome-devtools-mcp.js");
+        binary.is_file().then_some(binary)
+    })
+}
+
 /// Stdio MCP server for this worktree's Chrome. Messages pass through to the
 /// Chrome DevTools MCP server unchanged; the only thing added is that Chrome
 /// is started before the first tool call, so a chat that never opens a page
@@ -485,9 +511,17 @@ async fn mcp(state: &State, cwd: &Path, headless: bool) -> Result<i32, String> {
     let me = users.join(std::process::id().to_string());
     std::fs::write(&me, "").map_err(|e| e.to_string())?;
 
-    let mut command = crate::launch::command(crate::launch::Purpose::Browser, &npx);
+    let args = mcp_command(port, cwd);
+    let mut command = if let Some((node, binary)) = crate::routes::find_tool("node", &[]).zip(installed_devtools()) {
+        let mut direct = crate::launch::command(crate::launch::Purpose::Browser, node);
+        direct.arg(binary).args(&args[2..]);
+        direct
+    } else {
+        let mut install = crate::launch::command(crate::launch::Purpose::Browser, &npx);
+        install.args(&args);
+        install
+    };
     command
-        .args(mcp_command(port, cwd))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
