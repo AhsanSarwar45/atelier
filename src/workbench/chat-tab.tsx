@@ -7,7 +7,7 @@
  */
 'use client';
 
-import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -49,7 +49,7 @@ import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTasksOn } from '@/hooks/use-tasks-on';
 import { toast } from '@/hooks/use-toast';
 import { isTouchScreen } from '@/hooks/use-touch-screen';
-import { addressWith } from '@/lib/address';
+import { addressWith, whereFrom } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
@@ -129,6 +129,7 @@ import {
 import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
+import { RefreshStatus } from '@/workbench/refresh-status';
 import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { SearchPanel } from '@/workbench/search-panel';
@@ -1387,7 +1388,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // The address is which chat is open — never a state of this component's own.
   // A chat opened here, a link from a card and the Back button all arrive the
   // same way (docs/designs/app-shell.md §1.7).
-  const sessionId = openSessionId ?? null;
+  const addressed = openSessionId ?? null;
+  // Next hands a changed address back as a transition, which waits for the
+  // whole screen of the new chat. A chat picked here is therefore shown from
+  // the click until the address has caught up, and the address alone after.
+  const [picked, setPicked] = useState<{ id: string | null } | null>(null);
+  const sessionId = picked ? picked.id : addressed;
+  useLayoutEffect(() => {
+    if (picked && whereFrom(new URLSearchParams(window.location.search)).chat === addressed) setPicked(null);
+  }, [picked, addressed]);
   // `null` is a real address here: it is the chat screen with no chat on it,
   // which is where a launch that failed has to put them back.
   const open = useCallback(
@@ -1395,8 +1404,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // project.txt before committing the new query, even for a cached chat.
     // Next's native history integration updates useSearchParams without that
     // round trip and keeps Back/Forward and copied chat addresses working.
-    (id: string | null) => window.history.pushState(null, '', addressWith(params, { tab: 'chat', chat: id, message: null })),
-    [params],
+    (id: string | null) => {
+      if (!host) setPicked({ id });
+      window.history.pushState(null, '', addressWith(params, { tab: 'chat', chat: id, message: null }));
+    },
+    [params, host],
   );
   /**
    * The chat a click is making, while the server is still making it: the agent
@@ -1583,6 +1595,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     ...loadedView, ...ahead.view, loading: false,
     menu: { ...loadedView.menu, models: ahead.models, efforts: ahead.efforts, permissionModes: ahead.modes?.map((mode) => mode.id) ?? [] },
   } : loadedView), [fresh, loadedView, ahead.view, ahead.models, ahead.efforts, ahead.modes]);
+  // The name, the selected row and the message input are drawn first; the
+  // transcript follows in a render that a further click can interrupt.
+  const transcriptReady = useDeferredValue(sessionId) === sessionId;
+  const loading = view.loading || !transcriptReady;
+  const transcript = transcriptReady ? view.items : NO_ITEMS;
   const [movedCount, setMovedCount] = useState(0);
   // Read again when the chat's folder changes under it: an agent, Create task
   // or an @task message can move the chat, not only the folder chip's menu.
@@ -1662,13 +1679,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (scanned.current.where !== where) scanned.current = { where, items: new WeakSet() };
     const seen = scanned.current.items;
     const asking = new Set<string>();
-    for (const item of view.items) {
+    for (const item of transcript) {
       if (seen.has(item)) continue;
       seen.add(item);
       for (const text of textOfItem(item)) for (const p of openableAsks(text, where)) asking.add(p);
     }
     if (asking.size > 0) askDisk(Array.from(asking));
-  }, [view.items, where, askDisk]);
+  }, [transcript, where, askDisk]);
 
   // A chat, a skill, a diff or a task named as a reference is the one
   // reference badge, here and in the box it was written in (bw-mi3s.1).
@@ -2032,18 +2049,18 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
 
   // Determine current conditions before filtering. Hiding replies must not
   // bring a cleared notice back.
-  const current = useMemo(() => currentProviderMessages(view.items), [view.items]);
+  const current = useMemo(() => currentProviderMessages(transcript), [transcript]);
   const rows = useMemo(() => stillShowing(
     [
       // Each presenter call's widgets as a reply of their own (bw-yh4nu).
-      ...withPresented(view.items.filter(worthDrawing)),
+      ...withPresented(transcript.filter(worthDrawing)),
       // At the end, which is where a line just sent belongs and where the
       // server's copy of it will land.
       ...lines.sent,
     ],
     offKinds,
     current,
-  ), [view.items, offKinds, lines.sent, current]);
+  ), [transcript, offKinds, lines.sent, current]);
 
   /**
    * The same rows as they are drawn: every system message carrying the family that
@@ -2211,8 +2228,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const selectedModel = modelRow(composer.models, view.model);
   const modelName = useModelName();
   const modelWords = useModelWords();
-  /** Nothing is chosen, and the list has no row for a default the provider would use. */
-  const needsModel = !view.model && composer.models.length > 0 && !composer.models.some((row) => row.value === PROVIDER_DEFAULT_MODEL);
+  /** Nothing is chosen, and the agent cannot start without it. Any other agent
+   *  names the model it uses once it has started. */
+  const needsModel = !view.model && composer.models.length > 0 && sessionInfo?.modelToStart === true;
   /** A chat that still needs a model cannot send anything, typed or not, and
    *  nor can a chat whose account is stopped at its usage stop level. */
   const cannotSend = needsModel || stoppedAt !== null;
@@ -3854,6 +3872,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           `display: none` costs nothing to keep, and the one number a hidden box
           may not keep — where the user was — is written down and put back. */}
       <div className={cn('relative flex min-h-0 flex-1 flex-col', diffInPlace && 'hidden')}>
+      <RefreshStatus active={!starting && view.catchingUp}>Catching up…</RefreshStatus>
       <div
         ref={paneRef}
         // The browser keeps a pane's place for it by moving the pane when
@@ -3881,11 +3900,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {...paths.chips}
       >
         {paths.menu}
-        {!starting && view.catchingUp && (
-          <div role="status" className="sticky top-0 z-10 flex items-center justify-center gap-2 bg-background py-1 text-xs text-muted-foreground">
-            <Spinner /> Catching up…
-          </div>
-        )}
         {/* One box around the whole conversation, whose height is what says the
             conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the user watching
@@ -3897,11 +3911,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </div>
         )}
         {startError && <p role="alert" className="text-sm text-destructive">{startError}</p>}
-        {!starting && view.loading && (
+        {!starting && loading && (
           <div
             data-testid="chat-loading"
             role="status"
-            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground"
+            // Most chats are drawn sooner than this, and say nothing.
+            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground animate-in fade-in delay-200 fill-mode-backwards"
           >
             <Spinner />
             Loading conversation…
@@ -3910,11 +3925,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {/* Only when what is hidden is their own doing: a chat that has said
             nothing yet holds the machine's own start-up lines and nothing else,
             and the quiet start hides those for them (bw-aqpc). */}
-        {drawn.length === 0 && !view.loading && host?.empty}
-        {rows.length === 0 && hisDoing(view.items, offKinds) && (
+        {drawn.length === 0 && !loading && host?.empty}
+        {rows.length === 0 && hisDoing(transcript, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
-        {!view.loading && paneMounted && (
+        {!loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
           <MessageRepliesContext.Provider value={replies}>
           <AddImageContext.Provider value={addsImages}>
@@ -3950,7 +3965,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             has not heard from reads as the blank one, whose word is
             "Starting" — a second spinner under the loading line (bw-721t.1). */}
         {fresh && pendingSends.length > 0 && <Spinner size="xs" label="Starting…" />}
-        {atWork && !starting && !view.loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
+        {atWork && !starting && !loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
         </div>
       </div>
       {/* The way back floats over the conversation's own bottom corner, the way

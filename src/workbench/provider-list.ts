@@ -59,6 +59,8 @@ export interface ProviderInfo {
   hue: number;
   /** What the badge of a chat says: the provider, or the model that answers. */
   badge: 'name' | 'model';
+  /** Whether a chat has to have a model before its agent can start. */
+  modelToStart: boolean;
   /** Other words a search or a link may call it by. */
   aliases: string[];
   /** The mode of a chat nobody chose one for. */

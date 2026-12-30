@@ -260,6 +260,16 @@ interface CachedSession {
    * the one row being written reads its own words (`useLatestItem`).
    */
   shape: SessionView;
+  /**
+   * The chat as it was last heard of while closed: read ahead of its first
+   * open (`preloadChat`), or moved on by the sidebar feed since it was last
+   * open. Drawn on opening until the chat stream answers. It is never stored
+   * in `view`, so it cannot move the resume position.
+   */
+  preview?: SessionView;
+  preloading?: boolean;
+  /** When `preloadChat` last read the preview. */
+  preloadedAt?: number;
   snapshotSeq: number | null;
   /** Live tail frames that arrived before the opening item page. */
   pending: WbpEvent[];
@@ -270,17 +280,23 @@ interface CachedSession {
   touched: number;
 }
 
-const SESSION_CACHE_LIMIT = 10;
+const SESSION_CACHE_LIMIT = 20;
 const cachedSessions = new Map<string, CachedSession>();
 
-// Batches are summarized on the global feed. Never skip a missing sequence:
-// the ordered chat subscription repairs any gap on the next open.
+// The sidebar feed can omit history batches. It may prepare a bounded preview,
+// but only the selected chat stream can advance view.lastSeq or history.
+const MAX_PREVIEW_ROWS = 200;
 onBackgroundEvent((event) => {
   const entry = cachedSessions.get(event.sessionId);
-  if (!entry || entry.readers || entry.snapshotSeq === null || event.seq !== entry.view.lastSeq + 1) return;
-  if (event.type === 'transcript.reset') entry.historyRequest = null;
-  const next = reduce(entry.view, event);
-  entry.view = entry.shape = next;
+  if (!entry || entry.readers || (entry.snapshotSeq === null && !entry.preview)) return;
+  const base = entry.preview ?? entry.view;
+  if (event.seq !== base.lastSeq + 1 || base.items.length - entry.view.items.length >= MAX_PREVIEW_ROWS) return;
+  if (event.type === 'transcript.reset') {
+    entry.preview = undefined;
+    entry.preloadedAt = undefined;
+    return;
+  }
+  entry.preview = reduce(base, event);
 });
 
 function cached(id: string): CachedSession {
@@ -302,7 +318,40 @@ function cached(id: string): CachedSession {
   return entry;
 }
 
-function publishCached(entry: CachedSession, view: SessionView, immediate = false): void {
+/** How long a preloaded chat is taken as it is before pointing at it reads it again. */
+const PRELOAD_FRESH_MS = 15_000;
+
+/**
+ * Reads a chat nobody has opened, so that opening it draws it at once. The
+ * result is only a preview: the chat stream is still asked for the whole
+ * snapshot on opening, exactly as if nothing had been read ahead. A chat that
+ * has been open keeps what its own stream said and is not read here.
+ */
+export async function preloadChat(id: string): Promise<void> {
+  const known = cachedSessions.get(id);
+  if (known && (known.snapshotSeq !== null || known.readers || known.preloading)) return;
+  if (known?.preloadedAt !== undefined && Date.now() - known.preloadedAt < PRELOAD_FRESH_MS) return;
+  const entry = cached(id);
+  entry.preloading = true;
+  try {
+    const res = await request(`/api/workbench/preview?session=${encodeURIComponent(id)}`);
+    if (!res.ok) return;
+    const preview = asView((await res.json()) as Partial<SessionView>);
+    // The chat was opened meanwhile and its stream has answered, or the
+    // sidebar feed is already ahead of this read.
+    if (entry.snapshotSeq !== null || (entry.preview && entry.preview.lastSeq >= preview.lastSeq)) return;
+    entry.preloadedAt = Date.now();
+    publishCached(entry, entry.view, true, preview);
+  } catch {
+    // Opening the chat reads it from the stream as usual.
+  } finally {
+    entry.preloading = false;
+  }
+}
+
+/** Publishes what the chat stream said, which replaces any preview, or `preview` when that is still waiting for it. */
+function publishCached(entry: CachedSession, view: SessionView, immediate = false, preview?: SessionView): void {
+  entry.preview = preview;
   entry.view = view;
   if (immediate || !onlyWordsGrew(entry.shape, view)) entry.shape = view;
   const notify = () => {
@@ -399,7 +448,7 @@ export function useLatestItem<T extends TranscriptItem>(sessionId: string, item:
   const snapshot = useCallback(() => {
     if (!grows || !sessionId) return item;
     const entry = cachedSessions.get(sessionId);
-    const latest = entry ? latestIn(entry.view.items, item) : undefined;
+    const latest = entry ? latestIn((entry.preview ?? entry.view).items, item) : undefined;
     return latest && latest.kind === item.kind ? (latest as T) : item;
   }, [grows, sessionId, item]);
   return useSyncExternalStore(subscribe, snapshot, () => item);
@@ -413,7 +462,10 @@ export function useThinkingTokens(sessionId: string | null): number {
     entry.listeners.add(listener);
     return () => entry.listeners.delete(listener);
   }, [sessionId]);
-  const snapshot = useCallback(() => (sessionId ? cachedSessions.get(sessionId)?.view.thinkingTokens ?? 0 : 0), [sessionId]);
+  const snapshot = useCallback(() => {
+    const entry = sessionId ? cachedSessions.get(sessionId) : undefined;
+    return entry ? (entry.preview ?? entry.view).thinkingTokens ?? 0 : 0;
+  }, [sessionId]);
   return useSyncExternalStore(subscribe, snapshot, () => 0);
 }
 
@@ -433,14 +485,15 @@ async function loadHistory(id: string): Promise<HistoryLoad> {
     const existing = new Set(entry.view.items.map((item) => `${item.kind}:${item.id}`));
     const added = page.items.filter((item) => !existing.has(`${item.kind}:${item.id}`));
     const hasOlder = page.cursor !== before && page.hasOlder;
-    publishCached(entry, {
-      ...entry.view,
-      items: [...added, ...entry.view.items],
+    const extend = (view: SessionView): SessionView => ({
+      ...view,
+      items: [...added, ...view.items],
       historyCursor: page.cursor,
       // A cursor that did not move cannot be asked forever. Treat that broken
       // page as the head rather than turning one observer into a replay loop.
       hasOlder,
-    }, true);
+    });
+    publishCached(entry, extend(entry.view), true, entry.preview && extend(entry.preview));
     return { added: added.length, hasOlder };
   } finally {
     if (entry.historyRequest === requestId) entry.historyRequest = null;
@@ -460,7 +513,11 @@ export function useSessionView(sessionId: string | null, shape = false): Session
     return () => entry.listeners.delete(listener);
   }, [sessionId]);
   const snapshot = useCallback(
-    () => sessionId ? (shape ? cached(sessionId).shape : cached(sessionId).view) : EMPTY,
+    () => {
+      if (!sessionId) return EMPTY;
+      const entry = cached(sessionId);
+      return entry.preview ?? (shape ? entry.shape : entry.view);
+    },
     [sessionId, shape],
   );
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
@@ -482,7 +539,10 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
     entry.readers++;
     const stop = onChat(sessionId, {
       syncing: () => confirm(null),
-      current: () => confirm(sessionId),
+      current: () => {
+        if (entry.preview) publishCached(entry, entry.view, true);
+        confirm(sessionId);
+      },
       // An unchanged chat resumes without a snapshot and keeps its loaded pages.
       since: () => entry.snapshotSeq === null ? 0 : entry.view.lastSeq,
 
@@ -511,7 +571,8 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           const failure = JSON.parse(data) as { error?: unknown };
           if (typeof failure.error === 'string' && failure.error) {
             // The server retries in place. Keep the current resume position.
-            publishCached(entry, { ...entry.view, error: failure.error }, true);
+            const fail = (view: SessionView): SessionView => ({ ...view, error: failure.error as string });
+            publishCached(entry, fail(entry.view), true, entry.preview && fail(entry.preview));
           }
         } catch {
           // An unreadable diagnosis is no more useful than no diagnosis.
@@ -549,13 +610,16 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
     () => sessionId ? loadHistory(sessionId) : Promise.resolve({ added: 0, hasOlder: false }),
     [sessionId],
   );
-  const snapshotSeq = sessionId ? cached(sessionId).snapshotSeq : null;
+  const entry = sessionId ? cached(sessionId) : null;
+  const confirmedSeq = entry?.snapshotSeq ?? null;
+  const snapshotSeq = confirmedSeq ?? entry?.preview?.lastSeq ?? null;
   return {
     ...view,
     loading: sessionId !== null && snapshotSeq === null,
     catchingUp: sessionId !== null && snapshotSeq !== null && confirmed !== sessionId,
     snapshotSeq,
-    loadOlder: sessionId && view.hasOlder && view.historyCursor !== null ? requestOlder : null,
+    // Older pages belong to a snapshot; a preloaded page waits for its own.
+    loadOlder: confirmedSeq !== null && view.hasOlder && view.historyCursor !== null ? requestOlder : null,
   };
 }
 

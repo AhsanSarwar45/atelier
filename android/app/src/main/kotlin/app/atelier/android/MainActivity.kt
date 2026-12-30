@@ -40,6 +40,7 @@ class MainActivity : Activity(), ServerPage.Owner {
     /** What is between the bars: the page. */
     private lateinit var content: FrameLayout
     private lateinit var video: FloatingVideo
+    private val update = AppUpdate(this) { page?.tell(it) }
     private var page: ServerPage? = null
     /** What the app was opened with, until the window is in front. */
     private var opened: Intent? = null
@@ -106,10 +107,12 @@ class MainActivity : Activity(), ServerPage.Owner {
         show(opened)
         opened = null
         tellStatus()
+        update.resume()
     }
 
     override fun onPause() {
         inFront = false
+        update.pause()
         pageOnScreen = null
         super.onPause()
     }
@@ -221,6 +224,8 @@ class MainActivity : Activity(), ServerPage.Owner {
             Toast.makeText(this, R.string.download_failed, Toast.LENGTH_LONG).show()
         }
     }
+
+    override fun update(url: String) = update.start(url)
 
     override fun said(message: JSONObject) {
         when (message.optString("type")) {

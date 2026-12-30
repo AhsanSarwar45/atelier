@@ -878,21 +878,11 @@ async fn list(state: &WorkbenchState, chat: &Session) -> Result<Vec<Value>, ApiE
         let found: Vec<(String, String, bool)> = found.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
         let mut listed = Vec::new();
         for (id, config, paused) in found {
-            let (runs, entries): (i64, i64) = db.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(json_array_length(json_extract(result, '$.entries'))), 0)
-                 FROM watcher_run WHERE session = ?1 AND watcher = ?2",
-                rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?)),
-            ).unwrap_or((0, 0));
+            let (runs, entries, warnings) = ledger::run_totals(db, &owner, &id).unwrap_or_default();
             let last: Option<(String, String, Option<String>)> = db.query_row(
                 "SELECT at, status, json_extract(result, '$.error') FROM watcher_run WHERE session = ?1 AND watcher = ?2 ORDER BY seq DESC LIMIT 1",
                 rusqlite::params![owner, id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             ).ok();
-            let warnings: i64 = db.query_row(
-                "SELECT COALESCE(SUM(COALESCE(json_array_length(json_extract(result, '$.warnings')), 0) + COALESCE(json_array_length(json_extract(result, '$.drift')), 0)
-                   + COALESCE(json_array_length(json_extract(result, '$.concerns')), 0)), 0)
-                 FROM watcher_run WHERE session = ?1 AND watcher = ?2",
-                rusqlite::params![owner, id], |row| row.get(0),
-            ).unwrap_or(0);
             // The week's runs, cost and notes, and how many of those notes
             // were acted on: a watcher that is rarely useful shows it.
             let week = (chrono::Utc::now() - chrono::Duration::days(7)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);

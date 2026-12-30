@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.Manifest
 import android.content.ClipboardManager
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -28,13 +29,18 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -61,6 +67,13 @@ class AppTest {
     private val servers = SavedServers.of(context)
     private val shown get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
         .filter { it.flags and Notification.FLAG_ONGOING_EVENT == 0 }
+
+    /** It keeps the folders it shares for as long as the process runs, and every test has new ones. */
+    @Before
+    fun `forget the folders of the test before`() {
+        val shared = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+        shared.clear()
+    }
 
     private fun texts(view: View): List<String> = when (view) {
         is TextView -> listOf(view.text.toString())
@@ -142,9 +155,9 @@ class AppTest {
     }
 
     /** The app at the page of a server, and what the page is answered when it asks for a photo. */
-    private inner class Opened {
+    private inner class Opened(server: String = "http://my-pc.local:3008") {
         val window = Robolectric.buildActivity(MainActivity::class.java).also {
-            servers.connect("http://my-pc.local:3008")
+            servers.connect(server)
             servers.askedForNotifications = true
         }.setup()
         val activity: MainActivity = window.get()
@@ -423,6 +436,60 @@ class AppTest {
         for ((size, ratio) in listOf((1920 to 1080) to 1.7777, (1080 to 1920) to 0.5625, (4000 to 1000) to 2.38, (100 to 1000) to 0.4201)) {
             assertEquals(ratio, FloatingVideo.allowed(size.first, size.second).toDouble(), 0.0002)
         }
+    }
+
+    /** What the app does after the page's link to the APK is pressed, when the server answers with `file`. */
+    private fun updated(file: ByteArray, check: (MainActivity, Intent?) -> Unit) = ServerSocket(0).use { listener ->
+        val server = "http://127.0.0.1:${listener.localPort}"
+        thread(isDaemon = true) {
+            while (!listener.isClosed) {
+                val phone = runCatching { listener.accept() }.getOrNull() ?: break
+                phone.use {
+                    val path = it.getInputStream().bufferedReader().readLine().orEmpty().split(' ').getOrNull(1)
+                    val body = if (path == "/atelier.apk") file else ByteArray(0)
+                    val head = "HTTP/1.1 200 OK\r\ncontent-length: ${body.size}\r\nconnection: close\r\n\r\n"
+                    runCatching { it.getOutputStream().apply { write(head.toByteArray()); write(body); flush() } }
+                }
+            }
+        }
+        val app = Opened(server)
+        while (shadowOf(app.activity).nextStartedActivity != null) Unit
+        val view = find(app.activity.window.decorView, WebView::class.java)!!
+        assertTrue(
+            "the web view opened the APK itself",
+            shadowOf(view).webViewClient.shouldOverrideUrlLoading(view, link("$server/atelier.apk")),
+        )
+        assertNull("the APK was handed to another app before it was downloaded", shadowOf(app.activity).nextStartedActivity)
+        for (thread in Thread.getAllStackTraces().keys) if (thread.name == "update") thread.join(10_000)
+        shadowOf(Looper.getMainLooper()).idle()
+        check(app.activity, shadowOf(app.activity).nextStartedActivity)
+    }
+
+    private fun link(url: String) = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+        override fun isForMainFrame() = true
+        override fun isRedirect() = false
+        override fun hasGesture() = true
+        override fun getMethod() = "GET"
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    @Test
+    fun `the app downloads its update and opens the installer with it`() {
+        val apk = File(context.cacheDir, "update/atelier.apk")
+        shadowOf(context.packageManager).setPackageArchiveInfo(apk.path, PackageInfo().apply { packageName = context.packageName })
+        val file = ByteArray(200_000) { it.toByte() }
+        updated(file) { activity, opened ->
+            assertEquals(Intent.ACTION_VIEW, opened?.action)
+            assertEquals("application/vnd.android.package-archive", opened!!.type)
+            assertTrue("the installer may not read it", opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertArrayEquals(file, activity.contentResolver.openInputStream(opened.data!!)!!.use { it.readBytes() })
+        }
+    }
+
+    @Test
+    fun `a file that is not the app does not reach the installer`() {
+        updated("<html>".toByteArray()) { _, opened -> assertNull(opened) }
     }
 
     @Test

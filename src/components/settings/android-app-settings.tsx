@@ -9,12 +9,16 @@ import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import {
   ANDROID_APP,
+  ANDROID_APP_FAILED,
   ANDROID_APP_FILE,
+  androidAppProgress,
+  INSTALL_BY_HAND,
   switchServer,
   useAndroidAppFile,
   useAndroidAppStatus,
   useAndroidAppUpdate,
   useInsideAndroidApp,
+  type AndroidAppUpdate,
 } from '@/workbench/android-app';
 
 export function AndroidAppSettings() {
@@ -48,19 +52,26 @@ function InstallRow({ server = '' }: { server?: string }) {
   );
 }
 
+function about(update: AndroidAppUpdate): string {
+  if (update.downloading) return androidAppProgress(update);
+  if (update.failed) return ANDROID_APP_FAILED;
+  return update.byHand ? `A new version is available. ${INSTALL_BY_HAND}` : 'A new version is available';
+}
+
 function AppRows({ server }: { server?: string }) {
   const status = useAndroidAppStatus();
-  const outdated = useAndroidAppUpdate() !== null;
+  const update = useAndroidAppUpdate();
   return <>
     <SettingRow label="Current server" description={server}>
       <Button size="sm" variant="outline" onClick={switchServer}>
         <ArrowLeftRight aria-hidden="true" /> Switch server
       </Button>
     </SettingRow>
-    <SettingRow label={ANDROID_APP} description={outdated ? 'A new version is available' : status && `Version ${status.version}`}>
-      {outdated && (
+    <SettingRow label={ANDROID_APP} description={update ? about(update) : status && `Version ${status.version}`}>
+      {update?.downloading && <Button size="sm" variant="primary" loading>Updating…</Button>}
+      {update && !update.downloading && (
         <Button size="sm" variant="primary" asChild>
-          <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> Update</a>
+          <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> {update.failed ? 'Try again' : 'Update'}</a>
         </Button>
       )}
     </SettingRow>

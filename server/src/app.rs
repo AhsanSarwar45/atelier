@@ -127,12 +127,14 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool),
         std::borrow::Cow::Borrowed(bytes) => axum::body::Bytes::from_static(bytes),
         std::borrow::Cow::Owned(bytes) => axum::body::Bytes::from(bytes),
     };
+    let mut length = bytes.len();
     let body = if unpack {
         let mut plain = Vec::new();
         if let Err(e) = std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut plain) {
             tracing::error!("embedded asset {path} could not be decompressed: {e}");
             return Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Body::empty()).unwrap();
         }
+        length = plain.len();
         Body::from(plain)
     } else {
         if packed {
@@ -143,6 +145,9 @@ fn served(path: &str, (file, packed): (EmbeddedFile, bool),
     answer
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime.as_ref())
+        // The compression layer hides the size of a body it leaves alone, and
+        // a download without one has no progress.
+        .header(header::CONTENT_LENGTH, length)
         .body(body)
         .unwrap()
 }

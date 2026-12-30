@@ -288,7 +288,7 @@ class CameraPanel(private val activity: Activity, private val done: (Uri?) -> Un
             folder.listFiles()?.filter { now - it.lastModified() > KEPT_FOR }?.forEach(File::delete)
             val file = File(folder, "photo-$now.jpg")
             file.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-            return FileProvider.getUriForFile(activity, "${activity.packageName}.photos", file)
+            return FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         }
     }
 }

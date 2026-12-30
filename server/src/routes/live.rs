@@ -530,7 +530,10 @@ async fn relay_native_chat(
     // imported provider history arrives through `updates`; a resumed wire
     // already reconciled this chat and must not start another import.
     if since == 0 {
-        state.looked_at(&session_id).await;
+        // In a task of its own: opening another chat drops this relay, and the
+        // import has to run to its end all the same.
+        let (looking, looked) = (state.clone(), session_id.clone());
+        let _ = tokio::spawn(async move { looking.looked_at(&looked).await }).await;
     }
     let (_follow_lease, start_follower) = state.chat_follow_subscription(&session_id).await;
     if let Some(control) = start_follower {
@@ -897,6 +900,10 @@ mod tests {
     use std::io::Write;
 
     fn workbench_fixture() -> (tempfile::TempDir, workbench::WorkbenchState) {
+        workbench_fixture_with(Arc::new(UnavailableFactory))
+    }
+
+    fn workbench_fixture_with(factory: Arc<dyn crate::workbench::registry::SessionFactory>) -> (tempfile::TempDir, workbench::WorkbenchState) {
         let directory = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
         let paths = RegistryPaths {
@@ -905,7 +912,7 @@ mod tests {
             profiles: directory.path().join("profiles"),
             media: directory.path().join("media"),
         };
-        let registry = WorkbenchRegistry::new(database, paths, Arc::new(UnavailableFactory));
+        let registry = WorkbenchRegistry::new(database, paths, factory);
         (directory, workbench::WorkbenchState::new(registry))
     }
 
@@ -934,6 +941,44 @@ mod tests {
             parent_session_id: None,
             workers: None,
         }
+    }
+
+    /// Opening a chat, held until the test lets it finish.
+    #[derive(Default)]
+    struct HeldOpen {
+        begun: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        finished: tokio::sync::Notify,
+    }
+
+    impl crate::workbench::registry::SessionFactory for Arc<HeldOpen> {
+        fn launch<'a>(&'a self, _: ChatDb, _: &'a crate::workbench::protocol::Command) -> crate::workbench::registry::LaunchFuture<'a> {
+            Box::pin(async {
+                self.begun.notify_one();
+                self.release.notified().await;
+                self.finished.notify_one();
+                Err("held for the test".to_string())
+            })
+        }
+    }
+
+    /// Switching to another chat drops the relay of the one left behind. The
+    /// import its opening began must still reach its end.
+    #[tokio::test]
+    async fn leaving_a_chat_does_not_stop_the_import_its_opening_began() {
+        let held = Arc::new(HeldOpen::default());
+        let (_directory, state) = workbench_fixture_with(Arc::new(held.clone()));
+        state.database().create_session(a_saved_chat()).await.unwrap();
+        let updates = state.database().subscribe_session("chat-1");
+        let (tx, _rx) = mpsc::channel(8);
+        let relay = tokio::spawn(relay_native_chat(state, "chat-1".into(), 0, updates, None, tx));
+
+        let soon = Duration::from_secs(5);
+        tokio::time::timeout(soon, held.begun.notified()).await.expect("opening the chat starts its import");
+        relay.abort();
+        assert!(relay.await.unwrap_err().is_cancelled());
+        held.release.notify_one();
+        tokio::time::timeout(soon, held.finished.notified()).await.expect("the import stopped with the relay");
     }
 
     /// The app-wide feed opens on every chat as it stands and who holds what,
