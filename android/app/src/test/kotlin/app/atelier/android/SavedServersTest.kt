@@ -59,6 +59,30 @@ class SavedServersTest {
     }
 
     @Test
+    fun `each side of a server opens where it was left`() {
+        val servers = servers()
+        servers.connect(home)
+        assertEquals("$home/", servers.lastPage(home, Side.ATELIER))
+        assertEquals("$home/sift", servers.lastPage(home, Side.SIFT))
+        servers.leave(home, Side.ATELIER, "$home/project?id=1")
+        servers.leave(home, Side.SIFT, "$home/sift/video?id=a")
+        servers.visited("$home/sift/video?id=a")
+        assertEquals("$home/project?id=1", servers().lastPage(home, Side.ATELIER))
+        assertEquals("$home/sift/video?id=a", servers().lastPage(home, Side.SIFT))
+        assertEquals("$work/sift", servers().lastPage(work, Side.SIFT))
+        servers.remove(home)
+        assertEquals("a removed server kept its page", "$home/sift", servers.lastPage(home, Side.SIFT))
+    }
+
+    @Test
+    fun `the page from before there were sides is Atelier's, unless it is Sift's`() {
+        stored["page $home"] = "$home/project?id=1"
+        assertEquals("$home/project?id=1", servers().lastPage(home, Side.ATELIER))
+        stored["page $home"] = "$home/sift/video?id=a"
+        assertEquals("$home/", servers().lastPage(home, Side.ATELIER))
+    }
+
+    @Test
     fun `each server keeps the time of its own last note`() {
         val servers = servers()
         servers.connect(home)

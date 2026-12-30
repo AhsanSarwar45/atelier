@@ -7,7 +7,7 @@ limit() {
   words=$(wc -w < "$1")
   if [ "$words" -gt "$2" ]; then echo "TOO LONG: $1 has $words words; the limit is $2"; fail=1; else echo "ok: $1 has $words words (limit $2)"; fi
 }
-limit machinery/skills/tasks/SKILL.md 1800
+limit machinery/skills/tasks/SKILL.md 1400
 limit machinery/skills/atelier/SKILL.md 560
 for check in scripts/checks/notes_documented.sh scripts/checks/grid-steps-docs.sh \
   server/tests/checks/next_one_cell_documented.sh server/tests/checks/nothing_locked_documented.sh \

@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod checks;
 pub mod cli;
 pub mod check_state;
+pub mod errors;
 pub mod switch;
 pub mod git;
 pub mod types;
@@ -19,26 +20,8 @@ mod lock_scope_tests;
 #[cfg(test)]
 mod unlocked_tests;
 
-/// A draft with a reason for every built-in type, for tests about something
-/// else (tests/task_types.rs tests the reasons themselves).
-#[cfg(test)]
-pub(crate) fn decided(mut payload: Value) -> Value {
-    if let (Some(kind), Some(row)) = (payload["type"].as_str().map(str::to_string), payload.as_object_mut()) {
-        if !row.contains_key("decisions") {
-            let reasons: serde_json::Map<String, Value> = types::TYPES
-                .iter()
-                .map(|other| {
-                    let reason = if other.name == kind { "the work is this kind" } else { "the work is not this kind" };
-                    (other.name.to_string(), json!(reason))
-                })
-                .collect();
-            row.insert("decisions".into(), Value::Object(reasons));
-        }
-    }
-    payload
-}
-
 use super::store::{legacy_names, Store};
+use errors::Errors;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -627,12 +610,31 @@ fn skills_to_read(types: &catalog::Catalog, kind: &str) -> String {
         if skills.len() == 1 { "" } else { "s" })
 }
 
-fn payload_text<'a>(payload: &'a Value, key: &str, what: &str) -> Result<&'a str, TaskError> {
+fn payload_text<'a>(payload: &'a Value, key: &str, what: &str) -> Result<&'a str, String> {
     match payload.get(key) {
         Some(Value::String(text)) if !text.trim().is_empty() => Ok(text),
-        Some(Value::String(_)) => refuse(format!("{key} is blank: {what}")),
-        Some(Value::Null) | None => refuse(format!("{key} is required: {what}")),
-        Some(_) => refuse(format!("{key} must be text: {what}")),
+        Some(Value::String(_)) => Err(format!("{key} is blank: {what}")),
+        Some(Value::Null) | None => Err(format!("{key} is required: {what}")),
+        Some(_) => Err(format!("{key} must be text: {what}")),
+    }
+}
+
+/// An error for each field of a payload that `action` does not take.
+/// `ignored` fields are accepted and have no effect.
+fn unknown_payload_fields(payload: &serde_json::Map<String, Value>, action: &str, allowed: &[&str], ignored: &[&str], errors: &mut Errors) {
+    for unknown in payload.keys().filter(|key| !allowed.contains(&key.as_str()) && !ignored.contains(&key.as_str())) {
+        errors.add(format!("{unknown} is not a {action} field (allowed: {})", allowed.join(", ")));
+    }
+}
+
+/// A refusal, added to `errors`; a database failure is returned at once.
+fn collect_refusal(result: Result<(), TaskError>, errors: &mut Errors) -> Result<(), TaskError> {
+    match result {
+        Err(TaskError::Refused(message)) => {
+            errors.add(message);
+            Ok(())
+        }
+        other => other,
     }
 }
 
@@ -682,85 +684,107 @@ fn one_in_progress(connection: &Connection, session: &str, task: &TaskRow) -> Re
     Ok(())
 }
 
-/// The shared done fields plus the type's result, checked.
-fn check_done(task: &TaskRow, request: &Request) -> Result<(Value, Vec<String>), TaskError> {
-    let payload = request
-        .payload
-        .as_object()
-        .ok_or_else(|| TaskError::Refused("the done payload must be an object: {summary, commits?, followups?, result}".into()))?;
-    if let Some(unknown) = payload.keys().find(|key| !["summary", "commits", "followups", "result", "cells"].contains(&key.as_str())) {
-        return refuse(format!("{unknown} is not a done field (allowed: summary, commits, followups, result, cells)"));
-    }
-    let summary = payload_text(&request.payload, "summary", "say in a sentence or two what was done")?;
-    let code = type_flag(task, "code")?;
-    let commits: Vec<String> = match payload.get("commits") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                item.as_str()
-                    .map(|sha| sha.trim().to_ascii_lowercase())
-                    .ok_or_else(|| TaskError::Refused(format!("commits[{index}] must be a commit SHA (text)")))
-            })
-            .collect::<Result<_, _>>()?,
-        Some(_) => return refuse("commits must be a list of commit SHAs"),
+/// The commit SHAs a done payload lists.
+fn done_commits(task: &TaskRow, request: &Request, errors: &mut Errors) -> Result<Vec<String>, TaskError> {
+    let given = match request.payload.get("commits") {
+        None | Some(Value::Null) => &[],
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(_) => {
+            errors.add("commits must be a list of commit SHAs");
+            return Ok(Vec::new());
+        }
     };
-    if code && commits.is_empty() {
-        return refuse(format!(
+    if type_flag(task, "code")? && given.is_empty() {
+        errors.add(format!(
             "commits is required for a {} task: list the SHAs of the commits that make this change (git log --format=%H)",
             task.kind
         ));
     }
-    for (index, sha) in commits.iter().enumerate() {
+    let mut commits = Vec::new();
+    for (index, item) in given.iter().enumerate() {
+        let Some(sha) = item.as_str().map(|sha| sha.trim().to_ascii_lowercase()) else {
+            errors.add(format!("commits[{index}] must be a commit SHA (text)"));
+            continue;
+        };
         if !(7..=40).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return refuse(format!("commits[{index}] \"{sha}\" is not a commit SHA (7 to 40 hex characters)"));
-        }
-        if request.missing_commits.contains(sha) {
-            return refuse(format!(
+            errors.add(format!("commits[{index}] \"{sha}\" is not a commit SHA (7 to 40 hex characters)"));
+        } else if request.missing_commits.contains(&sha) {
+            errors.add(format!(
                 "commits[{index}] \"{sha}\" is not a commit in the session's repository ({}); commit the work first",
                 request.cwd.as_deref().unwrap_or("unknown folder")
             ));
         }
+        commits.push(sha);
     }
+    Ok(commits)
+}
+
+/// The done payload, checked: the shared fields plus the type's result, as
+/// stored, and what was not met.
+fn check_done(connection: &Connection, task: &TaskRow, request: &Request) -> Result<(Value, Vec<String>), TaskError> {
+    let payload = request
+        .payload
+        .as_object()
+        .ok_or_else(|| TaskError::Refused("the done payload must be an object: {summary, commits?, followups?, result}".into()))?;
+    let mut errors = Errors::default();
+    unknown_payload_fields(payload, "done", &["summary", "commits", "followups", "result", "cells"], &[], &mut errors);
+    let summary = errors.check(payload_text(&request.payload, "summary", "say in a sentence or two what was done"));
+    let commits = done_commits(task, request, &mut errors)?;
     let followups = match payload.get("followups") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(items)) => items.clone(),
-        Some(_) => return refuse("followups must be a list of {type, title, why}"),
+        Some(_) => {
+            errors.add("followups must be a list of {type, title, why}");
+            Vec::new()
+        }
     };
     for (index, item) in followups.iter().enumerate() {
-        types::check_suggestion(item, &format!("followups[{index}]"))?;
+        types::check_suggestion(item, &format!("followups[{index}]"), &mut errors);
     }
     let given = payload.get("result").filter(|value| !value.is_null());
-    let merged = match (given, &task.checks) {
+    let result = match (given, &task.checks) {
         // A task with checks: its items were ticked by their checks, not by entries.
         (given, Some(_)) if checks::is_checked(&task.plan) && !types::is_visual(&task.kind) => given.cloned(),
         (given, Some(checks)) => Some(merge_checks(&task.kind, &task.plan, given.cloned().unwrap_or_else(|| json!({})), checks)),
-        (Some(given), None) => Some(given.clone()),
-        (None, None) => None,
+        (given, None) => given.cloned(),
     };
-    let result = merged.as_ref().ok_or_else(|| {
-        TaskError::Refused(format!(
+    let mut unmet = Vec::new();
+    match &result {
+        None => errors.add(format!(
             "result is required: the {} result is {} (see `atelier task types {}`)",
             task.kind, types::find(types::shape(&task.kind)).map_or("", |kind| kind.result), task.kind
-        ))
-    })?;
-    let unmet = types::check_result(&task.kind, &task.plan, result).map_err(|error| {
-        // Name the items still open the way the agent records them.
-        if error.contains("does not cover plan id") {
-            format!("{error}. Still open: {}", open_items(task, result).join(", "))
-        } else {
-            error
+        )),
+        Some(result) => {
+            let mut found = Errors::default();
+            unmet = types::collect_result(&task.kind, &task.plan, result, &mut found);
+            for error in found.into_list() {
+                // Name the items still open the way the agent records them.
+                errors.add(if error.contains("does not cover plan id") {
+                    format!("{error}. Still open: {}", open_items(task, result).join(", "))
+                } else {
+                    error
+                });
+            }
         }
-    })?;
-    if matches!(task.kind.as_str(), "feature" | "bug") && !request.visual_files.is_empty() && !types::has_screenshots(result) {
-        return refuse(visual_refusal(&task.kind, &request.visual_files));
+    }
+    let screens = result.as_ref().and_then(|result| result.get("screens"));
+    let without_screens = screens.is_none_or(|screens| screens.is_null() || screens.as_array().is_some_and(Vec::is_empty));
+    if matches!(task.kind.as_str(), "feature" | "bug") && !request.visual_files.is_empty() && without_screens {
+        errors.add(visual_refusal(&task.kind, &request.visual_files));
+    }
+    let cells = super::grids::collect_cells(payload.get("cells"), true, &mut errors);
+    for cell in &cells {
+        let referenced = super::grids::check_done_cells(connection, &request.project, task.number, std::slice::from_ref(cell));
+        collect_refusal(referenced, &mut errors)?;
     }
     let mut stored = json!({"summary": summary, "commits": commits, "followups": followups});
-    for (key, value) in result.as_object().into_iter().flatten() {
+    for (key, value) in result.iter().filter_map(Value::as_object).flatten() {
         stored[key] = value.clone();
     }
-    Ok((stored, unmet))
+    if !cells.is_empty() {
+        stored["cells"] = json!(cells.iter().map(super::grids::CellRef::to_json).collect::<Vec<_>>());
+    }
+    Ok(errors.finish(Some((stored, unmet)))?)
 }
 
 /// Why a `feature` or `bug` whose commits change what shows on screen is
@@ -854,95 +878,108 @@ pub struct Draft {
     pub plan: Value,
     /// Grid cells the task works on; it references them, and they do not depend on it.
     pub cells: Vec<super::grids::CellRef>,
-    /// `{TYPE: reason}` (Null when the user made the task).
+    /// `{TYPE: reason}`, from a proposal made while tasks explained the types
+    /// they did not choose (Null otherwise).
     pub decisions: Value,
     /// A custom type's definition (Task.type_def).
     pub type_def: Option<Value>,
 }
 
-/// Who wrote a draft: an agent gives a reason for every type and answers
-/// every default item of its type; the server, building the user's task
-/// from grid cells, adds the default items for the agent to answer at start.
+/// Who wrote a draft: an agent answers every default item of its type; the
+/// server, building the user's task from grid cells, adds the default items
+/// for the agent to answer at start.
 #[derive(Clone, Copy, PartialEq)]
 enum Author {
     Agent,
     Owner,
 }
 
-fn check_draft(payload: &Value, action: &str, catalog: &catalog::Catalog, author: Author) -> Result<Draft, TaskError> {
+/// Validate what `create` and `propose` take. The refusal lists every error
+/// in the payload, with the cells that do not exist and the check files that
+/// are missing.
+fn check_draft(
+    connection: &Connection,
+    project: &str,
+    payload: &Value,
+    action: &str,
+    catalog: &catalog::Catalog,
+    author: Author,
+    check_results: Option<&checks::CheckResults>,
+) -> Result<Draft, TaskError> {
     let object = payload.as_object().ok_or_else(|| {
-        TaskError::Refused(format!("the {action} payload must be an object: {{type, title, why, plan, decisions}}"))
+        TaskError::Refused(format!("the {action} payload must be an object: {{type, title, why, plan}}"))
     })?;
-    if let Some(unknown) = object.keys().find(|key| !["type", "title", "why", "plan", "cells", "decisions"].contains(&key.as_str())) {
-        return refuse(format!("{unknown} is not a {action} field (allowed: type, title, why, plan, decisions, cells)"));
-    }
+    let mut errors = Errors::default();
+    // A chat opened with earlier instructions still sends `decisions`.
+    unknown_payload_fields(object, action, &["type", "title", "why", "plan", "cells"], &["decisions"], &mut errors);
     let names = catalog.names().join(", ");
-    let kind = payload_text(payload, "type", &format!("one of {names}"))?;
-    let Some(entry) = catalog.find(kind) else {
-        return refuse(format!("type \"{kind}\" is not a task type here (types: {names})"));
+    let entry = errors.check(payload_text(payload, "type", &format!("one of {names}")).and_then(|kind| {
+        catalog.find(kind).ok_or_else(|| format!("type \"{kind}\" is not a task type here (types: {names})"))
+    }));
+    let title = errors.check(payload_text(payload, "title", "a short title, up to 120 characters"));
+    if let Some(title) = title {
+        types::check_title(title, "title", &mut errors);
+    }
+    let why = errors.check(payload_text(payload, "why", "one line, up to 300 characters"));
+    if let Some(why) = why {
+        types::check_why(why, "why", &mut errors);
+    }
+    let plan = object.get("plan").filter(|plan| !plan.is_null());
+    match (plan, entry) {
+        (Some(plan), Some(entry)) => collect_draft_plan(plan, entry, author, &mut errors),
+        // Which fields a plan takes depends on the type.
+        (Some(_), None) => {}
+        (None, Some(entry)) => errors.add(format!(
+            "plan is required: the {} plan is {} (see `atelier task types {}`)",
+            entry.name, types::find(types::shape(&entry.name)).unwrap().plan, entry.name
+        )),
+        (None, None) => errors.add("plan is required: `atelier task types TYPE` shows its fields"),
+    }
+    let cells = super::grids::collect_cells(object.get("cells"), false, &mut errors);
+    for cell in &cells {
+        collect_refusal(super::grids::check_cells(connection, project, std::slice::from_ref(cell)), &mut errors)?;
+    }
+    if let (Some(plan), Some(check_results)) = (plan, check_results) {
+        if checks::is_checked(plan) {
+            collect_refusal(missing_check_files(check_results), &mut errors)?;
+        }
+    }
+    let draft = match (entry, title, why, plan) {
+        (Some(entry), Some(title), Some(why), Some(plan)) => Some(Draft {
+            kind: entry.name.clone(),
+            title: title.trim().to_string(),
+            why: why.trim().to_string(),
+            plan: plan.clone(),
+            cells,
+            decisions: Value::Null,
+            type_def: entry
+                .custom
+                .then(|| json!({"name": entry.name, "description": entry.description, "code": entry.code, "review": entry.review})),
+        }),
+        _ => None,
     };
-    let decisions = match author {
-        Author::Agent => check_decisions(object.get("decisions"), kind, catalog)?,
-        Author::Owner => Value::Null,
-    };
-    let title = payload_text(payload, "title", "a short title, up to 120 characters")?;
-    types::check_title(title, "title")?;
-    let why = payload_text(payload, "why", "one line, up to 300 characters")?;
-    types::check_why(why, "why")?;
-    let plan = object.get("plan").filter(|v| !v.is_null()).ok_or_else(|| {
-        TaskError::Refused(format!(
-            "plan is required: the {kind} plan is {} (see `atelier task types {kind}`)",
-            types::find(types::shape(kind)).unwrap().plan
-        ))
-    })?;
-    types::check_plan(types::shape(kind), plan)?;
-    answers_defaults(kind, plan, entry, author)?;
-    checks::require_checks(kind, plan)?;
-    let cells = super::grids::parse_cells(object.get("cells"), false)?;
-    let type_def = entry
-        .custom
-        .then(|| json!({"name": entry.name, "description": entry.description, "code": entry.code, "review": entry.review}));
-    Ok(Draft {
-        kind: kind.to_string(), title: title.trim().to_string(), why: why.trim().to_string(), plan: plan.clone(), cells,
-        decisions, type_def,
-    })
+    Ok(errors.finish(draft)?)
 }
 
-/// `decisions`: a reason, one line, for every type that is on, the chosen
-/// one's saying why it fits. Only completeness is checked.
-fn check_decisions(given: Option<&Value>, kind: &str, catalog: &catalog::Catalog) -> Result<Value, TaskError> {
-    let names = catalog.names();
-    let shape = || format!(
-        "decisions is required: {{TYPE: reason}} with a one-line reason for each type ({}): why \"{kind}\" fits, and why each other type does not",
-        names.join(", ")
-    );
-    let row = match given {
-        Some(Value::Object(row)) => row,
-        _ => return Err(TaskError::Refused(shape())),
-    };
-    let missing: Vec<&str> = names.iter().map(String::as_str).filter(|name| !row.contains_key(*name)).collect();
-    if !missing.is_empty() {
-        return refuse(format!("decisions has no reason for {}: give a one-line reason for every type", missing.join(", ")));
+/// A draft's plan: its fields, its type's default items, and a check on
+/// every item.
+fn collect_draft_plan(plan: &Value, entry: &catalog::Entry, author: Author, errors: &mut Errors) {
+    types::collect_plan(types::shape(&entry.name), plan, errors);
+    if plan.is_object() {
+        answers_defaults(plan, entry, author, errors);
+        checks::require_checks(&entry.name, plan, errors);
     }
-    let mut kept = serde_json::Map::new();
-    for (name, reason) in row {
-        if catalog.find(name).is_none() {
-            return refuse(format!("decisions names \"{name}\", which is not a task type here (types: {})", names.join(", ")));
-        }
-        let reason = reason.as_str().map(str::trim).unwrap_or_default();
-        if reason.is_empty() {
-            return refuse(format!("decisions.{name} is blank: say in a line why {name} fits or does not"));
-        }
-        types::check_why(reason, &format!("decisions.{name}"))?;
-        kept.insert(name.clone(), json!(reason));
-    }
-    Ok(Value::Object(kept))
 }
 
 /// Every default item of the type that is on must be in `plan.requirements`;
 /// an agent's must each have checks or a declined reason.
-fn answers_defaults(kind: &str, plan: &Value, entry: &catalog::Entry, author: Author) -> Result<(), TaskError> {
-    let given: Vec<&str> = plan["requirements"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
+fn answers_defaults(plan: &Value, entry: &catalog::Entry, author: Author, errors: &mut Errors) {
+    let given: Vec<&str> = match &plan["requirements"] {
+        Value::Null => Vec::new(),
+        Value::Array(items) => items.iter().filter_map(|item| item["id"].as_str()).collect(),
+        // Not a list, which types::collect_plan reports.
+        _ => return,
+    };
     let missing: Vec<String> = entry
         .items
         .iter()
@@ -951,21 +988,20 @@ fn answers_defaults(kind: &str, plan: &Value, entry: &catalog::Entry, author: Au
         .map(|id| format!("\"{id}\""))
         .collect();
     if !missing.is_empty() {
-        return refuse(format!(
+        errors.add(format!(
             "plan.requirements has no entry for {}: every default item of {kind} needs {{id, text, checks}} or {{id, text, declined: reason}} (see `atelier task types {kind}`)",
-            missing.join(", ")
+            missing.join(", "), kind = entry.name
         ));
     }
     if author == Author::Agent {
         let open = types::unanswered(plan);
         if !open.is_empty() {
-            return refuse(format!(
+            errors.add(format!(
                 "plan.requirements {} needs checks, or declined with a reason it does not apply",
                 open.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(", ")
             ));
         }
     }
-    Ok(())
 }
 
 /// A new task's check state (checks.rs): for a plan with checks, what approval
@@ -1168,13 +1204,9 @@ pub fn propose(
     now: i64,
     types: &catalog::Catalog,
 ) -> Result<(ProposalRow, String), TaskError> {
-    let draft = check_draft(payload, "propose", types, Author::Agent)?;
-    let flags = check_results.map(|results| results.flags.clone()).unwrap_or_default();
-    if let Some(check_results) = check_results {
-        missing_check_files(check_results)?;
-    }
     let connection = store.connection();
-    super::grids::check_cells(connection, project, &draft.cells)?;
+    let draft = check_draft(connection, project, payload, "propose", types, Author::Agent, check_results)?;
+    let flags = check_results.map(|results| results.flags.clone()).unwrap_or_default();
     let cells = (!draft.cells.is_empty())
         .then(|| json!(draft.cells.iter().map(super::grids::CellRef::to_json).collect::<Vec<_>>()).to_string());
     let id: i64 = connection.query_row(
@@ -1354,15 +1386,15 @@ pub fn create_from_pick(
     if !defaults.is_empty() {
         payload["plan"]["requirements"] = json!(defaults);
     }
-    let draft = check_draft(&payload, "create", types, Author::Owner)?;
+    let draft = check_draft(&transaction, project, &payload, "create", types, Author::Owner, check_results)?;
     let locked = approved_check_state(&draft.plan, check_results, Vec::new())?;
     let task = insert_task(&transaction, project, Some(session), &draft, now, "owner", json!({"grid": pick.slug}), locked)?;
     let grids = super::grids::link(&transaction, project, task.number, &draft.cells)?;
     transaction.commit()?;
     let number = task.number;
     let prompt = format!(
-        "The user created task #{number} from the {} grid ({}). Start it with `atelier task start {number}` and work \
-         through its cells: prove each with `atelier grid prove`, and mark N/A with `atelier grid na` where a requirement \
+        "The user created task #{number} from the {} grid ({}). Read the skill `atelier-grids`, start the task with \
+         `atelier task start {number}` and work through its cells: prove each with `atelier grid prove`, and mark N/A with `atelier grid na` where a requirement \
          does not apply.",
         pick.slug,
         label.words()
@@ -1501,9 +1533,7 @@ pub fn precheck_done(store: &Store, request: &Request) -> Result<Option<TaskRow>
     let caller = request.session.as_deref().ok_or_else(|| TaskError::Refused("session is required for done".into()))?;
     assigned_to(&task, caller)?;
     status_is(&task, &["in_progress"], "done")?;
-    check_done(&task, request)?;
-    let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
-    super::grids::check_done_cells(connection, &request.project, number, &cells)?;
+    check_done(connection, &task, request)?;
     let Some(merge) = request.merge.as_ref().filter(|merge| merge.waits()) else {
         // A successful done clears any permission with the normal done event.
         return Ok(None);
@@ -1565,7 +1595,8 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         if owner {
             return refuse("the user creates a task from grid cells with {grid, chat}, on its own route");
         }
-        let draft = check_draft(&request.payload, "create", &request.types, Author::Agent)?;
+        let draft =
+            check_draft(connection, &request.project, &request.payload, "create", &request.types, Author::Agent, request.check_results.as_ref())?;
         if !request.approval_off && !owner_asked_for_a_task(connection, caller.unwrap())? {
             return refuse(
                 "the user has not asked for a task: their latest message has no @task. Do not create one yourself. \
@@ -1573,7 +1604,6 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                  Cancel, and the answer comes back to you as a message.",
             );
         }
-        super::grids::check_cells(connection, &request.project, &draft.cells)?;
         let flags = request.check_results.as_ref().map(|check_results| check_results.flags.clone()).unwrap_or_default();
         let locked = approved_check_state(&draft.plan, request.check_results.as_ref(), flags)?;
         let task = insert_task(connection, &request.project, caller, &draft, now, actor, json!({}), locked)?;
@@ -1586,7 +1616,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         summary.push_str(&skills_to_read(&request.types, &task.kind));
         if !draft.cells.is_empty() {
             summary.push_str(&format!(
-                " It references {} grid cell{}; prove each with `atelier grid prove`.",
+                " It references {} grid cell{}. Read the skill `atelier-grids`, then prove each with `atelier grid prove`.",
                 draft.cells.len(),
                 if draft.cells.len() == 1 { "" } else { "s" }
             ));
@@ -1760,21 +1790,30 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
             let plan = request.payload.get("plan").filter(|v| !v.is_null()).ok_or_else(|| {
                 TaskError::Refused("plan is required: amend takes {plan} with the whole new plan".into())
             })?;
-            types::check_plan(types::shape(&task.kind), plan)?;
             if *plan == task.plan {
                 return refuse(format!("the proposed plan is the same as #{number}'s current plan"));
             }
+            let mut errors = Errors::default();
+            types::collect_plan(types::shape(&task.kind), plan, &mut errors);
             let reason = request.payload.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
             // What the change replaces, so the user can undo it.
             let previous = json!({"plan": task.plan, "checkState": task.check_state, "checks": task.checks});
             let weakens = checks::may_weaken(&task.kind, &task.plan, plan);
-            if check_state::has_checks(&task) {
+            let checked = check_state::has_checks(&task);
+            if checked {
                 // A check is changed only for a reason the user reads.
                 if reason.is_none() {
-                    return refuse("reason is required: amend takes {plan, reason}, with why a check is wrong or impossible as approved");
+                    errors.add("reason is required: amend takes {plan, reason}, with why a check is wrong or impossible as approved");
                 }
-                checks::require_checks(&task.kind, plan)?;
-                check_state::file_amend(&mut task, plan, request.check_results.as_ref())?;
+                if plan.is_object() {
+                    checks::require_checks(&task.kind, plan, &mut errors);
+                }
+                if let Some(found) = &request.check_results {
+                    checks::collect_missing_files(&task.kind, &task.plan, plan, &found.hashes, &mut errors);
+                }
+            }
+            errors.finish(Some(()))?;
+            if checked {
                 check_state::apply_amend(&mut task, plan, request.check_results.as_ref())?;
             }
             task.plan = plan.clone();
@@ -1797,7 +1836,7 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
         (false, "done") => {
             assigned_to(&task, caller.unwrap())?;
             status_is(&task, &["in_progress"], "done")?;
-            let (mut result, unmet) = check_done(&task, request)?;
+            let (result, unmet) = check_done(connection, &task, request)?;
             let review = done_goes_to_review(connection, &task)?;
             if !review {
                 if let Some(refusal) = request.merge.as_ref().and_then(|merge| merge.refusal(&task)) {
@@ -1805,11 +1844,6 @@ fn apply_in(connection: &Connection, request: &Request) -> Result<Outcome, TaskE
                 }
             }
             let edited = if check_state::has_checks(&task) { check_state::done(&mut task, request.check_results.as_ref())? } else { Vec::new() };
-            let cells = super::grids::parse_cells(request.payload.get("cells"), true)?;
-            super::grids::check_done_cells(connection, &request.project, number, &cells)?;
-            if !cells.is_empty() {
-                result["cells"] = json!(cells.iter().map(super::grids::CellRef::to_json).collect::<Vec<_>>());
-            }
             let dropped = task.pending_amend.take();
             task.result = Some(result);
             task.checks = None;
@@ -2019,7 +2053,7 @@ mod tests {
             session: session.map(str::to_string),
             project: "p".into(),
             number,
-            payload: decided(payload),
+            payload,
             missing_commits: HashSet::new(),
             visual_files: Vec::new(),
             cwd: Some("/repo".into()),
@@ -2363,8 +2397,11 @@ mod tests {
         assert!(refused(agent(&store, "s1", "create", None, json!({"type": "chore", "title": "x".repeat(121), "why": "w", "plan": {}}))).contains("title is 121 characters"));
         assert!(refused(agent(&store, "s1", "create", None, json!({"type": "chore", "title": "t", "why": "a\nb", "plan": {}}))).contains("why must be one line"));
         assert!(refused(agent(&store, "s1", "create", None, json!({"type": "chore", "title": "t", "why": "w"}))).starts_with("plan is required"));
-        assert_eq!(refused(agent(&store, "s1", "create", None, json!({"type": "chore", "title": "t", "why": "w", "plan": {"steps": [{"id": "a"}]}}))),
-            "plan.steps[0] (id \"a\"): text is required (text)");
+        let mut plan = draft("chore")["plan"].clone();
+        let id = plan["steps"][0]["id"].as_str().unwrap().to_string();
+        plan["steps"][0].as_object_mut().unwrap().remove("text");
+        assert_eq!(refused(agent(&store, "s1", "create", None, json!({"type": "chore", "title": "t", "why": "w", "plan": plan}))),
+            format!("plan.steps[0] (id \"{id}\"): text is required (text)"));
     }
 
     #[test]
@@ -2391,7 +2428,7 @@ mod tests {
     #[test]
     fn a_proposal_made_before_checks_still_becomes_a_task_under_the_old_rules() {
         let (_d, store) = store();
-        propose(&store, "p", "s1", &decided(draft("chore")), None, 1, &Default::default()).unwrap();
+        propose(&store, "p", "s1", &draft("chore"), None, 1, &Default::default()).unwrap();
         // As stored before checks: the plan has none.
         let old = without_checks(&draft("chore")["plan"]);
         assert!(!checks::is_checked(&old));
@@ -2410,8 +2447,8 @@ mod tests {
     #[test]
     fn a_proposal_waits_for_the_owner_and_create_makes_it_a_task_in_that_chat() {
         let (_d, store) = store();
-        assert!(refused_proposal(propose(&store, "p", "s1", &decided(json!({"type": "epic"})), None, 1, &Default::default())).contains("not a task type"));
-        let (proposal, summary) = propose(&store, "p", "s1", &decided(draft("feature")), None, 1, &Default::default()).unwrap();
+        assert!(refused_proposal(propose(&store, "p", "s1", &json!({"type": "epic"}), None, 1, &Default::default())).contains("not a task type"));
+        let (proposal, summary) = propose(&store, "p", "s1", &draft("feature"), None, 1, &Default::default()).unwrap();
         assert_eq!((proposal.id, proposal.status.as_str()), (1, "pending"));
         assert!(summary.contains("Stop here"), "{summary}");
         assert!(list(store.connection(), Some("p"), None).unwrap().is_empty(), "a proposal is not a task");
@@ -2440,13 +2477,15 @@ mod tests {
         owner_says(&store, "s1", "@task do it");
         let old_style = json!({"type": "feature", "title": "T", "why": "W", "plan": without_checks(&draft("feature")["plan"])});
         let message = refused(agent(&store, "s1", "create", None, old_style));
-        assert!(message.starts_with("plan.criteria[] (id \"export\") has no checks"), "{message}");
+        for id in ["export", "images"] {
+            assert!(message.contains(&format!("\n- plan.criteria[] (id \"{id}\") has no checks")), "{message}");
+        }
         let message = refused(agent(&store, "s1", "create", None, json!({"type": "bug", "title": "T", "why": "W",
             "plan": without_checks(&draft("bug")["plan"])})));
         assert!(message.starts_with("plan.checks has no checks"), "{message}");
 
         let folder = tempfile::tempdir().unwrap();
-        let payload = decided(draft("feature"));
+        let payload = draft("feature");
         let mut request = Request { types: Default::default(),
             action: "create".into(), actor: "agent".into(), session: Some("s1".into()), project: "p".into(),
             payload: payload.clone(), check_results: Some(check_results_in(folder.path(), &payload)), now: 1, ..Default::default()
@@ -2519,7 +2558,7 @@ mod tests {
         payload["plan"]["criteria"][1]["checks"][0]["files"] = json!([]);
         payload["plan"]["criteria"][0]["checks"][0]["files"] = json!([]);
         let check_results = check_results_in(folder.path(), &payload);
-        let (proposal, _) = propose(&store, "p", "s1", &decided(payload.clone()), Some(&check_results), 1, &Default::default()).unwrap();
+        let (proposal, _) = propose(&store, "p", "s1", &payload, Some(&check_results), 1, &Default::default()).unwrap();
         let flags = proposal_json(&proposal)["checkFlags"].clone();
         assert_eq!(flags[0]["kind"], "weak");
         assert_eq!((flags[0]["item"].clone(), flags[0]["check"].clone()), (json!("export"), json!("export-works")));
@@ -2527,7 +2566,7 @@ mod tests {
         // Missing check files are refused at propose too.
         let mut missing = draft("feature");
         missing["plan"]["criteria"][1]["checks"][0]["files"] = json!([]);
-        let message = refused_proposal(propose(&store, "p", "s1", &decided(missing.clone()), Some(&check_results_in(folder.path(), &missing)), 1, &Default::default()));
+        let message = refused_proposal(propose(&store, "p", "s1", &missing, Some(&check_results_in(folder.path(), &missing)), 1, &Default::default()));
         assert!(message.contains("tests/export.rs"), "{message}");
         let (_, task, _) = answer_proposal(&store, "p", 1, "create", Some(&check_results_in(folder.path(), &payload)), 2).unwrap();
         let task = task.unwrap();
@@ -2537,8 +2576,8 @@ mod tests {
     #[test]
     fn just_do_it_and_cancel_discard_a_proposal() {
         let (_d, store) = store();
-        propose(&store, "p", "s1", &decided(draft("chore")), None, 1, &Default::default()).unwrap();
-        propose(&store, "p", "s2", &decided(draft("chore")), None, 1, &Default::default()).unwrap();
+        propose(&store, "p", "s1", &draft("chore"), None, 1, &Default::default()).unwrap();
+        propose(&store, "p", "s2", &draft("chore"), None, 1, &Default::default()).unwrap();
         assert!(refused_proposal(answer_proposal(&store, "p", 1, "maybe", None, 2)).contains("choice must be one of"));
         let (one, task, _) = answer_proposal(&store, "p", 1, "just_do_it", None, 2).unwrap();
         assert!(task.is_none());
@@ -2554,9 +2593,9 @@ mod tests {
     #[test]
     fn a_new_proposal_replaces_the_chats_pending_one() {
         let (_d, store) = store();
-        propose(&store, "p", "s1", &decided(draft("chore")), None, 1, &Default::default()).unwrap();
-        propose(&store, "p", "s2", &decided(draft("chore")), None, 1, &Default::default()).unwrap();
-        let (newer, _) = propose(&store, "p", "s1", &decided(draft("chore")), None, 2, &Default::default()).unwrap();
+        propose(&store, "p", "s1", &draft("chore"), None, 1, &Default::default()).unwrap();
+        propose(&store, "p", "s2", &draft("chore"), None, 1, &Default::default()).unwrap();
+        let (newer, _) = propose(&store, "p", "s1", &draft("chore"), None, 2, &Default::default()).unwrap();
         let older = get_proposal(store.connection(), "p", 1).unwrap().unwrap();
         assert_eq!((older.status.as_str(), older.decided_at), ("superseded", Some(2)), "the chat's earlier proposal was not replaced");
         let waiting: Vec<i64> = pending_proposals(store.connection(), "s1").unwrap().iter().map(|p| p.id).collect();
@@ -2575,7 +2614,7 @@ mod tests {
         create(&store, "s2", "chore");
         agent(&store, "s1", "start", Some(two), json!({})).unwrap();
         agent(&store, "s1", "cancel", Some(three), json!({"reason": "r"})).unwrap();
-        propose(&store, "p", "s1", &decided(draft("docs")), None, 1, &Default::default()).unwrap();
+        propose(&store, "p", "s1", &draft("docs"), None, 1, &Default::default()).unwrap();
         let section = open_section(store.connection(), "s1").unwrap();
         assert_eq!(
             section,
@@ -2681,7 +2720,9 @@ mod tests {
         let one = create(&store, "s1", "ui_change");
         agent(&store, "s1", "start", Some(one), json!({})).unwrap();
         let message = refused(check(&store, "s1", one, "settings", json!({"before": "a.png", "after": "b.png"})));
-        assert!(message.starts_with("screens entry (id \"settings\"): before must be a path to a PNG"), "{message}");
+        for side in ["before", "after"] {
+            assert!(message.contains(&format!("\n- screens entry (id \"settings\"): {side} must be a path to a PNG")), "{message}");
+        }
     }
 
     #[test]

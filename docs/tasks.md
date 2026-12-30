@@ -502,10 +502,6 @@ to use instead), and default items (`types.rs`, `TYPES`):
 
 The install or a project turns any of them off with `disabled_items`.
 
-Every create and propose by an agent gives `decisions`: `{TYPE: reason}`
-with a non-blank line for every type that is on. The server checks only that
-every type is there; the reasons are kept on the task for the user.
-
 A type's default items are answered in `plan.requirements`, each
 `{id, text, checks}` or `{id, text, declined}` (a reason it does not apply).
 Agents' creates are refused while one is missing or unanswered. Items with
@@ -519,7 +515,7 @@ keeps the items it was created with.
 All subcommands read the session from `ATELIER_CHAT_SESSION_ID` and the server
 from `ATELIER_PORT`. Payloads are JSON on stdin or `--input FILE`. Every
 mutating call prints an `atelier-widget` block of type `task` (the card) and a
-one-line summary. Errors exit non-zero and say exactly which field is wrong.
+one-line summary. Errors exit non-zero and name the field that is wrong.
 
 ```
 atelier task types [TYPE]          list the project's types and default items, or print one type's payloads and check recipe
@@ -528,8 +524,8 @@ atelier task types edit TYPE       {items?, skills?, description?, code?, review
 atelier task types disable|enable TYPE [--item ID]
 atelier task types undo            put the scope's types back as they were before its last change
                                    (every types change takes --scope install|project; project is the default)
-atelier task create                {type, title, why, decisions, plan}   only after the user's @task
-atelier task propose               {type, title, why, decisions, plan}   ask the user instead
+atelier task create                {type, title, why, plan}   only after the user's @task
+atelier task propose               {type, title, why, plan}   ask the user instead
 atelier task start N
 atelier task check N ITEM          run the item's checks and tick it when all pass (old tasks: its result entry)
 atelier task block N --cause TEXT --needs TEXT
@@ -542,6 +538,31 @@ atelier task note N --text TEXT    a note on any task in the project, in any sta
 atelier task list [--all]          this session's tasks (or the project's)
 atelier task show N
 ```
+
+### Errors in a payload
+
+`propose`, `create`, `amend` and `done` validate the whole payload before
+they refuse it. The refusal lists every error in the payload, one line each,
+so the agent corrects them together:
+
+```
+The payload has 2 errors:
+- title is 130 characters; the limit is 120
+- plan.criteria[] (id "save") has no checks: …
+```
+
+- One error is given on its own, without the list.
+- The errors include unknown fields, missing check files, and grid cells and
+  commits that do not exist.
+- An error that only follows from another is left out. With an unknown type,
+  for example, the plan's fields are not checked, because they depend on the
+  type.
+- A `decisions` field is accepted and ignored. Agents once gave a reason
+  there for every type they did not choose, and a chat opened at that time
+  still sends it. Tasks made then keep their reasons, and the card shows them.
+
+The validators add what they find to an `Errors`
+(`server/src/workbench/tasks/errors.rs`).
 
 Shared done fields:
 

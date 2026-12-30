@@ -53,6 +53,13 @@ class ProviderHomes(unittest.TestCase):
         seen = subprocess.run(['bash', '-c', script, PROVIDERS / 'homes.py', self.run_folder], capture_output=True, text=True, env=self.env)
         self.assertLessEqual(self.variables().items(), json.loads(seen.stdout).items())
 
+    def test_a_run_can_hide_the_program_of_every_provider(self):
+        hidden = dict(line.removeprefix('export ').split('=') for line in self.homes('no-programs', str(self.run_folder)).stdout.splitlines())
+        for source in (ROOT / 'server/src/provider_cli').glob('*/mod.rs'):
+            if 'program: Some(Program {' in (text := source.read_text()):
+                self.assertTrue(any(f'"{name}"' in text for name in hidden), source.parent.name)
+        self.assertFalse(any(Path(file).exists() for file in hidden.values()))
+
     def test_a_live_run_borrows_the_logins_and_gives_them_back(self):
         variables = self.variables()
         signed_in = self.homes('sign-in', str(self.run_folder), **variables)

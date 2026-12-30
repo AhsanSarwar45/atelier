@@ -14,7 +14,7 @@ import { useRouter } from 'next/navigation';
 import { request } from '@/lib/api';
 
 /** The version of the app this page belongs to: `versionCode` in `android/app/build.gradle.kts`. */
-export const ANDROID_APP_VERSION = 2;
+export const ANDROID_APP_VERSION = 3;
 
 /** Where the server offers the app, when it was built with one. */
 export const ANDROID_APP_FILE = '/atelier.apk';
@@ -27,11 +27,18 @@ export interface AndroidAppStatus {
   background: boolean;
 }
 
+/** The app has an icon for each side, which opens it where it was left. */
+export type AppSide = 'atelier' | 'sift';
+
 export type AndroidAppMessage =
   | { type: 'status' | 'switch-server' | 'enable-notifications' | 'notification-settings' | 'allow-background' }
   | { type: 'preferences'; needsAction: boolean; updates: boolean; off: string[] }
   /** A video, which moves into a window over other apps when the user leaves while it plays. `box` is where its image is on the page. */
   | { type: 'video'; playing: boolean; width: number; height: number; box?: { x: number; y: number; width: number; height: number } }
+  /** Whether Sift is enabled on this server, and so has its icon. */
+  | { type: 'sift'; enabled: boolean }
+  /** What the icon of a side opens from now on. */
+  | { type: 'left'; side: AppSide; href: string }
   | { type: 'download'; url: string; name: string };
 
 interface Bridge extends EventTarget {
@@ -60,6 +67,8 @@ export function useInsideAndroidApp(): boolean {
 type AppSays =
   | ({ type: 'status' } & AndroidAppStatus)
   | { type: 'open'; href: string }
+  /** The icon of a side was pressed, which was left at `href`. */
+  | { type: 'side'; side: AppSide; href: string }
   /** The app is that window now, or no longer. */
   | { type: 'floating'; floating: boolean }
   /** What the user pressed in it. */

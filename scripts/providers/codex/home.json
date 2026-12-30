@@ -1,5 +1,6 @@
 {
   "variable": "CODEX_HOME",
+  "program": "CODEX_PATH",
   "folder": ".codex",
   "make": [],
   "login": ["auth.json"]
