@@ -68,7 +68,7 @@ describe('fetchApi error handling', () => {
       mockResponse({ error: 'Not found' }, 404)
     );
 
-    await expect(api.version.check()).rejects.toThrow('API error: 404 Not found');
+    await expect(api.version.check()).rejects.toThrow('Not found');
   });
 
   it('throws with statusText when no JSON error body', async () => {
@@ -79,6 +79,6 @@ describe('fetchApi error handling', () => {
       json: () => Promise.reject(new Error('no json')),
     } as unknown as Response);
 
-    await expect(api.version.check()).rejects.toThrow('API error: 500 Internal Server Error');
+    await expect(api.version.check()).rejects.toThrow('Internal Server Error');
   });
 });

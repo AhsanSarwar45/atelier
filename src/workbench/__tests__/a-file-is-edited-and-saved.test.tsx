@@ -204,7 +204,7 @@ describe('a file that moved on disk', () => {
   });
 
   it('turns a refused save into the same two choices', async () => {
-    mocked.write.mockRejectedValue(new mocked.ApiError('API error: 409 stale', 409));
+    mocked.write.mockRejectedValue(new mocked.ApiError('stale', 409));
     mocked.read.mockResolvedValue({ kind: 'text', size: 7, mtime: 1, text: 'theirs\n', sha256: 'sha-theirs' });
 
     const { container, getByTestId } = await mounted();

@@ -220,10 +220,20 @@ pub(super) struct SwitchChange {
     branch: Option<String>,
 }
 
+/// The data folder, and the folder `project`'s own choices for tasks are in.
+fn choice_folders(state: &WorkbenchState, project: Option<&str>) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), ApiError> {
+    let data = crate::workbench::library::data_dir()?;
+    let dir = project
+        .map(|project| project_folder(state, project).ok_or_else(|| format!("there is no project {project}")))
+        .transpose()?
+        .map(|folder| tasks::switch::project_folder(&data, std::path::Path::new(&folder)));
+    Ok((data, dir))
+}
+
 /// For Use tasks (at the top level) and Require approval (`approval`): the
 /// install's choice, the project's own (or null) and what applies.
 fn switch_state(state: &WorkbenchState, project: Option<&str>) -> Result<Value, ApiError> {
-    let (data, dir) = kinds_folders(state, project)?;
+    let (data, dir) = choice_folders(state, project)?;
     let scoped = |key: &str| {
         let install = tasks::switch::read_key(&data, key).unwrap_or(true);
         let own = dir.as_deref().and_then(|dir| tasks::switch::read_key(dir, key));
@@ -262,7 +272,7 @@ pub(super) async fn set_tasks_switch(
     Json(change): Json<SwitchChange>,
 ) -> Result<Json<Value>, ApiError> {
     let project = query.project.as_deref().filter(|id| !id.is_empty());
-    let (data, dir) = kinds_folders(&state, project)?;
+    let (data, dir) = choice_folders(&state, project)?;
     let key = match change.setting.as_deref().unwrap_or(tasks::switch::ENABLED) {
         tasks::switch::ENABLED => tasks::switch::ENABLED,
         tasks::switch::APPROVAL => tasks::switch::APPROVAL,

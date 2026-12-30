@@ -98,13 +98,10 @@ export function under(root: string, file: string): string {
 /**
  * What went wrong, in git's own words.
  *
- * The server answers a failed call with git's stderr whole, and the fetch
- * wrapper puts its own `API error: 500` in front of it. The number is the app's
- * business and not the user's, so it comes off and git's sentence leads.
+ * The server answers a failed call with git's stderr whole.
  */
 export function gitSaid(trouble: unknown): string {
-  const said = trouble instanceof Error ? trouble.message : String(trouble);
-  return said.replace(/^API error: \d+ /, '');
+  return trouble instanceof Error ? trouble.message : String(trouble);
 }
 
 /**

@@ -29,7 +29,7 @@ export function useProjectChats(projectId: string): Array<{ id: string; name: st
   );
 }
 
-const failure = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^API error: \d+\s*/, '');
+const failure = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** `5 cells`, `1 cell`. */
 export const cellCount = (n: number): string => `${n} ${n === 1 ? 'cell' : 'cells'}`;

@@ -476,7 +476,7 @@ describe('what was said when the request never reached git', () => {
 
       const refused = await api.git.push(REPO).catch((e: Error) => e);
 
-      expect((refused as Error).message).toBe('API error: 500 it went wrong');
+      expect((refused as Error).message).toBe('it went wrong');
     });
 
     it('carries the status and the body the server responded with', async () => {
@@ -491,7 +491,7 @@ describe('what was said when the request never reached git', () => {
       expect((refused as api.ApiError).status).toBe(401);
       expect((refused as api.ApiError).body).toEqual({ error: denied, needsPassphrase: true });
       // The sentence is still git's own, and still leads.
-      expect((refused as Error).message).toBe(`API error: 401 ${denied}`);
+      expect((refused as Error).message).toBe(`${denied}`);
     });
 
     it('is still thrown when the server said nothing a caller can parse', async () => {
@@ -508,7 +508,7 @@ describe('what was said when the request never reached git', () => {
       expect(refused).toBeInstanceOf(api.ApiError);
       expect((refused as api.ApiError).status).toBe(502);
       expect((refused as api.ApiError).body).toBeUndefined();
-      expect((refused as Error).message).toBe('API error: 502 Bad Gateway');
+      expect((refused as Error).message).toBe('Bad Gateway');
     });
   });
 });

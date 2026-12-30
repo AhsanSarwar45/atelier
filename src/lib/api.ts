@@ -290,12 +290,11 @@ function fetchApi<T>(path: string, options?: ReadOptions): Promise<T> {
 /**
  * A call the server turned away, with everything it said about it.
  *
- * The message is the whole of what most callers want and is left exactly as it
- * has always read — `API error: <status> <what the server said>` — because
- * several screens strip that prefix off to put the server's own sentence in
- * front of a reader, and one of them is the Git panel.
+ * The message is the server's own sentence and nothing else, so a screen can
+ * show it as it is. The status is in `status`, for the caller and not for the
+ * user.
  *
- * What is new is underneath it. Some refusals carry more than a sentence: a
+ * Some refusals carry more than a sentence: a
  * remote git call that failed for want of an unlocked SSH key answers 401 and
  * says so in its body, and a caller can only offer to help if that reaches it.
  * Flattening the answer to a string is what used to lose it.
@@ -328,7 +327,7 @@ async function readApi<T>(path: string, options?: ReadOptions): Promise<T> {
       said = await res.json();
       if ((said as { error?: string })?.error) detail = (said as { error: string }).error;
     } catch { /* no JSON body */ }
-    throw new ApiError(`API error: ${res.status} ${detail}`, res.status, said);
+    throw new ApiError(detail || `Request failed (${res.status})`, res.status, said);
   }
   // Handle 204 No Content (archive/unarchive/delete endpoints)
   if (res.status === 204 || res.headers.get('content-length') === '0') {

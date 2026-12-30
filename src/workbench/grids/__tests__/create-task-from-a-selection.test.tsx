@@ -7,8 +7,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import GridsView from '@/workbench/grids/grids-view';
 import { makeDetail } from '@/workbench/grids/__tests__/fixtures';
+import GridsView from '@/workbench/grids/grids-view';
 import { makeTask } from '@/workbench/tasks/__tests__/fixtures';
 
 const get = vi.fn();
@@ -105,7 +105,7 @@ describe('Create task from a grid selection', () => {
   });
 
   it("shows the server's refusal in the menu and opens nothing", async () => {
-    createForCells.mockRejectedValue(new Error('API error: 400 camera.sunstar.cpu has no reviewed cases'));
+    createForCells.mockRejectedValue(new Error('camera.sunstar.cpu has no reviewed cases'));
     const { onOpenChat } = draw();
     fireEvent.click(await column('cpu'));
     fireEvent.click(screen.getByTestId('grid-create-task'));

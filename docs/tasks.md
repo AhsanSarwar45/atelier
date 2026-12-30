@@ -36,8 +36,11 @@ project's settings choose **Same as app**, **On** or **Off**. A project's own
 choice wins. Tasks are on until the user disables them.
 
 The choice is saved as `{"enabled": true|false}` in `tasks.json`: in the data
-folder for the app, and beside the project's `task-types.json` for a project
-(`tasks::switch`). `GET` and `PUT /api/workbench/tasks-switch[?project=ID]`
+folder for the app, and in the project's own folder there for a project
+(`tasks::switch`). It is the user's, so it is never saved in the repository,
+whatever the project's Settings location is, and every worktree follows it. A
+`.atelier/tasks.json` that an older version saved is moved there; a committed
+one is read once and left in place. `GET` and `PUT /api/workbench/tasks-switch[?project=ID]`
 read and change it.
 
 Where tasks are off, the whole system is hidden, so a chat cannot learn it

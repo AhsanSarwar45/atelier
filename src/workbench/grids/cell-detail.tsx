@@ -29,8 +29,7 @@ import { shotUrl } from '@/workbench/tasks/task-card';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
 export function failure(e: unknown): string {
-  const message = e instanceof Error ? e.message : String(e);
-  return message.replace(/^API error: \d+\s*/, '');
+  return e instanceof Error ? e.message : String(e);
 }
 
 const when = (at: number | null | undefined): string => (at ? new Date(at).toLocaleString() : '');

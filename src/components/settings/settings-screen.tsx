@@ -31,7 +31,7 @@ import { SettingIcon } from '@/components/settings/setting-icon';
 import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
 import { SettingsResults, SettingsSearchField, useFindSetting, useSettingsSearch } from '@/components/settings/settings-search';
 import { confirmLeave, UnsavedChangesDialog } from '@/components/settings/unsaved-changes';
-import { AppLinks, ToolButton } from '@/components/shell';
+import { ToolButton } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Row } from '@/components/ui/row';
@@ -87,7 +87,7 @@ export function SettingsScreen({
   onHit: (hit: SettingsHit) => void;
   /** The open page's contents. */
   children: ReactNode;
-  /** Anything else the bar carries, after the title. */
+  /** What the open page puts at the right end of the bar, such as Save. */
   bar?: ReactNode;
   /** Links under the page's heading to the pages that affect the same thing. */
   related?: readonly RelatedLink[];
@@ -157,10 +157,7 @@ export function SettingsScreen({
         <h1 className="truncate text-lg font-semibold text-t-primary">
           {phone && open ? open.label : title}
         </h1>
-        {bar}
-        <div className="ml-auto flex shrink-0 items-center">
-          <AppLinks />
-        </div>
+        {bar && <div className="ml-auto flex shrink-0 items-center">{bar}</div>}
       </div>
       <div className="flex min-h-0 flex-1">
         <nav

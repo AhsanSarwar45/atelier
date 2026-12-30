@@ -187,7 +187,7 @@ describe('the Git view', () => {
   });
 
   it("hands back what git said, in git's own words, and keeps the message", async () => {
-    calls.commit.mockRejectedValue(new Error('API error: 500 error: gpg failed to sign the data'));
+    calls.commit.mockRejectedValue(new Error('error: gpg failed to sign the data'));
     railOnGit();
 
     const box = await screen.findByTestId('git-commit-message');
@@ -277,7 +277,7 @@ describe('moving to another line of work', () => {
 
   it("shows git's own refusal when the move would lose the work in the tree", async () => {
     calls.checkout.mockRejectedValue(
-      new Error('API error: 422 error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/changed.ts'),
+      new Error('error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/changed.ts'),
     );
     railOnGit();
     await waitFor(() => expect(calls.branches).toHaveBeenCalled());
