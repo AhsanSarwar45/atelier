@@ -14,12 +14,6 @@ pub(crate) fn from(kind: &str, label: impl Into<String>) -> serde_json::Value {
     json!({"kind": kind, "label": label.into()})
 }
 
-/// `from` for a line that says what the user did just now, such as their answer
-/// to a proposal. A chat it wakes may ask them for something first.
-pub(crate) fn by_the_user(kind: &str, label: impl Into<String>) -> serde_json::Value {
-    json!({"kind": kind, "label": label.into(), "byUser": true})
-}
-
 /// `from` for a line that carries someone's request of the chat, as the
 /// owner's own words do: the main chat's brief and messages to a worker, a
 /// workflow stage's prompt. The drift watcher reads these as what the chat

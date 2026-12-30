@@ -1,6 +1,4 @@
-'use client';
-
-import { whenEnabled } from '@/sift/guard';
-
-const VideoPage = whenEnabled(() => import('@/sift/video-page').then((m) => m.VideoPage));
-export default VideoPage;
+/** Drawn by the layout. */
+export default function VideoPage() {
+  return null;
+}

@@ -7,7 +7,7 @@ use crate::provider_cli::capabilities::{SignIn, Who};
 /// accounts could not sign in at once, nor one here and one in a terminal. A
 /// device code binds nothing. It expires in fifteen minutes.
 pub static SIGN_IN: SignIn =
-    SignIn { args: &["login", "--device-auth"], page: "https://", one_time_code, asks_for_code: None, choice: |_| None };
+    SignIn { args: &["login", "--device-auth"], prepare: None, page: "https://", one_time_code, asks_for_code: None, choice: |_| None };
 
 /// It answers on stderr on some computers and on stdout on others.
 pub static WHO: Who = Who { args: &["login", "status"], in_a_terminal: false, read };
@@ -40,7 +40,7 @@ fn read(said: &str, _: &Account) -> Standing {
         .filter(|line| line.starts_with("Logged in") || line.starts_with("Not logged in"))
         .next_back();
     match line {
-        None => Standing::Unknown("Codex did not say whether it is signed in.".into()),
+        None => Standing::Unknown("Codex CLI did not say whether it is signed in.".into()),
         Some(line) if line.starts_with("Not logged in") => Standing::SignedOut,
         // "Logged in using ChatGPT" names a method and not a person, and
         // Codex answers no question about who.

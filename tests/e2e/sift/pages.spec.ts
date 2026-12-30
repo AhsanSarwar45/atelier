@@ -389,8 +389,8 @@ test('the other settings are kept', async ({ page, request }) => {
 
 /// given: a background that stopped because the weekly share is used up, after it scored a video that takes another view than most
 /// when: For you is opened
-/// then: the page says that scoring is paused, and the video is listed like every other one, without a mark
-test('a pause is explained', async ({ page, request }) => {
+/// then: the top bar shows Paused with the reason behind it, without a strip across the page, and the video is listed like every other one, without a mark
+test('a pause is explained in the top bar only', async ({ page, request }) => {
   const api = await sift(request, many(6, (at) => ({ level: 60 + at })), { videos: { differs001: { different: true, title: 'Prices will fall' } } });
   await api.put('settings', { usage: { limitPercent: 0 } });
   await world({ search: { '*': ['differs001'] } });
@@ -399,10 +399,29 @@ test('a pause is explained', async ({ page, request }) => {
   await expect.poll(async () => (await api.get('videos?view=all&filter=scored')).total, { timeout: 40_000 }).toBe(7);
   await api.put('settings', { usage: { limitPercent: 0 } });
   await page.goto('/sift');
-  await expect(page.getByText(/Scoring is paused/)).toBeVisible({ timeout: 20_000 });
+  const paused = page.getByRole('button', { name: 'Paused' });
+  await expect(paused).toBeVisible({ timeout: 20_000 });
   await expect(card(page, 'Prices will fall')).toHaveCount(1);
+  await page.screenshot({ path: SHOT('paused') });
+  await expect(page.getByText(/Scoring is paused/), 'no strip').toHaveCount(0);
   await expect(page.getByText(/different view/i)).toHaveCount(0);
+  await paused.click();
+  await expect(page.getByRole('dialog').getByText(/Scoring is paused.*usage limit/)).toBeVisible();
   expect((await asked({ kind: 'ai', step: 'score' })).length).toBe(1);
+});
+
+/// given: a background that stopped because its account is signed out
+/// when: For you is opened
+/// then: a strip says so and leads to the settings, because only the user can end it
+test('a signed-out account is shown across the page', async ({ page, request }) => {
+  await sift(request, many(2, (at) => ({ level: 60 + at })));
+  await page.route(/\/api\/sift\/status(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), notice: { kind: 'signedOut', until: null, provider: null, profile: null } } });
+  });
+  await page.goto('/sift');
+  await expect(page.getByText('Scoring is paused: the account is signed out.')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('link', { name: 'Open settings' })).toBeVisible();
 });
 
 /// given: an enabled Sift without videos or topics, answers that take a second, and then answers that fail

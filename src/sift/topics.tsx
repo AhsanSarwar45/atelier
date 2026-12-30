@@ -112,13 +112,13 @@ export function Topics() {
     if (!topics) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the topics." why={error.message} onRetry={refetch} /> : <Loading />;
     if (topics.length === 0) {
       return (
-        <EmptyState icon={<Tags />} title="No topics yet" description="Sift searches YouTube and Bilibili for the topics you add.">
+        <EmptyState icon={<Tags />} title="No topics yet" description="Sift searches YouTube, Bilibili and RuTube for the topics you add.">
           <AddTopic />
         </EmptyState>
       );
     }
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+var(--mini-player))] pt-4 sm:px-6">
         <div className="mx-auto flex max-w-4xl flex-col gap-3">
           {topics.map((topic) => (
             <TopicCard key={topic.id} topic={topic} onChanged={refetch} />

@@ -74,6 +74,10 @@ describe('the settings search', () => {
     expect(first('password sudo')).toMatchObject({ page: 'access', tab: 'root' });
   });
 
+  it.each(['android', 'apk', 'install phone', 'switch server'])('finds the Android app’s page by “%s”', (query) => {
+    expect(first(query)).toMatchObject({ page: 'android-app' });
+  });
+
   it('puts names that start with the query first', () => {
     expect(first('default')).toMatchObject({ page: 'default-agents' });
   });

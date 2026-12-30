@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Keyring, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, StopSubagent, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -47,8 +47,8 @@ pub struct Codex;
 
 static ABOUT: About = About {
     id: "codex",
-    name: "Codex",
-    spoken: "Codex",
+    name: "ChatGPT",
+    spoken: "ChatGPT",
     cli_name: "Codex CLI",
     program: Some(Program { name: "codex", variable: PROGRAM, ran: RAN, env: &[] }),
     install_page: "https://developers.openai.com/codex/cli",
@@ -61,11 +61,11 @@ static ABOUT: About = About {
 const RAN: Ran = Ran {
     kind: "run",
     says: &[
-        Said { with: &["app-server", "generate-json-schema"], said: "Generated the Codex protocol schema", kind: Some("build") },
-        Said { with: &["app-server", "generate-ts"], said: "Generated the Codex protocol types", kind: Some("build") },
-        Said { with: &["app-server", "--stdio"], said: "Started the Codex app server", kind: None },
-        Said { with: &["app-server"], said: "Ran the Codex app server", kind: None },
-        Said { with: &[], said: "Ran Codex {1}", kind: None },
+        Said { with: &["app-server", "generate-json-schema"], said: "Generated the Codex CLI protocol schema", kind: Some("build") },
+        Said { with: &["app-server", "generate-ts"], said: "Generated the Codex CLI protocol types", kind: Some("build") },
+        Said { with: &["app-server", "--stdio"], said: "Started the Codex CLI app server", kind: None },
+        Said { with: &["app-server"], said: "Ran the Codex CLI app server", kind: None },
+        Said { with: &[], said: "Ran Codex CLI {1}", kind: None },
     ],
 };
 
@@ -129,16 +129,16 @@ impl CliAdapter for Codex {
     fn controls(&self) -> Controls {
         Controls {
             steer: Support::Yes(&Steer::Method("_session/steering")),
-            stop_main: Support::No("Codex stops a turn only as a whole."),
-            stop_subagent: Support::Yes(&()),
-            context_breakdown: Support::No("Codex does not say what fills the context window."),
+            stop_main: Support::No("Codex CLI stops a turn only as a whole."),
+            stop_subagent: Support::Yes(&StopSubagent::Asked),
+            context_breakdown: Support::No("Codex CLI does not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
-            plan_by_message: Support::No("A plan of Codex is part of its answer."),
+            plan_by_message: Support::No("A plan of ChatGPT is part of its answer."),
         }
     }
 
     fn guidance(&self) -> Guidance {
-        Guidance::SessionMeta(|text| json!({"atelier":{"sessionPolicy":text}}))
+        Guidance::SessionMeta(|text, _| json!({"atelier":{"sessionPolicy":text}}))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
@@ -146,7 +146,7 @@ impl CliAdapter for Codex {
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {
-        let program = ask.program.ok_or("Codex is not installed.")?;
+        let program = ask.program.ok_or("Codex CLI is not installed.")?;
         Ok(Launch { args: Vec::new(), env: vec![(PROGRAM.into(), program.into())], agent: AgentProcess::Child })
     }
 
@@ -203,7 +203,7 @@ impl CliAdapter for Codex {
     }
 
     fn project_code(&self) -> Support<dyn ProjectCode> {
-        Support::No("Codex starts in every folder by its own rules for a repository's code, and Atelier does not ask about it.")
+        Support::No("Codex CLI starts in every folder by its own rules for a repository's code, and Atelier does not ask about it.")
     }
 
     fn records(&self) -> Support<dyn Records> {
@@ -255,13 +255,7 @@ impl Accounts for Codex {
         Ok(())
     }
 
-    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::No("Codex does not wait for a keyring to be unlocked.")
-    }
+    fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
         &signin::SIGN_IN
@@ -296,10 +290,6 @@ impl Apis for Codex {
 }
 
 impl Settings for Codex {
-    fn page(&self) -> &'static str {
-        ABOUT.name
-    }
-
     /// From Codex 0.153.4, read on 13 September 2026. `approval_policy` is a
     /// word or a table, `{granular = {…}}`. The sandbox settings cannot be
     /// combined with `default_permissions`, which names a profile that holds

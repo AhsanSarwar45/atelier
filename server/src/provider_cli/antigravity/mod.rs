@@ -2,12 +2,16 @@
 //! agent. An account is a Gemini folder, `~/.gemini` for the user's own.
 
 mod calls;
+mod context;
 mod conversations;
+mod driving;
 mod failure;
 mod files;
-mod keyring;
+mod local;
 mod maintenance;
+mod marketplaces;
 mod mcp;
+mod mcp_signin;
 mod models;
 mod once;
 mod plugins;
@@ -37,7 +41,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Keyring, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, ContextBreakdown, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, StopSubagent, TerminalChats, Usage, Who};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -53,8 +57,8 @@ pub struct Antigravity;
 
 static ABOUT: About = About {
     id: "antigravity",
-    name: "Antigravity",
-    spoken: "Antigravity",
+    name: "Gemini",
+    spoken: "Gemini",
     cli_name: "Antigravity CLI",
     program: Some(Program { name: "agy", variable: "AGY_PATH", ran: RAN, env: &[NO_UPDATE] }),
     install_page: "https://antigravity.google/docs/getting-started/?tab=cli",
@@ -67,8 +71,8 @@ static ABOUT: About = About {
 const RAN: Ran = Ran {
     kind: "run",
     says: &[
-        Said { with: &["acp"], said: "Ran Antigravity's ACP server", kind: None },
-        Said { with: &[], said: "Ran Antigravity {1}", kind: None },
+        Said { with: &["acp"], said: "Ran Antigravity CLI's ACP server", kind: None },
+        Said { with: &[], said: "Ran Antigravity CLI {1}", kind: None },
     ],
 };
 
@@ -83,6 +87,9 @@ static MODES: Modes = Modes {
         Mode { id: "skip-permissions", label: "Skip permissions", asks: Asks::Never, by: ModeBy::Restart },
     ],
 };
+
+/// The size of the context window, which the agent says of every model.
+const CONTEXT_WINDOW: i64 = 1_048_576;
 
 static PLAN: PlanByMessage = PlanByMessage { mode: "plan", approved: "Proceed" };
 
@@ -110,16 +117,16 @@ impl CliAdapter for Antigravity {
     fn controls(&self) -> Controls {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
-            stop_main: Support::No("Antigravity stops a turn only as a whole."),
-            stop_subagent: Support::No("One subagent can only be stopped or messaged in Antigravity's terminal. Stop the answer instead."),
-            context_breakdown: Support::No("Only /context in Antigravity's terminal shows what fills the context window."),
+            stop_main: Support::No("Antigravity CLI stops a turn only as a whole."),
+            stop_subagent: Support::Yes(&StopSubagent::Cancel),
+            context_breakdown: Support::Yes(&ContextBreakdown::Recorded(context::window)),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
             plan_by_message: Support::Yes(&PLAN),
         }
     }
 
     fn guidance(&self) -> Guidance {
-        Guidance::SessionMeta(|text| json!({ "antigravity": { "systemPrompt": { "append": text } } }))
+        Guidance::SessionMeta(|text, _| json!({ "antigravity": { "systemPrompt": { "append": text } } }))
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
@@ -155,7 +162,7 @@ impl CliAdapter for Antigravity {
     }
 
     fn apis(&self) -> Support<dyn Apis> {
-        Support::No("Antigravity's agent has no way to choose another API. Its own settings and environment choose it.")
+        Support::No("Antigravity CLI's agent has no way to choose another API. Its own settings and environment choose it.")
     }
 
     fn usage(&self) -> Support<dyn Usage> {
@@ -219,33 +226,27 @@ impl Accounts for Antigravity {
     }
 
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
-        keyring::keep_login_in(folder)?;
+        signin::keep_login_in(folder)?;
         signin::use_folder(folder, run);
         Ok(())
     }
 
-    fn point_at_system(&self, run: &mut Run) -> Result<(), String> {
-        keyring::ready_for(run)?;
+    fn point_at_system(&self, run: &mut Run) {
         if let Some(folder) = std::env::var_os(signin::HOME) {
             signin::use_folder(Path::new(&folder), run);
         }
-        Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::Yes(&Antigravity)
     }
 
     fn sign_in(&self) -> &'static SignIn {
         &signin::SIGN_IN
     }
 
-    /// `agy logout` also removes the login in the keyring, which is the one of
-    /// the user's own account.
+    /// `agy logout` in the folder of an added account could also remove the
+    /// login of the user's own account.
     fn sign_out(&self, account: &Account) -> SignOut {
         match account {
-            Account::System => SignOut::Run(keyring::SIGN_OUT),
-            Account::Added(_) => SignOut::Remove(keyring::TOKEN),
+            Account::System => SignOut::Run(&["logout"]),
+            Account::Added(_) => SignOut::Remove(signin::TOKEN),
         }
     }
 

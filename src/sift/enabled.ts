@@ -1,6 +1,7 @@
 /**
- * Whether Sift is enabled. Every page of Atelier loads this file and
- * menu.tsx, and nothing else of Sift while it is disabled.
+ * Whether Sift is enabled. Every page of Atelier loads this file, menu.tsx,
+ * window.tsx and the few small files these import. Nothing else of Sift is
+ * loaded while it is disabled, so none of them may import api.ts.
  */
 'use client';
 

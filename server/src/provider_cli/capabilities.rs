@@ -42,12 +42,8 @@ pub trait Accounts: Send + Sync {
     /// in the folder before it starts are written here too.
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()>;
     /// Make `run` use the program's own account, which it finds by itself
-    /// unless the environment says otherwise, or say why that account cannot
-    /// be used now.
-    fn point_at_system(&self, run: &mut Run) -> Result<(), String>;
-    /// The keyring of the system that has the login of the program's own
-    /// account, where the program must not be started while that is locked.
-    fn keyring(&self) -> Support<dyn Keyring>;
+    /// unless the environment says otherwise.
+    fn point_at_system(&self, run: &mut Run);
     fn sign_in(&self) -> &'static SignIn;
     fn sign_out(&self, account: &Account) -> SignOut;
     fn who(&self) -> &'static Who;
@@ -59,36 +55,13 @@ pub trait Accounts: Send + Sync {
     fn confirm_every_start(&self) -> bool;
 }
 
-/// What is done with a login.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoginUse {
-    Read,
-    Remove,
-}
-
-/// Whether a login can be used now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoginState {
-    /// It can, or it is not in the keyring.
-    Ready,
-    /// The user must unlock the keyring first.
-    Locked,
-    /// The keyring does not run. The user logged out of the desktop.
-    Gone,
-}
-
-/// A keyring of the system that the user may have to unlock.
-pub trait Keyring: Send + Sync {
-    /// Asking this shows the user nothing.
-    fn login(&self, used: LoginUse) -> BoxFuture<'_, LoginState>;
-    /// Ask the user to unlock it, and wait for that.
-    fn unlock(&self) -> BoxFuture<'_, Result<(), String>>;
-}
-
 /// The program's own sign-in. It runs in a terminal, because a program may
 /// print nothing and read nothing without one.
 pub struct SignIn {
     pub args: &'static [&'static str],
+    /// Get the account's folder ready, for a program that reads there where to
+    /// keep the login.
+    pub prepare: Option<fn(&Account) -> std::io::Result<AfterSignIn>>,
     /// How the address of the page to open starts, in what it prints.
     pub page: &'static str,
     /// The one-time code to enter on that page, in what it prints.
@@ -99,6 +72,11 @@ pub struct SignIn {
     /// choose something before the sign-in is complete.
     pub choice: fn(&str) -> Option<Choice>,
 }
+
+/// What is left to do in the account's folder once a sign-in has ended, told
+/// whether the account is signed in by it. If not, the folder has to be as it
+/// was before the sign-in was prepared.
+pub type AfterSignIn = Box<dyn FnOnce(bool) -> std::io::Result<()> + Send>;
 
 /// A question the program asks during a sign-in, with the answers it takes.
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
@@ -167,9 +145,7 @@ pub trait Defaults: Send + Sync {
 
 /// The provider's settings files, shown and changed in Atelier.
 pub trait Settings: Send + Sync {
-    /// The name of the settings page they are on.
-    fn page(&self) -> &'static str;
-    /// What is on that page, as JSON: the settings, the control each one has,
+    /// What is on the provider's settings page, as JSON: the settings, the control each one has,
     /// and the layers they are kept in, strongest first. The screen draws it
     /// (`provider-schema.ts` has its shape).
     fn pages(&self) -> &'static str;
@@ -186,9 +162,10 @@ pub trait AgentFiles: Send + Sync {
     fn agents(&self, account: &Path, project: &Path) -> Vec<Value>;
 }
 
-/// What the user can do with a running chat. Three of these are Atelier's own
-/// requests, `_atelier/session/stop-main`, `subagent-control` and
-/// `context-breakdown`: yes means its agent answers it.
+/// What the user can do with a chat. Three of these can be Atelier's own
+/// requests to its agent, `_atelier/session/stop-main`, `subagent-control` and
+/// `context-breakdown`: yes to the first, and `Asked` for the others, means
+/// that the agent answers it.
 pub struct Controls {
     /// Say something to the agent while it works. Without it, the message
     /// waits for the end of the turn.
@@ -196,15 +173,23 @@ pub struct Controls {
     /// Stop what the agent itself runs and keep its subagents. Without it, a
     /// message that cannot wait ends the whole turn.
     pub stop_main: Support<()>,
-    pub stop_subagent: Support<()>,
-    /// Ask what fills the context window. This turns the agent's answer into
-    /// what the screen draws, or none when it does not say.
-    pub context_breakdown: Support<dyn Fn(&Value) -> Option<Value> + Sync>,
+    pub stop_subagent: Support<StopSubagent>,
+    pub context_breakdown: Support<ContextBreakdown>,
     /// Answer a permission request for every later one like it.
     pub always_allow: Support<AlwaysAllow>,
     /// Answer a plan with the next message, for an agent that ends its turn
     /// with the plan and does not wait.
     pub plan_by_message: Support<PlanByMessage>,
+}
+
+/// Where what fills the context window is learned. Each gives what the screen
+/// draws, or none when the provider does not say.
+pub enum ContextBreakdown {
+    /// The agent of a running chat is asked, and this reads its answer.
+    Asked(fn(&Value) -> Option<Value>),
+    /// The provider writes it down. This reads it by the account's folder and
+    /// the conversation, also when the chat does not run.
+    Recorded(fn(&Path, &str) -> Option<Value>),
 }
 
 pub struct PlanByMessage {
@@ -221,6 +206,15 @@ pub enum Steer {
     /// A second `session/prompt`. The agent leaves what it was doing for it:
     /// the first one is answered, and the turn goes on in the second.
     SecondPrompt,
+}
+
+/// How one subagent is stopped while the others work on.
+pub enum StopSubagent {
+    /// Atelier's own request. The agent says which controls it has.
+    Asked,
+    /// ACP's `session/cancel`, with the conversations that
+    /// [`Reader::working`](super::reader::Reader::working) names.
+    Cancel,
 }
 
 pub enum AlwaysAllow {

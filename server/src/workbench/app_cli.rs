@@ -710,11 +710,14 @@ pub async fn settings(rest: &[String]) -> Result<i32, String> {
 
 // ── app controls ────────────────────────────────────────────────────────
 
-/// The provider a command is about: `--provider ID`, else the one of the chat
+/// The provider a command is about: `--provider NAME`, else the one of the chat
 /// it runs in, else the one new chats start with.
 async fn provider(rest: &[String]) -> Result<&'static dyn CliAdapter, String> {
+    if let Some(cli) = flag(rest, "--provider").and_then(provider_cli::called) {
+        return Ok(cli);
+    }
     let id = match (flag(rest, "--provider"), std::env::var(super::memory::CHAT_ENV)) {
-        (Some(id), _) => Some(id.to_string()),
+        (Some(unknown), _) => Some(unknown.to_string()),
         (None, Ok(chat)) => get(&format!("/api/workbench/session/{chat}"), &[]).await?["provider"].as_str().map(str::to_string),
         (None, Err(_)) => get("/api/settings/new-chat", &[]).await?["provider"].as_str().map(str::to_string),
     };

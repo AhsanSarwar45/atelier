@@ -153,8 +153,12 @@ pub async fn start(Extension(sift): On, Path(id): Path<String>, Json(mut message
     message.check()?;
     let video = sift.chat_video(&id)?;
     let mut fields = Map::new();
-    for name in ["provider", "profileId", "model", "effort", "permissionMode"] {
-        if let Some(value) = message.fields.remove(name).filter(Value::is_string) {
+    // What the user chose for the chat before writing its first message.
+    for (name, fits) in [
+        ("provider", Value::is_string as fn(&Value) -> bool), ("profileId", Value::is_string), ("model", Value::is_string), ("effort", Value::is_string),
+        ("permissionMode", Value::is_string), ("autoApprove", Value::is_boolean), ("workers", Value::is_object),
+    ] {
+        if let Some(value) = message.fields.remove(name).filter(fits) {
             fields.insert(name.into(), value);
         }
     }
@@ -184,10 +188,13 @@ pub async fn start(Extension(sift): On, Path(id): Path<String>, Json(mut message
     tokio::spawn(begin(sift, id, video, chat, Command { kind: CommandKind::SessionStart, fields }, first)).await.map_err(|error| error.to_string())?
 }
 
-async fn begin(sift: Arc<Sift>, id: String, video: Video, chat: String, start: Command, first: Command) -> Answer {
+async fn begin(sift: Arc<Sift>, id: String, video: Video, chat: String, start: Command, mut first: Command) -> Answer {
     let state = &sift.workbench;
     let begun = async {
-        owner_command(state, start).await?;
+        if owner_command(state, start).await?["signIn"].is_string() {
+            // It goes once the user has signed in, which the chat asks for.
+            first.kind = CommandKind::PromptQueue;
+        }
         state.database().set_session_page(chat.clone(), SessionPage { title: video.shown, href: format!("/sift/video?id={id}") }).await?;
         let now = sift.clock.now();
         sift.store.write(|db| db.execute("INSERT INTO video_chat (chat, video, created) VALUES (?1, ?2, ?3)", params![chat, id, now]).map(drop))?;

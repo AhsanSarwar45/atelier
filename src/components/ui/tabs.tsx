@@ -25,7 +25,8 @@ const tabsListVariants = cva("", {
       default:
         "inline-flex h-12 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground sm:h-9",
       strip:
-        "flex shrink-0 items-stretch overflow-x-auto border-b border-b-default bg-surface-inset/40",
+        // Tabs that are taller than the row, as under a finger, must not make it scroll up and down.
+        "flex shrink-0 items-stretch overflow-x-auto overflow-y-hidden border-b border-b-default bg-surface-inset/40",
       underline: "flex items-stretch",
     },
   },

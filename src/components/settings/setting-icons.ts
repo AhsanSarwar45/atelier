@@ -21,6 +21,7 @@ const ICONS: Record<string, LucideIcon> = {
   // Pages
   General: Settings2,
   Notifications: Bell,
+  'Android app': Smartphone,
   Accounts: Users,
   'Default agents': Bot,
   'Agent guidance': NotebookPen,
@@ -68,9 +69,23 @@ const ICONS: Record<string, LucideIcon> = {
   // Notifications
   'This device': Monitor,
   'Needs action': BellRing,
-  'Other updates': Bell,
+  'Permission requests': ShieldQuestion,
+  Questions: MessageCircleQuestion,
+  'Plan approvals': ScrollText,
+  Errors: TriangleAlert,
+  'Task reviews': ClipboardCheck,
+  'Task proposals': ListTodo,
+  'Merge permission': GitMerge,
+  'Root access requests': KeyRound,
+  'Worker requests': Users,
+  'Finished responses': CircleCheck,
+  'High-scoring videos': TrendingUp,
   'Device notifications': Monitor,
-  'Mobile notifications': Smartphone,
+  'Test notification': Send,
+
+  // Android app
+  'Atelier for Android': Smartphone,
+  'Current server': Server,
 
   // Default agents, and every other agent that is chosen
   'New chats': MessageSquare,

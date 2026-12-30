@@ -52,6 +52,44 @@ async fn the_agent_knows_the_video_and_the_time() {
     assert!(second.contains("0:12") && second.contains("Nobody expected that."), "{second}");
 }
 
+/// given: settings chosen before the first message
+/// when: that message creates the chat
+/// then: the chat has them, and its agent runs with them
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_starts_with_the_settings_chosen_for_it() {
+    let app = watched().await;
+    let account = app.post("/api/workbench/command", json!({"type": "profile.create", "provider": "claude", "name": "Work"})).await["profile"]["id"].as_str().unwrap().to_string();
+    let chat = app.post("videos/yt:chatted001/chats", json!({"text": "What does he mean?", "at": 7, "provider": "claude", "profileId": account, "model": "haiku",
+        "effort": "high", "permissionMode": "acceptEdits", "autoApprove": true, "workers": {"provider": "claude", "model": "haiku"}})).await["id"].as_str().unwrap().to_string();
+    app.until_asked(json!({"kind": "agent", "what": "session/prompt"}), 1).await;
+    let modes = app.asked(json!({"kind": "agent", "what": "session/set_mode"})).await;
+    assert_eq!(modes.last().unwrap()["given"]["modeId"], "acceptEdits");
+    let options = app.asked(json!({"kind": "agent", "what": "session/set_config_option"})).await;
+    for (name, value) in [("model", "haiku"), ("effort", "high")] {
+        assert!(options.iter().any(|one| one["given"]["configId"] == name && one["given"]["value"] == value), "{name}: {options:?}");
+    }
+    let drawn = app.drawn(&chat).await;
+    for (name, value) in [("provider", json!("claude")), ("profile", json!(account)), ("model", json!("haiku")), ("effort", json!("high")), ("permissionMode", json!("acceptEdits")), ("autoApprove", json!(true))] {
+        assert_eq!(drawn[name], value, "{name}");
+    }
+    assert_eq!((&drawn["workers"]["provider"], &drawn["workers"]["model"]), (&json!("claude"), &json!("haiku")));
+}
+
+/// given: an account nobody is signed in to
+/// when: the first message about a video is sent
+/// then: the chat is there and asks for the sign-in, and the message waits in it
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_message_waits_for_the_sign_in() {
+    let app = watched().await;
+    std::fs::write(app.folder("home/signed-out"), "").unwrap();
+    let chat = app.post("videos/yt:chatted001/chats", json!({"text": "What does he mean?", "at": 7})).await["id"].as_str().unwrap().to_string();
+    assert_eq!(app.get("videos/yt:chatted001/chats").await[0]["id"], chat);
+    let drawn = app.drawn(&chat).await;
+    assert!(drawn["queued"].to_string().contains("What does he mean?"), "{drawn}");
+    assert!(drawn["items"].as_array().unwrap().iter().any(|item| item["signal"]["kind"] == "authentication"), "{drawn}");
+    assert_eq!(app.asked(json!({"kind": "agent", "what": "session/prompt"})).await.len(), 0);
+}
+
 /// given: a video with a chat
 /// when: another one is started
 /// then: both are listed with the video, and both are in the Sift project

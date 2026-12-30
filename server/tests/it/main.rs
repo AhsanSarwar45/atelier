@@ -17,7 +17,9 @@ mod a_push_reaches_a_real_device;
 mod agy_app;
 mod agy_accounts;
 mod agy_chat;
-mod agy_keyring;
+mod agy_login;
+mod agy_marketplaces;
+mod agy_mcp;
 mod agy_models;
 mod agy_once;
 mod agy_records;
@@ -55,6 +57,7 @@ mod native_machinery;
 mod no_node_runtime;
 mod one_version_for_the_whole_product;
 mod sift;
+mod sign_in_codes;
 mod skill_folders;
 mod skill_locations;
 mod task_type_skills;
@@ -88,11 +91,14 @@ mod queued_message_migration;
 mod repository_trust;
 mod claude_workflows;
 mod live_names_the_version;
+mod phone_app;
 mod pins_by_importance;
 mod questions_after_stop;
 mod provider_model_default;
+mod provider_names;
 mod provider_model_lists;
 mod provider_updates;
+mod transcript_timestamps;
 
 /// The variable that names each provider's program, naming none. An app that a
 /// test starts would otherwise run the programs of this machine, with the

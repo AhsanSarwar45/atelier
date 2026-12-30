@@ -11,6 +11,7 @@
  */
 
 import { request } from '@/lib/api';
+import { wantedKinds } from '@/workbench/notification-kinds';
 import type { NotificationPreferences } from '@/workbench/notification-preferences';
 
 /** What the server stores to be able to reach one browser on one device. */
@@ -20,6 +21,8 @@ export interface PushRegistration {
   auth: string;
   needsAction: boolean;
   updates: boolean;
+  /** The kinds that are off. */
+  off: string[];
 }
 
 /**
@@ -84,8 +87,7 @@ export async function subscribeThisDevice(preferences: NotificationPreferences):
   const body: PushRegistration = {
     endpoint: subscription.endpoint,
     ...keysOf(subscription),
-    needsAction: preferences.needsAction,
-    updates: preferences.updates,
+    ...wantedKinds(preferences.off),
   };
   const stored = await request('/api/push/subscribe', {
     method: 'POST',
@@ -93,6 +95,14 @@ export async function subscribeThisDevice(preferences: NotificationPreferences):
     body: JSON.stringify(body),
   });
   return stored.ok;
+}
+
+/** Whether the server can already push to this device, as it stood when the page was last open. */
+export async function thisDeviceIsSubscribed(): Promise<boolean> {
+  if (!canPush()) return false;
+  // Not `ready`, which never settles when no worker was ever registered.
+  const registration = await navigator.serviceWorker.getRegistration();
+  return Boolean(await registration?.pushManager.getSubscription());
 }
 
 /** Tell the server to stop pushing here, and drop the browser's subscription. */

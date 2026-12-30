@@ -1,24 +1,13 @@
 //! Conversations Antigravity keeps on disk: chats begun in a terminal, and
 //! what becomes of a conversation when its chat is forked, moved or deleted.
-use crate::agy_app::{app, app_with, eventually, App, PROVIDER};
+use crate::agy_app::{app, app_with, conversation_in_a_terminal, conversation_in_a_terminal_on, eventually, App, PROVIDER};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn stored(app: &App, conversation: &str) -> [PathBuf; 2] {
     let data = app.gemini().join("antigravity-cli");
     [data.join(format!("conversations/{conversation}.db")), data.join(format!("brain/{conversation}"))]
-}
-
-/// Asks once in a terminal, in the project's folder, and returns the conversation.
-fn in_a_terminal(root: &Path) -> String {
-    in_a_terminal_on(root, "gemini-4-neon-high")
-}
-
-fn in_a_terminal_on(root: &Path, model: &str) -> String {
-    let run = Command::new(root.join("tools/agy")).args(["-p", "Tidy the garden shed", "--output-format", "json", "--model", model])
-        .env("AGY_FAKE_DIR", root.join("agy")).env("HOME", root.join("home")).current_dir(root.join("home/project")).output().unwrap();
-    serde_json::from_slice::<Value>(&run.stdout).unwrap()["conversation_id"].as_str().unwrap().to_string()
 }
 
 async fn listed(app: &App) -> Vec<Value> {
@@ -29,7 +18,7 @@ async fn listed(app: &App) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_begun_in_a_terminal_is_listed_and_opens_with_its_past() {
     let app = app().await;
-    let conversation = in_a_terminal(&app.root);
+    let conversation = conversation_in_a_terminal(&app.root);
     let row = listed(&app).await.into_iter().find(|row| row["externalId"] == conversation).expect("the terminal's chat in the list");
     assert_eq!((row["provider"].as_str(), row["runningElsewhere"].as_bool()), (Some(PROVIDER), Some(false)), "{row}");
     let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
@@ -48,10 +37,28 @@ async fn a_chat_begun_in_a_terminal_is_listed_and_opens_with_its_past() {
     assert_eq!(app.events("prompt")[0]["sessionId"], conversation, "it goes on with the same conversation");
 }
 
+/// The transcript is Antigravity's own file, and its form can change with any
+/// release. The agent can still tell what was said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_transcript_cannot_be_read_is_told_by_the_agent() {
+    let app = app().await;
+    let conversation = conversation_in_a_terminal(&app.root);
+    let [_, brain] = stored(&app, &conversation);
+    std::fs::write(brain.join(".system_generated/logs/transcript.jsonl"), "{\"form\": \"a later one\", \"entry\": {}}\n".repeat(2)).unwrap();
+    let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
+    let id = opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap();
+    let _chat = app.open(id).await;
+    let mut drawn = String::new();
+    eventually("the messages the agent tells", async || {
+        drawn = app.drawn(id).await["items"].to_string();
+        drawn.contains("Tidy the garden shed") && drawn.contains("Say hello from Gemini")
+    }).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_chat_on_another_makers_model_goes_on_with_gemini() {
     let app = app().await;
-    let conversation = in_a_terminal_on(&app.root, "claude-opus-5-5-high");
+    let conversation = conversation_in_a_terminal_on(&app.root, "claude-opus-5-5-high");
     let opened = app.command(json!({"type": "session.open", "provider": PROVIDER, "externalId": conversation, "projectId": app.project["id"], "projectPath": app.project["path"]})).await;
     let mut chat = app.open(opened["id"].as_str().or(opened["sessionId"].as_str()).unwrap()).await;
     chat.send("SCENE-HELLO").await;
@@ -64,7 +71,7 @@ async fn a_terminal_chat_on_another_makers_model_goes_on_with_gemini() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_open_in_a_terminal_says_so() {
     let app = app().await;
-    let conversation = in_a_terminal(&app.root);
+    let conversation = conversation_in_a_terminal(&app.root);
     let lock = app.gemini().join(format!("antigravity-cli/presence/{conversation}.lock"));
     std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
     let locked = std::fs::File::create(&lock).unwrap();
@@ -76,7 +83,7 @@ async fn a_conversation_open_in_a_terminal_says_so() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_chat_takes_its_conversation_with_it_and_no_other() {
     let app = app().await;
-    let kept = in_a_terminal(&app.root);
+    let kept = conversation_in_a_terminal(&app.root);
     let mut chat = app.chat().await;
     chat.send("SCENE-HELLO").await;
     chat.rest().await;

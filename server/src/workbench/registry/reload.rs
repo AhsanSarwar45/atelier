@@ -2,7 +2,7 @@
 //! serializes this with prompts, approvals and Stop, so no caller sees a gap
 //! between detaching the old process and resuming the saved conversation.
 use super::*;
-use crate::workbench::{profiles::{self, SYSTEM}, status, usage_stop};
+use crate::workbench::{profiles::SYSTEM, status, usage_stop};
 use std::sync::Weak;
 
 const CONTINUE: &str = "Guidance and tools reloaded. Continue unfinished work from the last completed action. Check prior results before retrying anything. If the request was already complete, do not repeat it.";
@@ -13,36 +13,8 @@ pub(super) enum ReloadState {
     /// Waiting for the turn to end, leaving the turn alone. Anything else may
     /// take its place.
     Quiet,
-    /// Waiting until the login in the system keyring can be read. The agent
-    /// goes on and gets what is sent meanwhile.
-    Postponed,
     Pending,
     Reconnecting,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReloadReason {
-    /// The user asked for it.
-    User,
-    /// The user chose a mode that takes another agent.
-    Mode,
-    /// Guidance, tools or settings changed.
-    Settings,
-    /// The provider's CLI was updated.
-    Build,
-}
-
-impl ReloadReason {
-    /// Reconnect once the chat is idle. The running turn is neither
-    /// interrupted nor continued: nothing it was told has changed.
-    fn quiet(self) -> bool {
-        matches!(self, Self::Mode | Self::Build)
-    }
-
-    /// Nobody may be at the computer.
-    fn in_the_background(self) -> bool {
-        matches!(self, Self::Settings | Self::Build)
-    }
 }
 
 pub(super) struct Reload {
@@ -50,8 +22,8 @@ pub(super) struct Reload {
     live: Weak<RwLock<HashMap<String, Driver>>>,
     owner: mpsc::WeakUnboundedSender<DriverRequest>,
     continue_work: bool,
-    in_the_background: bool,
-    /// As [`ReloadReason::quiet`].
+    /// Reconnect once the chat is idle. The running turn is neither
+    /// interrupted nor continued: nothing it was told has changed.
     quiet: bool,
 }
 
@@ -64,17 +36,16 @@ pub(super) fn installed_builds() -> HashMap<&'static str, Option<String>> {
 }
 
 impl WorkbenchRegistry {
-    pub(super) async fn reload(&self, id: &str, reason: ReloadReason) -> Result<Value, String> {
-        let quiet = reason.quiet();
+    pub(super) async fn reload(&self, id: &str, changed: bool, quiet: bool) -> Result<Value, String> {
         let (reply, answer) = oneshot::channel();
         {
             let mut live = self.drivers.write().await;
             let driver = live.get_mut(id).ok_or("This chat has no connected agent.")?;
             // A second click can share an in-flight reload. A new settings
             // write might have arrived after the replacement read its files.
-            let replaces = matches!(driver.reload, ReloadState::Quiet | ReloadState::Postponed) && reason != ReloadReason::Build;
+            let replaces = driver.reload == ReloadState::Quiet && !quiet;
             if driver.reload != ReloadState::Ready && !replaces {
-                if reason == ReloadReason::Settings {
+                if changed && !quiet {
                     driver.reload = ReloadState::Pending;
                 }
                 return Ok(json!({"ok":true,"pending":true}));
@@ -84,7 +55,6 @@ impl WorkbenchRegistry {
                 live: Arc::downgrade(&self.drivers),
                 owner: driver.requests.downgrade(),
                 continue_work: false,
-                in_the_background: reason.in_the_background(),
                 quiet,
             };
             driver
@@ -119,7 +89,7 @@ impl WorkbenchRegistry {
             .collect();
         behind.sort_by_key(|id| !first.contains(id));
         for id in behind {
-            if let Err(error) = self.reload(&id, ReloadReason::Build).await {
+            if let Err(error) = self.reload(&id, true, true).await {
                 tracing::warn!(%id, %error, "Could not reconnect a chat to the updated CLI");
             }
         }
@@ -167,7 +137,7 @@ impl WorkbenchRegistry {
             }
             let registry = self.clone();
             tokio::spawn(async move {
-                if let Err(error) = registry.reload(&id, ReloadReason::Settings).await {
+                if let Err(error) = registry.reload(&id, true, false).await {
                     tracing::warn!(%id, %error, "Could not reload agent");
                 }
             });
@@ -201,7 +171,7 @@ impl Reload {
             // A reload the user or a settings change asked for took its place,
             // or Stop cancelled it.
             let mut table = live.write().await;
-            if self.current(&mut table, id).is_none_or(|entry| !matches!(entry.reload, ReloadState::Quiet | ReloadState::Postponed)) {
+            if self.current(&mut table, id).is_none_or(|entry| entry.reload != ReloadState::Quiet) {
                 return Ok(json!({"ok":true,"pending":true}));
             }
         }
@@ -217,24 +187,6 @@ impl Reload {
         if stopped() {
             self.cancel(id).await;
             return Ok(json!({"ok":false,"pending":false}));
-        }
-        // It takes the place of one the user waits for.
-        self.in_the_background &= pending.as_ref().is_none_or(|before| before.in_the_background);
-        // Another agent could not start while the keyring is locked, or gone
-        // because the user logged out of the desktop. Only what the user does
-        // asks them to unlock it, so this agent goes on until then. One that
-        // has left its work for the reload is continued only by it.
-        if self.in_the_background && !self.continue_work && profiles::awaited_keyring(&session, false).await.is_some() {
-            let mut table = live.write().await;
-            let entry = self.current(&mut table, id).ok_or("Chat closed.")?;
-            if entry.reload == ReloadState::Ready {
-                return Ok(json!({"ok":false,"pending":false}));
-            }
-            entry.reload = ReloadState::Postponed;
-            drop(table);
-            self.quiet = true;
-            *pending = Some(self);
-            return Ok(json!({"ok":true,"pending":true}));
         }
         if status::is_active(&session.state) && self.quiet {
             *pending = Some(self);
@@ -256,17 +208,13 @@ impl Reload {
             return Ok(json!({"ok":false,"pending":false}));
         }
 
-        let from = json!({"kind":"reload","label":"Agent reloaded"});
-        let mut resume = Command {
+        let resume = Command {
             kind: CommandKind::SessionResume,
             fields: serde_json::Map::from_iter([
                 ("sessionId".into(), json!(id)),
                 ("reload".into(), json!(true)),
             ]),
         };
-        if self.in_the_background {
-            resume.fields.insert("from".into(), from.clone());
-        }
         let has_queue = loop {
             {
                 let mut table = live.write().await;
@@ -301,6 +249,7 @@ impl Reload {
             let id = id.to_string();
             tokio::spawn(async move { drain_queue(&db, &live, &id).await });
         } else if self.continue_work {
+            let from = json!({"kind":"reload","label":"Agent reloaded"});
             if !driver.has_agent() {
                 leave_queued(database, id, CONTINUE, from).await?;
                 return Ok(json!({"ok":true,"pending":false}));

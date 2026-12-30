@@ -88,6 +88,28 @@ async fn a_message_to_an_agent_that_lost_the_session_goes_to_a_new_one() {
     assert_eq!(prompts.len(), 2, "SESSION_LOST the message was not read exactly once: {prompts:?}");
 }
 
+/// A provider deletes old conversations, and Atelier still has the chat. The
+/// agent of the new conversation is told what was said, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_whose_conversation_was_deleted_goes_on_with_what_was_said() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"provider": "made-up", "permissionMode": "ask"})).await;
+    chat.send("Remember the blue door").await;
+    chat.rest().await;
+    chat.send("DELETE").await;
+    assert_eq!(text(&chat.rest().await), "Deleted.");
+    chat.command("session.reload", json!({})).await;
+    let mut chat = app.open(&chat.id).await;
+    chat.send("What did I say?").await;
+    assert_eq!(text(&chat.rest().await), "Hello from Made Up.");
+    chat.send("And now?").await;
+    chat.rest().await;
+    let told = log(&app, "prompt").iter().map(|prompt| prompt["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert!(told[2].contains("User: Remember the blue door") && told[2].ends_with("What did I say?"), "PAST_LOST the agent was told only: {}", told[2]);
+    assert!(!told[3].contains("blue door"), "it was told again: {}", told[3]);
+}
+
 /// Its agent never names the mode it was started in, so the chat keeps the one
 /// the user chose.
 #[tokio::test(flavor = "multi_thread")]
@@ -141,6 +163,11 @@ async fn a_failure_only_its_adapter_can_read_is_a_failed_turn() {
 async fn second_account(app: &App) -> String {
     let made = ask(app, "made-up", "profile.create", json!({"name": "Second"})).await;
     let second = made["profile"]["id"].as_str().unwrap().to_string();
+    sign_in(app, &second).await;
+    second
+}
+
+async fn sign_in(app: &App, second: &str) {
     let step = |kind: &str| json!({"type": kind, "provider": "made-up", "profileId": second});
     app.command(step("profile.signin.start")).await;
     eventually("the link to sign in", async || app.command(step("profile.signin.read")).await["url"] == "https://example.com/made-up/sign-in").await;
@@ -148,7 +175,13 @@ async fn second_account(app: &App) -> String {
     paste["code"] = json!("code-for-second");
     app.command(paste).await;
     eventually("the account signed in", async || app.command(step("profile.signin.read")).await["state"] == "signed-in").await;
-    second
+}
+
+/// What each request to sign in says that the chat shows.
+async fn asked_to_sign_in(app: &App, chat: &str) -> Vec<String> {
+    let drawn = app.drawn(chat).await;
+    let signals = drawn["items"].as_array().unwrap().iter().map(|item| &item["signal"]);
+    signals.filter(|signal| signal["kind"] == "authentication").map(|signal| signal["detail"].as_str().unwrap().to_string()).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -179,7 +212,9 @@ async fn an_account_that_is_not_the_one_signed_in_to_starts_nothing_and_asks_for
             None => std::fs::remove_file(&who).unwrap(),
         }
         let start = app.start_command(json!({"provider": "made-up", "permissionMode": "ask", "profileId": second}));
-        let refused = app.refusal(start).await;
+        let made = app.command(start).await;
+        let refused = made["signIn"].as_str().unwrap_or_else(|| panic!("it does not ask to sign in: {made}")).to_string();
+        assert_eq!(asked_to_sign_in(&app, made["id"].as_str().unwrap()).await, [refused.clone()]);
         assert!(refused.contains("\"Second\"") && refused.contains(says), "{refused}");
         // The first reload ends the agent, so each later message starts one.
         let again = match says {
@@ -192,6 +227,36 @@ async fn an_account_that_is_not_the_one_signed_in_to_starts_nothing_and_asks_for
         assert_eq!((signal["kind"].as_str(), signal["detail"].as_str()), (Some("authentication"), Some(refused.as_str())), "{drawn}");
     }
     assert_eq!(log(&app, "prompt").len(), 1, "nobody else answered");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_left_in_a_new_chat_goes_out_once_the_account_is_signed_in() {
+    let app = app().await;
+    let second = second_account(&app).await;
+    let start = |brief: &str| json!({"provider": "made-up", "permissionMode": "ask", "profileId": second, "brief": {"text": brief}});
+    let mut before = app.chat_with(start("")).await;
+    before.send("Hello").await;
+    before.rest().await;
+    std::fs::remove_file(Path::new(log(&app, "prompt")[0]["home"].as_str().unwrap()).join("who")).unwrap();
+    let mut chats = Vec::new();
+    for brief in ["The brief", ""] {
+        chats.push(app.command(app.start_command(start(brief))).await["id"].as_str().unwrap().to_string());
+    }
+    for chat in &chats {
+        app.refusal(json!({"type": "prompt.send", "sessionId": chat, "text": "Hello"})).await;
+        assert_eq!(asked_to_sign_in(&app, chat).await.len(), 1, "it asks once");
+    }
+    assert_eq!(log(&app, "prompt").len(), 1, "nothing runs on an account nobody is signed in to");
+
+    sign_in(&app, &second).await;
+    eventually("the message answered", async || app.drawn(&chats[0]).await["items"].as_array().unwrap().iter().any(|item| item["role"] == "assistant")).await;
+    let said = log(&app, "prompt");
+    assert_eq!((said.len(), said[1]["who"].as_str()), (2, Some("second@example.com")), "the brief and nothing else");
+    for (chat, brief) in chats.iter().zip([true, false]) {
+        let drawn = app.drawn(chat).await.to_string();
+        assert_eq!(drawn.contains("The brief"), brief, "{drawn}");
+        assert!(drawn.contains("Signed in to Second.") && !drawn.contains("Send your message again"), "{drawn}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -32,7 +32,8 @@ pub fn read(text: &str) -> Option<Failure> {
     if has_any(&words, &["session not found", "conversation not found"]) {
         return Some(Failure::new(Kind::ConversationGone, flat(text)));
     }
-    let mut failure = if has_any(&words, &["unauthenticated", "error 401", "not signed in", "authentication required"]) {
+    const SIGNED_OUT: &[&str] = &["unauthenticated", "error 401", "not signed in", "please sign in", "authentication required", "authentication failed or timed out"];
+    let mut failure = if has_any(&words, SIGNED_OUT) {
         Failure::new(Kind::SignIn, flat(text))
     } else {
         failure::in_words(text, failure::RESETS)?
@@ -78,6 +79,19 @@ mod tests {
         let model = read("invalid model selection (--model \"x\"): model x is not recognized as a known model\nAvailable models:\n  Gemini 4 Neon (High)").unwrap();
         assert_eq!(model.kind, Kind::ModelUnavailable);
         assert!(!model.text.contains("Available models"), "{}", model.text);
+    }
+
+    /// As Antigravity CLI 1.6.5 answers on a signed-out account.
+    #[test]
+    fn every_command_of_a_signed_out_account_asks_to_sign_in() {
+        for said in [
+            "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.",
+            "Error: not signed in; run 'agy login' to sign in",
+            "Error: authentication failed or timed out",
+            "Authentication required",
+        ] {
+            assert_eq!(read(said).map(|failure| failure.kind), Some(Kind::SignIn), "{said}");
+        }
     }
 
     #[test]

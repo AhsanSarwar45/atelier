@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page's own default theme (src/app/globals.css). -->
+<resources>
+    <color name="surface">#09090b</color>
+    <color name="raised">#18181b</color>
+    <color name="border">#27272a</color>
+    <color name="text">#fafafa</color>
+    <color name="text_muted">#a1a1aa</color>
+    <color name="accent">#818cf8</color>
+    <color name="danger">#f87171</color>
+</resources>

@@ -1041,6 +1041,7 @@ fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlit
         }
         EventKind::SessionState => {
             patch.state = string(event, "state");
+            patch.cancelled = event.fields.get("cancelled").and_then(serde_json::Value::as_bool) == Some(true);
             happened = patch.state.as_deref() != Some("dormant");
         }
         EventKind::SessionPinned => {

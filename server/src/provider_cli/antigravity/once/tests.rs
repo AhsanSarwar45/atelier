@@ -10,7 +10,7 @@ fn prepared(request: &Request) -> (Vec<String>, Input, String) {
     std::fs::write(account.path().join("GEMINI.md"), "Answer in Welsh.").unwrap();
     let mut run = Run::of(&Antigravity, "agy");
     let input = Antigravity.prepare(&mut run, &Asked { request, folder: folder.path(), account: account.path() }).unwrap();
-    let command = run.unconfirmed_in_place(&Account::System).unwrap().blocking(Purpose::Probe);
+    let command = run.unconfirmed(&Account::System).unwrap().blocking(Purpose::Probe);
     let args = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
     (args, input, std::fs::read_to_string(folder.path().join(format!(".agents/agents/{AGENT}.md"))).unwrap())
 }

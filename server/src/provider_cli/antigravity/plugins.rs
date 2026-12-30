@@ -1,8 +1,7 @@
 //! Antigravity's plugins. An account's are in `config/plugins`, and
 //! `config/config.json` holds their switches; a project's are in
-//! `.agents/plugins`. Its maker publishes two marketplaces and lets nobody add
-//! another. The program has no command that lists them, so they are read from
-//! the page that shows them.
+//! `.agents/plugins`. The program has no command that lists the marketplaces of
+//! its maker, so they are read from the page that shows them.
 
 use std::collections::HashSet;
 use std::fs;
@@ -14,7 +13,9 @@ use futures::future::BoxFuture;
 use regex::Regex;
 use serde_json::Value;
 
-use super::{mcp, run, Antigravity};
+use super::local::SWITCHES;
+use super::marketplaces::Added;
+use super::{marketplaces, mcp, run, Antigravity};
 use crate::provider_cli::mcp::{entries, Server};
 use crate::provider_cli::plugins::{
     run_cli, run_cli_json, shelves, Add, Item, Kind, KindList, Kinds, Layout, Listing, Marketplaces, Offered, Origin, Outcome, Plugins, Source,
@@ -35,6 +36,8 @@ const ADD: Add = Add {
 /// Where the program keeps the plugins it comes with.
 const BUILT_IN: &str = "antigravity-cli/builtin";
 
+pub const OF_THE_ACCOUNT: &str = "Antigravity CLI's plugins are changed in the settings of its account.";
+
 const OFFICIAL: &str = "antigravity-plugins-official";
 
 /// The page of the marketplaces, and the variable that names another one.
@@ -52,13 +55,15 @@ impl Plugins for Antigravity {
     /// asked about the account alone, so nothing runs in the project's folder.
     fn kinds<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Kinds, String>> {
         Box::pin(async move {
+            let plugins = |items| KindList { kind: Kind::Plugins, label: "Plugins", add: Some(ADD), cannot_add: None, items };
+            let Some(project) = site.project() else {
+                let (items, marketplaces) = tokio::join!(installed(site), marketplaces::list(site));
+                return Ok(Kinds { kinds: vec![plugins(items?), marketplaces], ..Kinds::default() });
+            };
             let mut items = installed(site).await?;
-            if let Some(project) = site.project() {
-                items.extend(in_project(project));
-                items.sort_by(|a, b| a.name.cmp(&b.name));
-            }
-            let plugins = KindList { kind: Kind::Plugins, label: "Plugins", add: Some(ADD), items };
-            Ok(Kinds { kinds: vec![plugins], fixed: site.project().is_some(), ..Kinds::default() })
+            items.extend(in_project(project));
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(Kinds { kinds: vec![plugins(items)], fixed: true, ..Kinds::default() })
         })
     }
 
@@ -67,7 +72,13 @@ impl Plugins for Antigravity {
     }
 
     fn install<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
-        Box::pin(change(site, "install", id, SLOW_CLI))
+        Box::pin(async move {
+            let added = marketplaces::added(&site.folder);
+            match id.split_once('@').and_then(|(name, from)| Some((name, marketplaces::named(&added, from)?))) {
+                Some((name, from)) => marketplaces::install(site, name, from).await,
+                None => change(site, "install", id, SLOW_CLI).await,
+            }
+        })
     }
 
     fn uninstall<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Outcome, String>> {
@@ -76,11 +87,13 @@ impl Plugins for Antigravity {
 
     fn browse<'a>(&'a self, site: &'a Site) -> BoxFuture<'a, Result<Listing, String>> {
         Box::pin(async move {
-            let have: HashSet<String> = installed(site).await?.into_iter().map(|item| item.name).collect();
-            let (mut entries, unreachable) = match catalogue().await {
-                Ok(offered) => (offered.as_ref().clone(), Vec::new()),
-                Err(why) => (Vec::new(), vec![format!("Couldn't load Antigravity's marketplace: {why}")]),
-            };
+            let (have, published, (mut entries, mut unreachable)) = tokio::join!(installed(site), catalogue(), marketplaces::offered(site));
+            let have: HashSet<String> = have?.into_iter().map(|item| item.name).collect();
+            match published {
+                Ok(offered) => entries.extend(offered.iter().cloned()),
+                Err(why) => unreachable.push(format!("Couldn't load Antigravity CLI's marketplace: {why}")),
+            }
+            entries.sort_by_key(|entry| entry.title.to_lowercase());
             for entry in &mut entries {
                 entry.installed = have.contains(&entry.name);
             }
@@ -106,8 +119,12 @@ impl Plugins for Antigravity {
             all.extend(site.project().map(in_project).unwrap_or_default());
             let plugin = all.into_iter().find(|item| item.name == name);
             // The catalogue only adds to what the plugin's own files say.
-            let offered = catalogue().await.ok();
-            let offered = offered.iter().flat_map(|all| all.iter()).find(|entry| entry.id == id || (marketplace.is_empty() && entry.name == name));
+            let offered = if marketplaces::named(&marketplaces::added(&site.folder), marketplace).is_some() {
+                marketplaces::offered(site).await.0
+            } else {
+                catalogue().await.map(|offered| offered.as_ref().clone()).unwrap_or_default()
+            };
+            let offered = offered.iter().find(|entry| entry.id == id || (marketplace.is_empty() && entry.name == name));
             if let Some(entry) = offered {
                 detail.title = entry.title.clone();
                 detail.description = entry.description.clone();
@@ -118,6 +135,9 @@ impl Plugins for Antigravity {
             }
             if let Some(plugin) = plugin {
                 detail.installed = true;
+                if detail.marketplace.is_empty() {
+                    detail.marketplace = plugin.marketplace.clone().unwrap_or_default();
+                }
                 fill_from_folder(&mut detail, &plugin.path);
             } else if let Some((repo, path)) = github_repo(&detail.homepage) {
                 detail.repository = detail.homepage.clone();
@@ -131,14 +151,14 @@ impl Plugins for Antigravity {
     }
 
     fn marketplaces(&self) -> Support<dyn Marketplaces> {
-        Support::No("Antigravity has two marketplaces of its own and takes no others.")
+        Support::Yes(&Antigravity)
     }
 }
 
 /// Every command of the program is about the account's own plugins.
 async fn change(site: &Site, verb: &str, id: &str, within: Duration) -> Result<Outcome, String> {
     if site.project().is_some() {
-        return Err("Antigravity's plugins are changed in the settings of its account.".into());
+        return Err(OF_THE_ACCOUNT.into());
     }
     if id.is_empty() || id.starts_with('-') {
         return Err(format!("\"{id}\" is not the name of a plugin."));
@@ -153,10 +173,11 @@ fn account_of(site: &Site) -> Site {
 
 async fn installed(site: &Site) -> Result<Vec<Item>, String> {
     let listed = run_cli_json(run(&["plugin", "list", "--json"])?, &account_of(site), QUICK_CLI).await?;
-    Ok(listed.as_array().into_iter().flatten().filter_map(|row| item(row, &site.folder)).collect())
+    let added = marketplaces::added(&site.folder);
+    Ok(listed.as_array().into_iter().flatten().filter_map(|row| item(row, &site.folder, &added)).collect())
 }
 
-fn item(row: &Value, folder: &Path) -> Option<Item> {
+fn item(row: &Value, folder: &Path, added: &[Added]) -> Option<Item> {
     let name = Some(text(row.get("name"))).filter(|name| !name.is_empty())?;
     let path = PathBuf::from(text(row.get("path")));
     let built_in = path.starts_with(folder.join(BUILT_IN));
@@ -169,7 +190,10 @@ fn item(row: &Value, folder: &Path) -> Option<Item> {
         path,
         enabled: Some(row.get("enabled") != Some(&Value::Bool(false))),
         version: shown(row.get("version")),
-        marketplace: shown(row.get("source")).filter(|source| source.starts_with("antigravity-plugins-")),
+        marketplace: shown(row.get("source")).and_then(|source| match added.iter().find(|marketplace| marketplace.id == source) {
+            Some(marketplace) => Some(marketplace.name.clone()),
+            None => Some(source).filter(|source| source.starts_with("antigravity-plugins-")),
+        }),
         source: Some(Source::User),
         removable: built_in.then_some(false),
         badge: built_in.then_some("Built-in"),
@@ -204,9 +228,14 @@ fn folders(of: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The names of the account's plugins.
+pub fn names(account: &Path) -> Vec<String> {
+    folders(&account.join("config/plugins")).iter().map(|dir| name_of(dir)).collect()
+}
+
 /// The MCP servers of the plugins that are on, read from their files.
 pub fn servers(site: &Site) -> Vec<Server> {
-    let switches = read_json(&site.folder.join("config/config.json")).unwrap_or_default();
+    let switches = read_json(&site.folder.join(SWITCHES)).unwrap_or_default();
     let on = |name: &str| switches["plugins"][name]["enabled"] != Value::Bool(false);
     let of_account = folders(&site.folder.join("config/plugins")).into_iter().filter(|dir| on(&name_of(dir)));
     let of_project = site.project().map(|project| folders(&project.join(".agents/plugins"))).unwrap_or_default();
@@ -337,7 +366,7 @@ Build an app.
 
     #[test]
     fn a_built_in_plugin_can_be_switched_off_and_not_removed() {
-        let row = |path: &str| item(&json!({"name": "swarm", "enabled": false, "version": "1.0", "source": "builtin", "path": path}), Path::new("/g")).unwrap();
+        let row = |path: &str| item(&json!({"name": "swarm", "enabled": false, "version": "1.0", "source": "builtin", "path": path}), Path::new("/g"), &[]).unwrap();
         let built_in = row("/g/antigravity-cli/builtin/plugins/swarm");
         assert_eq!((built_in.enabled, built_in.removable, built_in.marketplace), (Some(false), Some(false), None));
         assert_eq!(row("/g/config/plugins/swarm").removable, None);

@@ -5,26 +5,32 @@ installed and signed in to, and talks to it over the
 [Agent Client Protocol](https://agentclientprotocol.com) (ACP). It needs no API
 key and adds no charge of its own.
 
+A provider has the name of its models: Claude, ChatGPT and Gemini. That is what
+you chat with, choose and sign in to. Its program has the name its maker gives
+it: Claude Code, Codex CLI and Antigravity CLI. That is what you install and
+update. A search or a command takes either name.
+
 Everything Atelier knows about a provider is in one folder,
 `server/src/provider_cli/<id>/`. The rest of the app asks that folder what the
 provider can do. Where a provider cannot do something, the screen says why, in
 the adapter's words.
 
-| | Claude Code | Codex CLI | Antigravity CLI | Local models |
+| | Claude | ChatGPT | Gemini | Local models |
 |---|---|---|---|---|
-| Program | `claude` | `codex` | `agy` | none, Goose is included |
+| Program | Claude Code (`claude`) | Codex CLI (`codex`) | Antigravity CLI (`agy`) | none, Goose is included |
 | Models | Anthropic | OpenAI | Gemini | what your local server offers |
 | Several accounts | yes | yes | yes | no accounts |
 | Usage limits and stop levels | yes | yes | yes | no limits |
+| What the usage was spent on | yes | no | yes | no limits |
 | Settings pages | yes | yes | yes | no |
 | MCP servers and plugins | yes | yes | yes | no |
-| Adding a marketplace | yes | yes | no, it has two of its own | no |
+| Adding a marketplace | yes | yes | if Google allows it for the account | no |
 | Instruction files, skills, hooks | yes | yes | yes | no |
 | Continue a chat begun in a terminal | yes | yes | yes | no |
 | Send a message during a turn | yes | yes | yes | no |
-| Stop one subagent | yes | yes | no | no |
-| What fills the context window | yes | no | no | no |
-| Sign in to an MCP server | yes | yes | in its terminal | no |
+| Stop one subagent | yes | yes | yes | no |
+| What fills the context window | yes | no | yes | no |
+| Sign in to an MCP server | yes | yes | yes | no |
 | Commit messages, AI search, workers | yes | yes | yes | chats only |
 | Update from Settings → Updates | yes | yes | yes | updated with Atelier |
 
@@ -32,82 +38,79 @@ the adapter's words.
 answers for the version you run. Each value in `can` is `true` or the reason
 why not.
 
-## Claude Code (`claude`)
+## Claude (`claude`)
 
-- **Install:** follow [Claude Code's setup](https://docs.anthropic.com/en/docs/claude-code),
+- **Install:** Claude Code. Follow [its setup](https://docs.anthropic.com/en/docs/claude-code),
   then sign in from Settings → Accounts or with `claude auth login`.
 - **Account folder:** `~/.claude`, or the folder in `CLAUDE_CONFIG_DIR`. Each
   account you add gets a folder of its own.
 - **Program:** Atelier looks for `claude` on your `PATH` and in the usual
   install folders. `CLAUDE_PATH` names another file.
+- **Conversations:** Claude Code deletes its old conversations by itself. Atelier
+  has it keep them for the time that the account sets with **Keep transcripts
+  for** in Settings, or for ten years if none is set. A project's settings file
+  cannot shorten that.
 - **Repository code:** Claude Code runs the hooks and MCP servers of a
   repository without asking when it is started over ACP.
 
-## Codex CLI (`codex`)
+## ChatGPT (`codex`)
 
-- **Install:** follow [Codex CLI's setup](https://developers.openai.com/codex/cli),
+- **Install:** Codex CLI. Follow [its setup](https://developers.openai.com/codex/cli),
   then sign in from Settings → Accounts or with `codex login`.
 - **Account folder:** `~/.codex`, or the folder in `CODEX_HOME`.
 - **Program:** `codex`, or the file in `CODEX_PATH`.
-- **Repository code:** Codex asks before it runs a repository's hooks. It starts
-  a repository's MCP servers without asking when it is started over ACP.
+- **Repository code:** Codex CLI asks before it runs a repository's hooks. It
+  starts a repository's MCP servers without asking when it is started over ACP.
 - **Not available:** what the usage was spent on, and what fills the context
-  window. Codex does not report them.
+  window. Codex CLI does not report them.
 
-## Antigravity CLI (`antigravity`)
+## Gemini (`antigravity`)
 
-Antigravity is Google's agent. It runs on the usage limits of your Google AI
-plan.
+Antigravity CLI is Google's program for Gemini. It runs on the usage limits of
+your Google AI plan.
 
-- **Install:** on Linux and macOS run
+- **Install:** Antigravity CLI. On Linux and macOS run
   `curl -fsSL https://antigravity.google/cli/install.sh | bash`. On Windows run
   `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell. Then
   sign in from Settings → Accounts, or run `agy login`.
-- **Models:** Gemini only. Antigravity also offers models of other makers on
+- **Models:** Gemini only. Antigravity CLI also offers models of other makers on
   some plans. Atelier leaves them out of every list, and leaves their usage
   limits out too.
-- **Account folder:** `~/.gemini`. Antigravity keeps one sign-in in the system
-  keyring, so Atelier gives each account you add its own folder and keeps the
-  keyring out of it. Before each start Atelier checks who is signed in to that
-  folder. If that is another Google account, the chat does not start and offers
-  Sign in. The keyring is there only while you are logged in to the desktop. An
-  account you add works without it.
-- **Locked keyring:** on a computer that logs you in without a password, the
-  system keyring is locked until you enter its password. When you start a chat,
-  sign in again or sign out, Atelier asks for that password and waits up to two
-  minutes. The chat says **Unlock the system keyring** meanwhile. You can stop
-  it, and messages you send are queued. If the keyring stays locked, the
-  messages stay in the queue. Send another one to be asked again. This needs
-  `secret-tool`, from the package `libsecret` or `libsecret-tools`. Until the
-  keyring is unlocked, the Accounts page says
-  that the keyring is locked, and Atelier starts nothing in the background that
-  needs the login. When another chat, a workflow or the end of a usage limit
-  wakes a chat, the chat waits for the keyring but does not ask for the
-  password. Send it a message to be asked. If the repository's hooks or MCP
-  servers change during the wait, Atelier asks about them before the agent
-  starts. A first sign-in made while the keyring is locked needs no password,
-  and is saved in Antigravity's own folder. Antigravity uses that one whenever
-  the keyring is locked, so sign out before you change to another Google
-  account. Signing out removes both, so it asks for the password too.
+- **Account folder:** `~/.gemini`. Each account you add gets a folder of its own.
+  An account that you sign in to in Atelier keeps its login as a file in its
+  folder. It does not need the system keyring, a desktop or a running keyring
+  service. A login that you made in a terminal stays where `agy` put it. Before
+  each start of an added account, Atelier checks who is signed in to its folder.
+  If that is another Google account, the chat does not start and offers Sign in.
 - **Signing in:** Google's page gives you a code. Select **Enter a sign-in code**
-  and paste it. If Antigravity then lists your plans, select one.
+  and paste it. The code fits only the page that this sign-in opened. If
+  Antigravity CLI then lists your plans, select one. The dialog shows **Signing
+  in…** until Antigravity CLI answers. If the sign-in fails, the dialog shows its
+  reason and the earlier login stays.
 - **Program:** `agy`, or the file in `AGY_PATH`. It speaks ACP itself.
 - **Permission modes:** the last one, which never asks, needs a restart of the
   agent. Atelier restarts it and continues the same chat.
 - **Workflows:** a workflow run shows its phases, its agents and what each agent
-  does now. What an agent runs is listed under the run.
-- **AI credits:** the usage page shows how many are left when your plan has them.
-  **Use AI credits** in Settings lets Antigravity use them after a limit is
-  reached.
-- **Repository code:** Antigravity runs a repository's hooks and MCP servers
+  does now. What an agent runs is listed under the run. A run or one subagent can
+  be stopped without stopping the turn.
+- **AI credits:** **Use AI credits** in Settings lets Gemini use them after a
+  limit is reached. The usage page shows how many are left.
+- **Local server:** some answers only come from a server that `agy` runs on this
+  computer: the usage limits with their saved resets, the credits, the sign-in to
+  an MCP server and the marketplaces you add. Atelier starts one of its own for
+  the question, in a temporary folder, and ends it afterwards. A server that you
+  run yourself is left alone.
+- **MCP servers:** you sign in the same way as to an account: open the page and
+  paste the code. `agy` keeps the sign-in by the address of the server, so it
+  works in every project of the account.
+- **Repository code:** Antigravity CLI runs a repository's hooks and MCP servers
   without asking. Atelier asks you once for each repository before the first
   chat in it starts, and lists the files and commands. Worktrees of a repository
   you trust are trusted too.
-- **Plugins:** from its maker's two marketplaces, a URL or a folder. It takes no
-  other marketplace.
-- **Not available:** stopping one subagent, cost, what the usage was spent on,
-  what fills the context window, a reset of a usage limit, and signing in to an
-  MCP server. Use `/mcp` in Antigravity's terminal for that.
+- **Plugins:** from its maker's two marketplaces, a marketplace you add, a URL or
+  a folder. Google decides which accounts may add a marketplace. Where it does not
+  allow it, the plugin page says so.
+- **Not available:** what a chat cost. Antigravity CLI does not report it.
 
 ## Local models (`local`)
 

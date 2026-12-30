@@ -33,10 +33,10 @@ add, and no model charge from us.
 
 ## Features
 
-- **Chat with agents** — Claude Code, Codex CLI, or Antigravity CLI with Gemini
-  models. Local models run through Goose. Chats survive a closed browser, and
-  ones you began in a terminal are picked up too. See
-  [docs/providers.md](docs/providers.md)
+- **Chat with agents** — Claude, ChatGPT and Gemini, through their own programs:
+  Claude Code, Codex CLI and Antigravity CLI. Local models run through Goose.
+  Chats survive a closed browser, and ones you began in a terminal are picked up
+  too. See [docs/providers.md](docs/providers.md)
 - **Tasks** — each project has a Tasks tab, and each chat holds its own
   tasks. A task has a type (bug, feature, UI change, optimization, and more), a
   plan given when it is created, and a result given when it is done. The result
@@ -63,8 +63,8 @@ Macchiato, Mocha) are available from the theme switcher.
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Radix UI, dnd-kit
 - **Backend**: Rust (Axum), SQLite
-- **Agents**: Claude Code, Codex CLI, Antigravity CLI, and Goose for Local models,
-  driven over the Agent Client Protocol
+- **Agents**: Claude (Claude Code), ChatGPT (Codex CLI), Gemini (Antigravity CLI)
+  and Local models (Goose), driven over the Agent Client Protocol
 - **Build**: Static export embedded into Rust binary via rust-embed
 
 ## Installation
@@ -193,6 +193,19 @@ open 3008, or whichever port you set.
 To keep it to this computer alone, set **Answer on** to `127.0.0.1` under
 Settings › Access › Remote access; it then says so instead of offering an address that
 will not answer.
+
+#### Android app
+
+Select **Install app** in the top right menu of the phone's browser, or open
+**Settings › Android app**, and select **Download**. The app has its own window,
+stays open in the background, opens where you left it and shows notifications
+while the phone is on your network, with nothing to set up on the computer.
+The camera button in a chat's message box takes a photo in the lower half of the
+screen, and a video keeps playing in a small window when you leave the app.
+**Switch server** in the top right menu connects it to another computer.
+
+`scripts/android.sh apk` builds it into `public/`, where the next frontend
+build picks it up. It needs a JDK 21 and an Android SDK.
 
 ### Open it from anywhere else
 

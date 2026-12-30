@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for Antigravity's CLI (`agy` 1.6.4), for tests.
+"""A stand-in for Antigravity's CLI (`agy` 1.6.5), for tests.
 
 It needs no network, account or model. Every message has the shape the real
 program sent on 2026-12-27, and it refuses commands, flags and methods the real
@@ -9,9 +9,11 @@ one does not have, so nothing can come to depend on an invented one.
   keyring.json   the one system keyring entry, `{"email", "plan"}`, shared by
                  every account folder as the real one is
   keyring.locked the keyring is locked while this is there
-  keyring.gone   the user is logged out of the desktop while this is there
-  new.paused     a new chat is not opened while this is there
   usage.json     the answer of `agy usage --json`, when the test sets one
+  resets.json    the saved resets the account holds, as the service lists them
+  login.wait     the check of a sign-in code lasts while this is there
+  claim.lost     a reset is used, and its answer is lost, while this is there
+  resets.broken  the service does not answer which resets there are, while this is there
   version        the installed version; `update` installs `version.next`
   log.jsonl      one line for each start and each thing that happened, with the
                  account it ran as
@@ -20,9 +22,12 @@ A prompt picks what happens by the scene it names, such as `SCENE-WORK`.
 """
 import base64
 import fcntl
+import http.server
 import json
 import os
 import re
+import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -165,18 +170,34 @@ class Saved:
         if cwd is not None:
             self.file.parent.mkdir(parents=True, exist_ok=True)
             self.transcript.parent.mkdir(parents=True, exist_ok=True)
-            self.file.write_text(json.dumps({'cwd': cwd, 'title': '', 'at': now(), 'updates': []}))
+            self.write_file(
+                'PRAGMA journal_mode = WAL',
+                'CREATE TABLE gen_metadata (idx integer, data blob, size integer NOT NULL DEFAULT 0, PRIMARY KEY (idx))',
+                # The real one keeps the steps here, which Atelier does not read.
+                'CREATE TABLE stand_in (held text)',
+                ('INSERT INTO stand_in VALUES (?)', json.dumps({'cwd': cwd, 'title': '', 'at': now(), 'updates': []})))
             self.transcript.touch()
         elif self.transcript.exists():
             self.step = len(self.transcript.read_text().splitlines())
 
+    def write_file(self, *statements):
+        held = sqlite3.connect(self.file, isolation_level=None)
+        held.execute('PRAGMA synchronous = OFF')
+        for statement in statements:
+            held.execute(*((statement,) if isinstance(statement, str) else (statement[0], statement[1:])))
+        held.close()
+
     def read(self):
-        return json.loads(self.file.read_text())
+        held = sqlite3.connect(self.file)
+        try:
+            return json.loads(held.execute('SELECT held FROM stand_in').fetchone()[0])
+        finally:
+            held.close()
 
     def change(self, **fields):
         held = self.read()
         held.update(fields, at=now())
-        self.file.write_text(json.dumps(held))
+        self.write_file(('UPDATE stand_in SET held = ?', json.dumps(held)))
 
     def keep(self, update):
         self.change(updates=self.read()['updates'] + [update])
@@ -196,6 +217,48 @@ class Saved:
     def said(self, text, **fields):
         self.write('MODEL', 'PLANNER_RESPONSE', model='gemini-4-neon-high', input_tokens=1200, cache_read_tokens=500,
                    output_tokens=34, content=text, **fields)
+        self.write_file(('INSERT INTO gen_metadata (idx, data) SELECT count(*), ? FROM gen_metadata', request(self.messages())))
+
+    def messages(self):
+        """The type of each step of the transcript but the answer just given."""
+        return [json.loads(line)['type'] for line in self.transcript.read_text().splitlines()[:-1]]
+
+
+def request(messages):
+    """What the real one records of a request to the model: a protocol buffer
+    that also says what filled the context window. The numbers were read from
+    the real one's on 2026-12-30."""
+    def number(field, value):
+        return varint(field << 3) + varint(value)
+
+    def nested(field, value):
+        value = value.encode() if isinstance(value, str) else value
+        return varint(field << 3 | 2) + varint(len(value)) + value
+
+    def varint(value):
+        out = bytearray()
+        while value > 127:
+            out.append(value & 127 | 128)
+            value >>= 7
+        return bytes(out) + bytes([value])
+
+    each = {'USER_INPUT': 50, 'PLANNER_RESPONSE': 40, 'GENERIC': 300}
+    groups = [
+        ('System Prompt', 1, [('identity', 159), ('artifacts', 1188), ('guidelines', 1678)]),
+        ('Mcp Tools', 4, [('mcp_servers', 113)]),
+        ('Skills', 5, [('skills', 450)]),
+        ('Unspecified', None, [('acp_system_prompt', 700)]),
+        ('Tools', 2, [('read_file', 596), ('run_command', 692), ('manage_task', 3294)]),
+        ('Chat Messages', 7, [(f'{at}: {kind}', each.get(kind, 20)) for at, kind in enumerate(messages)]),
+    ]
+    total = sum(tokens for _, _, parts in groups for _, tokens in parts)
+    shown = b''.join(
+        nested(1, nested(1, name) + (number(2, kind) if kind else b'') + (number(3, 1) if kind != 7 else b'')
+               + number(4, sum(tokens for _, tokens in parts))
+               + b''.join(nested(5, nested(1, part) + number(3, tokens)) for part, tokens in parts))
+        for name, kind, parts in groups)
+    window = number(1, total) + nested(3, shown + number(2, total)) + number(4, 512000)
+    return nested(1, nested(4, number(2, 1200) + number(3, 34) + number(5, 500)) + nested(9, nested(10, window)))
 
 
 # --- the ACP server ---------------------------------------------------------
@@ -334,8 +397,6 @@ class Server:
         return options
 
     def new(self, params, _):
-        while (FAKE / 'new.paused').exists():
-            time.sleep(0.05)
         session = str(uuid.uuid4())
         return self.opened(session, Saved(self.account, session, params.get('cwd') or ''), params, 'new')
 
@@ -364,7 +425,7 @@ class Server:
     def list(self, params, _):
         found = []
         for file in sorted((self.account.data / 'conversations').glob('*.db')):
-            held = json.loads(file.read_text())
+            held = Saved(self.account, file.stem).read()
             if params.get('cwd') in (None, held['cwd']):
                 found.append({'sessionId': file.stem, 'cwd': held['cwd'], 'title': held['title'], 'updatedAt': held['at']})
         return {'sessions': found}
@@ -380,7 +441,9 @@ class Server:
         return {}
 
     def cancel(self, params, _):
+        """Ends the turn of a conversation, also of a subagent this process runs."""
         turn = self.turns.get(params.get('sessionId'))
+        log(event='cancel', sessionId=params.get('sessionId'), runs=bool(turn), email=self.account.email())
         if turn:
             turn.cancelled.set()
         return {}
@@ -533,17 +596,85 @@ class Server:
                    ArtifactMetadata={'RequestFeedback': True, 'Summary': 'Add a.txt', 'UserFacing': True})
         self.say(session, 'The plan is ready for your review.')
 
-    def scene_helper(self, session, held, turn, text):
+    def scene_subagent(self, session, held, turn, text):
         self.call(session, 'invoke_subagent', {'Prompt': 'Find the tests', 'Role': 'Test finder', 'TypeName': 'research'}, 'other', 'Run invoke_subagent')
         child = str(uuid.uuid4())
         self.call(session, 'read_file', {'Path': 'README.md'}, 'read', 'Read README.md', output={}, call=f'{child}:{uuid.uuid4()}')
-        self.say(session, 'The helper found them.')
+        self.say(session, 'The subagent found them.')
 
-    def scene_helperasks(self, session, held, turn, text):
+    def scene_subagentasks(self, session, held, turn, text):
         """A subagent runs a command that the user is asked about."""
         self.call(session, 'invoke_subagent', {'Prompt': 'Run the tests', 'Role': 'Tester', 'TypeName': 'self'}, 'other', 'Run invoke_subagent')
         ran = self.command(session, 'npm test', printed='4 passed', call=f'{uuid.uuid4()}:{uuid.uuid4()}')
         self.say(session, 'The tests pass.' if ran else 'The tests did not run.')
+
+    def subagent(self, session, held, role, prompt):
+        """Starts a subagent, which works until it is cancelled or `subagents.done`
+        exists. The call says nothing of the conversation; the transcript does."""
+        args = {'Prompt': prompt, 'Role': role, 'TypeName': 'self'}
+        saved, child, call = held['saved'], Saved(self.account, str(uuid.uuid4()), held['cwd']), f'call_{uuid.uuid4().int % 10**18}'
+        kept = saved.brain / '.system_generated' / 'subagents' / f'{child.id}.json'
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({'conversationId': child.id, 'subagentDescriptor': {'typeName': 'self', 'role': role}, 'state': 'SUBAGENT_STATE_ALIVE'}))
+        self.turns[child.id] = turn = Turn()
+        self.call(session, 'invoke_subagent', args, 'other', 'Run invoke_subagent', call=call)
+        log(event='subagent', call=call, conversation=child.id)
+        child.asked(prompt)
+
+        def work():
+            while not (turn.cancelled.is_set() or (FAKE / 'subagents.done').exists()):
+                child.said('', tool_calls=[{'name': 'run_command', 'args': {'CommandLine': json.dumps('ls'), 'toolSummary': json.dumps('Looking')}}])
+                self.command(session, 'ls', printed='tests', ask=False, call=f'{child.id}:{uuid.uuid4()}')
+                stopped = turn.cancelled.wait(0.1)
+                child.write('MODEL', 'GENERIC', **({'status': 'CANCELED', 'content': 'Step was canceled'} if stopped else {'content': 'Command exited with code 0.'}))
+            if not turn.cancelled.is_set():
+                child.said('Found the tests.')
+            del self.turns[child.id]
+        works = threading.Thread(target=work, daemon=True)
+        return child, turn, works
+
+    def scene_subagents(self, session, held, turn, text):
+        """Two subagents of one type and one role. The answer ends once neither works."""
+        saved = held['saved']
+        both = [self.subagent(session, held, 'Test finder', prompt) for prompt in ('Look in src', 'Look in server')]
+        saved.said('', tool_calls=[{'name': 'invoke_subagent', 'args': {'Prompt': json.dumps(prompt), 'Role': json.dumps('Test finder'), 'TypeName': json.dumps('self')}}
+                                   for prompt in ('Look in src', 'Look in server')])
+        for child, _, _ in both:
+            told = json.dumps({'conversationId': child.id, 'logAbsoluteUri': f'file://{child.transcript}'}, indent=2)
+            saved.write('MODEL', 'GENERIC', content=f'Created At: {now()}\nCompleted At: {now()}\nCreated the following subagent:\n{told}\nThe subagent will send you a message when it has completed its task.')
+        for _, _, works in both:
+            works.start()
+        for _, _, works in both:
+            works.join()
+        if any(not subagent.cancelled.is_set() for _, subagent, _ in both):
+            self.say(session, 'A subagent found them.')
+
+    def scene_longworkflow(self, session, held, turn, text):
+        """A workflow whose agent works until it is cancelled, which ends the script."""
+        saved, agent = held['saved'], Saved(self.account, str(uuid.uuid4()), held['cwd'])
+        script = {'Description': 'Survey the animals', 'Script': "phase('Look')\nprint(await agent('Look at lions', {'type': 'string'}))"}
+        row = {'toolCallId': f'call_{uuid.uuid4().int % 10**18}', 'name': 'run_workflow', 'args': script, 'kind': 'other', 'title': 'Run run_workflow', 'rawInput': script}
+        self.update(session, {'sessionUpdate': 'tool_call', **row, 'status': 'in_progress'})
+        saved.said('', tool_calls=[{'name': 'run_workflow', 'args': {key: json.dumps(value) for key, value in script.items()}}])
+        task = f'task-{saved.step}'
+        progress = saved.brain / '.system_generated' / 'tasks' / f'{task}.log'
+        progress.parent.mkdir(parents=True, exist_ok=True)
+        saved.write('MODEL', 'GENERIC', status='RUNNING', content=(
+            f'Created At: {now()}\nTool is running as a background task with task id: {session}/{task}\n'
+            f'Task Description: Survey the animals\nTask logs are available at: file://{progress}'))
+        works = self.turns[agent.id] = Turn()
+        progress.write_text(f'- [phase] Look\n- [agent:self] lions reader: running ({agent.id})\n')
+        agent.asked('Look at lions')
+        while not (works.cancelled.is_set() or turn.cancelled.is_set()):
+            time.sleep(0.01)
+        del self.turns[agent.id]
+        why = f'agent "{agent.id}" was stopped before it called finish'
+        progress.write_text(f'- [phase] Look\n- [agent:self] lions reader: canceled ({agent.id}): {why}\n')
+        failed = f'workflow execution failed (line 2): WorkflowError: {why}'
+        self.update(session, {'sessionUpdate': 'tool_call_update', **row, 'status': 'failed', 'rawOutput': failed,
+                              'content': [{'type': 'content', 'content': {'type': 'text', 'text': failed}}]})
+        if not turn.cancelled.is_set():
+            self.say(session, 'The survey was stopped.')
 
     def scene_workflow(self, session, held, turn, text):
         """A script that runs one agent. While it runs, how far it is stands only in its log."""
@@ -673,6 +804,267 @@ def usage_now():
         {'name': 'Claude and GPT models', 'buckets': [bucket('3p-weekly', 'weekly', 0.9), bucket('3p-5h', '5h', 1)]}]}}}
 
 
+# --- the local server -------------------------------------------------------
+
+class LocalServer:
+    """`agy server run`, as measured on 2026-12-30. It knows the MCP servers of
+    its own configuration file and no others, so not those of a project."""
+
+    def __init__(self, account):
+        self.account, self.token = account, uuid.uuid4().hex
+        self.found = account.data / 'daemon' / 'cli-server.json'
+        self.began, self.pages = time.time(), {}
+
+    def run(self):
+        if not self.account.who():
+            fail('shared CLI server requires saved CLI credentials (not signed in; run `agy login` to sign in first).')
+        self.found.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(self.found.parent / 'cli-server.lock', 'w')
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            about = json.loads(self.found.read_text())
+            fail(f"shared CLI server is already running at http://127.0.0.1:{about['port']} (pid {about['pid']}).")
+        local = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get('content-length') or 0))
+                prefix = '/exa.language_server_pb.LanguageServerService/'
+                if self.headers.get('x-codeium-csrf-token') != local.token:
+                    return self.reply(401, {'code': 'unauthenticated', 'message': 'invalid CSRF token'})
+                method = getattr(local, f'rpc_{self.path[len(prefix):]}', None) if self.path.startswith(prefix) else None
+                if method is None:
+                    return self.reply(404, {'code': 'unimplemented', 'message': self.path})
+                try:
+                    self.reply(200, method(json.loads(body)))
+                except Refused as refused:
+                    status, code = refused.code
+                    self.reply(status, {'code': code, 'message': f'{refused} (error ID: {uuid.uuid4().hex})'})
+                except ConnectionAbortedError:
+                    self.close_connection = True
+
+            def reply(self, status, answer):
+                said = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+
+        listening = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=listening.shutdown).start())
+        self.found.write_text(json.dumps({'pid': os.getpid(), 'port': listening.server_port, 'csrfToken': self.token}))
+        log(event='server-started', email=self.account.email(), root=str(self.account.root), servers=self.servers())
+        listening.serve_forever()
+        self.found.unlink()
+        log(event='server-stopped', root=str(self.account.root))
+
+    # --- the saved resets ---
+
+    def rpc_RetrieveUserQuotaSummary(self, _):
+        if (FAKE / 'resets.broken').exists():
+            raise Refused((503, 'unavailable'), 'Error 503, Message: The service is currently unavailable., Status: UNAVAILABLE')
+        groups = [{'displayName': group['name'], 'buckets': [
+            {'bucketId': bucket['id'], 'displayName': 'Limit', 'window': bucket['window'], 'remainingFraction': bucket['remaining_fraction'],
+             **({'resetTime': bucket['reset_time']} if 'reset_time' in bucket else {})} for bucket in group['buckets']]}
+            for group in usage_now()['command']['data']['groups']]
+        return {'response': {'groups': groups, 'bankedResets': resets_now()}}
+
+    def rpc_ClaimBankedQuotaReset(self, asked):
+        log(event='claim', reset=asked.get('resetId'), request=asked.get('requestId'), email=self.account.email())
+        done = FAKE / 'claimed.json'
+        claimed = json.loads(done.read_text()) if done.exists() else []
+        if asked['requestId'] not in claimed:
+            resets = resets_now()
+            reset = next((reset for reset in resets if reset['resetId'] == asked.get('resetId')), None)
+            if not reset or not reset.get('claimable'):
+                raise Refused((400, 'invalid_argument'), 'Error 400, Message: no such reset, Status: FAILED_PRECONDITION')
+            reset['remainingCount'] -= 1
+            (FAKE / 'resets.json').write_text(json.dumps([reset for reset in resets if reset['remainingCount']]))
+            usage = usage_now()
+            for group in usage['command']['data']['groups']:
+                for bucket in group['buckets']:
+                    if bucket['id'] in reset['bucketIds']:
+                        bucket['remaining_fraction'] = 1
+            (FAKE / 'usage.json').write_text(json.dumps(usage))
+            done.write_text(json.dumps(claimed + [asked['requestId']]))
+            log(event='claimed', reset=reset['resetId'])
+        if (FAKE / 'claim.lost').exists():
+            raise ConnectionAbortedError
+        return {'response': {'quotaSummary': self.rpc_RetrieveUserQuotaSummary({})['response']}}
+
+    # --- the credits ---
+
+    def rpc_GetUserStatus(self, _):
+        try:
+            credits = json.loads((FAKE / 'credits.json').read_text())
+        except OSError:
+            credits = []
+        return {'userStatus': {'userTier': {'id': 'g1-pro-tier', 'name': 'Google AI Pro', 'availableCredits': credits}}}
+
+    # --- the marketplaces a user adds ---
+
+    def configuration(self):
+        file = self.account.config / 'config.json'
+        held = json.loads(file.read_text()) if file.exists() else {}
+        return held, held.setdefault('marketplaces', {})
+
+    def configure(self, held):
+        """Written beside it and moved there, so a link to the file is replaced."""
+        file = self.account.config / 'config.json'
+        file.parent.mkdir(parents=True, exist_ok=True)
+        draft = file.with_name(f'config.json.{uuid.uuid4().hex}')
+        draft.write_text(json.dumps(held))
+        draft.replace(file)
+
+    def offered(self, name):
+        """What the made-up repositories in `marketplaces.json` hold."""
+        repositories = json.loads((FAKE / 'marketplaces.json').read_text())
+        return next((held for source, held in repositories.items() if f'custom-{source.replace("/", "-")}' == name), None)
+
+    def rpc_GetMendelFlags(self, _):
+        if (FAKE / 'flags.unread').exists():
+            return {'experimentConfig': {}}
+        may_add = [] if (FAKE / 'marketplaces.off').exists() else ['enable-add-marketplace']
+        return {'experimentConfig': {'experiments': [{'keyString': key} for key in [*may_add, 'enable-customization-kind-plugin']]}}
+
+    def rpc_AddCustomMarketplace(self, asked):
+        if (FAKE / 'marketplaces.off').exists() or (FAKE / 'flags.unread').exists():
+            raise Refused((403, 'permission_denied'), 'permission_denied: adding custom marketplaces is disabled')
+        source = asked.get('source')
+        if not source:
+            raise Refused((400, 'invalid_argument'), 'invalid_argument: enter a marketplace address')
+        name = f'custom-{source.replace("/", "-")}'
+        offered = self.offered(name)
+        if not offered:
+            raise Refused((400, 'invalid_argument'), f'invalid_argument: Repository not found at https://github.com/{source}.git. Check the URL and make sure you have access if it is private.')
+        held, added = self.configuration()
+        if name in added:
+            raise Refused((409, 'already_exists'), f'already_exists: marketplace "{offered["displayName"]}" is already added')
+        about = {'displayName': offered['displayName'], 'source': f'https://github.com/{source}.git', 'lastSyncedCommit': '0' * 40, 'owner': 'Me'}
+        if not asked.get('validateOnly'):
+            added[name] = about
+            self.configure(held)
+            log(event='marketplace-added', name=name, email=self.account.email())
+        return {'marketplace': {'name': name, 'pluginCount': len(offered['plugins']), **about}}
+
+    def rpc_RemoveCustomMarketplace(self, asked):
+        held, added = self.configuration()
+        if added.pop(asked.get('name'), None) is None:
+            raise Refused((404, 'not_found'), f'not_found: marketplace "{asked.get("name")}" is not added')
+        self.configure(held)
+        return {}
+
+    def rpc_SearchMarketplace(self, asked):
+        return {'customizations': [
+            {'marketplace': name, 'id': f'{name}/plugin/{plugin["name"]}', 'displayName': plugin['name'], 'description': plugin['description'], 'plugin': {}, 'version': '1.0.0+1fd8c0e'}
+            for name in self.configuration()[1] if asked.get('marketplace') in (None, '', name) for plugin in self.offered(name)['plugins']]}
+
+    def rpc_InstallCustomization(self, asked):
+        found = next((held for held in self.rpc_SearchMarketplace({})['customizations'] if held['id'] == asked.get('id')), None)
+        if not found:
+            raise Refused((404, 'not_found'), f'unknown marketplace customization "{asked.get("id")}"')
+        plugin = found['displayName']
+        folder = self.account.config / 'plugins' / plugin
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'plugin.json').write_text(json.dumps({'name': plugin, 'version': '1.0.0', 'description': found['description']}))
+        held, _ = self.configuration()
+        held.setdefault('plugins', {})[plugin] = {'installedFrom': {'id': found['id'], 'marketplace': found['marketplace'], 'version': found['version']}}
+        self.configure(held)
+        log(event='plugin-installed', id=found['id'], email=self.account.email())
+        return {'success': True, 'message': 'Plugin installed successfully', 'installDir': plugin}
+
+    # --- signing in to an MCP server ---
+
+    def servers(self):
+        """The address of each remote server. One with `/open` in it needs no
+        sign-in, and all others do."""
+        try:
+            listed = json.loads((self.account.config / 'mcp_config.json').read_text()).get('mcpServers') or {}
+        except OSError:
+            return {}
+        return {name: server.get('serverUrl') or server.get('url') for name, server in listed.items()}
+
+    def tokens(self):
+        file = self.account.data / 'mcp_oauth_tokens.json'
+        try:
+            return file, json.loads(file.read_text())
+        except OSError:
+            return file, {}
+
+    def page(self, name):
+        """The page to sign in, once the first connection has asked for it."""
+        address = self.servers()[name]
+        if not address or '/open' in address or time.time() - self.began < 0.15:
+            return None
+        return self.pages.setdefault(name, f'https://sign-in.example/authorize?client_id=stand-in&response_type=code&state={uuid.uuid4().hex}')
+
+    def named(self, asked):
+        name = asked.get('serverName')
+        if name not in self.servers() or not self.has_read_servers():
+            raise Refused((500, 'unknown'), f'server {name} not found')
+        return name
+
+    def has_read_servers(self):
+        """It answers before it has read its MCP servers."""
+        return time.time() - self.began >= 0.1
+
+    def rpc_GetMcpServerStates(self, _):
+        if not self.has_read_servers():
+            return {}
+        states = []
+        for name, address in self.servers().items():
+            state = {'spec': {'serverName': name, 'serverUrl': address}, 'status': 'MCP_SERVER_STATUS_PENDING'}
+            if address in self.tokens()[1]:
+                state.update(status='MCP_SERVER_STATUS_READY', hasAuthToken=True)
+            elif time.time() - self.began >= 0.15:
+                page = self.page(name)
+                state.update({'status': 'MCP_SERVER_STATUS_ERROR', 'error': 'Unauthorized', 'authUrl': page} if page else {'status': 'MCP_SERVER_STATUS_READY'})
+            states.append(state)
+        return {'states': states}
+
+    def rpc_StartMcpOAuthSignIn(self, asked):
+        name = self.named(asked)
+        page = self.page(name)
+        if not page:
+            raise Refused((400, 'failed_precondition'), f'failed_precondition: MCP server {name} does not support OAuth sign-in')
+        return {'authUrl': page, 'mode': 'PLUGIN_AUTH_SIGN_IN_MODE_PASTE'}
+
+    def rpc_CompleteMcpOAuth(self, asked):
+        name, code = self.named(asked), asked.get('authorizationCode')
+        log(event='mcp-code', server=name, code=code)
+        while (FAKE / 'login.wait').exists():
+            time.sleep(0.02)
+        if name not in self.pages:
+            raise Refused((500, 'unknown'), f'no pending auth state for server {name}')
+        if code != 'code-for-mcp':
+            raise Refused((500, 'unknown'), 'failed to exchange code for token: oauth2: "invalid_grant"')
+        del self.pages[name]
+        file, tokens = self.tokens()
+        tokens[self.servers()[name]] = {'token': {'access_token': 'stand-in'}, 'client_id': 'stand-in', 'token_url': 'https://sign-in.example/token', 'auth_style': 1}
+        file.write_text(json.dumps(tokens))
+        return {}
+
+    def rpc_DisconnectMcpOAuth(self, asked):
+        name = self.named(asked)
+        file, tokens = self.tokens()
+        tokens.pop(self.servers()[name], None)
+        file.write_text(json.dumps(tokens))
+        log(event='mcp-signed-out', server=name)
+        return {}
+
+
+def resets_now():
+    try:
+        return json.loads((FAKE / 'resets.json').read_text())
+    except OSError:
+        return []
+
+
 def once(account, args):
     """A headless run: the prompt comes on stdin as stream-json and nothing else is read."""
     options, rest = {}, list(args)
@@ -686,8 +1078,20 @@ def once(account, args):
             fail(f'flags provided but not defined: {name}', 2)
         options[name] = value or (rest.pop(0) if rest else '')
     person = account.who()
+    if not person and options.get('--input-format') == 'stream-json':
+        used = dict.fromkeys(('input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens', 'total_tokens'), 0)
+        print(json.dumps({'event': 'result', 'result': {
+            'conversation_id': '', 'status': 'ERROR', 'response': '', 'error': 'authentication failed or timed out',
+            'duration_seconds': 0.0007, 'num_turns': 0, 'usage': used, 'finished_reason': 'error'}}))
+        print("Error: authentication required. Run 'agy' to log in, then retry.", file=sys.stderr)
+        print('error: authentication failed or timed out', file=sys.stderr)
+        sys.exit(1)
     if not person:
-        fail('not signed in; run agy login')
+        # With the prompt as an argument it opens the page to sign in, also
+        # without a desktop, and waits for that.
+        log(event='browser')
+        time.sleep(5)
+        fail('authentication failed or timed out')
     has_agent(options.get('--agent'))
     slug, effort = account.last_model()
     slug, effort = options.get('--model') or slug, options.get('--effort') or (None if options.get('--model') else effort)
@@ -708,6 +1112,7 @@ def once(account, args):
                                           'error_code': 429, 'retryable': False}), file=sys.stderr)
         sys.exit(3)
     reply = 'Say hello from Gemini'
+    saved.keep({'sessionUpdate': 'agent_message_chunk', 'messageId': f'step-{saved.step}', 'content': {'type': 'text', 'text': reply}})
     saved.said(reply)
     used = {'input_tokens': 1200, 'output_tokens': 34, 'thinking_tokens': 12, 'cache_read_tokens': 0, 'total_tokens': 1234}
     result = {'conversation_id': conversation, 'status': 'SUCCESS', 'response': reply + '\n', 'duration_seconds': 0.1, 'num_turns': 1, 'usage': used}
@@ -744,11 +1149,16 @@ def login(account, args):
         return
     if args != ['--no-browser']:
         fail(f'flags provided but not defined: {args}', 2)
-    print('Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=stand-in&response_type=code\n')
+    log(event='login')
+    print(f'Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=stand-in&response_type=code&state={os.getpid()}\n')
     print('Paste the authorization code (or full callback URL) and press Enter: ', end='', flush=True)
     code = sys.stdin.readline().strip()
-    if not code.startswith('code-for-'):
+    if not code:
         fail('login cancelled: no authorization code was entered')
+    while (FAKE / 'login.wait').exists():
+        time.sleep(0.02)
+    if not code.startswith('code-for-'):
+        fail('token exchange failed: oauth2: "invalid_grant" "Bad Request"')
     email = f"{code[len('code-for-'):]}@example.com"
     plans = ['g1-pro-tier', 'standard-tier']
     print(f'\nSelect a plan for {email}:')
@@ -807,13 +1217,15 @@ def plugins(account, args):
         for manifest in sorted(folder.glob('*/plugin.json')):
             about = json.loads(manifest.read_text())
             rows.append({'name': about['name'], 'enabled': state.get(about['name'], {}).get('enabled', True), 'version': about.get('version', ''),
-                         'source': 'antigravity', 'path': str(manifest.parent), 'skills': []})
+                         'source': state.get(about['name'], {}).get('installedFrom', {}).get('marketplace', 'antigravity'), 'path': str(manifest.parent), 'skills': []})
         print(json.dumps(rows, indent=2))
         return
     if len(args) != 2 or args[0] not in ('install', 'uninstall', 'enable', 'disable'):
         fail(f'unknown plugin command {args}', 2)
     log(event='plugin', command=args[0], target=args[1], email=account.email())
     name = Path(args[1]).name.split('@')[0]
+    if args[0] == 'install' and '@custom-' in args[1]:
+        fail(f"unknown marketplace: {args[1].split('@')[1]}")
     if args[0] == 'install':
         (folder / name).mkdir(parents=True, exist_ok=True)
         (folder / name / 'plugin.json').write_text(json.dumps({'name': name, 'version': '1.2.0'}))
@@ -824,7 +1236,7 @@ def plugins(account, args):
         (folder / name / 'plugin.json').unlink()
         state.pop(name, None)
     else:
-        state[name] = {'enabled': args[0] == 'enable'}
+        state[name] = {**state.get(name, {}), 'enabled': args[0] == 'enable'}
     switches.parent.mkdir(parents=True, exist_ok=True)
     switches.write_text(json.dumps(held))
 
@@ -869,8 +1281,10 @@ def main():
     elif command == 'usage' and args[1:] in (['--json'], ['--output-format', 'json']):
         log(event='usage', email=account.email())
         if not account.who():
-            fail('not signed in; run agy login')
+            fail('Please sign in to view account usage. Launch the CLI without arguments to sign in.')
         print(json.dumps(usage_now()))
+    elif command == 'server' and args[1:] == ['run']:
+        LocalServer(account).run()
     elif command == 'conversations':
         conversations(account, args[1:])
     elif command == 'plugin':

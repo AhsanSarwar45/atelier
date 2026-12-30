@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Keyring, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, ContextBreakdown, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, StopSubagent, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -100,13 +100,32 @@ static PLACES: &[Place] = &[
     Place::new(At::Project, "rules", ".claude/rules", Files::Ending(&[".md"])),
 ];
 
+/// Claude's own word for a long time (`claude` 2.1.358 names it in its error).
+const DAYS_KEPT: u64 = 3650;
+
+/// How long Claude keeps the conversations of an account, as a setting of one
+/// process. At its start it deletes the older ones of every project: those
+/// older than 30 days, or than a project's settings say. Atelier still has
+/// those chats, so only the account's own settings can say less.
+fn days_kept(account: &Path) -> Value {
+    let chosen = json_settings(&account.join(SETTINGS)).ok().and_then(|settings| settings.get("cleanupPeriodDays")?.as_u64());
+    json!({"cleanupPeriodDays": chosen.filter(|days| *days > 0).unwrap_or(DAYS_KEPT)})
+}
+
+/// The settings of one process that holds a chat. The user's settings files
+/// stay as they are.
+fn chat_settings(account: &Path) -> Value {
+    let mut settings = days_kept(account);
+    settings["outputStyle"] = json!("default");
+    settings
+}
+
 /// The bundled program takes the text at the end of Claude's own system prompt.
-/// It hands `claudeCode.options` to the SDK, where the style is set for this
-/// process only, so the user's settings files stay as they are.
-fn session_meta(text: &str) -> Value {
+/// It hands `claudeCode.options` to the SDK.
+fn session_meta(text: &str, account: &Path) -> Value {
     json!({
         "atelier":{"sessionPolicy":text},
-        "claudeCode":{"options":{"settings":{"outputStyle":"default"}}},
+        "claudeCode":{"options":{"settings":chat_settings(account)}},
         "systemPrompt":{"type":"preset", "preset":"claude_code", "append":text}
     })
 }
@@ -132,8 +151,8 @@ impl CliAdapter for Claude {
         Controls {
             steer: Support::Yes(&Steer::Method("_session/steering")),
             stop_main: Support::Yes(&()),
-            stop_subagent: Support::Yes(&()),
-            context_breakdown: Support::Yes(&context::window_now),
+            stop_subagent: Support::Yes(&StopSubagent::Asked),
+            context_breakdown: Support::Yes(&ContextBreakdown::Asked(context::window_now)),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
             plan_by_message: Support::No("Claude waits for the answer to a plan."),
         }
@@ -148,7 +167,7 @@ impl CliAdapter for Claude {
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {
-        let program = ask.program.ok_or("Claude is not installed.")?;
+        let program = ask.program.ok_or("Claude Code is not installed.")?;
         Ok(Launch {
             args: Vec::new(),
             env: vec![
@@ -278,13 +297,7 @@ impl Accounts for Claude {
         Ok(())
     }
 
-    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::No("Claude Code does not wait for a keyring to be unlocked.")
-    }
+    fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
         &signin::SIGN_IN
@@ -318,10 +331,6 @@ impl Apis for Claude {
 }
 
 impl Settings for Claude {
-    fn page(&self) -> &'static str {
-        ABOUT.cli_name
-    }
-
     /// From Claude Code 2.1.268, read on 13 September 2026. A project cannot
     /// choose the modes `auto` and `bypassPermissions`: Claude honours them in
     /// the account's file only. `sandbox.allowUnsandboxedCommands` is on
@@ -369,7 +378,7 @@ impl Defaults for Claude {
                         .entry("permissions")
                         .or_insert_with(|| Value::Object(Map::new()))
                         .as_object_mut()
-                        .ok_or("Claude permissions setting is not an object")?,
+                        .ok_or("Claude Code permissions setting is not an object")?,
                     "defaultMode",
                 ),
                 "model" => (settings, "model"),
@@ -547,10 +556,29 @@ mod tests {
 
     #[test]
     fn a_chat_uses_ateliers_style_and_leaves_the_users_settings_alone() {
-        let meta = session_meta("shared policy");
+        let account = tempfile::tempdir().unwrap();
+        let meta = session_meta("shared policy", account.path());
         assert_eq!(meta["atelier"]["sessionPolicy"], "shared policy");
-        assert_eq!(meta["claudeCode"]["options"], json!({"settings":{"outputStyle":"default"}}));
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["outputStyle"], "default");
         assert_eq!(meta["systemPrompt"], json!({"type":"preset", "preset":"claude_code", "append":"shared policy"}));
+    }
+
+    /// Claude deletes the conversations of the whole account that are older
+    /// than `cleanupPeriodDays`: 30 days when nothing sets it, and a project's
+    /// settings can set it. What a process is started with comes before both.
+    #[test]
+    fn only_the_account_says_how_long_its_conversations_are_kept() {
+        let account = tempfile::tempdir().unwrap();
+        let kept = || {
+            let chat = session_meta("", account.path())["claudeCode"]["options"]["settings"]["cleanupPeriodDays"].clone();
+            let args = transport::ClaudeSessionOptions::default().command_args(account.path());
+            let started = args.windows(2).find(|pair| pair[0] == "--settings").unwrap()[1].clone();
+            assert_eq!(serde_json::from_str::<Value>(&started).unwrap()["cleanupPeriodDays"], chat, "every process of an account says the same");
+            chat
+        };
+        assert_eq!(kept(), 3650, "CONVERSATIONS_DELETED Claude's own limit applies");
+        fs::write(account.path().join(SETTINGS), r#"{"cleanupPeriodDays":90}"#).unwrap();
+        assert_eq!(kept(), 90, "the account's own limit is kept");
     }
 
     #[test]

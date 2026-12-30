@@ -32,6 +32,21 @@ Three things hold the rule in place:
   both. This finds what a word search cannot: an assumption that every provider
   has accounts, a program or a usage limit.
 
+## Two names
+
+A provider has the name of its model family, and its program has the name its
+maker gives it. `About` holds both, and each text uses the one it is about.
+
+| Name | Used for | Examples |
+|---|---|---|
+| `name` | who the user chats with, chooses, signs in to and sees the usage of; the provider's settings pages, search and notices | Claude, ChatGPT, Gemini |
+| `cli_name` | the program: installing, updating and storage, a program that is missing or does not respond, and what it does with a repository | Claude Code, Codex CLI, Antigravity CLI |
+
+Rows, accounts, links and folders store the `id`, so a name can change without
+touching them. A search and `--provider` take the id, either name or an alias.
+The check fails when an adapter writes "Codex" or "Antigravity" alone, because
+that is neither name.
+
 ## Asking the adapter
 
 A capability is a `Support`: `Yes` with the trait that does it, or `No` with a
@@ -66,53 +81,46 @@ An account is a folder. The adapter says how a command is pointed at that
 folder, which can be a variable or a flag. One function builds every command, so
 no feature can start a program on the wrong account.
 
-Antigravity differs in one way. Its program keeps one sign-in in the system
-keyring, whichever folder it is given. For an account you add, Atelier writes
-the marker file that makes the program treat the keyring as unavailable. It then
-keeps the sign-in in that account's own folder. The marker is not documented by
-its maker, so Atelier does not trust it: before every start it asks the program
-who is signed in, and refuses to start if that is another person.
+Antigravity can keep a login in the system keyring, which is one place for all
+folders, or in the folder. A marker file in the folder tells it to do the
+second. Atelier writes the marker for every sign-in it runs, so a login made in
+Atelier needs no keyring and belongs to one account. The program deletes a
+marker that is an hour or two old, so Atelier dates it years ahead. The maker
+does not document the marker, so Atelier does not trust it for an account you
+add: before every start it asks the program who is signed in, and refuses to
+start if that is another person.
 
-The sign-in of your own account stays in the system keyring, which can be
-locked. Antigravity waits five seconds for the password. Then it writes the same
-marker, dated now, and is signed out for an hour. So Atelier never starts it
-while the keyring is locked:
+**A sign-in belongs to the server.** It runs the program's own login command. A
+page that is loaded again gets the running sign-in back, because a code fits only
+the link of the program that printed it. The exit code decides whether it
+worked. An adapter can prepare the folder first. What it prepared is taken back
+when nobody signed in, so the earlier login still works.
 
-- The check is in the one place every start passes through, `point_at_system`.
-  It reads the keyring's state, which shows no prompt.
-- An adapter whose sign-in is in such a keyring says so in `Accounts::keyring`.
-  `Keyring::login` answers whether the login can be used now: `Ready`, `Locked`,
-  or `Gone` when no keyring runs because the user logged out of the desktop.
-- A login in the folder is enough to start the program, but not to sign out.
-  With a locked keyring `agy logout` removes the one in the folder, leaves the
-  other and fails. So the adapter is told what the login is for, to read or to
-  remove it.
-- Only what the user starts asks for the password: a chat, a message, a sign-in
-  and a sign-out. All else is refused with the reason. Otherwise a password
-  prompt would appear each time a page is opened.
-- A chat waits for the password the way it waits for an answer about its
-  repository, with the stand-in driver of the next section. So it can be
-  stopped, closed and written to meanwhile. The wait can take hours, so the
-  repository is looked at again after it.
-- The user may be away when Atelier or another chat starts a chat or sends it a
-  message. Such commands have a `from`. The chat then waits without a prompt and
-  without a time limit, also while the keyring is gone, and goes on once the
-  login can be read. It asks for the password when the user sends it a message.
-  A `from` with `byUser` stands for something the user did just now, such as an
-  answer to a proposal, and asks.
-- The wait can end just as a message arrives. Whoever sent it learns that no
-  agent read it (`Unanswered::Unread`), and one more agent is started for it. A
-  message that started the wait itself is kept in the queue when the wait fails.
-- The state of the keyring is looked up each time. Taken from a few seconds ago,
-  it could say that a keyring runs which has just ended, and the next question
-  would start another one with nothing in it.
-- A running agent has its login already. A reload that nobody asked for, for
-  example after guidance changed, is put off until the login can be read.
-- The program asks for the password even where nobody signed in. Atelier then
-  writes the marker itself, dated now, and the program does not ask. A sign-in
-  made then is saved in the folder, where the program also finds it later.
-- A marker dated now is removed before the first start with an unlocked keyring.
-  The date tells it from the one that is dated years ahead.
+**A signed-out account is a state, not an error.** A new chat opens with the Sign
+in card, keeps what the user writes, and starts after the sign-in. An adapter
+says in a `Refusal` whether a start failed for want of a login.
+
+**Usage is read rarely.** One reading serves every caller for five minutes. After
+a failure the wait doubles up to 30 minutes, for every provider. An account that
+is signed out is read again after 30 minutes, when the user opens Plan usage, or
+after a sign-in. An adapter must not use a command that can open a browser.
+
+## The past of a chat
+
+Atelier keeps every message of a chat in its own database. The provider also
+keeps the conversation, and the agent remembers only what is in there. A provider
+can delete it. The agent then starts a new conversation, and Atelier gives it the
+end of the chat with the user's next message, and the command that prints the
+rest. A notice in the chat records it.
+
+Claude Code deletes conversations by age when it starts, in every project of the
+account. Any project's settings file can shorten the time, and
+`~/.claude/settings.json` is such a file for a chat in the home folder. Atelier
+therefore sets the time on the command line, which comes before those files. It
+is the account's own value, or ten years.
+
+A transcript can also be in a form that this version of Atelier cannot read. The
+adapter says so, and the chat is then read through the agent.
 
 ## A repository's own commands
 

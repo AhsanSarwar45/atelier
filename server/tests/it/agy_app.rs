@@ -2,9 +2,7 @@
 //!
 //! Only the CLI is a stand-in: `tests/fixtures/agy/agy` answers with the
 //! messages the real one sent. No network, account or model is needed, and
-//! nothing outside a temporary folder is read or written. The system keyring
-//! is a stand-in as well, so the user of this computer is never asked for its
-//! password.
+//! nothing outside a temporary folder is read or written.
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -41,34 +39,30 @@ pub(crate) async fn app() -> App {
 }
 
 /// The same, after `prepare` changed the folder everything lives in:
-/// `home` with `project` in it, `agy` (what the stand-in keeps) and `tools`.
+/// `home` with `project` in it, `agy` (what the stand-in keeps), `tools`, and
+/// `bin`, whose programs are found before the computer's own.
 pub(crate) async fn app_with(prepare: impl FnOnce(&Path)) -> App {
     let app = any_app(prepare).await;
     let offered = app.command(json!({"type": "providers.list"})).await;
     assert!(
-        offered["providers"].as_array().unwrap().iter().any(|provider| provider["name"] == "Antigravity"),
-        "Atelier offers no provider named Antigravity"
+        offered["providers"].as_array().unwrap().iter().any(|provider| provider["provider"] == PROVIDER),
+        "Atelier does not offer the provider {PROVIDER}"
     );
     app
 }
 
 /// The app, whichever providers it offers.
 pub(crate) async fn any_app(prepare: impl FnOnce(&Path)) -> App {
-    app_from(this_app(), |root, _| prepare(root)).await.expect("the app says Ready.")
-}
-
-/// The app these tests are built with.
-pub(crate) fn this_app() -> Command {
     let mut program = Command::new(env!("CARGO_BIN_EXE_atelier"));
     program.args(["run", "--no-browser"]);
-    program
+    app_from(program, |root, _| prepare(root)).await.expect("the app says Ready.")
 }
 
 /// The app as `program` starts it, or nothing when it ends before it is ready.
 pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().canonicalize().unwrap();
-    for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "agy"] {
+    for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "bin", "agy"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -90,7 +84,7 @@ pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &
             program.env_remove(name);
         }
     }
-    let path = std::env::join_paths(std::iter::once(fixtures.join("keyring")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
+    let path = std::env::join_paths(std::iter::once(root.join("bin")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))).unwrap();
     program
         .envs(crate::no_installed_programs())
         .env("PATH", path)
@@ -351,6 +345,23 @@ impl App {
         }).await;
     }
 
+    /// A step of an account's sign-in.
+    pub(crate) async fn sign_in_step(&self, kind: &str, account: &str, more: Value) -> Value {
+        let mut body = json!({"type": format!("profile.signin.{kind}"), "provider": PROVIDER, "profileId": account});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        self.command(body).await
+    }
+
+    /// The sign-in once it is in this state.
+    pub(crate) async fn sign_in_at(&self, account: &str, state: &str) -> Value {
+        let mut now = Value::Null;
+        eventually(&format!("the sign-in at {state}"), async || {
+            now = self.sign_in_step("read", account, json!({})).await;
+            now["state"] == state
+        }).await;
+        now
+    }
+
     pub(crate) async fn standing(&self, account: &str) -> Value {
         self.command(json!({"type": "profiles.standing", "provider": PROVIDER})).await["standing"][account].clone()
     }
@@ -365,6 +376,17 @@ impl App {
             })
             .unwrap_or_else(|| panic!("agy never ran in a folder of the account {account}"))
     }
+}
+
+/// Asks once in a terminal, in the project's folder, and returns the conversation.
+pub(crate) fn conversation_in_a_terminal(root: &Path) -> String {
+    conversation_in_a_terminal_on(root, "gemini-4-neon-high")
+}
+
+pub(crate) fn conversation_in_a_terminal_on(root: &Path, model: &str) -> String {
+    let run = Command::new(root.join("tools/agy")).args(["-p", "Tidy the garden shed", "--output-format", "json", "--model", model])
+        .env("AGY_FAKE_DIR", root.join("agy")).env("HOME", root.join("home")).current_dir(root.join("home/project")).output().unwrap();
+    serde_json::from_slice::<Value>(&run.stdout).unwrap()["conversation_id"].as_str().unwrap().to_string()
 }
 
 /// Makes a file look last changed at another time.

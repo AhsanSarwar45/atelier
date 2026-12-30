@@ -41,6 +41,14 @@
                     "opinion"
                   ]
                 },
+                "published_by": {
+                  "type": "string",
+                  "enum": [
+                    "maker",
+                    "holder",
+                    "other"
+                  ]
+                },
                 "shows": {
                   "type": "string",
                   "enum": [
@@ -61,6 +69,7 @@
                 "title",
                 "url",
                 "type",
+                "published_by",
                 "shows",
                 "basis",
                 "own"

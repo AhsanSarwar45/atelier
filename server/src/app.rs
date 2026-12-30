@@ -454,6 +454,11 @@ pub async fn serve(open_browser: bool) {
 
     crate::maintenance::start(maintenance_jobs);
 
+    // Before a chat can be opened, and so be read from a wrong place.
+    if let Err(error) = workbench::moved_records::correct(workbench_state.database(), workbench_state.registry().accounts()).await {
+        tracing::warn!("Couldn't correct the chats that moved: {error}");
+    }
+
     // A chat whose driver died with the last run of the server still has its
     // driven stretch ahead of its cursor; hand it back once, before a follower
     // could read it again as new (workbench/handback.rs).
@@ -570,6 +575,10 @@ pub async fn serve(open_browser: bool) {
         .nest(
             "/api",
             routes::push::push_routes().with_state(database.clone()),
+        )
+        .nest(
+            "/api",
+            routes::push::phone_routes().with_state(workbench_state.clone()),
         )
         .route("/api/fs/list", get(routes::fs::list_directory))
         .route("/api/fs/exists", get(routes::fs::path_exists).post(routes::fs::paths_exist))

@@ -8,7 +8,7 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Keyring, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
@@ -18,7 +18,7 @@ use atelier::provider_cli::lines::Message;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
-use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Said, TokenTally};
+use atelier::provider_cli::reader::{Form, Plain, Reader, Report, Run as WorkflowRun, Said, TokenTally, Working};
 use atelier::provider_cli::usage::{Breakdown, Miss, PlanUsage, PlanWindow, Resets, Severity};
 use atelier::provider_cli::{self, installed_at, plain, Account, Availability, CliAdapter, Failure, Support, ADAPTERS};
 use atelier::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
@@ -223,17 +223,12 @@ impl Accounts for MadeUp {
         Ok(())
     }
 
-    fn point_at_system(&self, _: &mut Run) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn keyring(&self) -> Support<dyn Keyring> {
-        Support::No("Made Up has no keyring.")
-    }
+    fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
         &SignIn {
             args: &["login"],
+            prepare: None,
             page: "https://example.com/",
             one_time_code: |_| None,
             asks_for_code: Some("type the code here:"),
@@ -313,10 +308,6 @@ impl Usage for MadeUp {
 
 /// `shop.json` in the account's folder, and nothing for a project.
 impl Settings for MadeUp {
-    fn page(&self) -> &'static str {
-        MADE_UP.cli_name
-    }
-
     fn pages(&self) -> &'static str {
         r#"{
             "layers": [{ "id": "shop", "name": "Shop" }],
@@ -444,6 +435,18 @@ impl Reader for MadeUpReader {
 
     fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report> {
         Plain.subagents(calls)
+    }
+
+    fn working(&mut self, call: &str) -> Working {
+        Plain.working(call)
+    }
+
+    fn follows(&self) -> bool {
+        Plain.follows()
+    }
+
+    fn followed(&mut self) -> Vec<WorkflowRun> {
+        Plain.followed()
     }
 }
 

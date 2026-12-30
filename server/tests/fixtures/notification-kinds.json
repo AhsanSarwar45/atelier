@@ -1,0 +1,18 @@
+{
+  "about": "Every kind of notification that Settings > Notifications can turn off. The server names a kind on each notification (server/src/workbench/notice_kinds_tests.rs, server/tests/it/phone_app.rs) and the settings page draws one checkbox for each (src/components/settings/__tests__/notification-kinds.test.tsx), so a kind cannot be added to one side only.",
+  "needsAction": [
+    { "kind": "permission", "label": "Permission requests", "default": true },
+    { "kind": "question", "label": "Questions", "default": true },
+    { "kind": "plan", "label": "Plan approvals", "default": true },
+    { "kind": "error", "label": "Errors", "default": true },
+    { "kind": "review", "label": "Task reviews", "default": true },
+    { "kind": "proposal", "label": "Task proposals", "default": true },
+    { "kind": "merge", "label": "Merge permission", "default": true },
+    { "kind": "root-access", "label": "Root access requests", "default": true },
+    { "kind": "worker", "label": "Worker requests", "default": false }
+  ],
+  "updates": [
+    { "kind": "finished", "label": "Finished responses", "default": true },
+    { "kind": "video", "label": "High-scoring videos", "default": true }
+  ]
+}

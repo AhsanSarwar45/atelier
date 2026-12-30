@@ -48,7 +48,7 @@ impl Records for Antigravity {
 
     fn list(&self, account: &Path) -> Result<Vec<Listed>, String> {
         let mut known = summaries::all(account).unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not read Antigravity's list of its conversations");
+            tracing::warn!(%error, "could not read Antigravity CLI's list of its conversations");
             Default::default()
         });
         let mut all: Vec<Listed> = with_transcripts(account).map(|(id, record)| {
@@ -86,11 +86,14 @@ impl Records for Antigravity {
         summaries::folder_of(place.ancestors().nth(3)?, place.file_name()?.to_str()?)
     }
 
-    fn says_more_than_the_agent(&self, _: &Path) -> bool {
-        true
+    /// One in a form that is not known here says nothing. The agent keeps the
+    /// conversation in its own database and can still send it.
+    fn says_more_than_the_agent(&self, record: &Path) -> bool {
+        transcript::is_known(record)
     }
 
-    /// The agent is not asked to send a chat that has a transcript.
+    /// The agent does not say it either, and a transcript that says it is read
+    /// instead.
     fn call_times(&self, _: &Path) -> CallTimes {
         CallTimes::new()
     }
@@ -99,7 +102,11 @@ impl Records for Antigravity {
         let (record, cwd) = (self.find(chat.account, chat.id), PathBuf::from(&chat.session.cwd));
         Box::pin(async move {
             let Some(record) = record else { return Ok(None) };
-            tokio::task::spawn_blocking(move || Some(past(&record, cwd))).await.map_err(|error| error.to_string())
+            let read = move || {
+                // Taken for the whole chat, it would leave the chat empty for good.
+                transcript::is_known(&record).then(|| past(&record, cwd)).ok_or("The conversation's transcript is in a form that is not known here.")
+            };
+            Ok(Some(tokio::task::spawn_blocking(read).await.map_err(|error| error.to_string())??))
         })
     }
 
@@ -114,7 +121,7 @@ impl Records for Antigravity {
     }
 
     fn notes(&self) -> Support<dyn Notes> {
-        Support::No("Antigravity's agent says itself how what it left running ended.")
+        Support::No("Antigravity CLI's agent says itself how what it left running ended.")
     }
 
     fn spend(&self) -> Option<SpendOf> {
@@ -150,7 +157,7 @@ impl Records for Antigravity {
 }
 
 /// Every conversation of an account that has a transcript.
-fn with_transcripts(account: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+pub fn with_transcripts(account: &Path) -> impl Iterator<Item = (String, PathBuf)> {
     folders_in(&account.join(BRAIN)).into_iter().filter_map(|brain| {
         let id = brain.file_name()?.to_str().filter(|id| conversations::is_id(id))?.to_lowercase();
         Some((id, transcript::of(&brain)?))
@@ -198,7 +205,7 @@ fn menu() -> Value {
     let modes: Vec<&str> = MODES.known.iter().map(|mode| mode.id).collect();
     json!({
         "commands": [], "skills": [], "models": [], "permissionModes": modes,
-        "efforts": [], "agentDefinitions": [], "agentControls": [],
+        "efforts": [], "agentDefinitions": [], "agentControls": ["stop", "say"],
     })
 }
 

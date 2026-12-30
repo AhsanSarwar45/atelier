@@ -1,0 +1,267 @@
+package app.atelier.android
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.EditText
+import android.widget.TextView
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/**
+ * The app itself, run on this computer by Robolectric: its screens, and the
+ * service that turns the server's notes into notifications. The server is a
+ * socket that answers as Atelier does.
+ */
+@RunWith(RobolectricTestRunner::class)
+class AppTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val servers = SavedServers.of(context)
+    private val shown get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
+        .filter { it.flags and Notification.FLAG_ONGOING_EVENT == 0 }
+
+    private fun texts(view: View): List<String> = when (view) {
+        is TextView -> listOf(view.text.toString())
+        is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun <T : View> find(view: View, kind: Class<T>, matches: (T) -> Boolean = { true }): T? = when {
+        kind.isInstance(view) && matches(kind.cast(view)!!) -> kind.cast(view)
+        view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it), kind, matches) }
+        else -> null
+    }
+
+    private fun serversScreen(intent: Intent = Intent(context, ServersActivity::class.java)) =
+        Robolectric.buildActivity(ServersActivity::class.java, intent).setup().get()
+
+    private fun press(root: View, label: String) {
+        val button = find(root, TextView::class.java) { it.text.toString() == label && it.isClickable }
+        assertNotNull("no \"$label\" button among ${texts(root)}", button)
+        button!!.performClick()
+    }
+
+    @Test
+    fun `the first start asks for a server`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertEquals(ServersActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
+    }
+
+    @Test
+    fun `an address is added and opened`() {
+        val screen = serversScreen()
+        val root = screen.window.decorView
+        find(root, EditText::class.java)!!.setText("my-pc.local")
+        press(root, "Connect")
+        assertEquals("http://my-pc.local:3008", servers.current)
+        assertEquals(MainActivity::class.java.name, shadowOf(screen).nextStartedActivity?.component?.className)
+    }
+
+    @Test
+    fun `an address that is not one is explained and not saved`() {
+        val root = serversScreen().window.decorView
+        val field = find(root, EditText::class.java)!!
+        field.setText("not an address")
+        press(root, "Connect")
+        assertEquals("Enter an address like my-pc.local:3008", field.error?.toString())
+        assertNull(servers.current)
+    }
+
+    @Test
+    fun `switching shows every saved server and opens the one selected`() {
+        servers.connect("http://desk.local:3008")
+        servers.connect("http://my-pc.local:3008")
+        val screen = serversScreen()
+        val root = screen.window.decorView
+        assertTrue("${texts(root)}", texts(root).containsAll(listOf("my-pc.local:3008", "desk.local:3008")))
+        find(root, TextView::class.java) { it.text.toString() == "desk.local:3008" }!!.let { (if (it.isClickable) it else it.parent as View).performClick() }
+        assertEquals("http://desk.local:3008", servers.current)
+    }
+
+    /** Any web page can open such a link, so it must not connect by itself. */
+    @Test
+    fun `a link from a web page fills in the address and waits for the user`() {
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse("atelier://connect?url=http%3A%2F%2Fmy-pc.local%3A3008"))
+        val root = serversScreen(link).window.decorView
+        assertEquals("my-pc.local:3008", find(root, EditText::class.java)!!.text.toString())
+        assertNull("the app connected without being asked", servers.current)
+    }
+
+    @Test
+    fun `a note becomes a notification that opens its chat`() {
+        servers.connect("http://my-pc.local:3008")
+        Notifications(context).show("http://my-pc.local:3008", Note("Fix login", "Response ready", "/project?id=1&tab=chat&chat=2", "a", "2026-12-29T10:00:00Z", needsAction = false))
+        val notification = shown.single()
+        assertEquals("Fix login", notification.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Response ready", notification.extras.getString(Notification.EXTRA_TEXT))
+        val opens = shadowOf(notification.contentIntent).savedIntent
+        assertEquals(MainActivity::class.java.name, opens.component?.className)
+        assertEquals("http://my-pc.local:3008/project?id=1&tab=chat&chat=2", opens.dataString)
+    }
+
+    /** The app at the page of a server, and what the page is answered when it asks for a photo. */
+    private inner class Opened {
+        val window = Robolectric.buildActivity(MainActivity::class.java).also {
+            servers.connect("http://my-pc.local:3008")
+            servers.askedForNotifications = true
+        }.setup()
+        val activity: MainActivity = window.get()
+        val answers = mutableListOf<List<Uri>?>()
+        val camera get() = activity.findViewById<View>(R.id.camera)
+
+        fun askForPhoto() = activity.chooseFiles({ answers += it?.toList() }, object : WebChromeClient.FileChooserParams() {
+            override fun getMode() = MODE_OPEN
+            override fun getAcceptTypes() = arrayOf("image/*")
+            override fun isCaptureEnabled() = true
+            override fun getTitle() = null
+            override fun getFilenameHint() = null
+            override fun createIntent() = Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+        })
+
+        fun tell(vararg message: Pair<String, Any>) = activity.said(JSONObject(message.toMap()))
+        @Suppress("DEPRECATION") fun back() = activity.onBackPressed()
+    }
+
+    private fun phoneWithCamera() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+
+    @Test
+    fun `the camera shares the window with the page until it is closed`() {
+        phoneWithCamera()
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.CAMERA)
+        val app = Opened()
+        app.askForPhoto()
+        val page = find(app.activity.window.decorView, android.webkit.WebView::class.java)!!
+        app.activity.window.decorView.run { measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)); layout(0, 0, 1080, 2000) }
+        assertEquals("the camera is not half as high as the window", 1000, app.camera!!.height)
+        assertEquals("the camera is not below the page", listOf(page, app.camera), (page.parent as ViewGroup).let { all -> List(all.childCount, all::getChildAt) })
+        assertTrue("nothing is answered yet", app.answers.isEmpty())
+
+        app.camera!!.findViewById<View>(R.id.close).performClick()
+        assertNull(app.camera)
+        assertEquals("the page was not told that there is no photo", listOf(null), app.answers)
+
+        app.askForPhoto()
+        app.back()
+        assertNull("Back did not close the camera", app.camera)
+        assertEquals(listOf(null, null), app.answers)
+
+        app.askForPhoto()
+        app.window.pause().stop()
+        assertNull("the camera stayed on after the user left", app.camera)
+    }
+
+    @Test
+    fun `the first photo asks for access to the camera`() {
+        phoneWithCamera()
+        val app = Opened()
+        app.askForPhoto()
+        assertNull(app.camera)
+        val asked = shadowOf(app.activity).lastRequestedPermission
+        assertEquals(listOf(Manifest.permission.CAMERA), asked.requestedPermissions.toList())
+        app.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED))
+        assertNotNull(app.camera)
+        app.back()
+    }
+
+    @Test
+    fun `a phone without a camera offers its files`() {
+        val app = Opened()
+        app.askForPhoto()
+        assertNull(app.camera)
+        assertEquals(Intent.ACTION_GET_CONTENT, shadowOf(app.activity).nextStartedActivityForResult.intent.action)
+    }
+
+    @Test
+    fun `a photo is a file the page can read, and is not kept`() {
+        val app = Opened()
+        val old = File(context.cacheDir, "photos/photo-1.jpg").apply { parentFile!!.mkdirs(); writeText("old"); setLastModified(1) }
+        val uri = CameraPanel.keep(app.activity, Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888))
+        assertEquals("content", uri.scheme)
+        assertEquals("image/jpeg", context.contentResolver.getType(uri))
+        assertTrue("$uri", uri.lastPathSegment!!.matches(Regex("photo-\\d+\\.jpg")))
+        val read = context.contentResolver.openInputStream(uri).use(BitmapFactory::decodeStream)!!
+        assertEquals(40 to 30, read.width to read.height)
+        assertFalse("an old photo is still there", old.exists())
+    }
+
+    @Test
+    fun `a video that plays floats over other apps, and one that does not stays behind`() {
+        val app = Opened()
+        app.tell("type" to "video", "playing" to true, "width" to 1920, "height" to 1080)
+        app.back()
+        assertTrue("the video does not float", app.activity.isInPictureInPictureMode)
+
+        val still = Opened()
+        still.tell("type" to "video", "playing" to true, "width" to 1920, "height" to 1080)
+        still.tell("type" to "video", "playing" to false, "width" to 1920, "height" to 1080)
+        still.back()
+        assertFalse("a paused video floats", still.activity.isInPictureInPictureMode)
+    }
+
+    @Test
+    fun `the floating window has a button for playback and a shape that Android allows`() {
+        val activity = Robolectric.buildActivity(ServersActivity::class.java).setup().get()
+        val pressed = mutableListOf<Boolean>()
+        val video = FloatingVideo(activity) { pressed += it }
+        context.sendBroadcast(Intent("app.atelier.android.VIDEO").setPackage(context.packageName).putExtra("play", true))
+        shadowOf(context.mainLooper).idle()
+        assertEquals(listOf(true), pressed)
+        video.close()
+        for ((size, ratio) in listOf((1920 to 1080) to 1.7777, (1080 to 1920) to 0.5625, (4000 to 1000) to 2.38, (100 to 1000) to 0.4201)) {
+            assertEquals(ratio, FloatingVideo.allowed(size.first, size.second).toDouble(), 0.0002)
+        }
+    }
+
+    @Test
+    fun `the service shows what the server sends and connects again when it is cut off`() {
+        val asked = CopyOnWriteArrayList<String>()
+        ServerSocket(0).use { listener ->
+            thread(isDaemon = true) {
+                var turn = 0
+                while (!listener.isClosed) {
+                    val phone = runCatching { listener.accept() }.getOrNull() ?: break
+                    turn++
+                    asked += phone.getInputStream().bufferedReader().readLine()
+                    val note = "{\"title\":\"Chat $turn\",\"body\":\"Response ready\",\"href\":\"/project?id=$turn\",\"tag\":\"$turn\",\"at\":\"2026-12-29T10:0$turn:00Z\",\"needsAction\":false}"
+                    val answer = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\nevent: ready\ndata: {}\n\nevent: note\ndata: $note\n\n"
+                    runCatching { phone.getOutputStream().apply { write(answer.toByteArray()); flush() } }
+                    if (turn <= 2) phone.close() // The connection drops; the third stays open.
+                }
+            }
+            servers.connect("http://127.0.0.1:${listener.localPort}")
+            val service = Robolectric.buildService(NotificationService::class.java, Intent(context, NotificationService::class.java)).create().startCommand(0, 1)
+            val deadline = System.currentTimeMillis() + 20_000
+            while (shown.size < 3 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+                shadowOf(context.mainLooper).idle()
+            }
+            assertEquals(setOf("Chat 1", "Chat 2", "Chat 3"), shown.map { it.extras.getString(Notification.EXTRA_TITLE) }.toSet())
+            assertTrue("the first connection asked for old notes: ${asked[0]}", asked[0].startsWith("GET /api/push/listen") && "after=" !in asked[0])
+            assertTrue("a new connection did not say what was already heard: ${asked[1]}", "after=2026-12-29T10%3A01%3A00Z" in asked[1])
+            service.destroy()
+        }
+    }
+}

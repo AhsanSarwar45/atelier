@@ -328,7 +328,7 @@ fn pages(named: &Value, given: &[Source], before: &[Value]) -> Vec<Value> {
         let url = link["url"].as_str().filter(|url| url.starts_with("https://") || url.starts_with("http://"))?;
         let (title, opened) = seen.get(&address(url))?;
         known.insert(address(url)).then(|| json!({
-            "title": link["title"].as_str().filter(|title| !title.trim().is_empty()).or(*title), "url": url, "type": link["type"], "shows": link["shows"], "basis": link["basis"], "own": link["own"] == true, "opened": opened,
+            "title": link["title"].as_str().filter(|title| !title.trim().is_empty()).or(*title), "url": url, "type": evidence::page_type(link), "shows": link["shows"], "basis": link["basis"], "own": link["own"] == true, "opened": opened,
         }))
     }).collect()
 }

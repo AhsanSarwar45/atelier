@@ -3,10 +3,10 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
-import { Headphones } from 'lucide-react';
+import { ChevronDown, Headphones } from 'lucide-react';
 
 import { FloatingLayer } from '@/components/ui/floating';
-import { ON_BLACK } from '@/components/ui/media-controls';
+import { MediaButton, ON_BLACK } from '@/components/ui/media-controls';
 import { useFillsWindow } from '@/hooks/use-fills-window';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { cn } from '@/lib/utils';
@@ -15,8 +15,10 @@ import type { Spoken } from '@/sift/captions';
 import { thumbnail } from '@/sift/card';
 import { ClaimNote } from '@/sift/player/claim-note';
 import { Controls, type MenuName } from '@/sift/player/controls';
+import { MiniPlayer } from '@/sift/player/mini';
 import { lightOf, usePlayer, type Player, type Segment } from '@/sift/player/player';
 import { useMediaSession } from '@/sift/player/session';
+import type { useSheet } from '@/sift/player/sheet';
 import { ShortcutList, shortcutsOf, useShortcuts } from '@/sift/player/shortcuts';
 import { Captions, Failed, hasSubstitute, Said, SegmentNote, SoundOff, Substitute, SubstituteNote, Waiting } from '@/sift/player/stage';
 import { Surface } from '@/sift/player/surface';
@@ -26,6 +28,7 @@ const NARROW = 640;
 /** In full screen the controls go away after this long without a movement. */
 const IDLE = 2600;
 const NO_CLAIMS: Claim[] = [];
+const NO_SHORTCUTS: ReturnType<typeof shortcutsOf> = [];
 
 /** Whether an element is narrower than `width`. */
 function useNarrow(element: HTMLElement | null, width: number): boolean {
@@ -63,9 +66,13 @@ interface VideoPlayerProps {
   onSave: () => void;
   /** Told when the player covers the whole window. */
   onFull: (full: boolean) => void;
+  /** The image has all of the window, and nothing lies on it. */
+  floats: boolean;
+  /** On a phone, what brings the player down and up again. */
+  sheet: (ReturnType<typeof useSheet> & { mini: boolean; moving: boolean; close: () => void }) | null;
 }
 
-export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: VideoPlayerProps) {
+export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, floats, sheet }: VideoPlayerProps) {
   const [region, setRegion] = useState<HTMLElement | null>(null);
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [help, setHelp] = useState(false);
@@ -86,7 +93,14 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
   const substitute = video !== null && hasSubstitute(video, failure);
   const noCaptions = spoken.lines !== null && spoken.lines.length === 0;
 
+  const mini = sheet?.mini ?? false;
+  const away = mini && !sheet!.moving;
+  const bare = mini || floats;
+
   useEffect(() => onFull(full), [full, onFull]);
+  useEffect(() => {
+    if (mini && full) leave();
+  }, [mini, full, leave]);
   useEffect(() => setStopped(false), [id, failure]);
 
   useEffect(() => {
@@ -129,7 +143,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
     save: onSave,
     help: () => setHelp(true),
   });
-  useShortcuts(shortcuts, () => {
+  useShortcuts(mini ? NO_SHORTCUTS : shortcuts, () => {
     if (full) leave();
     return full;
   });
@@ -165,8 +179,18 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
       onClick={giveBackFocus}
     >
       <FloatingLayer container={full ? region : null}>
-        <div className={cn('relative w-full overflow-hidden', full ? 'min-h-0 flex-1' : 'mx-auto aspect-video max-h-[var(--stage-height)]')}>
-          <div className="absolute inset-0" style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
+        <div
+          ref={sheet?.setImage}
+          className={cn(
+            'relative overflow-hidden',
+            full ? 'min-h-0 w-full flex-1' : 'mx-auto aspect-video',
+            // As wide as the image itself, which is all that the mini player shows.
+            !full && (sheet ? 'z-20 w-[min(100%,calc(var(--stage-height)*16/9))]' : 'max-h-[var(--stage-height)] w-full'),
+            mini && 'pointer-events-none',
+            floats && 'visible fixed inset-0 z-20 !size-full !transform-none !transition-none',
+          )}
+        >
+          <div className={cn('absolute inset-0', floats && 'bg-black')} style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
             {poster && (listening || !drawn) && !substitute && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />
@@ -174,24 +198,40 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull }: V
             <div ref={player.attach} className={cn('absolute inset-0 [&>video]:size-full [&>video]:object-contain', !drawn && 'opacity-0')} />
           </div>
           {listening && <Headphones aria-hidden="true" className="absolute inset-0 m-auto size-16 text-white/80" />}
-          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} />
+          <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} pull={sheet?.pull ?? null} />
           {video && (
             <>
-              <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
-              <Waiting player={player} card={video} />
-              <SegmentNote player={player} raised={full && !idle} />
-              {!failure && !idle && <SoundOff player={player} always={narrow} />}
-              {!failure && <ClaimNote key={video.id} player={player} claims={claims} />}
+              {!bare && (
+                <>
+                  <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
+                  <Waiting player={player} card={video} />
+                  <SegmentNote player={player} raised={full && !idle} />
+                  {!failure && <ClaimNote key={video.id} player={player} claims={claims} />}
+                </>
+              )}
               {failure && !substitute && <Failed player={player} card={video} failure={failure} />}
               {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}
             </>
           )}
+          {!bare && !idle && (
+            <div className="absolute left-2 top-2 flex gap-2 sm:left-3 sm:top-3">
+              {sheet && (
+                <MediaButton label="Minimize" onClick={sheet.minimise} className={ON_BLACK.box}>
+                  <ChevronDown />
+                </MediaButton>
+              )}
+              {video && !failure && <SoundOff player={player} always={narrow} />}
+            </div>
+          )}
           <Said player={player} />
         </div>
+        {sheet && (
+          <MiniPlayer player={player} video={video} hidden={!mini && !sheet.moving} passive={failure !== null} hold={sheet.hold} onExpand={sheet.expand} onClose={sheet.close} setBar={sheet.setBar} />
+        )}
         {video && substitute && failure ? (
-          <SubstituteNote player={player} card={video} failure={failure} stopped={stopped} />
+          !away && <SubstituteNote player={player} card={video} failure={failure} stopped={stopped} />
         ) : (
-          <div className={cn(full ? cn(ON_BLACK.over, 'absolute inset-x-0 bottom-0 pt-10 transition-opacity duration-200') : ON_BLACK.bar, idle && 'pointer-events-none opacity-0')}>
+          <div className={cn(full ? cn(ON_BLACK.over, 'absolute inset-x-0 bottom-0 pt-10 transition-opacity duration-200') : ON_BLACK.bar, idle && 'pointer-events-none opacity-0', away && 'invisible')}>
             {video && (
               <Controls
                 player={player}

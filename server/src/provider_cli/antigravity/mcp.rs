@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
+use super::mcp_signin::SignIns;
 use super::{plugins, Antigravity};
 use crate::provider_cli::mcp::{
     check_id, comes_with_a_plugin, entries, not_defined, object_at, unknown_place, Action, Mcp, McpPlace, McpSignIn, Server,
@@ -35,6 +36,10 @@ impl Mcp for Antigravity {
             server.actions = vec![Action::Switch, Action::Remove];
         }
         servers.extend(plugins::servers(site));
+        let sign_ins = SignIns::of(&site.folder);
+        for server in &mut servers {
+            sign_ins.offer(server);
+        }
         Ok(servers)
     }
 
@@ -50,7 +55,7 @@ impl Mcp for Antigravity {
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if config.get("type").is_some_and(|kind| kind == "sse" || kind == "ws") {
-            return Err("Antigravity connects to a remote MCP server only over streamable HTTP.".into());
+            return Err("Antigravity CLI connects to a remote MCP server only over streamable HTTP.".into());
         }
         let mut entry = Map::new();
         for (key, value) in config.iter().filter(|(key, _)| *key != "type") {
@@ -85,8 +90,8 @@ impl Mcp for Antigravity {
 
     fn changed(&self) {}
 
-    fn sign_in(&self) -> Support<dyn McpSignIn> {
-        Support::No("Run /mcp in Antigravity's terminal to sign in to an MCP server.")
+    fn sign_in(&self) -> Support<McpSignIn> {
+        Support::Yes(&McpSignIn::Code(&Antigravity))
     }
 }
 

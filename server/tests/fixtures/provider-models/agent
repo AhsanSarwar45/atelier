@@ -8,6 +8,8 @@
  * announces its commands again, as an agent may at any time. Every process and
  * prompt is written to `<dir>/agent.log`, where `<dir>` is the CLI's folder.
  *
+ * While `<dir>/signed-out` exists it opens no new conversation.
+ *
  * A model is a name, or `{ value, resolvedModel, name }` where the row is an alias
  * for an exact model. Like the real adapters, the agent takes either spelling
  * when a model is set, and answers with the row's own value. The exact model a
@@ -53,6 +55,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     case 'initialize':
       return answer({ protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, promptCapabilities: {}, sessionCapabilities: { close: {}, resume: {} } } });
     case 'session/new': {
+      if (existsSync(join(dir, 'signed-out'))) return say({ id, error: { code: -32000, message: 'Authentication required' } });
       made += 1;
       const sessionId = `thread-${process.pid}-${made}`;
       log({ event: 'new', sessionId });

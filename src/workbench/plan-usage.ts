@@ -49,8 +49,8 @@ export interface PlanCredits {
   used: number | null;
   limit: number | null;
   currency: string | null;
-  /** How many are left, where the provider counts them. */
-  left: number | null;
+  /** How many are left, where they are counted and not spent as money. */
+  remaining: number | null;
 }
 
 /** What the machine's own record says the spend went on. */
@@ -156,12 +156,12 @@ export function moneyReads(amount: number, currency: string | null): string {
   return amount.toFixed(2);
 }
 
-/** What is known of the credits: `Off`, `20% used · $4.00 of $20.00`, `1,234 credits left`. */
-export function creditsRead({ enabled, percent, used, limit, currency, left }: PlanCredits): string {
+/** What is known of the credits: `Off`, `20% used · $4.00 of $20.00`, `1,234 left`. */
+export function creditsRead({ enabled, percent, used, limit, currency, remaining }: PlanCredits): string {
   const parts = [
     enabled ? percent !== null && `${percentReads(percent)} used` : 'Off',
     enabled && limit !== null && `${moneyReads(used ?? 0, currency)} of ${moneyReads(limit, currency)}`,
-    left !== null && `${left.toLocaleString('en-US')} ${left === 1 ? 'credit' : 'credits'} left`,
+    remaining !== null && `${remaining.toLocaleString('en-US')} left`,
   ].filter(Boolean);
   return parts.join(' · ') || 'Available';
 }

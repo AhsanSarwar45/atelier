@@ -110,9 +110,8 @@ pub fn parse(input: &str, now: DateTime<Local>) -> Query {
         match key {
             "project" | "proj" | "repo" => query.projects.push(piece.value.clone()),
             "provider" | "with" => {
-                let named = piece.value.to_ascii_lowercase();
-                let known = provider_cli::all().iter().find(|cli| cli.about().aliases.contains(&named.as_str()));
-                query.providers.push(known.map_or(named, |cli| cli.about().id.to_string()));
+                let known = provider_cli::called(&piece.value);
+                query.providers.push(known.map_or_else(|| piece.value.to_ascii_lowercase(), |cli| cli.about().id.to_string()));
             }
             "from" | "origin" | "started" => match piece.value.to_ascii_lowercase().as_str() {
                 "app" | "atelier" | "here" => query.origins.push("app".to_string()),

@@ -163,6 +163,8 @@ const TERMINAL_SHELL: &str = "terminal.shell";
 pub struct Database {
     /// The project whose agent guidance changed, or all projects for global settings.
     pub(crate) guidance_changes: tokio::sync::broadcast::Sender<Option<std::path::PathBuf>>,
+    /// The phones listening for notifications now.
+    pub(crate) phones: crate::push::phones::Phones,
     conn: Mutex<Connection>,
 }
 
@@ -233,6 +235,7 @@ impl Database {
         let conn = Connection::open(&db_path)?;
         let db = Self {
             guidance_changes: tokio::sync::broadcast::channel(64).0,
+            phones: Default::default(),
             conn: Mutex::new(conn),
         };
         db.init_schema()?;
@@ -244,6 +247,7 @@ impl Database {
         let conn = Connection::open_in_memory()?;
         let db = Self {
             guidance_changes: tokio::sync::broadcast::channel(64).0,
+            phones: Default::default(),
             conn: Mutex::new(conn),
         };
         db.init_schema()?;

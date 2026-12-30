@@ -18,11 +18,13 @@ const USAGE_LIMITS: Related = { page: 'limits', label: 'Usage limits' };
 const SIFT_AI: Related = { page: 'sift', tab: 'ai', label: 'Sift AI', icon: 'Sift' };
 const WATCHERS: Related = { page: 'watchers', label: 'Watchers' };
 const SKILLS: Related = { page: 'library', tab: 'skill', label: 'Skills' };
+const ANDROID_APP: Related = { page: 'android-app', label: 'Android app' };
 const TASK_TYPES: Related = { page: 'task-types', tab: 'types', label: 'Task types' };
 
 /** By page, or by `page/tab`. */
 const APP: Record<string, Related[]> = {
-  notifications: [{ page: 'sift', tab: 'general', find: 'Notify about high scores', label: 'Sift notifications', icon: 'Sift' }],
+  notifications: [ANDROID_APP, { page: 'sift', tab: 'general', find: 'Notify about high scores', label: 'Sift notifications', icon: 'Sift' }],
+  'android-app': [{ page: 'notifications', label: 'Notifications' }, { page: 'access', tab: 'remote', label: 'Remote access', icon: 'Access' }],
   accounts: [DEFAULT_AGENTS, USAGE_LIMITS],
   'default-agents': [{ page: 'accounts', label: 'Accounts' }, SIFT_AI],
   'library/skill': [TASK_TYPES],
@@ -31,6 +33,7 @@ const APP: Record<string, Related[]> = {
   'sift/general': [{ page: 'notifications', label: 'Notifications' }],
   'sift/ai': [USAGE_LIMITS, DEFAULT_AGENTS],
   limits: [SIFT_AI, WATCHERS],
+  'access/remote': [ANDROID_APP],
   updates: [{ page: 'accounts', label: 'Accounts' }],
 };
 const PROVIDER: Related[] = [{ page: 'accounts', label: 'Accounts' }, { page: 'library', tab: 'output_style', label: 'Output styles' }, { page: 'updates', find: 'Provider CLIs', label: 'Updates' }];

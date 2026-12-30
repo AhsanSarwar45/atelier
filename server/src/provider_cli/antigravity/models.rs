@@ -47,7 +47,7 @@ impl Models for Antigravity {
 
     fn switch(&self, account: &Path, _: Option<&str>, to: &str) -> Result<Switch, String> {
         if !is_gemini(to) {
-            return Err(format!("Atelier offers only Gemini models from Antigravity, so not {to}."));
+            return Err(format!("Atelier offers only Gemini models from Antigravity CLI, so not {to}."));
         }
         if to.starts_with(ORCHESTRATOR) {
             orchestrator(account)?;
@@ -83,7 +83,7 @@ fn orchestrator(account: &Path) -> Result<(), String> {
         let model = settings.get("orchestrator").and_then(|orchestrator| orchestrator[role].as_str()).unwrap_or_default().trim();
         if !model.is_empty() && !is_gemini(model) {
             return Err(format!(
-                "Atelier offers only Gemini models from Antigravity, and this account's {role} for the Orchestrator is {model}."
+                "Atelier offers only Gemini models from Antigravity CLI, and this account's {role} for the Orchestrator is {model}."
             ));
         }
     }

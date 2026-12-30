@@ -10,6 +10,8 @@
 # next.js
 /.next/
 /out/
+# built by scripts/android.sh
+/public/atelier.apk
 
 # production
 /build

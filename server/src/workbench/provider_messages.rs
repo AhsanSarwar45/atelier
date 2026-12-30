@@ -60,6 +60,9 @@ pub const CONVERSATION_IS_GONE: &str =
     "The provider no longer has this conversation, so it carries on in a fresh \
      one. Everything said above is still here, but the provider cannot read it.";
 
+/// The same, where Atelier has the chat's messages for the agent.
+pub const CONVERSATION_IS_RESTORED: &str = "The provider no longer has this conversation. Restored from Atelier's copy.";
+
 /// What a chat is doing, in the words of the condition standing over it.
 ///
 /// The server publishes this as a canonical `session.state` event. Live

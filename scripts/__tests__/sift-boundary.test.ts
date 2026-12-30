@@ -1,4 +1,4 @@
-/** Sift stays removable: scripts/sift-boundary.py names each use of it outside its own folders and the five allowed places. */
+/** Sift stays removable: scripts/sift-boundary.py names each use of it outside its own folders and the six allowed places. */
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,10 +24,10 @@ afterAll(() => rmSync(copy, { recursive: true, force: true }));
 describe('the boundary of Sift', () => {
   /// given: the repository
   /// when: the script reads it
-  /// then: it finds the five allowed uses and no other
+  /// then: it finds the six allowed uses and no other
   it('holds in this repository', () => {
     const { status, said } = check(ROOT);
-    expect(said).toMatch(/\b5 allowed uses\b/);
+    expect(said).toMatch(/\b6 allowed uses\b/);
     expect(status, said).toBe(0);
   });
 

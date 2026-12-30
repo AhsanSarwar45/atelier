@@ -432,6 +432,9 @@ pub struct SessionPatch {
     pub external_id: Option<Option<String>>,
     pub title: Option<Option<String>>,
     pub state: Option<String>,
+    /// Whether `state` comes from a turn that was cancelled: by Stop, or by a
+    /// message sent while it ran.
+    pub cancelled: bool,
     pub model: Option<Option<String>>,
     pub permission_mode: Option<String>,
     pub effort: Option<Option<String>>,
@@ -864,7 +867,7 @@ impl Store {
             values.push(SqlValue::Text(provider));
         }
         if let Some(state) = patch.state {
-            self.note_when_it_appeared(id, &state)?;
+            self.note_when_it_appeared(id, &state, patch.cancelled)?;
             sets.push("state = ?".to_string());
             values.push(SqlValue::Text(state));
         }
@@ -945,7 +948,13 @@ impl Store {
     /// the event's own: a replayed record carries the times of the day it was
     /// written, and a chat whose history is loaded at noon would otherwise tell
     /// the tray it had been waiting since last Tuesday.
-    fn note_when_it_appeared(&self, id: &str, state: &str) -> rusqlite::Result<()> {
+    ///
+    /// What was said and read is about one arrival, not about the state: a
+    /// chat that worked and is idle again has a new reply, so both are
+    /// cleared. A chat that was only started or opened again has no reply, and
+    /// neither does one whose turn was cancelled, so its idle state counts as
+    /// said and read.
+    fn note_when_it_appeared(&self, id: &str, state: &str, cancelled: bool) -> rusqlite::Result<()> {
         if !crate::workbench::notice::worth_announcing(state) {
             return Ok(());
         }
@@ -964,6 +973,18 @@ impl Store {
              VALUES (?1, ?2, ?3, ?2)
              ON CONFLICT(session_id) DO UPDATE SET since = ?2, since_state = ?3, updated_at = ?2",
             params![id, at, state],
+        )?;
+        let opening = matches!(was.as_deref(), Some("starting" | "dormant"));
+        let heard = if (opening || cancelled) && crate::workbench::notice::is_an_update(state) {
+            Some(state)
+        } else if !opening && was.as_deref().is_some_and(super::status::is_active) {
+            None
+        } else {
+            return Ok(());
+        };
+        self.connection.execute(
+            "UPDATE session_notice SET read_state = ?2, announced_state = ?2 WHERE session_id = ?1",
+            params![id, heard],
         )?;
         Ok(())
     }
@@ -3304,13 +3325,56 @@ fn belongs_to_its_project(
     /// The items of a page, in the words this build uses.
     fn as_now(&self, session_id: &str, rows: Vec<(i64, Value)>) -> rusqlite::Result<Vec<Value>> {
         let provider = self.provider_of(session_id)?;
-        Ok(rows
+        let mut items: Vec<Value> = rows
             .into_iter()
             .map(|(_, mut item)| {
                 crate::provider_cli::stored(&provider, &mut item);
                 item
             })
-            .collect())
+            .collect();
+        // Backfill missing timestamps on legacy message rows from the message table.
+        let missing_ids: Vec<&str> = items
+            .iter()
+            .filter(|item| {
+                item["kind"] == "message"
+                    && item.get("at").and_then(Value::as_i64).unwrap_or_default() <= 0
+            })
+            .filter_map(|item| item["id"].as_str())
+            .collect();
+        if !missing_ids.is_empty() {
+            let mut times = HashMap::new();
+            let ids_json = serde_json::to_string(&missing_ids).map_err(json_error)?;
+            let mut query = self.connection.prepare_cached(
+                "SELECT message_id, at FROM message
+                 WHERE session_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))",
+            )?;
+            let found = query.query_map(params![session_id, ids_json], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for entry in found {
+                let (message_id, at) = entry?;
+                if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&at) {
+                    let ms = parsed.timestamp_millis();
+                    if ms > 0 {
+                        times.insert(message_id, ms);
+                    }
+                }
+            }
+            for item in &mut items {
+                if item["kind"] == "message"
+                    && item.get("at").and_then(Value::as_i64).unwrap_or_default() <= 0
+                {
+                    if let Some(ms) = item["id"].as_str().and_then(|id| times.get(id)).copied() {
+                        item["at"] = json!(ms);
+                    } else if let Some(written) =
+                        item.get("writtenAt").and_then(Value::as_i64).filter(|ms| *ms > 0)
+                    {
+                        item["at"] = json!(written);
+                    }
+                }
+            }
+        }
+        Ok(items)
     }
 
     /// A fixed-size page of complete visible transcript items, in reading order.

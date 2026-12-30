@@ -15,7 +15,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::provider_cli::{self, capabilities::Settings, describe, files::INSTRUCTIONS, CliAdapter};
+use crate::provider_cli::{self, describe, files::INSTRUCTIONS, CliAdapter};
 
 /// The providers that can do what a control needs, by the name `providers.list`
 /// has for it.
@@ -53,6 +53,7 @@ const SECTIONS: &[Place] = &[
     ("terminal", "Terminal", "terminal shell", &["terminal", "shell"], "general&find=Terminal"),
     ("tags", "Project tags", "project tags", &["tags", "tag", "labels"], "general&find=Project%20tags"),
     ("notifications", "Notifications", "notifications and devices", &["notification", "notifications", "alerts", "push", "device", "sound"], "notifications"),
+    ("android-app", "Android app", "installing Atelier on an Android phone", &["android", "android app", "phone app", "mobile app", "apk", "install app", "switch server"], "android-app"),
     ("accounts", "Accounts", "provider accounts", &["account", "accounts", "profile", "provider sign in", "default account"], "accounts"),
     ("default-agents", "Default agents", "the agents of new chats, workers, chat search and commit messages", &["default agent", "default agents", "new chats", "workers", "default model"], "default-agents"),
     ("search", "Chat search", "the agent that answers AI chat search", &["search", "ai search", "chat search"], "default-agents&find=Chat%20search"),
@@ -61,7 +62,7 @@ const SECTIONS: &[Place] = &[
     (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"], "library&tab=files"),
     ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"], "task-types"),
     ("watchers", "Watchers", "watcher presets", &["watcher", "watchers", "watcher preset", "judge"], "watchers"),
-    ("sift", "Sift", "Sift, its accounts, agents and points", &["sift", "videos", "youtube", "bilibili", "scoring"], "sift"),
+    ("sift", "Sift", "Sift, its accounts, agents and points", &["sift", "videos", "youtube", "bilibili", "rutube", "scoring"], "sift"),
     ("limits", "Usage limits", "resuming chats after a usage limit", &["usage limit", "limits", "resume", "rate limit"], "limits"),
     ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"], "storage"),
     ("memory", "Memory limit", "memory limit", &["memory", "memory limit", "ram"], "storage&tab=memory"),
@@ -142,13 +143,13 @@ fn action(id: &str, label: &str, actor: &str, command: &str) -> Value {
 }
 
 /// A provider's settings page.
-fn page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
+fn page(cli: &dyn CliAdapter) -> Section {
     let about = cli.about();
     let mut words: Vec<String> = [about.id, about.name, about.cli_name].iter().chain(about.aliases).map(|word| word.to_lowercase()).collect();
     words.dedup();
     words.extend(on_the_page(cli).iter().map(|what| what.to_lowercase()));
     words.extend(["hooks", "permissions"].map(str::to_string));
-    page_named(about.id, settings.page(), &joined(&on_the_page(cli)), words)
+    page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
 }
 
 fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -156,10 +157,11 @@ fn page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> 
 }
 
 /// A provider's page in the settings of a project.
-fn project_page(cli: &dyn CliAdapter, settings: &dyn Settings) -> Section {
-    let mut words = vec![format!("project {}", cli.about().name.to_lowercase())];
+fn project_page(cli: &dyn CliAdapter) -> Section {
+    let about = cli.about();
+    let mut words = vec![format!("project {}", about.name.to_lowercase())];
     words.extend(on_the_page(cli).iter().map(|what| format!("project {}", what.to_lowercase())));
-    project_page_named(cli.about().id, settings.page(), &joined(&on_the_page(cli)), words)
+    project_page_named(about.id, about.name, &joined(&on_the_page(cli)), words)
 }
 
 fn project_page_named(id: &'static str, page: &str, parts: &str, words: Vec<String>) -> Section {
@@ -203,8 +205,8 @@ fn optional_param(name: &str) -> Value {
 
 /// Every control, as `atelier app controls --json` prints it.
 pub fn list() -> Vec<Value> {
-    let pages = |of: fn(&dyn CliAdapter, &dyn Settings) -> Section| {
-        provider_cli::all().iter().filter_map(|cli| Some(of(*cli, cli.settings().yes()?))).collect()
+    let pages = |of: fn(&dyn CliAdapter) -> Section| {
+        provider_cli::all().iter().filter(|cli| cli.settings().yes().is_some()).map(|cli| of(*cli)).collect()
     };
     controls(&Providers {
         pages: pages(page),

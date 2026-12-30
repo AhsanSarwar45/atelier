@@ -85,7 +85,7 @@ export interface MachineRow {
   /** What the kind's switch is called in the filter, when its provider named it. */
   label?: string;
   rank: NoteRank;
-  lines: { text: string; body: string | null }[];
+  lines: { text: string; body: string | null; at?: number }[];
   /** Whether the run ends on a notice whose condition still stands. */
   current: boolean;
 }
@@ -181,7 +181,7 @@ export function drawnRows(
       last.family === line.family &&
       last.audience === line.audience
     ) {
-      last.lines.push({ text: line.text, body: line.body });
+      last.lines.push({ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) });
       last.current = current.has(item.id);
       continue;
     }
@@ -193,7 +193,7 @@ export function drawnRows(
       kind: line.kind,
       ...(line.label ? { label: line.label } : {}),
       rank: line.rank,
-      lines: [{ text: line.text, body: line.body }],
+      lines: [{ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) }],
       current: current.has(item.id),
     });
   }
@@ -218,7 +218,9 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
   rank: NoteRank;
   text: string;
   body: string | null;
+  at?: number;
 } | null {
+  const at = typeof item.at === 'number' && Number.isFinite(item.at) && item.at > 0 ? item.at : undefined;
   if (item.kind === 'provider_message') {
     const signal = item.signal;
     if (signal.phase !== 'active') return null;
@@ -227,7 +229,7 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
     if (signal.kind === 'authentication' && current && !current.has(item.id)) {
       return {
         id: item.id, family: 'background', audience: 'machine', kind: 'provider/authentication',
-        rank: 'note', text: 'Sign-in was required', body: signal.detail ?? null,
+        rank: 'note', text: 'Sign-in was required', body: signal.detail ?? null, at,
       };
     }
     const family: MachineFamily = signal.severity === 'blocking' ? 'stopped'
@@ -241,17 +243,18 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
       rank: 'note',
       text: providerMessageReads(signal, Intl.DateTimeFormat().resolvedOptions().timeZone),
       body: signal.detail ?? null,
+      at,
     };
   }
   // The provider's program talking in one of the chat's own voices. Its adapter
   // marked the message, so nothing is guessed from how the words read here.
   if (item.kind === 'message' && item.machine) {
     const { family, audience, kind, label, rank, text, body } = item.machine;
-    return { id: item.id, family, audience, kind, label, rank, text, body };
+    return { id: item.id, family, audience, kind, label, rank, text, body, at };
   }
   if (item.kind === 'note') {
     const { id, family, audience, noteKind, label, rank, text, body } = item;
-    return { id, family, audience, kind: noteKind, label, rank, text, body };
+    return { id, family, audience, kind: noteKind, label, rank, text, body, at };
   }
   if (item.kind === 'notice') {
     const family = item.family ?? 'background';
@@ -264,6 +267,7 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
       rank: 'note',
       text: item.text,
       body: null,
+      at,
     };
   }
   return null;

@@ -29,7 +29,7 @@ fn text(out: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
-fn controls() -> Vec<Value> {
+pub(crate) fn controls() -> Vec<Value> {
     let out = run(&["app", "controls", "--json"]);
     assert!(out.status.success(), "atelier app controls --json failed: {}", text(&out));
     serde_json::from_slice::<Value>(&out.stdout).expect("the control list is JSON")
@@ -112,10 +112,10 @@ fn every_settings_section_is_a_control_that_links_to_its_page() {
 fn a_providers_section_is_called_what_its_settings_page_is() {
     let all = controls();
     for (id, title, summary) in [
-        ("section.claude", "Claude Code", "Settings for Claude Code's defaults, MCP servers and plugins for each account"),
-        ("section.codex", "Codex", "Settings for Codex's defaults, MCP servers and plugins for each account"),
-        ("project-section.claude", "Project Claude Code", "Settings for the project's Claude Code defaults, MCP servers and plugins"),
-        ("project-section.codex", "Project Codex", "Settings for the project's Codex defaults, MCP servers and plugins"),
+        ("section.claude", "Claude", "Settings for Claude's defaults, MCP servers and plugins for each account"),
+        ("section.codex", "ChatGPT", "Settings for ChatGPT's defaults, MCP servers and plugins for each account"),
+        ("project-section.claude", "Project Claude", "Settings for the project's Claude defaults, MCP servers and plugins"),
+        ("project-section.codex", "Project ChatGPT", "Settings for the project's ChatGPT defaults, MCP servers and plugins"),
     ] {
         let one = control(&all, id);
         assert_eq!((&one["title"], &one["summary"]), (&title.into(), &summary.into()), "{id}");

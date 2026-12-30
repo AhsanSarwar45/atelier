@@ -511,19 +511,15 @@ async fn begin(state: &WorkbenchState, flow: &Workflow, run: &mut Run) -> Result
         ("provider".into(), json!(agent.provider)),
         ("title".into(), json!(title)),
         ("cwd".into(), json!(cwd)),
-        ("from".into(), super::tell::from("workflow", "Started by a workflow")),
     ]);
     for (key, value) in [("profileId", &agent.profile_id), ("model", &agent.model), ("effort", &agent.effort)] {
         if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
             fields.insert(key.into(), json!(value));
         }
     }
-    let reply = state
-        .registry
-        .execute(&Command { kind: CommandKind::SessionStart, fields })
+    let reply = super::start_unattended(state, fields)
         .await
         .map_err(|error| format!("The chat for {title} could not be started: {error}"))?;
-    state.publish_external_sessions().await;
     if reply["id"].as_str() != Some(session.as_str()) {
         return Err(format!("The chat for {title} came back without its id: {reply}"));
     }

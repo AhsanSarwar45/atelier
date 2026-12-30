@@ -21,20 +21,26 @@ finding: at most 45 words, in neutral words: the figures or words that the prima
 links: up to 5 pages, those that decide the claim first. Give the page that you opened, not a search page.
 - title: the title that the page or document states, in English, and who published it when the title does not say so. At most 15 words. Never a file name or an address.
 - type: what the page IS for this claim. The same type for the same work, whatever the country, the side, the fame or the reputation.
-  data: counts, measurements, statistics, satellite or sensor data, or a survey with its questions and sample, published by the body that collected them.
+  data: counts, measurements, statistics, satellite or sensor data, or a survey with its questions and sample, from the body that collected them.
   document: the law, contract, court record, company filing, budget, or the record of what somebody said or decided, for a claim about exactly that: that it was written, decided, paid, signed or said.
-  statement: what a government, ministry, authority, court, company or organisation asserts about anything beyond its own acts: why something happened, what others did, how things are. Also in an official
-  report, testimony, white paper or press release, and also when it is very likely. It proves only that they said it. The same paper can be a document for one claim and a statement for another.
+  statement: what a government, ministry, authority, court, company or organisation asserts about anything beyond its own acts: why something happened, what others did, how things are. Also what it says of the
+  quality, results or sales of its own work or products, unless in accounts that the law makes it file. Also in an official report, interview, testimony, white paper or press release, and also when it is very likely. It proves only that they said it. The same paper can be a document for one claim and a statement for another.
   peer_reviewed: the page of a study in a peer-reviewed journal, for what that study itself found. You have to see the journal's name. When the page does not show that the journal is peer reviewed, look it up on
   the journal's or publisher's own site, or in an index of journals such as MEDLINE or DOAJ, the same way for every author and journal. The author's word for it is not enough: then it is not_peer_reviewed.
   estimate: figures calculated from data, with the inputs and the method published so that others can repeat it. An estimate in a research paper also has to be peer reviewed, or it is not_peer_reviewed.
   first_hand: people on what they themselves lived, saw or did, or footage of it. It proves that this happened, not how common it is: for a claim about a whole country or group it shows partly.
+  Somebody who speaks for a company, authority or organisation makes a statement.
   not_peer_reviewed: a preprint, working paper, think tank or company study, thesis, or a study whose review you cannot see.
   estimate_no_method: figures from experts, officials or institutes without a published method.
   rating: an index, ranking or score made from people's judgements, such as a democracy, freedom, corruption or happiness index, whoever publishes it and however it is calculated.
   report: a page that passes on what others found or said, also when it quotes the figure exactly.
   opinion: what somebody thinks, expects or recommends.
   When you are unsure between two types, take the one that is further from the origin.
+- published_by: who put this page or recording online. Answer it apart from the type.
+  maker: who measured, counted, decided, studied or lived it, on their own site or channel, in their own filing, or in their own post on a forum or network. A newspaper or magazine is the maker only of what it measured or filmed itself.
+  holder: a journal, register, court, library, archive or anyone else who gives the whole of it, unchanged and uncut: the full dataset, document, study or its abstract, or the full recording or transcript.
+  other: everybody else: an article, broadcast, blog, encyclopedia or repost that quotes, sums up, cuts or retells it, also when it quotes exactly, shows the chart or interviewed the person itself. Also a
+  selection made by somebody with an interest, such as a company's customer stories. Take this one when you are unsure. It is a lead: look for the original and give that page.
 - shows: supports (the primary source gives what the claim says), partly (true for a part, another time or place, or clearly smaller or larger), contradicts, or context (about the subject, but it does not decide the
   claim). Judge a claim as of the date of the video. Somebody's intention, blame and what is still to come cannot be measured: for those give what they rest on as context, unless a primary source really decides it.
 - basis: what makes it a primary source, as the page states it: who collected the data, when and how; the journal; who issued the document; the method; who speaks and what they saw. At most 25 words. An empty string for a report or an

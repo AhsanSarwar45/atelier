@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of public/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="256" android:viewportHeight="256">
+    <group android:pivotX="128" android:pivotY="128" android:scaleX="0.66" android:scaleY="0.66">
+        <path android:pathData="M128,42Q128,128 214,128Q128,128 128,214Q128,128 42,128Q128,128 128,42Z" android:fillColor="#ffffff" />
+        <path android:pathData="M199,34Q199,60 225,60Q199,60 199,86Q199,60 173,60Q199,60 199,34Z" android:fillColor="#ffffff" />
+    </group>
+</vector>

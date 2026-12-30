@@ -75,7 +75,7 @@ fn run_with(
     let launch = cli.launch(&Ask { program: installed, model, mode })?;
     let program = match bundled {
         Some(program) => program,
-        None => installed.ok_or_else(|| format!("{} is not installed.", cli.about().name))?.to_path_buf(),
+        None => installed.ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))?.to_path_buf(),
     };
     let mut run = Run::of(cli, program);
     run.args(launch.args).env(super::super::external::OWNER_ENV, super::super::external::owner_token());
@@ -116,7 +116,7 @@ pub async fn agent(
 }
 
 fn not_bundled(cli: &dyn CliAdapter) -> String {
-    format!("the bundled {} ACP adapter was not found", cli.about().name)
+    format!("the bundled {} ACP adapter was not found", cli.about().cli_name)
 }
 
 /// Whether a chat can start on a provider: the user's own program, and the
@@ -128,7 +128,7 @@ pub fn availability(cli: &dyn CliAdapter) -> Availability {
     let path = if let Some(None) = adapter { None } else { installed_at(cli) };
     let reason = match (&adapter, &path) {
         (Some(None), _) => Some(not_bundled(cli)),
-        (_, None) => Some(format!("the user-installed {} provider was not found", cli.about().name)),
+        (_, None) => Some(format!("{} is not installed.", cli.about().cli_name)),
         _ => None,
     };
     Availability { available: reason.is_none(), path, adapter: adapter.flatten(), reason, models: Vec::new() }
@@ -192,7 +192,7 @@ mod tests {
     /// What the bundled program is started with on an account.
     fn environment(cli: &'static dyn CliAdapter, installed: &str, account: &Account) -> HashMap<OsString, OsString> {
         let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new(installed)), None, None).unwrap();
-        run.unconfirmed_in_place(account)
+        run.unconfirmed(account)
             .unwrap()
             .blocking(Purpose::Agent)
             .get_envs()
@@ -268,7 +268,7 @@ mod tests {
         let gone = Added { id: "work".into(), name: "Work".into(), folder: "/no/such/folder".into(), person: None };
         for cli in driven() {
             let (run, _) = run_with(cli, Some("/bundled".into()), Some(Path::new("/provider")), None, None).unwrap();
-            let refused = run.unconfirmed_in_place(&Account::Added(gone.clone())).unwrap_err();
+            let refused = run.unconfirmed(&Account::Added(gone.clone())).unwrap_err();
             assert!(refused.contains("\"Work\""), "{refused}");
         }
     }

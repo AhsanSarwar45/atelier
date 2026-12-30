@@ -27,9 +27,10 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSource, SettingsScope } from '@/workbench/protocol';
+import { useMcpSignIn } from '@/workbench/mcp-sign-in';
+import type { Provider, McpElsewhere, McpPlace, McpServer, McpServerList, McpSignInStarted, McpSource, SettingsScope } from '@/workbench/protocol';
 import { ProviderCannot } from '@/workbench/provider-cannot';
-import { useProviderName } from '@/workbench/providers';
+import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
 
 function said(e: unknown): string {
@@ -239,7 +240,7 @@ export function McpServersPanel({
   /** Opens the plugin a server comes with on the Plugins tab. */
   onPlugin?: (plugin: string) => void;
 }) {
-  const name = useProviderName(provider);
+  const program = useProvider(provider)?.cliName ?? provider;
   const [open, setOpen] = useOpenItem(item, onItem);
   const [servers, setServers] = useState<McpServer[] | null>(null);
   const [places, setPlaces] = useState<McpPlace[]>([]);
@@ -276,15 +277,16 @@ export function McpServersPanel({
   }, []);
 
   const act = useCallback(
-    async (key: string, run: () => Promise<McpServerList | { started: boolean; url?: string }>, done?: string) => {
+    async (key: string, run: () => Promise<McpServerList | McpSignInStarted>, done?: string) => {
       setBusy(key);
       try {
         const r = await run();
         if ('servers' in r) {
           setServers(r.servers);
           setElsewhere(r.elsewhere ?? []);
-        }
-        else {
+        } else if (r.asksForCode) {
+          return;
+        } else {
           if (r.url) window.open(r.url, '_blank', 'noopener');
           setAttempt((n) => n + 1);
         }
@@ -297,6 +299,11 @@ export function McpServersPanel({
     },
     [toast],
   );
+  const signIn = useMcpSignIn((listed) => {
+    setServers(listed.servers);
+    setElsewhere(listed.elsewhere ?? []);
+    toast({ title: 'Signed in' });
+  });
 
   if (unread) return <ReadFailed what="The MCP servers could not be loaded." why={unread} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!servers) {
@@ -328,7 +335,7 @@ export function McpServersPanel({
         variant="outline"
         size="sm"
         disabled={busy !== null}
-        onClick={() => void act(key, () => sendCommand({ type: 'mcp.login', provider, ...wireScope(scope), id: s.id }), 'Sign-in opened in the browser')}
+        onClick={() => void act(key, () => signIn.start({ provider, ...wireScope(scope) }, s), 'Sign-in opened in the browser')}
         aria-label="Sign in"
         data-testid={`mcp-login-${s.id}`}
       >
@@ -387,6 +394,7 @@ export function McpServersPanel({
   return (
     <div className="space-y-4" data-testid={`mcp-servers-${provider}`}>
       {dialog}
+      {signIn.dialog}
       <SettingsGroup
         title="MCP servers"
         actions={
@@ -455,7 +463,7 @@ export function McpServersPanel({
                     </Badge>
                   )}
                   {s.duplicateOf && (
-                    <Tooltip label={`${name} runs ${s.duplicateOf} in its place`}>
+                    <Tooltip label={`${program} runs ${s.duplicateOf} in its place`}>
                       <Badge variant="outline" size="sm" data-testid={`mcp-duplicate-${s.id}`}>
                         Duplicate
                       </Badge>

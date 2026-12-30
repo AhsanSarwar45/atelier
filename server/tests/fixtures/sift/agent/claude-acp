@@ -1,7 +1,8 @@
 #!/usr/bin/env -S python3 -I
-"""A stand-in for Claude's chat adapter in the tests of Sift's video chats.
-It reports what it was given to world.py. Its reply names a time, and a prompt
-with "slowly" keeps it working for 30 seconds."""
+"""A stand-in for the chat adapters of Claude and Codex in the tests of Sift's
+video chats. It offers two models and two efforts, and reports what it was given
+to world.py. Its reply names a time, and a prompt with "slowly" keeps it working
+for 30 seconds. With the file ~/signed-out it starts no conversation."""
 import json
 import os
 import sys
@@ -11,6 +12,14 @@ import urllib.request
 
 OUT = threading.Lock()
 MODES = {"currentModeId": "default", "availableModes": [{"id": name, "name": name} for name in ("default", "acceptEdits", "bypassPermissions")]}
+COMMANDS = [{"name": "compact", "description": "Summarize the conversation"}]
+CHOICES = {"model": ("default", "haiku"), "effort": ("low", "high")}
+
+
+def options(chosen):
+    return [{"id": name, "name": name.capitalize(), "category": "thought_level" if name == "effort" else name, "type": "select",
+             "currentValue": chosen.get(name, values[0]), "options": [{"value": value, "name": value.capitalize()} for value in values]}
+            for name, values in CHOICES.items()]
 
 
 def say(message):
@@ -18,8 +27,9 @@ def say(message):
         print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
 
 
-# The folder each session was given to work in, as the adapter gets it.
+# The folder each session was given to work in, as the adapter gets it, and what was chosen for it.
 FOLDERS = {}
+CHOSEN = {}
 
 
 def tell(what, given):
@@ -46,13 +56,19 @@ for line in sys.stdin:
     if method == "initialize":
         say({"id": number, "result": {"protocolVersion": 1, "authMethods": [], "agentCapabilities": {
             "loadSession": True, "promptCapabilities": {"embeddedContext": True, "image": True}, "sessionCapabilities": {"list": {}, "resume": {}}}}})
+    elif method == "session/new" and os.path.exists(os.path.expanduser("~/signed-out")):
+        say({"id": number, "error": {"code": -32000, "message": "Authentication required"}})
     elif method == "session/new":
         session = f"sift-chat-{os.getpid()}-{number}"
         FOLDERS[session] = given["cwd"]
-        say({"id": number, "result": {"sessionId": session, "modes": MODES}})
+        say({"id": number, "result": {"sessionId": session, "modes": MODES, "configOptions": options({})}})
+        say({"method": "session/update", "params": {"sessionId": session, "update": {"sessionUpdate": "available_commands_update", "availableCommands": COMMANDS}}})
     elif method in ("session/load", "session/resume"):
         FOLDERS[given["sessionId"]] = given["cwd"]
-        say({"id": number, "result": {"modes": MODES}})
+        say({"id": number, "result": {"modes": MODES, "configOptions": options({})}})
+    elif method == "session/set_config_option":
+        CHOSEN.setdefault(given["sessionId"], {})[given["configId"]] = given["value"]
+        say({"id": number, "result": {"configOptions": options(CHOSEN[given["sessionId"]])}})
     elif method == "session/list":
         say({"id": number, "result": {"sessions": []}})
     elif method == "session/prompt":

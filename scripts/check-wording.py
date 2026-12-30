@@ -13,7 +13,7 @@ import pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT = ["src", "server/src", "server/tests", "server/assets", "tests", "machinery",
-           "scripts", "docs", "examples", "packaging", "reporting", "README.md",
+           "scripts", "android", "docs", "examples", "packaging", "reporting", "README.md",
            "RELEASE.md", ".atelier"]
 SKIP = re.compile(r"^(docs/copy-audit\.md|scripts/wording/.*|scripts/check-wording\.py|README-ru\.md)$"
                   r"|\.(png|jpe?g|gif|webp|ico|lock|svg|woff2?|db|gz|zip|wasm)$")

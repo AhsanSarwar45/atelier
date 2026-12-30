@@ -39,7 +39,10 @@ async fn a_note_this_server_sends_is_one_the_push_service_accepts() {
         body: "A chat needs input.".to_string(),
         href: "/workbench".to_string(),
         tag: None,
+        at: chrono::Utc::now().to_rfc3339(),
+        kind: "permission".to_string(),
         needs_action: true,
+        in_tray: false,
     };
 
     let sent = push::deliver(&db, &http, &note)

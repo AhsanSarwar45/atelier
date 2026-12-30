@@ -352,9 +352,17 @@ fn told(provider: &str, kind: Option<FailureKind>, message: &str) -> Failure {
         Some(Kind::Network | Kind::Overloaded) => FailureKind::Offline,
         _ => FailureKind::Failed,
     });
+    let name = provider_cli::name_of(provider);
+    let said: String = message.chars().take(2_000).collect();
     Failure {
         kind,
-        message: if message.is_empty() { format!("{} stopped without an answer.", provider_cli::name_of(provider)) } else { message.chars().take(2_000).collect() },
+        message: match kind {
+            // Its own words can name a command of its terminal, or nothing to do.
+            FailureKind::SignedOut if said.is_empty() => format!("{name} is signed out. Sign in to it again."),
+            FailureKind::SignedOut => format!("{}. Sign in to {name} again.", said.trim_end_matches('.')),
+            _ if said.is_empty() => format!("{name} stopped without an answer."),
+            _ => said,
+        },
         resets: read.filter(|_| kind == FailureKind::UsageLimit).and_then(|read| read.resets).map(|resets| resets.time()),
     }
 }

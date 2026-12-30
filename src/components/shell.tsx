@@ -17,7 +17,7 @@ import { createContext, forwardRef, useContext, useEffect, useState, type ReactN
 
 import Link from 'next/link';
 
-import { Menu, Settings, SquareTerminal } from 'lucide-react';
+import { ArrowLeftRight, Menu, Settings, Smartphone, SquareTerminal } from 'lucide-react';
 
 import { GlobalSettingsButton } from '@/components/global-settings-button';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { watchKeyboard } from '@/lib/keyboard-inset';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { SiftLink, SiftMenuItem } from '@/sift/menu';
+import { switchServer, useAndroidAppOffer, useInsideAndroidApp } from '@/workbench/android-app';
 import { useTerminalShells } from '@/workbench/terminal-shells';
 
 interface Slot {
@@ -70,6 +72,12 @@ function TerminalButton() {
   return <ToolButton icon={<SquareTerminal />} label="Terminal" onClick={show} data-testid="open-terminal" />;
 }
 
+/** Only in the Android app: a browser has an address bar. */
+function SwitchServerButton() {
+  if (!useInsideAndroidApp()) return null;
+  return <ToolButton icon={<ArrowLeftRight />} label="Switch server" onClick={switchServer} data-testid="switch-server" />;
+}
+
 /** The links to the app's own pages, for every bar. */
 export function AppLinks() {
   return <SiftLink />;
@@ -86,6 +94,8 @@ export function AppLinks() {
  */
 function ShellMenu({ settings, pages }: { settings: string; pages: boolean }) {
   const { show } = useTerminalShells();
+  const insideApp = useInsideAndroidApp();
+  const offersApp = useAndroidAppOffer();
   return (
     <HamburgerMenu data-testid="shell-menu" contentTestId="shell-menu-items" className="w-44">
       {pages && <SiftMenuItem />}
@@ -97,6 +107,18 @@ function ShellMenu({ settings, pages }: { settings: string; pages: boolean }) {
           <Settings aria-hidden="true" /> Settings
         </Link>
       </DropdownMenuItem>
+      {offersApp && (
+        <DropdownMenuItem asChild data-testid="shell-menu-install-app">
+          <Link href="/settings?section=android-app">
+            <Smartphone aria-hidden="true" /> Install app
+          </Link>
+        </DropdownMenuItem>
+      )}
+      {insideApp && (
+        <DropdownMenuItem data-testid="shell-menu-switch-server" onSelect={switchServer}>
+          <ArrowLeftRight aria-hidden="true" /> Switch server
+        </DropdownMenuItem>
+      )}
     </HamburgerMenu>
   );
 }
@@ -123,6 +145,7 @@ export function ShellLinks({
       <div className="hidden items-center gap-1 md:flex">
         {pages && <AppLinks />}
         <TerminalButton />
+        <SwitchServerButton />
         <GlobalSettingsButton href={settings} />
       </div>
       <div className="md:hidden">
@@ -222,10 +245,11 @@ export function Shell({
   const [node, setNode] = useState<HTMLElement | null>(null);
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [trail, setTrail] = useState<HTMLElement | null>(null);
+  const bars = useWindowEdge();
 
   return (
     <ShellFrame>
-      <div data-shell-bar data-testid="project-bar" className={cn(BAR, barClassName)}>
+      <div ref={tabs || toolbar ? undefined : bars} data-shell-bar data-testid="project-bar" className={cn(BAR, barClassName)}>
         {bar}
         <ShellLinks />
       </div>
@@ -235,6 +259,7 @@ export function Shell({
           bar, so the count above holds. */}
       {(tabs || toolbar) && (
         <div
+          ref={bars}
           data-shell-bar
           data-testid="tab-bar"
           className={cn(BAR, 'h-auto min-h-12 flex-wrap py-1 sm:h-12 sm:flex-nowrap sm:py-0')}

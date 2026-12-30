@@ -283,7 +283,7 @@ impl Exchange {
         if let Some(failed) = failure::ended(result, &heard.text) {
             heard.failed = Some(Failed { kind: None, message: failed.text });
         } else if result["stopReason"] == "refusal" {
-            heard.failed = Some(Failed { kind: Some(FailureKind::Refused), message: "Antigravity refused to answer.".into() });
+            heard.failed = Some(Failed { kind: Some(FailureKind::Refused), message: "Gemini refused to answer.".into() });
         } else if self.schema {
             heard.answer = json_in(&heard.text);
         }

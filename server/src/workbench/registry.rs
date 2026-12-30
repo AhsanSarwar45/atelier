@@ -3,10 +3,9 @@
 mod place;
 mod plans;
 mod questions;
-pub(crate) use questions::is_from_the_user;
 mod reload;
 use place::{Driver, Over, Unanswered};
-use reload::{ReloadReason, ReloadState};
+use reload::ReloadState;
 
 use super::actor::ChatDb;
 use super::agent_files::{self, AgentFiles};
@@ -22,6 +21,7 @@ use super::protocol::{Command, CommandKind, Event};
 use super::provider_settings;
 use super::screen_check::{self, StoredCapture, StoredComparison};
 use crate::provider_cli::capabilities::Steer;
+use crate::provider_cli::mcp::McpSignIn;
 use crate::provider_cli::plugins::Origin;
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, Site, Standing};
 use serde_json::{json, Value};
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::sync::{broadcast, mpsc, oneshot, RwLock};
 
 /// One process-level ownership reading, classified at the registry boundary.
 ///
@@ -472,16 +472,10 @@ async fn drain_queue(
     let Some(driver) = drivers.read().await.get(session_id).filter(|d| !d.is_closed() && !d.is_starting()).cloned()
     else { return };
     if driver.reload != ReloadState::Ready && session.state != "waiting_for_agents" {
-        // Postponed, it first asks for the state of the keyring, which can take
-        // seconds. What is queued does not wait for that.
-        let postponed = driver.reload == ReloadState::Postponed;
-        let queue_first = postponed && session.state == "idle" && database.queued_messages(session_id.to_string()).await.is_ok_and(|queued| !queued.is_empty());
-        if !super::status::is_active(&session.state) && !queue_first {
+        if !super::status::is_active(&session.state) {
             let _ = driver.send(DriverRequest::Settled);
         }
-        if !postponed {
-            return;
-        }
+        return;
     }
     // Only a finished turn drains the queue. A chat that stopped, failed or
     // went to sleep did not finish its turn, and sending the user's next
@@ -689,6 +683,10 @@ pub struct WorkbenchRegistry {
     /// connection: a person who reloads the page mid-sign-in should find the
     /// same code waiting, not a new one (signin.rs).
     signins: Arc<super::signin::SignIns>,
+    /// The same for the MCP servers whose page gives a code.
+    mcp_sign_ins: Arc<super::mcp_sign_ins::McpSignIns>,
+    /// Told of every account that was just signed in or out.
+    logins: broadcast::Sender<LoginChange>,
     /// How many drivers of this process each chat has, from the launch until
     /// its stretch has been handed back — longer than the drivers map holds
     /// one, which releases before the process is closed and done writing.
@@ -705,6 +703,14 @@ pub struct WorkbenchRegistry {
     queued: QueuedNotes,
     /// The answers on their way to a chat (`answer_question`).
     answering: questions::Answering,
+}
+
+/// An account that was just signed in or out.
+#[derive(Clone, Debug)]
+pub struct LoginChange {
+    pub provider: String,
+    pub profile: String,
+    pub signed_in: bool,
 }
 
 /// What each chat is told with its next message.
@@ -863,6 +869,8 @@ impl WorkbenchRegistry {
             profiles,
             settings: None,
             signins: Arc::default(),
+            mcp_sign_ins: Arc::default(),
+            logins: broadcast::channel(16).0,
             supervising: Arc::default(),
             owned: Default::default(),
             queued: Default::default(),
@@ -960,6 +968,15 @@ impl WorkbenchRegistry {
             listing.elsewhere = self.mcp_elsewhere(cli, Self::maybe(command, "profileId"), &listing);
         }
         serde_json::to_value(listing).map_err(|e| e.to_string())
+    }
+
+    /// An account was signed in to one of its MCP servers, or out of it: its
+    /// agents connect to them again.
+    async fn mcp_login_changed(&self, cli: &dyn CliAdapter, profile: &str) {
+        if let Some(mcp) = cli.mcp().yes() {
+            mcp.changed();
+        }
+        self.reload_matching(None, Some(cli.about().id), Some(profile)).await;
     }
 
     /// The servers this provider's OTHER accounts define, for the panel to name
@@ -1369,20 +1386,50 @@ impl WorkbenchRegistry {
             .filter(|value| !value.is_empty())
     }
 
-    /// The answer to a sign-in command. Who signed in to an added account is
-    /// kept, for a provider that is asked again before every start.
-    fn signed_in(
-        &self,
-        cli: &'static dyn CliAdapter,
-        account: &Account,
-        progress: super::signin::Progress,
-    ) -> Result<Value, String> {
-        if let (Account::Added(added), Some(standing @ Standing::SignedIn { .. })) = (account, &progress.standing) {
+    /// The accounts that are signed in or out from here on.
+    pub fn logins(&self) -> broadcast::Receiver<LoginChange> {
+        self.logins.subscribe()
+    }
+
+    /// The account a sign-in command is about. Through the registry rather
+    /// than from the id as sent, so a sign-in cannot be aimed at a directory
+    /// no profile names.
+    fn signing_in(&self, command: &Command) -> Result<(&'static dyn CliAdapter, Account), String> {
+        let provider = Self::field(command, "provider")?;
+        let account = self.account(provider, Some(Self::field(command, "profileId")?))?;
+        Ok((provider_cli::find(&ProviderId::stored(provider))?, account))
+    }
+
+    /// What follows from a sign-in. Who signed in to an added account is kept,
+    /// for a provider that is asked again before every start.
+    async fn signed_in(self, cli: &'static dyn CliAdapter, account: Account, standing: Standing) -> Result<(), String> {
+        let provider = cli.about().id;
+        if let Account::Added(added) = &account {
             if cli.accounts().or_refuse()?.confirm_every_start() {
-                self.profiles.keep_person(cli.about().id, &added.id, standing.who())?;
+                self.profiles.keep_person(provider, &added.id, standing.who())?;
             }
         }
-        serde_json::to_value(progress).map_err(|why| why.to_string())
+        let waiting = self.retire_idle_on_account(provider, account.id()).await;
+        self.login_changed(provider, &account, true);
+        self.send_waiting(waiting);
+        Ok(())
+    }
+
+    /// Send the message each of these chats has waiting. Their agents start
+    /// for it, so nobody waits for this.
+    fn send_waiting(self, chats: Vec<String>) {
+        tokio::spawn(async move {
+            for session_id in chats {
+                let fields = serde_json::Map::from_iter([("sessionId".into(), json!(session_id))]);
+                if let Err(error) = self.execute(&Command { kind: CommandKind::PromptPush, fields }).await {
+                    tracing::warn!(chat = session_id, %error, "a waiting message could not be sent after signing in");
+                }
+            }
+        });
+    }
+
+    fn login_changed(&self, provider: &str, account: &Account, signed_in: bool) {
+        let _ = self.logins.send(LoginChange { provider: provider.into(), profile: account.id().into(), signed_in });
     }
 
     async fn change_plugins(&self, command: &Command, change: Change<'_>) -> Result<Value, String> {
@@ -1662,7 +1709,7 @@ impl WorkbenchRegistry {
             let registry = self.clone();
             let id = session_id.to_string();
             tokio::spawn(async move {
-                if let Err(error) = registry.reload(&id, ReloadReason::Mode).await {
+                if let Err(error) = registry.reload(&id, true, true).await {
                     tracing::warn!(%id, %error, "Could not restart an agent in its new mode");
                 }
             });
@@ -1821,7 +1868,10 @@ impl WorkbenchRegistry {
     /// disk. Retiring keeps the conversation, so the next message attaches a
     /// new process that resumes it on the new login. A chat mid-answer is left
     /// alone; it is not the one that failed.
-    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) {
+    ///
+    /// Answers the chats whose first message has waited for the sign-in.
+    pub async fn retire_idle_on_account(&self, provider: &str, profile_id: &str) -> Vec<String> {
+        let mut waiting = Vec::new();
         let chosen = (profile_id != super::profiles::SYSTEM).then(|| profile_id.to_string());
         let mut ids: Vec<String> = self.drivers.read().await.keys().cloned().collect();
         ids.extend(self.database.chats_told_to_sign_in().await.unwrap_or_default());
@@ -1844,8 +1894,11 @@ impl WorkbenchRegistry {
             // Every chat whose transcript still asks to sign in to this
             // account, attached or not: its notice is cleared here, and the
             // chat says what to do now.
-            let _ = self.after_signing_in(&session, profile_id).await;
+            if self.after_signing_in(&session, profile_id).await == Ok(true) {
+                waiting.push(session_id);
+            }
         }
+        waiting
     }
 
     /// Providers can assign their own condition IDs. Resolve each outstanding
@@ -1865,11 +1918,15 @@ impl WorkbenchRegistry {
             .collect()
     }
 
-    async fn after_signing_in(&self, session: &crate::workbench::store::Session, profile_id: &str) -> Result<(), String> {
+    /// Whether the chat's first message waits to be sent now.
+    async fn after_signing_in(&self, session: &crate::workbench::store::Session, profile_id: &str) -> Result<bool, String> {
         let mut events = self.sign_in_resolutions(&session.id).await?;
         if events.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
+        // Without a conversation of its provider it has not failed a message:
+        // it was made while the account was signed out.
+        let begun = session.external_id.is_some();
         let name = self
             .profiles
             .list(&session.provider)
@@ -1881,7 +1938,7 @@ impl WorkbenchRegistry {
         // the app talking about itself and starts hidden.
         let notice: crate::workbench::protocol::Event = serde_json::from_value(json!({
             "type":"notice", "sessionId":session.id, "seq":0, "at":chrono::Utc::now().to_rfc3339(),
-            "text":format!("Signed in to {name}. Send your message again to continue."),
+            "text":if begun { format!("Signed in to {name}. Send your message again to continue.") } else { format!("Signed in to {name}.") },
             "family":"background", "audience":"you"
         }))
         .map_err(|error| error.to_string())?;
@@ -1892,7 +1949,7 @@ impl WorkbenchRegistry {
         .map_err(|error| error.to_string())?;
         events.extend([notice, state]);
         self.database.append_many(events).await?;
-        Ok(())
+        Ok(!begun && !self.database.queued_messages(session.id.clone()).await?.is_empty())
     }
 
     /// Move the next turn to another login, or to another provider, while
@@ -2336,7 +2393,10 @@ impl WorkbenchRegistry {
             | CommandKind::McpAddFromCatalogue
             | CommandKind::McpRemove
             | CommandKind::McpSetEnabled => cli.mcp().or_refuse().map(drop),
-            CommandKind::McpLogin | CommandKind::McpLogout => cli.mcp().and(|mcp| mcp.sign_in()).or_refuse().map(drop),
+            CommandKind::McpLogin
+            | CommandKind::McpLoginCode
+            | CommandKind::McpLoginCancel
+            | CommandKind::McpLogout => cli.mcp().and(|mcp| mcp.sign_in()).or_refuse().map(drop),
             CommandKind::ExtensionsList
             | CommandKind::PluginSetEnabled
             | CommandKind::PluginInstall
@@ -2393,7 +2453,7 @@ impl WorkbenchRegistry {
 
     async fn execute_inner(&self, command: &Command) -> Result<Value, String> {
         match command.kind {
-            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, ReloadReason::User).await,
+            CommandKind::SessionReload => self.reload(Self::field(command, "sessionId")?, false, false).await,
             // A project is what the user narrows to, never what they need to
             // have: the screen opens on "Personal files only", and a machine
             // with no project registered has nothing else to offer. Requiring
@@ -2533,19 +2593,39 @@ impl WorkbenchRegistry {
             }
             CommandKind::McpLogin | CommandKind::McpLogout => {
                 let (cli, site) = self.site(command)?;
+                let id = Self::field(command, "id")?;
                 let out = command.kind == CommandKind::McpLogout;
-                let (started, completed) = mcp_servers::login_tracked(cli, &site, Self::field(command, "id")?, out).await?;
-                let registry = self.clone();
                 let profile = Self::maybe(command, "profileId").unwrap_or(super::profiles::SYSTEM).to_owned();
-                tokio::spawn(async move {
-                    if completed.await.is_ok() {
-                        if let Some(mcp) = cli.mcp().yes() {
-                            mcp.changed();
-                        }
-                        registry.reload_matching(None, Some(cli.about().id), Some(&profile)).await;
+                let started = match cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()? {
+                    McpSignIn::Command(sign_in) => {
+                        let (started, completed) = mcp_servers::login_tracked(cli, *sign_in, &site, id, out).await?;
+                        let registry = self.clone();
+                        tokio::spawn(async move {
+                            if completed.await.is_ok() {
+                                registry.mcp_login_changed(cli, &profile).await;
+                            }
+                        });
+                        started
                     }
-                });
+                    McpSignIn::Code(sign_in) if out => {
+                        sign_in.sign_out(&site, id).await?;
+                        self.mcp_login_changed(cli, &profile).await;
+                        return self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?);
+                    }
+                    McpSignIn::Code(sign_in) => self.mcp_sign_ins.start(cli, *sign_in, &site, id).await?,
+                };
                 serde_json::to_value(started).map_err(|e| e.to_string())
+            }
+            CommandKind::McpLoginCode => {
+                let (cli, site) = self.site(command)?;
+                self.mcp_sign_ins.enter(cli, &site, Self::field(command, "id")?, Self::field(command, "code")?).await?;
+                self.mcp_login_changed(cli, Self::maybe(command, "profileId").unwrap_or(super::profiles::SYSTEM)).await;
+                self.mcp_answer(cli, &site, command, mcp_servers::list(cli, &site)?)
+            }
+            CommandKind::McpLoginCancel => {
+                let (cli, site) = self.site(command)?;
+                self.mcp_sign_ins.cancel(cli, &site, Self::field(command, "id")?);
+                Ok(json!({}))
             }
             CommandKind::ProviderDefaultsRead => {
                 let provider = Self::field(command, "provider")?;
@@ -2578,6 +2658,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let account = self.account(provider, Self::maybe(command, "profileId"))?;
                 super::signin::sign_out(provider_cli::find(&ProviderId::stored(provider))?, &account).await?;
+                self.login_changed(provider, &account, false);
                 Ok(json!({"ok":true}))
             }
             CommandKind::ProfilesList => {
@@ -2620,34 +2701,23 @@ impl WorkbenchRegistry {
                 Ok(json!({ "standing": standing }))
             }
             CommandKind::ProfileSignInStart => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                // Through the registry rather than from the id as sent, so a
-                // sign-in cannot be aimed at a directory no profile names.
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.start(cli, &account).await?)
+                let (cli, account) = self.signing_in(command)?;
+                let (registry, signed_in) = (self.clone(), account.clone());
+                let then: super::signin::SignedIn = Box::new(move |standing| Box::pin(registry.signed_in(cli, signed_in, standing)));
+                serde_json::to_value(self.signins.start(cli, &account, then)?).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInRead => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.read(cli, &account).await?)
+                let (cli, account) = self.signing_in(command)?;
+                serde_json::to_value(self.signins.read(cli, &account)).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInPaste => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
+                let (cli, account) = self.signing_in(command)?;
                 let code = Self::field(command, "code")?;
-                let account = self.account(provider, Some(id))?;
-                let cli = provider_cli::find(&ProviderId::stored(provider))?;
-                self.signed_in(cli, &account, self.signins.paste(cli, &account, code).await?)
+                serde_json::to_value(self.signins.paste(cli, &account, code)?).map_err(|why| why.to_string())
             }
             CommandKind::ProfileSignInCancel => {
-                let provider = Self::field(command, "provider")?;
-                let id = Self::field(command, "profileId")?;
-                let account = self.account(provider, Some(id))?;
-                self.signins.cancel(provider_cli::find(&ProviderId::stored(provider))?, &account)?;
+                let (cli, account) = self.signing_in(command)?;
+                self.signins.cancel(cli, &account).await;
                 Ok(json!({"ok":true}))
             }
             CommandKind::SessionProfile => self.switch_profile(command).await,
@@ -2870,10 +2940,10 @@ impl WorkbenchRegistry {
             CommandKind::PromptPush => {
                 let session_id = Self::field(command, "sessionId")?;
                 let queued_id = Self::maybe(command, "queuedId").map(str::to_string);
-                // Sent on by Atelier while the user, who may be away, is waited
-                // for. Only what the user sends may ask them for something.
+                // Sent on by Atelier while the user is waited for, it keeps its
+                // place. Only the user puts a message first.
                 let left = async || Ok(json!({"ok":true,"queued":{"pushed":false}}));
-                let by_atelier = !is_from_the_user(command.at("from"));
+                let by_atelier = !questions::is_users_own(command.at("from"));
                 if by_atelier && self.has_driver(session_id).await && !self.has_agent(session_id).await? {
                     return left().await;
                 }
@@ -3725,32 +3795,6 @@ mod tests {
         assert_eq!(state().await, "waiting_permission");
         drivers.write().await.clear();
         assert_eq!(state().await, "dormant", "nothing starts it any more");
-    }
-
-    /// To try the reload again takes a look at the keyring, which can take seconds.
-    #[tokio::test]
-    async fn a_queued_message_does_not_wait_for_a_postponed_reload() {
-        let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        database.create_session(a_chat("idle")).await.unwrap();
-        leave_queued(&database, "session-1", "hello", Value::Null).await.unwrap();
-        let (mut driver, mut asked) = Driver::starting();
-        driver.started(Value::Null);
-        driver.reload = ReloadState::Postponed;
-        let drivers = RwLock::new(HashMap::from([("session-1".to_string(), driver)]));
-        let agent = async {
-            match asked.recv().await {
-                Some(DriverRequest::Command(command, reply)) => {
-                    let _ = reply.send(Ok(json!({"ok":true})));
-                    command.at("text").clone()
-                }
-                _ => panic!("the reload came first"),
-            }
-        };
-        let ((), sent) = tokio::join!(drain_queue(&database, &drivers, "session-1"), agent);
-        assert_eq!(sent, "hello");
-        drain_queue(&database, &drivers, "session-1").await;
-        assert!(matches!(asked.try_recv(), Ok(DriverRequest::Settled)), "the reload is tried once nothing is queued");
     }
 
     #[tokio::test]
@@ -4836,7 +4880,7 @@ mod tests {
             .filter(|event| event.kind == crate::workbench::protocol::EventKind::Notice)
             .filter_map(|event| event.fields.get("text").and_then(Value::as_str).map(str::to_string))
             .collect();
-        assert!(notices.iter().any(|text| text.starts_with("Switched to Codex.")), "{notices:?}");
+        assert!(notices.iter().any(|text| text.starts_with("Switched to ChatGPT.")), "{notices:?}");
 
         // Claude reads its records under a newer recipe than Codex; moving
         // back must not make an older Codex mark look stale and re-read.

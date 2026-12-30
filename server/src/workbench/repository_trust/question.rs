@@ -1,30 +1,21 @@
-//! The driver of a chat whose agent waits for the user before it starts: for
-//! an answer about the repository, or until the system keyring is unlocked.
-//! Once the agent has started, every call goes to it.
+//! The driver of a chat that asks about its repository before its agent
+//! starts. Once it has started, every call goes to the agent.
 
-use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use futures::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value};
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use super::{look, Cleared, TrustCheck, Question, DECLINE, TRUST, WITHOUT};
-use crate::provider_cli::capabilities::{Keyring, LoginState, LoginUse};
 use crate::provider_cli::CliAdapter;
 use crate::workbench::acp::client::{record_failure, AcpDriver};
-use crate::workbench::actor::{ChatDb, SessionUpdate};
-use crate::workbench::profiles;
-use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
+use crate::workbench::actor::ChatDb;
+use crate::workbench::protocol::{Command, CommandKind, Event};
 use crate::workbench::provider::{append_notice, append_state, now};
-use crate::workbench::registry::{is_from_the_user, note_queued, DriverFuture, ProviderDriver, WorkbenchRegistry};
-use crate::workbench::status::{self, Reconciler, RuntimeFacts, NEEDS_INPUT};
+use crate::workbench::registry::{note_queued, DriverFuture, ProviderDriver, WorkbenchRegistry};
+use crate::workbench::status::{self, Reconciler, RuntimeFacts};
 
-/// What a chat's status says while it waits for the password.
-const KEYRING: &str = "Unlock the system keyring";
-const LOCKED: &str = "The agent has not started: the system keyring is locked.";
 const UNANSWERED: &str = "The agent has not started: this chat waits for your answer about its repository.";
 
 pub struct Asking {
@@ -34,9 +25,6 @@ pub struct Asking {
 
 enum Stage {
     Asked { question: Question, ask_id: String },
-    /// Until the user has unlocked the keyring. Dropped, they are no longer
-    /// asked for its password.
-    Unlocking { cleared: Cleared, unlocked: BoxFuture<'static, Result<Asks, String>> },
     /// What the chat does next, for example starting its agent.
     Moving(JoinHandle<Stage>),
     Started(AcpDriver),
@@ -57,65 +45,18 @@ struct Chat {
 
 /// Where the chat's status comes from.
 enum Standing {
-    /// The chat waits for the user to do this.
-    Waits(&'static str),
+    Question,
     /// It was written with what happened.
     Written,
     Agent(Reconciler),
 }
 
-/// Whether the user is asked for the password of the keyring at once. If not,
-/// they may be away, and are asked when they send something to the chat.
-type Asks = bool;
-
-/// Wait until the login in the keyring can be read, however long that takes.
-/// The user is asked for the password only once they send something to the chat.
-/// Says whether they did.
-async fn unlocked_when_wanted(keyring: &dyn Keyring, mut updates: broadcast::Receiver<SessionUpdate>) -> Result<Asks, String> {
-    const AGAIN: Duration = Duration::from_secs(5);
-    let mut wanted = Box::pin(async move {
-        loop {
-            match updates.recv().await {
-                Ok(SessionUpdate::Event(event)) if is_sent_by_the_user(&event) => return,
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => std::future::pending().await,
-            }
-        }
-    });
-    while keyring.login(LoginUse::Read).await != LoginState::Ready {
-        if tokio::time::timeout(AGAIN, &mut wanted).await.is_ok() {
-            return keyring.unlock().await.map(|()| true);
-        }
-    }
-    Ok(wanted.now_or_never().is_some())
-}
-
-/// Whether the user wrote a message, or sent one that was in the queue.
-fn is_sent_by_the_user(event: &Event) -> bool {
-    let field = |name| event.fields.get(name).unwrap_or(&Value::Null);
-    event.kind == EventKind::PromptQueued && (field("first") == true || is_from_the_user(&field("message")["from"]))
-}
-
 impl Asking {
     /// Put the question to a chat that is already stored.
     pub async fn ask(database: ChatDb, session_id: String, question: Question, notice: Option<&'static str>) -> Result<Self, String> {
-        let chat = Chat::new(database, session_id, question.cli, notice);
+        let standing = Arc::new(Mutex::new(Standing::Written));
+        let chat = Chat { database, session_id, cli: question.cli, notice, standing };
         let stage = chat.asked(question).await?;
-        Ok(Self { chat, stage })
-    }
-
-    /// Have a chat that is already stored wait for the keyring. It `asks` the
-    /// user for the password at once, or only when they want the chat to go on.
-    pub async fn unlock(
-        database: ChatDb,
-        session_id: String,
-        cleared: Cleared,
-        keyring: &'static dyn Keyring,
-        asks: Asks,
-        notice: Option<&'static str>,
-    ) -> Result<Self, String> {
-        let chat = Chat::new(database, session_id, cleared.cli(), notice);
-        let stage = chat.unlocking(cleared, keyring, asks).await?;
         Ok(Self { chat, stage })
     }
 
@@ -142,18 +83,28 @@ impl Asking {
                 question.trust(&self.chat.database).await?;
                 self.chat.starts(ask_id, chosen).await?;
                 let (chat, folder) = (self.chat.clone(), question.folder.clone());
-                self.stage = Stage::Moving(tokio::spawn(async move { chat.start_in(&folder, true).await }));
+                self.stage = Stage::Moving(tokio::spawn(async move {
+                    match look(&chat.database, chat.cli, &folder).await {
+                        Ok(TrustCheck::Cleared(cleared)) => chat.start(cleared).await,
+                        // Something was added since the question was asked.
+                        Ok(TrustCheck::Ask(question)) => match chat.asked(question).await {
+                            Ok(asked) => asked,
+                            Err(error) => chat.failed(&error).await,
+                        },
+                        Err(error) => chat.failed(&error).await,
+                    }
+                }));
                 Ok(json!({"ok":true}))
             }
             WITHOUT => {
                 let cleared = question.without().ok_or_else(|| format!("unknown answer {chosen}"))?;
                 self.chat.starts(ask_id, chosen).await?;
-                self.stage = Stage::Moving(tokio::spawn(self.chat.clone().start(cleared, true)));
+                self.stage = Stage::Moving(tokio::spawn(self.chat.clone().start(cleared)));
                 Ok(json!({"ok":true}))
             }
             DECLINE => {
                 self.chat.resolved(ask_id, chosen).await?;
-                let name = self.chat.cli.about().name;
+                let name = self.chat.cli.about().cli_name;
                 append_notice(&self.chat.database, &self.chat.session_id, &format!("{name} was not started. To be asked again, send a message.")).await?;
                 self.end("stopped", "Stopped").await?;
                 Ok(json!({"ok":true,"detached":true}))
@@ -173,11 +124,11 @@ impl Asking {
         match (self.settled().await, command.kind) {
             (Stage::Started(agent), _) => agent.command(command).await,
             (Stage::Asked { .. }, CommandKind::AskAnswer) => self.answer(command).await,
-            // No turn runs, and the chat goes on waiting.
-            (Stage::Asked { .. } | Stage::Unlocking { .. }, CommandKind::SessionInterrupt) => Ok(json!({"ok":true})),
-            (Stage::Asked { .. } | Stage::Unlocking { .. }, CommandKind::QuestionAnswer) => Ok(json!({"ok":false,"pending":false})),
+            // No turn runs, and the question stays.
+            (Stage::Asked { .. }, CommandKind::SessionInterrupt) => Ok(json!({"ok":true})),
+            (Stage::Asked { .. }, CommandKind::QuestionAnswer) => Ok(json!({"ok":false,"pending":false})),
             (
-                Stage::Asked { .. } | Stage::Unlocking { .. },
+                Stage::Asked { .. },
                 CommandKind::SessionMode
                 | CommandKind::SessionAutoApprove
                 | CommandKind::SessionModel
@@ -195,9 +146,7 @@ impl Asking {
             }
             (Stage::Ended, _) => Ok(json!({"detached":true, "unread":true})),
             // The message waits in the chat's queue with it.
-            (Stage::Unlocking { .. }, CommandKind::PromptSend) => Ok(json!({"waits":LOCKED})),
             (_, CommandKind::PromptSend) => Ok(json!({"waits":UNANSWERED})),
-            (Stage::Unlocking { .. }, _) => Err(LOCKED.into()),
             _ => Err(UNANSWERED.into()),
         }
     }
@@ -210,13 +159,6 @@ impl Asking {
             Stage::Asked { question, .. } => {
                 let _ = question.trusted.changed().await;
             }
-            Stage::Unlocking { unlocked, .. } => {
-                let unlocked = unlocked.await;
-                if let Stage::Unlocking { cleared, .. } = std::mem::replace(&mut self.stage, Stage::Ended) {
-                    self.stage = Stage::Moving(tokio::spawn(self.chat.clone().unlocked(cleared, unlocked)));
-                }
-                return Ok(Value::Null);
-            }
         }
         // Another chat's answer may have been about this repository too.
         if let Stage::Asked { question, ask_id } = std::mem::replace(&mut self.stage, Stage::Ended) {
@@ -224,7 +166,7 @@ impl Asking {
             self.stage = Stage::Moving(tokio::spawn(async move {
                 match look(&chat.database, chat.cli, &question.folder).await {
                     Ok(TrustCheck::Cleared(cleared)) => match chat.starts(&ask_id, TRUST).await {
-                        Ok(()) => chat.start(cleared, true).await,
+                        Ok(()) => chat.start(cleared).await,
                         Err(error) => chat.failed(&error).await,
                     },
                     _ => Stage::Asked { question, ask_id },
@@ -244,10 +186,6 @@ impl Drop for Asking {
 }
 
 impl Chat {
-    fn new(database: ChatDb, session_id: String, cli: &'static dyn CliAdapter, notice: Option<&'static str>) -> Self {
-        Self { database, session_id, cli, notice, standing: Arc::new(Mutex::new(Standing::Written)) }
-    }
-
     async fn record(&self, events: Vec<Value>) -> Result<(), String> {
         let events = events.into_iter().map(serde_json::from_value).collect::<Result<Vec<Event>, _>>().map_err(|error| error.to_string())?;
         self.database.append_many(events).await.map(drop)
@@ -258,40 +196,11 @@ impl Chat {
         let mut standing = self.standing.lock().await;
         self.record(vec![
             question.event(&self.session_id, &ask_id),
-            json!({"type":"session.state", "sessionId":self.session_id, "seq":0, "at":now(), "state":"waiting_permission", "label":NEEDS_INPUT}),
+            json!({"type":"session.state", "sessionId":self.session_id, "seq":0, "at":now(), "state":"waiting_permission", "label":"Needs input"}),
         ])
         .await?;
-        *standing = Standing::Waits(NEEDS_INPUT);
+        *standing = Standing::Question;
         Ok(Stage::Asked { question, ask_id })
-    }
-
-    async fn unlocking(&self, cleared: Cleared, keyring: &'static dyn Keyring, asks: Asks) -> Result<Stage, String> {
-        let updates = self.database.subscribe_session(&self.session_id);
-        let mut standing = self.standing.lock().await;
-        append_state(&self.database, &self.session_id, "waiting_permission", KEYRING).await?;
-        *standing = Standing::Waits(KEYRING);
-        if !asks {
-            append_notice(&self.database, &self.session_id, "To unlock the system keyring, send a message.").await?;
-        }
-        let unlocked: BoxFuture<'static, _> = match asks {
-            true => Box::pin(async move { keyring.unlock().await.map(|()| true) }),
-            false => Box::pin(unlocked_when_wanted(keyring, updates)),
-        };
-        Ok(Stage::Unlocking { cleared, unlocked })
-    }
-
-    async fn unlocked(self, cleared: Cleared, unlocked: Result<Asks, String>) -> Stage {
-        *self.standing.lock().await = Standing::Written;
-        let starting = async {
-            let asks = unlocked?;
-            append_state(&self.database, &self.session_id, "starting", "Starting").await.map(|()| asks)
-        };
-        match (starting.await, cleared.folder()) {
-            (Err(error), _) => self.failed(&error).await,
-            // Commands may have been added to the repository during the wait.
-            (Ok(asks), Some(folder)) if cleared.leave_out().is_empty() => self.start_in(folder, asks).await,
-            (Ok(asks), _) => self.start(cleared, asks).await,
-        }
     }
 
     async fn resolved(&self, ask_id: &str, chosen: &str) -> Result<(), String> {
@@ -305,37 +214,17 @@ impl Chat {
         append_state(&self.database, &self.session_id, "starting", "Starting").await
     }
 
-    /// Start the agent in this folder, or ask about what its repository has
-    /// that the user has not trusted.
-    async fn start_in(self, folder: &Path, asks: Asks) -> Stage {
-        let asked = match look(&self.database, self.cli, folder).await {
-            Ok(TrustCheck::Cleared(cleared)) => return self.start(cleared, asks).await,
-            Ok(TrustCheck::Ask(question)) => self.asked(question).await,
-            Err(error) => Err(error),
-        };
-        match asked {
-            Ok(asked) => asked,
-            Err(error) => self.failed(&error).await,
-        }
-    }
-
-    async fn start(self, cleared: Cleared, asks: Asks) -> Stage {
+    async fn start(self, cleared: Cleared) -> Stage {
         // Read now: its settings may have been changed while it waited.
         let mut session = match self.database.get_session(self.session_id.clone()).await {
             Ok(Some(session)) => session,
             Ok(None) => return Stage::Ended,
             Err(error) => return self.failed(&error).await,
         };
-        if let Some(keyring) = profiles::awaited_keyring(&session, asks).await {
-            return match self.unlocking(cleared, keyring, asks).await {
-                Ok(unlocking) => unlocking,
-                Err(error) => self.failed(&error).await,
-            };
-        }
         session.state = "starting".into();
         let agent = match AcpDriver::connect(self.database.clone(), session, false, &cleared).await {
             Ok(agent) => agent,
-            Err(error) => return self.failed(&error).await,
+            Err(refusal) => return self.failed(&refusal.message).await,
         };
         if let Some(reconcile) = agent.reconciler() {
             *self.standing.lock().await = Standing::Agent(reconcile);
@@ -370,9 +259,8 @@ impl Chat {
         let standing = self.standing.lock().await;
         let agents = match &*standing {
             Standing::Written => return Ok(Value::Null),
-            Standing::Waits(label) => {
-                let activity = Some(json!({"state":"waiting_permission", "label":label}));
-                let waits = RuntimeFacts { connected: true, turn_open: false, pending_answer: true, activity, outcome: Value::Null, prompted_at: None };
+            Standing::Question => {
+                let waits = RuntimeFacts { connected: true, turn_open: false, pending_answer: true, activity: None, outcome: Value::Null, prompted_at: None };
                 return status::reconcile(&self.database, &self.session_id, Some(&waits)).await;
             }
             Standing::Agent(reconcile) => reconcile.clone(),
@@ -390,7 +278,7 @@ impl ProviderDriver for Asking {
     }
 
     fn has_agent(&self) -> bool {
-        !matches!(self.stage, Stage::Asked { .. } | Stage::Unlocking { .. } | Stage::Ended)
+        !matches!(self.stage, Stage::Asked { .. } | Stage::Ended)
     }
 
     fn reconciler(&self) -> Option<Reconciler> {
@@ -438,61 +326,5 @@ impl ProviderDriver for Asking {
                 _ => Ok(json!({"ok":true})),
             }
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-
-    /// It can be read from the `ready_after`th time on that it is looked at.
-    #[derive(Default)]
-    struct Pretend {
-        ready_after: usize,
-        looked: AtomicUsize,
-        asked: AtomicUsize,
-    }
-
-    impl Keyring for Pretend {
-        fn login(&self, _: LoginUse) -> BoxFuture<'_, LoginState> {
-            let looked = self.looked.fetch_add(1, SeqCst) + 1;
-            let state = if looked >= self.ready_after { LoginState::Ready } else { LoginState::Gone };
-            Box::pin(async move { state })
-        }
-
-        fn unlock(&self) -> BoxFuture<'_, Result<(), String>> {
-            self.asked.fetch_add(1, SeqCst);
-            Box::pin(async { Ok(()) })
-        }
-    }
-
-    fn sent(from: Value) -> SessionUpdate {
-        let event = json!({"type":"prompt.queued", "sessionId":"one", "seq":1, "at":now(), "first":false, "message":{"id":"m", "text":"hello", "from":from}});
-        SessionUpdate::Event(serde_json::from_value(event).unwrap())
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_wait_for_the_keyring_ends_without_asking_once_the_login_can_be_read() {
-        let (updates, seen) = broadcast::channel(4);
-        let keyring = Pretend { ready_after: 100, ..Pretend::default() };
-        updates.send(sent(json!({"kind":"chat", "label":"Another chat"}))).unwrap();
-        assert_eq!(unlocked_when_wanted(&keyring, seen).await, Ok(false));
-        assert_eq!((keyring.looked.load(SeqCst), keyring.asked.load(SeqCst)), (100, 0));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_users_own_message_ends_the_wait_and_asks() {
-        let (updates, seen) = broadcast::channel(4);
-        let keyring = Pretend { ready_after: usize::MAX, ..Pretend::default() };
-        updates.send(sent(Value::Null)).unwrap();
-        assert_eq!(unlocked_when_wanted(&keyring, seen).await, Ok(true));
-        assert_eq!(keyring.asked.load(SeqCst), 1);
-        // Nothing has to be unlocked, but the user is there if it is locked again.
-        let keyring = Pretend::default();
-        let seen = updates.subscribe();
-        updates.send(sent(Value::Null)).unwrap();
-        assert_eq!(unlocked_when_wanted(&keyring, seen).await, Ok(true));
-        assert_eq!(keyring.asked.load(SeqCst), 0);
     }
 }

@@ -15,7 +15,7 @@ describe('changing account inside a chat', () => {
 
   it('changes this session rather than the new-chat default', () => {
     expect(protocol).toContain("type: 'session.profile'");
-    expect(chat).toContain("sendCommand({ type: 'session.profile', sessionId, profileId })");
+    expect(chat).toContain("steer({ type: 'session.profile', sessionId, profileId })");
     expect(chat).toContain("'Wait for the current response to finish'");
   });
 });

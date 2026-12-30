@@ -37,7 +37,7 @@ CREATE TABLE phrase (
 
 CREATE TABLE video (
     n INTEGER PRIMARY KEY,
-    -- `yt:` or `bl:` and the site's own ID.
+    -- `yt:`, `bl:` or `rt:` and the site's own ID.
     id TEXT NOT NULL UNIQUE,
     site TEXT NOT NULL,
     topic INTEGER REFERENCES topic(id) ON DELETE SET NULL,
@@ -45,7 +45,7 @@ CREATE TABLE video (
     title TEXT NOT NULL,
     title_en TEXT,
     channel TEXT,
-    -- `yt:` or `bl:` and the channel's own ID.
+    -- `yt:`, `bl:` or `rt:` and the channel's own ID.
     creator TEXT,
     duration REAL NOT NULL DEFAULT 0,
     published TEXT,

@@ -146,7 +146,7 @@ async fn installed_version(cli: &'static dyn CliAdapter, releases: &'static dyn 
 pub fn version_question(cli: &'static dyn CliAdapter, path: &Path) -> Result<super::account::Ready, String> {
     let mut run = super::Run::of(cli, path);
     run.arg("--version");
-    run.unconfirmed_in_place(&Account::System)
+    run.unconfirmed(&Account::System)
 }
 
 async fn read_version(cli: &'static dyn CliAdapter, releases: &dyn Releases, path: &Path) -> Option<String> {

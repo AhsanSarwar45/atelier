@@ -67,7 +67,7 @@ fn providers() -> Vec<Need> {
     let with_program = || provider_cli::all().iter().filter(|cli| cli.about().program.is_some());
     let row = |cli: &&'static dyn CliAdapter| {
         let about = cli.about();
-        let others: Vec<&str> = with_program().map(|other| other.about().name).filter(|name| *name != about.name).collect();
+        let others: Vec<&str> = with_program().map(|other| other.about().cli_name).filter(|name| *name != about.cli_name).collect();
         let optional = if others.is_empty() { String::new() } else { format!(" (optional when {} is installed)", provider_cli::any_of(&others)) };
         Some(Need {
             name: about.program.as_ref()?.name,

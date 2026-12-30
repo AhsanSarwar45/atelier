@@ -94,6 +94,12 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** What Back opened is drawn, and only that starts where it was left. */
+export function drawnAlready(): void {
+  wentBack = false;
+  drawn = backNow();
+}
+
 /** The user chose a page by name, so it opens at its top. */
 export function openedByName(): void {
   wentBack = false;
@@ -204,11 +210,7 @@ function useList<T>(key: string, source: Source<T>) {
     // The key names everything the source depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  useEffect(() => {
-    // Only the page that Back opened starts where it was left.
-    wentBack = false;
-    drawn = backNow();
-  }, [key]);
+  useEffect(drawnAlready, [key]);
   const state = useSyncExternalStore(list.store.subscribe, list.store.state, list.store.state);
   const refetch = useCallback(() => list.store.refresh(), [list]);
   return { ...state, list, refetch };

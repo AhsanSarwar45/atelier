@@ -19,7 +19,7 @@ use super::plugins;
 use super::Codex;
 use crate::provider_cli::mcp::{
     check_id, comes_with_a_plugin, entries, epoch_ms, filled, not_defined, now_ms, plugin_server_files,
-    read_credentials, unknown_place, with_plugin_root, Action, Auth, Mcp, McpPlace, McpSignIn, Server,
+    read_credentials, unknown_place, with_plugin_root, Action, Auth, Mcp, McpPlace, McpSignIn, Server, SignInCommand,
 };
 use crate::provider_cli::{plain, Run, Site, Support};
 use crate::workbench::provider_settings::{item_to_json, load_toml, rewrite_toml, set_toml};
@@ -98,7 +98,7 @@ impl Mcp for Codex {
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if let Some(unknown) = config.keys().find(|key| !KEYS.contains(&key.as_str())) {
-            return Err(format!("Codex does not know the server setting \"{unknown}\""));
+            return Err(format!("Codex CLI does not know the server setting \"{unknown}\""));
         }
         rewrite_toml(&path, |document| {
             set_toml(document.as_item_mut(), &["mcp_servers", id], &Value::Object(config.clone()))
@@ -126,12 +126,12 @@ impl Mcp for Codex {
 
     fn changed(&self) {}
 
-    fn sign_in(&self) -> Support<dyn McpSignIn> {
-        Support::Yes(&Codex)
+    fn sign_in(&self) -> Support<McpSignIn> {
+        Support::Yes(&McpSignIn::Command(&Codex))
     }
 }
 
-impl McpSignIn for Codex {
+impl SignInCommand for Codex {
     fn verb(&self, out: bool) -> &'static [&'static str] {
         if out { &["mcp", "logout"] } else { &["mcp", "login"] }
     }

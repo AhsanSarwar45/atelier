@@ -3,8 +3,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { useSearchParams } from 'next/navigation';
-
 import { Bookmark, CircleCheckBig, ExternalLink, ThumbsDown, ThumbsUp, type LucideIcon } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
@@ -17,13 +15,12 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { toast } from '@/hooks/use-toast';
-import { PRODUCT_NAME } from '@/lib/identity';
 import { cn } from '@/lib/utils';
 import { api, type Card, type Video } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { Frame } from '@/sift/bar';
 import { isTranslating, isUntranslated, useCaptions, type Spoken } from '@/sift/captions';
-import { CreatorLink, Facts, videoHref, VideoRow } from '@/sift/card';
+import { CreatorLink, Facts, VideoRow } from '@/sift/card';
 import { VideoChats } from '@/sift/chat';
 import { inOrder } from '@/sift/claims';
 import { ClaimCounts, Part } from '@/sift/details';
@@ -31,7 +28,11 @@ import { Loading, OpenSettings } from '@/sift/guard';
 import { changed, following } from '@/sift/list';
 import { about, useStatus } from '@/sift/live';
 import { PanelButtons, SidePanel, usePanel } from '@/sift/panel';
-import { loadLibrary, Player } from '@/sift/player/player';
+import type { ChangeAddress } from '@/sift/paths';
+import { useFloatingWindow } from '@/sift/player/floating';
+import { loadLibrary, Player, usePlayer } from '@/sift/player/player';
+import { useSheet } from '@/sift/player/sheet';
+import { hasSubstitute } from '@/sift/player/stage';
 import { VideoPlayer } from '@/sift/player/view';
 import { prepare } from '@/sift/prepare';
 import { ScoreChanges, ScoreRing } from '@/sift/score';
@@ -39,6 +40,7 @@ import { ScoreNow, Scoring, useWait } from '@/sift/score-now';
 import { SearchVideos } from '@/sift/search';
 import { SectionLinks } from '@/sift/sections';
 import { Status } from '@/sift/status';
+import { useTitle } from '@/sift/title';
 import { Transcript } from '@/sift/transcript';
 import { useTab, VideoTabs, type TabId } from '@/sift/video-tabs';
 import { accountPause, count, language, SITE, siteAddress, titleOf } from '@/sift/words';
@@ -216,20 +218,43 @@ function Title({ video }: { video: Video }) {
   );
 }
 
-/** Keeps the page while Atelier is updated, and offers the reload instead. */
-function Reload() {
+/** Offered after an update of Atelier, for which the page itself waits. */
+function Reload({ className }: { className?: string }) {
   const outdated = useSyncExternalStore(onOutdated, isOutdated, () => false);
-  useEffect(holdReload, []);
   if (!outdated) return null;
   return (
-    <Button size="sm" onClick={() => window.location.reload()}>
+    <Button size="sm" className={className} onClick={() => window.location.reload()}>
       Reload
     </Button>
   );
 }
 
-export function VideoPage() {
-  const params = useSearchParams();
+interface VideoPageProps {
+  /** The address of the video, also while another page is open. */
+  params: URLSearchParams;
+  /** The video fills the window and can be brought down. */
+  phone: boolean;
+  /** Another page is open, and the video plays over it. */
+  mini: boolean;
+  /** Neither here nor there: the page below is seen, too. */
+  moving: boolean;
+  /** Atelier is a small window over other apps, with the image alone. */
+  floats: boolean;
+  onMoving: (moving: boolean) => void;
+  onAddress: ChangeAddress;
+  /** Opens the video of another address in place of this one. */
+  onShow: (search: string) => void;
+  /** Told the address of the video that is open. */
+  onOpen: (search: string) => void;
+  /** Told once the video has started, so that nothing else is loaded before it. */
+  onStarted: () => void;
+  onMinimise: () => void;
+  onExpand: () => void;
+  onRoom: (room: number) => void;
+  onClose: () => void;
+}
+
+export function VideoPage({ params, phone, mini, moving, floats, onMoving, onAddress, onShow, onOpen, onStarted, onMinimise, onExpand, onRoom, onClose }: VideoPageProps) {
   const id = params.get('id') ?? '';
   const from = params.get('t');
   const { data, error, loaded, refetch } = useSynced(id ? `sift:video:${id}` : null, about('videos'), () => api.video(id), null);
@@ -241,15 +266,34 @@ export function VideoPage() {
   const theater = useSyncExternalStore(player.subscribe, () => player.state().theater, () => false);
   const spoken = useCaptions(video);
   const next = useNext(id);
-  const panel = usePanel();
-  const tabs = useTab();
+  const panel = usePanel(params, onAddress);
+  const tabs = useTab(params, onAddress);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
+  // An update of Atelier waits for the video, unless it was put aside.
+  const stopped = usePlayer(player, (state) => state.paused);
+  const holds = !mini || !stopped;
+  useEffect(() => (holds ? holdReload() : undefined), [holds]);
+
+  const sheet = useSheet({ on: phone, mini, full, onMoving, onMinimise, onExpand, onRoom });
+  const away = mini && !moving;
+  useFloatingWindow(player, floats);
+
+  useTitle(video ? titleOf(video) : 'Sift');
+  useEffect(() => onOpen(params.toString()), [params, onOpen]);
+
+  const waits = usePlayer(player, (state) => state.phase === 'loading');
   useEffect(() => {
-    document.title = `${video ? titleOf(video) : 'Sift'} | ${PRODUCT_NAME}`;
-  }, [video]);
+    if (!waits) onStarted();
+  }, [waits, onStarted]);
+  // Without an image there is nothing to keep.
+  const failure = usePlayer(player, (state) => state.failure);
+  const broken = !id || (error !== null && !data) || (failure !== null && !(data && hasSubstitute(data, failure)));
+  useEffect(() => {
+    if (mini && broken) onClose();
+  }, [mini, broken, onClose]);
 
   const opened = data?.id ?? null;
   useEffect(() => {
@@ -293,8 +337,8 @@ export function VideoPage() {
   }, [following1, opened]);
 
   const goNext = useCallback(() => {
-    if (following1) window.history.pushState(null, '', videoHref(following1));
-  }, [following1]);
+    if (following1) onShow(new URLSearchParams({ id: following1 }).toString());
+  }, [following1, onShow]);
   const save = useCallback(() => {
     if (!video) return;
     void mark({ saved: !video.saved });
@@ -311,8 +355,9 @@ export function VideoPage() {
     [player, stage],
   );
 
-  return (
+  const page = (
     <Frame
+      bar={!phone}
       back={<BackLink href="/sift" />}
       sections={<SectionLinks />}
       search={<SearchVideos />}
@@ -327,11 +372,11 @@ export function VideoPage() {
         <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div
             ref={setStage}
-            className={cn('sticky top-0 bg-black lg:static', full ? 'z-50' : 'z-20')}
+            className={cn('sticky top-0 bg-black', !phone && 'lg:static', full ? 'z-50' : 'z-20')}
             style={{ '--stage-height': theater ? 'calc(100dvh - 11.5rem)' : 'min(60dvh, 100vw)' } as React.CSSProperties}
           >
             <div className={cn('mx-auto w-full', !theater && 'lg:max-w-[--page-width] lg:[--stage-height:none]')} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
-              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} />
+              <VideoPlayer player={player} video={video} spoken={spoken} onNext={following1 ? goNext : null} onSave={save} onFull={setFull} floats={floats} sheet={phone ? { ...sheet, mini, moving, close: onClose } : null} />
             </div>
           </div>
           {error && !video ? (
@@ -339,10 +384,11 @@ export function VideoPage() {
           ) : !video ? (
             loaded || !id ? <ReadFailed className="m-4" what="Couldn’t load this video." why="The address has no video." /> : <Loading />
           ) : (
-            <div className="[container:page/inline-size]">
+            <div className={cn('[container:page/inline-size]', away && 'invisible')}>
               <div className={cn('mx-auto flex w-full max-w-[--page-width] flex-col gap-6 px-4 py-5', WIDE.grid)} style={{ '--page-width': PAGE_WIDTH } as React.CSSProperties}>
                 <div className={cn('contents min-w-0', WIDE.column)}>
                   <div className="order-1 flex flex-col gap-4">
+                    {phone && <Reload className="self-start" />}
                     <Title video={video} />
                     <Actions video={video} mark={mark}>
                       <PanelButtons {...panel} />
@@ -371,7 +417,7 @@ export function VideoPage() {
           )}
         </div>
         {video && (
-          <SidePanel {...panel}>
+          <SidePanel {...panel} hidden={away}>
             {{
               chat: <VideoChats player={player} video={video} takeFocus={panel.takeFocus} />,
               transcript: <Transcript player={player} video={video} spoken={spoken} refetch={refetch} />,
@@ -380,6 +426,11 @@ export function VideoPage() {
         )}
       </main>
     </Frame>
+  );
+  return (
+    <div ref={sheet.setRoot} data-testid="video-sheet" className={cn(phone ? 'fixed inset-x-0 bottom-[var(--keyboard-inset,0px)] top-0 z-40' : 'contents', floats && 'invisible !z-[101] !transform-none ![clip-path:none]')}>
+      {page}
+    </div>
   );
 }
 

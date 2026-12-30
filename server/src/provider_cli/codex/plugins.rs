@@ -111,7 +111,7 @@ impl Marketplaces for Codex {
 
 fn account_only(site: &Site) -> Result<(), String> {
     if site.project().is_some() {
-        return Err("Codex plugins belong to an account, not a project".into());
+        return Err("Codex CLI plugins belong to an account, not a project".into());
     }
     Ok(())
 }
@@ -981,7 +981,7 @@ mod tests {
             Codex.remove(&site, "local").await.unwrap_err(),
             Codex.browse(&site).await.unwrap_err(),
         ];
-        assert!(refusals.iter().all(|why| why == "Codex plugins belong to an account, not a project"), "{refusals:?}");
+        assert!(refusals.iter().all(|why| why == "Codex CLI plugins belong to an account, not a project"), "{refusals:?}");
     }
 
     #[test]

@@ -46,7 +46,7 @@ impl Usage for Codex {
     }
 
     fn breakdown(&self) -> Support<dyn Breakdown> {
-        Support::No("Codex does not say what the usage was spent on.")
+        Support::No("Codex CLI does not say what the usage was spent on.")
     }
 
     fn reset(&self) -> Support<dyn Resets> {
@@ -141,11 +141,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
         .collect(),
         credits: plan["credits"].is_object().then(|| PlanCredits {
             enabled: plan["credits"]["hasCredits"] == true || plan["credits"]["unlimited"] == true,
-            percent: None,
-            used: None,
-            limit: None,
-            currency: None,
-            left: None,
+            ..PlanCredits::default()
         }),
         driving: vec![],
         resets: resets(&raw["rateLimitResetCredits"]),

@@ -4,17 +4,25 @@
 //! settings are: the thing that sends the notification is the server, and it
 //! has to still know where to send when no browser is running (bw-ndlu.3).
 
+use std::convert::Infallible;
+use std::time::Duration;
+
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     middleware,
+    response::sse::{Event, KeepAlive, Sse},
     routing::{get, post},
     Json, Router,
 };
+use futures::{stream, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
+use tokio_stream::wrappers::ReceiverStream;
 
-use crate::push::{self, Registration};
+use crate::push::{self, Note, Registration, Wants};
 use crate::routes::projects::AppState;
+use crate::routes::workbench::WorkbenchState;
+use crate::workbench::notice;
 
 type Refusal = (StatusCode, String);
 
@@ -82,11 +90,106 @@ async fn unsubscribe(
         })
 }
 
+#[derive(Serialize)]
+struct Sent {
+    sent: usize,
+}
+
+/// POST /api/push/test
+async fn test(State(db): State<AppState>) -> Result<Json<Sent>, Refusal> {
+    push::send_test(&db, &reqwest::Client::new())
+        .await
+        .map(|sent| Json(Sent { sent }))
+        .map_err(|why| (StatusCode::INTERNAL_SERVER_ERROR, format!("The test notification could not be sent: {why}")))
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listening {
+    /// The `at` of the last note this phone has; without it, only new notes.
+    after: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default = "yes")]
+    needs_action: bool,
+    #[serde(default = "yes")]
+    updates: bool,
+    /// The kinds that are off, separated by commas; empty when every kind is
+    /// on. An app from before there were kinds does not send it.
+    off: Option<String>,
+}
+
+/// How often an idle connection says it is still there, which is what tells a
+/// phone that it has lost the server. Each one wakes a sleeping phone, so it is
+/// no more often than needed. `SILENCE_MS` in the app's NotificationService.kt
+/// is more than twice this.
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
+
+/// GET /api/push/listen
+///
+/// The Android app's connection: `ready` once it is connected, with the
+/// server's time, then a `note` for each notification.
+async fn listen(
+    State(workbench): State<WorkbenchState>,
+    Query(asked): Query<Listening>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
+    let failed = |why: String| (StatusCode::INTERNAL_SERVER_ERROR, why);
+    let projects = workbench.projects().ok_or_else(|| failed("the projects are not open yet".into()))?;
+    let off = asked.off.map(|off| off.split(',').filter(|kind| !kind.is_empty()).map(str::to_string).collect());
+    let wants = Wants { needs_action: asked.needs_action, updates: asked.updates, off };
+    let ready = serde_json::json!({ "at": chrono::Utc::now().to_rfc3339() });
+    // Listening starts before the tray is read, so nothing falls between them.
+    let new = projects.phones.listen(wants.clone());
+    let missed = match asked.after {
+        Some(after) => missed(&workbench, projects, &wants, after).await.map_err(failed)?,
+        None => Vec::new(),
+    };
+    let told: Vec<_> = missed.iter().map(|note| (note.tag().to_string(), note.at.clone())).collect();
+    let new = ReceiverStream::new(new)
+        .filter(move |note| std::future::ready(!told.iter().any(|(tag, at)| tag == note.tag() && *at == note.at)));
+
+    let frame = |event: &str, data: serde_json::Value| Ok(Event::default().event(event).data(data.to_string()));
+    let frames = stream::iter([frame("ready", ready)])
+        .chain(stream::iter(missed).chain(new).map(move |note| frame("note", note.phone_json())));
+    Ok(Sse::new(frames).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
+}
+
+/// What happened while a phone was away and is still unread, the oldest first.
+async fn missed(
+    workbench: &WorkbenchState,
+    projects: &crate::db::Database,
+    wants: &Wants,
+    after: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<Note>, String> {
+    let rows = notice::worth_saying(workbench.database(), projects, false).await?;
+    let mut notes: Vec<_> = rows
+        .into_iter()
+        .filter(|row| !row.silent)
+        .map(push::note_for)
+        .chain(projects.phones.kept())
+        .filter(|note| wants.wants(note))
+        .filter_map(|note| Some((chrono::DateTime::parse_from_rfc3339(&note.at).ok()?, note)))
+        .filter(|(at, _)| *at > after)
+        .collect();
+    notes.sort_by_key(|(at, _)| *at);
+    Ok(notes.into_iter().map(|(_, note)| note).collect())
+}
+
 /// The routes, behind the guard the settings next door wear.
 pub fn push_routes() -> Router<AppState> {
     Router::new()
         .route("/push/key", get(key))
         .route("/push/subscribe", post(subscribe).delete(unsubscribe))
+        .route("/push/test", post(test))
+        .layer(middleware::from_fn(crate::local_host::require_local_host))
+}
+
+/// The Android app's connection, which reads the chats as well.
+pub fn phone_routes() -> Router<WorkbenchState> {
+    Router::new()
+        .route("/push/listen", get(listen))
         .layer(middleware::from_fn(crate::local_host::require_local_host))
 }
 
@@ -162,7 +265,7 @@ mod tests {
 
         let devices = push::registrations(&db).unwrap();
         assert_eq!(devices.len(), 1, "the same endpoint was stored twice");
-        assert!(!devices[0].updates, "the second registration did not replace the first");
+        assert!(!devices[0].wants.updates, "the second registration did not replace the first");
     }
 
     #[tokio::test]

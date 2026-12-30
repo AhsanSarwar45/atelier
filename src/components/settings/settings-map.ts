@@ -14,6 +14,8 @@
 
 import type { ReactNode } from 'react';
 
+import { NEEDS_ACTION, UPDATES } from '@/workbench/notification-kinds';
+
 export interface SettingEntry {
   label: string;
   /** Other words the search finds it by. */
@@ -82,11 +84,17 @@ const APP_BEFORE: SettingsPageDef[] = [
     group: 'App',
     words: 'alerts',
     settings: [
-      { label: 'Needs action', words: 'approval question alert sound' },
-      { label: 'Other updates', words: 'finished failed alert sound' },
+      ...[...NEEDS_ACTION, ...UPDATES].map(({ label, words }) => ({ label, words })),
       { label: 'Device notifications', words: 'push browser permission' },
-      { label: 'Mobile notifications', words: 'phone push' },
+      { label: 'Test notification', words: 'send push phone mobile' },
     ],
+  },
+  {
+    id: 'android-app',
+    label: 'Android app',
+    group: 'App',
+    words: 'switch server',
+    settings: [{ label: 'Atelier for Android', words: 'phone mobile apk download install update version' }],
   },
   { id: 'accounts', label: 'Accounts', group: 'Agents', words: 'sign in login subscription api key profile default' },
   {
@@ -112,7 +120,7 @@ const APP_AFTER: SettingsPageDef[] = [
     id: 'sift',
     label: 'Sift',
     group: 'Work',
-    words: 'youtube bilibili videos',
+    words: 'youtube bilibili rutube videos',
     tabs: [
       {
         id: 'general',

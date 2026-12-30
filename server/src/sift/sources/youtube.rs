@@ -300,7 +300,7 @@ fn tracks(formats: &[Value]) -> Vec<Track> {
             language: text(&format["language"]).or_else(|| text(&format["language_code"])),
             bytes: format["filesize"].as_u64().or_else(|| parameter(&url, "clen")?.parse().ok()),
             urls: vec![url],
-            place: tokio::sync::OnceCell::new(), pieces: Default::default(),
+            place: tokio::sync::OnceCell::new(), pieces: Default::default(), files: None,
         })
     };
     let videos = videos.iter().filter_map(|(format, _, codecs)| track(format, Kind::Video, codecs));

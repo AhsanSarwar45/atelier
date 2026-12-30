@@ -9,7 +9,6 @@ use portable_pty::CommandBuilder;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
-use super::capabilities::{Keyring, LoginState, LoginUse};
 use super::CliAdapter;
 use crate::launch::Purpose;
 
@@ -99,6 +98,18 @@ pub struct Refusal {
     pub sign_in: bool,
 }
 
+impl Refusal {
+    /// The account has to be signed in to first.
+    pub fn signed_out(cli: &dyn CliAdapter, account: &Account) -> Self {
+        let name = cli.about().name;
+        let message = match account {
+            Account::Added(added) => format!("The {name} account \"{}\" is signed out. Sign in to it again.", added.name),
+            Account::System => format!("{name} is signed out. Sign in to it again."),
+        };
+        Self { message, sign_in: true }
+    }
+}
+
 impl From<String> for Refusal {
     fn from(message: String) -> Self {
         Self { message, sign_in: false }
@@ -163,7 +174,7 @@ impl Run {
         if let Account::Added(added) = account {
             still_theirs(self.cli, added, account).await?;
         }
-        Ok(self.unconfirmed(account).await?)
+        Ok(self.unconfirmed(account)?)
     }
 
     /// [`Run::on`] for code that waits in place.
@@ -178,16 +189,8 @@ impl Run {
     }
 
     /// Run as this account without asking who is signed in: for the sign-in,
-    /// the sign-out and that question itself. A provider may have to ask the
-    /// system something first, which can take seconds.
-    pub async fn unconfirmed(self, account: &Account) -> Result<Ready, String> {
-        let account = account.clone();
-        let pointed = tokio::task::spawn_blocking(move || self.unconfirmed_in_place(&account));
-        pointed.await.unwrap_or_else(|_| Err("The account could not be checked.".into()))
-    }
-
-    /// [`Run::unconfirmed`] for code that waits in place.
-    pub fn unconfirmed_in_place(mut self, account: &Account) -> Result<Ready, String> {
+    /// the sign-out and that question itself.
+    pub fn unconfirmed(mut self, account: &Account) -> Result<Ready, String> {
         match account {
             Account::Added(added) => {
                 let accounts = self.cli.accounts().or_refuse()?;
@@ -198,33 +201,13 @@ impl Run {
             }
             Account::System => {
                 if let Some(accounts) = self.cli.accounts().yes() {
-                    accounts.point_at_system(&mut self)?;
+                    accounts.point_at_system(&mut self);
                 }
             }
         }
         let always = self.cli.about().program.as_ref().map_or(&[][..], |program| program.env);
         Ok(Ready { program: self.program, args: self.args, env: self.env, always })
     }
-}
-
-/// The keyring the user must unlock before a program of this provider can run
-/// as this account. Only what the user starts asks for that; everything else is
-/// refused while it is locked.
-pub async fn locked_keyring(cli: &'static dyn CliAdapter, account: &Account, used: LoginUse) -> Option<&'static dyn Keyring> {
-    let keyring = keyring(cli, account)?;
-    (keyring.login(used).await == LoginState::Locked).then_some(keyring)
-}
-
-/// The keyring with the login of this account, while no program can read it: it
-/// is locked, or gone until the user logs in to the desktop again.
-pub async fn unreadable_keyring(cli: &'static dyn CliAdapter, account: &Account) -> Option<&'static dyn Keyring> {
-    let keyring = keyring(cli, account)?;
-    (keyring.login(LoginUse::Read).await != LoginState::Ready).then_some(keyring)
-}
-
-/// The keyring that can have the login of this account.
-fn keyring(cli: &'static dyn CliAdapter, account: &Account) -> Option<&'static dyn Keyring> {
-    cli.accounts().yes().filter(|_| *account == Account::System)?.keyring().yes()
 }
 
 async fn still_theirs(cli: &'static dyn CliAdapter, added: &Added, account: &Account) -> Result<(), Refusal> {
@@ -236,7 +219,7 @@ async fn still_theirs(cli: &'static dyn CliAdapter, added: &Added, account: &Acc
     let message = match standing {
         Standing::SignedIn { who: Some(who), .. } if Some(&who) == added.person.as_ref() => return Ok(()),
         Standing::SignedIn { .. } => format!("The {name} account \"{title}\" is signed in as someone else. Sign in to it again."),
-        Standing::SignedOut => format!("The {name} account \"{title}\" is signed out. Sign in to it again."),
+        Standing::SignedOut => return Err(Refusal::signed_out(cli, account)),
         Standing::Unknown(why) => {
             format!("It is not known who the {name} account \"{title}\" is signed in as, so it was not used. {why} Sign in to it again.")
         }
@@ -322,7 +305,7 @@ mod tests {
         let added = Account::Added(Added { id: "work".into(), name: "Work".into(), folder: folder.path().into(), person: None });
         for cli in crate::provider_cli::all().iter().filter(|cli| cli.accounts().yes().is_some()) {
             let told = |account: &Account| {
-                let ready = Run::of(*cli, "true").unconfirmed_in_place(account).unwrap();
+                let ready = Run::of(*cli, "true").unconfirmed(account).unwrap();
                 ready.env.into_iter().filter_map(|(_, value)| value).chain(ready.args).collect::<Vec<_>>()
             };
             let name = cli.about().name;

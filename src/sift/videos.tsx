@@ -22,6 +22,7 @@ import type { Section } from '@/sift/home';
 import { openedFrom, useVideos } from '@/sift/list';
 import { useStatus, useTopics } from '@/sift/live';
 import { prepareFirst } from '@/sift/prepare';
+import { ABOVE_MINI_PLAYER } from '@/sift/sections';
 import { AddTopic } from '@/sift/topics';
 import { count } from '@/sift/words';
 
@@ -65,6 +66,7 @@ export function VideoList({ query, large = false, label, empty, onShown }: {
         onShown={list.shown}
         place={list.place}
         label={label}
+        className={ABOVE_MINI_PLAYER}
         footer={
           data.more === 'loading' ? (
             <div className="flex justify-center py-6 text-t-muted">
@@ -106,7 +108,7 @@ export function NoVideos({ title }: { title: string }) {
   };
   const bare = topics !== null && topics.length === 0;
   return (
-    <EmptyState icon={<Compass />} title={title} description={bare ? 'Sift searches YouTube and Bilibili for the topics you add.' : 'New videos appear here a few minutes after a search.'}>
+    <EmptyState icon={<Compass />} title={title} description={bare ? 'Sift searches YouTube, Bilibili and RuTube for the topics you add.' : 'New videos appear here a few minutes after a search.'}>
       {bare && <AddTopic />}
       {topics !== null && !bare && status?.ready === false && <OpenSettings />}
       {topics !== null && !bare && status?.ready !== false && (

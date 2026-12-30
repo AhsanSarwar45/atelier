@@ -14,7 +14,7 @@
       "id": "defaults",
       "label": "Defaults",
       "note": {
-        "text": "Output styles are managed in Agent guidance for all providers. Claude’s native output-style setting does not apply to Atelier chats.",
+        "text": "Output styles are managed in Agent guidance for all providers. Claude Code’s native output-style setting does not apply to Atelier chats.",
         "link": { "label": "Manage output styles", "section": "library", "tab": "output_style" }
       },
       "groups": [
@@ -37,7 +37,7 @@
             { "key": "autoCompactEnabled", "label": "Compact automatically", "description": "Summarize older context before the limit is reached", "control": { "kind": "toggle" } },
             { "key": "autoCompactWindow", "label": "Compact at", "description": "Token count that starts automatic compaction", "control": { "kind": "number", "min": 100000, "max": 1000000, "step": 10000 } },
             { "key": "autoMemoryEnabled", "label": "Auto memory", "description": "Let Claude save useful details between chats", "control": { "kind": "toggle" } },
-            { "key": "cleanupPeriodDays", "label": "Keep transcripts for", "description": "Days", "control": { "kind": "number", "min": 1 } },
+            { "key": "cleanupPeriodDays", "label": "Keep transcripts for", "description": "Days", "control": { "kind": "number", "min": 1 }, "scopes": [ "account" ] },
             { "key": "attribution.commit", "label": "Commit trailer", "description": "Leave empty to omit", "control": { "kind": "text", "placeholder": "Co-Authored-By: …" } },
             { "key": "attribution.pr", "label": "Pull request attribution", "description": "Leave empty to omit", "control": { "kind": "text" } }
           ]
@@ -46,7 +46,7 @@
           "id": "env",
           "title": "Environment",
           "settings": [
-            { "key": "env", "label": "Environment variables", "description": "Added whenever Claude starts", "control": { "kind": "map" } }
+            { "key": "env", "label": "Environment variables", "description": "Added whenever Claude Code starts", "control": { "kind": "map" } }
           ]
         }
       ]
@@ -97,11 +97,11 @@
         {
           "id": "terminal",
           "settings": [
-            { "key": "theme", "label": "Theme", "description": "Colours used by Claude in the terminal", "control": { "kind": "choice", "free": true, "choices": [ { "value": "auto", "label": "Auto" }, { "value": "dark", "label": "Dark" }, { "value": "light", "label": "Light" }, { "value": "dark-daltonized", "label": "Dark, colour-blind" }, { "value": "light-daltonized", "label": "Light, colour-blind" }, { "value": "dark-ansi", "label": "Dark ANSI" }, { "value": "light-ansi", "label": "Light ANSI" } ] } },
+            { "key": "theme", "label": "Theme", "description": "Colours used by Claude Code in the terminal", "control": { "kind": "choice", "free": true, "choices": [ { "value": "auto", "label": "Auto" }, { "value": "dark", "label": "Dark" }, { "value": "light", "label": "Light" }, { "value": "dark-daltonized", "label": "Dark, colour-blind" }, { "value": "light-daltonized", "label": "Light, colour-blind" }, { "value": "dark-ansi", "label": "Dark ANSI" }, { "value": "light-ansi", "label": "Light ANSI" } ] } },
             { "key": "editorMode", "label": "Prompt editing", "description": "Keyboard behaviour in the terminal prompt", "control": { "kind": "choice", "choices": [ { "value": "normal", "label": "Normal" }, { "value": "vim", "label": "Vim" } ] } },
             { "key": "preferredNotifChannel", "label": "Notifications", "description": "How the terminal announces completed work", "control": { "kind": "choice", "choices": [ { "value": "auto", "label": "Auto" }, { "value": "terminal_bell", "label": "Terminal bell" }, { "value": "iterm2", "label": "iTerm2" }, { "value": "iterm2_with_bell", "label": "iTerm2 with bell" }, { "value": "kitty", "label": "Kitty" }, { "value": "ghostty", "label": "Ghostty" }, { "value": "notifications_disabled", "label": "Off" } ] } },
             { "key": "spinnerTipsEnabled", "label": "Tips under the spinner", "description": "Show usage tips while Claude is working", "control": { "kind": "toggle" } },
-            { "key": "autoUpdatesChannel", "label": "Updates", "description": "Choose which Claude releases are installed", "control": { "kind": "choice", "choices": [ { "value": "latest", "label": "Latest" }, { "value": "stable", "label": "Stable" } ] } }
+            { "key": "autoUpdatesChannel", "label": "Updates", "description": "Choose which Claude Code releases are installed", "control": { "kind": "choice", "choices": [ { "value": "latest", "label": "Latest" }, { "value": "stable", "label": "Stable" } ] } }
           ]
         }
       ]

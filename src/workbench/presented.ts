@@ -84,6 +84,7 @@ export function withPresented(items: TranscriptItem[]): TranscriptItem[] {
     }
     changed = true;
     if (!cardTakesItsPlace(item, widgets)) drawn.push(item);
+    const presentedAt = item.endedAt || item.at || item.startedAt;
     const row: TranscriptMessage = {
       kind: 'message',
       id: presentedId(item.id),
@@ -95,6 +96,7 @@ export function withPresented(items: TranscriptItem[]): TranscriptItem[] {
       parentId: item.parentId ?? null,
       presentedBy: item.id,
       ...(item.execution ? { execution: item.execution } : {}),
+      ...(presentedAt && presentedAt > 0 ? { at: presentedAt } : {}),
     };
     drawn.push(row);
   });

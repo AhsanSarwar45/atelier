@@ -37,7 +37,7 @@ mod watchers;
 mod workers;
 pub mod workflow_runs;
 
-use crate::provider_cli::{self, records::Records, usage::ResetOutcome, ProviderId};
+use crate::provider_cli::{self, capabilities::ContextBreakdown, records::Records, usage::ResetOutcome, ProviderId};
 use crate::workbench::{
     acp::client::ListedSession,
     actor::ChatDb,
@@ -178,6 +178,7 @@ impl WorkbenchState {
         workers::watch(state.clone());
         workflow_runs::follow_turns(state.clone());
         watchers::start(state.clone());
+        state.follow_logins();
         state
     }
 
@@ -697,7 +698,7 @@ impl WorkbenchState {
         provider: &str,
         profile: Option<&str>,
     ) -> Result<Value, String> {
-        self.account_usage_with(provider, profile, false).await
+        self.account_usage_with(provider, profile, None).await
     }
 
     /// The same reading, taken now, whatever was read before.
@@ -706,34 +707,52 @@ impl WorkbenchState {
         self.account_usage(provider, profile).await
     }
 
-    /// The same reading, with `breakdown` also asking what the usage was spent
-    /// on. That can take a provider a minute, so only the open Plan usage view
-    /// asks for it (bw-xeeqg.17).
+    /// The same reading for a person who `opened` the Plan usage view then:
+    /// also what the usage was spent on, which can take a provider a minute
+    /// (bw-xeeqg.17), and asked again when there was nothing to show.
     pub(crate) async fn account_usage_with(
         &self,
         provider: &str,
         profile: Option<&str>,
-        breakdown: bool,
+        opened: Option<std::time::Instant>,
     ) -> Result<Value, String> {
         let reads = provider_cli::find(&ProviderId::stored(provider))?.usage().or_refuse()?;
         let profile = profile.unwrap_or(crate::workbench::profiles::SYSTEM);
         let account = self.registry.account(provider, Some(profile))?;
         let folder = self.registry.account_dir(provider, Some(profile));
         let reader = usage::Reader { provider: reads, account: &account, folder: &folder };
-        self.usage.of(&usage::key(provider, profile), reader, breakdown).await
+        self.usage.of(&usage::key(provider, profile), reader, opened).await
     }
 
-    /// An account has just been signed in: forget everything read on its old
-    /// login and read it again now, so the plan chip comes back at once rather
-    /// than on some later beat.
-    pub(crate) async fn account_signed_in(&self, provider: &str, profile: &str) {
-        self.registry.retire_idle_on_account(provider, profile).await;
+    /// Read an account's usage again whenever somebody signs in to it or out.
+    fn follow_logins(&self) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut logins = self.registry.logins();
+        let state = self.clone();
+        handle.spawn(async move {
+            loop {
+                match logins.recv().await {
+                    Ok(change) => {
+                        let state = state.clone();
+                        tokio::spawn(async move { state.login_changed(&change).await });
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Forget everything read on an account's old login and read it again now,
+    /// so the plan chip is right at once rather than on some later beat.
+    async fn login_changed(&self, change: &crate::workbench::registry::LoginChange) {
+        let (provider, profile) = (&change.provider, &change.profile);
         let key = usage::key(provider, profile);
         self.usage.forget(&key).await;
         // A reading taken the moment the login lands can still say "nothing
         // known", before the account's files are all written. Asked again a
         // few times, a few seconds apart, rather than left to the next beat.
-        for attempt in 0..4 {
+        for attempt in 0..if change.signed_in { 4 } else { 1 } {
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 self.usage.read_again(&key).await;
@@ -1062,8 +1081,8 @@ struct UsageQuery {
     /// Which account to ask. Absent means the one the computer is signed in
     /// with, which is what every caller meant before accounts existed.
     profile: Option<String>,
-    /// Also read what is driving the account's usage; the Plan usage view
-    /// asks for it when it opens (bw-xeeqg.17).
+    /// Asked by the Plan usage view when it opens: also what is driving the
+    /// account's usage, where the provider says it (bw-xeeqg.17).
     #[serde(default)]
     breakdown: bool,
 }
@@ -1076,7 +1095,7 @@ async fn usage(
         None => state.registry.default_provider().await?.about().id,
     };
     let usage = state
-        .account_usage_with(provider, query.profile.as_deref(), query.breakdown)
+        .account_usage_with(provider, query.profile.as_deref(), query.breakdown.then(std::time::Instant::now))
         .await?;
     if query.breakdown {
         // The view draws from the stream, as every chip does.
@@ -1137,17 +1156,27 @@ async fn tokens(
     let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
         let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
         json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
     }));
-    let never_says = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.controls().context_breakdown.or_refuse().err());
-    let window = state.window_now(&session.id).await;
-    let missing = match (&never_says, &window) {
-        (Some(why), _) => why,
-        (_, None) => "Context details are unavailable for archived chats.",
-        (_, Some(Ok(_))) => "The program driving this chat did not say what is in its window.",
-        (_, Some(Err(_))) => "This chat could not be asked what is in its window just now.",
+    let breakdown = provider_cli::find(&ProviderId::stored(&session.provider)).ok().map(|cli| cli.controls().context_breakdown.or_refuse()).transpose();
+    let (window, missing) = match breakdown {
+        Err(why) => (None, why),
+        Ok(Some(ContextBreakdown::Recorded(read))) => {
+            let (account, conversation) = (state.account_dir(&session), session.external_id.clone());
+            let window = tokio::task::spawn_blocking(move || read(&account, &conversation?)).await;
+            (window.ok().flatten(), "This chat has no context record on disk yet.".into())
+        }
+        Ok(_) => {
+            let window = state.window_now(&session.id).await;
+            let missing = match &window {
+                None => "Context details are unavailable for archived chats.",
+                Some(Ok(_)) => "The program driving this chat did not say what is in its window.",
+                Some(Err(_)) => "This chat could not be asked what is in its window just now.",
+            };
+            (window.and_then(Result::ok), missing.into())
+        }
     };
-    let window = window.and_then(Result::ok).filter(Value::is_object);
+    let window = window.filter(Value::is_object);
     let window_note = window.is_none().then_some(missing);
     Ok(Json(json!({"window":window,"windowNote":window_note,
         "spent":spent,"spentNote":if spent.is_some(){Value::Null}else if record.is_none(){json!("This chat has no record on disk yet.")}else{json!("This chat's record could not be loaded.")}})))
@@ -3157,25 +3186,15 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         _ => false,
     };
     let reply = execute_for_owner(state, &command).await?;
+    if command.kind == CommandKind::ProviderSettingsWrite {
+        // A setting may say what the account can spend.
+        let field = |name: &str| command.fields.get(name).and_then(Value::as_str);
+        let profile = field("profileId").unwrap_or(crate::workbench::profiles::SYSTEM);
+        state.usage.outdate(&usage::key(field("provider").unwrap_or_default(), profile)).await;
+    }
     if command.kind == CommandKind::SessionStop {
         if let Some(session) = command.fields.get("sessionId").and_then(Value::as_str) {
             workflow_runs::stopped_by_owner(state, session).await;
-        }
-    }
-    // The one moment a login changes under the app's feet. Whatever was read
-    // on the old one is now wrong, and the chats that failed on it are waiting.
-    if matches!(
-        command.kind,
-        CommandKind::ProfileSignInStart | CommandKind::ProfileSignInRead | CommandKind::ProfileSignInPaste
-    ) && reply["state"] == "signed-in"
-    {
-        let provider = command.fields.get("provider").and_then(Value::as_str);
-        let profile = command.fields.get("profileId").and_then(Value::as_str);
-        if let (Some(provider), Some(profile)) = (provider.map(str::to_owned), profile.map(str::to_owned)) {
-            // Not awaited: a fresh reading can take fifteen seconds, and the
-            // dialog waiting on this reply should say "Signed in" now.
-            let state = state.clone();
-            tokio::spawn(async move { state.account_signed_in(&provider, &profile).await });
         }
     }
     // A chat moved to another provider has none of that provider's choices
@@ -3194,6 +3213,20 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         state.publish_external_sessions().await;
     }
     Ok(reply)
+}
+
+/// Start a chat for a worker or a workflow, which nobody has open. One whose
+/// account is signed out is kept, with its card to sign in, but it has not
+/// started for whoever asked.
+async fn start_unattended(state: &WorkbenchState, fields: serde_json::Map<String, Value>) -> Result<Value, String> {
+    use crate::workbench::protocol::CommandKind;
+    let reply = state.registry.execute(&Command { kind: CommandKind::SessionStart, fields }).await;
+    state.publish_external_sessions().await;
+    let reply = reply?;
+    match reply["signIn"].as_str() {
+        Some(why) => Err(why.into()),
+        None => Ok(reply),
+    }
 }
 
 /// Remove a chat that was started for something that then failed: close it if

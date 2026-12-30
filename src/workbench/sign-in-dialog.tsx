@@ -16,7 +16,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Check, ExternalLink, LogIn, TriangleAlert } from 'lucide-react';
+import { Check, LogIn, TriangleAlert } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -27,17 +27,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import { toast } from '@/hooks/use-toast';
-import { COPY_REFUSED, copyText } from '@/lib/clipboard';
 import { forgetStanding } from '@/workbench/account-standing';
 import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
 import { useProviderName } from '@/workbench/providers';
+import { SignInCodeField, SigningIn, SignInPage } from '@/workbench/sign-in-code-field';
 import { sendCommand } from '@/workbench/use-session';
 
 /** How often a running sign-in is asked how it is getting on. */
 const POLL_MS = 1500;
+/** The same, while the provider verifies what was entered and the user waits. */
+const VERIFYING_POLL_MS = 400;
 
 /** The sign-in being watched, if one is. */
 interface Signing {
@@ -61,14 +61,17 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const provider = useProviderName(signing?.provider);
-  const [code, setCode] = useState('');
   /** Whether the user said their page handed them a code. */
   const [typing, setTyping] = useState(false);
+  /** A code or a choice is on its way to the provider. */
+  const [handing, setHanding] = useState(false);
+  /** Why it did not get there. */
+  const [undelivered, setUndelivered] = useState<string | null>(null);
 
   /** Start a sign-in and watch it. */
   const start = useCallback(async (provider: Provider, profile: ProfileChoice) => {
     setRefused(null);
-    setCode('');
+    setUndelivered(null);
     setBusy(true);
     try {
       const progress = await sendCommand<SignInProgress>({
@@ -80,6 +83,8 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
       setSigning({ provider, profile, progress });
     } catch (e: unknown) {
       setRefused(said(e));
+      // Another try starts in the dialog, which covers the screen under it.
+      setUndelivered(said(e));
     } finally {
       setBusy(false);
     }
@@ -92,8 +97,10 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
   const watchingId = signing?.profile.id;
   const watchingProvider = signing?.provider;
   const done = watching === 'signed-in' || watching === 'failed';
+  const verifying = handing || watching === 'verifying';
   useEffect(() => {
-    if (!watchingId || !watchingProvider || done) return;
+    // Not while an answer is on its way: what is read then is from before it.
+    if (!watchingId || !watchingProvider || done || handing) return;
     let gone = false;
     const timer = setInterval(() => {
       void sendCommand<SignInProgress>({
@@ -109,12 +116,12 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
           // A sign-in the server has forgotten is not an error to shout
           // about; the dialog already shows the last thing it said.
         });
-    }, POLL_MS);
+    }, watching === 'verifying' ? VERIFYING_POLL_MS : POLL_MS);
     return () => {
       gone = true;
       clearInterval(timer);
     };
-  }, [watchingId, watchingProvider, done]);
+  }, [watchingId, watchingProvider, watching, done, handing]);
 
   // Once it has ended one way or the other, whatever was drawn from the old
   // login is wrong.
@@ -141,29 +148,32 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
       }).catch(() => {});
     }
     setSigning(null);
-    setCode('');
     setTyping(false);
   }, [signing, done]);
 
   /** Send the program the line it waits for: a code, or the answer to a choice. */
   const hand = useCallback(async (line: string) => {
-    if (!signing || !line.trim()) return;
-    setBusy(true);
+    if (!signing) return;
+    setHanding(true);
+    setUndelivered(null);
     try {
       const progress = await sendCommand<SignInProgress>({
         type: 'profile.signin.paste',
         provider: signing.provider,
         profileId: signing.profile.id,
-        code: line.trim(),
+        code: line,
       });
       setSigning((was) => (was ? { ...was, progress } : was));
-      setCode('');
     } catch (e: unknown) {
-      setRefused(said(e));
+      setUndelivered(said(e));
     } finally {
-      setBusy(false);
+      setHanding(false);
     }
   }, [signing]);
+  // The code was taken once the provider asks something else.
+  useEffect(() => {
+    if (watching === 'choose') setTyping(false);
+  }, [watching]);
 
   const dialog = (
     <Dialog open={signing !== null} onOpenChange={(open) => !open && close()}>
@@ -179,8 +189,8 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
               : ''}
           </DialogDescription>
         </DialogHeader>
-        {signing && (
-          <SignInSteps progress={signing.progress} busy={busy} onChoose={(answer) => void hand(answer)} />
+        {signing && (!verifying || typing) && (
+          <SignInSteps progress={signing.progress} verifying={verifying} onChoose={(answer) => void hand(answer)} />
         )}
         {/* A program that can take a code asks for one the moment it starts,
             though most sign-in pages sign the person in by themselves and
@@ -188,7 +198,7 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
             code they will never be shown sends them looking for one. So the
             box is behind a sentence, for the flows that do hand one over —
             an SSO sign-in, or a browser on another machine. */}
-        {signing?.progress.state === 'paste-the-code' && !typing && (
+        {signing?.progress.state === 'paste-the-code' && !typing && !verifying && (
           <Button
             type="button"
             mode="link"
@@ -202,30 +212,29 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
             Enter a sign-in code
           </Button>
         )}
-        {signing?.progress.state === 'paste-the-code' && typing && (
-          <div>
-            <div className="flex items-center gap-2">
-              <Input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void hand(code);
-                }}
-                placeholder="Paste sign-in code"
-                aria-label="Sign-in code"
-                className="flex-1 font-mono"
-                data-testid="account-signin-code"
-              />
-              <Button size="sm" disabled={busy || !code.trim()} onClick={() => void hand(code)}>
-                Submit
-              </Button>
-            </div>
-          </div>
+        {signing && !done && typing && (
+          <SignInCodeField
+            verifying={verifying}
+            refused={undelivered ?? signing.progress.refused ?? null}
+            onSubmit={(code) => void hand(code)}
+          />
+        )}
+        {verifying && !typing && <SigningIn />}
+        {undelivered && !typing && !verifying && (
+          <p role="alert" className="break-words text-sm text-danger">
+            {undelivered}
+          </p>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={close} data-testid="account-signin-close">
             {done ? 'Done' : 'Cancel'}
           </Button>
+          {/* The program has ended, so another code needs a page of its own. */}
+          {signing && watching === 'failed' && (
+            <Button disabled={busy} onClick={() => void start(signing.provider, signing.profile)} data-testid="account-signin-again">
+              Try again
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -237,14 +246,13 @@ export function useSignIn(onSettled?: (outcome: SignInProgress['state']) => void
 /** What the sign-in is waiting on, in the words for the step it is at. */
 function SignInSteps({
   progress,
-  busy,
+  verifying,
   onChoose,
 }: {
   progress: SignInProgress;
-  busy: boolean;
+  verifying: boolean;
   onChoose: (answer: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
   if (progress.state === 'signed-in') {
     return (
       <p className="flex items-center gap-2 text-sm text-t-primary" data-testid="account-signin-state">
@@ -254,16 +262,23 @@ function SignInSteps({
     );
   }
   if (progress.state === 'failed') {
+    const lines = progress.said.split('\n').map((line) => line.trim()).filter(Boolean);
+    const reason = lines.at(-1);
     return (
       <div data-testid="account-signin-state">
         <p className="flex items-center gap-2 text-sm text-danger">
           <TriangleAlert className="h-4 w-4" />
           Sign-in failed.
         </p>
-        {/* What the program printed, as it printed it. It is the only party
-            that knows what went wrong, and a wording of our own here would be
-            a guess drawn over its answer. */}
-        {progress.said && (
+        {/* What the program printed, as it printed it, its last line first. It
+            is the only party that knows what went wrong, and a wording of our
+            own here would be a guess drawn over its answer. */}
+        {reason && (
+          <p className="mt-1 break-words text-sm text-t-primary" data-testid="account-signin-reason">
+            {reason}
+          </p>
+        )}
+        {lines.length > 1 && (
           <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2 text-xs text-t-muted">
             {progress.said}
           </pre>
@@ -281,7 +296,6 @@ function SignInSteps({
               key={option.answer}
               variant="outline"
               size="sm"
-              disabled={busy}
               onClick={() => onChoose(option.answer)}
               data-testid="account-signin-choice"
             >
@@ -300,31 +314,9 @@ function SignInSteps({
       </p>
     );
   }
-  // The address itself is a hundred characters of query string. Printed in
-  // full it filled the dialog and told the user nothing; what they need is
-  // somewhere to click, and somewhere to copy from when the browser they want
-  // is on a different machine.
-  const url = progress.url ?? '';
   return (
     <div className="text-sm" data-testid="account-signin-state">
-      <div className="flex items-center gap-2">
-        <Button asChild size="sm">
-          <a href={url} target="_blank" rel="noreferrer" data-testid="account-signin-url" data-url={url}>
-            <ExternalLink className="mr-1 h-3.5 w-3.5" />
-            Open the sign-in page
-          </a>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void copyText(url).then((done) => (done ? setCopied(true) : toast(COPY_REFUSED)));
-          }}
-          data-testid="account-signin-copy"
-        >
-          {copied ? 'Copied' : 'Copy link'}
-        </Button>
-      </div>
+      <SignInPage url={progress.url} />
       {progress.code && (
         <>
           <p className="mb-1 mt-4 text-xs text-t-muted">Verification code</p>
@@ -333,10 +325,12 @@ function SignInSteps({
           </p>
         </>
       )}
-      <p className="mt-4 flex items-center gap-2 text-xs text-t-muted">
-        <Spinner size="2xs" />
-        {progress.code ? 'Waiting for verification…' : 'Waiting for sign-in…'}
-      </p>
+      {!verifying && (
+        <p className="mt-4 flex items-center gap-2 text-xs text-t-muted">
+          <Spinner size="2xs" />
+          {progress.code ? 'Waiting for verification…' : 'Waiting for sign-in…'}
+        </p>
+      )}
     </div>
   );
 }
@@ -376,7 +370,7 @@ export function ChatSignIn(): ReactNode {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-t-primary" data-testid="chat-signin-said">
           {outcome === 'signed-in'
-            ? `Signed in to ${profile.name}. Send your message again to continue.`
+            ? `Signed in to ${profile.name}.`
             : `The ${name} account “${profile.name}” is signed out. Sign in again to continue.`}
         </span>
         {outcome !== 'signed-in' && (

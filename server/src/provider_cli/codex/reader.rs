@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{calls, failure, plans};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Standing, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Standing, Subagent, TokenTally, Working};
 
 pub struct CodexReader;
 
@@ -68,6 +68,18 @@ impl Reader for CodexReader {
     fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
     }
+
+    fn working(&mut self, _: &str) -> Working {
+        Working::default()
+    }
+
+    fn follows(&self) -> bool {
+        false
+    }
+
+    fn followed(&mut self) -> Vec<reader::Run> {
+        Vec::new()
+    }
 }
 
 /// The state Codex gives the chat's thread, or the filing of it.
@@ -86,7 +98,7 @@ fn standing(codex: &Value) -> Option<Standing> {
         .is_some_and(|flags| flags.iter().any(|flag| flag == "waitingOnApproval" || flag == "waitingOnUserInput"));
     let kind = thread["type"].as_str().unwrap_or_default();
     let (state, label) = match kind {
-        "active" if waits => ("waiting_permission", crate::workbench::status::NEEDS_INPUT),
+        "active" if waits => ("waiting_permission", "Needs input"),
         "active" => ("thinking", "Working"),
         "systemError" => ("errored", "Failed"),
         "notLoaded" => ("dormant", "Asleep"),
