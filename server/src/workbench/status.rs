@@ -100,16 +100,24 @@ impl Drop for RequestLease {
     }
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct RuntimeFacts {
     pub connected: bool,
-    /// Whether the prompt request is still outstanding. The adapter keeps it
-    /// open for as long as it believes work is left, so on its own this is
-    /// the adapter's belief, not proof of work (bw-1fw6).
+    /// Whether the prompt request is still outstanding, or the agent says that
+    /// it is at work. The adapter keeps the request open for as long as it
+    /// believes work is left, so on its own this is the adapter's belief, not
+    /// proof of work (bw-1fw6).
     pub turn_open: bool,
+    /// Whether the agent itself says that it is at work, and not that it
+    /// waits for its subagents.
+    pub at_work: bool,
     pub pending_answer: bool,
     pub activity: Option<Value>,
     pub outcome: Value,
     pub prompted_at: Option<DateTime<Utc>>,
+    /// When the agent answered the prompt of the open turn, where that did not
+    /// end the turn.
+    pub answered_at: Option<DateTime<Utc>>,
 }
 
 /// What the app found out for itself, beside what the runtime believes.
@@ -149,13 +157,21 @@ pub fn resolve(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) ->
 /// the prompt request is still doing. An ending written before the latest
 /// message is about the reply before it, and one younger than `SETTLED` may
 /// still be on its way over the wire.
+///
+/// An agent that says it is at work is believed for longer: a turn goes on
+/// after its reply while the user's hooks run, and the next can begin with
+/// nothing said (`liveness::SETTLED_AT_WORK`, `SETTLED_AFTER_ANSWER`). Not
+/// while it only waits for work it left running, which is what `background`
+/// answers.
 fn reply_is_over(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) -> bool {
     evidence.reply_ended_at.is_some_and(|ended| {
+        let (since, settled) = match facts.answered_at {
+            _ if !facts.at_work || evidence.background => (ended, liveness::SETTLED),
+            Some(answered) if answered >= ended => (answered, liveness::SETTLED_AFTER_ANSWER),
+            _ => (ended, liveness::SETTLED_AT_WORK),
+        };
         facts.prompted_at.is_none_or(|prompted| ended >= prompted)
-            && now
-                .signed_duration_since(ended)
-                .to_std()
-                .is_ok_and(|age| age >= liveness::SETTLED)
+            && now.signed_duration_since(since).to_std().is_ok_and(|age| age >= settled)
     })
 }
 
@@ -475,11 +491,9 @@ mod tests {
     fn idle() -> RuntimeFacts {
         RuntimeFacts {
             connected: true,
-            turn_open: false,
-            pending_answer: false,
             activity: Some(json!({"state":"streaming","label":"Answering"})),
             outcome: json!({"state":"idle","label":"Ready"}),
-            prompted_at: None,
+            ..RuntimeFacts::default()
         }
     }
     #[test]
@@ -601,6 +615,28 @@ mod tests {
         // A question waiting on the user outranks all of it.
         open.pending_answer = true;
         assert_eq!(state(&open, both), "waiting_permission");
+    }
+
+    #[test]
+    fn an_agent_that_says_it_is_at_work_is_believed_for_longer() {
+        let now = Utc::now();
+        let ago = |seconds| now - chrono::Duration::seconds(seconds);
+        let state = |facts: &RuntimeFacts, ended, background| {
+            resolve(facts, &Evidence { reply_ended_at: Some(ended), background }, now)["state"].clone()
+        };
+        let mut facts = RuntimeFacts { turn_open: true, at_work: true, prompted_at: Some(ago(3600)), ..idle() };
+        // The user's hooks run between the reply and the end of the turn.
+        assert_eq!(state(&facts, ago(60), false), "streaming");
+        assert_eq!(state(&facts, ago(11 * 60), false), "idle");
+        // All that is left is work it left running.
+        assert_eq!(state(&facts, ago(60), true), "waiting_for_agents");
+        // Once it has answered, it rests in a moment or goes straight on.
+        facts.answered_at = Some(ago(9));
+        assert_eq!(state(&facts, ago(60), false), "streaming");
+        facts.answered_at = Some(ago(10));
+        assert_eq!(state(&facts, ago(60), false), "idle");
+        // It went on, and this is the end of what it said next.
+        assert_eq!(state(&facts, ago(5), false), "streaming");
     }
 
     #[cfg(target_os = "linux")]

@@ -332,7 +332,7 @@ impl Chat {
         let agents = match &*standing {
             Standing::Written => return Ok(Value::Null),
             Standing::Question => {
-                let waits = RuntimeFacts { connected: true, turn_open: false, pending_answer: true, activity: None, outcome: Value::Null, prompted_at: None };
+                let waits = RuntimeFacts { connected: true, pending_answer: true, ..RuntimeFacts::default() };
                 return status::reconcile(&self.database, &self.session_id, Some(&waits)).await;
             }
             Standing::Agent(reconcile) => reconcile.clone(),

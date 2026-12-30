@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+/**
+ * An ACP agent that plays a script, for tests of what a chat says about an
+ * agent at work. The first prompt holds the script:
+ *
+ *   {"dir":"/a/folder","steps":"running text answer text tool finish idle"}
+ *
+ * The steps are played in order, so their order is the order on the wire. A
+ * test writes the orders a real CLI was seen to send.
+ *
+ *   text      a piece of the answer
+ *   tool      start a command
+ *   think     say nothing for three seconds
+ *   finish    go on once <dir>/finish exists; ends the running command
+ *   wake      go on once <dir>/wake exists
+ *   running   the provider's own word that it is at work
+ *   idle      the provider's own word that it is done
+ *   answer    answer the oldest prompt still unanswered
+ *   fail      the same with an error; a turn that no prompt asked for has none
+ *   message   wait for the chat's next message
+ *   started   take that message as a new turn, as the real adapter does when a
+ *             steering message finds no turn
+ *   metadata  what an agent may send at any time without being at work
+ *   record    write the end of the reply in the Claude record
+ *   exit      the agent's process ends
+ *   killed    the provider's program dies. The adapter lives on, says nothing
+ *             of it and answers nothing any more
+ *
+ * It stands for an adapter, so it starts a program of its own that stands for
+ * the provider's. A message that comes during a command joins the turn. One the
+ * agent began itself is none to Claude's adapter, which hands the message back
+ * when the client asked for that.
+ *
+ * It creates <dir>/waiting when it waits for the test, and <dir>/working when
+ * it thinks, starts a command or waits for <dir>/finish.
+ */
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { appendFileSync, existsSync, mkdirSync, writeFileSync } = require('node:fs');
+const { homedir } = require('node:os');
+const { join } = require('node:path');
+const readline = require('node:readline');
+
+const claude = Boolean(process.env.CLAUDE_CODE_EXECUTABLE);
+const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+let sessionId = randomUUID();
+/** The provider's program, which an adapter starts with the session. */
+let program;
+let dir;
+let stopped = false;
+let calls = 0;
+let running;
+let ended;
+let message;
+/** The script holds the provider's own word for being at work. */
+let speaks = false;
+/** The prompts not answered yet, oldest first. */
+const prompts = [];
+const arrived = [];
+let wanted;
+
+const update = (change) => say({ method: 'session/update', params: { sessionId, update: change } });
+const text = (words) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: words } });
+const cycle = (word) => update({
+  sessionUpdate: 'session_info_update',
+  _meta: claude ? { atelier: { cycle: word } } : { codex: { threadStatus: word === 'running' ? { type: 'active', activeFlags: [] } : { type: 'idle' } } },
+});
+/** What an adapter says of a steering message that finds no turn. */
+const noTurn = (params) => (claude && params._meta?.steering?.idleBehavior === 'promptRequired'
+  ? { outcome: 'promptRequired', reason: 'noRunningTurn' }
+  : { outcome: 'startedNewTurn' });
+const mark = (name) => writeFileSync(join(dir, name), '');
+const until = async (name) => { while (!stopped && !existsSync(join(dir, name))) await pause(50); };
+const next = () => new Promise((take) => {
+  if (arrived.length) take(arrived.shift());
+  else wanted = take;
+});
+const answer = (reply) => { if (prompts.length) say({ id: prompts.shift(), ...reply }); };
+/** A row of the record that the Claude CLI keeps of the chat. */
+const write = (role, more) => {
+  const folder = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', '-scripted');
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(join(folder, `${sessionId}.jsonl`), `${JSON.stringify({ sessionId, timestamp: new Date().toISOString(), type: role, message: { role, ...more } })}\n`);
+};
+
+const play = {
+  text: () => text('Working on it. '),
+  tool() {
+    calls += 1;
+    running = `call-${calls}`;
+    update({ sessionUpdate: 'tool_call', toolCallId: running, title: 'scripted command', kind: 'execute', status: 'in_progress', rawInput: { command: 'scripted command' } });
+    mark('working');
+  },
+  async think() {
+    mark('working');
+    await pause(3000);
+  },
+  async finish() {
+    mark('working');
+    await until('finish');
+    if (running && !stopped) update({ sessionUpdate: 'tool_call_update', toolCallId: running, status: 'completed' });
+    ended = running;
+    running = undefined;
+  },
+  async wake() {
+    mark('waiting');
+    await until('wake');
+  },
+  running: () => cycle('running'),
+  idle: () => cycle('idle'),
+  answer: () => answer({ result: { stopReason: 'end_turn' } }),
+  fail: () => answer({ error: { code: -32603, message: 'Internal error: the model is overloaded' } }),
+  async message() {
+    mark('waiting');
+    message = await next();
+  },
+  async started() {
+    if (message.method === '_session/steering') {
+      const result = noTurn(message.params);
+      say({ id: message.id, result });
+      if (result.outcome === 'startedNewTurn') return;
+      message = await next();
+    }
+    prompts.push(message.id);
+  },
+  metadata() {
+    update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Compact the conversation' }] });
+    update({ sessionUpdate: 'usage_update', used: 1200, size: 200000 });
+    update({ sessionUpdate: 'session_info_update', title: 'A scripted chat' });
+    if (ended) update({ sessionUpdate: 'tool_call_update', toolCallId: ended, status: 'completed' });
+  },
+  async record() {
+    // The times in a record are exact to the millisecond. A reply dated in the
+    // one its prompt came in passes for the reply before it.
+    await pause(20);
+    write('assistant', { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Working on it.' }] });
+  },
+  exit: () => process.exit(1),
+  killed() {
+    program.kill('SIGKILL');
+    return new Promise(() => {});
+  },
+};
+
+async function perform(steps) {
+  speaks = steps.includes('running');
+  for (const step of steps) {
+    if (stopped) return;
+    await play[step]();
+  }
+  while (prompts.length) play.answer();
+}
+
+/** Stops the way the real CLIs were seen to: a last piece of text and the end
+ * of the command may still arrive after the answer. */
+async function cancel() {
+  if (stopped) return;
+  stopped = true;
+  const command = running;
+  if (speaks) cycle('idle');
+  while (prompts.length) answer({ result: { stopReason: 'cancelled' } });
+  text('Stopped. ');
+  await pause(500);
+  if (command) update({ sessionUpdate: 'tool_call_update', toolCallId: command, status: 'completed' });
+}
+
+const begin = () => { program = spawn('sleep', ['600'], { stdio: 'ignore' }); };
+
+const configOptions = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'model-one', options: [{ value: 'model-one', name: 'model-one' }] }];
+
+const input = readline.createInterface({ input: process.stdin });
+input.on('close', () => {
+  program?.kill('SIGKILL');
+  process.exit(0);
+});
+input.on('line', (line) => {
+  const request = JSON.parse(line);
+  const { id, method, params } = request;
+  if (method === 'session/cancel') { void cancel(); return; }
+  if (id === undefined || method === undefined) return;
+  const result = (value) => say({ id, result: value });
+  switch (method) {
+    case 'initialize':
+      return result({ protocolVersion: 1, authMethods: [], agentCapabilities: { loadSession: true, promptCapabilities: {}, sessionCapabilities: { close: {}, resume: {} } } });
+    case 'session/new':
+      begin();
+      // The app looks for a record once and then not again for ten seconds.
+      if (claude) write('user', { content: 'Go' });
+      return result({ sessionId, configOptions });
+    case 'session/load':
+    case 'session/resume':
+      begin();
+      sessionId = params.sessionId;
+      return result({ sessionId, configOptions });
+    case 'session/set_config_option':
+      return result({ configOptions });
+    case 'session/set_mode':
+    case 'session/close':
+      return result({});
+    case '_atelier/session/stop-all':
+      void cancel();
+      return result({ ok: true });
+    case 'session/prompt':
+    case '_session/steering': {
+      if (dir === undefined) {
+        const script = JSON.parse(params.prompt.map((block) => block.text ?? '').join('').match(/\{"dir":"[^"]*","steps":"[^"]*"\}/)[0]);
+        dir = script.dir;
+        prompts.push(id);
+        return void perform(script.steps.split(' '));
+      }
+      if (wanted) {
+        const take = wanted;
+        wanted = undefined;
+        return take(request);
+      }
+      if (!running) return arrived.push(request);
+      if (method === 'session/prompt') return prompts.push(id);
+      return result(claude && prompts.length === 0 ? noTurn(params) : { outcome: 'injected' });
+    }
+    default:
+      return say({ id, error: { code: -32601, message: `no ${method} here` } });
+  }
+});

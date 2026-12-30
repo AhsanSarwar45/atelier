@@ -129,6 +129,18 @@ pub struct Said {
     pub other_models: bool,
 }
 
+impl Said {
+    /// Whether the agent says that it is at work, where this update says so.
+    /// It holds until the agent says the other, whatever becomes of a prompt.
+    pub fn at_work(&self) -> Option<bool> {
+        match self.turn {
+            Some(Turn::Began | Turn::GoesOn) => Some(true),
+            Some(Turn::Over) => Some(false),
+            _ => self.standing.and_then(Standing::at_work),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Subagent {
     /// What it was asked to do.
@@ -265,8 +277,10 @@ pub struct Working {
 pub enum Turn {
     /// The answer is over, and the turn waits for its subagents.
     WaitsForAgents,
-    /// The agent began working, for a prompt or by itself.
+    /// The agent began working, for a prompt or by itself. One that goes
+    /// straight on from one turn to the next does not say it again.
     Began,
+    /// The agent rests. Nothing of a turn is left, and nothing waits for it.
     Over,
     /// Something else about a turn that goes on.
     GoesOn,
@@ -282,6 +296,18 @@ pub struct Standing {
     pub label: &'static str,
     /// A turn that is open has ended with this.
     pub ends_turn: bool,
+}
+
+impl Standing {
+    /// A chat that thinks or waits for the user is in a turn, whoever began it.
+    /// None for one that says nothing of a turn, as when a chat is filed.
+    pub fn at_work(self) -> Option<bool> {
+        (self.ends_turn || self.works()).then_some(!self.ends_turn)
+    }
+
+    pub fn works(self) -> bool {
+        matches!(self.state, "thinking" | "waiting_permission")
+    }
 }
 
 /// A line about the chat that is not a message.
