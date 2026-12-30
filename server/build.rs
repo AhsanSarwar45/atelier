@@ -20,7 +20,6 @@ use flate2::{write::GzEncoder, Compression};
 
 fn main() {
     for carried in [
-        "../out",             // the screens
         "../machinery",       // the working rules
         "../reporting/tools", // the tools that build a report
     ] {
@@ -37,10 +36,21 @@ fn main() {
 /// bytes as they sit, with no compression work per request and no copy made
 /// (bw-fbzd.2). The rare client that cannot take gzip is answered by unpacking
 /// the file on the way out.
+///
+/// A release compiles the library before the frontend is built. It sets
+/// `ATELIER_SCREENS` to the folder `scripts/pack-screens.sh` fills later. That
+/// folder is not watched, because a change there would compile the library again.
 fn screens() {
+    println!("cargo:rerun-if-env-changed=ATELIER_SCREENS");
     let source = Path::new("../out");
     let target = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("screens");
     let _ = fs::remove_dir_all(&target);
+    #[cfg(unix)]
+    if let Some(packed) = std::env::var_os("ATELIER_SCREENS") {
+        std::os::unix::fs::symlink(packed, &target).expect("the packed screens can be linked");
+        return;
+    }
+    println!("cargo:rerun-if-changed=../out");
     fs::create_dir_all(&target).expect("the screens folder can be made");
     if source.is_dir() {
         carry(source, source, &target);
@@ -77,8 +87,6 @@ fn carry(root: &Path, dir: &Path, target: &Path) {
 
 /// Formats that are already compressed gain nothing from a second pass.
 fn shrinks(path: &Path) -> bool {
-    !matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("woff2" | "woff" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "mp4" | "webm" | "gz" | "br" | "zip")
-    )
+    let format = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    !include_str!("compressed-formats.txt").lines().any(|compressed| compressed == format)
 }

@@ -34,7 +34,7 @@ fn serve() {
     let mut providers = ADAPTERS.to_vec();
     providers.extend([&MadeUp as &dyn CliAdapter, &Bare]);
     provider_cli::install(providers).unwrap();
-    atelier::app::run(atelier::app::serve(false));
+    atelier::app::run(atelier::app::serve(|_| None, false));
 }
 
 /// Its program is all a chat needs: it speaks ACP itself.
