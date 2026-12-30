@@ -115,6 +115,13 @@ async fn a_chat_says_how_far_the_download_is_and_keeps_what_is_written_meanwhile
     eventually("the chat stopped", async || app.saved(&chat.id).await["state"] == "stopped").await;
     chat.send("SCENE-HELLO").await;
     app.service.stop_halfway(false);
+    // The program is large, so a busy computer needs a while to unpack it.
+    let started = async {
+        while ["stopped", "starting"].contains(&app.saved(&chat.id).await["state"].as_str().unwrap()) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), started).await.expect("the program never started");
     let answers = async || app.drawn(&chat.id).await["items"].as_array().unwrap().iter()
         .filter(|item| item["role"] == "assistant").count();
     eventually("every message answered", async || answers().await == 3).await;
