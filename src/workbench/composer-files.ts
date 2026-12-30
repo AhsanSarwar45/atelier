@@ -62,6 +62,7 @@ import { ICON_FALLBACK, iconUrl } from '@/components/file-icons';
 import { diffBadge, gridBadge, referenceBadgeElement, type Reference } from '@/components/reference-badge';
 import { tabsListVariants, tabsTriggerVariants } from '@/components/ui/tabs';
 import { mention, type FsFoundPath, type MentionOffer, type MentionPlace } from '@/lib/api';
+import { reveal, motionAllowed } from '@/lib/interaction-motion';
 import { swallowClickAt } from '@/lib/stray-click';
 import { cn } from '@/lib/utils';
 import { resolvePath } from '@/workbench/paths';
@@ -357,6 +358,11 @@ function offer(found: FsFoundPath, rank = 0, cwd = ''): Completion {
       // A folder is a step, not an answer: `@src/` reopens the menu already
       // narrowed into it, which is how typing `/` walks down the tree.
       if (folderish) startCompletion(view);
+      else if (view.contentDOM && motionAllowed()) {
+        const badge = Array.from(view.contentDOM.querySelectorAll('[data-reference]'))
+          .find((node) => view.posAtDOM(node) === from);
+        reveal(badge ?? view.contentDOM, 'insert-reference', -10, -12);
+      }
     },
   };
 }
