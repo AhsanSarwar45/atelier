@@ -34,6 +34,7 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::{Agent, ConnectionTo, UntypedMessage};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -979,6 +980,20 @@ struct PendingElicitation {
     form: Form,
 }
 
+impl PendingElicitation {
+    /// The agent waits no longer. A question stays open for the user, who can
+    /// still answer it (`WorkbenchRegistry::answer_question`); a sign-in link
+    /// closes, since only the agent that sent it can use it.
+    fn end(self) {
+        let ended = if self.schema.is_some() {
+            json!({"action":"decline","staysOpen":true})
+        } else {
+            json!({"action":"decline"})
+        };
+        let _ = self.answer.send((ended, oneshot::channel().0));
+    }
+}
+
 impl PermissionBroker {
     fn of(always_allow: Support<AlwaysAllow>, account: Option<PathBuf>) -> Self {
         let rules = match always_allow {
@@ -1039,6 +1054,12 @@ impl PermissionBroker {
             options.1
         };
         self.settle(id, PermissionAnswer::Chose(option, feedback)).await
+    }
+
+    /// The agent waits no longer for the answer to `id`.
+    async fn forget(&self, id: &str) {
+        self.plan_options.lock().await.remove(id);
+        self.pending.lock().await.remove(id);
     }
 
     async fn cancel_all(&self) {
@@ -1109,18 +1130,16 @@ impl ElicitationBroker {
         Ok((question.schema.clone().unwrap_or_default(), question.form.clone()))
     }
 
-    /// End the agent's wait for every answer. A question stays open for the
-    /// user, who can still answer it (`WorkbenchRegistry::answer_question`); a
-    /// sign-in link closes, since only the agent that sent it can use it.
+    /// End the agent's wait for every answer.
     async fn cancel_all(&self) {
-        let pending = std::mem::take(&mut *self.pending.lock().await);
-        for (_, question) in pending {
-            let ended = if question.schema.is_some() {
-                json!({"action":"decline","staysOpen":true})
-            } else {
-                json!({"action":"decline"})
-            };
-            let _ = question.answer.send((ended, oneshot::channel().0));
+        for (_, question) in std::mem::take(&mut *self.pending.lock().await) {
+            question.end();
+        }
+    }
+
+    async fn cancel(&self, id: &str) {
+        if let Some(question) = self.pending.lock().await.remove(id) {
+            question.end();
         }
     }
 
@@ -1170,7 +1189,7 @@ fn without_secrets(questions: &[Value], answers: &Value) -> Value {
 /// until they answered, so a message sent instead of an answer waited on a reply the loop
 /// could never read, and Stop queued behind that message (bw-1duw.1).
 type Answering<T> = std::pin::Pin<
-    Box<dyn std::future::Future<Output = Result<T, agent_client_protocol::Error>> + Send>,
+    Box<dyn Future<Output = Result<T, agent_client_protocol::Error>> + Send>,
 >;
 
 /// How a request fails when the agent lacks the method it needs.
@@ -1386,6 +1405,7 @@ async fn permission(
     local_session_id: String,
     broker: Arc<PermissionBroker>,
     normalizer: Arc<Mutex<AcpNormalizer>>,
+    withdrawn: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Answering<RequestPermissionResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
     // A question a subagent raised is stamped with the call that sent it, in
@@ -1394,7 +1414,7 @@ async fn permission(
     // was waiting on the answer, and the subagent's own pane — which finds its
     // rows by that call — never showed the question at all (measured
     // 2026-09-03).
-    let Asking { sent_by, call, plan } = normalizer.lock().await.asking(provider, &raw["toolCall"]);
+    let Asking { sent_by, call, plan } = normalizer.lock().await.asking(provider, &raw);
     let ask_id = raw["toolCall"]["toolCallId"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -1522,7 +1542,16 @@ async fn permission(
     }
     let is_plan = plan.is_some();
     Ok(Box::pin(async move {
-        let (selected, feedback) = match receive.await.map_err(acp_error)? {
+        let answer = tokio::select! {
+            biased;
+            answer = receive => answer.map_err(acp_error)?,
+            // The agent ended the call itself, as when it stops a subagent.
+            () = withdrawn => {
+                broker.forget(&ask_id).await;
+                PermissionAnswer::Cancelled
+            }
+        };
+        let (selected, feedback) = match answer {
             PermissionAnswer::Chose(option, feedback) => (option, feedback),
             // Stopped before they answered. The card is closed saying so rather than
             // left open forever, and the agent is told the turn was cancelled
@@ -1737,6 +1766,7 @@ async fn elicitation(
     provider: &str,
     local_session_id: String,
     broker: Arc<ElicitationBroker>,
+    withdrawn: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Answering<CreateElicitationResponse>, agent_client_protocol::Error> {
     let raw = serde_json::to_value(&request).map_err(acp_error)?;
     let request_id = raw["elicitationId"]
@@ -1744,7 +1774,7 @@ async fn elicitation(
         .filter(|id| !id.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let (answer, receive) = oneshot::channel();
+    let (answer, mut receive) = oneshot::channel();
     let form = crate::provider_cli::reader_of(provider).form(&raw["requestedSchema"]);
     let questions = elicitation_fields(&raw["requestedSchema"], &form, Some(request.message.as_str()));
     broker.pending.lock().await.insert(
@@ -1781,7 +1811,15 @@ async fn elicitation(
     };
     database.append(asked).await.map_err(acp_error)?;
     Ok(Box::pin(async move {
-        let (response, stored) = receive.await.map_err(acp_error)?;
+        let answer = tokio::select! {
+            biased;
+            answer = &mut receive => answer,
+            () = withdrawn => {
+                broker.cancel(&request_id).await;
+                receive.await
+            }
+        };
+        let (response, stored) = answer.map_err(acp_error)?;
         let accepted = response["action"] == "accept";
         let resolved_type = if raw["mode"] == "form" {
             "question.resolved"
@@ -3071,6 +3109,7 @@ impl AcpDriver {
                 )
                 .on_receive_request(
                     async move |request: RequestPermissionRequest, responder, connection| {
+                        let cancellation = responder.cancellation();
                         let answering = permission(
                             request,
                             permission_db.clone(),
@@ -3078,6 +3117,7 @@ impl AcpDriver {
                             permission_session.clone(),
                             permission_broker.clone(),
                             permission_normalizer.clone(),
+                            async move { cancellation.cancelled().await },
                         )
                         .await?;
                         // Waiting for the user happens off the reading loop;
@@ -3094,12 +3134,14 @@ impl AcpDriver {
                 )
                 .on_receive_request(
                     async move |request: CreateElicitationRequest, responder, connection| {
+                        let cancellation = responder.cancellation();
                         let answering = elicitation(
                             request,
                             elicitation_db.clone(),
                             provider,
                             elicitation_session.clone(),
                             elicitation_broker.clone(),
+                            async move { cancellation.cancelled().await },
                         )
                         .await?;
                         connection.spawn(async move {
@@ -5611,6 +5653,7 @@ mod tests {
             session.id.clone(),
             broker.clone(),
             normalizer(),
+            std::future::pending(),
         )
         .await
         .expect("the question is taken");
@@ -5656,6 +5699,7 @@ mod tests {
             session.id.clone(),
             broker.clone(),
             normalizer(),
+            std::future::pending(),
         )
         .await
         .expect("the question is taken");
@@ -5689,7 +5733,7 @@ mod tests {
             "options":[{"optionId":"reject","name":"No","kind":"reject_once"}]
         }))
         .unwrap();
-        let _answering = permission(request, database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer())
+        let _answering = permission(request, database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer(), std::future::pending())
             .await
             .expect("the question is taken");
 
@@ -5733,7 +5777,7 @@ mod tests {
         std::fs::create_dir(&account).unwrap();
         let broker = Arc::new(PermissionBroker::of(Support::Yes(&AlwaysAllow::Kept(&Notebook)), Some(account.clone())));
         let ask = |call: &'static str, command: &'static str| {
-            permission(asks_about_one_command(call, command), database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer())
+            permission(asks_about_one_command(call, command), database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer(), std::future::pending())
         };
         let chosen = |response: RequestPermissionResponse| serde_json::to_value(response).unwrap()["outcome"]["optionId"].clone();
         let events = async |kind: EventKind| {
@@ -5773,7 +5817,7 @@ mod tests {
             let mut request = serde_json::to_value(asking_to_run_a_tool()).unwrap();
             request["toolCall"]["rawInput"] = json!({"plan":"1. Write it"});
             let broker = Arc::new(PermissionBroker::default());
-            let _asked = permission(serde_json::from_value(request).unwrap(), database.clone(), provider, session.id.clone(), broker, normalizer()).await.unwrap();
+            let _asked = permission(serde_json::from_value(request).unwrap(), database.clone(), provider, session.id.clone(), broker, normalizer(), std::future::pending()).await.unwrap();
             let events = database.events_since(session.id.clone(), 0).await.unwrap();
             assert!(events.iter().any(|event| event.kind == kind), "{provider}: {events:?}");
         }
@@ -6337,7 +6381,7 @@ mod tests {
                 "requestedSchema":{"type":"object","properties":{"db":field},"required":["db"]}
             }))
             .unwrap();
-            let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone())
+            let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone(), std::future::pending())
                 .await
                 .expect("the question is taken");
             broker.cancel_all().await;
@@ -6377,7 +6421,7 @@ mod tests {
             }}
         }))
         .unwrap();
-        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone(), std::future::pending()).await.expect("the question is taken");
         let id = asked_id(&database, &session.id).await;
         let in_transcript = broker
             .answer(&id, json!({"action":"accept","content":{"token":"hunter2","user":"sam"},"answers":[
@@ -6411,12 +6455,45 @@ mod tests {
             "requestedSchema":{"type":"object","properties":{"db":{"type":"string","title":"Database"}}}
         }))
         .unwrap();
-        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone()).await.expect("the question is taken");
+        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone(), std::future::pending()).await.expect("the question is taken");
         let id = asked_id(&database, &session.id).await;
         let in_transcript = broker.answer(&id, json!({"action":"accept","content":{"db":"pg"},"answers":[]})).await.unwrap();
         drop(answering);
         assert!(in_transcript.await.is_err(), "the answer was reported as stored");
         assert_eq!(database.open_questions(session.id.clone()).await.unwrap().len(), 1, "the question closed");
+    }
+
+    /// Nobody can answer a permission request the agent took back, and a
+    /// question is then answered with a message.
+    #[tokio::test]
+    async fn a_request_the_agent_takes_back_waits_no_longer() {
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = test_session("working");
+        database.create_session(session.clone()).await.unwrap();
+        let broker = Arc::new(PermissionBroker::default());
+        let taken_back = std::future::ready(());
+        let answering = permission(asking_to_run_a_tool(), database.clone(), &session.provider, session.id.clone(), broker.clone(), normalizer(), taken_back)
+            .await
+            .unwrap();
+        assert!(broker.is_pending("call-1").await);
+        assert_eq!(serde_json::to_value(answering.await.unwrap()).unwrap()["outcome"]["outcome"], "cancelled");
+        assert!(!broker.is_pending("call-1").await, "the request can still be answered");
+        let events = database.events_since(session.id.clone(), 0).await.unwrap();
+        let closed = events.iter().find(|event| event.kind == EventKind::AskResolved).expect("the card is closed");
+        assert_eq!(closed.fields["chosen"], crate::workbench::lifecycle::NOBODY_ANSWERED);
+
+        let broker = Arc::new(ElicitationBroker::default());
+        let request = serde_json::from_value(json!({
+            "sessionId":"remote-1", "mode":"form", "message":"Which database?",
+            "requestedSchema":{"type":"object","properties":{"db":{"type":"string","title":"Database"}}}
+        }))
+        .unwrap();
+        let answering = elicitation(request, database.clone(), "codex", session.id.clone(), broker.clone(), std::future::ready(())).await.unwrap();
+        let id = asked_id(&database, &session.id).await;
+        assert_eq!(serde_json::to_value(answering.await.unwrap()).unwrap()["action"], "decline");
+        assert!(!broker.is_pending(&id).await, "the agent still waits");
+        assert_eq!(asked_id(&database, &session.id).await, id, "the user can no longer answer the question");
     }
 
     /// A question asked while the user's message waited in the queue is not

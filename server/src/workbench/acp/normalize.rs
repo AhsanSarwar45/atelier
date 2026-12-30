@@ -340,8 +340,8 @@ impl AcpNormalizer {
      * work to prove the binding would be drawn before the binding existed,
      * naming nobody (bw-t26l.20).
      */
-    pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
-        let mut said = self.reader(provider).read(call);
+    pub fn asking(&mut self, provider: &str, request: &Value) -> Asking {
+        let mut said = self.reader(provider).read(&request["toolCall"]);
         // The path of a file under the chat's folder is shown from that folder.
         if let Some(tools::Call { title: Some(title), input, .. }) = &mut said.call {
             if let Some(file) = input["file_path"].as_str() {
@@ -351,7 +351,7 @@ impl AcpNormalizer {
                 }
             }
         }
-        Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call, plan: said.plan }
+        Asking { sent_by: self.parent_tool_call(request, &said), call: said.call, plan: said.plan }
     }
 
     /// The reader of this chat's agent, made when it first says something. An
@@ -4970,10 +4970,10 @@ mod tests {
             "subagentSessionId":"agent-1","name":"Count","task":"Count the rows","capabilities":{}}
         }));
 
-        let asked = normalizer.asking("claude", &json!({
+        let asked = normalizer.asking("claude", &json!({"sessionId":"root", "toolCall":{
             "toolCallId":"call-ask","title":"mcp__claude_ai_Linear__get_issue","rawInput":{"id":"KEY-1"},
             "_meta":{"claudeCode":{"parentToolUseId":"task-call"}}
-        }));
+        }}));
         assert_eq!(asked.sent_by.as_deref(), Some("agent-1"));
         assert_eq!(asked.call.and_then(|call| call.mcp), Some(tools::Mcp::new("Linear", "get_issue")));
 
@@ -4992,7 +4992,7 @@ mod tests {
         let mut normalizer = AcpNormalizer::new("/work".into());
         let mut title = |input: Value| {
             let call = json!({"toolCallId":"call", "title":"Permission", "kind":"other", "rawInput":input});
-            normalizer.asking("antigravity", &call).call.unwrap().title.unwrap()
+            normalizer.asking("antigravity", &json!({"sessionId":"root", "toolCall":call})).call.unwrap().title.unwrap()
         };
         assert_eq!(title(json!({"Path":"/work/src/main.rs"})), "Read src/main.rs");
         assert_eq!(title(json!({"Path":"/home/me/work/secret"})), "Read /home/me/work/secret");
