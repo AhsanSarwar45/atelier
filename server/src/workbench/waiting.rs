@@ -321,13 +321,13 @@ pub fn open_ask(connection: &Connection, session: &str) -> rusqlite::Result<Opti
 fn asks_of(connection: &Connection, project: Option<&str>, session: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
     let mut statement = connection.prepare(
         "SELECT s.project_id, s.id, i.json,
-                COALESCE(CASE WHEN n.since_state = s.state THEN n.since END, s.last_active_at)
+                COALESCE(CASE WHEN n.since_state = chat_state(s.id) THEN n.since END, s.last_active_at)
            FROM session s
            CROSS JOIN (SELECT 'ask' AS kind UNION ALL SELECT 'question' UNION ALL SELECT 'plan') k
            CROSS JOIN transcript_item i
              ON i.session_id = s.id AND i.item_key >= k.kind || ':' AND i.item_key < k.kind || ';'
            LEFT JOIN session_notice n ON n.session_id = s.id
-          WHERE (s.state = 'waiting_permission' OR k.kind = 'question') AND (?1 IS NULL OR s.project_id = ?1) AND (?2 IS NULL OR s.id = ?2)
+          WHERE (k.kind = 'question' OR chat_state(s.id) = 'waiting_permission') AND (?1 IS NULL OR s.project_id = ?1) AND (?2 IS NULL OR s.id = ?2)
           ORDER BY i.position",
     )?;
     let rows: Vec<(String, String, String, String)> = statement

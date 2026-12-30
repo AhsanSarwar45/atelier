@@ -88,7 +88,7 @@ fn standing(codex: &Value) -> Option<Standing> {
     if thread.is_null() {
         let filed = |state, label| Standing { state, label, ends_turn: false };
         return if codex["closed"] == true || codex["archived"] == true {
-            Some(filed("dormant", "Asleep"))
+            Some(filed("dormant", "Closed"))
         } else {
             (codex["archived"] == false).then(|| filed("idle", "Ready"))
         };
@@ -101,7 +101,7 @@ fn standing(codex: &Value) -> Option<Standing> {
         "active" if waits => ("waiting_permission", "Needs input"),
         "active" => ("thinking", "Working"),
         "systemError" => ("errored", "Failed"),
-        "notLoaded" => ("dormant", "Asleep"),
+        "notLoaded" => ("dormant", "Closed"),
         _ => ("idle", "Ready"),
     };
     // A typed terminal state is an ending, even if the prompt RPC never

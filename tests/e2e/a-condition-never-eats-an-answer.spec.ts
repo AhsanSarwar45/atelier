@@ -80,12 +80,12 @@ test('an answer a stored condition was filed against is drawn again', async ({ p
     db.prepare(
       `INSERT INTO session
         (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
-         effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
+         effort, title, origin, created_at, last_active_at, ended_at, imported_at,
          imported_recipe, last_spoke_at, followed_to, followed_drawn)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       CHAT, 'claude', null, project.id, project.path, project.path, 'claude-opus-5',
-      'default', null, 'The answer a condition was filed against', 'dormant', 'app', at, at,
+      'default', null, 'The answer a condition was filed against', 'app', at, at,
       null, at, null, at, null, null,
     );
     const insert = db.prepare(

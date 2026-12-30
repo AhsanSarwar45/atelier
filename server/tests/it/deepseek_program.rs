@@ -110,14 +110,14 @@ async fn a_chat_says_how_far_the_download_is_and_keeps_what_is_written_meanwhile
     let texts: Vec<_> = waiting.as_array().unwrap().iter().map(|queued| queued["text"].clone()).collect();
     assert_eq!(texts, ["First", "Second"]);
 
-    // Stopped, it keeps them, and the next message goes on with the download.
+    // Stopped, no agent runs. The chat keeps them, and the next message goes on with the download.
     chat.command("session.stop", json!({})).await;
-    eventually("the chat stopped", async || app.saved(&chat.id).await["state"] == "stopped").await;
+    eventually("the chat closed", async || app.saved(&chat.id).await["state"] == "dormant").await;
     chat.send("SCENE-HELLO").await;
     app.service.stop_halfway(false);
     // The program is large, so a busy computer needs a while to unpack it.
     let started = async {
-        while ["stopped", "starting"].contains(&app.saved(&chat.id).await["state"].as_str().unwrap()) {
+        while ["dormant", "starting"].contains(&app.saved(&chat.id).await["state"].as_str().unwrap()) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     };

@@ -719,7 +719,6 @@ mod tests {
             "a b c"
         );
         assert_eq!(store.explicit_title("old").unwrap().as_deref(), Some("Named manually"));
-        assert_eq!(store.session_status("old").unwrap().unwrap()["state"], "idle");
 
         // A second open has nothing left to move.
         drop(store);

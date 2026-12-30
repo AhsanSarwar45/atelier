@@ -179,8 +179,8 @@ function seedRealisticChat(project: { id: string; path: string }): void {
     db.prepare(
       `INSERT INTO session
          (id, provider, project_id, project_path, cwd, permission_mode, title,
-          state, origin, created_at, last_active_at, last_spoke_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+          origin, created_at, last_active_at, last_spoke_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       CHAT_ID,
       'claude',
@@ -189,7 +189,6 @@ function seedRealisticChat(project: { id: string; path: string }): void {
       project.path,
       'default',
       'Transcript timestamps verification',
-      'dormant',
       'app',
       t1.toISOString(),
       t8.toISOString(),

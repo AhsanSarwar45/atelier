@@ -58,12 +58,12 @@ function seed(project: { id: string; path: string }): void {
       .prepare(
         `INSERT INTO session
            (id, provider, project_id, project_path, cwd, permission_mode, title,
-            state, origin, created_at, last_active_at, last_spoke_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+            origin, created_at, last_active_at, last_spoke_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         CHAT, 'claude', project.id, project.path, project.path, 'default',
-        'What the agent looked at', 'dormant', 'app', at, at, at,
+        'What the agent looked at', 'app', at, at, at,
       );
     const insert = database.prepare(
       'INSERT INTO event (session_id, seq, at, type, json) VALUES (?,?,?,?,?)',
