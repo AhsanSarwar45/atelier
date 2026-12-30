@@ -288,7 +288,7 @@ export function AccountsSettings() {
                           )}
                         </p>
                       )}
-                      <p className="truncate text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
+                      <p className="break-words text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
                         {standingWords(group.standing[profile.id])}
                       </p>
                     </div>

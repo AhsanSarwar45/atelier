@@ -115,11 +115,12 @@ async function say(page: Page, text: string) {
 const transcript = (page: Page) => page.getByTestId('transcript');
 
 /** Save the chat as a phone shows it, without the panel beside it. */
-async function shootOnPhone(page: Page, name: string) {
+async function shootOnPhone(page: Page, name: string, shows = async () => {}) {
   await page.setViewportSize(PHONE);
   const details = page.getByRole('button', { name: 'Hide chat details' });
   const open = await details.isVisible();
   if (open) await details.click();
+  await shows();
   await shoot(page, name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is wider than the phone').toBeLessThanOrEqual(PHONE.width);
   await page.setViewportSize(DESKTOP);
@@ -365,6 +366,11 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await expect(accounts).toContainText('…cdef', { timeout: 60_000 });
   await accounts.scrollIntoViewIfNeeded();
   await shoot(page, 'accounts');
+  await shootOnPhone(page, 'accounts-phone', async () => {
+    const line = page.getByTestId('account-standing-deepseek-system');
+    await expect(line).toHaveText('Signed in with API key …cdef');
+    expect(await line.evaluate((shown) => shown.scrollWidth <= shown.clientWidth), 'the line is not cut off').toBe(true);
+  });
 
   // A second account signs in with a key of its own.
   const add = async (name: string, way: RegExp) => {
