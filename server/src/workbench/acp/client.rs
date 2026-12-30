@@ -4815,7 +4815,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_chat_with_something_above_it_is_told_the_provider_forgot() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("dormant");
         database.create_session(session.clone()).await.unwrap();
 
@@ -5305,7 +5305,7 @@ mod tests {
     #[tokio::test]
     async fn a_provider_that_wants_signing_in_says_so_instead_of_reading_as_broken() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("idle");
         database.create_as_it_is(session.clone()).await;
 
@@ -5344,7 +5344,7 @@ mod tests {
     #[tokio::test]
     async fn an_expired_login_refusing_the_chat_setup_asks_to_sign_in() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("idle");
         database.create_as_it_is(session.clone()).await;
 
@@ -5381,7 +5381,7 @@ mod tests {
     async fn connection_guidance_retries_then_sends_once_for_every_provider_without_changing_user_text() {
         for provider in ["claude", "codex", "local"] {
             let root = tempfile::tempdir().unwrap();
-            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let database = ChatDb::fixture(&root);
             let session = test_session("idle");
             database.create_session(session.clone()).await.unwrap();
             let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5448,7 +5448,7 @@ mod tests {
     #[tokio::test]
     async fn a_second_user_turn_steers_the_active_turn_and_stays_durable() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("thinking");
         database.create_session(session.clone()).await.unwrap();
         let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5510,7 +5510,7 @@ mod tests {
     #[tokio::test]
     async fn an_interrupt_ends_the_turn_and_keeps_the_agent() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("running_tool");
         database.create_session(session.clone()).await.unwrap();
         let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5550,7 +5550,7 @@ mod tests {
     #[tokio::test]
     async fn auto_approve_turns_on_without_touching_the_agents_mode() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("idle");
         database.create_session(session.clone()).await.unwrap();
         let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5593,7 +5593,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_sent_past_a_question_closes_it_as_not_answered() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("thinking");
         database.create_session(session.clone()).await.unwrap();
         let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5687,7 +5687,7 @@ mod tests {
     #[tokio::test]
     async fn a_sent_prompt_is_answered_with_the_id_of_the_line_it_became() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("streaming");
         database.create_session(session.clone()).await.unwrap();
         let (controls, mut requests) = mpsc::unbounded_channel();
@@ -5742,7 +5742,7 @@ mod tests {
     #[tokio::test]
     async fn an_immediate_slash_waits_for_the_adapters_initial_catalog() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         database.create_session(test_session("idle")).await.unwrap();
         let publication = database.clone();
         tokio::spawn(async move {
@@ -5790,7 +5790,7 @@ mod tests {
     #[tokio::test]
     async fn auto_approve_answers_the_card_and_says_who_answered_it() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(PermissionBroker::default());
@@ -5836,7 +5836,7 @@ mod tests {
     #[tokio::test]
     async fn a_chat_without_auto_approve_still_waits_for_the_owner() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(PermissionBroker::default());
@@ -5871,7 +5871,7 @@ mod tests {
     #[tokio::test]
     async fn the_app_only_presses_a_button_the_agent_offered() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(PermissionBroker::default());
@@ -5920,7 +5920,7 @@ mod tests {
     #[tokio::test]
     async fn a_rule_the_agent_cannot_keep_is_kept_for_it() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let account = root.path().join("account");
@@ -5961,7 +5961,7 @@ mod tests {
     async fn a_plan_is_one_only_for_the_agent_that_asks_that_way() {
         for (provider, kind) in [("claude", EventKind::PlanProposed), ("codex", EventKind::AskPermission)] {
             let root = tempfile::tempdir().unwrap();
-            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let database = ChatDb::fixture(&root);
             let session = test_session("working");
             database.create_session(session.clone()).await.unwrap();
             let mut request = serde_json::to_value(asking_to_run_a_tool()).unwrap();
@@ -6154,7 +6154,7 @@ mod tests {
     #[tokio::test]
     async fn native_agent_controls_persist_canonical_lifecycle_edges() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = Session {
             id: "chat-1".into(),
             provider: "claude".into(),
@@ -6251,7 +6251,7 @@ mod tests {
     #[tokio::test]
     async fn a_chat_whose_agent_was_closed_reads_as_closed() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = Session {
             id: "chat-1".into(),
             provider: "claude".into(),
@@ -6514,7 +6514,7 @@ mod tests {
         // Codex marks a secret this way. The protocol takes no "password" format.
         for (meta, stays_open) in [(Value::Null, true), (json!({"codex":{"isSecret":true}}), false)] {
             let root = tempfile::tempdir().unwrap();
-            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let database = ChatDb::fixture(&root);
             let session = test_session("working");
             database.create_session(session.clone()).await.unwrap();
             let broker = Arc::new(ElicitationBroker::default());
@@ -6555,7 +6555,7 @@ mod tests {
     #[tokio::test]
     async fn a_secret_answer_is_not_kept_in_the_transcript() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(ElicitationBroker::default());
@@ -6592,7 +6592,7 @@ mod tests {
     #[tokio::test]
     async fn an_answer_the_agent_never_got_is_not_reported_as_stored() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(ElicitationBroker::default());
@@ -6614,7 +6614,7 @@ mod tests {
     #[tokio::test]
     async fn a_request_the_agent_takes_back_waits_no_longer() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = test_session("working");
         database.create_session(session.clone()).await.unwrap();
         let broker = Arc::new(PermissionBroker::default());

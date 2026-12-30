@@ -3465,7 +3465,7 @@ mod tests {
     async fn a_message_the_agent_ended_before_reading_goes_to_the_next_agent() {
         for (next, reads) in [(Box::new(NotedDriver) as Box<dyn ProviderDriver>, true), (Box::new(EndedDriver), false)] {
             let root = tempfile::tempdir().unwrap();
-            let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+            let database = ChatDb::fixture(&root);
             let drivers = DriversFactory(std::sync::Mutex::new(vec![Box::new(EndedDriver), next, Box::new(NotedDriver)]));
             let registry = WorkbenchRegistry::new(database.clone(), paths(root.path()), Arc::new(drivers));
             database.create_session(a_chat("idle")).await.unwrap();
@@ -3510,7 +3510,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_chat_starts_on_the_apps_auto_approve_default() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let settings = Arc::new(crate::db::Database::new_in_memory().unwrap());
         let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
         let registry = WorkbenchRegistry::new(
@@ -3654,7 +3654,7 @@ mod tests {
     #[tokio::test]
     async fn a_streamed_answer_does_not_ask_the_agent_for_its_status_per_piece() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let probes = Arc::new(AtomicUsize::new(0));
         let registry = WorkbenchRegistry::new(
             database.clone(),
@@ -3722,7 +3722,7 @@ mod tests {
     #[tokio::test]
     async fn a_chat_that_waits_for_the_user_is_not_put_to_sleep_while_it_starts() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let mut session = a_chat("waiting_permission");
         session.external_id = Some("external-1".into());
         database.create_as_it_is(session).await;
@@ -3954,7 +3954,7 @@ mod tests {
     #[tokio::test]
     async fn a_waiting_message_goes_out_while_a_background_task_is_still_running() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
         let registry = WorkbenchRegistry::new(
             database.clone(),
@@ -4321,7 +4321,7 @@ mod tests {
     #[tokio::test]
     async fn a_pushed_line_the_agent_refuses_goes_back_to_waiting() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database.clone(),
             paths(root.path()),
@@ -4504,7 +4504,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_push_leaves_the_message_waiting() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database.clone(),
             paths(root.path()),
@@ -4517,6 +4517,8 @@ mod tests {
             .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
+        // A live turn keeps the registry from draining the queue in the background.
+        say_state(&database, "thinking").await;
         let queued = registry
             .execute(&command(CommandKind::PromptQueue, json!({"sessionId":"session-1","text":"say this now"})))
             .await
@@ -4554,7 +4556,7 @@ mod tests {
     #[tokio::test]
     async fn extensions_commands_read_and_change_the_named_accounts_files() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database,
             RegistryPaths {
@@ -4633,7 +4635,7 @@ mod tests {
     #[tokio::test]
     async fn account_switch_resolves_only_the_previous_sign_in_requests() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database.clone(),
             paths(root.path()),
@@ -4684,7 +4686,7 @@ mod tests {
     #[tokio::test]
     async fn changing_account_keeps_the_chat_and_hands_its_words_to_the_next_process() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database.clone(),
             RegistryPaths {
@@ -4749,7 +4751,7 @@ mod tests {
     #[tokio::test]
     async fn changing_provider_is_changing_account_to_another_provider() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let registry = WorkbenchRegistry::new(
             database.clone(),
             RegistryPaths {
@@ -5012,7 +5014,7 @@ mod tests {
     #[tokio::test]
     async fn opening_a_live_session_keeps_its_driver_and_state() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         database
             .create_session(crate::workbench::store::Session {
                 id: "session-1".into(),
@@ -5092,7 +5094,7 @@ mod tests {
     #[tokio::test]
     async fn reading_by_address_says_a_chat_without_an_agent_is_closed() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let mut session = crate::workbench::store::Session {
             id: "saved".into(),
             provider: "claude".into(),
@@ -5153,7 +5155,7 @@ mod tests {
     #[tokio::test]
     async fn reading_a_new_local_chat_by_address_leaves_it_awake() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         database
             .create_session(crate::workbench::store::Session {
                 id: "waiting".into(),
@@ -5231,7 +5233,7 @@ mod tests {
     #[tokio::test]
     async fn native_workbench_registry_repairs_stale_local_activity_before_model_selection() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let chat = |id: &str, state: &str| crate::workbench::store::Session {
             id: id.into(),
             provider: "local".into(),
@@ -5329,7 +5331,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_to_a_chat_with_no_model_is_refused_before_it_is_kept() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         for (id, provider) in [("waiting", "local"), ("on-its-default", "claude")] {
             let session = serde_json::from_value(json!({
                 "id":id, "provider":provider, "externalId":Value::Null, "projectId":"project",
@@ -5376,7 +5378,7 @@ mod tests {
     #[tokio::test]
     async fn native_workbench_registry_pins_settings_without_waking_a_saved_chat() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         database
             .create_session(crate::workbench::store::Session {
                 id: "saved".into(),
@@ -5813,7 +5815,7 @@ mod tests {
     #[tokio::test]
     async fn native_workbench_supervisor_retires_a_dropped_provider_stream() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let (send, mut receive) = mpsc::unbounded_channel();
         let task = {
             let database = database.clone();
@@ -5843,7 +5845,7 @@ mod tests {
     #[tokio::test]
     async fn closing_detaches_even_when_provider_teardown_fails() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let (send, mut receive) = mpsc::unbounded_channel();
         let task = {
             let database = database.clone();

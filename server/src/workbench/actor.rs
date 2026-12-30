@@ -260,6 +260,11 @@ pub struct ChatDb {
 }
 
 impl ChatDb {
+    #[cfg(test)]
+    pub(crate) fn fixture(root: &tempfile::TempDir) -> Self {
+        Self::open(&Store::fixture_path(root)).unwrap()
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         // Open before starting the thread so migration/open failures are
         // returned to startup instead of becoming a lost worker panic.
@@ -2264,7 +2269,7 @@ mod tests {
     #[tokio::test]
     async fn what_has_been_said_about_a_chat_reads_back_through_the_actor() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
 
         assert!(
             database.notices().await.unwrap().is_empty(),
@@ -2337,7 +2342,7 @@ mod tests {
     #[test]
     fn a_saved_chat_reuses_only_its_providers_live_steering_catalogue() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let session = |id: &str, provider: &str| Session {
             id: id.into(), provider: provider.into(), external_id: Some(format!("thread-{id}")),
             project_id: "project".into(), project_path: "/project".into(), cwd: "/project".into(),
@@ -2393,7 +2398,7 @@ mod tests {
     #[test]
     fn an_imported_chats_menu_neither_hides_nor_erases_the_providers_lists() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let session = |id: &str| Session {
             id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
@@ -2456,7 +2461,7 @@ mod tests {
     #[test]
     fn an_older_chats_menu_takes_the_models_a_newer_chat_announced() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let session = |id: &str, project: &str| Session {
             id: id.into(), provider: "codex".into(), external_id: Some(format!("thread-{id}")),
             project_id: project.into(), project_path: format!("/{project}"), cwd: format!("/{project}"),
@@ -2501,7 +2506,7 @@ mod tests {
     #[test]
     fn a_catalogue_from_another_cli_build_is_stale() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let session = Session {
             id: "chat".into(), provider: "codex".into(), external_id: Some("thread-chat".into()),
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
@@ -2652,7 +2657,7 @@ mod tests {
     #[tokio::test]
     async fn a_catalogue_kept_before_commands_is_filled_by_asking_for_a_stopped_chat() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         for id in ["old", "stopped", "imported"] {
             database.create_session(Session {
                 id: id.into(), provider: "claude".into(), external_id: Some(format!("thread-{id}")),
@@ -2747,7 +2752,7 @@ mod tests {
     #[test]
     fn a_streamed_reply_is_not_rewritten_with_every_piece() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let said = |kind: &str, fields: serde_json::Value| -> Event {
             let mut value = json!({"type":kind,"sessionId":"chat-1","seq":0,
                 "at":"2026-09-04T00:00:00.000Z"});
@@ -2793,7 +2798,7 @@ mod tests {
     #[test]
     fn what_a_chat_said_is_searchable_once_it_has_been_said() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let said = |kind: &str, fields: serde_json::Value| -> Event {
             let mut value = json!({"type":kind,"sessionId":"chat-1","seq":0,
                 "at":"2026-09-04T00:00:00.000Z"});
@@ -2846,7 +2851,7 @@ mod tests {
     #[tokio::test]
     async fn a_send_and_a_stop_finish_while_every_reader_is_busy() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         database.create_session(Session {
             id: "chat".into(), provider: "claude".into(), external_id: None,
             project_id: "here".into(), project_path: "/here".into(), cwd: "/here".into(),
@@ -2902,7 +2907,7 @@ mod tests {
     #[tokio::test]
     async fn workbench_core_actor_serializes_and_publishes_monotone_updates() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         let mut chat = database.subscribe_session("chat-1");
         let mut all = database.subscribe_all();
         let mut tasks = Vec::new();
@@ -2969,7 +2974,7 @@ mod tests {
     #[tokio::test]
     async fn historical_replay_publishes_one_authoritative_range() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         let mut chat = database.subscribe_session("chat-1");
         let mut all = database.subscribe_all();
 
@@ -3007,7 +3012,7 @@ mod tests {
     #[tokio::test]
     async fn a_call_to_a_subagent_by_id_is_stored_with_its_name() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         let at = "2026-12-04T00:00:00.000Z";
         let decode = |value| serde_json::from_value::<Event>(value).unwrap();
         database
@@ -3049,7 +3054,7 @@ mod tests {
     #[tokio::test]
     async fn transcript_reset_rebuilds_subagent_lifecycle_and_private_history() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         let at = "2026-09-02T00:00:00.000Z";
         let decode = |value| serde_json::from_value::<Event>(value).unwrap();
 
@@ -3109,7 +3114,7 @@ mod tests {
     #[tokio::test]
     async fn workbench_core_actor_snapshots_facts_and_watermark_atomically() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         database
             .create_session(Session {
                 id: "chat-1".into(),
@@ -3183,7 +3188,7 @@ mod tests {
     #[tokio::test]
     async fn pinned_nulls_leave_settings_untouched_while_provider_titles_persist() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         database
             .create_session(Session {
                 id: "chat-1".into(),
@@ -3269,7 +3274,7 @@ mod tests {
     #[tokio::test]
     async fn workbench_core_actor_last_handle_joins_its_owned_worker() {
         let directory = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&directory);
         let stopped = database.stopped_flag();
         let clone = database.clone();
         drop(database);

@@ -620,6 +620,32 @@ fn piece_key(event: &Event) -> Option<String> {
 
 const CONNECTION_PRAGMAS: &str = "PRAGMA cache_size = -65536; PRAGMA mmap_size = 536870912;";
 
+#[cfg(test)]
+impl Store {
+    /// Build the unit test schema, including recorded_event, once per test
+    /// process. Every fixture gets a private file and real SQLite connections.
+    pub(crate) fn fixture_path(root: &tempfile::TempDir) -> std::path::PathBuf {
+        use std::io::Write;
+        use std::sync::OnceLock;
+        static EMPTY: OnceLock<Vec<u8>> = OnceLock::new();
+        let bytes = EMPTY.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("workbench.db");
+            drop(Self::open(&path).unwrap());
+            assert!(!dir.path().join("workbench.db-wal").exists());
+            assert!(!dir.path().join("workbench.db-journal").exists());
+            std::fs::read(path).unwrap()
+        });
+        let path = root.path().join("workbench.db");
+        std::fs::File::create_new(&path).unwrap().write_all(bytes).unwrap();
+        path
+    }
+
+    pub(crate) fn fixture(root: &tempfile::TempDir) -> Self {
+        Self::open(&Self::fixture_path(root)).unwrap()
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let store = Self::open_unmoved(path)?;
@@ -4565,7 +4591,7 @@ mod tests {
     #[test]
     fn a_chat_is_found_by_its_provider_id_without_reading_every_chat() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&root);
         let plan: Vec<String> = store
             .connection
             .prepare(
@@ -4637,7 +4663,7 @@ mod tests {
     #[test]
     fn a_replaced_provider_id_still_resolves_to_its_original_chat() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&root);
         store
             .create_session(&session(
                 "chat",
@@ -4680,7 +4706,7 @@ mod tests {
     #[test]
     fn a_chat_reads_back_in_order_in_the_persons_own_words() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&root);
         store.create_session(&session("chat", "claude", None, "2026-09-25T00:00:00Z")).unwrap();
         let said = [
             ("u1", "user", "Look at @bead:bw-1\n\n<atelier_references>\nadded\n</atelier_references>", "2026-09-25T00:00:01Z"),
@@ -4705,7 +4731,7 @@ mod tests {
     fn a_chat_reads_back_with_the_notes_and_reports_it_was_sent() {
         use super::super::metadata::{added_by_atelier, LEDGER, TEAM_NOTES, WATCHER_NOTES, WORKER_REPORT};
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&root);
         store.create_session(&session("chat", "claude", None, "2026-09-25T00:00:00Z")).unwrap();
         let note = format!("Verification guard notes\n\n{}", added_by_atelier(WATCHER_NOTES, "> 42 tests fail\n\nThe run was on a stale build."));
         let report = format!("Worker \"Fix\" finished\n\n{}", added_by_atelier(WORKER_REPORT, "All 12 cases pass."));
@@ -4835,7 +4861,7 @@ mod tests {
     #[test]
     fn reading_a_chat_and_announcing_it_do_not_overwrite_each_other() {
         let root = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let mut store = Store::fixture(&root);
 
         store.mark_announced("chat", "idle", "2026-09-22T00:00:00Z").unwrap();
         store
@@ -4873,7 +4899,7 @@ mod tests {
     #[test]
     fn a_chat_reaching_something_worth_saying_writes_down_when() {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&root);
         store
             .create_session(&session("chat", "claude", None, "2026-09-22T00:00:00Z"))
             .unwrap();
@@ -4935,7 +4961,7 @@ mod tests {
     #[test]
     fn deleting_a_chat_takes_what_was_said_about_it() {
         let root = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&root.path().join("workbench.db")).unwrap();
+        let mut store = Store::fixture(&root);
         store
             .create_session(&session("chat", "claude", None, "2026-09-22T00:00:00Z"))
             .unwrap();
@@ -4949,6 +4975,18 @@ mod tests {
             store.notices().unwrap().is_empty(),
             "a deleted chat left its notice behind"
         );
+    }
+
+    #[test]
+    fn store_fixtures_have_independent_sessions() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let store = Store::fixture(&first);
+        store.create_session(&session("one", "test", None, "2026-01-01T00:00:00Z")).unwrap();
+        drop(store);
+        assert!(Store::fixture(&second).get_session("one").unwrap().is_none());
+        let reopened = Store::open(&first.path().join("workbench.db")).unwrap();
+        assert!(reopened.get_session("one").unwrap().is_some());
     }
 
     pub(super) fn session(id: &str, provider: &str, external_id: Option<&str>, at: &str) -> Session {
@@ -5105,7 +5143,7 @@ mod tests {
     #[test]
     fn what_a_turn_added_is_recorded_once_however_often_the_running_total_is_said() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session("chat-1", "claude", None, "2026-08-20T00:00:00.000Z"))
             .unwrap();
@@ -5158,7 +5196,7 @@ mod tests {
     #[test]
     fn workbench_core_store_creates_updates_and_orders_sessions() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session(
                 "older",
@@ -5221,7 +5259,7 @@ mod tests {
     #[test]
     fn workbench_core_follower_cursor_belongs_to_the_current_import() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session(
                 "external",
@@ -5289,7 +5327,7 @@ mod tests {
     #[test]
     fn steering_menu_never_restores_provider_catalogs() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for row in [
             session("catalog", "codex", Some("thread-1"), "2026-08-20T00:00:00Z"),
             session(
@@ -5408,7 +5446,7 @@ mod tests {
     #[test]
     fn steering_menu_keeps_only_this_sessions_provider_owned_option_values() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for row in [
             session("one", "codex", Some("thread-1"), "2026-08-20T00:00:00Z"),
             session("two", "codex", Some("thread-2"), "2026-08-21T00:00:00Z"),
@@ -5453,7 +5491,7 @@ mod tests {
     #[test]
     fn restore_sessions_drop_a_chat_filed_under_a_project_it_is_not_located_in() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for (id, cwd) in [
             ("here", "/project"),
             ("worktree", "/project/worktrees/one"),
@@ -5488,7 +5526,7 @@ mod tests {
     #[test]
     fn a_saved_chat_moves_back_to_the_folder_it_was_begun_in() {
         let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let mut store = Store::fixture(&directory);
         let mut row = session("wandered", "claude", Some("ext-1"), "2026-08-20T00:00:00Z");
         row.origin = "terminal".into();
         row.cwd = "/project".into();
@@ -5518,7 +5556,7 @@ mod tests {
     #[test]
     fn restore_sessions_leave_a_nested_projects_chats_to_it() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for (id, cwd) in [("home", "/project"), ("nested", "/project/dev/keystone/server")] {
             let mut row = session(id, "claude", None, "2026-08-20T00:00:00Z");
             row.cwd = cwd.into();
@@ -5603,7 +5641,7 @@ mod tests {
     #[test]
     fn restore_sessions_hide_a_saved_chat_an_agent_started() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for id in ["their-own", "the-agents-own", "not-yet-read"] {
             let mut row = session(id, "claude", None, "2026-08-20T00:00:00Z");
             row.origin = "terminal".into();
@@ -5638,7 +5676,7 @@ mod tests {
     #[test]
     fn restore_sessions_keep_untitled_chats_whoever_started_them() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for id in ["empty", "spoken", "titled"] {
             let mut row = session(id, "claude", None, "2026-08-20T00:00:00Z");
             row.title = (id == "titled").then(|| "Kept title".into());
@@ -5684,7 +5722,7 @@ mod tests {
     #[test]
     fn restore_sessions_offer_a_chat_the_person_started_here_before_anything_is_said() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
 
         let mut started_here = session("local-new", "local", None, "2026-09-04T00:00:00Z");
         started_here.title = None;
@@ -5712,7 +5750,7 @@ mod tests {
     #[test]
     fn the_model_a_local_chat_was_last_started_on_is_remembered_across_projects() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
 
         let mut older = session("local-old", "local", None, "2026-09-01T00:00:00Z");
         older.model = Some("ollama::gemma".into());
@@ -5739,7 +5777,7 @@ mod tests {
     #[test]
     fn workbench_core_store_appends_once_and_keeps_search_costs_and_links() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session(
                 "chat-1",
@@ -5849,7 +5887,7 @@ mod tests {
     #[test]
     fn workbench_core_projection_pages_visible_rows_and_persists_agents() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../tests/fixtures/workbench-contract.json"))
                 .unwrap();
@@ -5913,7 +5951,7 @@ mod tests {
     #[test]
     fn workbench_core_projection_catches_up_only_touched_rows() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for value in [
             json!({"type":"message.started","sessionId":"chat","seq":1,"at":"now","messageId":"old","role":"user"}),
             json!({"type":"text.delta","sessionId":"chat","seq":2,"at":"now","messageId":"old","text":"kept"}),
@@ -6140,7 +6178,7 @@ mod tests {
     #[test]
     fn subagent_history_cannot_consume_the_parent_transcript_page() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
@@ -6249,7 +6287,7 @@ mod tests {
     #[test]
     fn subagent_history_pages_on_its_own_cursor() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let mut seq = 0;
         let mut append = |body: Value| {
             seq += 1;
@@ -6354,7 +6392,7 @@ mod tests {
     #[test]
     fn notices_are_kept_and_only_the_newest_unanswered_one_is_current() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let mut seq = 0;
         let mut append = |value: Value| {
             seq += 1;
@@ -6391,7 +6429,7 @@ mod tests {
     #[test]
     fn only_a_standing_limit_on_a_chat_started_here_is_reported() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         for id in ["here", "there"] {
             let mut row = session(id, "claude", None, "2026-10-09T00:00:00Z");
             row.origin = if id == "here" { "app" } else { "terminal" }.into();
@@ -6427,7 +6465,7 @@ mod tests {
     #[test]
     fn a_reset_keeps_the_notices_only_this_app_recorded() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let event = |seq: i64, value: Value| {
             let mut value = value;
             value["sessionId"] = json!("chat");
@@ -6455,7 +6493,7 @@ mod tests {
     #[test]
     fn snapshot_agents_leave_finished_reports_for_stable_history_pages() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         let mut seq = 0;
         let mut append = |mut value: Value| {
             seq += 1;
@@ -6506,7 +6544,7 @@ mod tests {
     #[test]
     fn subagents_are_folded_again_only_when_their_rows_change() {
         let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let mut store = Store::fixture(&directory);
         let append = |store: &Store, value: Value| {
             assert!(store
                 .append_event(&serde_json::from_value(value).unwrap())
@@ -6703,7 +6741,7 @@ mod tests {
     #[test]
     fn workbench_core_turns_are_counted_in_one_pass_over_the_started_messages() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session("chat", "claude", None, "2026-08-20T00:00:00Z"))
             .unwrap();
@@ -6742,7 +6780,7 @@ mod tests {
     #[test]
     fn workbench_core_a_chats_view_is_read_from_its_status_rows_alone() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session("chat", "claude", None, "2026-09-27T00:00:00Z"))
             .unwrap();
@@ -6862,7 +6900,7 @@ mod tests {
     #[test]
     fn workbench_core_a_chats_calls_are_found_by_their_ids() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open(&directory.path().join("workbench.db")).unwrap();
+        let store = Store::fixture(&directory);
         store
             .create_session(&session("chat", "claude", None, "2026-09-27T00:00:00Z"))
             .unwrap();

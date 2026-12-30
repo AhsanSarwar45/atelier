@@ -506,7 +506,7 @@ mod tests {
     async fn a_chat_without_an_agent_is_closed_whatever_it_did_last() {
         for state in ["stopped", "errored", "idle", "streaming", "waiting_permission", "dormant"] {
             let directory = tempfile::tempdir().unwrap();
-            let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+            let db = ChatDb::fixture(&directory);
             db.create_as_it_is(saved(state)).await;
             db.becomes("chat", "dormant").await;
             assert_eq!(reconcile(&db, "chat", None).await.unwrap()["state"], "dormant", "{state}");
@@ -528,7 +528,7 @@ mod tests {
     #[tokio::test]
     async fn reconciliation_repairs_the_record_once_without_an_event_loop() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_as_it_is(saved("streaming")).await;
         reconcile(&db, "chat", Some(&idle())).await.unwrap();
         assert_eq!(
@@ -543,7 +543,7 @@ mod tests {
     #[tokio::test]
     async fn reconciliation_repairs_metadata_even_when_the_state_word_matches() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_as_it_is(saved("idle")).await;
         db.append(
             serde_json::from_value(json!({
@@ -607,7 +607,7 @@ mod tests {
     #[tokio::test]
     async fn tasks_left_running_are_closed_on_what_can_be_checked() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_as_it_is(saved("idle")).await;
         let running = directory.path().join("running.output");
         let over = directory.path().join("over.output");
@@ -667,7 +667,7 @@ mod tests {
     #[tokio::test]
     async fn the_status_says_background_working_until_the_last_task_ends() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_as_it_is(saved("idle")).await;
         db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"subagent","what":"h","agentType":null,"model":null}))).await.unwrap();
         let session = db.get_session("chat".into()).await.unwrap().unwrap();
@@ -697,7 +697,7 @@ mod tests {
     #[tokio::test]
     async fn a_closed_chat_stays_asleep_under_a_standing_sign_in_notice() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_session(saved("dormant")).await.unwrap();
         db.append(sign_in_required()).await.unwrap();
         let status = reconcile(&db, "chat", None).await.unwrap();
@@ -710,7 +710,7 @@ mod tests {
     #[tokio::test]
     async fn a_stopped_chat_still_wears_its_sign_in_notice() {
         let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+        let db = ChatDb::fixture(&directory);
         db.create_as_it_is(saved("stopped")).await;
         db.append(sign_in_required()).await.unwrap();
         let status = reconcile(&db, "chat", Some(&idle())).await.unwrap();

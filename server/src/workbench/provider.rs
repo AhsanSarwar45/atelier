@@ -627,7 +627,7 @@ mod tests {
     #[tokio::test]
     async fn locally_sent_images_are_durable_parts_of_the_user_turn() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = a_codex_chat();
         database.create_session(session.clone()).await.unwrap();
         record_user_for_transport(
@@ -664,7 +664,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_sent_twice_under_one_id_is_in_the_transcript_once() {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = a_codex_chat();
         database.create_session(session.clone()).await.unwrap();
         for _ in 0..2 {
@@ -684,7 +684,7 @@ mod tests {
     async fn a_chat_is_named_after_its_first_message_and_keeps_a_later_title() {
         use crate::workbench::protocol::EventKind;
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let database = ChatDb::fixture(&root);
         let session = Session { title: None, ..a_codex_chat() };
         database.create_session(session.clone()).await.unwrap();
         let title = async || database.get_session("chat-1".into()).await.unwrap().unwrap().title;

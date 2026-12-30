@@ -1152,10 +1152,14 @@ mod tests {
     /// chats on file and one of them running.
     async fn report_reads(stored: usize) -> u64 {
         let root = tempfile::tempdir().unwrap();
-        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let store = crate::workbench::store::Store::fixture(&root);
+        store.begin_event_batch().unwrap();
         for n in 0..stored {
-            database.create_session(a_stored_chat(&format!("stored-{n}"))).await.unwrap();
+            store.create_session(&a_stored_chat(&format!("stored-{n}"))).unwrap();
         }
+        store.commit_event_batch().unwrap();
+        drop(store);
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         database.create_session(a_stored_chat("running-chat")).await.unwrap();
         let mut running = std::process::Command::new("sleep")
             .arg("30")
