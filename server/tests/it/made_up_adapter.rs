@@ -8,13 +8,14 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Prompt, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
+use atelier::provider_cli::managed::Managed;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
@@ -34,7 +35,7 @@ fn serve() {
     let mut providers = ADAPTERS.to_vec();
     providers.extend([&MadeUp as &dyn CliAdapter, &Bare]);
     provider_cli::install(providers).unwrap();
-    atelier::app::run(atelier::app::serve(false));
+    atelier::app::run(atelier::app::serve(|_| None, false));
 }
 
 /// Its program is all a chat needs: it speaks ACP itself.
@@ -87,6 +88,10 @@ impl CliAdapter for MadeUp {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 
@@ -208,6 +213,17 @@ impl Releases for MadeUp {
     }
 }
 
+static SIGN_IN: SignIn = SignIn {
+    args: &["login"],
+    prepare: None,
+    page: "https://example.com/",
+    one_time_code: |_| None,
+    prompts: &[Prompt::code("type the code here:")],
+    choice: |_| None,
+};
+
+static WHO: Who = Who::Program { args: &["whoami"], in_a_terminal: false, read: whoever };
+
 /// The account is a flag in front of everything else.
 impl Accounts for MadeUp {
     fn several(&self) -> Support<()> {
@@ -226,14 +242,7 @@ impl Accounts for MadeUp {
     fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
-        &SignIn {
-            args: &["login"],
-            prepare: None,
-            page: "https://example.com/",
-            one_time_code: |_| None,
-            asks_for_code: Some("type the code here:"),
-            choice: |_| None,
-        }
+        &SIGN_IN
     }
 
     fn sign_out(&self, _: &Account) -> SignOut {
@@ -241,7 +250,7 @@ impl Accounts for MadeUp {
     }
 
     fn who(&self) -> &'static Who {
-        &Who { args: &["whoami"], in_a_terminal: false, read: whoever }
+        &WHO
     }
 
     fn plan(&self, _: &Value) -> Option<String> {
@@ -295,6 +304,10 @@ impl Usage for MadeUp {
 
     fn saved(&self, _: &Path) -> Option<PlanUsage> {
         None
+    }
+
+    fn limits(&self) -> Support<()> {
+        Support::Yes(&())
     }
 
     fn breakdown(&self) -> Support<dyn Breakdown> {
@@ -510,6 +523,10 @@ impl CliAdapter for Bare {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 

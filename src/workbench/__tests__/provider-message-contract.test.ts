@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import {
   isProviderMessageKind,
   PROVIDER_MESSAGE_KINDS,
@@ -9,7 +10,7 @@ import {
 describe('provider-neutral operational message contract', () => {
   it('names the common conditions without naming a provider', () => {
     expect(PROVIDER_MESSAGE_KINDS).toEqual([
-      'usage_limit', 'rate_limit', 'authentication', 'authorization',
+      'usage_limit', 'insufficient_balance', 'rate_limit', 'authentication', 'authorization',
       'service_unavailable', 'network', 'provider_error', 'retrying',
       'interrupted', 'model_unavailable', 'context_limit', 'refusal', 'turn_limit',
       'runtime_stopped', 'unknown',

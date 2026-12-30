@@ -52,6 +52,8 @@ export interface Waiting {
   ask?: Ask | null;
   /** The root grant's id. */
   grant?: string | null;
+  /** A chat's own merge request, with the target branch. A task's is on the task. */
+  merge?: { id: string; branch: string } | null;
   title: string;
   /** "#11 is ready for review", "Proposal: …", "Allow Bash?", … */
   says: string;

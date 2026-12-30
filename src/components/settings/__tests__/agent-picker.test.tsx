@@ -53,6 +53,14 @@ it('unsets the account, model and effort with a new provider', async () => {
   expect(onChange).toHaveBeenCalledWith({ ...UNSET, provider: 'two' });
 });
 
+it('says why there is no model list yet, and does not offer to ask again', async () => {
+  const why = 'One is not downloaded yet. The first chat or sign-in downloads it.';
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ models: [], efforts: [], reason: why }), { status: 200 }));
+  draw({ ...UNSET, provider: 'one' });
+  expect(await screen.findByText(why)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Try again: model list' })).toBeNull();
+});
+
 it('still shows a model that is no longer offered', async () => {
   draw({ ...UNSET, provider: 'one', model: 'retired' });
   expect(screen.getByRole('combobox', { name: 'Work model' })).toHaveTextContent('retired');

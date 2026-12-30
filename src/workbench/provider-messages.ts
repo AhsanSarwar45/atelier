@@ -5,6 +5,7 @@
  */
 export const PROVIDER_MESSAGE_KINDS = [
   'usage_limit',
+  'insufficient_balance',
   'rate_limit',
   'authentication',
   'authorization',
@@ -34,6 +35,7 @@ export type ProviderMessageKind = (typeof PROVIDER_MESSAGE_KINDS)[number];
 export type ProviderMessageSeverity = 'info' | 'warning' | 'error' | 'blocking';
 export type ProviderMessageScope = 'turn' | 'session' | 'provider' | 'account';
 
+/** What the user does about it, on a page of the provider's. */
 export interface ProviderMessageAction {
   label: string;
   href: string;
@@ -84,6 +86,7 @@ export interface ProviderMessageSignal {
 
 const TITLES: Record<ProviderMessageKind, string> = {
   usage_limit: "You've hit your session limit",
+  insufficient_balance: 'Insufficient balance',
   rate_limit: 'The provider is limiting requests',
   authentication: 'Sign in to continue',
   authorization: 'This action is not allowed',

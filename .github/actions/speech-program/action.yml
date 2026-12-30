@@ -1,0 +1,32 @@
+name: Speech program
+description: Puts the program at atelier-speech-linux-x86_64. It is built only when its sources changed. Needs Rust.
+runs:
+  using: composite
+  steps:
+    - name: Restore the speech program
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: atelier-speech-linux-x86_64
+        key: release-speech-${{ hashFiles('speech/**', '.github/actions/speech-program/action.yml') }}
+
+    - name: Build the speech program
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo build --release --locked --target x86_64-unknown-linux-gnu --manifest-path speech/Cargo.toml
+        cp speech/target/x86_64-unknown-linux-gnu/release/atelier-speech atelier-speech-linux-x86_64
+
+    # It has to start here: a wrong request gets an answer without any model.
+    - name: Start the speech program
+      shell: bash
+      run: |
+        echo '{"id": 1, "do": "nothing"}' | ./atelier-speech-linux-x86_64 --models . | grep '"id":1'
+
+    # A cache saved by a tag's run is visible to that tag only.
+    - name: Save the speech program
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+      uses: actions/cache/save@v6
+      with:
+        path: atelier-speech-linux-x86_64
+        key: ${{ steps.cache.outputs.cache-primary-key }}

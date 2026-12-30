@@ -83,7 +83,7 @@ impl Reading {
 
     pub fn usage(&self) -> AgentUsage {
         let seconds = self.times().map_or(0, |(began, ended)| (ended - began) / 1000);
-        AgentUsage { seconds, tokens: self.spent.total, calls: self.calls, model: json!(self.model), in_prompt_usage: false }
+        AgentUsage { seconds, tokens: self.spent.total, kinds: self.spent.clone(), calls: self.calls, model: json!(self.model), in_prompt_usage: false }
     }
 
     /// When it began and when its last step ended, in milliseconds.

@@ -121,6 +121,21 @@ it('answers a merge permission request from its pin', async () => {
   await waitFor(() => expect(taskAct).toHaveBeenCalledWith('p1', 15, 'approve_merge', { requestId: 'request-1' }));
 });
 
+// `@merge` in a chat without a task asks the same thing, so it has the same answers.
+for (const [name, allow] of [['Allow merge', true], ['Deny', false]] as const) {
+  it(`answers a chat's own merge request with ${name}`, async () => {
+    await pins(sentItem(ROWS.find((row) => row.key === 'merge:s1:request-2')!));
+    const pin = lines()[0]!;
+    const button = within(pin).queryByRole('button', { name });
+    expect(button, `the chat's merge request has no ${name}`).not.toBeNull();
+    button!.focus();
+    expect(button).toHaveFocus();
+    expect(within(pin).getByRole('button', { name: 'Allow merge' })).toHaveAccessibleDescription(/main has uncommitted changes/);
+    fireEvent.click(button!);
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(expect.objectContaining({ type: 'merge.answer', sessionId: 's1', requestId: 'request-2', allow })));
+  });
+}
+
 it('reaches every answer with the keyboard', async () => {
   await pins(sentItem(of('merge')), sentItem(of('permission')));
   for (const name of ['Allow merge', 'Allow once', 'Reject']) {

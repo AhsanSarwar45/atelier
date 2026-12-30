@@ -28,15 +28,15 @@ Work in it is tracked as a task: the agent says up front what it will do, and
 says at the end what it did and how it knows. Nothing reaches your shipping
 branch until you merge it.
 
-It drives the agent you already installed and signed in. There is no API key to
-add, and no model charge from us.
+It drives the agent you already installed and signed in, on the plan you already
+have. There is no model charge from us.
 
 ## Features
 
-- **Chat with agents** — Claude, ChatGPT and Gemini, through their own programs:
-  Claude Code, Codex CLI and Antigravity CLI. Local models run through Goose.
-  Chats survive a closed browser, and ones you began in a terminal are picked up
-  too. See [docs/providers.md](docs/providers.md)
+- **Chat with agents** — Claude, ChatGPT, Gemini and DeepSeek, through their own
+  programs: Claude Code, Codex CLI, Antigravity CLI and DeepSeek Harness.
+  Local models run through Goose. Chats survive a closed browser, and ones you
+  began in a terminal are picked up too. See [docs/providers.md](docs/providers.md)
 - **Tasks** — each project has a Tasks tab, and each chat holds its own
   tasks. A task has a type (bug, feature, UI change, optimization, and more), a
   plan given when it is created, and a result given when it is done. The result
@@ -63,8 +63,9 @@ Macchiato, Mocha) are available from the theme switcher.
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Radix UI, dnd-kit
 - **Backend**: Rust (Axum), SQLite
-- **Agents**: Claude (Claude Code), ChatGPT (Codex CLI), Gemini (Antigravity CLI)
-  and Local models (Goose), driven over the Agent Client Protocol
+- **Agents**: Claude (Claude Code), ChatGPT (Codex CLI), Gemini (Antigravity CLI),
+  DeepSeek (DeepSeek Harness) and Local models (Goose), driven over the Agent
+  Client Protocol
 - **Build**: Static export embedded into Rust binary via rust-embed
 
 ## Installation
@@ -84,7 +85,8 @@ The first two are once per computer. The third is once per project.
 - [Git](https://git-scm.com/) — Atelier reads and writes your project
   through it
 - One [provider](docs/providers.md), installed and signed in, for chat: Claude
-  Code, Codex CLI or Antigravity CLI. A server with local models works too
+  Code, Codex CLI or Antigravity CLI. DeepSeek needs only the sign-in, since
+  Atelier downloads its program. A server with local models works too
 
 Chat, provider protocols, tasks, hooks and project setup all run in
 the Atelier binary. Python, Node.js and npm are not runtime dependencies and

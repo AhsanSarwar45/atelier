@@ -179,6 +179,7 @@ impl WorkbenchState {
         workflow_runs::follow_turns(state.clone());
         watchers::start(state.clone());
         state.follow_logins();
+        state.follow_balances();
         state
     }
 
@@ -743,6 +744,35 @@ impl WorkbenchState {
         });
     }
 
+    /// Read an account's balance again when an agent is refused for an empty one.
+    fn follow_balances(&self) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut updates = self.database().subscribe_all();
+        let state = self.clone();
+        handle.spawn(async move {
+            loop {
+                match updates.recv().await {
+                    Ok(update) if update.batch_from.is_none() && provider_cli::failure::is_empty_balance(&update.event) => {
+                        let state = state.clone();
+                        tokio::spawn(async move { state.balance_ran_out(update.session_id).await });
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    async fn balance_ran_out(&self, session: String) {
+        let Ok(Some(session)) = self.database().get_session(session).await else { return };
+        let (provider, profile) = (session.provider.as_str(), session.profile.as_deref().unwrap_or(crate::workbench::profiles::SYSTEM));
+        if let Ok(usage) = self.account_usage_now(provider, Some(profile)).await {
+            let _ = self.watch_polls.send(
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
+            );
+        }
+    }
+
     /// Forget everything read on an account's old login and read it again now,
     /// so the plan chip is right at once rather than on some later beat.
     async fn login_changed(&self, change: &crate::workbench::registry::LoginChange) {
@@ -1154,9 +1184,10 @@ async fn tokens(
     let spend = records::of(&session.provider).and_then(|records| records.spend());
     let record = spend.and_then(|_| records::find(&session.provider, &state.account_dir(&session), session.external_id.as_deref()?));
     let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
-        let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
-        json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+        let delegated = cost["delegated"].as_i64().unwrap_or_default();
+        let own = cost["total"].as_i64().unwrap_or_default() - delegated;
+        json!({"own":{"total":own},"subagents":{"total":delegated},"total":cost,
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":cost,"turns":stats.turns}]})
     }));
     let breakdown = provider_cli::find(&ProviderId::stored(&session.provider)).ok().map(|cli| cli.controls().context_breakdown.or_refuse()).transpose();
     let (window, missing) = match breakdown {
@@ -2400,9 +2431,9 @@ async fn history(
     ))
 }
 
-/// A page of a workflow agent's transcript, which the provider keeps in a file
-/// of its own and never sends to the chat. The cursor is a place in that
-/// file's rows. None for any other id.
+/// A page of the transcript of a workflow agent, for a provider that keeps it
+/// in a file of its own and never sends it to the chat. The cursor is a place
+/// in that file's rows. None for any other id.
 async fn workflow_agent_page(
     state: &WorkbenchState,
     session: String,
@@ -3193,6 +3224,9 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         },
         _ => false,
     };
+    if command.kind == CommandKind::MergeAnswer {
+        return answer_merge(state, &command).await;
+    }
     let reply = execute_for_owner(state, &command).await?;
     if command.kind == CommandKind::ProviderSettingsWrite {
         // A setting may say what the account can spend.
@@ -3221,6 +3255,21 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         state.publish_external_sessions().await;
     }
     Ok(reply)
+}
+
+/// The user's Allow merge or Deny for a chat's own merge request. Allowed, the
+/// chat is sent the merge steps, as a task's chat is (`tasks::owner_prompt`).
+async fn answer_merge(state: &WorkbenchState, command: &Command) -> Result<Value, String> {
+    let field = |name: &str| command.fields.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"));
+    let session = field("sessionId")?.to_string();
+    let allow = command.fields.get("allow").and_then(Value::as_bool).ok_or("allow is required")?;
+    let steps = crate::workbench::merge_request::answer(state.database(), &session, field("requestId")?, allow).await?;
+    if let Some((steps, base)) = steps {
+        let from = tell::from("task", format!("You allowed the merge into {base}"));
+        let telling = state.clone();
+        tokio::spawn(async move { tell::tell_chat(&telling, &session, steps, from, tell::When::AfterToolCall).await });
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// Start a chat for a worker or a workflow, which nobody has open. One whose

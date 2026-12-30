@@ -216,6 +216,7 @@ export function AgentPicker({ id, name, value, onChange, providers, unset, layou
           />
         </Field>
       )}
+      {offered.reason && <p className={grid ? 'col-span-full text-xs text-t-tertiary' : 'px-3 py-2 text-xs text-t-tertiary'}>{offered.reason}</p>}
       {offered.error && (
         <p className={grid ? 'col-span-full flex flex-wrap items-center gap-x-2 text-xs text-t-tertiary' : 'flex flex-wrap items-center gap-x-2 px-3 py-2 text-xs text-t-tertiary'}>
           Couldn’t load the model list.

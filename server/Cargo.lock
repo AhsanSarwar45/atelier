@@ -343,6 +343,7 @@ dependencies = [
  "uuid",
  "web-push",
  "zip",
+ "zstd",
 ]
 
 [[package]]

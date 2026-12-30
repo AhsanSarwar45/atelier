@@ -148,3 +148,10 @@ pub trait OneShot: Send + Sync {
     /// the program has ended, also when the run failed or was cancelled.
     fn forget(&self, account: Account, conversation: String) -> BoxFuture<'static, ()>;
 }
+
+/// An answer that is JSON, or JSON in a Markdown code fence.
+pub fn json_in(text: &str) -> Option<Value> {
+    let text = text.trim();
+    let fenced = text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")).and_then(|rest| rest.split_once('\n'));
+    serde_json::from_str(fenced.map_or(text, |(_, inside)| inside)).ok()
+}

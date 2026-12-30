@@ -26,7 +26,7 @@ pub(crate) struct App {
     running: Child,
     port: u16,
     tools: PathBuf,
-    project: Value,
+    pub(crate) project: Value,
     _scratch: tempfile::TempDir,
 }
 
@@ -107,7 +107,7 @@ pub(crate) async fn app() -> App {
 }
 
 impl App {
-    fn url(&self, path: &str) -> String {
+    pub(crate) fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 

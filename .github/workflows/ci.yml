@@ -46,9 +46,8 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Enable Nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@main
-
+      # No Nix cache: it filled the repository's 10 GB of caches with thousands of
+      # entries, and GitHub then deletes the ones a release needs.
       - name: Build flake package and refresh fixed-output hashes
         shell: bash
         run: |

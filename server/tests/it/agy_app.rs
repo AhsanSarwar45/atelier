@@ -59,8 +59,12 @@ pub(crate) async fn any_app(prepare: impl FnOnce(&Path)) -> App {
 }
 
 /// The app as `program` starts it, or nothing when it ends before it is ready.
-pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
-    let scratch = tempfile::tempdir().unwrap();
+pub(crate) async fn app_from(program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
+    app_at(tempfile::tempdir().unwrap(), program, prepare).await
+}
+
+/// The same, in a folder of the caller's.
+pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
     let root = scratch.path().canonicalize().unwrap();
     for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "bin", "agy"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
@@ -423,6 +427,8 @@ impl Chat<'_> {
             let event = self.frame(what).await.1;
             if event["type"] == "session.state" {
                 match event["state"].as_str().unwrap_or_default() {
+                    // A message sent now stops the turn and goes on in the next.
+                    "idle" if event["continues"] == true => {}
                     "idle" | "errored" | "stopped" | "dormant" => self.busy = false,
                     "starting" => {}
                     _ => self.busy = true,
@@ -484,11 +490,12 @@ impl Chat<'_> {
         self.command("ask.answer", json!({"askId": asked["askId"], "optionId": option["id"]})).await;
     }
 
-    /// The answers of the agent, as a window that opens the chat now draws them.
+    /// The answers of the agent, without those of its subagents, as a window
+    /// that opens the chat now draws them.
     pub(crate) async fn answers(&self) -> Vec<String> {
         let drawn = self.app.drawn(&self.id).await;
         drawn["items"].as_array().unwrap().iter()
-            .filter(|item| item["role"] == "assistant").filter_map(|item| item["text"].as_str().map(str::to_string)).collect()
+            .filter(|item| item["role"] == "assistant" && item["parentId"].is_null()).filter_map(|item| item["text"].as_str().map(str::to_string)).collect()
     }
 }
 

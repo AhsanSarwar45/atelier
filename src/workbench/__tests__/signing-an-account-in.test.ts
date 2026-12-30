@@ -27,7 +27,7 @@ describe('the accounts screen', () => {
   it('keeps the code box behind the sentence that offers it', () => {
     // Claude's page signs the user in by itself and hands nothing back, so
     // a code box drawn up front sends them looking for a code.
-    expect(signing).toContain("state === 'paste-the-code' && !typing");
+    expect(signing).toContain("state === 'paste-the-code' && !entering");
     expect(signing).toContain('Enter a sign-in code');
     expect(screen).toContain('useSignIn(');
   });

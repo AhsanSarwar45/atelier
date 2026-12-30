@@ -61,6 +61,7 @@ pub mod provider_models;
 pub mod provider_reconciliation;
 pub mod provider_settings;
 pub mod mention;
+pub mod merge_request;
 pub mod records;
 pub mod references;
 pub mod registry;

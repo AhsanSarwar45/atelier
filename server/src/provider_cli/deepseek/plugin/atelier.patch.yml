@@ -1,0 +1,86 @@
+# What Atelier changes in DeepSeek Harness for its own runs. The user's own
+# settings of dsh are not touched. A `config` here replaces all of dsh's own.
+
+# Its own protocol server and what starts it. The plugin takes their place.
+- id: acp
+  disabled: true
+- id: acp-app-startup
+  disabled: true
+
+# Nothing but the conversation leaves the computer.
+- id: session-telemetry-otel
+  disabled: true
+- id: plugin-package-inventory-deepseek
+  disabled: true
+- id: session-log-deepseek
+  config:
+    enabled: false
+- id: command-feedback
+  disabled: true
+
+# A run without a chat keeps its conversation in a folder that goes with it.
+- id: session-persistence-jsonl
+  config:
+    root: !!js "process.env.ATELIER_DEEPSEEK_KEEP ? `${process.env.ATELIER_DEEPSEEK_KEEP}/sessions` : dshHomePath('sessions')"
+- id: storage-json
+  config:
+    root: !!js "process.env.ATELIER_DEEPSEEK_KEEP ? `${process.env.ATELIER_DEEPSEEK_KEEP}/storages` : dshHomePath('storages')"
+
+- id: attachment-local
+  config:
+    dshHome: !!js process.env.ATELIER_DEEPSEEK_KEEP ?? dshHomePath()
+
+# A chat gets a title from its first message. A run without a chat needs none.
+- id: session-title-llm
+  disabled: !!js process.env.ATELIER_DEEPSEEK_KEEP !== undefined
+  config:
+    targetWords: 5
+    targetCjkCharacters: 10
+    maxInputBytes: 65536
+    maxOutputTokens: 4096
+    timeoutMs: 60000
+
+- id: permission
+  config:
+    presets:
+      read-only: { sandbox: read-only, approval: ask }
+      workspace-write: { sandbox: workspace-write, approval: ask }
+      danger-full-access: { sandbox: danger-full-access, approval: never }
+      plan: { sandbox: read-only, approval: never }
+
+# Commands share the folders for temporary files. Under bubblewrap dsh gives
+# each command an empty /tmp, and lets none write in TMPDIR.
+- id: sandbox-policy
+  config:
+    mode: workspace-write
+    additionalWritableRoots: !!js >-
+      process.platform !== 'linux' ? [] : [...new Set(['/tmp', process.env.TMPDIR].map((folder) => {
+        try { return process.getBuiltinModule('fs').realpathSync(folder) } catch { return '/tmp' }
+      }))]
+
+# Searches go with the same key as the chat's own requests, so to the same server.
+- id: web-search-deepseek
+  config:
+    apiKeyEnv: DEEPSEEK_API_KEY
+    baseURL: !!js >-
+      process.env.DEEPSEEK_SEARCH_BASE_URL || ((server) =>
+        !server || /^https:\/\/api\.deepseek\.com(\/|$)/.test(server) ? undefined : server.replace(/\/+$/, '').replace(/(\/v1)?$/, '/v1')
+      )(process.env.DEEPSEEK_BASE_URL?.trim())
+
+# Tests stand in for DeepSeek's servers.
+- id: deepseek-account
+  config:
+    platformOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://platform.deepseek.com'"
+    harnessOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://harness.deepseek.com'"
+    inferenceOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://api.deepseek.com'"
+    allowLoopbackHttp: !!js process.env.ATELIER_DEEPSEEK_SERVER !== undefined
+
+- insert:
+    # Commits in a linked worktree write to the main checkout's .git folder.
+    - id: sandbox-policy-git
+      name: '@deepseek-ai/dsh-sandbox-policy-git'
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+    # dsh waits forever for a plugin that fails to load, except under this id.
+    - id: sdk-jsonrpc-server
+      name: './main.mjs'

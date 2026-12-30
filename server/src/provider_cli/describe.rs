@@ -1,8 +1,11 @@
 //! A provider as the screens read it: a row of `providers.list`.
 
+use std::path::Path;
+
 use serde_json::{json, Map, Value};
 
-use super::capabilities::Controls;
+use super::capabilities::{Controls, Settings};
+use super::files::SettingsOf;
 use super::support::Support;
 use super::CliAdapter;
 
@@ -55,10 +58,12 @@ pub fn can(cli: &dyn CliAdapter) -> Value {
         ("accounts", said(cli.accounts())),
         ("severalAccounts", said(cli.accounts().and(|accounts| accounts.several()))),
         ("usage", said(cli.usage())),
+        ("usageLimits", said(cli.usage().and(|usage| usage.limits()))),
         ("usageBreakdown", said(cli.usage().and(|usage| usage.breakdown()))),
         ("usageReset", said(cli.usage().and(|usage| usage.reset()))),
         ("defaults", said(cli.defaults())),
         ("settings", said(cli.settings())),
+        ("projectSettings", said(project_settings(cli))),
         ("mcp", said(cli.mcp())),
         ("mcpSignIn", said(cli.mcp().and(|mcp| mcp.sign_in()))),
         ("plugins", said(cli.plugins())),
@@ -74,6 +79,17 @@ pub fn can(cli: &dyn CliAdapter) -> Value {
         ("updates", said(cli.releases())),
     ];
     Value::Object(answers.into_iter().map(|(ability, answer)| (ability.to_string(), answer)).collect::<Map<_, _>>())
+}
+
+/// Whether the provider's settings page has something to set for one project:
+/// settings, MCP servers or plugins.
+fn project_settings(cli: &dyn CliAdapter) -> Support<dyn Settings> {
+    cli.settings().and(|settings| {
+        let of_project = !settings.files(SettingsOf::Project(Path::new("/"))).is_empty()
+            || cli.mcp().yes().is_some_and(|mcp| !mcp.places(true).is_empty())
+            || cli.plugins().yes().is_some();
+        if of_project { Support::Yes(settings) } else { Support::No("These settings are for an account, not for a project.") }
+    })
 }
 
 fn said<T: ?Sized>(answer: Support<T>) -> Value {

@@ -613,7 +613,7 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {
       "project": "PROJECT_ID"
     },
-    "can": "settings"
+    "can": "projectSettings"
   },
   {
     "id": "project-section.task-types",

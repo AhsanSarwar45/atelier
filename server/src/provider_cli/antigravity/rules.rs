@@ -7,11 +7,11 @@ use serde_json::{json, Value};
 
 use super::settings::settings_file;
 use super::{calls, Antigravity};
-use crate::provider_cli::capabilities::KeptRules;
+use crate::provider_cli::capabilities::{KeptRules, Rule};
 use crate::workbench::provider_settings::rewrite_json;
 
 impl KeptRules for Antigravity {
-    fn rule(&self, call: &Value) -> Option<String> {
+    fn rule(&self, call: &Value) -> Option<Rule> {
         let given = |argument: &str| call["rawInput"][argument].as_str().map(str::trim).filter(|text| !text.is_empty());
         let (action, target) = match calls::name_of(call)? {
             // A rule allows every command that begins with its words.
@@ -24,7 +24,8 @@ impl KeptRules for Antigravity {
         };
         // A rule is one line, and `*` or `regex:` would allow more than this.
         let plain = !target.contains('\n') && target != "*" && !target.starts_with("regex:");
-        plain.then(|| format!("{action}({target})"))
+        let rule = plain.then(|| format!("{action}({target})"))?;
+        Some(Rule { says: rule.clone(), kept: rule })
     }
 
     fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
@@ -46,7 +47,7 @@ mod tests {
     use super::*;
 
     fn rule(input: Value) -> Option<String> {
-        Antigravity.rule(&json!({"title": "x", "rawInput": input}))
+        Antigravity.rule(&json!({"title": "x", "rawInput": input})).map(|rule| rule.kept)
     }
 
     #[test]

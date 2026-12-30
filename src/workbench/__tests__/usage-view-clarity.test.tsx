@@ -9,6 +9,7 @@ const usage: PlanUsage = {
   plan: 'max',
   windows: [],
   credits: null,
+  balances: [],
   driving: [{
     span: 'day',
     requests: 3064,

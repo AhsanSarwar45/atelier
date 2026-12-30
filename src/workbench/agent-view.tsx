@@ -160,7 +160,8 @@ async function historyPage(sessionId: string, sentBy: string, before?: number): 
  * One agent's transcript: the stored pages, with the live rows on top.
  *
  * `version` is for an agent whose rows do not arrive live, such as a
- * workflow's: whenever it changes, the newest page is read again.
+ * workflow's: whenever it changes, or a live row is gone, the newest page is
+ * read again.
  */
 function useTranscript({
   reading,
@@ -237,12 +238,25 @@ function useTranscript({
     };
   }, [reading, sentBy, sessionId]);
 
+  // A live row that is gone may have been taken back, and then it is in the
+  // page that was read, too.
+  const [rowsGone, setRowsGone] = useState(0);
+  const before = useRef({ sentBy, live });
+  useEffect(() => {
+    const last = before.current;
+    before.current = { sentBy, live };
+    if (last.sentBy !== sentBy) return;
+    const now = new Set(live.map((item) => `${item.kind}:${item.id}`));
+    if (last.live.some((item) => !now.has(`${item.kind}:${item.id}`))) setRowsGone((times) => times + 1);
+  }, [live, sentBy]);
+
   // The newest page again as the agent works, onto what is already shown.
-  const readAt = useRef({ sentBy, version });
+  const revision = `${version}:${rowsGone}`;
+  const readAt = useRef({ sentBy, revision });
   useEffect(() => {
     const last = readAt.current;
-    readAt.current = { sentBy, version };
-    if (!reading || last.sentBy !== sentBy || last.version === version) return;
+    readAt.current = { sentBy, revision };
+    if (!reading || last.sentBy !== sentBy || last.revision === revision) return;
     let stale = false;
     const read = async (): Promise<void> => {
       const generation = requestGeneration.current;
@@ -274,7 +288,7 @@ function useTranscript({
       stale = true;
       clearTimeout(lastMessage);
     };
-  }, [ended, reading, sentBy, sessionId, version]);
+  }, [ended, reading, revision, sentBy, sessionId]);
 
   const loadOlder = useCallback(async (): Promise<void> => {
     if (loadingOlderRef.current || !hasOlder || cursor === null) return;

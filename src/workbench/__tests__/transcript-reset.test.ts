@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { foldAll } from '@/workbench/fold';
 import type { WbpEvent } from '@/workbench/protocol';
 import { EMPTY, reduce } from '@/workbench/use-session';
 
@@ -98,5 +99,26 @@ describe('a prompt pulled back before the agent answers', () => {
     ]);
 
     expect(view.items).toEqual([]);
+  });
+});
+
+describe('an answer the agent gave up and began again', () => {
+  const answer = (id: string, text: string) => [
+    at({ type: 'thinking.delta', messageId: `${id}-thought`, text: 'Hm.' }),
+    at({ type: 'message.started', messageId: `${id}-words`, role: 'assistant' }),
+    at({ type: 'text.delta', messageId: `${id}-words`, text }),
+  ];
+  const events = [
+    ...answer('first', 'Half an answ'),
+    at({ type: 'message.retracted', messageId: 'first-thought' }),
+    at({ type: 'message.retracted', messageId: 'first-words' }),
+    ...answer('second', 'The whole answer.'),
+  ];
+
+  it.each([
+    ['live', fold],
+    ['replayed', foldAll],
+  ])('leaves neither its words nor its thoughts: %s', (_, read) => {
+    expect(read(events).items.map((item) => item.id)).toEqual(['second-thought', 'second-words']);
   });
 });

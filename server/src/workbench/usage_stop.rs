@@ -99,14 +99,14 @@ pub fn valid_key(key: &str) -> bool {
 }
 
 /// Why a stop level cannot be set for an account: its provider is not known,
-/// or does not say how much was used.
+/// or has no limits it says the use of.
 pub fn refuses(key: &str) -> Option<String> {
     if !valid_key(key) {
         return Some(format!("{key:?} is not an account"));
     }
     let provider = ProviderId::stored(key.split_once('/')?.0);
     match provider_cli::find(&provider) {
-        Ok(cli) => cli.usage().or_refuse().err(),
+        Ok(cli) => cli.usage().and(|usage| usage.limits()).or_refuse().err(),
         Err(unknown) => Some(unknown.to_string()),
     }
 }

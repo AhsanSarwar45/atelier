@@ -240,7 +240,7 @@ mod today {
             ("claude", "signedout", 502, "Failed to authenticate: OAuth session expired"),
             ("claude", "empty", 502, "claude returned an empty message."),
             ("codex", "empty", 502, "codex returned an empty message."),
-            ("gemini", "answer", 422, "Commit messages are generated with Claude, ChatGPT or Gemini. Choose one in Settings."),
+            ("gemini", "answer", 422, "Commit messages are generated with Claude, ChatGPT, Gemini or DeepSeek. Choose one in Settings."),
         ] {
             let (got, answer, ..) = message(&database(), provider, what).await;
             assert_eq!(got, status, "{provider} {what}: {answer}");
