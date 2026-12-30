@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { permission, questions } from './asks.mjs';
+import { mcpTool, permission, questions } from './asks.mjs';
 import { Chat } from './chat.mjs';
 import { report, wait } from './dsh.mjs';
 import { usualAccess } from './files.mjs';
@@ -24,7 +24,7 @@ const ABOUT = {
     sessionCapabilities: { close: {}, resume: {}, fork: {} },
   },
   authMethods: [],
-  _meta: { atelier: { subagentControls: ['stop'] } },
+  _meta: { atelier: { subagentControls: ['stop', 'say'] } },
 };
 
 const gone = (id) => new Refused(NOT_FOUND, `The session ${id} was not found.`);
@@ -74,10 +74,22 @@ export async function chats(ctx) {
   });
   on('agent/created', ({ agent }) => {
     const one = at(agent.session);
-    if (one) one.thread.agent = agent;
+    if (!one) return;
+    one.thread.agent = agent;
+    if (one.thread !== one.chat.main) one.chat.shareTools(agent);
   });
+  const each = (then) => () => {
+    for (const chat of open.values()) then(chat);
+  };
+  on('tools/change', each((chat) => chat.toolsChanged()));
+  on('skills/change', each((chat) => chat.agent && chat.tellCommands()));
   on('agent/assistant-stream', ({ agent, frame }) => at(agent.session)?.thread.stream(frame));
   on('tools/result', (call, result) => call.agent && at(call.agent.session)?.thread.result(call, result));
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const decision = await next();
+    const one = exec.agent && at(exec.agent.session);
+    return one && decision.kind === 'allow' ? mcpTool(one.chat, one.thread, exec) : decision;
+  });
   ctx.on('tools/execute', (exec, next) => {
     const one = exec.agent && at(exec.agent.session);
     return one ? one.thread.stoppable(exec, next) : next();
@@ -126,7 +138,10 @@ export async function chats(ctx) {
       forget(id);
       throw error;
     }
-    setTimeout(() => void chat.tellCommands(), 0);
+    setTimeout(() => {
+      chat.tellCommands();
+      chat.tellMissing();
+    }, 0);
     return chat;
   }
 

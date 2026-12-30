@@ -97,6 +97,8 @@ export function listen({ answer, told }) {
         const id = `atelier-${(last += 1)}`;
         const stop = () => {
           open.delete(id);
+          // Atelier closes the question. What it still answers is ignored.
+          write({ method: '$/cancel_request', params: { requestId: id } });
           resolve(undefined);
         };
         signal?.addEventListener('abort', stop, { once: true });

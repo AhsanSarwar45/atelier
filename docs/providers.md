@@ -135,9 +135,13 @@ DeepSeek account.
 - **Permission modes:** Read only, Workspace write, Plan and Full access. In the
   first two, a command that needs more than the mode allows asks you. Full access
   never asks and has no sandbox. A command you always allow is kept for the
-  account, and only for the same folder and the same access. Settings → DeepSeek
-  Harness → Permissions lists these commands, and you can remove one there. A
-  subagent never asks: DeepSeek Harness refuses what the mode does not allow.
+  account, and only for the same folder and the same access. For a command of a
+  subagent, DeepSeek Harness never asks: it refuses what the mode does not allow.
+- **MCP tools:** a tool of an MCP server you added asks you in every mode but Full
+  access, also when a subagent calls it, because the server runs outside the
+  sandbox. You can always allow one tool of one server.
+- **Always allowed:** Settings → DeepSeek Harness → Permissions lists the commands
+  and tools you always allow, and you can add or remove one there.
 - **Sandbox:** in every mode but Full access, commands run in a sandbox. In
   Workspace write they can write in the project and in the folders for temporary
   files, `/tmp` and `TMPDIR`. Linux needs bubblewrap (`bwrap`) for the sandbox.
@@ -148,16 +152,24 @@ DeepSeek account.
   1,048,576 tokens. The rest is kept free for the answer.
 - **Workflows:** a workflow run shows its phases and agents, and what each agent
   did. The chat waits until its workflow has ended.
+- **Subagents:** you can write to one while it works. Its question closes when you
+  stop it.
 - **Stopping:** one workflow run, one subagent or one command left running can be
   stopped by itself. Closing the chat ends them all.
 - **MCP servers:** you add them for an account, by address or by command, in
   Settings → DeepSeek Harness. They are for chats in Atelier only. DeepSeek
   Harness cannot sign in to a server, so add the server with a token in its
-  headers.
+  headers. Subagents can use the servers of their chat. A chat waits up to 10
+  seconds for its servers, then names the ones that are not connected yet. Their
+  tools are added when they connect.
+- **Environment variables:** DeepSeek Harness hides variables with `KEY`, `TOKEN`,
+  `SECRET` or `PASSWORD` in the name from commands and MCP servers. Set a variable
+  that an MCP server needs in the settings of that server.
 - **Instruction files:** `AGENTS.md` in the account folder and in `~/.agents`,
   and `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md` in a
   project. Skills are read from `skills` in the account folder, `~/.agents/skills`,
-  and `.dsh/skills` and `.agents/skills` in a project.
+  and `.dsh/skills` and `.agents/skills` in a project. Type `/` in the composer to
+  choose one.
 - **Telemetry:** Atelier disables the telemetry and the session upload of
   DeepSeek Harness. The conversation itself goes to DeepSeek's servers, as it does
   with every provider's own models.

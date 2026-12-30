@@ -29,6 +29,8 @@ struct Held {
     balances: HashMap<String, String>,
     /// Everything that was asked, in order.
     asked: Vec<Value>,
+    /// The requests for a chat's title, which are in no conversation.
+    titled: Vec<Value>,
     /// Where the browser goes after the sign-in with this state.
     returns: HashMap<String, String>,
     /// The next messages answered with an error, and which.
@@ -138,6 +140,10 @@ impl Service {
 
     pub(crate) fn asked(&self) -> Vec<Value> {
         self.held().asked.clone()
+    }
+
+    pub(crate) fn titled(&self) -> Vec<Value> {
+        self.held().titled.clone()
     }
 
     /// Everything asked of this address.
@@ -270,12 +276,14 @@ impl Service {
             "more": body.as_object().map(|body| body.keys().filter(|key| key.starts_with("dsh")).cloned().collect::<Vec<_>>()),
         });
         asked.as_object_mut().unwrap().extend(heard.as_object().unwrap().clone());
+        let title = messages.last().is_some_and(|last| words(&last["content"]).starts_with("Generate the session title"));
         let (number, failing) = {
             let mut held = self.held();
-            held.asked.push(asked.clone());
+            if title { held.titled.push(asked.clone()) } else { held.asked.push(asked.clone()) }
             let failing = match held.balances.get(key).map(String::as_str) {
                 None => Some(401),
                 Some("0.00") => Some(402),
+                Some(_) if title => None,
                 Some(_) => match held.failing.as_mut() {
                     Some((times, status)) if *times > 0 => {
                         *times -= 1;
@@ -284,16 +292,16 @@ impl Service {
                     _ => None,
                 },
             };
-            (held.asked.len() - 1, failing)
+            (held.asked.len().saturating_sub(1), failing)
         };
         if let Some(status) = failing {
             return reply(stream, status, &refusal(status));
         }
-        while self.held().silent_from.is_some_and(|from| number >= from) {
+        while !title && self.held().silent_from.is_some_and(|from| number >= from) {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let next = next(&scene, &argument, &since, &tools, &body["messages"].to_string());
-        let breaks = matches!(next, Next::Say(_)) && {
+        let next = if title { Next::Say("Tea notes".into()) } else { next(&scene, &argument, &since, &tools, &body["messages"].to_string()) };
+        let breaks = !title && matches!(next, Next::Say(_)) && {
             let mut held = self.held();
             let breaks = held.breaking > 0;
             held.breaking -= usize::from(breaks);
@@ -458,6 +466,12 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("TELL", 0) => call("send_message", json!({"agent": argument, "message": "SCENE-CHILD"})),
         ("TELL", 1) => say("A helper is at work."),
         ("TELL", _) => say("The helper is done."),
+        // What the user says to a helper, which the main agent hands over.
+        ("RELAY", 0) => {
+            let helper = everything.rsplit_once("your subagent (id ").and_then(|(_, rest)| rest.split_once(')')).expect("the id of a subagent").0;
+            call("send_message", json!({"agent": helper, "message": "SCENE-CHILD"}))
+        }
+        ("RELAY", _) => say("The helper is told."),
         ("LEAVE", 0) => call("bash", json!({"description": "Leave it running", "command": argument, "run_in_background": true})),
         ("LEAVE", 1) => say("It runs on."),
         ("LEAVE", _) => say("It has ended."),
@@ -465,7 +479,8 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("CHILD", _) => say("The notes say one."),
         ("WORKFLOW", 0) => call("workflow", json!({
             "meta": {"name": "survey", "description": "Survey the notes", "phases": [{"title": "Look", "detail": "Read them"}]},
-            "script": "phase('Look')\nconst read = await agent('SCENE-CHILD', {label: 'notes reader', phase: 'Look'})\nreturn read"})),
+            "script": format!("phase('Look')\nconst read = await agent('SCENE-{}', {{label: 'notes reader', phase: 'Look'}})\nreturn read",
+                if argument.is_empty() { "CHILD" } else { argument })})),
         ("WORKFLOW", _) => say("The survey is done."),
         ("SURVEY", 0) => call("workflow", json!({
             "meta": {"name": "survey", "description": "Survey the notes", "phases": [{"title": "Look", "detail": "Read them"}]},

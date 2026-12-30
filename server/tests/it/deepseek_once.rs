@@ -26,6 +26,7 @@ async fn a_commit_message_is_written_and_leaves_no_conversation() {
     let asked = app.service.asked_of("/messages").pop().expect("one short run");
     assert_eq!((asked["key"].as_str(), asked["model"].as_str(), asked["effort"].as_str()), (Some(FIRST), Some("deepseek-v4-pro"), Some("low")));
     assert!(asked["messages"].to_string().contains("hello.txt"), "it saw what is staged");
+    assert!(app.service.titled().is_empty(), "nobody sees a title of it");
     eventually("no conversation left", async || conversations(&app).is_empty()).await;
 }
 

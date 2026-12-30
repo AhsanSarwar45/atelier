@@ -78,7 +78,7 @@
         {
           "id": "always-allow",
           "title": "Always allow",
-          "description": "One command per line, e.g. /home/me/project: cargo test",
+          "description": "One command or tool per line",
           "settings": [
             {
               "key": "allow.workspace-write",
@@ -96,6 +96,15 @@
               "control": {
                 "kind": "list",
                 "placeholder": "/home/me/project: git push"
+              }
+            },
+            {
+              "key": "allow.mcp",
+              "label": "MCP tools",
+              "description": "Tools of MCP servers, as server/tool",
+              "control": {
+                "kind": "list",
+                "placeholder": "github/create_issue"
               }
             }
           ]

@@ -1,7 +1,7 @@
 //! The settings page of an account. DeepSeek Harness has settings of its own,
 //! which its other clients use, so what holds for chats in Atelier is in one
-//! file of Atelier's: the defaults (`defaults.rs`) and the commands the user
-//! always allows (`rules.rs`).
+//! file of Atelier's: the defaults (`defaults.rs`), and the commands and MCP
+//! tools the user always allows (`rules.rs`).
 
 use std::path::{Path, PathBuf};
 

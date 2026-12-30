@@ -292,6 +292,37 @@ async fn one_subagent_is_stopped_and_the_chat_goes_on() {
     eventually("the chat's own answer", async || chat.answers().await.iter().any(|answer| answer == "The helper is done.")).await;
 }
 
+/// The main agent hands it over, as only that one can write to a subagent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_for_a_subagent_reaches_it() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELPER PAUSE").await;
+    let agent = chat.event("agent.started").await["agentId"].clone();
+    eventually("the subagent at work", async || !app.service.heard("PAUSE").is_empty()).await;
+    assert_eq!(app.drawn(&chat.id).await["menu"]["agentControls"], json!(["stop", "say"]));
+    chat.command("agent.say", json!({"agentId": agent, "text": "SCENE-RELAY"})).await;
+    eventually("the message at the subagent", async || !app.service.heard("CHILD").is_empty()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_gets_a_title_that_the_user_can_change() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    // More than DeepSeek Harness sends for a title unless it is told to.
+    chat.send(&format!("SCENE-HELLO\n{}", "Tell me about tea. ".repeat(500))).await;
+    chat.rest().await;
+    let id = chat.id.clone();
+    let title = async || app.saved(&id).await["title"].clone();
+    eventually("the title", async || title().await == "Tea notes").await;
+    assert_eq!(app.service.titled().len(), 1);
+    chat.command("session.rename", json!({"title": "My tea"})).await;
+    chat.command("session.reload", json!({})).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    assert_eq!((title().await, app.service.titled().len()), (json!("My tea"), 1));
+}
+
 /// The program keeps a stopped subagent for the message it has not read, and tells nobody.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_with_an_unread_message_is_stopped_too() {
@@ -317,7 +348,7 @@ async fn a_subagent_with_an_unread_message_is_stopped_too() {
     }
 }
 
-/// DeepSeek Harness refuses it by itself, so no request can outlive a stopped subagent.
+/// DeepSeek Harness refuses it by itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_does_not_ask_for_more_than_the_mode_allows() {
     let app = app().await;
@@ -427,15 +458,47 @@ async fn the_checklist_of_another_agent_does_not_replace_the_chats() {
     }
 }
 
+/// A picture of one pixel, as the composer sends it.
+fn image() -> Value {
+    let dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    json!({"id": "dot", "mime": "image/png", "dataUrl": format!("data:image/png;base64,{dot}"), "alt": "dot.png"})
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_image_reaches_the_agent() {
     let app = app().await;
     let mut chat = app.chat().await;
-    let dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": [{"id": "dot", "mime": "image/png", "dataUrl": format!("data:image/png;base64,{dot}"), "alt": "dot.png"}]})).await;
+    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": [image()]})).await;
     chat.rest().await;
     let heard = app.service.heard("HELLO");
     assert!(heard[0]["messages"].to_string().contains("\"type\":\"image\""), "{}", heard[0]["messages"]);
+}
+
+/// DeepSeek refuses the whole conversation when a model that reads no images gets one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_with_an_image_goes_on_with_a_model_that_reads_none() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": [image()]})).await;
+    chat.rest().await;
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    for _ in 0..2 {
+        chat.send("SCENE-HELLO").await;
+        assert_eq!(text(&chat.rest().await), HELLO);
+        let heard = app.service.heard("HELLO").pop().unwrap();
+        assert_eq!(heard["model"], "deepseek-v4-pro");
+        assert!(!heard["messages"].to_string().contains("\"type\":\"image\""), "{}", heard["messages"]);
+    }
+    // The summary of the conversation is written by the same model.
+    chat.command("session.model", json!({"model": "deepseek-flash"})).await;
+    chat.command("prompt.send", json!({"text": "SCENE-HELLO", "images": [image()]})).await;
+    chat.rest().await;
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    chat.send("/compact").await;
+    let turn = chat.rest().await;
+    assert!(of_type(&turn, "provider.message").is_empty(), "{turn:?}");
+    chat.send("SCENE-HELLO").await;
+    assert_eq!(text(&chat.rest().await), HELLO);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -733,7 +796,7 @@ async fn nothing_but_the_conversation_leaves_the_computer() {
     let out: Vec<_> = said.lines().filter(|line| line.contains("AF_INET"))
         .filter(|line| !line.contains("inet_addr(\"127.") && !line.contains("\"::1\"") || line.contains("htons(53)")).collect();
     assert!(out.is_empty(), "{out:#?}");
-    for asked in app.service.asked() {
+    for asked in app.service.asked().into_iter().chain(app.service.titled()) {
         let path = asked["path"].as_str().unwrap();
         assert!(["/messages", "/balance", "/models"].iter().any(|known| path.ends_with(known)), "{path}");
         assert_eq!(asked["more"].as_array().map_or(0, Vec::len), 0, "only the conversation is in a message: {}", asked["more"]);

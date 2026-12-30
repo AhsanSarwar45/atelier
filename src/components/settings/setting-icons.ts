@@ -251,6 +251,7 @@ const ICONS: Record<string, LucideIcon> = {
   'Never allow': Ban,
   'Workspace write': PenLine,
   'Full access': ShieldAlert,
+  'MCP tools': Plug,
   'Extra directories': FolderPlus,
   'Trusted folders': FolderCheck,
   Sandbox: Shield,

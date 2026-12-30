@@ -2,10 +2,10 @@
 
 import { heard, spoken } from './content.mjs';
 import { coded, createUserMessage, installModelSelection, ready, report, setSandboxMode, wait } from './dsh.mjs';
-import { added, connect } from './mcp.mjs';
+import { added, connect, isMcp } from './mcp.mjs';
 import { changed, compactsAt, expired, options, signedIn } from './models.mjs';
 import { INTERNAL, INVALID, Refused } from './rpc.mjs';
-import { Thread } from './thread.mjs';
+import { placed, Thread } from './thread.mjs';
 import { WIDTH } from './tools.mjs';
 import { acpUsage } from './usage.mjs';
 
@@ -29,14 +29,10 @@ const USER = { kind: 'user' };
 /** The source of the messages Atelier hands over. Those typed in dsh itself have no `via`. */
 const ATELIER = { ...USER, via: 'atelier' };
 const STOPPED = 'The user stopped this command.';
+/** How long a new chat waits for its MCP servers, in milliseconds. */
+const CONNECTING = 10_000;
 /** How long stopping waits for a workflow in the background, in milliseconds. */
 const PATIENCE = 30_000;
-
-/** An update of a workflow's agent, which `place` names. */
-const placed = (update, place) => ({
-  ...update,
-  _meta: { ...update._meta, atelier: { ...update._meta?.atelier, workflowAgent: place } },
-});
 
 /** dsh asks the model to go on with a goal, round by round. */
 const isRound = ({ source }) => source.kind === 'goal' && source.round > 0;
@@ -57,6 +53,8 @@ export class Chat {
     this.workflows = new Map();
     /** Messages of the user's that are not in the conversation yet, by id. */
     this.unread = new Map();
+    /** The main agent's MCP tools, which its subagents use too. */
+    this.tools = [];
     /** Everything Atelier is told, in order. */
     this.told = Promise.resolve();
   }
@@ -73,11 +71,12 @@ export class Chat {
     this.handle = await ready(() =>
       make(async (agentCtx) => {
         installModelSelection(agentCtx);
-        await connect(agentCtx, this.cwd, servers, own);
+        this.missing = await connect(agentCtx, this.cwd, servers, own, CONNECTING);
       })
     );
     this.agent = this.handle.agent;
     this.main.agent = this.agent;
+    this.toolsChanged();
     // A chat that was moved, or its fork, would go on in the folder it began in.
     await this.ctx.get('workingDirectory').set(this.agent, this.cwd);
     const past = await this.session.readEvents();
@@ -114,7 +113,7 @@ export class Chat {
     this.told = this.told
       .then(async () => {
         const made = typeof update === 'function' ? await update() : update;
-        this.line.notify('session/update', { sessionId: id, update: thread.place ? placed(made, thread.place) : made });
+        this.line.notify('session/update', { sessionId: id, update: placed(made, thread.place) });
       })
       .catch(report);
   }
@@ -128,13 +127,32 @@ export class Chat {
     return known.filter(({ name }) => !LEFT_OUT.includes(name));
   }
 
-  async tellCommands() {
-    const availableCommands = (await this.commands()).map(({ name, description, input }) => ({
-      name,
-      description,
-      ...(input?.hint ? { input: { hint: input.hint } } : {}),
-    }));
-    this.main.send({ sessionUpdate: 'available_commands_update', availableCommands });
+  /** dsh's own commands, and the skills that a user can run by name. dsh finds the skill in the message itself. */
+  tellCommands() {
+    this.main.send(async () => {
+      const commands = await this.commands();
+      const skills = await this.ctx.skills.list({ cwd: this.cwd, scope: this.agent });
+      const runs = skills.filter(({ name, invocation }) => invocation.userInvocable && !commands.some((one) => one.name === name));
+      const availableCommands = [...commands, ...runs].map(({ name, description, input }) => ({
+        name,
+        description,
+        ...(input?.hint ? { input: { hint: input.hint } } : {}),
+      }));
+      return { sessionUpdate: 'available_commands_update', availableCommands };
+    });
+  }
+
+  tellMissing() {
+    if (this.missing.length) this.tell({ note: `MCP servers not connected yet: ${this.missing.join(', ')}` });
+  }
+
+  toolsChanged() {
+    if (this.agent) this.tools = this.ctx.tools.getAll(this.agent).filter(({ name }) => isMcp(name));
+  }
+
+  /** dsh gives a subagent none of the tools that its main agent alone has. */
+  shareTools({ ctx }) {
+    ctx.tools.include({ getAll: () => this.tools, get: (name) => this.tools.find((tool) => tool.name === name) });
   }
 
   tellContext() {
@@ -499,6 +517,10 @@ export class Chat {
         break;
       case 'turn/end':
         this.ends(data);
+        break;
+      case 'session/title':
+        // dsh's own first title is only the beginning of the message.
+        if (data.source.kind === 'provider') this.main.send({ sessionUpdate: 'session_info_update', title: data.title });
         break;
       case 'plan/mode':
         // The session takes no other event while it reports this one.

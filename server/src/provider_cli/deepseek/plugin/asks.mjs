@@ -1,29 +1,36 @@
-// What DeepSeek Harness asks the user: permissions, a plan's approval, and
-// questions. Only the main agent asks. dsh refuses a subagent's requests itself.
+// What the user is asked: permissions, a plan's approval, and questions. dsh
+// refuses what a subagent asks for itself, and never asks about an MCP tool, so
+// Atelier does that for every agent.
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { kept, UserQuestionError } from './dsh.mjs';
+import { isUsers, target } from './mcp.mjs';
+import { placed } from './thread.mjs';
 import { described, isCommand, PLAN, tool, WIDTH } from './tools.mjs';
 
 const ALLOW = { optionId: 'allow', name: 'Allow once', kind: 'allow_once' };
 const REJECT = { optionId: 'reject', name: 'Reject', kind: 'reject_once' };
 const KEEP_PLANNING = 'Keep planning';
+/** The mode without a sandbox. */
+const FULL = 'danger-full-access';
 /** How long a rejected plan waits for what the user wants changed, in milliseconds. */
 const FEEDBACK = 3000;
 
-/** What the user can always allow: this command, in this folder, with the access it asks for. */
+/** What the user can always allow: an MCP tool, or this command, in this folder, with the access it asks for. */
 function rule(chat, call) {
+  if (!isCommand(call)) return target(call.name);
   const { command, workdir, sandbox_permissions: access } = call.input;
   const folder = resolve(chat.ctx.get('workingDirectory').get(chat.session), workdir ?? '');
   return { command, folder, access, inProject: folder === chat.cwd };
 }
 
-/** Whether a command that `rules.rs` keeps allows it. One for more access allows less, too. */
-async function always({ command, folder, access }) {
+/** Whether a rule that `rules.rs` keeps allows it. One for more access allows less, too. */
+async function always({ server, method, command, folder, access }) {
   try {
     const { allow } = JSON.parse(await readFile(kept('settings.json'), 'utf8'));
+    if (server) return allow.mcp.includes(`${server}/${method}`);
     const enough = WIDTH.slice(WIDTH.indexOf(access));
     return enough.some((given) => allow[given]?.includes(`${folder}: ${command}`));
   } catch {
@@ -31,22 +38,32 @@ async function always({ command, folder, access }) {
   }
 }
 
-async function choose(chat, thread, toolCall, options, signal) {
+async function choose(chat, thread, call, options, signal) {
   await chat.told;
-  const answer = await chat.line.request('session/request_permission', { sessionId: thread.id, toolCall, options }, signal);
+  const { id, place } = thread.visible;
+  const asked = { sessionId: id, toolCall: placed(call, place), options };
+  const answer = await chat.line.request('session/request_permission', asked, signal);
   return answer?.outcome?.outcome === 'selected' ? answer.outcome.optionId : undefined;
 }
 
 /** dsh asks before a command or a write leaves the sandbox. */
-export async function permission(chat, thread, { callId, toolName, reason, displayReason, signal }) {
-  const call = thread.calls.get(callId) ?? { id: callId ?? `approval-${Date.now()}`, name: toolName, input: {} };
-  const lasting = isCommand(call) ? rule(chat, call) : undefined;
+export async function permission(chat, thread, { callId, toolName, input = {}, reason, displayReason, signal }) {
+  const call = thread.calls.get(callId) ?? { id: callId ?? `approval-${Date.now()}`, name: toolName, input };
+  const lasting = rule(chat, call);
   if (lasting && (await always(lasting))) return 'allowed-once';
   const atelier = { ...tool(call), reason: displayReason?.en ?? reason, rule: lasting };
   const toolCall = { ...described(call), _meta: { atelier } };
   const chosen = await choose(chat, thread, toolCall, [ALLOW, REJECT], signal);
   if (chosen === undefined) return 'cancelled';
   return chosen === ALLOW.optionId ? 'allowed-once' : 'rejected';
+}
+
+/** A server runs outside the sandbox, so its tools need permission in every mode but full access. */
+export async function mcpTool(chat, thread, { callId, name, arguments: input, signal }) {
+  if (!isUsers(name) || chat.mode() === FULL) return { kind: 'allow' };
+  const answer = await permission(chat, thread, { callId, toolName: name, input, signal });
+  if (answer === 'cancelled') return { kind: 'cancel' };
+  return answer === 'rejected' ? { kind: 'deny', reason: 'The user rejected this call.' } : { kind: 'allow' };
 }
 
 async function approval(chat, thread, question, signal) {

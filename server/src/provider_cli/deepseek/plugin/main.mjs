@@ -23,8 +23,10 @@ export const inject = [
   'sessionProjections',
   'sessionQuery',
   'sessions',
+  'skills',
   'subagents',
   'systemPrompt',
+  'tools',
 ];
 
 export function apply(ctx) {

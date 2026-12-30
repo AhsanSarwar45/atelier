@@ -30,6 +30,16 @@
   config:
     dshHome: !!js process.env.ATELIER_DEEPSEEK_KEEP ?? dshHomePath()
 
+# A chat gets a title from its first message. A run without a chat needs none.
+- id: session-title-llm
+  disabled: !!js process.env.ATELIER_DEEPSEEK_KEEP !== undefined
+  config:
+    targetWords: 5
+    targetCjkCharacters: 10
+    maxInputBytes: 65536
+    maxOutputTokens: 4096
+    timeoutMs: 60000
+
 - id: permission
   config:
     presets:

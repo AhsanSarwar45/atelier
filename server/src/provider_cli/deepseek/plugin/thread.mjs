@@ -14,6 +14,10 @@ const OUTPUT = 200_000;
 /** How often a running command's output is sent, in milliseconds. */
 const PACE = 200;
 
+/** An update or a call of a workflow's agent, which `place` names. */
+export const placed = (update, place) =>
+  place ? { ...update, _meta: { ...update._meta, atelier: { ...update._meta?.atelier, workflowAgent: place } } } : update;
+
 export class Thread {
   constructor(chat, id, parent) {
     this.chat = chat;
@@ -34,6 +38,11 @@ export class Thread {
    */
   get hidden() {
     return this.concealed || Boolean(this.parent?.hidden);
+  }
+
+  /** The agent that shows what this one does: itself, or the agent of a workflow it works for. */
+  get visible() {
+    return this.hidden && !this.place && this.parent ? this.parent.visible : this;
   }
 
   /** What was used since the last time this was asked. */
