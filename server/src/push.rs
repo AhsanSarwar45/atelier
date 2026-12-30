@@ -117,13 +117,22 @@ pub struct Note {
     pub in_tray: bool,
 }
 
+/// The most of a note's text a push carries. The push service refuses a message
+/// over about 3 KB, and a note may name a permission after a whole command. It
+/// is more than a device shows, and fits even where each character takes six bytes.
+const PUSHED_TEXT: usize = 400;
+
 impl Note {
     /// The payload the worker reads. `tag` is the chat, so a chat that changes
     /// twice replaces its own notification instead of stacking a second one.
     fn body_json(&self) -> Vec<u8> {
+        let mut body: String = self.body.chars().take(PUSHED_TEXT).collect();
+        if body.len() < self.body.len() {
+            body.push('…');
+        }
         serde_json::json!({
             "title": self.title,
-            "body": self.body,
+            "body": body,
             "href": self.href,
             "tag": self.tag(),
         })
@@ -558,6 +567,20 @@ mod tests {
             names.contains(&"Authorization"),
             "the VAPID signature is missing: {names:?}"
         );
+    }
+
+    #[test]
+    fn a_note_about_a_long_command_is_still_sent() {
+        let key = URL_SAFE_NO_PAD.encode(ES256KeyPair::generate().to_bytes());
+        for line in ["a line of the note\n", "ایک سطر\n", "\"{\\\"\n"] {
+            let note = Note { body: format!("Allow notes add <<'EOF'\n{}EOF?", line.repeat(900)), ..a_note() };
+            seal(&key, &a_device(), &note).unwrap_or_else(|why| panic!("the note was not sent: {why}"));
+            let sent: serde_json::Value = serde_json::from_slice(&note.body_json()).unwrap();
+            assert!(sent["body"].as_str().unwrap().starts_with("Allow notes add <<'EOF'"), "it does not say what is asked: {sent}");
+        }
+        let short = Note { body: "Allow Edit notes.txt?".into(), ..a_note() };
+        let sent: serde_json::Value = serde_json::from_slice(&short.body_json()).unwrap();
+        assert_eq!(sent["body"], "Allow Edit notes.txt?");
     }
 
     // Which states are worth a word, and what a chat's link looks like, used to
