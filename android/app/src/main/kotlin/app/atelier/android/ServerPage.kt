@@ -44,7 +44,7 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
         fun unfill()
     }
 
-    val view = WebView(activity)
+    val view = PageView(activity) { tell(JSONObject().put("type", "selection").put("action", it.key)) }
     /** The address that could not be loaded. */
     var failed: String? = null
         private set
@@ -121,6 +121,7 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
 
         override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
             page = null
+            this@ServerPage.view.actions = emptyList()
             owner.loading()
         }
 

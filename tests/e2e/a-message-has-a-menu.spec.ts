@@ -14,6 +14,8 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { hear, insideTheApp, messages, VERSION } from './fixture-android-app';
+
 type Project = { id: string; path: string };
 
 const ROOT = join(__dirname, '..', '.workbench-run-message-menu');
@@ -248,6 +250,47 @@ test.describe.serial('the message menu', () => {
     const native = await copied();
     expect(native.text).toContain('Finish KEY-2321 (https://linear.app/wq/issue/KEY-2321) and ship it');
     expect(native.html).toContain('<a href="https://linear.app/wq/issue/KEY-2321">');
+    await context.close();
+  });
+
+  test('the Android app has Quote and Copy as Markdown in its own selection menu', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    await insideTheApp(page);
+    await openChat(page);
+    const reply = page.getByTestId('assistant-message').filter({ hasText: 'read: Finish KEY-2321' });
+    await expect(reply).toHaveCount(1, { timeout: 60_000 });
+    const offers = async () => (await messages(page)).filter((one) => one.type === 'selection').at(-1)?.actions;
+    const select = () => reply.locator('p').first().evaluate((p) => {
+      const last = p.lastChild!;
+      getSelection()!.setBaseAndExtent(p.firstChild!, p.firstChild!.textContent!.indexOf('Finish'), last, last.textContent!.indexOf(', then'));
+    });
+    const selected = () => page.evaluate(() => getSelection()!.toString());
+    const markdown = 'Finish [KEY-2321](https://linear.app/wq/issue/KEY-2321) and **ship** it';
+
+    await select();
+    await expect.poll(offers).toEqual(['quote', 'copy-markdown']);
+    await expect(page.getByTestId('message-menu')).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/app-selection.png` });
+    await hear(page, { type: 'selection', action: 'copy-markdown' });
+    await expect.poll(async () => (await messages(page)).find((one) => one.type === 'copy')).toEqual({ type: 'copy', text: markdown });
+    expect(await selected()).toBe('');
+    await expect.poll(offers).toEqual([]);
+
+    await select();
+    await expect.poll(offers).toEqual(['quote', 'copy-markdown']);
+    await hear(page, { type: 'selection', action: 'quote' });
+    await expect(page.getByTestId('composer')).toHaveValue(`> ${markdown}\n\n`);
+    await page.screenshot({ path: `${SHOTS}/app-quoted.png` });
+
+    // Copy message goes through the app too, with its links.
+    await actionsOf(reply).tap();
+    await page.getByTestId('message-menu-copy').tap();
+    await expect.poll(async () => (await messages(page)).filter((one) => one.type === 'copy').at(-1)?.html)
+      .toContain('<a href="https://linear.app/wq/issue/KEY-2321">KEY-2321</a>');
+    await page.getByTestId('composer').fill('');
+    expect(VERSION).toBeGreaterThanOrEqual(4);
     await context.close();
   });
 
