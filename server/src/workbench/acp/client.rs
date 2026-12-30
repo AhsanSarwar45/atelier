@@ -3034,7 +3034,7 @@ impl AcpDriver {
         let connection = Connection(Some(tokio::spawn(async move {
             let replaying = Arc::new(AtomicBool::new(false));
             // Stop, or whoever else ends the connection, says how the chat
-            // goes on. Nothing the agent says from then on counts.
+            // goes on. Only what the agent tells the user still counts then.
             let over = Arc::new(AtomicBool::new(false));
             let updates_over = over.clone();
             let updates_db = task_database.clone();
@@ -3078,8 +3078,12 @@ impl AcpDriver {
                         if notification.method() != "session/update" {
                             return Ok(());
                         }
-                        if updates_replaying.load(Ordering::Acquire) || updates_over.load(Ordering::Acquire) {
+                        if updates_replaying.load(Ordering::Acquire) {
                             return Ok(());
+                        }
+                        if updates_over.load(Ordering::Acquire) {
+                            let notice = updates_normalizer.lock().await.notice(&updates_session, updates_provider, notification.params());
+                            return append(&updates_db, notice.into_iter().collect()).await;
                         }
                         let raw = super::client_io::with_terminal_output(
                             &updates_io,

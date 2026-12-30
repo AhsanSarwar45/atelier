@@ -46,6 +46,11 @@ export class Thread {
     return this.hidden && !this.place && this.parent ? this.parent.visible : this;
   }
 
+  /** How long a subagent has worked, in seconds. It can be started more than once. */
+  worked() {
+    return (this.seconds ?? 0) + (Date.now() - this.began) / 1000;
+  }
+
   /** What was used since the last time this was asked. */
   spent() {
     const { usage } = this;

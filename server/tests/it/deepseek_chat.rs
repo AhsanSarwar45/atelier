@@ -292,6 +292,25 @@ async fn one_subagent_is_stopped_and_the_chat_goes_on() {
     eventually("the chat's own answer", async || chat.answers().await.iter().any(|answer| answer == "The helper is done.")).await;
 }
 
+/// Its row is there as long as it works, and what it used is paid for however it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_shows_what_it_used_while_it_works_and_after_it_is_stopped() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELPER RUN sleep 60").await;
+    let agent = chat.event("agent.started").await["agentId"].clone();
+    let working = chat.until("what it used so far", |event| {
+        (event["type"] == "agent.progress" && event["tokens"] == 2020 && event["calls"] == 1).then(|| event.clone())
+    }).await;
+    assert_eq!(working["agentId"], agent, "{working}");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    chat.command("agent.stop", json!({"agentId": agent})).await;
+    let ended = chat.event("agent.finished").await;
+    assert_eq!((&ended["agentId"], &ended["state"]), (&agent, &json!("stopped")), "{ended}");
+    assert_eq!((&ended["tokens"], &ended["calls"]), (&json!(2020), &json!(1)), "{ended}");
+    assert!(ended["seconds"].as_i64().unwrap() >= 2, "{ended}");
+}
+
 /// The main agent hands it over, as only that one can write to a subagent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_for_a_subagent_reaches_it() {
@@ -471,6 +490,23 @@ async fn a_goal_that_the_model_sets_itself_is_told_and_so_is_its_end() {
     assert!(text(&turn).contains("cleared") && of_type(&turn, "notice").is_empty(), "the command says so itself: {turn:?}");
 }
 
+/// The program pauses the goal, which then waits until the user resumes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goal_that_is_paused_by_a_stop_is_told() {
+    let app = app().await;
+    for (stop, before) in [("session.stop", 0), ("session.interrupt", 1)] {
+        let chat = app.chat().await;
+        chat.send("/goal SCENE-WAIT for it").await;
+        eventually("the goal at work", async || app.service.heard("WAIT").len() > before).await;
+        chat.command(stop, json!({})).await;
+        eventually(&format!("the pause is told after {stop}"), async || {
+            let drawn = app.drawn(&chat.id).await["items"].clone();
+            drawn.as_array().unwrap().iter().filter(|item| item["text"].as_str().is_some_and(|text| text.starts_with("Goal paused"))).count() == 1
+        })
+        .await;
+    }
+}
+
 /// The script of a workflow would go on with its next agent, and the program
 /// starts a turn of its own when something in the background ends.
 #[tokio::test(flavor = "multi_thread")]
@@ -530,6 +566,24 @@ async fn an_image_reaches_the_agent() {
     chat.rest().await;
     let heard = app.service.heard("HELLO");
     assert!(heard[0]["messages"].to_string().contains("\"type\":\"image\""), "{}", heard[0]["messages"]);
+}
+
+/// The chat shows the message as sent, so it has to reach the next model.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_for_a_model_that_reads_none_is_read_by_the_next_model() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    chat.command("prompt.send", json!({"text": "SCENE-RECALL the unread one", "images": [image()]})).await;
+    let said = why(&mut chat).await;
+    assert!(said.contains("DeepSeek-V4-Pro cannot read images."), "{said}");
+    chat.rest().await;
+    assert!(app.service.heard("RECALL").is_empty(), "it is not asked");
+    chat.command("session.model", json!({"model": "deepseek-flash"})).await;
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the unread one", "the last one"]).await;
+    let read = app.service.heard("HELLO").pop().unwrap();
+    assert!(read["messages"].to_string().contains("\"type\":\"image\""), "{}", read["messages"]);
 }
 
 /// DeepSeek refuses the whole conversation when a model that reads no images gets one.

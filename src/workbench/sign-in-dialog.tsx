@@ -29,7 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { forgetStanding } from '@/workbench/account-standing';
+import { forgetStanding, signedInWords } from '@/workbench/account-standing';
 import { inSentence } from '@/workbench/plan-usage';
 import type { Provider, ProfileChoice, SignInProgress } from '@/workbench/protocol';
 import { useProviderName } from '@/workbench/providers';
@@ -264,7 +264,7 @@ function SignInSteps({
     return (
       <p className="flex items-center gap-2 text-sm text-t-primary" data-testid="account-signin-state">
         <Check className="h-4 w-4 text-success" />
-        Signed in{progress.standing?.account ? ` as ${progress.standing.account}` : ''}.
+        {signedInWords(progress.standing)}.
       </p>
     );
   }

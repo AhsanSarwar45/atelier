@@ -126,6 +126,8 @@ export interface PlanUsage {
   credits: PlanCredits | null;
   /** One for each currency, on an account that is paid in advance. */
   balances: Balance[];
+  /** The page where the user adds money to the balance. */
+  topUp?: string;
   driving: Driving[];
   /** Usage resets the account holds, or null when the provider did not say. */
   resets: PlanResets | null;

@@ -82,6 +82,9 @@ pub struct PlanUsage {
     /// The money an account that pays for what it uses has left, one for each
     /// currency.
     pub balances: Vec<Balance>,
+    /// The page where the user adds money to the balance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_up: Option<&'static str>,
     pub driving: Vec<Driving>,
     /// Usage resets the account holds, or `None` when the provider did not say.
     pub resets: Option<PlanResets>,
@@ -92,7 +95,7 @@ pub struct PlanUsage {
 impl PlanUsage {
     /// An account without a plan to read.
     pub fn none(plan: Option<String>, at: String) -> Self {
-        Self { available: false, plan, windows: vec![], credits: None, balances: vec![], driving: vec![], resets: None, at }
+        Self { available: false, plan, windows: vec![], credits: None, balances: vec![], top_up: None, driving: vec![], resets: None, at }
     }
 }
 

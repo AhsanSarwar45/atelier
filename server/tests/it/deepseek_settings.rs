@@ -58,6 +58,20 @@ async fn its_instruction_files_can_be_written_and_reach_the_agent() {
     assert!(format!("{} {}", told["system"], told["messages"]).contains("Always say pistachio."), "{told}");
 }
 
+/// A placeholder is gone once something is written, and a command without its folder allows nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_lists_of_commands_say_how_one_is_written() {
+    let app = app().await;
+    let schema = app.get(&format!("/api/providers/{PROVIDER}/settings-schema")).await;
+    let settings = schema["pages"].as_array().unwrap().iter().flat_map(|page| page["groups"].as_array().unwrap())
+        .flat_map(|group| group["settings"].as_array().unwrap());
+    let lists: Vec<_> = settings.filter(|setting| ["allow.workspace-write", "allow.danger-full-access"].iter().any(|key| setting["key"] == *key)).collect();
+    assert_eq!(lists.len(), 2);
+    for list in lists {
+        assert!(list["description"].as_str().unwrap().contains("/folder: command"), "{list}");
+    }
+}
+
 /// The settings page writes the file that a new chat and `asks.mjs` read.
 #[tokio::test(flavor = "multi_thread")]
 async fn its_settings_page_has_the_defaults_and_the_commands_it_always_allows() {

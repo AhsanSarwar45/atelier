@@ -148,6 +148,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
             ..PlanCredits::default()
         }),
         balances: vec![],
+        top_up: None,
         driving: vec![],
         resets: resets(&raw["rateLimitResetCredits"]),
         at,

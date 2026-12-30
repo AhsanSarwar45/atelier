@@ -38,6 +38,13 @@ describe('an account that is paid in advance', () => {
     expect(screen.getByTestId('usage-balance')).toHaveTextContent('Balance');
     expect(screen.getByTestId('usage-balance')).toHaveTextContent('$12.50');
     expect(screen.queryByText('Plan usage unavailable')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('links to the page that adds to the balance', () => {
+    held.usage = { ...prepaid({ left: 0, currency: 'USD' }), topUp: 'https://platform.example.com/top_up' };
+    render(<UsageView provider="made-up" onClose={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Top up' })).toHaveAttribute('href', 'https://platform.example.com/top_up');
   });
 
   it('says in the chat that the balance is empty, with a link to add to it', () => {

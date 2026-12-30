@@ -179,6 +179,7 @@ impl WorkbenchState {
         workflow_runs::follow_turns(state.clone());
         watchers::start(state.clone());
         state.follow_logins();
+        state.follow_balances();
         state
     }
 
@@ -741,6 +742,35 @@ impl WorkbenchState {
                 }
             }
         });
+    }
+
+    /// Read an account's balance again when an agent is refused for an empty one.
+    fn follow_balances(&self) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut updates = self.database().subscribe_all();
+        let state = self.clone();
+        handle.spawn(async move {
+            loop {
+                match updates.recv().await {
+                    Ok(update) if update.batch_from.is_none() && provider_cli::failure::is_empty_balance(&update.event) => {
+                        let state = state.clone();
+                        tokio::spawn(async move { state.balance_ran_out(update.session_id).await });
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    async fn balance_ran_out(&self, session: String) {
+        let Ok(Some(session)) = self.database().get_session(session).await else { return };
+        let (provider, profile) = (session.provider.as_str(), session.profile.as_deref().unwrap_or(crate::workbench::profiles::SYSTEM));
+        if let Ok(usage) = self.account_usage_now(provider, Some(profile)).await {
+            let _ = self.watch_polls.send(
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
+            );
+        }
     }
 
     /// Forget everything read on an account's old login and read it again now,

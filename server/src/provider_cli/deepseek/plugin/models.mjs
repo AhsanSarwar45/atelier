@@ -45,8 +45,11 @@ async function efforts(ctx, choice) {
   return { known: reasoning?.efforts ?? [], usual: reasoning?.defaultEffort };
 }
 
-export async function readsImages(ctx, choice) {
-  return (await about(ctx, choice))?.inputModalities?.includes('image') ?? false;
+/** Why the chosen model cannot be sent this content, or nothing when it can. */
+export async function unreadable(ctx, choice, content) {
+  if (!content.some(({ type }) => type === 'image')) return undefined;
+  const model = await about(ctx, choice);
+  return model?.inputModalities?.includes('image') ? undefined : `${model?.name ?? choice.model} cannot read images.`;
 }
 
 /**

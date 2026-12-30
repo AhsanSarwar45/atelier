@@ -1,6 +1,5 @@
 // What a message holds, from Atelier to DeepSeek Harness and back.
 
-import { readsImages } from './models.mjs';
 import { INVALID, Refused } from './rpc.mjs';
 
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -18,11 +17,8 @@ export const spoken = (blocks) =>
     .join(APART);
 
 /** The blocks of a prompt as dsh takes them, with its images kept. */
-export async function heard(ctx, choice, blocks) {
+export async function heard(ctx, blocks) {
   const images = blocks.filter((block) => block.type === 'image');
-  if (images.length && !(await readsImages(ctx, choice))) {
-    throw new Refused(INVALID, `${choice.model} cannot read images. Choose another model to send them.`);
-  }
   if (images.some((image) => !IMAGES.includes(image.mimeType))) {
     throw new Refused(INVALID, 'DeepSeek reads PNG, JPEG, WebP and GIF images.');
   }

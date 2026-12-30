@@ -3,7 +3,7 @@
 import { heard, spoken } from './content.mjs';
 import { coded, createUserMessage, installModelSelection, ready, report, setSandboxMode, wait } from './dsh.mjs';
 import { added, connect, isMcp } from './mcp.mjs';
-import { changed, compactsAt, expired, options, signedIn } from './models.mjs';
+import { changed, compactsAt, expired, options, signedIn, unreadable } from './models.mjs';
 import { INTERNAL, INVALID, Refused } from './rpc.mjs';
 import { placed, Thread } from './thread.mjs';
 import { purpose, WIDTH } from './tools.mjs';
@@ -33,6 +33,8 @@ const STOPPED = 'The user stopped this command.';
 const CONNECTING = 10_000;
 /** How long stopping waits for a workflow in the background, in milliseconds. */
 const PATIENCE = 30_000;
+/** How long stopping one subagent or command waits for its end, in milliseconds. */
+const ENDING = 5000;
 
 /** The first line of a goal, which can be a page long. */
 const inShort = ({ objective }) => {
@@ -277,9 +279,17 @@ export class Chat {
     try {
       // Until then a stop ends whatever starts.
       await this.stopping;
-      const content = await heard(this.ctx, await this.routed(), blocks);
-      if (!(await this.command(turn, spoken(blocks), content))) {
-        const message = createUserMessage({ content, source: ATELIER });
+      const message = await this.message(blocks);
+      const text = spoken(blocks);
+      const isCommand = await this.isCommand(text);
+      try {
+        await this.accepts(message, await this.routed());
+      } catch (refusal) {
+        // The chat shows it as sent, so it is read with the next message.
+        if (!isCommand) this.agent.inject(message);
+        throw refusal;
+      }
+      if (!isCommand || !(await this.command(turn, text, message.content))) {
         turn.message = message;
         this.waitingFirst();
         if (turn.cancelling) this.agent.inject(message);
@@ -341,10 +351,14 @@ export class Chat {
     return { stopReason, usage: acpUsage(this.main.spent()) };
   }
 
-  /** A message that starts with a command of dsh's own runs it. */
-  async command(turn, text, content) {
+  /** Whether a message starts with a command of dsh's own. */
+  async isCommand(text) {
     const name = /^\/([\w-]+)/.exec(text)?.[1];
-    if (!name || !(await this.commands()).some((one) => one.name === name)) return false;
+    return Boolean(name) && (await this.commands()).some((one) => one.name === name);
+  }
+
+  /** Run such a command. The answer is whether dsh knew it. */
+  async command(turn, text, content) {
     if (turn.cancelling) return true;
     const stopped = new AbortController();
     void turn.stopped.then(() => stopped.abort());
@@ -378,24 +392,27 @@ export class Chat {
    * gets a function that waits up to `patience` for one, and gives them all.
    */
   async reviewing(ask) {
-    const kept = [];
+    let kept = [];
     let said;
     const words = new Promise((done) => {
       said = done;
     });
-    this.review = (blocks) => {
-      kept.push(blocks);
+    this.review = (message) => {
+      kept.push(message);
       said();
     };
     try {
       return await ask(async (patience) => {
         await Promise.race([words, wait(patience), ...(this.turn ? [this.turn.stopped] : [])]);
-        return kept.splice(0).map(spoken).join('\n\n');
+        // Their answer is only words, so a message with an image stays a message.
+        const isText = ({ content }) => content.every(({ type }) => type === 'text');
+        const texts = kept.filter(isText);
+        kept = kept.filter((message) => !isText(message));
+        return texts.map(({ content }) => spoken(content)).join('\n\n');
       });
     } finally {
       this.review = undefined;
-      for (const blocks of kept) {
-        const message = await this.message(blocks);
+      for (const message of kept) {
         // After a stop it is read with the next message, and starts nothing.
         if (this.stopping) this.agent.inject(message);
         else this.interject(message);
@@ -404,15 +421,22 @@ export class Chat {
   }
 
   async message(blocks) {
-    return createUserMessage({ content: await heard(this.ctx, this.agent.model.current(), blocks), source: ATELIER });
+    return createUserMessage({ content: await heard(this.ctx, blocks), source: ATELIER });
+  }
+
+  /** Refuses a message that the chosen model cannot be sent. */
+  async accepts({ content }, choice) {
+    const why = await unreadable(this.ctx, choice, content);
+    if (why) throw new Refused(INVALID, `${why} Choose another model, then continue.`);
   }
 
   async steer(blocks) {
+    const message = await this.message(blocks);
+    await this.accepts(message, this.agent.model.current());
     if (this.review) {
-      this.review(blocks);
+      this.review(message);
       return;
     }
-    const message = await this.message(blocks);
     // Atelier keeps a message that is refused, and sends it after the stop.
     if (this.stopping) throw new Refused(INVALID, 'DeepSeek is being stopped.');
     this.interject(message);
@@ -468,12 +492,16 @@ export class Chat {
   }
 
   /** Stop one subagent, one workflow, or one command left running. dsh tells the agent that started it. */
-  stopHelper(id) {
-    const run = this.runs().find((one) => one.id === id);
-    if (run) run.stop();
+  async stopHelper(id) {
+    const run = () => this.runs().find((one) => one.id === id);
+    const atWork = () => Boolean(run() || this.left.has(id) || this.threads.get(id)?.working);
+    if (!atWork()) throw new Refused(INVALID, 'This has already ended.');
+    if (run()) run().stop();
     else if (this.left.has(id)) this.ctx.jobs.kill(id, this.jobs.get(id).thread.id, STOPPED);
-    else if (this.threads.get(id)?.working) this.halt(this.threads.get(id));
-    else throw new Refused(INVALID, 'This has already ended.');
+    else this.halt(this.threads.get(id));
+    // Atelier closes its row with the answer, and what it used is told with its end.
+    for (let left = ENDING; atWork() && left > 0; left -= 50) await wait(50);
+    await this.told;
   }
 
   /** The workflows under way. */
@@ -524,6 +552,7 @@ export class Chat {
     const { type, data } = event;
     thread.event(event);
     thread.run?.tell();
+    if (type === 'assistant/message' || type === 'tool/call') this.tellUsed(thread);
     switch (type) {
       case 'subagent/descriptor':
         thread.label = data.label;
@@ -637,12 +666,22 @@ export class Chat {
     return Boolean(known);
   }
 
+  /** What a subagent used so far. */
+  tellUsed(child) {
+    if (!child.working || child.hidden) return;
+    child.parent.send({
+      sessionUpdate: 'async_task_progress',
+      asyncTaskId: child.id,
+      usage: { durationMs: child.worked() * 1000, totalTokens: child.usage.total, toolUses: child.count },
+    });
+  }
+
   helperEnds({ id, stopReason }) {
     const child = this.threads.get(id);
     if (!child?.working) return;
+    child.seconds = child.worked();
     child.working = false;
     child.shown = true;
-    child.seconds = (child.seconds ?? 0) + (Date.now() - child.began) / 1000;
     if (child.hidden) return;
     if (child.held) this.show(child, false);
     child.parent.send({

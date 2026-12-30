@@ -147,7 +147,8 @@ DeepSeek account.
   access, also when a subagent calls it, because the server runs outside the
   sandbox. You can always allow one tool of one server.
 - **Always allowed:** Settings → DeepSeek → Permissions lists the commands and tools
-  you always allow, and you can add or remove one there.
+  you always allow, and you can add or remove one there. A command is written as
+  `/folder: command`, a tool as `server/tool`.
 - **Sandbox:** in every mode but Full access, commands run in a sandbox. In
   Workspace write they can write in the project and in the folders for temporary
   files, `/tmp` and `TMPDIR`. Linux needs bubblewrap (`bwrap`) for the sandbox.
@@ -155,7 +156,10 @@ DeepSeek account.
   On Windows the sandbox works only for a project on drive C:. A project on
   another drive needs Full access.
 - **Balance:** the usage page and the composer show the balance in place of usage
-  limits. When it is used up, the chat stops with a link to top it up.
+  limits, and the usage page links to where you top it up. When it is used up, the
+  chat stops with the same link.
+- **Images:** DeepSeek-V4-Pro cannot read images. A message with one is refused,
+  and is read with your next message after you choose another model.
 - **Retries:** when DeepSeek is busy or the connection is lost, a request is sent
   again up to 5 times. The chat shows each retry. Commit messages, summaries and
   chat names are retried too.
@@ -163,7 +167,7 @@ DeepSeek account.
   1,048,576 tokens. The rest is kept free for the answer.
 - **Goals:** the agent can set itself a goal, and `/goal` sets one yourself. It
   then works on, one round after another, until the goal is met, blocked or 256
-  rounds have passed. The chat says when a goal is set and how it ends. Stop
+  rounds have passed. The chat says when a goal is set, paused and ended. Stop
   pauses it, `/goal resume` continues it and `/goal clear` removes it.
 - **Commands left running:** a command that takes longer than its time limit, 60
   seconds unless the agent sets another, goes on in the background. Its row shows

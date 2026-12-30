@@ -976,9 +976,7 @@ impl AcpNormalizer {
         if let Some(note) = &said.note {
             events.push(self.opaque_note(session_id, provider, raw, &note.kind, note.text.clone(), &note.body));
         }
-        if let Some(text) = &said.notice {
-            events.push(self.envelope(session_id, provider, raw, json!({"type":"notice","text":text,"family":"background","audience":"you"})));
-        }
+        events.extend(self.told(session_id, provider, raw, said));
         if said.retrying && !self.turn_finished {
             // Whatever the chat does next is said again after this.
             self.said_standing = Some(("thinking".into(), Some("Retrying".into()), None));
@@ -1811,6 +1809,17 @@ impl AcpNormalizer {
         let standing = self.says_standing(session_id, provider, raw);
         events.extend(standing);
         events
+    }
+
+    /// What an update tells the user, and nothing else of it.
+    pub fn notice(&mut self, session_id: &str, provider: &str, raw: &Value) -> Option<Event> {
+        let said = self.reader(provider).read(&raw["update"]);
+        self.told(session_id, provider, raw, &said)
+    }
+
+    fn told(&self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Option<Event> {
+        let text = said.notice.as_ref()?;
+        Some(self.envelope(session_id, provider, raw, json!({"type":"notice","text":text,"family":"background","audience":"you"})))
     }
 
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {

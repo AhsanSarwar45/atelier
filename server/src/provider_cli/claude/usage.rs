@@ -200,6 +200,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
         windows: windows.into_iter().flatten().collect(),
         credits,
         balances: vec![],
+        top_up: None,
         driving: ["day", "week"].into_iter().filter_map(|span| driving(span, raw["behaviors"].get(span))).collect(),
         resets: None,
         at,

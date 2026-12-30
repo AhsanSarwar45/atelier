@@ -10,6 +10,7 @@ use chrono::Utc;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
+use super::failure::TOP_UP;
 use super::program::{server, API};
 use super::signin::{elsewhere, login, Login};
 use super::DeepSeek;
@@ -55,7 +56,7 @@ async fn left(folder: &Path) -> Result<PlanUsage, String> {
         Some(Login::Browser(token)) => of_browser(&token).await,
     };
     match balances {
-        Ok(balances) => Ok(PlanUsage { available: !balances.is_empty(), balances, ..none }),
+        Ok(balances) => Ok(PlanUsage { available: !balances.is_empty(), balances, top_up: Some(TOP_UP.href), ..none }),
         // Only a new sign-in changes that.
         Err(Unread::SignIn) => Ok(none),
         Err(Unread::Failed(why)) => Err(why),

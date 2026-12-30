@@ -11,6 +11,8 @@ use chrono::{DateTime, Local, Utc};
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::workbench::protocol::{Event, EventKind};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
     /// The agent's own id for it, where it has one. The same condition said
@@ -85,6 +87,12 @@ impl Kind {
     pub fn is_the_accounts(self) -> bool {
         matches!(self, Self::SignIn | Self::Limit | Self::Balance | Self::RateLimit | Self::Overloaded | Self::Network)
     }
+}
+
+/// An agent was just refused because its account is out of money.
+pub fn is_empty_balance(event: &Event) -> bool {
+    event.kind == EventKind::ProviderMessage
+        && event.fields.get("signal").is_some_and(|signal| signal["kind"] == Kind::Balance.word() && signal["phase"] == "active")
 }
 
 /// How much it stops. The chat is `stopped` by a blocking failure and

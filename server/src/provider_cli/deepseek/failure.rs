@@ -3,7 +3,7 @@
 
 use crate::provider_cli::failure::{Action, Failure, Kind};
 
-const TOP_UP: Action = Action { label: "Top up", href: "https://platform.deepseek.com/top_up" };
+pub(super) const TOP_UP: Action = Action { label: "Top up", href: "https://platform.deepseek.com/top_up" };
 
 /// The harness's words for an answer that has none of DeepSeek's.
 const NOT_ITS_ANSWER: &str = "DeepSeek Messages request failed (403)";

@@ -4,7 +4,7 @@
 //! The danger is a key that is shown or kept where it does not belong, and an
 //! added account that quietly runs as the computer's own. The stand-in for
 //! DeepSeek's servers writes down which key each request really came with.
-use crate::agy_app::{eventually, of_type, text, write};
+use crate::agy_app::{eventually, of_type, text, write, Chat};
 use crate::deepseek_app::{app, app_and, app_with, new_app, DeepSeek, PROVIDER};
 use crate::deepseek_service::{Service, EMAIL, FIRST, SECOND, TOKEN};
 use serde_json::{json, Value};
@@ -28,7 +28,8 @@ async fn the_computers_key_is_shown_by_its_last_characters_only() {
     let app = app().await;
     let standing = app.standing("system").await;
     assert_eq!(standing["signedIn"], true, "{standing}");
-    assert!(standing["account"].as_str().unwrap().ends_with("cdef"), "{standing}");
+    // A narrow screen cuts the end of a name off, and here the end is all there is to know.
+    assert_eq!((standing["account"].as_str(), standing["how"].as_str()), (None, Some("API key …cdef")), "{standing}");
     assert!(!standing.to_string().contains("0123456789"), "{standing}");
 }
 
@@ -110,6 +111,54 @@ async fn the_browser_of_another_device_signs_in_by_its_last_address() {
     app.step("paste", &second, json!({"code": landed})).await;
     app.step_at(&second, "signed-in").await;
     assert_eq!(app.standing(&second).await["account"], EMAIL);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_address_is_refused_in_a_whole_sentence() {
+    let app = app().await;
+    let second = app.new_account().await;
+    app.begin_in_browser(&second).await;
+    app.step("paste", &second, json!({"code": "http://127.0.0.1/nothing"})).await;
+    let mut why = Value::Null;
+    eventually("why it is asked again", async || {
+        why = app.step("read", &second, json!({})).await["refused"].clone();
+        !why.is_null()
+    }).await;
+    assert_eq!(why, "This is not the address that the sign-in page ended on.");
+}
+
+/// The program knows this error by a code, and prints what it asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_in_the_browser_without_a_connection_says_so() {
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let app = app_and(|_, program| {
+        program.env("ATELIER_DEEPSEEK_SERVER", format!("http://{nobody}"));
+    }).await;
+    let second = app.new_account().await;
+    app.begin(&second, "DeepSeek account").await;
+    let failed = app.step_at(&second, "failed").await;
+    let said = failed["said"].as_str().unwrap();
+    assert!(said.ends_with("API key\n\nDeepSeek could not be reached. Check the network connection."), "and nothing between them: {said}");
+}
+
+/// The chat shows the message as sent, so the agent reads it once the user is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_signed_out_is_read_after_the_sign_in() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    std::fs::remove_file(app.dsh().join(".credentials.yaml")).unwrap();
+    let refused = async |chat: &mut Chat<'_>, text: &str| {
+        chat.send(text).await;
+        of_type(&chat.rest().await, "provider.message").iter().any(|event| event["signal"]["kind"] == "authentication")
+    };
+    eventually("the program sees the sign-out", async || refused(&mut chat, "SCENE-RECALL marzipan").await).await;
+    app.sign_in_with_key("system", FIRST).await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    let read = app.service.heard("HELLO").pop().unwrap()["messages"].to_string();
+    assert!(read.contains("marzipan"), "{read}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -174,7 +174,7 @@ test('the first chat downloads the program and signs in with a key', async ({ pa
     await page.setViewportSize(DESKTOP);
     await key.fill(FIRST);
     await page.keyboard.press('Enter');
-    await expect(dialog.getByTestId('account-signin-state')).toContainText('Signed in as API key ending in …cdef.', { timeout: 30_000 });
+    await expect(dialog.getByTestId('account-signin-state')).toContainText('Signed in with API key …cdef.', { timeout: 30_000 });
     expect(readFileSync(join(HOME, '.credentials.yaml'), 'utf8')).toContain(FIRST);
     await shoot(page, 'sign-in-done');
     await dialog.getByRole('button', { name: 'Done' }).click();
@@ -261,6 +261,7 @@ test('a chat works, asks, plans and stops when the balance is used up', async ({
     await chip.click();
     await expect(page.getByTestId('usage-balance')).toContainText('$12.50');
     await expect(page.getByTestId('usage-view')).not.toContainText('Plan usage');
+    await expect(page.getByRole('link', { name: 'Top up' })).toHaveAttribute('href', 'https://platform.deepseek.com/top_up');
     await shoot(page, 'usage');
     await page.setViewportSize(PHONE);
     await shoot(page, 'usage-phone');
@@ -334,12 +335,12 @@ test('what the agent does by itself is seen', async ({ page, request }) => {
     await expect(transcript(page)).toContainText('Hello from DeepSeek.', { timeout: 60_000 });
 
     // A command left running shows what it prints, and how it ended.
-    await say(page, 'SCENE-LEAVE echo early; sleep 12; echo $((6 * 7)); exit 3');
+    await say(page, 'SCENE-LEAVE echo $((5 * 5)); sleep 12; echo $((6 * 7)); exit 3');
     await expect(transcript(page)).toContainText('It runs on.', { timeout: 30_000 });
     const row = page.getByTestId('agent-card').filter({ hasText: 'Leave it running' }).first();
     await row.click();
     const view = page.getByTestId('agent-view');
-    await expect(view).toContainText('early', { timeout: 10_000 });
+    await expect(view).toContainText('25', { timeout: 10_000 });
     await expect(view).not.toContainText('42');
     await shoot(page, 'left-running');
     await expect(view).toContainText('42', { timeout: 30_000 });

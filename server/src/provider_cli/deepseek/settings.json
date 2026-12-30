@@ -83,7 +83,7 @@
             {
               "key": "allow.workspace-write",
               "label": "Workspace write",
-              "description": "Commands that may write in the project, in Read only too",
+              "description": "Commands that may write in the project, as /folder: command. Read only allows them too",
               "control": {
                 "kind": "list",
                 "placeholder": "/home/me/project: cargo test"
@@ -92,7 +92,7 @@
             {
               "key": "allow.danger-full-access",
               "label": "Full access",
-              "description": "Commands that run outside the sandbox",
+              "description": "Commands that run outside the sandbox, as /folder: command",
               "control": {
                 "kind": "list",
                 "placeholder": "/home/me/project: git push"

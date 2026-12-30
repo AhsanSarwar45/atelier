@@ -32,7 +32,7 @@ pub static SIGN_IN: SignIn = SignIn {
             }),
         },
         Prompt {
-            says: "paste the address it ended on:",
+            says: "If that page is on another device, paste the address it ended on:",
             field: Some(Field { label: "Address of the page you ended on", placeholder: "http://127.0.0.1…", secret: false, link: None }),
         },
     ],
@@ -117,7 +117,7 @@ pub fn elsewhere(folder: &Path) -> bool {
 
 fn standing(folder: &Path) -> Standing {
     match login(folder) {
-        Ok(Some(Login::Key(key))) => Standing::SignedIn { who: Some(format!("API key ending in …{}", ending(&key))), plan: None, how: None },
+        Ok(Some(Login::Key(key))) => Standing::SignedIn { who: None, plan: None, how: Some(format!("API key …{}", ending(&key))) },
         Ok(Some(Login::Browser(_))) => {
             let who = person(folder);
             let how = who.is_none().then(|| "DeepSeek account".to_string());
@@ -160,8 +160,8 @@ mod tests {
     #[test]
     fn an_account_shows_the_end_of_its_key_and_no_more() {
         let folder = account("version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-first-0123456789abcdef\n");
-        assert_eq!(standing(folder.path()), signed_in(Some("API key ending in …cdef"), None));
-        assert_eq!(standing(account("refs:\n  DEEPSEEK_API_KEY: sk-short\n").path()), signed_in(Some("API key ending in …"), None));
+        assert_eq!(standing(folder.path()), signed_in(None, Some("API key …cdef")));
+        assert_eq!(standing(account("refs:\n  DEEPSEEK_API_KEY: sk-short\n").path()), signed_in(None, Some("API key …")));
     }
 
     #[test]

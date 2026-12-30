@@ -13,6 +13,12 @@ const MODELS = process.env.DEEPSEEK_BASE_URL || API;
 const CALLBACK = '/oauth/callback';
 /** How long signing out waits for DeepSeek to hear of it, in milliseconds. */
 const GOODBYE = 5000;
+/** Why a sign-in failed, by dsh's code for it. */
+const FAILED = {
+  'no-response': 'DeepSeek could not be reached. Check the network connection.',
+  network: 'DeepSeek answered with an error. Try again later.',
+  storage: 'The sign-in could not be saved.',
+};
 const CLIENT = {
   version: '1',
   locale: 'en',
@@ -111,6 +117,8 @@ async function finish(address, own) {
 }
 
 async function withBrowser(ctx, next) {
+  // The user reads this terminal, and dsh prints its failed requests there as objects.
+  console.error = () => {};
   const { default: WebServer } = await load('@deepseek-ai/dsh-host-webserver');
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 });
   let server;
@@ -138,7 +146,7 @@ async function withBrowser(ctx, next) {
     if (attempt?.phase === 'succeeded') break;
     if (attempt?.phase === 'expired') throw new Error('The sign-in page expired. Sign in again.');
     if (attempt?.phase === 'failed' || attempt?.phase === 'cancelled') {
-      throw new Error(`DeepSeek did not sign you in${attempt.errorCode ? ` (${attempt.errorCode})` : ''}.`);
+      throw new Error(FAILED[attempt.errorCode] ?? 'DeepSeek did not sign you in.');
     }
     await wait(200);
   }

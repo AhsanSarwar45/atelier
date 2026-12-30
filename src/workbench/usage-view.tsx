@@ -16,7 +16,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { RotateCcw, X } from 'lucide-react';
+import { ExternalLink, RotateCcw, X } from 'lucide-react';
 
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -509,7 +509,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
         )}
 
         {balances.length > 0 && (
-          <Panel inset="md" className="flex items-baseline gap-3 text-sm" data-testid="usage-balance">
+          <Panel inset="md" className="flex items-center gap-3 text-sm" data-testid="usage-balance">
             <h3 className="font-semibold text-foreground">Balance</h3>
             <span className="ml-auto flex flex-wrap justify-end gap-x-4 font-mono">
               {balances.map((balance) => (
@@ -518,6 +518,14 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
                 </span>
               ))}
             </span>
+            {usage.topUp && (
+              <Button asChild variant="outline" size="sm">
+                <a href={usage.topUp} target="_blank" rel="noreferrer">
+                  <ExternalLink aria-hidden="true" />
+                  Top up
+                </a>
+              </Button>
+            )}
           </Panel>
         )}
 

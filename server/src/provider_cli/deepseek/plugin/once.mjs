@@ -7,7 +7,8 @@ import { text as whole } from 'node:stream/consumers';
 import { heard } from './content.mjs';
 import { coded, createUserMessage, installModelSelection, ready, wait } from './dsh.mjs';
 import { connect } from './mcp.mjs';
-import { expired, KEY, route } from './models.mjs';
+import { expired, KEY, route, unreadable } from './models.mjs';
+import { INVALID, Refused } from './rpc.mjs';
 import { input } from './tools.mjs';
 import { added, NO_USAGE } from './usage.mjs';
 
@@ -86,7 +87,9 @@ export async function answerOnce(ctx) {
   const { model, effort, prompt, images = [] } = request;
   const choice = { provider: (await route(ctx)) ?? KEY, model, ...(effort ? { reasoningEffort: effort } : {}) };
   try {
-    const content = await ready(() => heard(ctx, choice, [{ type: 'text', text: prompt }, ...images.map((image) => ({ type: 'image', ...image }))]));
+    const content = await ready(() => heard(ctx, [{ type: 'text', text: prompt }, ...images.map((image) => ({ type: 'image', ...image }))]));
+    const why = await unreadable(ctx, choice, content);
+    if (why) throw new Refused(INVALID, why);
     await (request.web || request.server ? withTools : plain)(ctx, request, choice, content);
   } catch (error) {
     failed(error);
