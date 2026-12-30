@@ -9,6 +9,7 @@ use portable_pty::CommandBuilder;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+use super::capabilities::Accounts;
 use super::CliAdapter;
 use crate::launch::Purpose;
 
@@ -26,6 +27,14 @@ impl Account {
         match self {
             Self::System => crate::workbench::profiles::SYSTEM,
             Self::Added(added) => &added.id,
+        }
+    }
+
+    /// The folder it is kept in.
+    pub fn kept_in(&self, accounts: &dyn Accounts) -> PathBuf {
+        match self {
+            Self::System => accounts.system_folder(&directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf()).unwrap_or_default()),
+            Self::Added(added) => added.folder.clone(),
         }
     }
 }
@@ -135,17 +144,28 @@ pub struct Run {
     pub args: Vec<OsString>,
     /// `None` removes a variable the server itself has.
     pub env: Vec<(OsString, Option<OsString>)>,
+    /// Where it starts, for a program that must not start just anywhere.
+    pub folder: Option<PathBuf>,
 }
 
 impl Run {
     /// The user's own program.
     pub fn new(cli: &'static dyn CliAdapter) -> Result<Self, String> {
-        Ok(Self::of(cli, super::program(cli)?))
+        Self::own(cli, super::program(cli)?)
+    }
+
+    /// The provider's own program, which is this file.
+    pub fn own(cli: &'static dyn CliAdapter, program: impl Into<PathBuf>) -> Result<Self, String> {
+        let mut run = Self::of(cli, program);
+        if let Some(managed) = cli.managed() {
+            managed.prepare(&mut run)?;
+        }
+        Ok(run)
     }
 
     /// Another program that runs as the provider's account.
     pub fn of(cli: &'static dyn CliAdapter, program: impl Into<PathBuf>) -> Self {
-        Self { cli, program: program.into(), args: Vec::new(), env: Vec::new() }
+        Self { cli, program: program.into(), args: Vec::new(), env: Vec::new(), folder: None }
     }
 
     pub fn arg(&mut self, arg: impl AsRef<OsStr>) -> &mut Self {
@@ -206,7 +226,7 @@ impl Run {
             }
         }
         let always = self.cli.about().program.as_ref().map_or(&[][..], |program| program.env);
-        Ok(Ready { program: self.program, args: self.args, env: self.env, always })
+        Ok(Ready { program: self.program, args: self.args, env: self.env, folder: self.folder, always })
     }
 }
 
@@ -233,6 +253,7 @@ pub struct Ready {
     program: PathBuf,
     args: Vec<OsString>,
     env: Vec<(OsString, Option<OsString>)>,
+    folder: Option<PathBuf>,
     /// Set on every start but an update.
     always: &'static [(&'static str, &'static str)],
 }
@@ -248,6 +269,11 @@ impl std::fmt::Display for Ready {
 impl Ready {
     pub fn program(&self) -> &Path {
         &self.program
+    }
+
+    /// Where it has to start, or none when any folder will do.
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 
     /// To be awaited.
@@ -276,6 +302,9 @@ impl Ready {
                 None => command.env_remove(name),
             };
         }
+        if let Some(folder) = &self.folder {
+            command.current_dir(folder);
+        }
     }
 
     /// To run inside a terminal of its own.
@@ -290,6 +319,9 @@ impl Ready {
                 Some(value) => command.env(name, value),
                 None => command.env_remove(name),
             };
+        }
+        if let Some(folder) = &self.folder {
+            command.cwd(folder);
         }
         command
     }

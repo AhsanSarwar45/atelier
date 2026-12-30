@@ -475,12 +475,13 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
  * it saying `Resuming 6s` from a chat that had never been anywhere.
  *
  * So a chat nothing has been said in stands where it is, and the word, the
- * mark, whether the mark moves and both clocks all follow from that. Decided
- * here for the reason everything else is: four screens draw this and they must
- * not disagree about which of the two a chat is.
+ * mark, whether the mark moves and both clocks all follow from that. Unless its
+ * agent says how far the start is, such as a download: that is work to watch.
+ * Decided here for the reason everything else is: four screens draw this and
+ * they must not disagree about which of the two a chat is.
  */
 function standing(input: ChatStateInput): SessionState {
-  return input.state === 'starting' && input.spokenIn === false ? 'idle' : input.state;
+  return input.state === 'starting' && input.spokenIn === false && !input.detail ? 'idle' : input.state;
 }
 
 /**

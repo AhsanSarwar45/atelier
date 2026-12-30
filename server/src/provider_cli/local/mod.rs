@@ -17,6 +17,7 @@ use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes};
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, TerminalChats, Usage};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{Models, Switch};
 use crate::provider_cli::one_shot::OneShot;
@@ -102,6 +103,10 @@ impl CliAdapter for Local {
 
     fn bundled(&self) -> Option<&'static Bundled> {
         Some(&BUNDLED)
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
+        None
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {

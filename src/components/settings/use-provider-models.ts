@@ -18,11 +18,13 @@ export interface ProviderModels {
   efforts: Choice[];
   /** Why the list could not be loaded. */
   error: string | null;
+  /** Why there is no list yet, when the server knows: asking again is no use. */
+  reason: string | null;
   /** Asks for the list again. */
   retry: () => void;
 }
 
-const NONE: Omit<ProviderModels, 'retry'> = { models: [], efforts: [], error: null };
+const NONE: Omit<ProviderModels, 'retry'> = { models: [], efforts: [], error: null, reason: null };
 
 const asChoices = (rows: (ModelChoice | EffortChoice)[] | undefined): Choice[] =>
   (rows ?? []).filter((row) => !('unavailable' in row && row.unavailable)).map((row) => ({ value: row.value, label: row.displayName || row.value }));
@@ -48,7 +50,7 @@ export function useProviderModels(
       return;
     }
     let gone = false;
-    void askProvider<{ models?: ModelChoice[]; efforts?: EffortChoice[] }>({
+    void askProvider<{ models?: ModelChoice[]; efforts?: EffortChoice[]; reason?: string }>({
       type: 'provider.models',
       provider,
       profileId: profileId ?? null,
@@ -57,8 +59,9 @@ export function useProviderModels(
     })
       .then((answer) => {
         const models = asChoices(answer.models);
+        const reason = answer.reason ?? null;
         // The server answers with an empty list when the provider did not give one.
-        if (!gone) setOffer({ models, efforts: asChoices(answer.efforts), error: models.length > 0 ? null : 'The provider returned no models.' });
+        if (!gone) setOffer({ models, efforts: asChoices(answer.efforts), reason, error: models.length > 0 || reason ? null : 'The provider returned no models.' });
       })
       .catch((error: unknown) => {
         if (!gone) setOffer({ ...NONE, error: error instanceof Error ? error.message : String(error) });

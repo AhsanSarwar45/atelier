@@ -569,6 +569,12 @@ class Server:
         self.command(session, 'git log', printed='one commit')
         self.say(session, 'Two commands ran.')
 
+    def scene_longcommand(self, session, held, turn, text):
+        """A command with a file in it, which the program names the permission after."""
+        note = '\n'.join(f'line {number} of the note' for number in range(1, 171))
+        self.command(session, f"cat > note.txt <<'EOF'\n{note}\nEOF")
+        self.say(session, 'The note is saved.')
+
     def scene_badcommand(self, session, held, turn, text):
         self.command(session, 'false', code=2, printed='it broke')
         self.say(session, 'The command failed.')

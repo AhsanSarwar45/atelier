@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::provider_cli::account::{Account, Standing};
-use crate::provider_cli::capabilities::{SignIn, Who};
+use crate::provider_cli::capabilities::{Prompt, SignIn, Who};
 
 /// It prints an address, then waits on a line for the code the browser hands
 /// back. Without a terminal it prints nothing at all.
@@ -12,12 +12,12 @@ pub static SIGN_IN: SignIn = SignIn {
     prepare: None,
     page: "https://",
     one_time_code: |_| None,
-    asks_for_code: Some("Paste code here"),
+    prompts: &[Prompt::code("Paste code here")],
     choice: |_| None,
 };
 
 /// Through a pipe it answers `email`, `orgId` and `orgName` as `null`.
-pub static WHO: Who = Who { args: &["auth", "status", "--json"], in_a_terminal: true, read };
+pub static WHO: Who = Who::Program { args: &["auth", "status", "--json"], in_a_terminal: true, read };
 
 /// The answer is the object in what was printed: in a terminal it saves and
 /// restores the cursor around it, and one of those marks stays behind as a

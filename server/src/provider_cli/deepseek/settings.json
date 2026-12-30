@@ -1,0 +1,115 @@
+{
+  "layers": [
+    {
+      "id": "user",
+      "name": "Account"
+    }
+  ],
+  "writes": {
+    "account": [
+      {
+        "layer": "user",
+        "label": "Account"
+      }
+    ],
+    "project": []
+  },
+  "pages": [
+    {
+      "id": "defaults",
+      "label": "Defaults",
+      "groups": [
+        {
+          "id": "new-chats",
+          "title": "New chats",
+          "settings": [
+            {
+              "key": "model",
+              "label": "Model",
+              "description": "Used when a chat does not choose another model",
+              "control": {
+                "kind": "choice",
+                "choices": [],
+                "plus": "models"
+              },
+              "default": "model"
+            },
+            {
+              "key": "effort",
+              "label": "Effort",
+              "description": "How much reasoning the model uses by default",
+              "control": {
+                "kind": "choice",
+                "choices": [],
+                "plus": "efforts"
+              },
+              "default": "effort"
+            },
+            {
+              "key": "permission",
+              "label": "Starting mode",
+              "description": "Permission mode used for new chats",
+              "control": {
+                "kind": "choice",
+                "choices": [
+                  {
+                    "value": "read-only",
+                    "label": "Read only"
+                  },
+                  {
+                    "value": "workspace-write",
+                    "label": "Workspace write"
+                  },
+                  {
+                    "value": "plan",
+                    "label": "Plan"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "permissions",
+      "label": "Permissions",
+      "groups": [
+        {
+          "id": "always-allow",
+          "title": "Always allow",
+          "description": "One command or tool per line",
+          "settings": [
+            {
+              "key": "allow.workspace-write",
+              "label": "Workspace write",
+              "description": "Commands that may write in the project, as /folder: command. Read only allows them too",
+              "control": {
+                "kind": "list",
+                "placeholder": "/home/me/project: cargo test"
+              }
+            },
+            {
+              "key": "allow.danger-full-access",
+              "label": "Full access",
+              "description": "Commands that run outside the sandbox, as /folder: command",
+              "control": {
+                "kind": "list",
+                "placeholder": "/home/me/project: git push"
+              }
+            },
+            {
+              "key": "allow.mcp",
+              "label": "MCP tools",
+              "description": "Tools of MCP servers, as server/tool",
+              "control": {
+                "kind": "list",
+                "placeholder": "github/create_issue"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

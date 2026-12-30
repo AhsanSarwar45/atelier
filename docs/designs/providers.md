@@ -39,8 +39,8 @@ maker gives it. `About` holds both, and each text uses the one it is about.
 
 | Name | Used for | Examples |
 |---|---|---|
-| `name` | who the user chats with, chooses, signs in to and sees the usage of; the provider's settings pages, search and notices | Claude, ChatGPT, Gemini |
-| `cli_name` | the program: installing, updating and storage, a program that is missing or does not respond, and what it does with a repository | Claude Code, Codex CLI, Antigravity CLI |
+| `name` | who the user chats with, chooses, signs in to and sees the usage of; the provider's settings pages, search and notices | Claude, ChatGPT, Gemini, DeepSeek |
+| `cli_name` | the program: installing, updating and storage, a program that is missing or does not respond, and what it does with a repository | Claude Code, Codex CLI, Antigravity CLI, DeepSeek Harness |
 
 Rows, accounts, links and folders store the `id`, so a name can change without
 touching them. A search and `--provider` take the id, either name or an alias.

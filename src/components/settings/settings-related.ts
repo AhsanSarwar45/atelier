@@ -6,6 +6,7 @@
  */
 import type { RelatedLink } from '@/components/settings/related-links';
 import { settingsHref, type SettingsPlace } from '@/components/settings/settings-map';
+import type { ProviderInfo } from '@/workbench/providers';
 
 interface Related extends SettingsPlace {
   label: string;
@@ -36,7 +37,8 @@ const APP: Record<string, Related[]> = {
   'access/remote': [ANDROID_APP],
   updates: [{ page: 'accounts', label: 'Accounts' }],
 };
-const PROVIDER: Related[] = [{ page: 'accounts', label: 'Accounts' }, { page: 'library', tab: 'output_style', label: 'Output styles' }, { page: 'updates', find: 'Provider CLIs', label: 'Updates' }];
+const PROVIDER: Related[] = [{ page: 'accounts', label: 'Accounts' }, { page: 'library', tab: 'output_style', label: 'Output styles' }];
+const PROVIDER_UPDATES: Related = { page: 'updates', find: 'Provider CLIs', label: 'Updates' };
 
 const PROJECT: Record<string, Related[]> = {
   'library/skill': [TASK_TYPES],
@@ -68,11 +70,11 @@ export function relatedLinks({
   tab: string;
   /** The open project, or the one the app's settings were opened from. */
   project: string | null;
-  /** Whether the page is a provider's. */
-  provider: boolean;
+  /** The provider, when the page is one's. */
+  provider?: { can: Partial<ProviderInfo['can']> };
 }): RelatedLink[] {
   const link = (to: 'app' | 'project') => ({ label, icon, ...place }: Related): RelatedLink => ({ label, icon, href: settingsHref(to, place, project) });
-  const same = provider || SHARED.includes(page);
+  const same = provider ? provider.can.projectSettings === true : SHARED.includes(page);
   if (scope === 'project') {
     return [
       ...(same ? [{ label: 'All projects', icon: 'General', href: settingsHref('app', { page, tab }, project) }] : []),
@@ -82,7 +84,7 @@ export function relatedLinks({
   }
   return [
     ...(same && project ? [{ label: 'This project', icon: 'Folder', href: settingsHref('project', { page, tab }, project) }] : []),
-    ...(provider ? PROVIDER : at(APP, page, tab)).map(link('app')),
+    ...(provider ? [...PROVIDER, ...(provider.can.updates === true ? [PROVIDER_UPDATES] : [])] : at(APP, page, tab)).map(link('app')),
     ...(project ? at(APP_TO_PROJECT, page, tab).map(link('project')) : []),
   ];
 }

@@ -1,10 +1,11 @@
 //! What the product carries, told to cargo.
 //!
-//! The screens, the working rules and the report tools travel inside the
-//! binary. Cargo cannot see that on its own: it watches this crate's own source
-//! and nothing else, so a build after a change to any of these folders was
-//! answered with the previous binary, and the installed program went on serving
-//! the screens and the rules of the build before (bw-8um.3.1).
+//! The screens, the working rules, the report tools and the plugins of the
+//! adapters travel inside the binary. Cargo cannot see that on its own: it
+//! watches this crate's own source and nothing else, so a build after a change
+//! to any of these folders was answered with the previous binary, and the
+//! installed program went on serving the screens and the rules of the build
+//! before (bw-8um.3.1).
 //!
 //! Named as folders, so a file appearing or going away counts as a change and
 //! not only a file being edited. The cost is an occasional rebuild nobody asked
@@ -26,7 +27,20 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={carried}");
     }
+    plugins();
     screens();
+}
+
+/// The files an adapter carries for its provider's program. An adapter is
+/// always added in `adapters.rs`.
+fn plugins() {
+    println!("cargo:rerun-if-changed=src/provider_cli/adapters.rs");
+    for adapter in fs::read_dir("src/provider_cli").expect("the adapters can be listed").flatten() {
+        let plugin = adapter.path().join("plugin");
+        if plugin.is_dir() {
+            println!("cargo:rerun-if-changed={}", plugin.display());
+        }
+    }
 }
 
 /// The screens as they are carried: every file that shrinks is gzipped once

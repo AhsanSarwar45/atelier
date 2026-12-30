@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 const FAKE = process.env.AGY_FAKE_DIR ?? '';
 /** The files that change what the stand-in answers. */
@@ -180,6 +180,61 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
       await transcript(page).evaluate((rows) => rows.scrollTo(0, 0));
       await expect(transcript(page)).toContainText('SCENE-HELLO', { timeout: 500 });
     }).toPass({ timeout: 30_000 });
+  });
+});
+
+test('a long command takes one line of the chat, and opens', async ({ page, request }) => {
+  await withRepository('long-command', request, async (project) => {
+    await page.goto(`/project?id=${project.id}&tab=chat`);
+    await page.getByTestId('new-chat').first().click();
+    await page.getByTestId('new-chat-provider-antigravity').click();
+    await page.getByRole('button', { name: 'Start chat' }).click();
+    await page.getByTestId('permission-card').getByRole('button', { name: 'Trust and start' }).click({ timeout: 60_000 });
+
+    // On a phone the side panel would cover the chat.
+    await page.getByTestId('chat-right-rail-toggle').click();
+    /** On a desktop and on a phone: the card fits its chat, and is no taller than `most`. */
+    const fits = async (card: Locator, most: number, name: string) => {
+      for (const [size, suffix] of [[PHONE, '-phone'], [DESKTOP, '']] as const) {
+        await page.setViewportSize(size);
+        await card.scrollIntoViewIfNeeded();
+        await expect(card).toBeVisible();
+        const [box, room] = [(await card.boundingBox())!, (await transcript(page).boundingBox())!];
+        expect(box.height, `${name}${suffix}: height`).toBeLessThanOrEqual(most);
+        expect(box.x, `${name}${suffix}: left`).toBeGreaterThanOrEqual(room.x);
+        expect(box.x + box.width, `${name}${suffix}: right`).toBeLessThanOrEqual(room.x + room.width);
+        expect(await card.evaluate((one) => one.scrollWidth - one.clientWidth), `${name}${suffix}: cut off`).toBeLessThanOrEqual(0);
+        await shoot(page, `long-command-${name}${suffix}`);
+      }
+    };
+
+    // The whole command can be read before it is allowed.
+    await say(page, 'SCENE-LONGCOMMAND');
+    const asked = page.locator('[data-testid="permission-card"][data-ask-state="open"]');
+    await expect(asked.getByTestId('permission-title')).toHaveText("Allow cat > note.txt <<'EOF'?", { timeout: 30_000 });
+    const whole = asked.getByTestId('permission-asked-for');
+    await fits(asked, 460, 'asked');
+    await whole.getByText('line 170 of the note').scrollIntoViewIfNeeded();
+    await expect(asked.getByTestId('permission-allow')).toBeInViewport();
+    await asked.getByTestId('permission-allow').click();
+    await expect(transcript(page)).toContainText('The note is saved.', { timeout: 30_000 });
+
+    // Answered, it is one line. The keyboard opens it and closes it.
+    const answered = page.locator('[data-testid="permission-card"][data-ask-state="resolved"]').last();
+    await fits(answered, 60, 'answered');
+    const line = answered.getByRole('button', { name: /^Allowed · cat > note\.txt/ });
+    await line.focus();
+    await page.keyboard.press('Enter');
+    await expect(answered.getByTestId('permission-asked-for')).toContainText('line 170 of the note');
+    await fits(answered, 380, 'opened');
+    await line.focus();
+    await page.keyboard.press('Enter');
+    await expect(answered.getByTestId('permission-asked-for')).toHaveCount(0);
+
+    // A chat from before looks the same once it is loaded again.
+    await page.reload();
+    await expect(transcript(page)).toContainText('The note is saved.', { timeout: 60_000 });
+    await fits(answered, 60, 'reloaded');
   });
 });
 

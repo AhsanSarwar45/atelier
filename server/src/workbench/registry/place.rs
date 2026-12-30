@@ -46,7 +46,7 @@ pub(super) enum Unanswered {
     Unread(String),
     /// Its agent never got it, and no other agent is to be started for it.
     Gone(String),
-    /// Its agent waits for the user before it starts.
+    /// Its agent has not started: something has to happen first.
     Waits(String),
     Refused(String),
 }
@@ -623,10 +623,10 @@ impl WorkbenchRegistry {
             match driver.give(command).await {
                 Ok(said) => return Ok(said),
                 Err(Unanswered::Unread(_)) if !ours || driver.is_retired() => continue,
-                // It waited for the user first. When the wait has failed
-                // already, the message stays in the queue.
+                // Its agent had not started. When the wait has failed already,
+                // the message stays in the queue.
                 Err(Unanswered::Waits(_)) => {}
-                Err(Unanswered::Unread(_)) if driver.launched().await.is_ok_and(|reply| reply["state"] == "waiting_permission") => {}
+                Err(Unanswered::Unread(_)) if driver.launched().await.is_ok_and(|reply| reply["waits"] == true) => {}
                 Err(unanswered) => return Err(unanswered.why()),
             }
             let queued = self.queue_for_the_agent(command).await?;

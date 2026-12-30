@@ -51,6 +51,12 @@ fn every_folder_the_product_carries_is_one_the_build_watches() {
         "no carried folders were found in the source at all, so this test is \
          proving nothing: {carried:?}"
     );
+    // Cargo keeps what the build script printed beside its folder.
+    let printed = std::fs::read_to_string(Path::new(env!("OUT_DIR")).with_file_name("output"))
+        .expect("what the build script told cargo");
+    let watched: Vec<&str> = printed.lines()
+        .filter_map(|line| line.strip_prefix("cargo:rerun-if-changed="))
+        .collect();
     for folder in &carried {
         let named = folder.trim_end_matches('/');
         // A folder under `$OUT_DIR` is written by the build script itself from
@@ -64,7 +70,7 @@ fn every_folder_the_product_carries_is_one_the_build_watches() {
             continue;
         }
         assert!(
-            script.contains(named),
+            watched.contains(&named),
             "`{named}` travels inside the binary and the build script does not \
              name it, so a change there is answered with the previous build and \
              the program goes on serving the old copy"

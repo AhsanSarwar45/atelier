@@ -402,6 +402,7 @@ pub async fn serve(open_browser: bool) {
     workbench::waiting::watch_root_grants(workbench_state.database().clone());
     // What brings chats and model lists onto a provider CLI that changed.
     routes::workbench::watch_provider_clis(workbench_state.clone());
+    tokio::spawn(provider_cli::keep_current());
 
     // What reruns a coverage grid's row search when the project's HEAD moves
     // across what it watches (docs/grids.md, "Row search").

@@ -33,6 +33,7 @@ use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setting
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
@@ -144,6 +145,10 @@ impl CliAdapter for Codex {
 
     fn bundled(&self) -> Option<&'static Bundled> {
         Some(&BUNDLED)
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
+        None
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {

@@ -47,6 +47,11 @@ class FakeStream {
     this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'outside', folders })));
   }
 
+  /** The server's row of a chat that was started or got another title. */
+  saysOpened(session: Partial<RestoreRow> & { id: string }): void {
+    this.onmessage?.(tagged('workbench', JSON.stringify({ kind: 'opened', session: { provider: 'claude', externalId: null, projectId: PROJECT, state: 'idle', activity: '', ...session } })));
+  }
+
   /** The connection dies, the way a rebuild or a restart kills it. */
   dies(): void {
     this.onerror?.();
@@ -397,6 +402,22 @@ describe('whose work the word is about', () => {
     // Fail towards the extra fetch, never towards the missing chat.
     act(() => opened[0].saysOutside([]));
     await waitFor(() => expect(restores()).toHaveLength(2));
+  });
+});
+
+describe('a chat that gets another title', () => {
+  it('is listed with it, and the providers are not asked', async () => {
+    list = [row({ title: null, name: 'project' })];
+    const ChatSidebar = await freshSidebar();
+    render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    act(() => opened[0].saysSnapshot());
+    for (const title of ['Tell Me About Tea', 'Tea notes']) {
+      list = [row({ title })];
+      act(() => opened[0].saysOpened({ id: 's1', title, name: title }));
+      await waitFor(() => expect(screen.getByTestId('row-name')).toHaveTextContent(title));
+    }
+    expect(restores()).toHaveLength(1);
   });
 });
 

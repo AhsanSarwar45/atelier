@@ -433,6 +433,11 @@ describe('the whole vocabulary for what a chat is doing', () => {
     expect(read.word, 'it said it was coming back from somewhere').toBe('Ready');
   });
 
+  it('a chat nothing has been said in yet is at work while its start says how far it is', () => {
+    const read = chatState({ state: 'starting', label: 'Downloading Any Harness', detail: '50 of 101 MB', since: 5_000, spokenIn: false });
+    expect([read.working, read.since, read.word, read.detail]).toEqual([true, 5_000, 'Downloading Any Harness', '50 of 101 MB']);
+  });
+
   it('a chat being woken with something already in it still says so', () => {
     // The other half of the same word, and the reason the reading is not simply
     // taken off `starting`: this one has a conversation behind it and is worth

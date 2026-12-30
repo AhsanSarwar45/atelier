@@ -146,9 +146,11 @@ sweep and reload, then checks the parent's actual completion.
 
 Stop does not wait for the outstanding prompt to acknowledge it before the chat
 answers. Close, and a Stop the agent never answers, close the connection and the
-process group the driver owns, then drop the lease. The registry rejects closed
-senders and only removes the exact attachment it retired. Stopping a chat
-without a process does nothing.
+process group the driver owns, then drop the lease. An agent whose commands go
+on without its process says `_meta.atelier.commandsOutliveAgent` when it starts.
+Before its process is ended it gets `session/close` and up to 4 seconds to end
+them. The registry rejects closed senders and only removes the exact attachment
+it retired. Stopping a chat without a process does nothing.
 
 An unexpected transport exit uses the same turn cleanup. The failure stays in
 the transcript as a notice, and the chat reads Closed.

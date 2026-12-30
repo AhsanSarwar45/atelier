@@ -27,9 +27,11 @@ pub mod id;
 pub mod launch;
 pub mod lines;
 pub mod maintenance;
+pub mod managed;
 pub mod mcp;
 pub mod models;
 pub mod one_shot;
+pub mod patch;
 pub mod plain;
 pub mod plugins;
 pub mod project_code;
@@ -65,6 +67,9 @@ pub trait CliAdapter: Send + Sync {
     /// The program Atelier ships that speaks ACP for it, or none when its own
     /// program does.
     fn bundled(&self) -> Option<&'static launch::Bundled>;
+    /// The program Atelier downloads for it, or none when the user installs
+    /// it or it comes with Atelier.
+    fn managed(&self) -> Option<&'static managed::Managed>;
     /// How its agent is started for a chat.
     fn launch(&self, ask: &launch::Ask) -> Result<launch::Launch, String>;
     /// What reads the agent of one chat: everything it says beyond ACP.
@@ -210,10 +215,14 @@ pub fn system_folders(home: &Path) -> SystemFolders {
         .collect()
 }
 
-/// The provider's program, or none. A file named in the environment is the
+/// The provider's program, or none. One that Atelier downloads is none until
+/// it was needed for the first time ([`fetch`]). A file named in the environment is the
 /// only one looked at: starting or updating some other copy because that one
 /// is missing would use a program the user did not point the app at.
 pub fn installed_at(cli: &dyn CliAdapter) -> Option<PathBuf> {
+    if let Some(managed) = cli.managed() {
+        return managed.installed();
+    }
     let program = cli.about().program.as_ref()?;
     if let Some(named) = std::env::var_os(program.variable).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(named)).filter(|path| crate::routes::runnable(path));
@@ -224,6 +233,41 @@ pub fn installed_at(cli: &dyn CliAdapter) -> Option<PathBuf> {
 /// [`installed_at`], or a sentence that says the program is missing.
 pub fn program(cli: &dyn CliAdapter) -> Result<PathBuf, String> {
     installed_at(cli).ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))
+}
+
+/// Whether [`fetch`] and then a start can work, or a sentence that says why not.
+pub fn can_run(cli: &dyn CliAdapter) -> Result<(), String> {
+    match cli.managed() {
+        Some(managed) => managed.for_this_platform(),
+        None => program(cli).map(|_| ()),
+    }
+}
+
+/// What Atelier has to download before the provider's program can run.
+pub fn to_fetch(cli: &dyn CliAdapter) -> Option<&'static managed::Managed> {
+    cli.managed().filter(|managed| managed.installed().is_none())
+}
+
+/// Why the provider cannot be asked anything yet: a question is no reason for
+/// a download.
+pub fn not_downloaded(cli: &dyn CliAdapter) -> Option<String> {
+    to_fetch(cli).map(|managed| format!("{} is not downloaded yet. The first chat or sign-in downloads it.", managed.name))
+}
+
+/// Before the provider's program runs: download it, where Atelier does that
+/// and it is not here yet.
+pub async fn fetch(cli: &dyn CliAdapter) -> Result<(), String> {
+    match to_fetch(cli) {
+        Some(managed) => managed.fetch().await,
+        None => Ok(()),
+    }
+}
+
+/// Bring the programs Atelier downloaded to the versions it names now.
+pub async fn keep_current() {
+    for managed in all().iter().filter_map(|cli| cli.managed()) {
+        managed.keep_current().await;
+    }
 }
 
 /// Forget where the provider's program was found, because it may have moved.

@@ -84,6 +84,7 @@ jwt-simple = { version = "0.12", default-features = false, features = ["pure-rus
 flate2 = "1"
 tar = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+zstd = { version = "0.13", default-features = false }
 # The fingerprints a release publishes for its own files, checked before
 # anything downloaded is kept (`src/published.rs`).
 sha2 = "0.10"
