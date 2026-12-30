@@ -19,13 +19,20 @@ async fn order(app: &Sift) -> Vec<String> {
 /// then: it gets 16 subjects with phrases, is searched at once, and its first 8 videos are scored but no ninth
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_topic_starts_at_once() {
-    let app = sift(json!({})).await;
+    // Queue tests can score all twelve images from a single storyboard.
+    // The scoring tests also exercise decoding each frame from a video.
+    let app = sift(json!({"storyboards": true})).await;
     app.put("settings", json!({"dailyLimit": 0})).await;
     let found: Vec<String> = (0..12).map(|at| format!("fresh{at:05}")).collect();
     app.topic("Economy", &found.iter().map(String::as_str).collect::<Vec<_>>()).await;
     let topics = app.until("topics", "the plan is made", |now| now[0]["subjects"].as_array().is_some_and(|all| all.len() == 16)).await;
     assert!(topics[0]["subjects"].as_array().unwrap().iter().all(|one| !one["phrases"].as_array().unwrap().is_empty()), "{topics}");
     app.until("videos?view=all&filter=scored", "8 are scored", |now| now["total"] == 8).await;
+    let scores = app.asked(json!({"kind": "ai", "step": "score"})).await;
+    assert_eq!(scores.len(), 8);
+    assert!(scores.iter().all(|score| score["images"].as_array().unwrap().len() == 12));
+    let previews = app.asked(json!({"kind": "http", "host": "i.ytimg.com"})).await;
+    assert!(previews.iter().any(|request| request["path"].as_str().unwrap().starts_with("/sb/")));
     app.later(1200.0, 20.0);
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(app.get("videos?view=all&filter=scored").await["total"], 8);
@@ -108,7 +115,7 @@ async fn topics_take_turns_and_long_videos_come_last() {
         videos[format!("turna{at:05}")] = json!({"title": format!("a{at}"), "promise": 90});
         videos[format!("turnb{at:05}")] = json!({"title": format!("b{at}"), "promise": 30});
     }
-    let app = sift(json!({"videos": videos})).await;
+    let app = sift(json!({"videos": videos, "storyboards": true})).await;
     app.put("settings", json!({"paused": true})).await;
     app.topic("First", &["turna00000", "turna00001", "turna00002", "turna00003", "longlong01"]).await;
     app.until("videos?view=all", "the first topic is searched", |now| now["total"] == 5).await;
@@ -185,7 +192,7 @@ async fn a_video_that_times_out_twice_is_failed() {
 /// then: after the first restart it is scored as if new, and a video interrupted every time ends as Failed
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_continues_the_work() {
-    let mut app = sift(json!({"aiSeconds": {"reading": 60}})).await;
+    let mut app = sift(json!({"storyboards": true, "aiSeconds": {"reading": 60}})).await;
     app.topic("Economy", &["restart001"]).await;
     for round in 1..=3 {
         app.until_asked(json!({"kind": "ai", "step": "reading"}), round).await;
@@ -196,6 +203,9 @@ async fn a_restart_continues_the_work() {
     app.world(json!({"aiSeconds": {"reading": 5}, "search": {"*": ["restart002"]}})).await;
     app.post("search", json!({})).await;
     app.until_asked(json!({"kind": "ai", "step": "reading"}), 4).await;
+    // Only the request we interrupt needs to stay in flight.
+    app.stop();
+    app.world(json!({"aiSeconds": {"reading": 0}})).await;
     app.restart();
     app.scored("yt:restart002").await;
 }

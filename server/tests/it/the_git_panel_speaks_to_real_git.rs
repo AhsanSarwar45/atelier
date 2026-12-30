@@ -17,6 +17,7 @@ use axum::response::IntoResponse;
 use chrono::DateTime;
 use serde_json::Value;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -57,19 +58,26 @@ fn run_anyway(at: &Path, args: &[&str]) {
 /// Pin down everything the user running the tests might have set globally,
 /// so what these cases assert comes from the repository and not from them.
 fn settle(at: &Path) {
-    for (key, value) in [
-        ("user.name", "Atelier Tester"),
-        ("user.email", "tester@atelier.test"),
-        ("commit.gpgsign", "false"),
-        ("tag.gpgsign", "false"),
-        ("pull.rebase", "false"),
-        ("push.default", "simple"),
-        ("push.autoSetupRemote", "false"),
-        ("core.hooksPath", "hooks-that-are-not-there"),
-        ("advice.detachedHead", "false"),
-    ] {
-        run(at, &["config", key, value]);
-    }
+    // Append once after init or clone, before the test uses this repository.
+    let mut config = fs::OpenOptions::new().append(true).open(at.join(".git/config")).unwrap();
+    config.write_all(b"
+[user]
+    name = Atelier Tester
+    email = tester@atelier.test
+[commit]
+    gpgsign = false
+[tag]
+    gpgsign = false
+[pull]
+    rebase = false
+[push]
+    default = simple
+    autoSetupRemote = false
+[core]
+    hooksPath = hooks-that-are-not-there
+[advice]
+    detachedHead = false
+").unwrap();
 }
 
 /// A repository with nothing saved in it yet.

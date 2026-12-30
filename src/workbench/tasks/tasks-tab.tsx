@@ -5,7 +5,7 @@
  * status, with a detail panel showing the card, its history and the user's
  * actions.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AlertTriangle, Ban, Hand, ListTodo, LogOut, MessageSquare, MessageSquarePlus, MoreHorizontal, Plus, X } from 'lucide-react';
 
@@ -26,6 +26,7 @@ import { toast } from '@/hooks/use-toast';
 import { cellFrom } from '@/lib/address';
 import { tasks as tasksApi } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
+import { reveal, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { ProposalAnswers } from '@/workbench/decisions';
 import { useProjectChats } from '@/workbench/grids/create-task';
@@ -37,7 +38,7 @@ import { lineForNewChat, NEW_TASK_LINE, startTaskIn } from '@/workbench/tasks/ne
 import { itemProgress } from '@/workbench/tasks/progress';
 import { isStale, STALE_REASON } from '@/workbench/tasks/stale';
 import { ownerActions } from '@/workbench/tasks/task-actions';
-import { MergeBadge, TaskCard, TaskStatusChip, shownStatus, type ShownStatus } from '@/workbench/tasks/task-card';
+import { MergeBadge, TaskCard, TaskStatusChip, shownStatus, taskStatusMotion, type ShownStatus } from '@/workbench/tasks/task-card';
 import { eventText } from '@/workbench/tasks/task-event-row';
 import { STATUS_LABEL, typeLabel, type Task, type TaskEvent, type TaskStatus } from '@/workbench/tasks/types';
 import { byNumber, LiveTasksContext, useTasks } from '@/workbench/tasks/use-tasks';
@@ -595,6 +596,18 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
   );
   const waitingCount = waitingTasks.length + waiting.others.length;
   const liveTasks = useMemo(() => byNumber(tasks), [tasks]);
+  const list = useRef<HTMLDivElement>(null);
+  useMotionChange(projectId, loaded && !error ? liveTasks : null, previous => {
+    if (!previous || !loaded || error) return;
+    list.current?.querySelectorAll<HTMLElement>('[data-number]').forEach(row => {
+      const number = Number(row.dataset.number);
+      const task = liveTasks.get(number);
+      if (!task) return;
+      const before = previous.get(number);
+      if (!before) reveal(row, 'create-task');
+      else taskStatusMotion(row.querySelector('[data-task-title]'), before, task);
+    });
+  });
   const chosen = selected === null ? null : liveTasks.get(selected) ?? null;
   // Read once per list: a row turning stale while the tab sits open can wait
   // for the next change.
@@ -621,7 +634,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
         <span className="flex shrink-0 sm:w-28">
           <Badge variant="secondary" size="sm" className="min-w-0"><span className="truncate">{typeLabel(task.type)}</span></Badge>
         </span>
-        <span data-testid="task-row-title" className={cn('order-last line-clamp-2 min-w-0 basis-full text-sm sm:order-none sm:line-clamp-none sm:flex-1 sm:basis-auto sm:truncate', task.status === 'cancelled' && 'text-muted-foreground')}>{task.title}</span>
+        <span data-task-title data-testid="task-row-title" className={cn('order-last line-clamp-2 min-w-0 basis-full text-sm sm:order-none sm:line-clamp-none sm:flex-1 sm:basis-auto sm:truncate', task.status === 'cancelled' && 'text-muted-foreground')}>{task.title}</span>
         {task.claimShape && (
           <span data-testid="task-row-shape" className="hidden max-w-56 shrink-0 truncate text-xs text-muted-foreground sm:inline">{claimShapeLabel(task.claimShape)}</span>
         )}
@@ -647,7 +660,7 @@ function TaskList({ projectId, projectPath, selected: shown, onSelect, onOpenCha
   return (
     <LiveTasksContext.Provider value={liveTasks}>
       <div data-testid="tasks-tab" className="flex min-h-0 flex-1">
-        <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', chosen && 'hidden md:flex')}>
+        <div ref={list} className={cn('flex min-h-0 min-w-0 flex-1 flex-col', chosen && 'hidden md:flex')}>
           <div className={TOOLBAR}>
             {switcher}
             {/* On a phone the filter, the count and New task share the line under the switch, the filter taking what is left. */}

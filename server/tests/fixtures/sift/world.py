@@ -24,6 +24,8 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 PORT, FOLDER = int(sys.argv[1]), sys.argv[2]
@@ -124,24 +126,23 @@ def downloads():
 SIZES = {"160": (256, 144, 100), "136": (1280, 720, 900), "137": (1920, 1080, 1800)}
 
 
-def encode(args):
+def encode(args, suffix=".mp4"):
     """Encode identical inputs once across concurrent instances of the fixture."""
     key = hashlib.sha256(json.dumps(args).encode()).hexdigest()
-    path = os.path.join(CACHE, key + ".mp4")
+    path = os.path.join(CACHE, key + suffix)
     if not os.path.exists(path):
         with open(path + ".lock", "a+b") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if not os.path.exists(path):
                 with tempfile.TemporaryDirectory(dir=CACHE) as work:
-                    output = os.path.join(work, "video.mp4")
+                    output = os.path.join(work, "output" + suffix)
                     subprocess.run(["ffmpeg", "-v", "error", "-y", *args, output], check=True)
                     os.replace(output, path)
-    with open(path, "rb") as file:
-        return file.read()
+    return Path(path)
 
 
 def media(seconds, track):
-    """A test video in one fragmented file with a segment index, as the sites serve it."""
+    """Path to a fragmented file with a segment index, as the sites serve it."""
     if track in SIZES:
         width, height, rate = SIZES[track]
         # Hours of video are made in seconds and stay small.
@@ -152,6 +153,12 @@ def media(seconds, track):
         what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k" if seconds <= 600 else "16k"]
     flags = "+dash+global_sidx+frag_keyframe" if track in SIZES else "+dash+global_sidx"
     return encode([*what, "-movflags", flags, "-frag_duration", "2000000"])
+
+
+def storyboard():
+    """One sheet of twelve previews for sites that supply thumbnails."""
+    return encode(["-f", "lavfi", "-i", "testsrc2=size=160x90:rate=1:duration=12",
+                   "-vf", "tile=4x3", "-frames:v", "1", "-q:v", "4"], ".jpg")
 
 
 def boxes(data, at=0):
@@ -193,7 +200,7 @@ def pieces(seconds, track):
                     "-g", str(KEYS_APART * fps), "-keyint_min", str(KEYS_APART * fps), "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-movflags", "+empty_moov+default_base_moof+frag_keyframe"]
         else:
             what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]
-        data = encode(what)
+        data = encode(what).read_bytes()
     first = data.index(b"moof") - 4
     head = data[:first].replace(b"edts", b"free")
     rate = int.from_bytes(data[(at := inside(head, b"moov", b"trak", b"mdia", b"mdhd") + 12):at + 4], "big")
@@ -233,14 +240,17 @@ def pieces(seconds, track):
     return head, done
 
 
-def ranges(data):
+def ranges(path):
     """(initialization, index) as `first-last` byte ranges, read from the top-level boxes."""
-    at, start = 0, None
-    while at + 8 <= len(data):
-        size, name = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8]
-        if name == b"sidx":
-            return f"0-{at - 1}", f"{at}-{at + size - 1}"
-        at += size
+    with path.open("rb") as file:
+        while len(header := file.read(8)) == 8:
+            at = file.tell() - 8
+            size = int.from_bytes(header[:4], "big")
+            if size < 8:
+                break
+            if header[4:] == b"sidx":
+                return f"0-{at - 1}", f"{at}-{at + size - 1}"
+            file.seek(at + size)
     return "0-0", "0-0"
 
 
@@ -265,14 +275,19 @@ def links(name):
 def details(name, identity):
     one, turn = video(name), links(name)
     formats = []
+    previews = STATE.get("storyboards", False)
     for track in [*SIZES, "140"]:
         width, height, rate = SIZES.get(track, (None, None, 96))
         formats.append({
             "format_id": track, "ext": "mp4" if track in SIZES else "m4a", "protocol": "https", "tbr": rate, "width": width, "height": height,
             "url": f"https://rr1.googlevideo.com/videoplayback?id={name}&itag={track}&turn={turn}&as={identity}", "fps": 10 if track in SIZES else None,
             "vcodec": "avc1.64001f" if track in SIZES else "none", "acodec": "none" if track in SIZES else "mp4a.40.2",
-            "filesize": len(media(one["duration"], track)) if one["duration"] <= 120 else None, "language": one["language"], "http_headers": {"User-Agent": "stub"},
+            "filesize": media(one["duration"], track).stat().st_size if not previews and one["duration"] <= 120 else None,
+            "language": one["language"], "http_headers": {"User-Agent": "stub"},
         })
+    if previews:
+        formats.append({"format_id": "sb0", "protocol": "mhtml", "columns": 4, "rows": 3, "width": 160, "height": 90,
+                        "fragments": [{"url": f"https://i.ytimg.com/sb/{name}/storyboard3_L0/M0.jpg"}]})
     captions = {code: [{"ext": "json3", "url": f"https://www.youtube.com/api/timedtext?v={name}&lang={code}&fmt=json3"}] for code in (one["captions"] or {} if identity not in STATE["withoutCaptions"] else {})}
     return {"id": name, "extractor": "youtube", "extractor_key": "Youtube", "webpage_url": f"https://www.youtube.com/watch?v={name}", **{k: v for k, v in one.items() if k != "captions"},
             "uploader": one["channel"], "thumbnail": f"https://i.ytimg.com/vi/{name}/hqdefault.jpg", "formats": formats, "subtitles": captions, "automatic_captions": {}}
@@ -552,7 +567,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def file(self, data, limit=None, pace=None, kind="video/mp4"):
         """`data`, or the range asked for. `limit`: bytes from the start after which the connection ends."""
-        first, last = 0, len(data) - 1
+        size = data.stat().st_size if isinstance(data, Path) else len(data)
+        first, last = 0, size - 1
         asked = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         if asked:
             first, last = int(asked[1]), min(int(asked[2] or last), last)
@@ -561,17 +577,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(last - first + 1))
         if asked:
-            self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+            self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
         self.end_headers()
-        part = data[first:last + 1]
         if limit is not None:
             self.close_connection = True
-            self.wfile.write(part[:max(0, limit - first)])
-            return
-        for at in range(0, len(part), 65536):
-            self.wfile.write(part[at:at + 65536])
-            if pace:
-                time.sleep(65536 / pace)
+            last = min(last, limit - 1)
+        with data.open("rb") if isinstance(data, Path) else BytesIO(data) as stream:
+            stream.seek(first)
+            for at in range(first, last + 1, 65536):
+                self.wfile.write(stream.read(min(65536, last + 1 - at)))
+                if pace and limit is None:
+                    time.sleep(65536 / pace)
 
     def body(self):
         return self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -630,6 +646,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def world(self, host, path, raw, query):
+        if host == "i.ytimg.com" and path.startswith("/sb/"):
+            return self.file(storyboard(), kind="image/jpeg")
         if host == "downloads.json":
             return self.send(downloads())
         if host == "files":
