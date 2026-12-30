@@ -208,6 +208,7 @@ export async function chats(ctx) {
     'session/set_mode': ({ sessionId, modeId }) => chatOf(sessionId).setMode(modeId),
     'session/set_config_option': ({ sessionId, configId, value }) => chatOf(sessionId).setOption(configId, value),
     '_atelier/session/steer': ({ sessionId, prompt }) => chatOf(sessionId).steer(prompt),
+    '_atelier/session/stop-all': ({ sessionId }) => chatOf(sessionId).stopAll(),
     '_atelier/session/stop-main': ({ sessionId }) => chatOf(sessionId).stopMain(),
     '_atelier/session/subagent-control': ({ sessionId, agentId }) => chatOf(sessionId).stopHelper(agentId),
     '_atelier/session/context-breakdown': ({ sessionId }) => chatOf(sessionId).breakdown(),

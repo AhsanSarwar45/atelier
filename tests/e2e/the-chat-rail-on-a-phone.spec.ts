@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 /**
  * The chat list on a phone: what a row spends its two lines on.
@@ -29,7 +29,6 @@ const PHONE = { width: 390, height: 844 };
 interface Seeded {
   id: string;
   title: string;
-  state: string;
   /** The status the row draws, as a state event says it. */
   says: { state: string; label: string; detail: string } | null;
 }
@@ -40,7 +39,6 @@ const CHATS: Seeded[] = [
   {
     id: '11111111-1111-4111-8111-111111111111',
     title: 'The rail, the clock and the status word',
-    state: 'running_tool',
     says: {
       state: 'running_tool',
       label: 'Searching',
@@ -52,17 +50,33 @@ const CHATS: Seeded[] = [
   {
     id: '22222222-2222-4222-8222-222222222222',
     title: 'Ours, attached, and idle',
-    state: 'idle',
     says: { state: 'idle', label: '', detail: '' },
   },
-  // Asleep: no status at all, and still a time to draw.
+  // Closed: no status at all, and still a time to draw.
   {
     id: '33333333-3333-4333-8333-333333333333',
     title: 'Nobody is in this one',
-    state: 'dormant',
     says: null,
   },
 ];
+
+/**
+ * A status is never saved, so a chat with no agent cannot be written down as
+ * working. These rows are about layout: the list's answer says what each does,
+ * and the live stream, which would say they are closed, is silent.
+ */
+async function sayStates(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/api\//, () => {});
+  await page.route(/\/api\/workbench\/restore\?/, async (route) => {
+    const response = await route.fetch();
+    const rows = (await response.json()) as Record<string, unknown>[];
+    for (const row of rows) {
+      const says = CHATS.find((chat) => chat.id === row.sessionId)?.says;
+      if (says) Object.assign(row, { state: says.state, activity: says.label, activityDetail: says.detail });
+    }
+    await route.fulfill({ response, json: rows });
+  });
+}
 
 function seed(project: { id: string; path: string }): void {
   const database = new DatabaseSync(join(process.env.ATELIER_DATA_DIR!, 'workbench.db'));
@@ -73,20 +87,14 @@ function seed(project: { id: string; path: string }): void {
     const session = database.prepare(
       `INSERT INTO session
          (id, provider, project_id, project_path, cwd, permission_mode, title,
-          state, origin, created_at, last_active_at, last_spoke_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    );
-    const insert = database.prepare(
-      'INSERT INTO event (session_id, seq, at, type, json) VALUES (?,?,?,?,?)',
+          origin, created_at, last_active_at, last_spoke_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     );
     for (const chat of CHATS) {
       session.run(
         chat.id, 'claude', project.id, project.path, project.path, 'default',
-        chat.title, chat.state, 'app', at, at, at,
+        chat.title, 'app', at, at, at,
       );
-      if (!chat.says) continue;
-      const body = { type: 'session.state', sessionId: chat.id, seq: 1, at, ...chat.says };
-      insert.run(chat.id, 1, at, 'session.state', JSON.stringify(body));
     }
     database.exec('COMMIT');
   } finally {
@@ -110,6 +118,7 @@ test('a row on a phone keeps its clock and drops the control a thumb cannot summ
 
   try {
     seed(project);
+    await sayStates(page);
     await page.setViewportSize(PHONE);
     await page.goto(`/project?id=${project.id}&tab=chat`);
     await page.getByTestId('chat-rail-toggle').click();

@@ -1,0 +1,83 @@
+name: Release cache
+
+# A release runs on a tag, and a tag can only restore caches saved on main. This
+# saves them there: the server's compiled dependencies, the Android app, the
+# speech program and the adapters. A run that finds them all saved does nothing.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server/Cargo.*'
+      - 'speech/**'
+      - 'android/**'
+      - 'scripts/android.sh'
+      - 'src/workbench/android-app.ts'
+      - 'scripts/build-acp-adapters.mjs'
+      - 'scripts/providers/*/adapter/**'
+      - '.github/actions/**'
+      - '.github/workflows/release-cache.yml'
+  # GitHub deletes a cache nobody read for a week, and a new Rust version needs
+  # its own.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+
+jobs:
+  server:
+    name: Server dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      # The release workflow restores this with the same inputs.
+      - name: Restore compiled dependencies
+        id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: release
+          shared-key: server
+          workspaces: server
+          cache-bin: false
+
+      - name: Compile the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --lib
+        working-directory: server
+
+  programs:
+    name: Android app, speech program and adapters
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - uses: ./.github/actions/android-app
+        with:
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+      - uses: ./.github/actions/speech-program
+
+      - uses: ./.github/actions/acp-adapters

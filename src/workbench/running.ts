@@ -1,6 +1,6 @@
 /** Who has a chat open: this app, another program, or nobody. */
 
-import { asleepHere, type SessionState } from '@/workbench/protocol';
+import { isClosed, type SessionState } from '@/workbench/protocol';
 
 /** Current ownership, deliberately separate from immutable session origin. */
 export type SessionOwnership =
@@ -26,7 +26,7 @@ export function sessionOwnership(
   // outside ownership and outranks a stale state or a read-only follower
   // session that happens to be awake while it tails the external transcript.
   if (externalId && inUseElsewhere) return { kind: 'elsewhere', externalId };
-  if (!asleepHere(state)) return { kind: 'atelier' };
+  if (!isClosed(state)) return { kind: 'atelier' };
   return { kind: 'unowned', externalId: externalId ?? null };
 }
 
@@ -43,7 +43,7 @@ export function canCompose(ownership: SessionOwnership): boolean {
  * agent on the same conversation and the two would write over each other's
  * record, so the box says why instead (bw-dmxj.6).
  *
- * Asleep is half the question, and it is the half that is easy to leave out.
+ * Closed is half the question, and it is the half that is easy to leave out.
  * Every agent this app drives is a process of its provider like any other, so
  * OUR OWN open chat is in the running set exactly like a terminal's. What tells them apart is that a chat we drive is idle between
  * turns and never dormant — and without that half the box would lock during

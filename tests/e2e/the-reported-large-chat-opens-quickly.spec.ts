@@ -34,13 +34,13 @@ test('the reported chat opens with bounded agent data and no hidden completed ro
         const columns = (db.prepare(`PRAGMA main.table_info(${table})`).all() as { name: string }[]).map(c => c.name).filter(c => sourceColumns.has(c)).join(',');
         db.prepare(`INSERT INTO main.${table} (${columns}) SELECT ${columns} FROM source.${table} WHERE ${key}=?`).run(CHAT);
       }
-      db.prepare('UPDATE session SET project_id=?,project_path=?,cwd=?,external_id=NULL,state=? WHERE id=?')
-        .run(project.id, fixture, fixture, 'dormant', CHAT);
+      db.prepare('UPDATE session SET project_id=?,project_path=?,cwd=?,external_id=NULL WHERE id=?')
+        .run(project.id, fixture, fixture, CHAT);
       db.prepare("UPDATE event SET json=json_set(json,'$.cwd',?,'$.projectPath',?,'$.projectId',?) WHERE session_id=? AND type='session.started'")
         .run(fixture, fixture, project.id, CHAT);
       const at = new Date().toISOString();
-      db.prepare(`INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,title,state,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(OTHER,'claude',project.id,fixture,fixture,'default','Switch target','dormant','app',at,at,at);
+      db.prepare(`INSERT INTO session (id,provider,project_id,project_path,cwd,permission_mode,title,origin,created_at,last_active_at,last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(OTHER,'claude',project.id,fixture,fixture,'default','Switch target','app',at,at,at);
       const put = db.prepare('INSERT INTO event (session_id,seq,at,type,json) VALUES (?,?,?,?,?)');
       [{type:'message.started',messageId:'other-message',role:'assistant'}, {type:'text.delta',messageId:'other-message',text:'Other conversation.'}, {type:'message.completed',messageId:'other-message'}]
         .forEach((body,i)=>put.run(OTHER,i+1,at,body.type,JSON.stringify({...body,sessionId:OTHER,seq:i+1,at})));

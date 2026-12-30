@@ -99,7 +99,8 @@ impl Importance {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waiting {
-    /// One occurrence: `review:PROJECT:N:SEQ`, `merge:PROJECT:N:REQUEST`,
+    /// One occurrence: `review:PROJECT:N:SEQ`, `merge:PROJECT:N:REQUEST` for a
+    /// task's merge, `merge:CHAT:REQUEST` for a chat's own,
     /// `proposal:PROJECT:ID`, `permission:CHAT:ASK`, `root-access:GRANT:STATE`.
     pub key: String,
     /// `review`, `amend`, `merge`, `proposal`, `permission`, `question`,
@@ -119,6 +120,9 @@ pub struct Waiting {
     pub ask: Option<Value>,
     /// The root grant's id.
     pub grant: Option<String>,
+    /// A chat's own merge request (`merge_request.rs`): its `id` and the target
+    /// `branch`. A task's merge request is on the task.
+    pub merge: Option<Value>,
     /// The task's, proposal's or grant's title, or what the chat asks about.
     pub title: String,
     /// The line the composer bar and the Tasks tab draw.
@@ -147,6 +151,7 @@ impl Waiting {
             col: None,
             ask: None,
             grant: None,
+            merge: None,
             title: title.into(),
             short: says.clone(),
             says,
@@ -184,6 +189,7 @@ pub fn list(connection: &Connection, project: Option<&str>) -> rusqlite::Result<
     let mut found = tasks(connection, project)?;
     found.extend(proposals(connection, project)?);
     found.extend(asks(connection, project)?);
+    found.extend(merges(connection, project)?);
     oldest_first(&mut found);
     Ok(found)
 }
@@ -280,6 +286,22 @@ fn proposals(connection: &Connection, project: Option<&str>) -> rusqlite::Result
     rows.collect()
 }
 
+/// The merges chats ask for with `@merge`.
+fn merges(connection: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
+    let open = super::merge_request::open(connection, project)?;
+    Ok(open
+        .into_iter()
+        .map(|request| {
+            let says = format!("Merge into {} needs permission", request.base);
+            let title = request.title.as_deref().unwrap_or(&says);
+            Waiting {
+                merge: Some(json!({ "id": request.id, "branch": request.base })),
+                ..Waiting::new("merge", Importance::Blocking, ask_key("merge", &request.session_id, &request.id), &request.project_id, Some(&request.session_id), title, says.clone(), request.at)
+            }
+        })
+        .collect())
+}
+
 /// The open permissions and plans of every chat stopped on one, and the open
 /// questions of every chat.
 ///
@@ -299,13 +321,13 @@ pub fn open_ask(connection: &Connection, session: &str) -> rusqlite::Result<Opti
 fn asks_of(connection: &Connection, project: Option<&str>, session: Option<&str>) -> rusqlite::Result<Vec<Waiting>> {
     let mut statement = connection.prepare(
         "SELECT s.project_id, s.id, i.json,
-                COALESCE(CASE WHEN n.since_state = s.state THEN n.since END, s.last_active_at)
+                COALESCE(CASE WHEN n.since_state = chat_state(s.id) THEN n.since END, s.last_active_at)
            FROM session s
            CROSS JOIN (SELECT 'ask' AS kind UNION ALL SELECT 'question' UNION ALL SELECT 'plan') k
            CROSS JOIN transcript_item i
              ON i.session_id = s.id AND i.item_key >= k.kind || ':' AND i.item_key < k.kind || ';'
            LEFT JOIN session_notice n ON n.session_id = s.id
-          WHERE (s.state = 'waiting_permission' OR k.kind = 'question') AND (?1 IS NULL OR s.project_id = ?1) AND (?2 IS NULL OR s.id = ?2)
+          WHERE (k.kind = 'question' OR chat_state(s.id) = 'waiting_permission') AND (?1 IS NULL OR s.project_id = ?1) AND (?2 IS NULL OR s.id = ?2)
           ORDER BY i.position",
     )?;
     let rows: Vec<(String, String, String, String)> = statement

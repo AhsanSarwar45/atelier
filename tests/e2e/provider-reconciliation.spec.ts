@@ -54,7 +54,7 @@ function providerTimeline(provider: Provider, sessionId: string): WbpEvent[] {
       type: 'session.started', provider, externalId: `${provider}-thread`, model: `${provider}-model`,
       cwd: RUN, permissionMode: 'never', execution: root,
     }),
-    event(provider, sessionId, 2, { type: 'session.state', state: 'dormant', label: 'Asleep', execution: root }),
+    event(provider, sessionId, 2, { type: 'session.state', state: 'dormant', label: 'Closed', execution: root }),
     event(provider, sessionId, 3, { type: 'message.started', messageId: `${provider}-user`, role: 'user', execution: root }),
     event(provider, sessionId, 4, { type: 'text.delta', messageId: `${provider}-user`, text: `Start the ${provider} reviewer.`, execution: root }),
     event(provider, sessionId, 5, { type: 'message.completed', messageId: `${provider}-user`, execution: root }),
@@ -118,10 +118,10 @@ function seedSession(project: Project, provider: Provider): string {
   const events = providerTimeline(provider, sessionId);
   const statements = [
     `INSERT INTO session
-      (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, title, state, origin, created_at, last_active_at)
+      (id, provider, external_id, project_id, project_path, cwd, model, permission_mode, title, origin, created_at, last_active_at)
       VALUES (${sql(sessionId)}, ${sql(provider)}, ${sql(`${provider}-thread`)}, ${sql(project.id)}, ${sql(project.path)},
         ${sql(project.path)}, ${sql(`${provider}-model`)}, 'never', ${sql(`${provider} native reconciliation`)},
-        'dormant', 'app', ${sql(now)}, ${sql(now)});`,
+        'app', ${sql(now)}, ${sql(now)});`,
     ...events.map((row) => `INSERT INTO event
       (session_id, seq, at, type, json, provider, provider_thread_id, provider_event_id)
       VALUES (${sql(sessionId)}, ${row.seq}, ${sql(row.at)}, ${sql(row.type)}, ${sql(JSON.stringify(row))},

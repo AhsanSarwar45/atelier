@@ -6,6 +6,7 @@ import { patchAppServerTransport } from './app-server-transport.mjs';
 import { patchModelCatalog } from './model-catalog.mjs';
 import { patchQuestionNotes } from './question-notes.mjs';
 import { patchSessionPolicy } from './session-policy.mjs';
+import { patchStopAll } from './stop-all.mjs';
 import { patchSubagentControl } from './subagent-control.mjs';
 
 /** Fail when a capability Atelier relies on is no longer where it was. */
@@ -33,6 +34,7 @@ export default {
     patchAppServerTransport(source);
     patchSessionPolicy(source);
     patchSubagentControl(source);
+    patchStopAll(source);
     patchAccounting(source);
     const model = join(source, 'src', 'ModelConfigOption.ts');
     const server = join(source, 'src', 'CodexAcpServer.ts');
@@ -43,7 +45,7 @@ export default {
   },
   typecheck: 'typecheck',
   manifest: {
-    compatibilityPatches: ['app-server-stdio', 'bun-child-process-bridge', 'jsonrpc-2-framing', 'atelier-session-policy', 'atelier-native-subagent-control', 'atelier-child-accounting', 'atelier-native-question-notes'],
+    compatibilityPatches: ['app-server-stdio', 'bun-child-process-bridge', 'jsonrpc-2-framing', 'atelier-session-policy', 'atelier-native-subagent-control', 'atelier-stop-all', 'atelier-child-accounting', 'atelier-native-question-notes'],
     verifiedCapabilities: ['native-mcp-config', 'session-resume'],
   },
 };

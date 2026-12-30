@@ -27,10 +27,10 @@ function seed(project: { id: string; path: string }): void {
       .prepare(
         `INSERT INTO session
            (id, provider, project_id, project_path, cwd, permission_mode, title,
-            state, origin, created_at, last_active_at, last_spoke_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+            origin, created_at, last_active_at, last_spoke_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .run(CHAT, 'claude', project.id, project.path, project.path, 'default', 'A chat to open', 'dormant', 'app', at, at, at);
+      .run(CHAT, 'claude', project.id, project.path, project.path, 'default', 'A chat to open', 'app', at, at, at);
     const insert = database.prepare('INSERT INTO event (session_id, seq, at, type, json) VALUES (?,?,?,?,?)');
     const told: Record<string, unknown>[] = [
       { type: 'message.started', messageId: 'said', role: 'assistant' },

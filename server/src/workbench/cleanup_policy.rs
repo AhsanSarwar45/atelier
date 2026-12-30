@@ -254,7 +254,7 @@ impl Snapshot {
             .read_tasks(|store| {
                 let db = store.connection();
                 let sessions = store.list_sessions(None)?;
-                let active = store.active_session_ids()?.into_iter().collect();
+                let active = store.live().active().into_iter().collect();
                 let queued = db
                     .prepare("SELECT DISTINCT session_id FROM queued_message")?
                     .query_map([], |r| r.get(0))?

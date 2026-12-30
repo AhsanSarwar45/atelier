@@ -45,9 +45,10 @@ export type SessionState =
    * (compaction-progress.ts).
    */
   | 'compacting'
+  /** Stopped by the user: its process runs and the agent does nothing. */
   | 'stopped'
   | 'errored'
-  /** Known, not running: nothing wakes it but a click. */
+  /** Closed: no process. Its next message starts one. */
   | 'dormant';
 
 /**
@@ -57,13 +58,13 @@ export type SessionState =
  * this app drives is itself a process of its provider and leaves the same trace
  * on the machine a terminal does, so the trace alone cannot tell our own chat from
  * a stranger's — what tells them apart is that a chat we drive is idle between
- * turns and never asleep.
+ * turns and never closed.
  *
  * The chat's own line has always asked it. The list did not, which is how one
  * chat drew "external" on the list and "Ready" in the bar above it at the same
  * moment (bw-jaoz.2). Here, so neither can ask it differently.
  */
-export function asleepHere(state: SessionState): boolean {
+export function isClosed(state: SessionState): boolean {
   return state === 'dormant';
 }
 
@@ -1473,6 +1474,7 @@ export type WbpCommand =
   | { type: 'ask.answer'; sessionId: string; askId: string; optionId: string; value?: string }
   | { type: 'question.answer'; sessionId: string; requestId: string; response: QuestionResponse }
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
+  | { type: 'merge.answer'; sessionId: string; requestId: string; allow: boolean }
   | { type: 'session.stop'; sessionId: string; retractMessageId?: string }
   /**
    * End the chat itself: the agent is torn down and the row is marked `ended`.
@@ -1606,7 +1608,7 @@ export interface RestoreRow {
    * Separate from `state` on purpose. `state` is what this app's own driver
    * knows and it is what the click on a row acts on (§6.3.3); a chat running
    * in a terminal has no driver of ours attached and is `dormant` in every
-   * sense this app can act on, while being the least asleep thing in the list.
+   * sense this app can act on, while being the least idle thing in the list.
    * Overloading `state` with it would arm the wake-on-click path against a
    * process that is already awake.
    *

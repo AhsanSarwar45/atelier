@@ -173,7 +173,7 @@ describe('what a command is read from', () => {
   it('says how a chat that went to sleep left a terminal of ours still running', () => {
     const events = [
       ...ranACommand(ourTerminal({ running: true, exitCode: null })).slice(0, 3),
-      said({ type: 'session.state', state: 'dormant', label: 'Asleep' }),
+      said({ type: 'session.state', state: 'dormant', label: 'Closed' }),
     ];
     const { agents, items } = view(events);
     const { run, outcome } = commandRun(agents[0]!, items, 30);

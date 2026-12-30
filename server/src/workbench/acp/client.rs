@@ -83,6 +83,9 @@ const STALLED_TURN_GRACE: u64 = 25;
 const SUBAGENT_BEGINS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 const SUBAGENT_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(200);
 
+/// How often Stop looks whether everything has ended.
+const STOP_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// How often the progress of a workflow is looked up that the agent does not
 /// tell by itself.
 const WORKFLOW_LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -621,19 +624,12 @@ pub async fn load_history(
     let pinned_collaboration = menu["currentCollaborationMode"]
         .as_str()
         .map(str::to_string);
-    let mut replay = Vec::with_capacity(events.len() + 2);
+    let mut replay = Vec::with_capacity(events.len() + 1);
     replay.push(menu_event(&session.id, menu)?);
     if !events.is_empty() && database.timeline_count(session.id.clone()).await? > 0 {
         replay.push(super::super::provider::reset_event(&session.id)?);
     }
     replay.append(&mut events);
-    replay.push(
-        serde_json::from_value(json!({
-            "type":"session.state", "sessionId":session.id, "seq":0, "at":now(),
-            "state":"dormant", "label":"Asleep"
-        }))
-        .map_err(|error| error.to_string())?,
-    );
     // ACP session/update carries no event timestamp. A historical load must
     // never make an old chat look newly active merely because it was opened.
     // Use the authoritative session/list clock for the entire replay batch.
@@ -662,7 +658,6 @@ pub async fn load_history(
                 permission_mode: pinned_mode,
                 effort: Some(pinned_effort),
                 collaboration_mode: Some(pinned_collaboration),
-                state: Some("dormant".into()),
                 ..SessionPatch::default()
             },
             None,
@@ -869,7 +864,16 @@ enum Control {
         conversations: Vec<String>,
         reply: Reply,
     },
+    /// End the turn and the agent's process, for an agent that does not end
+    /// its turn when it is asked to.
     Cancel {
+        reply: Reply,
+    },
+    /// End everything the agent does and keep its process. `whole` is
+    /// Atelier's own request, which answers when it is done; without it this
+    /// is the protocol's `session/cancel`, which ends the main agent's turn.
+    StopAll {
+        whole: bool,
         reply: Reply,
     },
     /// End the running turn and keep the agent: the protocol's own
@@ -1383,16 +1387,6 @@ pub(in crate::workbench) async fn record_failure(
         .as_ref()
         .map(crate::workbench::provider_messages::standing)
         .unwrap_or(("errored", "Provider unavailable"));
-    let _ = database
-        .update_session(
-            session.id.clone(),
-            SessionPatch {
-                state: Some(state.into()),
-                ..SessionPatch::default()
-            },
-            None,
-        )
-        .await;
     let first = match signal {
         // A new chat that asks to sign in keeps its one card when the message
         // sent to it is refused for the same reason.
@@ -2791,11 +2785,72 @@ impl AcpDriver {
                     quiet_since = std::time::Instant::now();
                     continue;
                 }
+                // It is asked to end the turn first, and ended if it does not.
                 let (reply, _answer) = oneshot::channel();
-                let _ = controls.send(Control::Cancel { reply });
+                let _ = controls.send(Control::Interrupt { reply });
+                tokio::time::sleep(grace).await;
+                if normalizer.lock().await.turn_is_open() {
+                    let (reply, _answer) = oneshot::channel();
+                    let _ = controls.send(Control::Cancel { reply });
+                }
                 return;
             }
         });
+    }
+
+    /// End the turn, every subagent and every background command, and keep the
+    /// agent's process. Answers once nothing runs any more; how long that may
+    /// take is up to who asks for it (`place.rs`), who ends the process then.
+    async fn stop_everything(&self) -> Result<(), String> {
+        let id = &self.session.id;
+        self.permissions.cancel_all().await;
+        self.elicitations.cancel_all().await;
+        self.normalizer.lock().await.halt();
+        let whole = controls_of(self.provider)?.stop_all.yes().is_some();
+        self.control(|reply| Control::StopAll { whole, reply }).await?;
+        let mut cancelled = HashSet::new();
+        loop {
+            let open = self.database.open_agents(id.clone()).await?;
+            let mut over = Vec::new();
+            let mut conversations = Vec::new();
+            {
+                let mut normalizer = self.normalizer.lock().await;
+                for row in open.iter().filter_map(|row| row["id"].as_str()) {
+                    let at_work = normalizer.working(self.provider, row);
+                    let found = whole || !at_work.conversations.is_empty();
+                    // The run of a workflow tells its own end, with how far its
+                    // agents came.
+                    if found && !normalizer.runs_workflow(row) {
+                        over.push(row.to_string());
+                    }
+                    let rows: Vec<String> = std::iter::once(row.to_string()).chain(at_work.below).collect();
+                    normalizer.were_stopped(&rows);
+                    conversations.extend(at_work.conversations.into_iter().filter(|one| cancelled.insert(one.clone())));
+                }
+            }
+            if !conversations.is_empty() {
+                self.control(|reply| Control::CancelSubagents { conversations, reply }).await?;
+            }
+            let running = super::super::status::background_running(&self.database, id, &open).await?;
+            over.retain(|row| !running.contains(row));
+            for row in &over {
+                self.record_agent_control(row, "stopped").await?;
+            }
+            let mut normalizer = self.normalizer.lock().await;
+            // The agent has stopped, and a turn it began itself has no request
+            // whose answer would end it.
+            if normalizer.turn_is_open() && !normalizer.request_is_active(&self.in_flight) {
+                let ended = normalizer.finish_turn(id, self.provider, &json!({"stopReason":"cancelled"}));
+                self.database.append_many(withhold_standing(ended).0).await?;
+            }
+            let turn_over = !normalizer.turn_is_open();
+            drop(normalizer);
+            if turn_over && open.len() == over.len() {
+                (self.reconcile)().await?;
+                return Ok(());
+            }
+            tokio::time::sleep(STOP_LOOK_EVERY).await;
+        }
     }
 
     /// Stop one subagent or workflow whose agent has no request of its own for
@@ -2896,7 +2951,24 @@ impl AcpDriver {
     pub async fn connect(database: ChatDb, session: Session, create: bool, cleared: &Cleared) -> Result<Self, Refusal> {
         let cli = cleared.cli();
         let provider = cli.about().id;
-        let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
+        let launch_time = std::time::Instant::now();
+        // Trust and account selection precede spawn. The provider can load
+        // while we resolve guidance, but receives no requests until it is ready.
+        // Read before the agent starts, so a CLI replaced meanwhile is seen as
+        // newer than what this agent will offer.
+        let cli_build = super::super::provider_build::current(provider);
+        let mut environment = vec![(super::super::memory::CHAT_ENV, session.id.clone())];
+        // Containers the chat creates are labelled with it on the way to the
+        // daemon, so the memory report can charge them to it.
+        environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
+        let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
+            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await
+                .map(|agent| (agent.start(), account)),
+            Err(why) => Err(why.into()),
+        };
+        let cwd = session.cwd.clone();
+        let shared_library = tokio::task::spawn_blocking(move || super::super::library::snapshot(Path::new(&cwd)))
+            .await.map_err(|error| error.to_string())??;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.
         // Where the user turned tasks off, the chat hears nothing of them.
@@ -2922,27 +2994,17 @@ impl AcpDriver {
             database.create_session(session.clone()).await?;
             super::super::provider::append_started(&database, &session, false).await?;
         }
-        let saved_menu = database
-            .steering_menu(session.id.clone())
-            .await
-            .unwrap_or_else(|_| json!({}));
-        let saved_cost = database
-            .token_stats(session.id.clone())
-            .await
-            .ok()
-            .and_then(|stats| stats.cost);
-        // Read before the agent starts, so a CLI replaced meanwhile is seen as
-        // newer than what this agent will offer.
-        let cli_build = super::super::provider_build::current(provider);
-        let mut environment = vec![(super::super::memory::CHAT_ENV, session.id.clone())];
-        // Containers the chat creates are labelled with it on the way to the
-        // daemon, so the memory report can charge them to it.
-        environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
-        let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
-            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await
-                .map(|agent| (agent, account)),
-            Err(why) => Err(why.into()),
+        // A new row has no saved controls or usage to recover.
+        let (saved_menu, saved_cost) = if create {
+            (json!({}), None)
+        } else {
+            let (menu, stats) = tokio::join!(
+                database.steering_menu(session.id.clone()),
+                database.token_stats(session.id.clone()),
+            );
+            (menu.unwrap_or_else(|_| json!({})), stats.ok().and_then(|stats| stats.cost))
         };
+        let setup_ms = launch_time.elapsed().as_millis() as u64;
         let (agent, signed_in) = match started {
             Ok(started) => started,
             Err(refusal) => {
@@ -2988,6 +3050,9 @@ impl AcpDriver {
         task_normalizer.told_by(cli_build);
         task_normalizer.shared_library(&shared_library);
         task_normalizer.seed_usage(task_saved_cost.as_ref());
+        if session.state == "stopped" {
+            task_normalizer.halt();
+        }
         let normalizer = Arc::new(Mutex::new(task_normalizer));
         let driver_normalizer = normalizer.clone();
         let chat_normalizer = normalizer.clone();
@@ -3065,7 +3130,7 @@ impl AcpDriver {
             let client = agent_client_protocol::Client
                 .builder()
                 .on_receive_notification(
-                    async move |notification: UntypedMessage, _connection| {
+                    async move |notification: UntypedMessage, connection| {
                         if elicitation_completed(
                             &completed_elicitations,
                             notification.method(),
@@ -3105,6 +3170,13 @@ impl AcpDriver {
                             .map(str::to_string)
                             .collect();
                         append(&updates_db, events).await?;
+                        // The end of something that was stopped can wake the
+                        // agent. A stopped chat goes on when the user says so.
+                        if updates_normalizer.lock().await.woke_after_stop() {
+                            if let Some(remote) = raw["sessionId"].as_str() {
+                                connection.send_notification(CancelNotification::new(remote.to_string()))?;
+                            }
+                        }
                         if updates_normalizer.lock().await.begins_to_follow(updates_provider) {
                             tokio::spawn(follow_workflows(
                                 updates_normalizer.clone(),
@@ -3219,6 +3291,7 @@ impl AcpDriver {
                             .block_task()
                             .await?;
                         agreed_version(&initialized)?;
+                        let initialized_ms = launch_time.elapsed().as_millis() as u64;
                         let agent_controls = agent_controls(cli, &initialized);
                         let supports_close = initialized
                             .pointer("/agentCapabilities/sessionCapabilities/close")
@@ -3540,7 +3613,6 @@ impl AcpDriver {
                                 task_session.id.clone(),
                                 SessionPatch {
                                     external_id: Some(Some(remote_id.clone())),
-                                    state: (!mid_turn).then(|| "idle".into()),
                                     permission_mode: Some(pinned_mode.clone()),
                                     model: Some(pinned_model.clone()),
                                     effort: Some(pinned_effort.clone()),
@@ -3567,19 +3639,18 @@ impl AcpDriver {
                         // while the session was being set up is in the merge
                         // and in nothing else (bw-rwce.1).
                         let menu = normalizer.lock().await.set_menu(menu);
-                        task_database
-                            .append(menu_event(&task_session.id, menu).map_err(acp_error)?)
-                            .await
-                            .map_err(acp_error)?;
-                        task_database.append(event(json!({
+                        let menu = menu_event(&task_session.id, menu).map_err(acp_error)?;
+                        let pinned = event(json!({
                             "type":"session.pinned", "sessionId":task_session.id, "seq":0, "at":now(),
                             "permissionMode":pinned_mode, "autoApprove":task_session.auto_approve,
                             "model":pinned_model,
                             "effort":pinned_effort, "collaborationMode":pinned_collaboration
-                        }))?).await.map_err(acp_error)?;
+                        }))?;
+                        task_database.append_many(vec![menu, pinned]).await.map_err(acp_error)?;
                         if !mid_turn {
                             ready_reconcile().await.map_err(acp_error)?;
                         }
+                        tracing::info!(provider, setup_ms, initialized_ms, ready_ms = launch_time.elapsed().as_millis() as u64, "ACP launch");
                         if let Some(ready) = ready.lock().await.take() {
                             let _ = ready.send(Ok(remote_id.clone()));
                         }
@@ -3671,8 +3742,26 @@ impl AcpDriver {
                                         .map_err(|error| error.to_string());
                                     let _ = reply.send(answer);
                                 }
+                                Control::StopAll { whole, reply } => {
+                                    let result = if whole {
+                                        connection
+                                            .send_request(UntypedMessage::new(
+                                                "_atelier/session/stop-all",
+                                                json!({"sessionId":remote_id}),
+                                            )?)
+                                            .block_task()
+                                            .await
+                                            .map_err(|error| error.to_string())
+                                    } else {
+                                        connection
+                                            .send_notification(CancelNotification::new(remote_id.clone()))
+                                            .map(|_| json!({"ok":true}))
+                                            .map_err(|error| error.to_string())
+                                    };
+                                    let _ = reply.send(result);
+                                }
                                 Control::Cancel { reply } => {
-                                    // Stop owns the connection's end; it never depends on
+                                    // This owns the connection's end; it never depends on
                                     // the outstanding prompt responding to cancellation,
                                     // and waits for an agent only as long as `let_go` does.
                                     // Dropping the ACP connection cancels its tasks and
@@ -3690,8 +3779,7 @@ impl AcpDriver {
                                     break;
                                 }
                                 Control::Interrupt { reply } => {
-                                    // Stop's notification without Stop's
-                                    // break. The agent answers the open
+                                    // The agent answers the open
                                     // `session/prompt` with `cancelled`, the
                                     // turn settles as any other does, and the
                                     // same connection takes the next prompt.
@@ -3920,16 +4008,13 @@ impl AcpDriver {
             // The connection and all its notification/prompt tasks have finished.
             // Persist the ending last, so no late result can overwrite it.
             if let Some(reply) = stop_reply.lock().await.take() {
-                let mut events = stopped_normalizer.lock().await.finish_turn(
+                let (events, _) = withhold_standing(stopped_normalizer.lock().await.finish_turn(
                     &stopped_session.id, provider, &json!({"stopReason":"cancelled"}),
-                );
-                if let Some(last) = events.last_mut() {
-                    last.fields.insert("state".into(), json!("stopped"));
-                    last.fields.insert("label".into(), json!("Stopped"));
-                }
+                ));
                 let result = stopped_database.append_many(events).await
                     .map(|_| json!({"ok":true,"detached":true}));
                 let _ = reply.send(result);
+                let _ = ended_send.send(Ok(json!({"detached":true})));
                 return;
             }
             // Read before it is stringified: `Display` for an ACP error prints
@@ -4015,9 +4100,16 @@ impl AcpDriver {
     /// What the chats, skills, diffs and tasks a message names are, looked up
     /// now (`references.rs`). Chats come from this app's own store; diffs from
     /// git in the chat's own checkout.
-    async fn references_block(&self, text: &str) -> Option<String> {
+    ///
+    /// `from` is who sent it, when not the user. A notice of Atelier's own may
+    /// quote `@merge`, such as in a task's title, without anyone asking for a
+    /// merge; only the user's words and requests passed on to the chat do.
+    async fn references_block(&self, text: &str, from: &Value) -> Option<String> {
         use crate::workbench::references::{self, Kind, Looked};
-        let found = references::find(text);
+        let mut found = references::find(text);
+        if from.is_object() && from["asks"] != true {
+            found.retain(|reference| reference.kind != Kind::Merge);
+        }
         if found.iter().all(|reference| reference.run) {
             return None;
         }
@@ -4091,10 +4183,15 @@ impl AcpDriver {
         if found.iter().any(|reference| reference.kind == Kind::Audit && !reference.run) {
             looked.audit_slugs = references::audit_slugs(text);
         }
-        if found.iter().any(|reference| reference.kind == Kind::Merge && !reference.run) {
-            let named = crate::workbench::tasks::switch::merge_branch_for(Path::new(&self.session.project_path));
-            let facts = crate::workbench::tasks::git::merge_facts(Path::new(&self.session.cwd), named.as_deref()).await;
-            looked.merge = Some(crate::workbench::tasks::git::merge_instructions(&facts));
+        // Where tasks are off `@merge` is plain words (`references::block`).
+        if !self.shared_library.tasks_off && found.iter().any(|reference| reference.kind == Kind::Merge && !reference.run) {
+            let session = &self.session;
+            looked.merge = Some(
+                crate::workbench::merge_request::mentioned(
+                    &self.database, &session.id, &session.project_id, Path::new(&session.project_path), Path::new(&session.cwd),
+                )
+                .await,
+            );
         }
         references::block(&found, &looked, &self.shared_library)
     }
@@ -4118,7 +4215,7 @@ impl AcpDriver {
                     content.push(ContentBlock::Text(TextContent::new(block)));
                 }
                 if !native_command {
-                    if let Some(block) = self.references_block(typed).await {
+                    if let Some(block) = self.references_block(typed, command.at("from")).await {
                         content.push(ContentBlock::Text(TextContent::new(block)));
                     }
                     if let Some(block) = team_notes_block(command) {
@@ -4250,9 +4347,7 @@ impl AcpDriver {
                 self.control(|reply| Control::StopMain { reply }).await
             }
             CommandKind::SessionStop => {
-                self.permissions.cancel_all().await;
-                self.elicitations.cancel_all().await;
-                let result = self.control(|reply| Control::Cancel { reply }).await?;
+                self.stop_everything().await?;
                 if let Some(message_id) = command
                     .fields
                     .get("retractMessageId")
@@ -4268,7 +4363,7 @@ impl AcpDriver {
                         )
                         .await?;
                 }
-                Ok(result)
+                Ok(json!({"ok":true}))
             }
             CommandKind::SessionAutoApprove => {
                 let on = command
@@ -4420,15 +4515,6 @@ impl AcpDriver {
             CommandKind::SessionClose => {
                 self.permissions.cancel_all().await;
                 self.elicitations.cancel_all().await;
-                self.database
-                    .append(
-                        serde_json::from_value(json!({
-                            "type":"session.state", "sessionId":self.session.id,
-                            "seq":0, "at":now(), "state":"dormant", "label":"Asleep"
-                        }))
-                        .map_err(|error| error.to_string())?,
-                    )
-                    .await?;
                 Ok(json!({"ok":true}))
             }
             _ => Err("command is not supported by the ACP transport".into()),
@@ -5210,7 +5296,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = test_session("idle");
-        database.create_session(session.clone()).await.unwrap();
+        database.create_as_it_is(session.clone()).await;
 
         // What the adapter actually answers when nobody is signed in: the ACP
         // code for it, and a message too terse for any phrase-matcher to read.
@@ -5249,7 +5335,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = test_session("idle");
-        database.create_session(session.clone()).await.unwrap();
+        database.create_as_it_is(session.clone()).await;
 
         let refused = agent_client_protocol::Error::internal_error().data(serde_json::json!({
             "details":"Unable to validate model: OAuth refresh token is no longer valid; run /login to re-authenticate"
@@ -6152,7 +6238,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_close_persists_the_same_dormant_event_as_an_already_sleeping_chat() {
+    async fn a_chat_whose_agent_was_closed_reads_as_closed() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let session = Session {
@@ -6216,12 +6302,8 @@ mod tests {
                 .state,
             "dormant"
         );
-        let events = database.events_since("chat-1".into(), 0).await.unwrap();
-        assert!(events.iter().any(|event| {
-            event.kind == super::super::super::protocol::EventKind::SessionState
-                && event.fields["state"] == "dormant"
-                && event.fields["label"] == "Asleep"
-        }));
+        let status = database.session_status("chat-1".into()).await.unwrap().unwrap();
+        assert_eq!((&status["state"], &status["label"]), (&json!("dormant"), &json!("Closed")));
     }
 
     #[test]

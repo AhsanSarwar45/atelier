@@ -34,11 +34,11 @@ import { sendCommand } from '@/workbench/use-session';
 const MID_TURN: readonly SessionState[] = ['starting', 'thinking', 'streaming', 'running_tool', 'waiting_permission', 'compacting'];
 
 /**
- * A worker whose process is closed: drawn behind the "asleep" toggle. A
- * stopped or failed worker keeps its process, and its memory, until it is
- * closed, so it stays in the list with the ones still loaded.
+ * A worker without a process: drawn behind the "closed" toggle. A stopped
+ * worker keeps its process, and its memory, until it is closed, so it stays in
+ * the list.
  */
-const asleep = (row: RestoreRow) => row.state === 'dormant';
+const isClosed = (row: RestoreRow) => row.state === 'dormant';
 
 /** The project's chats, read once per chat opened and again when one of its workers changes. */
 function useProjectRows(projectId: string, projectPath: string, sessionId: string, liveKey: string): RestoreRow[] {
@@ -169,7 +169,7 @@ function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: numbe
       label={row.name}
       openLabel={`Open ${row.name}`}
       onOpen={() => onOpen(id)}
-      quiet={asleep(row)}
+      quiet={isClosed(row)}
       state={state}
       stats={
         <>
@@ -199,7 +199,7 @@ function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: numbe
                 }}
               />
             )}
-            {/* The chat list's own close: the process goes, the chat stays, asleep. */}
+            {/* The chat list's own close: the process goes, the chat stays. */}
             {canClose(row) && <CardAction label="Close chat" icon={Power} testId="worker-close" onClick={() => onClose(row)} />}
           </CardActions>
         ) : undefined
@@ -209,8 +209,8 @@ function WorkerCard({ row, now, onOpen, onClose }: { row: RestoreRow; now: numbe
 }
 
 export function WorkersList({ workers, onOpen }: { workers: RestoreRow[]; onOpen: (id: string) => void }) {
-  const live = workers.filter((row) => !asleep(row));
-  const finished = workers.filter(asleep);
+  const live = workers.filter((row) => !isClosed(row));
+  const finished = workers.filter(isClosed);
   const now = useNow(workers.some((row) => MID_TURN.includes(row.state)));
   const [closing, setClosing] = useState<RestoreRow | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -220,7 +220,7 @@ export function WorkersList({ workers, onOpen }: { workers: RestoreRow[]; onOpen
         testId="workers-list"
         live={live}
         finished={finished}
-        finishedWord="asleep"
+        finishedWord="closed"
         keyOf={(row) => row.sessionId!}
         draw={(row) => <WorkerCard key={row.sessionId} row={row} now={now} onOpen={onOpen} onClose={setClosing} />}
       />

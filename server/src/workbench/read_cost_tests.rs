@@ -131,7 +131,7 @@ fn finding_a_long_chats_unfinished_tools_reads_a_few_pages() {
     let store = Store::open(&chats).unwrap();
     a_long_chat(&store, "long", LONG_CHAT);
     drop(store);
-    let reader = Store::open_reader(&chats).unwrap();
+    let reader = Store::open_reader(&chats, Default::default()).unwrap();
     let (unfinished, pages) = reader.pages_read(|| reader.unfinished_tools("long").unwrap());
     assert_eq!(unfinished, ["running"]);
     println!("finding unfinished tools read {pages} pages");

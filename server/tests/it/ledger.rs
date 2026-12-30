@@ -19,7 +19,7 @@ use atelier::workbench::{
     actor::ChatDb,
     protocol::Command,
     registry::{DriverFuture, LaunchFuture, LaunchedSession, ProviderDriver, RegistryPaths, SessionFactory, WorkbenchRegistry},
-    store::{Session, SessionPatch},
+    store::Session,
 };
 use axum::body::Body;
 use http_body_util::BodyExt;
@@ -396,7 +396,17 @@ async fn event(fixture: &Fixture, value: Value) {
     fixture.state.database().append(event).await.unwrap();
 }
 
+/// Start the agent of chat `id`, if it has none: only a running agent says
+/// what its chat is doing.
+async fn wake(fixture: &Fixture, id: &str) {
+    if !fixture.state.registry().has_driver(id).await {
+        let (status, answer) = post(fixture, "/command", json!({"type": "session.resume", "sessionId": id})).await;
+        assert_eq!(status, 200, "chat {id} did not start: {answer}");
+    }
+}
+
 async fn goes(fixture: &Fixture, id: &str, states: &[&str]) {
+    wake(fixture, id).await;
     for state in states {
         event(fixture, json!({"type": "session.state", "sessionId": id, "seq": 0, "at": "2026-12-01T00:00:01.000Z", "state": state})).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -411,8 +421,9 @@ async fn says(fixture: &Fixture, id: &str, message: &str, text: &str) {
 }
 
 async fn mid_turn(fixture: &Fixture, id: &str) {
-    let patch = SessionPatch { state: Some("streaming".into()), ..Default::default() };
-    fixture.state.database().update_session(id.to_string(), patch, None).await.unwrap();
+    wake(fixture, id).await;
+    let event = json!({"type": "session.state", "sessionId": id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(), "state": "streaming", "label": ""});
+    fixture.state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
 }
 
 /// Watcher `watcher`'s runs on chat `session`, waiting up to `wait_ms` for at least `least`.

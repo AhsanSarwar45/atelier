@@ -25,8 +25,8 @@ test('chat selection does not wait for navigation and a cached chat needs no res
   db.exec('PRAGMA busy_timeout=5000');
   const at = '2026-10-27T09:00:00Z';
   for (const id of ids) {
-    db.prepare(`INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at, last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, 'claude', project.id, fixture, fixture, 'default', id, 'dormant', 'app', at, at, at);
+    db.prepare(`INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, origin, created_at, last_active_at, last_spoke_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, 'claude', project.id, fixture, fixture, 'default', id, 'app', at, at, at);
     const put = db.prepare('INSERT INTO event (session_id,seq,at,type,json) VALUES (?,?,?,?,?)');
     db.exec('BEGIN');
     for (let n = 0; n < 1000; n++) {

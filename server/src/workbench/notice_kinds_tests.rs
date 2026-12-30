@@ -39,7 +39,7 @@ impl Board {
             "createdAt": WHEN, "lastActiveAt": WHEN,
         });
         chat.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-        self.chats.create_session(serde_json::from_value::<Session>(chat).unwrap()).await.unwrap();
+        self.chats.create_as_it_is(serde_json::from_value::<Session>(chat).unwrap()).await;
     }
 
     async fn says(&self, event: Value) {

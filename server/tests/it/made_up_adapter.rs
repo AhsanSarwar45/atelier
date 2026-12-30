@@ -35,7 +35,7 @@ fn serve() {
     let mut providers = ADAPTERS.to_vec();
     providers.extend([&MadeUp as &dyn CliAdapter, &Bare]);
     provider_cli::install(providers).unwrap();
-    atelier::app::run(atelier::app::serve(false));
+    atelier::app::run(atelier::app::serve(|_| None, false));
 }
 
 /// Its program is all a chat needs: it speaks ACP itself.
@@ -117,6 +117,7 @@ impl CliAdapter for MadeUp {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
             stop_main: Support::No("Made Up has no subagents."),
+            stop_all: Support::No("Made Up has no subagents."),
             stop_subagent: Support::No("Made Up has no subagents."),
             context_breakdown: Support::No("Made Up does not say what fills the context."),
             always_allow: Support::No("Made Up asks every time."),
@@ -550,6 +551,7 @@ impl CliAdapter for Bare {
         Controls {
             steer: Support::No("Bare takes one message at a time."),
             stop_main: Support::No("Bare has no subagents."),
+            stop_all: Support::No("Bare has no subagents."),
             stop_subagent: Support::No("Bare has no subagents."),
             context_breakdown: Support::No("Bare does not say what fills the context."),
             always_allow: Support::No("Bare asks every time."),

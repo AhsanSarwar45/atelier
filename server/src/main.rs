@@ -4,6 +4,8 @@
 //! behind them. The one name the product answers to lives in `identity.rs`,
 //! and bringing the server up in `app.rs`.
 
+mod screens;
+
 use atelier::{app, command_line, identity, needs, reachable, rules, service};
 
 use std::env;
@@ -50,7 +52,7 @@ async fn run() {
     }
 
     match asked {
-        command_line::Ask::Run { open_browser } => app::serve(open_browser).await,
+        command_line::Ask::Run { open_browser } => app::serve(screens::get, open_browser).await,
         command_line::Ask::Help => print!("{}", command_line::help()),
         // Having the computer start it is one command, and taking that back
         // off is one command, so nobody edits a service file manually

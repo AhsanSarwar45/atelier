@@ -826,7 +826,7 @@ impl CodexNormalizer {
         {
             events.push(event(
                 "session.state",
-                [("state", json!("dormant")), ("label", json!("Asleep"))],
+                [("state", json!("dormant")), ("label", json!("Closed"))],
             ));
         } else if row["type"] == "turn_context" {
             let mode = payload["approval_policy"]

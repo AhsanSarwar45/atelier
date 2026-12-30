@@ -79,6 +79,8 @@ export interface ChangesFrame {
 
 /** Told about one chat: the conversation as it stands, then the live tail. */
 interface ChatListener {
+  syncing?: () => void;
+  current?: () => void;
   snapshot: (data: string) => void;
   event: (data: string) => void;
   /** Snapshot construction failed; the server is retrying it in place. */
@@ -397,6 +399,10 @@ function heard(raw: string): void {
       if (chat) chats.get(chat)?.forEach((c) => c.event(said));
       return;
     }
+    case 'chat.current': {
+      if (frame.scope) chats.get(frame.scope)?.forEach((c) => c.current?.());
+      return;
+    }
     case 'chat.snapshot': {
       const chat = frame.scope;
       if (chat) chats.get(chat)?.forEach((c) => c.snapshot(said));
@@ -469,6 +475,7 @@ function open(): void {
   asked = want;
   const socket = new WebSocket(wire(want));
   source = socket;
+  chats.forEach((listeners) => listeners.forEach((c) => c.syncing?.()));
 
   // Frames are handed on strictly in the order they arrived; see `readFrame`.
   let inOrder = settled;
