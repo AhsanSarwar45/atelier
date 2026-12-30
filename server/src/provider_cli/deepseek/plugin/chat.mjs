@@ -280,16 +280,8 @@ export class Chat {
       // Until then a stop ends whatever starts.
       await this.stopping;
       const message = await this.message(blocks);
-      const text = spoken(blocks);
-      const isCommand = await this.isCommand(text);
-      try {
-        await this.accepts(message, await this.routed());
-      } catch (refusal) {
-        // The chat shows it as sent, so it is read with the next message.
-        if (!isCommand) this.agent.inject(message);
-        throw refusal;
-      }
-      if (!isCommand || !(await this.command(turn, text, message.content))) {
+      await this.accepts(message, await this.routed());
+      if (!(await this.command(turn, spoken(blocks), message.content))) {
         turn.message = message;
         this.waitingFirst();
         if (turn.cancelling) this.agent.inject(message);
@@ -351,14 +343,10 @@ export class Chat {
     return { stopReason, usage: acpUsage(this.main.spent()) };
   }
 
-  /** Whether a message starts with a command of dsh's own. */
-  async isCommand(text) {
-    const name = /^\/([\w-]+)/.exec(text)?.[1];
-    return Boolean(name) && (await this.commands()).some((one) => one.name === name);
-  }
-
-  /** Run such a command. The answer is whether dsh knew it. */
+  /** A message that starts with a command of dsh's own runs it. */
   async command(turn, text, content) {
+    const name = /^\/([\w-]+)/.exec(text)?.[1];
+    if (!name || !(await this.commands()).some((one) => one.name === name)) return false;
     if (turn.cancelling) return true;
     const stopped = new AbortController();
     void turn.stopped.then(() => stopped.abort());
@@ -424,10 +412,10 @@ export class Chat {
     return createUserMessage({ content: await heard(this.ctx, blocks), source: ATELIER });
   }
 
-  /** Refuses a message that the chosen model cannot be sent. */
+  /** Refuses a message that the chosen model cannot be sent. It is not kept, because the user sends it again. */
   async accepts({ content }, choice) {
     const why = await unreadable(this.ctx, choice, content);
-    if (why) throw new Refused(INVALID, `${why} Choose another model, then continue.`);
+    if (why) throw new Refused(INVALID, `${why} Choose another model, then send it again.`);
   }
 
   async steer(blocks) {

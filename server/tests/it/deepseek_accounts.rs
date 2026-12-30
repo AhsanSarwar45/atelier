@@ -141,9 +141,9 @@ async fn a_sign_in_in_the_browser_without_a_connection_says_so() {
     assert!(said.ends_with("API key\n\nDeepSeek could not be reached. Check the network connection."), "and nothing between them: {said}");
 }
 
-/// The chat shows the message as sent, so the agent reads it once the user is back.
+/// The chat tells the user to send it again after the sign-in.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_sent_while_signed_out_is_read_after_the_sign_in() {
+async fn a_message_sent_while_signed_out_is_read_once_when_it_is_sent_again() {
     let app = app().await;
     let mut chat = app.chat().await;
     chat.send("SCENE-HELLO").await;
@@ -153,12 +153,13 @@ async fn a_message_sent_while_signed_out_is_read_after_the_sign_in() {
         chat.send(text).await;
         of_type(&chat.rest().await, "provider.message").iter().any(|event| event["signal"]["kind"] == "authentication")
     };
-    eventually("the program sees the sign-out", async || refused(&mut chat, "SCENE-RECALL marzipan").await).await;
+    eventually("the program sees the sign-out", async || refused(&mut chat, "SCENE-HELLO").await).await;
+    assert!(refused(&mut chat, "SCENE-HELLO marzipan").await);
     app.sign_in_with_key("system", FIRST).await;
-    chat.send("SCENE-HELLO").await;
+    chat.send("SCENE-HELLO marzipan").await;
     chat.rest().await;
     let read = app.service.heard("HELLO").pop().unwrap()["messages"].to_string();
-    assert!(read.contains("marzipan"), "{read}");
+    assert_eq!(read.matches("marzipan").count(), 1, "{read}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

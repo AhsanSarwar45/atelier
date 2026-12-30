@@ -568,22 +568,23 @@ async fn an_image_reaches_the_agent() {
     assert!(heard[0]["messages"].to_string().contains("\"type\":\"image\""), "{}", heard[0]["messages"]);
 }
 
-/// The chat shows the message as sent, so it has to reach the next model.
+/// The refusal says to send it again, so the refused one must not be read as well.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_image_for_a_model_that_reads_none_is_read_by_the_next_model() {
+async fn an_image_that_was_refused_is_read_once_when_it_is_sent_again() {
     let app = app().await;
     let mut chat = app.chat().await;
     chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
-    chat.command("prompt.send", json!({"text": "SCENE-RECALL the unread one", "images": [image()]})).await;
+    let with_an_image = json!({"text": "SCENE-HELLO look at this", "images": [image()]});
+    chat.command("prompt.send", with_an_image.clone()).await;
     let said = why(&mut chat).await;
-    assert!(said.contains("DeepSeek-V4-Pro cannot read images."), "{said}");
+    assert!(said.contains("DeepSeek-V4-Pro cannot read images. Choose another model, then send it again."), "{said}");
     chat.rest().await;
-    assert!(app.service.heard("RECALL").is_empty(), "it is not asked");
+    assert!(app.service.heard("HELLO").is_empty(), "the model is not asked");
     chat.command("session.model", json!({"model": "deepseek-flash"})).await;
-    chat.send("SCENE-HELLO the last one").await;
-    reads(&app, &mut chat, &["the unread one", "the last one"]).await;
-    let read = app.service.heard("HELLO").pop().unwrap();
-    assert!(read["messages"].to_string().contains("\"type\":\"image\""), "{}", read["messages"]);
+    chat.command("prompt.send", with_an_image).await;
+    chat.rest().await;
+    let read = app.service.heard("HELLO").pop().unwrap()["messages"].to_string();
+    assert_eq!((read.matches("look at this").count(), read.matches("\"type\":\"image\"").count()), (1, 1), "{read}");
 }
 
 /// DeepSeek refuses the whole conversation when a model that reads no images gets one.

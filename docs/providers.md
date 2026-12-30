@@ -158,8 +158,8 @@ DeepSeek account.
 - **Balance:** the usage page and the composer show the balance in place of usage
   limits, and the usage page links to where you top it up. When it is used up, the
   chat stops with the same link.
-- **Images:** DeepSeek-V4-Pro cannot read images. A message with one is refused,
-  and is read with your next message after you choose another model.
+- **Images:** DeepSeek-V4-Pro cannot read images and refuses a message with one.
+  Choose another model and send it again.
 - **Retries:** when DeepSeek is busy or the connection is lost, a request is sent
   again up to 5 times. The chat shows each retry. Commit messages, summaries and
   chat names are retried too.
