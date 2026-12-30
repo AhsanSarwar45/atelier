@@ -36,8 +36,8 @@ impl WorkbenchRegistry {
             PlanAnswer::Approved => {
                 let planning = session.permission_mode == by_message.mode;
                 if planning {
-                    let account = self.profiles.chat_dir(&session.provider, session.profile.as_deref());
-                    let mode = mode_after_the_plan(cli, &account, Path::new(&session.project_path), by_message.mode);
+                    let starting = self.profiles.for_chat(&session.provider, session.profile.as_deref(), Path::new(&session.project_path));
+                    let mode = mode_after_the_plan(cli, starting.and_then(|starting| starting.permission_mode), by_message.mode);
                     self.set_mode(session_id, &mode).await?;
                 }
                 if let Err(error) = self.send_answer(session_id, by_message.approved, "You approved the plan").await {
@@ -68,10 +68,9 @@ impl WorkbenchRegistry {
 
 /// The mode an approved plan is carried out in: the one new chats of this
 /// account start in, unless that is the planning mode too or takes a restart.
-fn mode_after_the_plan(cli: &dyn CliAdapter, account: &Path, project: &Path, planning: &str) -> String {
+fn mode_after_the_plan(cli: &dyn CliAdapter, starting: Option<String>, planning: &str) -> String {
     let modes = cli.modes();
-    cli.defaults().yes()
-        .and_then(|defaults| defaults.for_chat(account, project).permission_mode)
+    starting
         .filter(|mode| mode != planning)
         .filter(|mode| modes.find(mode).is_some_and(|mode| matches!(mode.by, ModeBy::Request(_))))
         .unwrap_or_else(|| modes.start.to_string())

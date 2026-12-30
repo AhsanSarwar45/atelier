@@ -42,6 +42,10 @@ impl Defaults for DeepSeek {
             .then_some("DeepSeek would then run every command without asking, in every new chat. Choose this mode in the chat instead.")
     }
 
+    fn mode_is_for_every_chat(&self, _: &str) -> bool {
+        false
+    }
+
     fn asks_less(&self, _: &Path, _: &str) -> Option<&'static str> {
         None
     }

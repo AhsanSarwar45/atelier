@@ -10,13 +10,18 @@
  * The command route selects nothing the user can see and never takes focus,
  * so a dialog's focus trap cannot undo it and the user's own selection is
  * put back afterwards.
+ *
+ * Inside the Android app the app writes to the phone's clipboard, which needs
+ * neither a secure page nor a click.
  */
 
 import { toast } from '@/hooks/use-toast';
+import { copyWithAndroidApp } from '@/workbench/android-app';
 
 /** Put `text` on the clipboard. Resolves to whether the browser took it. */
 export async function copyText(text: string): Promise<boolean> {
   if (typeof window === 'undefined') return false;
+  if (copyWithAndroidApp(text)) return true;
   // Where the API is missing the command runs before any await, while the
   // click that asked for it still counts as the user's gesture.
   if (!navigator.clipboard?.writeText) return copyByCommand(text);
@@ -40,6 +45,7 @@ export async function copyText(text: string): Promise<boolean> {
  */
 export async function copyRich(text: string, html: string): Promise<boolean> {
   if (typeof window === 'undefined') return false;
+  if (copyWithAndroidApp(text, html)) return true;
   if (copyByCommand(text, html)) return true;
   if (!navigator.clipboard) return false;
   if (!navigator.clipboard.write || typeof ClipboardItem === 'undefined') return copyText(text);

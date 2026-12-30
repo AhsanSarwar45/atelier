@@ -57,6 +57,9 @@ export type Control =
   /** A table of name → value strings. */
   | { kind: 'map' };
 
+/** What new chats on an account start with. */
+export type DefaultKind = 'model' | 'effort' | 'permission';
+
 export interface SettingDef {
   key: string;
   label: string;
@@ -69,7 +72,7 @@ export interface SettingDef {
    * not hold it as a value of its own, such as a model and its effort in one
    * key. It is then read and saved with the `provider-defaults` commands.
    */
-  default?: 'model' | 'effort';
+  default?: DefaultKind;
 }
 
 export interface SettingGroupDef {

@@ -22,6 +22,10 @@ const schema: ProviderSchema = {
           settings: [
             { key: 'model', label: 'Model', description: '', control: { kind: 'choice', choices: [], plus: 'models' }, default: 'model' },
             { key: 'effort', label: 'Effort', description: '', control: { kind: 'choice', choices: [], plus: 'efforts' }, default: 'effort' },
+            {
+              key: 'mode', label: 'Starting mode', description: '', default: 'permission',
+              control: { kind: 'choice', choices: [{ value: 'ask', label: 'Ask' }, { value: 'never-ask', label: 'Never ask' }] },
+            },
           ],
         },
       ],
@@ -38,7 +42,7 @@ const efforts = [
 ];
 const ofBig = [efforts[0]];
 
-let saved: { model: string | null; effort: string | null };
+let saved: { model: string | null; effort: string | null; permissionMode?: string | null };
 let written: unknown[];
 
 beforeEach(() => {
@@ -51,11 +55,12 @@ beforeEach(() => {
     }
     if (type === 'provider-defaults.write') {
       written.push({ kind, value });
-      if (kind === 'effort') saved.effort = value;
+      if (kind === 'permission') saved.permissionMode = value;
+      else if (kind === 'effort') saved.effort = value;
       else saved = value ? { model: models.find((row) => row.value === value)!.displayName, effort: 'high' } : { model: null, effort: null };
     }
     const row = models.find((model) => model.displayName === saved.model) ?? models[0];
-    return new Response(JSON.stringify({ ...saved, permissionMode: null, defaultModel: { ...row, resolvedModel: row.value } }));
+    return new Response(JSON.stringify({ permissionMode: null, ...saved, defaultModel: { ...row, resolvedModel: row.value } }));
   });
 });
 afterEach(() => {
@@ -116,5 +121,19 @@ it('saves a choice as the default, and takes it back', async () => {
   expect(written).toEqual([
     { kind: 'model', value: 'small-4' },
     { kind: 'model', value: null },
+  ]);
+});
+
+it('shows and saves the permission mode of new chats', async () => {
+  saved = { model: null, effort: null, permissionMode: 'never-ask' };
+  draw();
+  await waitFor(async () => expect(await setting('Starting mode')).toHaveTextContent('Never ask'));
+  await pick('Starting mode', 'Ask');
+  await waitFor(async () => expect(await setting('Starting mode')).toHaveTextContent('Ask'));
+  await pick('Starting mode', 'Provider default');
+  await waitFor(async () => expect(await setting('Starting mode')).toHaveTextContent('Provider default'));
+  expect(written).toEqual([
+    { kind: 'permission', value: 'ask' },
+    { kind: 'permission', value: null },
   ]);
 });

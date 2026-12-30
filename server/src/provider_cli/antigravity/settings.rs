@@ -121,11 +121,13 @@ impl Defaults for Antigravity {
         })
     }
 
-    /// Its settings can save it only for every chat at once, also for one in
-    /// a mode that asks.
-    fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
-        (kind == "permission" && MODES.full_access_mode() == Some(value))
-            .then_some("Antigravity CLI would then ask for no permission in any chat. Choose this mode in the chat instead.")
+    fn refuses(&self, _kind: &str, _value: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// `always-proceed` holds also for the chats in a mode that asks.
+    fn mode_is_for_every_chat(&self, mode: &str) -> bool {
+        MODES.full_access_mode() == Some(mode)
     }
 
     fn asks_less(&self, account: &Path, mode: &str) -> Option<&'static str> {
@@ -221,14 +223,14 @@ mod tests {
         }
     }
 
-    /// A default of it would also silence the chats in the other modes.
+    /// Every mode can be the default. The settings file could hold the one that
+    /// never asks only for the chats in the other modes too.
     #[test]
-    fn the_mode_that_never_asks_is_no_default() {
-        assert!(Antigravity.refuses("permission", "skip-permissions").is_some());
-        for mode in MODES.known.iter().filter(|mode| mode.asks != Asks::Never) {
+    fn only_the_mode_that_never_asks_is_kept_out_of_the_settings_file() {
+        for mode in MODES.known {
             assert_eq!(Antigravity.refuses("permission", mode.id), None, "{}", mode.id);
+            assert_eq!(Antigravity.mode_is_for_every_chat(mode.id), mode.asks == Asks::Never, "{}", mode.id);
         }
-        assert_eq!(Antigravity.refuses("effort", "high"), None);
     }
 
     #[test]
