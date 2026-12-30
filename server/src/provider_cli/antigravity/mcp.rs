@@ -50,6 +50,17 @@ impl Mcp for Antigravity {
         Ok(entries(root.get("mcpServers")).map(|(id, config)| server(id, place, &path, config)).collect())
     }
 
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        let mut servers = self.defined(&site.of_account())?;
+        servers.extend(plugins::servers(site));
+        Ok(servers)
+    }
+
+    /// It has no setting for one chat.
+    fn leave_out(&self, _: &[Server]) -> Option<Value> {
+        None
+    }
+
     /// A remote server's address is `serverUrl`, and there is no `type`: what
     /// is there says how it is reached.
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {

@@ -27,17 +27,17 @@ export function target(tool) {
   return server && { server: known.get(server).name, method: tool.slice(`mcp__${server}__`.length) };
 }
 
-/** Whether a tool is from a server the user added, and not one of Atelier's. */
+/** Whether a tool is from a server or a connector the user added, and not one of Atelier's own. */
 export const isUsers = (tool) => known.get(serverOf(tool))?.users ?? false;
 
 export const isMcp = (tool) => tool.startsWith('mcp__');
 
 const pairs = (list) => Object.fromEntries((list ?? []).map(({ name, value }) => [name, value]));
 
-/** A server as the protocol sends it. */
+/** A server as the protocol sends it. One with an address is a connector of the user's. */
 const sent = (server) =>
   server.url
-    ? { name: server.name, url: server.url, headers: pairs(server.headers) }
+    ? { name: server.name, url: server.url, headers: pairs(server.headers), users: true }
     : { name: server.name, command: server.command, args: server.args ?? [], env: pairs(server.env) };
 
 /** The servers in `mcp.json`, which `mcp.rs` writes. */

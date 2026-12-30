@@ -73,7 +73,7 @@ function ProjectTabs() {
   // The address decides which tab is showing and which chat is drawn in it, so
   // both survive a link, a fresh tab and the Back button
   // (docs/designs/app-shell.md §1.7).
-  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, find, retired } = whereFrom(params);
+  const { id: projectId, tab: addressTab, chat: openChat, file: openFile, line: openLine, task: openTask, view: tasksView, grid: openGrid, cell: openCell, settings: openSettings, ptab, pitem, connector, find, retired } = whereFrom(params);
   const { project, error: projectError, refetch } = useProject(projectId);
   // Where the user turned tasks off there is no Tasks tab, and an address
   // that names it opens the chat.
@@ -222,7 +222,7 @@ function ProjectTabs() {
             // The list, not the first section: on a phone the list is the
             // screen settings open on, and a wide screen shows the first
             // section beside it anyway.
-            onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, find: null })}
+            onClick={() => goSettings({ settings: 'list', ptab: null, pitem: null, connector: null, find: null })}
           >
             <EllipsisVertical className="h-4 w-4 opacity-100" />
           </Button>
@@ -332,11 +332,13 @@ function ProjectTabs() {
             tab={ptab}
             item={pitem}
             find={find}
-            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null, find: null })}
-            onHit={(hit) => goSettings({ settings: hit.page, ptab: hit.tab ?? null, pitem: null, find: hit.find ?? null })}
-            onTab={(id, item) => confirmClose(() => goSettings({ ptab: id, pitem: item ?? null, find: null }))}
+            onOpen={(id) => goSettings({ settings: id ?? 'list', ptab: null, pitem: null, connector: null, find: null })}
+            onHit={(hit) => goSettings({ settings: hit.page, ptab: hit.tab ?? null, pitem: null, connector: null, find: hit.find ?? null })}
+            onTab={(id, item) => confirmClose(() => goSettings({ ptab: id, pitem: item ?? null, connector: null, find: null }))}
             onItem={(item) => goSettings({ pitem: item, find: null })}
-            backHref={addressWith(params, { settings: null, ptab: null, pitem: null, find: null })}
+            connector={connector}
+            onConnector={(id) => goSettings({ connector: id, find: null })}
+            backHref={addressWith(params, { settings: null, ptab: null, pitem: null, connector: null, find: null })}
             backSteps={() => stepsOut((url) => !url.searchParams.has('settings'), settingsPushes.current)}
             onUpdated={refetch}
           />

@@ -13,10 +13,11 @@ import { providerInfo, providerList, providerName, providersThatCan, type Provid
 const PROVIDER = '{provider}';
 
 /** What a provider's settings page changes, as the server says it (controls.rs `on_the_page`). */
-function onThePage({ can }: ProviderInfo): string {
+function onThePage({ can }: ProviderInfo, ofProject: boolean): string {
   const parts = [
     can.defaults === true && 'defaults',
-    can.mcp === true && 'MCP servers',
+    // Those of a project are on one page for every provider.
+    !ofProject && 'connectors',
     can.plugins === true && 'plugins',
   ].filter((part) => part !== false);
   const last = parts.pop() ?? 'settings';
@@ -29,7 +30,7 @@ function filled(control: ListedControl, { providers, read }: ProviderList, own?:
   const fill = (text: string, provider = own) => text
     .replaceAll(PROVIDER, provider ?? '')
     .replaceAll('{page}', providerName(providers, own))
-    .replaceAll('{parts}', info ? onThePage(info) : 'settings');
+    .replaceAll('{parts}', info ? onThePage(info, control.id.startsWith('project-')) : 'settings');
   const params = control.params.map(({ can, ...param }) => {
     // Any provider will do until the server has said which there are.
     if (!can || read !== 'ready') return param;

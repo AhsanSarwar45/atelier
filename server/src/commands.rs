@@ -225,9 +225,9 @@ pub const COMMANDS: &[Spec] = &[
     agent(SETTINGS, "app controls", "[--json]", "List the app's settings: what each changes, where it is and who can change it", "atelier app controls --json", "read"),
     agent(SETTINGS, "app find", "TEXT [--json]", "Search settings by description", "atelier app find sign in to an mcp server", "read"),
     agent(SETTINGS, "app show", "CONTROL [NAME=VALUE ...]", "Show one of the app's controls to the user in the chat", "atelier app show setting group=new-chat", "read"),
-    agent(SETTINGS, "mcp list", "[--provider PROVIDER] [--json]", "List an account's MCP servers and whether each is signed in", "atelier mcp list", "read"),
-    agent(SETTINGS, "mcp login", "ID [--provider PROVIDER]", "Show the user the sign-in for an MCP server", "atelier mcp login linear", "read"),
-    agent(SETTINGS, "mcp logout", "ID [--provider PROVIDER]", "Show the user the sign-out for an MCP server", "atelier mcp logout linear", "read"),
+    agent(SETTINGS, "mcp list", "[--provider PROVIDER] [--json]", "List the connectors and the account's own MCP servers, and whether each is signed in", "atelier mcp list", "read"),
+    agent(SETTINGS, "mcp login", "ID [--provider PROVIDER]", "Show the user the sign-in for a connector or an MCP server", "atelier mcp login linear", "read"),
+    agent(SETTINGS, "mcp logout", "ID [--provider PROVIDER]", "Show the user the sign-out for a connector or an MCP server", "atelier mcp logout linear", "read"),
     agent(SETTINGS, "plugin list", "[--provider PROVIDER] [--json]", "List an account's plugins and whether each is enabled", "atelier plugin list", "read"),
     agent(SETTINGS, "plugin enable", "ID [--provider PROVIDER]", "Enable a plugin", "atelier plugin enable skilltap@market", "write"),
     agent(SETTINGS, "plugin disable", "ID [--provider PROVIDER]", "Disable a plugin", "atelier plugin disable skilltap@market", "write"),
@@ -268,7 +268,7 @@ pub fn help_for(spec: &Spec) -> String {
 /// for an area without it.
 fn providers(path: &str) -> String {
     let ids = match path.split(' ').next() {
-        Some("mcp") => controls::with_mcp(),
+        Some("mcp") => controls::with_connectors(),
         Some("plugin") => controls::with_plugins(),
         _ => return String::new(),
     };

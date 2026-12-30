@@ -65,6 +65,13 @@ const TASK_TABS: SettingsTabDef[] = [
   { id: 'types', label: 'Types', words: 'task types bug feature skills default items' },
 ];
 
+const CONNECTORS: SettingsPageDef = {
+  id: 'connectors',
+  label: 'Connectors',
+  group: 'Agents',
+  words: 'connector mcp servers tools integrations services slack notion github gitlab google gmail calendar drive linear jira figma sign in import',
+};
+
 /** The app's pages above the providers' own. */
 const APP_BEFORE: SettingsPageDef[] = [
   {
@@ -97,6 +104,7 @@ const APP_BEFORE: SettingsPageDef[] = [
     settings: [{ label: 'Atelier for Android', words: 'phone mobile apk download install update version' }],
   },
   { id: 'accounts', label: 'Accounts', group: 'Agents', words: 'sign in login subscription api key profile default' },
+  CONNECTORS,
   {
     id: 'default-agents',
     label: 'Default agents',
@@ -220,6 +228,7 @@ const PROJECT_BEFORE: SettingsPageDef[] = [
     ],
   },
   { id: 'library', label: 'Agent guidance', group: 'Agents', words: 'library', tabs: GUIDANCE_TABS },
+  { ...CONNECTORS, words: `${CONNECTORS.words} repository` },
 ];
 
 /** A project's pages below the providers' own. */
@@ -295,6 +304,15 @@ export function movedAddress(scope: keyof typeof KEYS, params: URLSearchParams):
   if (guidance !== null) {
     next.delete('guidance');
     if (next.get(page) === 'library' && !next.has(tab)) next.set(tab, guidance);
+  }
+  // A provider's MCP servers: an account's are on its Connectors tab, a project's on the page for every provider.
+  if (next.get(tab) === 'mcp') {
+    if (scope === 'app') next.set('tab', 'connectors');
+    else {
+      put({ page: 'connectors' });
+      next.delete(tab);
+      next.delete('pitem');
+    }
   }
   if (scope === 'app') {
     const group = GROUP_PLACE[params.get('group') ?? ''];

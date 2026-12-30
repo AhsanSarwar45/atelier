@@ -13,10 +13,9 @@ import { ChevronRight, Info, Plus, Trash2 } from 'lucide-react';
 
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
 import { KindIcon } from '@/components/settings/kind-icon';
-import { wireScope } from '@/components/settings/mcp-servers-panel';
 import { PluginCatalogue } from '@/components/settings/plugin-catalogue';
 import { PluginPage } from '@/components/settings/plugin-page';
-import type { Scope } from '@/components/settings/provider-settings-api';
+import { wireScope, type Scope } from '@/components/settings/provider-settings-api';
 import { SettingsGroup } from '@/components/settings/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -150,7 +149,7 @@ export function ExtensionsPanel({
   /** The plugin whose page is open. */
   item?: string | null;
   onItem?: (item: string | null) => void;
-  /** Opens one of a plugin's MCP servers on the MCP servers tab. */
+  /** Opens one of a plugin's MCP servers on the Connectors tab. */
   onServer?: (name: string) => void;
 }) {
   const [open, setOpen] = useOpenItem(openItem, onItem);

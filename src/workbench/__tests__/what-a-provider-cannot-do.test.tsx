@@ -81,7 +81,7 @@ describe('what a provider cannot do', () => {
     const list = async (provider: Provider, transport: string) => {
       cleanup();
       servers = [{ ...SERVER, transport }];
-      render(<McpServersPanel provider={provider} scope={{ kind: 'account' }} />);
+      render(<McpServersPanel provider={provider} profileId="system" />);
       await screen.findByTestId('mcp-server-docs');
       return said('mcpSignIn');
     };

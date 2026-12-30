@@ -90,6 +90,8 @@ pub trait CliAdapter: Send + Sync {
     fn usage(&self) -> Support<dyn capabilities::Usage>;
     fn defaults(&self) -> Support<dyn capabilities::Defaults>;
     fn settings(&self) -> Support<dyn capabilities::Settings>;
+    /// How its agent is told of the MCP servers Atelier serves.
+    fn connectors(&self) -> mcp::Served;
     fn mcp(&self) -> Support<dyn mcp::Mcp>;
     fn plugins(&self) -> Support<dyn plugins::Plugins>;
     fn agent_files(&self) -> Support<dyn capabilities::AgentFiles>;

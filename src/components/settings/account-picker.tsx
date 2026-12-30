@@ -1,7 +1,7 @@
 /**
  * Which of a provider's accounts a settings page is about.
  *
- * Every account has its own settings, MCP servers, plugins and files, so the
+ * Every account has its own settings, connectors, plugins and files, so the
  * page cannot be drawn until one is chosen. The choice is in the address
  * (`&account=<id>`) so a link opens the right one; nothing chosen means the
  * account the server booted with (bw-2t1c.4).

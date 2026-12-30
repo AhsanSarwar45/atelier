@@ -9,9 +9,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Store } from 'lucide-react';
 
 import { ItemPage, Link, type PartGroup } from '@/components/settings/item-page';
-import { wireScope } from '@/components/settings/mcp-servers-panel';
 import { shelfName } from '@/components/settings/plugin-catalogue';
-import type { Scope } from '@/components/settings/provider-settings-api';
+import { wireScope, type Scope } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { apiUrl } from '@/lib/api-base';
@@ -48,7 +47,7 @@ export function PluginPage({
   actions?: ReactNode;
   onBack?: () => void;
   backLabel?: string;
-  /** Opens one of the plugin's MCP servers on the MCP servers tab. */
+  /** Opens one of the plugin's MCP servers on the Connectors tab. */
   onServer?: (name: string) => void;
   wide?: boolean;
 }) {
@@ -80,7 +79,7 @@ export function PluginPage({
         { label: 'Skills', parts: c.skills },
         { label: 'Agents', parts: c.agents },
         {
-          label: 'MCP servers',
+          label: 'Connectors',
           parts: c.mcpServers.map((s) => ({ name: s.name, description: s.target, onOpen: onServer && d?.installed ? () => onServer(s.name) : undefined })),
         },
         { label: 'Apps', parts: c.apps },

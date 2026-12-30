@@ -4,10 +4,10 @@
  * `/settings?section=<page>&tab=<tab>` is pushed when a page or tab is
  * pressed, so Back steps between them and a link opens the one it names. No
  * `section` at all is the menu on a phone and the first page on a wide screen
- * (bw-2t1c.2). `find` scrolls to one setting, and `project` is the project
- * the settings were opened from, which its pages link back to. The pages are
- * listed in settings-map.ts, which also redirects the addresses of older
- * versions.
+ * (bw-2t1c.2). `find` scrolls to one setting, `connector` opens the sheet of
+ * one connector, and `project` is the project the settings were opened from,
+ * which its pages link back to. The pages are listed in settings-map.ts, which
+ * also redirects the addresses of older versions.
  */
 'use client';
 
@@ -20,6 +20,7 @@ import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { AboutSettings } from '@/components/settings/about-settings';
 import { AndroidAppSettings } from '@/components/settings/android-app-settings';
 import { AppearanceSettings } from '@/components/settings/appearance-settings';
+import { ConnectorsPage } from '@/components/settings/connectors/connectors-page';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { PageTabs } from '@/components/settings/page-tabs';
 import { useProviderSchemas } from '@/components/settings/provider-schema';
@@ -118,8 +119,8 @@ function Settings() {
     [router, here],
   );
   // What a page was looking at is that page's, not the next one's.
-  const go = (section: string | null, tab?: string, find?: string) => patch({ section, tab, find, account: null, item: null });
-  const goTab = (tab: string) => confirmLeave(() => patch({ tab, item: null }));
+  const go = (section: string | null, tab?: string, find?: string) => patch({ section, tab, find, account: null, item: null, connector: null });
+  const goTab = (tab: string) => confirmLeave(() => patch({ tab, item: null, connector: null }));
 
   const { providers, read } = useProviderList();
   const schemas = useProviderSchemas(providers);
@@ -134,6 +135,8 @@ function Settings() {
   const account = here.get('account');
   const item = here.get('item');
   const onItem = (next: string | null) => patch({ item: next });
+  const connector = here.get('connector');
+  const onConnector = (next: string | null) => patch({ connector: next });
 
   const tabbed = (contents: Record<string, ReactNode>) => (
     <PageTabs name={known ?? ''} tab={tab} onOpen={goTab} tabs={page?.tabs ?? []}>
@@ -168,6 +171,7 @@ function Settings() {
       {known === 'notifications' && <NotificationSettings />}
       {known === 'android-app' && <AndroidAppSettings />}
       {known === 'accounts' && <AccountsSettings />}
+      {known === 'connectors' && <ConnectorsPage connector={connector} onConnector={onConnector} />}
       {known === 'default-agents' && (
         <>
           <NewChatSettings />
@@ -187,10 +191,12 @@ function Settings() {
           provider={provider}
           account={account}
           tab={here.get('tab')}
-          onAccount={(id) => confirmLeave(() => patch({ account: id, item: null }))}
-          onTab={(id, open) => confirmLeave(() => patch({ tab: id, item: open }))}
+          onAccount={(id) => confirmLeave(() => patch({ account: id, item: null, connector: null }))}
+          onTab={(id, open) => confirmLeave(() => patch({ tab: id, item: open, connector: null }))}
           item={item}
           onItem={onItem}
+          connector={connector}
+          onConnector={onConnector}
         />
       )}
       {known === 'task-types' && tabbed({ general: <TasksSwitch />, types: <TaskTypesSettings /> })}

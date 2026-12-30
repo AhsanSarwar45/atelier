@@ -39,6 +39,15 @@ impl Mcp for DeepSeek {
         Ok(entries(root.get(SERVERS)).map(server).collect())
     }
 
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        self.defined(&site.of_account())
+    }
+
+    fn leave_out(&self, servers: &[Server]) -> Option<Value> {
+        let ids: Vec<&String> = servers.iter().map(|server| &server.id).collect();
+        Some(json!({"deepseek": {"mcp": {"leaveOut": ids}}}))
+    }
+
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if config.get("type").is_some_and(|kind| kind == "sse" || kind == "ws") {

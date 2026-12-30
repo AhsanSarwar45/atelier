@@ -5,9 +5,43 @@ import type { ListedControl } from '@/workbench/controls/types';
 
 export const LISTED_CONTROLS: readonly ListedControl[] = [
   {
+    "id": "connector",
+    "title": "Connector",
+    "summary": "Sign in to a connector again, sign out, or see whether it works",
+    "actions": [
+      {
+        "id": "list",
+        "label": "List",
+        "actor": "agent",
+        "command": "atelier mcp list"
+      },
+      {
+        "id": "login",
+        "label": "Sign in",
+        "actor": "user",
+        "command": "atelier mcp login ID"
+      },
+      {
+        "id": "logout",
+        "label": "Sign out",
+        "actor": "confirm",
+        "command": "atelier mcp logout ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "id"
+      }
+    ],
+    "link": "/settings?section=connectors&connector={id}",
+    "example": {
+      "id": "chrome"
+    }
+  },
+  {
     "id": "mcp.server",
     "title": "MCP server",
-    "summary": "Sign in to an MCP server, sign out, or see whether it is signed in",
+    "summary": "Sign in to an MCP server that only one account has, sign out, or see whether it is signed in",
     "actions": [
       {
         "id": "list",
@@ -296,6 +330,22 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
     "example": {}
   },
   {
+    "id": "section.connectors",
+    "title": "Connectors",
+    "summary": "Settings for the services and MCP servers the agents of every account can use",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show section.connectors"
+      }
+    ],
+    "params": [],
+    "link": "/settings?section=connectors",
+    "example": {}
+  },
+  {
     "id": "section.library",
     "title": "Agent guidance",
     "summary": "Settings for instructions, skills, commands and output styles",
@@ -544,6 +594,28 @@ export const LISTED_CONTROLS: readonly ListedControl[] = [
       }
     ],
     "link": "/project?id={project}&settings=project&find=Chat%20names",
+    "example": {
+      "project": "PROJECT_ID"
+    }
+  },
+  {
+    "id": "project-section.connectors",
+    "title": "Project connectors",
+    "summary": "Settings for the connectors agents can use in the project",
+    "actions": [
+      {
+        "id": "open",
+        "label": "Open",
+        "actor": "user",
+        "command": "atelier app show project-section.connectors project=PROJECT_ID"
+      }
+    ],
+    "params": [
+      {
+        "name": "project"
+      }
+    ],
+    "link": "/project?id={project}&settings=connectors",
     "example": {
       "project": "PROJECT_ID"
     }

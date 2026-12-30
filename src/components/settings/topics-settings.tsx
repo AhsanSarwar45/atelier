@@ -205,7 +205,7 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
 
   function openChat(chat: string) {
     const search = typeof window === 'undefined' ? '' : window.location.search;
-    confirmLeave(() => router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null, find: null })));
+    confirmLeave(() => router.push(addressWith(new URLSearchParams(search), { tab: 'chat', chat, message: null, settings: null, ptab: null, pitem: null, connector: null, find: null })));
   }
 
   const mergeName = others.find((t) => t.slug === into)?.name ?? '';

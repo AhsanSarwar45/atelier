@@ -1,5 +1,6 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod connectors;
 mod place;
 mod plans;
 mod questions;
@@ -2472,6 +2473,28 @@ impl WorkbenchRegistry {
                 let listing = mcp_servers::add(cli, &site, Self::field(command, "source")?, id, &config)?;
                 self.mcp_answer(cli, &site, command, listing)
             }
+            CommandKind::ConnectorsList
+            | CommandKind::ConnectorsDetail
+            | CommandKind::ConnectorsConnect
+            | CommandKind::ConnectorsSignIn
+            | CommandKind::ConnectorsSignInStatus
+            | CommandKind::ConnectorsSignInPaste
+            | CommandKind::ConnectorsSignInCancel
+            | CommandKind::ConnectorsSignOut
+            | CommandKind::ConnectorsDisconnect
+            | CommandKind::ConnectorsRefresh
+            | CommandKind::ConnectorsRename
+            | CommandKind::ConnectorsSetAccess
+            | CommandKind::ConnectorsSetAccount
+            | CommandKind::ConnectorsSetProject
+            | CommandKind::ConnectorsSetNewAccounts
+            | CommandKind::ConnectorsImportList
+            | CommandKind::ConnectorsImport
+            | CommandKind::ConnectorsOwn
+            | CommandKind::ConnectorsOwnSwitch
+            | CommandKind::ConnectorsRepository
+            | CommandKind::ConnectorsRepositorySwitch
+            | CommandKind::ConnectorsChat => self.connectors(command).await,
             CommandKind::SudoStatus
             | CommandKind::SudoApprove
             | CommandKind::SudoNarrow
@@ -2593,6 +2616,7 @@ impl WorkbenchRegistry {
                 let provider = Self::field(command, "provider")?;
                 let id = Self::field(command, "profileId")?;
                 self.profiles.delete(provider, id)?;
+                crate::connectors::store::forget_account(provider, id);
                 Ok(json!({"profiles":self.profiles.list(provider)}))
             }
             CommandKind::ProfilesStanding => {

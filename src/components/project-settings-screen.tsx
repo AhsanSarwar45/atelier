@@ -17,11 +17,10 @@ import { Archive, ArchiveRestore, FolderSearch, Save, Trash2 } from 'lucide-reac
 
 import { AgentFilesBrowser } from '@/components/agent-files-browser';
 import { FolderBrowser } from '@/components/folder-browser';
-import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
 import { ChatNameEditor } from '@/components/settings/chat-name-editor';
+import { ProjectConnectors } from '@/components/settings/connectors/project-connectors';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { DetailHeader, StateDot } from '@/components/settings/library-list';
-import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
 import { PageTabs } from '@/components/settings/page-tabs';
 import { useProviderSchema, useProviderSchemas } from '@/components/settings/provider-schema';
 import { SchemaState, providerSections, providerTabs } from '@/components/settings/provider-section';
@@ -49,7 +48,6 @@ import { useToast } from '@/hooks/use-toast';
 import * as api from '@/lib/api';
 import type { ChatNamePart, ManifestStorage, ProjectManifest } from '@/lib/api';
 import { updateProject } from '@/lib/db';
-import { readNewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider } from '@/workbench/protocol';
 import { providerInfo, useProvider, useProviderList, useProviderName } from '@/workbench/providers';
 
@@ -73,6 +71,9 @@ export interface ProjectSettingsScreenProps {
   /** The item, such as a plugin or a workflow, whose page is open. */
   item?: string | null;
   onItem?: (item: string | null) => void;
+  /** The connector whose sheet is open. */
+  connector: string | null;
+  onConnector: (id: string | null) => void;
   /** Where the arrow goes when nothing of ours is behind. */
   backHref: string;
   /** How many entries this visit to the settings pushed, so the arrow steps over all of them. */
@@ -80,54 +81,6 @@ export interface ProjectSettingsScreenProps {
   onUpdated: () => void;
   /** Called after the project was archived, restored or deleted, so the caller can leave. */
   onGone?: () => void;
-}
-
-/**
- * A project's MCP servers as one account's chats get them.
- *
- * Which servers load, whether the folder is trusted and whether a server is
- * signed in all live in the account's own files, so the list is drawn for one
- * account: the one new chats open on, unless another is picked here.
- */
-function ProjectMcp({
-  provider,
-  folder,
-  item,
-  onItem,
-  onPlugin,
-}: {
-  provider: Provider;
-  folder: string;
-  item?: string | null;
-  onItem?: (item: string | null) => void;
-  onPlugin?: (plugin: string) => void;
-}) {
-  const { profiles } = useProfiles(provider);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    let live = true;
-    readNewChatDefaults()
-      .then((d) => live && setChosen((c) => c ?? d.profiles[provider] ?? null))
-      .catch(() => undefined)
-      .finally(() => live && setReady(true));
-    return () => {
-      live = false;
-    };
-  }, [provider]);
-  const scope: Scope = useMemo(() => ({ kind: 'project', projectPath: folder, profileId: chosen ?? undefined }), [folder, chosen]);
-  if (!ready) return <Spinner />;
-  return (
-    <div className="space-y-4">
-      {profiles && profiles.length > 1 && (
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-medium text-t-tertiary">Account</span>
-          <AccountPicker provider={provider} profiles={profiles} value={chosen} onChange={setChosen} />
-        </div>
-      )}
-      <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={onPlugin} />
-    </div>
-  );
 }
 
 /** What one provider has to set for this project. */
@@ -170,22 +123,8 @@ function ProjectProvider({
         </div>
       )}
       <PageTabs kind="provider" name={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
-        {known === 'mcp' ? (
-          <ProjectMcp
-            provider={provider}
-            folder={folder}
-            item={item}
-            onItem={onItem}
-            onPlugin={tabs.some((t) => t.id === 'plugins') ? (p) => onTab('plugins', p) : undefined}
-          />
-        ) : known === 'plugins' ? (
-          <ExtensionsPanel
-            provider={provider}
-            scope={scope}
-            item={item}
-            onItem={onItem}
-            onServer={tabs.some((t) => t.id === 'mcp') ? (s) => onTab('mcp', s) : undefined}
-          />
+        {known === 'plugins' ? (
+          <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} />
         ) : (
           layer && <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} page={known} layer={layer} />
         )}
@@ -208,6 +147,8 @@ export function ProjectSettingsScreen({
   onTab,
   item,
   onItem,
+  connector,
+  onConnector,
   backHref,
   backSteps,
   onUpdated,
@@ -485,6 +426,7 @@ export function ProjectSettingsScreen({
       )}
 
       {provider && <ProjectProvider key={provider} provider={provider} folder={folder} tab={tabInAddress} onTab={onTab} item={item} onItem={onItem} />}
+      {open === 'connectors' && <ProjectConnectors projectId={projectId} projectName={projectName} connector={connector} onConnector={onConnector} />}
       {open === 'library' &&
         (manifest ? (
           <SharedLibrary

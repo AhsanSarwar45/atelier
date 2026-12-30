@@ -20,6 +20,13 @@ pub trait Mcp: Send + Sync {
     fn list(&self, site: &Site) -> Result<Vec<Server>, String>;
     /// The servers someone added there, read from files only.
     fn defined(&self, site: &Site) -> Result<Vec<Server>, String>;
+    /// Every server the account itself brings to a chat there, read from files
+    /// only: its own, those of its plugins and those of its sign-in. In a
+    /// project, one that is switched off for the project is off here.
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String>;
+    /// The `_meta` that makes one chat start without these servers, whatever
+    /// the provider's files say. None when one of them cannot be left out.
+    fn leave_out(&self, servers: &[Server]) -> Option<Value>;
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String>;
     fn remove(&self, site: &Site, source: &str, id: &str) -> Result<(), String>;
     /// Switches a server on or off without removing it.
@@ -31,6 +38,26 @@ pub trait Mcp: Send + Sync {
     fn changed(&self);
     /// Signing in to a server from Atelier.
     fn sign_in(&self) -> Support<McpSignIn>;
+}
+
+/// An MCP server of Atelier's that a chat's agent reaches over HTTP
+/// (`crate::connectors::gateway`).
+#[derive(Clone, Debug)]
+pub struct ServedServer {
+    pub name: String,
+    pub url: String,
+    /// What the agent signs each request with, as a bearer token.
+    pub token: String,
+    /// The same as the headers of a request, in a file only the user reads.
+    pub token_file: PathBuf,
+}
+
+/// How an agent is told of those servers when a chat is opened.
+pub enum Served {
+    /// In the request itself, as ACP says.
+    Request,
+    /// In the `_meta` of the request.
+    Meta(fn(&[ServedServer]) -> Value),
 }
 
 pub enum McpSignIn {
@@ -206,6 +233,12 @@ impl Server {
             duplicate_of: None,
             not_loaded: None,
         }
+    }
+
+    /// Whether a chat's agent starts it. An agent that no terminal shows has
+    /// nobody to ask, and starts a server that waits for an approval.
+    pub fn starts_in_a_chat(&self) -> bool {
+        (self.enabled || self.approval == Some("pending")) && self.not_loaded.is_none()
     }
 
     pub fn is_remote(&self) -> bool {

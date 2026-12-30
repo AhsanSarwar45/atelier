@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use super::points::{self, Range};
 use super::store::Store;
 use crate::provider_cli::{self, one_shot::{ModelSize, OneShot}, ProviderId};
+pub use crate::workbench::provider_settings::merge;
 
 const NAME: &str = "settings";
 
@@ -239,17 +240,5 @@ impl Settings {
             return Err("A percentage is not between 0 and 100.".into());
         }
         Ok(())
-    }
-}
-
-/// Put `changes` into `whole`, object by object. `null` empties a value.
-pub fn merge(whole: &mut Value, changes: &Value) {
-    match (whole, changes) {
-        (Value::Object(whole), Value::Object(changes)) => {
-            for (name, change) in changes {
-                merge(whole.entry(name.clone()).or_insert(Value::Null), change);
-            }
-        }
-        (whole, change) => *whole = change.clone(),
     }
 }

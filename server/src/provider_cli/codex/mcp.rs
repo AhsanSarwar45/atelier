@@ -95,6 +95,32 @@ impl Mcp for Codex {
             .collect())
     }
 
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        let account = site.of_account();
+        with_bundled(&account, self.defined(&account)?)
+    }
+
+    /// Codex takes settings for one thread, on top of its files.
+    fn leave_out(&self, servers: &[Server]) -> Option<Value> {
+        let (mut own, mut plugins) = (Map::new(), Map::new());
+        for server in servers {
+            match &server.plugin {
+                Some(plugin) => {
+                    let plugin = plugins.entry(plugin).or_insert_with(|| json!({"enabled": true, "mcp_servers": {}}));
+                    plugin["mcp_servers"][&server.id] = json!({"enabled": false});
+                }
+                None => {
+                    // The whole entry: Codex does not read the file of a folder
+                    // it does not trust, and refuses half an entry.
+                    let mut entry = server.config.clone();
+                    entry["enabled"] = json!(false);
+                    own.insert(server.id.clone(), entry);
+                }
+            }
+        }
+        Some(json!({"atelier": {"config": {"mcp_servers": own, "plugins": plugins}}}))
+    }
+
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if let Some(unknown) = config.keys().find(|key| !KEYS.contains(&key.as_str())) {
@@ -180,12 +206,7 @@ fn has(document: &toml_edit::DocumentMut, id: &str) -> bool {
 fn list_with(site: &Site, statuses: Statuses) -> Result<Vec<Server>, String> {
     let mut servers = Codex.defined(site)?;
     if site.project().is_none() {
-        for server in bundled(site)? {
-            // A server of the account's own by the same name is the one Codex starts.
-            if !servers.iter().any(|own| own.id == server.id) {
-                servers.push(server);
-            }
-        }
+        servers = with_bundled(site, servers)?;
     }
     let store: Vec<Value> = read_credentials(&site.folder.join(".credentials.json")).values().cloned().collect();
     let mut asked = None;
@@ -200,6 +221,17 @@ fn list_with(site: &Site, statuses: Statuses) -> Result<Vec<Server>, String> {
         server.offer_sign_in();
         if server.source != PLUGIN {
             server.actions.push(Action::Remove);
+        }
+    }
+    Ok(servers)
+}
+
+/// An account's servers, with those of its plugins.
+fn with_bundled(site: &Site, mut servers: Vec<Server>) -> Result<Vec<Server>, String> {
+    for server in bundled(site)? {
+        // A server of the account's own by the same name is the one Codex starts.
+        if !servers.iter().any(|own| own.id == server.id) {
+            servers.push(server);
         }
     }
     Ok(servers)

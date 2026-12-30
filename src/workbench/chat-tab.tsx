@@ -3100,6 +3100,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </>
   ), [changeLeftWidth, chatListId, everything, flipEverything, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, rightOpen, rightWidth, sessionId, starting, switchProvider]);
 
+  const connectorAccount = useMemo(
+    () => (sessionProvider ? { provider: sessionProvider, profileId: view.profile ?? SYSTEM_PROFILE } : undefined),
+    [sessionProvider, view.profile],
+  );
   const rail = useMemo(() => (
     <>
       {sessionId && (
@@ -3119,6 +3123,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             finishedAgentCount={view.finishedAgentCount}
             items={railItems}
             sessionId={sessionId}
+            state={view.state}
+            account={connectorAccount}
             agentControls={view.menu.agentControls}
             onOpenAgent={selectAgent}
             workers={workerLinks.workers}
@@ -3147,7 +3153,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         </>
       )}
     </>
-  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, ledgerTopic, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
+  ), [changeRightWidth, detailsId, diffOpen, facts, flipRight, gitOpen, ledgerOpen, ledgerTopic, leftOpen, leftWidth, openCommit, pickView, projectId, projectPath, resizingRight, rightOpen, rightWidth, sessionId, connectorAccount, showCommitInDiff, showFileInDiff, showTheDiff, showWorkingTreeInDiff, view.state, view.agents, view.finishedAgentCount, railItems, view.menu.agentControls, selectAgent, workerLinks, open]);
 
   const statusLine = useMemo(() => (
     <>

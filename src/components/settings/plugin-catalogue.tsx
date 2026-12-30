@@ -17,7 +17,7 @@ import { Search, Store } from 'lucide-react';
 import { CatalogueList } from '@/components/settings/catalogue-list';
 import { KindIcon } from '@/components/settings/kind-icon';
 import { PluginPage } from '@/components/settings/plugin-page';
-import type { Scope } from '@/components/settings/provider-settings-api';
+import { wireScope, type Scope } from '@/components/settings/provider-settings-api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -26,13 +26,8 @@ import { ReadFailed } from '@/components/ui/read-failed';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
-import type { Provider, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue, SettingsScope } from '@/workbench/protocol';
+import type { Provider, ExtensionKindList, OfferedPlugin, PluginCatalogue as Catalogue } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
-
-/** The same wiring the panels do; spelled here so the two do not import each other. */
-function wireScope(scope: Scope): SettingsScope {
-  return scope.kind === 'account' ? { scope: 'account', profileId: scope.profileId } : { scope: 'project', projectPath: scope.projectPath };
-}
 
 function said(e: unknown): string {
   return e instanceof Error ? e.message : String(e);

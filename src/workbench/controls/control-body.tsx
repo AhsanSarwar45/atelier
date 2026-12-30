@@ -7,7 +7,7 @@ import { AboutSettings } from '@/components/settings/about-settings';
 import { AccountsSettings } from '@/workbench/accounts-settings';
 import type { ControlWidget } from '@/workbench/chat-widgets';
 import { CommitMessageSettings } from '@/workbench/commit-message-settings';
-import { McpServerControl } from '@/workbench/controls/mcp-server-control';
+import { ConnectorControl, McpServerControl } from '@/workbench/controls/mcp-server-control';
 import { PluginControl } from '@/workbench/controls/plugin-control';
 import type { AppControl } from '@/workbench/controls/types';
 import { LimitSettings } from '@/workbench/limit-settings';
@@ -40,6 +40,7 @@ function controlLink(widget: ControlWidget, control: AppControl | undefined): st
 
 function Body({ widget, control }: { widget: ControlWidget; control: AppControl | undefined }) {
   const params = widget.params ?? {};
+  if (widget.control === 'connector') return <ConnectorControl id={params.id} />;
   if (widget.control === 'mcp.server') return <McpServerControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   if (widget.control === 'plugin') return <PluginControl provider={params.provider as Provider} id={params.id} account={params.account} />;
   if (widget.control === 'account') return <AccountsSettings />;

@@ -1,6 +1,6 @@
 /**
  * One provider's settings section: the account it is about, then the pages
- * for that account — its defaults, its permissions, its MCP servers, its
+ * for that account — its defaults, its permissions, its connectors, its
  * plugins. Its files are on the Files tab of Agent guidance.
  *
  * The same pages are drawn inside a project's settings with the project as the
@@ -10,6 +10,7 @@
 'use client';
 
 import { AccountPicker, useProfiles } from '@/components/settings/account-picker';
+import { AccountConnectors } from '@/components/settings/connectors/account-connectors';
 import { CopyToAccounts } from '@/components/settings/copy-to-accounts';
 import { ExtensionsPanel } from '@/components/settings/extensions-panel';
 import { McpServersPanel } from '@/components/settings/mcp-servers-panel';
@@ -60,7 +61,8 @@ export function providerTabs(provider: ProviderInfo | undefined, schema: Provide
   return [
     // A provider without a settings file for a project has nothing to write its pages to.
     ...(schema.writes[where].length ? pages : []),
-    ...(provider?.can.mcp === true ? [{ id: 'mcp', label: 'MCP servers', words: 'tools connectors' }] : []),
+    // A project's connectors are on one page for every provider.
+    ...(where === 'account' ? [{ id: 'connectors', label: 'Connectors', words: 'mcp servers tools integrations' }] : []),
     ...(provider?.can.plugins === true ? [{ id: 'plugins', label: 'Plugins', words: 'extensions marketplace' }] : []),
   ];
 }
@@ -85,6 +87,8 @@ export function ProviderSection({
   onTab,
   item,
   onItem,
+  connector,
+  onConnector,
 }: {
   provider: Provider;
   account: string | null;
@@ -96,12 +100,16 @@ export function ProviderSection({
   /** The plugin or server whose page is open on the current tab. */
   item?: string | null;
   onItem?: (item: string | null) => void;
+  /** The connector whose sheet is open. */
+  connector: string | null;
+  onConnector: (id: string | null) => void;
 }) {
   const info = useProvider(provider);
   const name = useProviderName(provider);
   const { profiles, unread } = useProfiles(provider);
   const { schema, unread: noSchema, retry } = useProviderSchema(provider);
   const scope: Scope = { kind: 'account', profileId: account ?? undefined };
+  const profileId = account ?? SYSTEM_PROFILE;
   const tabs = schema ? providerTabs(info, schema) : [];
   const known = (tabs.find((t) => t.id === tab) ?? tabs[0])?.id;
   return (
@@ -113,7 +121,7 @@ export function ProviderSection({
         ) : profiles ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <AccountPicker provider={provider} profiles={profiles} value={account} onChange={onAccount} />
-            {schema && <CopyToAccounts provider={provider} schema={schema} from={account ?? SYSTEM_PROFILE} profiles={profiles} page={known} />}
+            {schema && <CopyToAccounts provider={provider} schema={schema} from={profileId} profiles={profiles} page={known} />}
           </div>
         ) : (
           <span className="text-sm text-t-tertiary">Loading accounts…</span>
@@ -122,10 +130,22 @@ export function ProviderSection({
       <SchemaState schema={schema} unread={noSchema} onRetry={retry} />
       {schema && known && (
         <PageTabs kind="provider" name={provider} tab={known} onOpen={(t) => onTab(t)} tabs={tabs}>
-          {known === 'mcp' ? (
-            <McpServersPanel provider={provider} scope={scope} item={item} onItem={onItem} onPlugin={tabs.some((t) => t.id === 'plugins') ? (p) => onTab('plugins', p) : undefined} />
+          {known === 'connectors' ? (
+            <>
+              <AccountConnectors account={{ provider, profileId }} connector={connector} onConnector={onConnector} />
+              {info?.can.mcp === true && (
+                <McpServersPanel
+                  key={`${provider} ${profileId}`}
+                  provider={provider}
+                  profileId={profileId}
+                  item={item}
+                  onItem={onItem}
+                  onPlugin={tabs.some((t) => t.id === 'plugins') ? (p) => onTab('plugins', p) : undefined}
+                />
+              )}
+            </>
           ) : known === 'plugins' ? (
-            <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} onServer={tabs.some((t) => t.id === 'mcp') ? (s) => onTab('mcp', s) : undefined} />
+            <ExtensionsPanel provider={provider} scope={scope} item={item} onItem={onItem} onServer={info?.can.mcp === true ? (s) => onTab('connectors', s) : undefined} />
           ) : (
             <ProviderSettingsPanel provider={provider} schema={schema} scope={scope} page={known} layer={schema.writes.account[0].layer} />
           )}

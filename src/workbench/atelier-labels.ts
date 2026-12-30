@@ -236,7 +236,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'app controls': fixed('Listed the app controls'),
   'app find': fixed('Searched settings'),
   'app show': { say: (a) => `Showed the ${nth(a, 0)} control` },
-  'mcp list': fixed('Listed MCP servers'),
+  'mcp list': fixed('Listed connectors'),
   'mcp login': { say: (a) => `Showed sign-in for ${nth(a, 0)}` },
   'mcp logout': { say: (a) => `Showed sign-out for ${nth(a, 0)}` },
   'plugin list': fixed('Listed plugins'),

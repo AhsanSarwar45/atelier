@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   Notifications: Bell,
   'Android app': Smartphone,
   Accounts: Users,
+  Connectors: Plug,
   'Default agents': Bot,
   'Agent guidance': NotebookPen,
   Tasks: ListChecks,
@@ -54,10 +55,12 @@ const ICONS: Record<string, LucideIcon> = {
   Defaults: SlidersHorizontal,
   Permissions: ShieldCheck,
   'Approvals and sandbox': ShieldCheck,
-  'MCP servers': Plug,
   Plugins: Puzzle,
-  'On another account': Users,
   Terminal: SquareTerminal,
+
+  // Connectors
+  'Only on this account': CircleUser,
+  'From the repository': GitBranch,
 
   // General
   Appearance: Palette,

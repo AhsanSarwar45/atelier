@@ -100,6 +100,8 @@ export interface ConnectorService {
   runs: 'remote' | 'computer';
   /** The usual way first. */
   signIn: ServiceSignIn[];
+  /** The addresses and packages of the service's own servers, so that a pasted one offers the service. `urls` holds the address Atelier connects to as well. */
+  own?: { urls?: string[]; packages?: string[] };
 }
 
 /** What `connectors.list` answers with, and every change to a connector. */
@@ -292,4 +294,9 @@ export type ConnectorCommand =
 /** "Slack · Acme", or "Codegraph". */
 export function connectorName(connector: Pick<Connector, 'name' | 'label'>): string {
   return connector.label ? `${connector.name} · ${connector.label}` : connector.name;
+}
+
+/** Its sheet in Settings. */
+export function connectorHref(id: string): string {
+  return `/settings?section=connectors&connector=${encodeURIComponent(id)}`;
 }

@@ -1,27 +1,25 @@
 /**
- * An MCP server's page: what it is for, how it runs, whether it is signed in,
- * where its source lives and its README, for a server already added and for
- * one in the catalogue alike (bw-moh1k.2).
+ * The page of a server of an account's own: what it is for, how it runs,
+ * whether it is signed in, where its source lives and its README
+ * (bw-moh1k.2).
  */
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { ItemPage, Link, type Fact } from '@/components/settings/item-page';
-import { shelfName } from '@/components/settings/mcp-catalogue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { McpCatalogueEntry, McpDetail, McpServer } from '@/workbench/protocol';
+import type { McpDetail, McpServer } from '@/workbench/protocol';
 import { sendCommand } from '@/workbench/use-session';
 
-/** What a page says about a server, whichever list it was opened from. */
+/** What a page says about a server. */
 export interface McpInfo {
   name: string;
   title?: string;
   description?: string;
   icon?: string;
   repository?: string;
-  category?: string;
   transport: string;
   /** The command line, or the address it is reached at. */
   runs?: string;
@@ -31,9 +29,8 @@ export interface McpInfo {
   plugin?: string;
   auth?: McpServer['auth'];
   approval?: McpServer['approval'];
-  /** The names of the variables it is given or needs; never their values. */
+  /** The names of the variables it is given; never their values. */
   variables?: { name: string; description?: string }[];
-  container?: boolean;
 }
 
 export function infoOfServer(s: McpServer): McpInfo {
@@ -54,47 +51,15 @@ export function infoOfServer(s: McpServer): McpInfo {
   };
 }
 
-export function infoOfEntry(e: McpCatalogueEntry): McpInfo {
-  return {
-    name: e.id,
-    title: e.title,
-    description: e.description,
-    icon: e.icon,
-    repository: e.repository,
-    category: e.category,
-    transport: e.transport,
-    runs: e.command ? [e.command, ...(e.args ?? [])].join(' ') : e.url,
-    container: e.container,
-  };
-}
-
 const AUTH: Record<NonNullable<McpServer['auth']>, string> = {
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
   expired: 'Sign-in expired',
 };
 
-export function McpPage({
-  info,
-  actions,
-  onBack,
-  backLabel,
-  onPlugin,
-  wide,
-  children,
-}: {
-  info: McpInfo;
-  actions?: ReactNode;
-  onBack?: () => void;
-  backLabel?: string;
-  /** Opens the plugin this server comes with. */
-  onPlugin?: (plugin: string) => void;
-  wide?: boolean;
-  children?: ReactNode;
-}) {
+/** A server's README, read out of its repository. Null while it is read. */
+export function useMcpDetail(repository: string | null | undefined): McpDetail | null {
   const [detail, setDetail] = useState<McpDetail | null>(null);
-  const repository = info.repository;
-
   useEffect(() => {
     let live = true;
     setDetail(null);
@@ -106,6 +71,21 @@ export function McpPage({
       live = false;
     };
   }, [repository]);
+  return detail;
+}
+
+export function McpPage({
+  info,
+  actions,
+  onPlugin,
+}: {
+  info: McpInfo;
+  actions?: ReactNode;
+  /** Opens the plugin this server comes with. */
+  onPlugin?: (plugin: string) => void;
+}) {
+  const repository = info.repository;
+  const detail = useMcpDetail(repository);
 
   const facts: Fact[] = [
     { label: 'Name', value: <span className="font-mono text-xs">{info.name}</span> },
@@ -122,7 +102,6 @@ export function McpPage({
           info.plugin.split('@')[0]
         )),
     },
-    { label: 'Category', value: info.category && shelfName(info.category) },
     { label: 'Transport', value: info.transport },
     { label: 'Runs', value: info.runs && <code className="break-all font-mono text-xs">{info.runs}</code> },
     { label: 'Sign-in', value: info.auth && AUTH[info.auth] },
@@ -149,11 +128,6 @@ export function McpPage({
               Not yet approved
             </Badge>
           )}
-          {info.container && (
-            <Badge variant="outline" size="sm">
-              Needs Docker
-            </Badge>
-          )}
         </>
       }
       actions={actions}
@@ -162,12 +136,8 @@ export function McpPage({
       readmeLoading={!!repository && !detail}
       facts={facts}
       groups={info.variables && info.variables.length > 0 ? [{ label: 'Variables', parts: info.variables }] : []}
-      backLabel={backLabel}
-      onBack={onBack}
-      wide={wide}
+      wide={false}
       testId="mcp-page"
-    >
-      {children}
-    </ItemPage>
+    />
   );
 }

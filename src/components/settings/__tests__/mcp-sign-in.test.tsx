@@ -14,6 +14,8 @@ const server = (actions: string[], auth?: string) => ({
 });
 const list = (...servers: unknown[]) => ({ servers, places: [], elsewhere: [] });
 
+const NO_CONNECTORS = { connectors: [], services: [], accounts: [], projects: [], importable: 0 };
+
 /** What the server answers to each command. */
 let answers: Record<string, () => Promise<unknown>>;
 const about = { provider: 'made-up', scope: 'account', profileId: 'work', id: 'notes' };
@@ -22,6 +24,8 @@ const calls = (type: string) => sent.mock.calls.map(([command]) => command).filt
 beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue(null);
   answers = {
+    'connectors.list': async () => NO_CONNECTORS,
+    'connectors.own': async () => ({ servers: {} }),
     'mcp.list': async () => list(server(['signIn'])),
     'mcp.login': async () => ({ started: true, url: PAGE, asksForCode: true }),
     'mcp.login.code': async () => list(server(['signOut'], 'signedIn')),
@@ -31,7 +35,7 @@ beforeEach(() => {
 });
 
 async function signingIn() {
-  render(<McpServersPanel provider={'made-up'} scope={{ kind: 'account', profileId: 'work' } as Parameters<typeof McpServersPanel>[0]['scope']} />);
+  render(<McpServersPanel provider={'made-up'} profileId="work" />);
   fireEvent.click(await screen.findByTestId('mcp-login-notes'));
   return within(await screen.findByRole('dialog', { name: 'Sign in to notes' }));
 }
@@ -74,7 +78,7 @@ it('a closed dialog cancels the sign-in', async () => {
 
 it('a server that needs no code opens its page as before', async () => {
   answers['mcp.login'] = async () => ({ started: true, url: PAGE });
-  render(<McpServersPanel provider={'made-up'} scope={{ kind: 'account', profileId: 'work' } as Parameters<typeof McpServersPanel>[0]['scope']} />);
+  render(<McpServersPanel provider={'made-up'} profileId="work" />);
   fireEvent.click(await screen.findByTestId('mcp-login-notes'));
   await waitFor(() => expect(window.open).toHaveBeenCalledWith(PAGE, '_blank', 'noopener'));
   expect(screen.queryByRole('dialog')).toBeNull();

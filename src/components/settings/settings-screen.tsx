@@ -21,11 +21,12 @@
  */
 'use client';
 
-import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { BackLink } from '@/components/back-link';
+import { PageActionsPlace } from '@/components/settings/page-actions';
 import { RelatedLinks, type RelatedLink } from '@/components/settings/related-links';
 import { SettingIcon } from '@/components/settings/setting-icon';
 import type { SettingsHit, SettingsPageDef } from '@/components/settings/settings-map';
@@ -102,6 +103,8 @@ export function SettingsScreen({
   const body = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
   const edge = useWindowEdge();
+  /** Where the open page's own buttons go, beside its heading. */
+  const [actions, setActions] = useState<HTMLElement | null>(null);
   const hit = (chosen: SettingsHit) =>
     confirmLeave(() => {
       search.setQuery('');
@@ -236,10 +239,13 @@ export function SettingsScreen({
                 {(!phone || related.length > 0) && (
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
                     {!phone && <PageHeading page={open} />}
-                    <RelatedLinks links={related} />
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <RelatedLinks links={related} />
+                      {!phone && <div ref={setActions} className="flex items-center gap-2 empty:hidden" />}
+                    </div>
                   </div>
                 )}
-                {children}
+                <PageActionsPlace.Provider value={actions}>{children}</PageActionsPlace.Provider>
               </div>
             )}
           </div>

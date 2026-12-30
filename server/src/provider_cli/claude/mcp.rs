@@ -79,6 +79,46 @@ impl Mcp for Claude {
         }
     }
 
+    fn brought(&self, site: &Site) -> Result<Vec<Server>, String> {
+        let mut servers = account_servers(site)?;
+        if let Some(project) = site.project() {
+            let state = state_file(site);
+            let root = load_json(&state)?;
+            let entry = entry_of(&root, project);
+            let local = local_servers(&state, entry);
+            // A local entry outranks the account's one of the same name.
+            servers.retain(|server| !local.iter().any(|one| one.id == server.id));
+            let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+            for server in &mut servers {
+                server.enabled = !disabled.contains(&server.id);
+            }
+            servers.extend(local);
+        }
+        servers.extend(bundled(site)?);
+        Ok(servers)
+    }
+
+    /// By what starts a server and never by its name: a connector of Atelier's
+    /// can have the same name.
+    fn leave_out(&self, servers: &[Server]) -> Option<Value> {
+        let denied = |server: &Server| match (&server.url, &server.command) {
+            // claude.ai says where its connector is only to a running chat, so
+            // the whole host is meant.
+            (Some(url), _) if server.source == CONNECTOR => {
+                let origin = reqwest::Url::parse(url).ok()?.origin().ascii_serialization();
+                Some(json!({ "serverUrl": format!("{origin}/*") }))
+            }
+            (Some(url), _) => Some(json!({ "serverUrl": url })),
+            (None, Some(command)) => {
+                let words: Vec<&String> = std::iter::once(command).chain(server.args.iter().flatten()).collect();
+                Some(json!({ "serverCommand": words }))
+            }
+            (None, None) => None,
+        };
+        let denied: Vec<Value> = servers.iter().map(denied).collect::<Option<_>>()?;
+        Some(json!({"claudeCode": {"options": {"settings": {"deniedMcpServers": denied}}}}))
+    }
+
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         let mut entry = config.clone();
@@ -127,7 +167,7 @@ impl Mcp for Claude {
         }
         let Some(project) = site.project() else {
             return Err(if bundled_one {
-                "Claude Code switches this server off only inside one project; open the project's MCP tab".into()
+                "Claude Code has no switch for this server on an account; it is on everywhere, and can be switched off only inside one project".into()
             } else {
                 "Claude Code has no switch for a user server; it is on everywhere, and can only be switched off inside one project".into()
             });
@@ -467,15 +507,7 @@ fn bundled(site: &Site) -> Result<Vec<Server>, String> {
     let project = site.project();
     let state = state_file(site);
     let root = load_json(&state)?;
-    let disabled = project
-        .map(|project| {
-            names(
-                root.get("projects")
-                    .and_then(|projects| projects.get(project_key(project)))
-                    .and_then(|entry| entry.get("disabledMcpServers")),
-            )
-        })
-        .unwrap_or_default();
+    let disabled = names(project.and_then(|project| entry_of(&root, project)?.get("disabledMcpServers")));
     let on = |id: &str| !disabled.iter().any(|name| name == id);
     let mut servers = Vec::new();
 
@@ -539,15 +571,26 @@ fn check_bundled_name(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What `.claude.json` holds for one project.
+fn entry_of<'a>(root: &'a Map<String, Value>, project: &Path) -> Option<&'a Map<String, Value>> {
+    root.get("projects")?.get(project_key(project))?.as_object()
+}
+
+/// The servers the account has in one project alone.
+fn local_servers(state: &Path, entry: Option<&Map<String, Value>>) -> Vec<Server> {
+    let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+    let server = |(id, config): (&str, &Value)| Server {
+        enabled: !disabled.iter().any(|name| name == id),
+        ..Server::of_entry(id, PROJECT_PLACES[1], state, config)
+    };
+    entries(entry.and_then(|entry| entry.get("mcpServers"))).map(server).collect()
+}
+
 fn project_servers(site: &Site, project: &Path) -> Result<Vec<Server>, String> {
     let mcp_json = project.join(".mcp.json");
     let state = state_file(site);
     let root = load_json(&state)?;
-    let entry = root
-        .get("projects")
-        .and_then(|projects| projects.get(project_key(project)))
-        .and_then(Value::as_object);
-    let disabled = names(entry.and_then(|entry| entry.get("disabledMcpServers")));
+    let entry = entry_of(&root, project);
     // Claude honors an approval written inside the checkout only once this
     // account trusts the folder; until then only the account's own files and
     // the managed ones count. A rejection counts wherever it is written.
@@ -595,14 +638,7 @@ fn project_servers(site: &Site, project: &Path) -> Result<Vec<Server>, String> {
             }
         })
         .collect();
-    servers.extend(
-        entries(entry.and_then(|entry| entry.get("mcpServers"))).map(|(id, config)| {
-            Server {
-                enabled: !disabled.iter().any(|name| name == id),
-                ..Server::of_entry(id, PROJECT_PLACES[1], &state, config)
-            }
-        }),
-    );
+    servers.extend(local_servers(&state, entry));
     // A local entry outranks a `.mcp.json` one of the same name, so a chat
     // here gets only the local one; list only what a chat gets.
     let local: Vec<String> = servers

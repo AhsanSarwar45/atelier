@@ -9,12 +9,15 @@ use crate::provider_cli::about::{Asks, Modes};
 use crate::provider_cli::capabilities::{AlwaysAllow, ContextBreakdown, Controls, KeptRules, Rule, Steer, StopSubagent};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
+use crate::provider_cli::mcp::{Served, ServedServer};
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::reader::{Form, Working};
 use crate::provider_cli::tasks::SubagentSettings;
 use crate::provider_cli::{self, Account, CliAdapter, Failure, ProviderId, Refusal, Support};
+use crate::connectors;
 use crate::workbench::actor::ChatDb;
 use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
+use crate::workbench::provider_settings::merge;
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
 use crate::workbench::repository_trust::{self, Cleared};
 use crate::workbench::session_policy;
@@ -509,7 +512,7 @@ pub async fn load_history(
     let agent = adapter::agent(cleared, session.model.as_deref(), None, &account, &[]).await?;
     let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
     let policy = session_policy::build_with_library(Path::new(&session.cwd), &shared_library);
-    let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
+    let shared_servers = session_servers(&shared_library, Path::new(&session.cwd), true)?;
     let folder = account_folder(&session.provider, session.profile.as_deref());
     let meta = session_meta(cleared.cli(), &policy, &folder);
     let local_id = session.id.clone();
@@ -1313,17 +1316,57 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// The MCP servers every chat is given: the shared skills, and the `chrome`
+/// The MCP servers of Atelier's own: the shared skills, and with `chrome` the
 /// server for this chat's own private Chrome when the computer can run it.
 fn session_servers(
     library: &super::super::library::Snapshot,
     cwd: &Path,
+    chrome: bool,
 ) -> Result<Vec<agent_client_protocol::schema::v1::McpServer>, String> {
     let mut servers = library.mcp_servers()?;
-    if let Some(chrome) = super::super::chrome::session_server(cwd) {
+    if let Some(chrome) = chrome.then(|| super::super::chrome::session_server(cwd)).flatten() {
         servers.push(serde_json::from_value(chrome).map_err(|e| e.to_string())?);
     }
     Ok(servers)
+}
+
+/// Open the way to the connectors of a chat whose agent starts, and say what
+/// else it is started with.
+async fn connectors_of(session: &Session) -> Result<(connectors::chat::Plan, connectors::gateway::Opened), String> {
+    let place = connectors::chat::Place::of(session);
+    tokio::task::spawn_blocking(move || {
+        let plan = connectors::chat::start(&place);
+        connectors::gateway::start(place, plan.clone()).map(|opened| (plan, opened))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Add the connectors to what the agent is opened with, and leave out the
+/// servers of its own that they take the place of.
+fn with_connectors(
+    cli: &dyn CliAdapter,
+    served: &[ServedServer],
+    leave_out: Option<&Value>,
+    servers: &mut Vec<agent_client_protocol::schema::v1::McpServer>,
+    meta: Meta,
+) -> Result<Meta, String> {
+    let mut meta = Value::Object(meta);
+    match cli.connectors() {
+        Served::Request => {
+            for server in served {
+                let authorization = json!({"name": "Authorization", "value": format!("Bearer {}", server.token)});
+                let entry = json!({"type": "http", "name": server.name, "url": server.url, "headers": [authorization]});
+                servers.push(serde_json::from_value(entry).map_err(|error| error.to_string())?);
+            }
+        }
+        Served::Meta(of) if !served.is_empty() => merge(&mut meta, &of(served)),
+        Served::Meta(_) => {}
+    }
+    if let Some(leave_out) = leave_out {
+        merge(&mut meta, leave_out);
+    }
+    Ok(meta.as_object().cloned().unwrap_or_default())
 }
 
 /// What `session_policy::with_open_tasks` adds for this chat: its open tasks
@@ -2984,7 +3027,8 @@ impl AcpDriver {
             session_policy::build_with_library(Path::new(&session.cwd), &shared_library),
             &open_tasks,
         );
-        let shared_servers = session_servers(&shared_library, Path::new(&session.cwd))?;
+        let (plan, opened) = connectors_of(&session).await?;
+        let mut shared_servers = session_servers(&shared_library, Path::new(&session.cwd), plan.chrome)?;
         // Switching accounts deliberately clears the old provider id: that id
         // belongs to the old account's record directory. The local chat stays
         // the same, but its replacement provider process needs a new remote
@@ -3032,7 +3076,13 @@ impl AcpDriver {
             .map_or_else(Vec::new, |files| files.agents(&account, Path::new(&session.cwd))));
         let guidance = cli.guidance();
         let pending_guidance = guidance.in_first_message(create_remote).then(|| task_policy.clone());
-        let task_session_meta = session_meta(cli, &task_policy, &account);
+        let task_session_meta = with_connectors(
+            cli,
+            opened.servers(),
+            plan.leave_out.as_ref(),
+            &mut shared_servers,
+            session_meta(cli, &task_policy, &account),
+        )?;
         let task_permissions = permissions.clone();
         let task_elicitations = elicitations.clone();
         let task_closing = closing.clone();
@@ -3098,6 +3148,8 @@ impl AcpDriver {
         // with that turn, so connecting it does not say that the chat is idle.
         let mid_turn = super::super::status::is_mid_turn(&session.state);
         let connection = Connection(Some(tokio::spawn(async move {
+            // Its connectors are there for as long as the agent is.
+            let _opened = opened;
             let replaying = Arc::new(AtomicBool::new(false));
             // Stop, or whoever else ends the connection, says how the chat
             // goes on. Only what the agent tells the user still counts then.

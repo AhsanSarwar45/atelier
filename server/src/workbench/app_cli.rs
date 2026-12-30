@@ -835,40 +835,57 @@ pub async fn app(rest: &[String]) -> Result<i32, String> {
 }
 
 /// `atelier mcp list|login|logout`. Signing in and out are the user's:
-/// both hand them the server's control rather than act.
+/// both hand them the control rather than act.
 pub async fn mcp(rest: &[String]) -> Result<i32, String> {
     let words = positional(rest, &["--provider", "--account"]);
     match (words.first().map(String::as_str), words.get(1)) {
         (Some("list"), _) => {
-            let (provider, account) = mcp_account(rest).await?;
-            let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account", "profileId": account })).await?;
+            let cli = provider(rest).await?;
+            let account = account(rest, cli).await?;
+            let shared = command(json!({ "type": "connectors.list" })).await?;
+            let project = this_project().await.ok().and_then(|(project, _)| project["id"].as_str().map(str::to_string));
+            let mut rows: Vec<Value> = connectors(&shared).map(|one| connector_row(one, cli.about().id, &account, project.as_deref())).collect();
+            if cli.mcp().yes().is_some() {
+                rows.extend(own_servers(cli.about().id, &account).await?);
+            }
             if rest.iter().any(|word| word == "--json") {
-                println!("{}", serde_json::to_string_pretty(&listed["servers"]).unwrap_or_default());
+                println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
                 return Ok(0);
             }
-            for server in listed["servers"].as_array().into_iter().flatten() {
-                let auth = match server["auth"].as_str() {
-                    Some("signedIn") => "signed in",
-                    Some("notSignedIn") => "not signed in",
-                    Some("expired") => "sign-in expired",
-                    _ => "",
-                };
-                println!("{:<32}{:<8}{auth}", server["id"].as_str().unwrap_or_default(), server["transport"].as_str().unwrap_or_default());
+            for row in &rows {
+                let words = ["id", "transport", "says", "name"].map(|field| row[field].as_str().unwrap_or_default());
+                println!("{}", format!("{:<32}{:<11}{:<28}{}", words[0], words[1], words[2], if words[3] == words[0] { "" } else { words[3] }).trim_end());
             }
             Ok(0)
         }
         (Some(action @ ("login" | "logout")), Some(id)) => {
-            let (provider, account) = mcp_account(rest).await?;
+            let cli = provider(rest).await?;
+            let account = account(rest, cli).await?;
+            // The control says so itself when the app cannot be reached.
+            let shared = command(json!({ "type": "connectors.list" })).await.unwrap_or_default();
+            let named = || connectors(&shared).filter(|one| one["id"] == id.as_str() || one["agentName"] == id.as_str());
+            let on_account = |one: &&Value| reach_of(one, cli.about().id, &account).is_some();
             let mut params = serde_json::Map::new();
-            params.insert("provider".into(), json!(provider));
-            params.insert("id".into(), json!(id));
-            params.insert("account".into(), json!(account));
+            let control = match named().find(on_account).or_else(|| named().next()) {
+                Some(one) if one["signIn"] == "none" => return Err(format!("{id} has no sign-in.")),
+                Some(one) => {
+                    params.insert("id".into(), one["id"].clone());
+                    "connector"
+                }
+                None => {
+                    cli.mcp().or_refuse()?;
+                    params.insert("provider".into(), json!(cli.about().id));
+                    params.insert("id".into(), json!(id));
+                    params.insert("account".into(), json!(account));
+                    "mcp.server"
+                }
+            };
             let why = if action == "login" {
                 format!("Sign-in to {id} requires the user: the sign-in is shown in the chat.")
             } else {
                 format!("Signing out of {id} needs the user's OK: the sign-out is shown in the chat.")
             };
-            print!("{}", crate::workbench::controls::handed_over("mcp.server", &params, &why)?);
+            print!("{}", crate::workbench::controls::handed_over(control, &params, &why)?);
             Ok(0)
         }
         (Some(action @ ("login" | "logout")), None) => Err(format!("usage: atelier mcp {action} ID [--provider PROVIDER]")),
@@ -876,12 +893,56 @@ pub async fn mcp(rest: &[String]) -> Result<i32, String> {
     }
 }
 
-/// The provider and account an `atelier mcp` command is about, refused for a
-/// provider without MCP servers.
-async fn mcp_account(rest: &[String]) -> Result<(&'static str, String), String> {
-    let cli = provider(rest).await?;
-    cli.mcp().or_refuse()?;
-    Ok((cli.about().id, account(rest, cli).await?))
+/// The connectors in what `connectors.list` answers.
+fn connectors(listed: &Value) -> impl Iterator<Item = &Value> {
+    listed["connectors"].as_array().into_iter().flatten()
+}
+
+/// The projects an account has a connector in, or none when it lacks it.
+fn reach_of<'a>(connector: &'a Value, provider: &str, account: &str) -> Option<&'a Value> {
+    let given = connector["accounts"].as_array()?.iter().find(|one| one["provider"] == provider && one["profileId"] == account)?;
+    Some(&given["projects"])
+}
+
+/// A connector as `atelier mcp list` prints it.
+fn connector_row(connector: &Value, provider: &str, account: &str, project: Option<&str>) -> Value {
+    let listed = |ids: &Value| ids.as_array().is_some_and(|ids| ids.iter().any(|id| Some(id.as_str().unwrap_or_default()) == project));
+    let says = match reach_of(connector, provider, account) {
+        None => "not on this account",
+        Some(projects) if project.is_some() && (listed(&projects["allBut"]) || projects["only"].is_array() && !listed(&projects["only"])) => "not in this project",
+        Some(_) => match connector["state"].as_str() {
+            Some("signedOut") => "not signed in",
+            Some("failed") => "not working",
+            _ if connector["signIn"] == "none" => "",
+            _ => "signed in",
+        },
+    };
+    let name = connector["name"].as_str().unwrap_or_default();
+    let title = connector["label"].as_str().map_or_else(|| name.to_string(), |label| format!("{name} · {label}"));
+    json!({
+        "id": connector["agentName"], "name": title, "connector": connector["id"], "transport": "connector", "says": says,
+        "state": connector["state"], "problem": connector["problem"], "access": connector["access"],
+    })
+}
+
+/// The servers an account has of its own, as `atelier mcp list` prints them.
+async fn own_servers(provider: &str, account: &str) -> Result<Vec<Value>, String> {
+    let listed = command(json!({ "type": "mcp.list", "provider": provider, "scope": "account", "profileId": account })).await?;
+    let own = command(json!({ "type": "connectors.own", "provider": provider, "profileId": account })).await?;
+    let mut servers = listed["servers"].as_array().cloned().unwrap_or_default();
+    for server in &mut servers {
+        let key = format!("{}/{}", server["source"].as_str().unwrap_or_default(), server["id"].as_str().unwrap_or_default());
+        let used = &own["servers"][&key];
+        server["says"] = match (used["replacedBy"]["name"].as_str(), server["auth"].as_str()) {
+            (Some(by), _) => json!(format!("replaced by {by}")),
+            _ if used["on"] == false => json!("off"),
+            (_, Some("signedIn")) => json!("signed in"),
+            (_, Some("notSignedIn")) => json!("not signed in"),
+            (_, Some("expired")) => json!("sign-in expired"),
+            _ => json!(""),
+        };
+    }
+    Ok(servers)
 }
 
 /// `atelier plugin list|enable|disable`.

@@ -3,14 +3,14 @@
  * (bw-2t1c.11, bw-6ecp.5).
  *
  * It used to copy exactly one page — whichever was open — and there was no way
- * to say so: no list of what would move, and nothing at all for the two things
- * a reader most wants on a second account, its MCP servers and its plugins.
- * Now both sides are chosen: which sections, and which accounts.
+ * to say so: no list of what would move, and nothing at all for its plugins.
+ * Now both sides are chosen: which sections, and which accounts. Connectors
+ * are not among them: one connector already goes to any number of accounts.
  *
  * The two kinds of section behave differently, and the sheet says which is
  * which. A settings page is copied key for key, so a key the source does not
- * set is cleared in the target — that is what makes the target match. Servers
- * and plugins are added, never removed: an account's own extras survive.
+ * set is cleared in the target — that is what makes the target match. Plugins
+ * are added, never removed: an account's own extras survive.
  */
 'use client';
 
@@ -28,7 +28,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
-import type { ExtensionKind, ExtensionList, McpServerList, ProfileChoice, Provider } from '@/workbench/protocol';
+import type { ExtensionKind, ExtensionList, ProfileChoice, Provider } from '@/workbench/protocol';
 import type { ProviderInfo } from '@/workbench/provider-list';
 import { useProvider } from '@/workbench/providers';
 import { sendCommand } from '@/workbench/use-session';
@@ -51,7 +51,6 @@ interface SectionDef {
 export function copyableSections(provider: ProviderInfo | undefined, schema: ProviderSchema): SectionDef[] {
   return [
     ...schema.pages.map((p) => ({ id: p.id, label: p.label, effect: 'Replaces' as const, hint: 'Settings not set here are removed from the target' })),
-    ...(provider?.can.mcp === true ? [{ id: 'mcp', label: 'MCP servers', effect: 'Merges' as const, hint: 'Added; nothing is removed' }] : []),
     ...(provider?.can.plugins === true ? [{ id: 'plugins', label: 'Plugins', effect: 'Merges' as const, hint: provider.can.marketplaces === true ? 'Marketplaces and plugins added; nothing is removed' : 'Added; nothing is removed' }] : []),
   ];
 }
@@ -67,7 +66,7 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
   const { toast } = useToast();
   const others = profiles.filter((p) => p.id !== from);
   const standing = useStanding(provider, open);
-  if (others.length === 0) return null;
+  if (others.length === 0 || sections.length === 0) return null;
 
   const toggle = (set: (f: (was: Set<string>) => Set<string>) => void, id: string, on: boolean) =>
     set((was) => {
@@ -94,19 +93,6 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
       }
     }
     for (const id of targets) await writeSettings(provider, { kind: 'account', profileId: id }, layer, patch);
-  };
-
-  /** This account's own servers, put on each target under the same names. */
-  const copyServers = async (targets: string[]) => {
-    if (!ticked.has('mcp')) return;
-    const { servers, places } = await sendCommand<McpServerList>({ type: 'mcp.list', provider, scope: 'account', profileId: from });
-    // A server bundled with something else is not in the account's own file, so it is not copied.
-    const mine = servers.filter((s) => places.some((p) => p.source === s.source));
-    for (const id of targets) {
-      for (const server of mine) {
-        await sendCommand({ type: 'mcp.add', provider, scope: 'account', profileId: id, source: server.source, id: server.id, config: server.config });
-      }
-    }
   };
 
   /** The marketplaces first — a plugin cannot be installed before the one it comes from. */
@@ -138,7 +124,6 @@ export function CopyToAccounts({ provider, schema, from, profiles, page }: { pro
     try {
       const targets = [...accounts];
       await copyPages(targets);
-      await copyServers(targets);
       await copyPlugins(targets);
       const what = sections.filter((s) => ticked.has(s.id)).length;
       toast({ title: `Copied ${what} ${what === 1 ? 'section' : 'sections'} to ${targets.length} ${targets.length === 1 ? 'account' : 'accounts'}` });

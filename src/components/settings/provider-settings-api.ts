@@ -26,21 +26,18 @@ export interface SettingsView {
   files: SettingsFile[];
 }
 
-/**
- * Whose settings. A project's MCP servers also need the account a chat there
- * runs on: an account may hold the folder's trust and servers of its own for
- * it, and it holds the sign-ins.
- */
-export type Scope = { kind: 'account'; profileId?: string } | { kind: 'project'; projectPath: string; profileId?: string };
+/** Whose settings. A project's are the same for every account. */
+export type Scope = { kind: 'account'; profileId?: string } | { kind: 'project'; projectPath: string; profileId?: undefined };
 
-function wire(scope: Scope) {
+/** The scope as a command names it. */
+export function wireScope(scope: Scope) {
   return scope.kind === 'account'
     ? { scope: 'account' as const, profileId: scope.profileId }
     : { scope: 'project' as const, projectPath: scope.projectPath };
 }
 
 export async function readSettings(provider: Provider, scope: Scope): Promise<SettingsView> {
-  return sendCommand<SettingsView>({ type: 'provider-settings.read', provider, ...wire(scope) });
+  return sendCommand<SettingsView>({ type: 'provider-settings.read', provider, ...wireScope(scope) });
 }
 
 export async function writeSettings(
@@ -52,7 +49,7 @@ export async function writeSettings(
   return sendCommand<SettingsView>({
     type: 'provider-settings.write',
     provider,
-    ...wire(scope),
+    ...wireScope(scope),
     layer,
     patch,
   });

@@ -45,7 +45,8 @@ impl WorkbenchRegistry {
             // write might have arrived after the replacement read its files.
             let replaces = driver.reload == ReloadState::Quiet && !quiet;
             if driver.reload != ReloadState::Ready && !replaces {
-                if changed && !quiet {
+                // The new agent may have started without the change already.
+                if changed && (!quiet || driver.reload == ReloadState::Reconnecting) {
                     driver.reload = ReloadState::Pending;
                 }
                 return Ok(json!({"ok":true,"pending":true}));
