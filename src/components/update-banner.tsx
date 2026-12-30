@@ -15,15 +15,12 @@
 
 import { useState, useEffect, useCallback } from "react";
 
-import Link from "next/link";
-
-import { Download, RefreshCw, X } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
-import { Panel } from "@/components/ui/panel";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { SkipVersion, UpdateDetails, UpdateError, UpdateNotice, UpdateOffer } from "@/components/update-notice";
 import * as api from "@/lib/api";
 import { howFar, inWords, useUpdateRun, whatTheServerSaid } from "@/lib/update-run";
 
@@ -79,62 +76,12 @@ export function UpdateBanner() {
   const failed = run.phase === "failed";
 
   return (
-    // The library's corner for a lasting notice: below anything that opens
-    // over the screen rather than beside it, and pinned to both edges on a
-    // phone (bw-81wt.33). Not a toast, which would time out, be swiped away
-    // and sit over the dimming — this carries its own controls and progress,
-    // and stays until it is answered.
-    <Notice>
-    <Panel
-      tone="overlay"
-      inset="none"
-      data-testid="update-banner"
-      className="border-success/30 p-4"
-    >
-      {/* The close control is a row item, not something floated over the
-          words. It used to be positioned absolutely at `right-2 top-2` with
-          only `pr-4` of room reserved for it, so on a phone — where the
-          heading wraps — the cross sat on top of the version number. A flex
-          sibling cannot overlap its siblings, which is the point of laying it
-          out this way rather than widening the padding until it happens to
-          clear. */}
-      <div className="flex items-start gap-3">
-        <Download className="size-5 shrink-0 text-success" aria-hidden="true" />
-
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium text-t-primary">
-            {/* The version never breaks across lines in the middle of a
-                number, however narrow the screen. */}
-            Update available:{" "}
-            <span className="whitespace-nowrap tabular-nums">v{info.latest}</span>
-          </p>
-          <p className="text-xs text-t-muted">
-            You&apos;re running{" "}
-            <span className="whitespace-nowrap tabular-nums">v{info.current}</span>
-          </p>
-
-          {failed && run.failed && (
-            <p className="mt-1 break-words text-xs text-destructive" data-testid="update-error">
-              {run.failed}
-            </p>
-          )}
-
-          {skipTrouble && (
-            <p className="mt-1 break-words text-xs text-destructive" data-testid="update-skip-error">
-              {skipTrouble}
-            </p>
-          )}
-
-          {run.phase !== "idle" && !failed && (
-            <div className="pt-1" data-testid="update-progress">
-              <Progress value={far ?? undefined} indeterminate={far === null} size="sm" pace="steady" />
-              <p className="mt-1 break-words text-xs text-t-muted">{inWords(run)}</p>
-            </div>
-          )}
-
-          {/* Wraps rather than running off the edge when three controls will
-              not sit on one phone-width line. */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+    <UpdateNotice data-testid="update-banner" onDismiss={() => setDismissed(true)} busy={busy}>
+      <UpdateOffer
+        latest={info.latest}
+        running={info.current}
+        actions={
+          <>
             {canUpdate && (
               <Button
                 mode="link"
@@ -151,39 +98,26 @@ export function UpdateBanner() {
                 {failed ? "Try again" : busy ? "Updating…" : "Update & Restart"}
               </Button>
             )}
-
             {!busy && (
-              <Button
-                mode="link"
-                variant="dim"
-                size="xs"
+              <SkipVersion
                 onClick={() => void skip()}
                 disabled={skipping || !info.latest}
                 data-testid="update-skip"
-              >
-                Skip this version
-              </Button>
+              />
             )}
-
-            <Button asChild mode="link" variant="dim" underlined="solid" size="xs">
-              <Link href="/settings?section=updates">Details</Link>
-            </Button>
+            <UpdateDetails href="/settings?section=updates" />
+          </>
+        }
+      >
+        {failed && run.failed && <UpdateError data-testid="update-error">{run.failed}</UpdateError>}
+        {skipTrouble && <UpdateError data-testid="update-skip-error">{skipTrouble}</UpdateError>}
+        {run.phase !== "idle" && !failed && (
+          <div className="pt-1" data-testid="update-progress">
+            <Progress value={far ?? undefined} indeterminate={far === null} size="sm" pace="steady" />
+            <p className="mt-1 break-words text-xs text-t-muted">{inWords(run)}</p>
           </div>
-        </div>
-
-        <Button
-          variant="dim"
-          mode="icon"
-          size="xs"
-          onClick={() => setDismissed(true)}
-          className="-mr-1 -mt-1 size-6 shrink-0"
-          aria-label="Dismiss"
-          disabled={busy}
-        >
-          <X className="size-3.5" />
-        </Button>
-      </div>
-    </Panel>
-    </Notice>
+        )}
+      </UpdateOffer>
+    </UpdateNotice>
   );
 }

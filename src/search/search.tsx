@@ -24,6 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Row } from '@/components/ui/row';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { slideSelection } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { Ask } from '@/search/ask';
 import { QueryBox } from '@/search/parts';
@@ -230,13 +231,20 @@ export function Search<Item, Thing extends Found = Found>({
     place.open();
   };
 
+  const advance = (next: number) => {
+    if (next === active) return;
+    const item = (i: number) => list.current?.querySelector<HTMLElement>(`[data-choice="${i}"]`) ?? null;
+    slideSelection(item(active), item(next), 'search-result');
+    setActive(next);
+  };
+
   const keyed = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown' && choices.length) {
       event.preventDefault();
-      setActive((i) => Math.min(choices.length - 1, i + 1));
+      advance(Math.min(choices.length - 1, active + 1));
     } else if (event.key === 'ArrowUp' && choices.length) {
       event.preventDefault();
-      setActive((i) => Math.max(0, i - 1));
+      advance(Math.max(0, active - 1));
     } else if (event.key === 'Enter' && choices[active]) {
       event.preventDefault();
       open(choices[active]!);
@@ -370,7 +378,7 @@ export function Search<Item, Thing extends Found = Found>({
       {...place.attrs}
       onMouseMove={() => setActive(index)}
       onClick={() => open(place)}
-      className={place.className}
+      className={`relative ${place.className ?? ''}`}
     >
       {place.body}
     </Row>

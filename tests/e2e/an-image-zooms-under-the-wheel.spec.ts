@@ -306,10 +306,17 @@ test('an image opened from a chat zooms about the pointer and drags too', async 
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.getByTestId('image-zoom-level')).toHaveText('150%');
 
-    // A right click lands on the image itself, which is what makes the
-    // browser offer Copy image. Its native menu cannot be screenshotted, so the
-    // proof is the event: its target is the <img> and nothing swallowed it
-    // (bw-1fhx).
+    // A right click opens the app's menu, which can also put the image in the
+    // message. With Shift it is the browser's own, on the image itself. That one
+    // cannot be screenshotted, so the proof is the event: its target is the
+    // <img> and nothing swallowed it (bw-1fhx).
+    const middle = (await image.boundingBox())!;
+    const rightClick = () => page.mouse.click(middle.x + middle.width / 2, middle.y + middle.height / 2, { button: 'right' });
+    await rightClick();
+    const menu = page.getByTestId('image-menu');
+    await expect(menu.getByRole('menuitem')).toHaveText(['Add to message', 'Copy image', 'Save image']);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
     await page.evaluate(() => {
       document.addEventListener('contextmenu', (event) => {
         const target = event.target as Element;
@@ -318,8 +325,9 @@ test('an image opened from a chat zooms about the pointer and drags too', async 
         setTimeout(() => { document.body.dataset.menuBlocked = String(event.defaultPrevented); });
       }, { once: true, capture: true });
     });
-    const middle = (await image.boundingBox())!;
-    await page.mouse.click(middle.x + middle.width / 2, middle.y + middle.height / 2, { button: 'right' });
+    await page.keyboard.down('Shift');
+    await rightClick();
+    await page.keyboard.up('Shift');
     await expect(page.locator('body')).toHaveAttribute('data-menu-blocked', 'false');
     await expect(page.locator('body')).toHaveAttribute('data-menu-target', 'IMG');
     await expect(page.locator('body')).toHaveAttribute('data-menu-testid', 'image-viewer-image');

@@ -14,7 +14,7 @@
  * the preview slot mid-sentence. Nothing here reads or writes a file itself.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { FileDiff, GitCommitHorizontal } from 'lucide-react';
 
@@ -22,6 +22,7 @@ import { FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { BadgeDot } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
+import { measureList, reveal, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { diffTabOf, type OpenFiles } from '@/workbench/open-files';
 
@@ -49,6 +50,7 @@ export interface OpenFilesStripProps {
   onPreview: (path: string) => void;
   /** A double click: keep it. */
   onPin: (path: string) => void;
+  onMove?: (from: string, to: string) => void;
   /** The ×, or a middle click. */
   onClose: (path: string) => void;
   /** Ctrl+W. */
@@ -62,11 +64,27 @@ export function OpenFilesStrip({
   state,
   onPreview,
   onPin,
+  onMove,
   onClose,
   onCloseCurrent,
   dirty,
   className,
 }: OpenFilesStripProps) {
+  const list = useRef<HTMLDivElement>(null);
+  const dragging = useRef<string | null>(null);
+  const moved = useRef<ReturnType<typeof measureList>>();
+  const move = (from: string, to: string) => {
+    if (!onMove || from === to) return;
+    moved.current = measureList(list.current, 'data-path');
+    onMove(from, to);
+  };
+  useLayoutEffect(() => {
+    moved.current?.('move-tab');
+    moved.current = undefined;
+  }, [state.files]);
+  useMotionChange('files', state.current, () => {
+    reveal(list.current?.querySelector('[data-current]'), 'open-file', -12, 0);
+  });
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'w' || !(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -89,6 +107,7 @@ export function OpenFilesStrip({
     <Tabs value={state.current ?? ''} onValueChange={onPreview} activationMode="manual">
       <TabsList
         variant="strip"
+        ref={list}
         data-testid="open-files-strip"
         aria-label="Open files"
         className={className}
@@ -107,6 +126,32 @@ export function OpenFilesStrip({
                 value={file.path}
                 data-testid="open-file"
                 data-path={file.path}
+                draggable={Boolean(onMove)}
+                aria-keyshortcuts={onMove ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined}
+                onKeyDown={(event) => {
+                  if (!event.altKey || !event.shiftKey || !onMove) return;
+                  const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+                  if (!step) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const target = state.files[state.files.indexOf(file) + step];
+                  if (target) move(file.path, target.path);
+                }}
+                onDragStart={(event) => {
+                  dragging.current = file.path;
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('application/x-atelier-tab', file.path);
+                }}
+                onDragOver={(event) => {
+                  if (dragging.current) event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (!dragging.current) return;
+                  event.preventDefault();
+                  move(dragging.current, file.path);
+                  dragging.current = null;
+                }}
+                onDragEnd={() => { dragging.current = null; }}
                 data-diff={diff ? (diff.commit ?? 'working') : undefined}
                 data-preview={file.preview || undefined}
                 data-current={current || undefined}

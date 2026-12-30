@@ -23,7 +23,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { tasks as tasksApi } from '@/lib/api';
+import { reveal, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
+import { useTaskCompletion } from '@/workbench/chat-motion';
 import { useLiveSessions } from '@/workbench/live';
 import { tallyLine } from '@/workbench/tasks/checks';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
@@ -169,10 +171,15 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
   const local = acted && acted.task.updatedAt >= live.updatedAt ? acted : null;
   const now = local?.task ?? live;
   const waiting = waitsOnOwner(event, printed, now);
+  const completion = useTaskCompletion(`${printed.projectId}/${printed.number}`, now.status === 'done',
+    event === 'done' && sameReview(printed, now) && (live !== printed || !!local));
   const [open, setOpen] = useState(() => rowOpensByDefault(event, waiting));
   const sessions = useLiveSessions();
   const cwd = (printed.sessionId ? sessions.find((s) => s.id === printed.sessionId)?.cwd : null) ?? null;
   const answered = answer(event, printed, now, detail, local?.action);
+  useMotionChange(`${printed.projectId}/${printed.number}/${printed.review?.submission}`, live !== printed || local ? answered : null, previous => {
+    if (previous === '' && answered === 'Reopened') reveal(completion.current?.querySelector('[data-slot="badge"]'), 'reopen-task', 16, 0);
+  });
   const text = useMemo(() => {
     if (waiting && now.mergePermission) return 'Waiting for merge permission';
     if (event === 'done' && (printed.mergePermission || answered === 'Approved')) {
@@ -225,7 +232,7 @@ export function TaskEventRow({ task: printed, event, detail = {} }: { task: Task
   };
 
   return (
-    <Panel inset="none" data-testid="task-event" data-event={event} data-task={printed.number} data-waiting={waiting ? 'yes' : 'no'}
+    <Panel ref={completion} inset="none" data-testid="task-event" data-event={event} data-task={printed.number} data-waiting={waiting ? 'yes' : 'no'}
       className="my-1 max-w-4xl">
       {/* The line's own button is the keyboard way in; the rest of the line is a bigger target for a pointer. */}
       <div className="cursor-pointer space-y-1 px-3 py-1.5" onClick={openFromLine}>

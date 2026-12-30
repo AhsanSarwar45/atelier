@@ -175,7 +175,7 @@ describe('UpdateBanner', () => {
     render(<UpdateBanner />);
 
     await waitFor(() => {
-      expect(screen.getByText(reads("You're running v0.3.0"))).toBeInTheDocument();
+      expect(screen.getByText(reads('You’re running v0.3.0'))).toBeInTheDocument();
     });
   });
 

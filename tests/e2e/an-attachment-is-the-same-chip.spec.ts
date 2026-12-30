@@ -103,8 +103,11 @@ async function openWithAnImageAttached(page: Page, request: { post: Function; ge
 
   const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
   await page.getByTestId('attach-image').click();
+  // A touch screen asks where the attachment comes from.
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.getByRole('menuitem', { name: 'Files' }).click();
   await (await chooser).setFiles(IMAGE);
 
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(page.getByTestId('attachment-tray')).toBeVisible({ timeout: WAIT });
   await expect(page.getByTestId('composer-image-badge')).toHaveText('shot.png', { timeout: WAIT });
 }

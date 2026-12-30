@@ -14,16 +14,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ArrowLeft, Copy, NotebookPen, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
@@ -466,20 +458,16 @@ function PresetEditor({ preset, copyOf, presets, here, where, justSaved, onChang
         {here === 'project' ? 'Saved for this project.' : 'Saved for every project.'} Watchers already added keep the version they were added with.
       </p>
 
-      <AlertDialog open={asking !== null} onOpenChange={(next) => !next && setAsking(null)}>
-        <AlertDialogContent>
-          <AlertDialogTitle>{asking === 'reset' ? `${resetWord}?` : 'Delete this preset?'}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {asking === 'reset'
-              ? `Your changes to ${preset?.name ?? 'this preset'} will be lost.`
-              : `${preset?.name ?? 'This preset'} will no longer be offered when adding a watcher.`}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void remove()}>{asking === 'reset' ? 'Reset' : 'Delete'}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={asking !== null}
+        onOpenChange={() => setAsking(null)}
+        title={asking === 'reset' ? `${resetWord}?` : 'Delete this preset?'}
+        description={asking === 'reset'
+          ? `Your changes to ${preset?.name ?? 'this preset'} will be lost.`
+          : `${preset?.name ?? 'This preset'} will no longer be offered when adding a watcher.`}
+        action={asking === 'reset' ? 'Reset' : 'Delete'}
+        onConfirm={() => void remove()}
+      />
     </div>
   );
 }

@@ -112,17 +112,36 @@ function Steps({ at, count, onStep }: { at: number; count: number; onStep: (to: 
 /**
  * One file opened full size, and — when it was opened from among others —
  * the steps through the rest of them without closing.
+ *
+ * `actions` gives the row of `ViewerAction`s below an image, for the image that
+ * is shown.
  */
-export function AttachmentViewer({ image, set, onClose }: { image: LookableImage; set?: readonly ImagePayload[]; onClose: () => void }) {
-  const [shown, setShown] = useState<LookableImage>(image);
-  const at = set && !('mode' in shown) ? set.indexOf(shown) : -1;
+export function AttachmentViewer({ image, set, onClose, actions }: {
+  image: LookableImage;
+  set?: readonly ImagePayload[];
+  onClose: () => void;
+  actions?: (shown: ImagePayload) => ReactNode;
+}) {
+  // The place in the set, not the file there: a file of the message being
+  // written can be replaced while it is open.
+  const [at, setAt] = useState(() => (set && !('mode' in image) ? set.indexOf(image) : -1));
+  const shown = set?.[at] ?? image;
   const steps = set && set.length > 1 && at >= 0
-    ? <Steps at={at} count={set.length} onStep={(to) => setShown(set[to]!)} />
+    ? <Steps at={at} count={set.length} onStep={setAt} />
     : null;
-  return <OneAttachment image={shown} onClose={onClose}>{steps}</OneAttachment>;
+  return (
+    <OneAttachment image={shown} onClose={onClose} actions={'mode' in shown ? undefined : actions?.(shown)}>
+      {steps}
+    </OneAttachment>
+  );
 }
 
-function OneAttachment({ image, onClose, children }: { image: LookableImage; onClose: () => void; children?: ReactNode }) {
+function OneAttachment({ image, onClose, actions, children }: {
+  image: LookableImage;
+  onClose: () => void;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const look = single ? lookOf(single) : 'image';
   const name = single?.path ?? single?.alt ?? '';
@@ -134,7 +153,7 @@ function OneAttachment({ image, onClose, children }: { image: LookableImage; onC
 
   // A comparison, and an image, are the image viewer's own: it has the zoom,
   // the pan and the wipe, and none of that is this dialog's business.
-  if (!single || look === 'image') return <ImageViewer image={image} onClose={onClose}>{children}</ImageViewer>;
+  if (!single || look === 'image') return <ImageViewer image={image} onClose={onClose} actions={actions}>{children}</ImageViewer>;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>

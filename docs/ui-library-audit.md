@@ -52,7 +52,7 @@ it are moved onto it.
 | A sheet contained inside a box rather than the window | chat-tab, files-tab, chat-right-rail phone drawers, terminal-history | `Sheet contained`, with `docked` (a plain column on wide screens) and `forceMount` (kept drawn, inert, while shut) |
 | Closable editor tabs | open-files-strip, terminal-tabs | `TabsList variant="strip"` with `TabsTrigger onClose` |
 | Table | chat-widget-view | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell` (`table.tsx`) |
-| Confirmation (`AlertDialog`) | project-settings and dependencies-settings `window.confirm`; shared-library, file-actions, git-view and usage-view faking it with `Dialog role="alertdialog"` | `AlertDialog` (already in the library); `AlertDialogContent shape="sheet"` for the usage reset |
+| Confirmation (`AlertDialog`) | project-settings and dependencies-settings `window.confirm`; shared-library, file-actions, git-view and usage-view faking it with `Dialog role="alertdialog"` | `ConfirmDialog`, which lays out every confirmation; the pieces of the old `AlertDialog` are gone |
 | Tag colour on `Badge` | page, project-card, tag-picker use inline hex styles | `Badge color` (with `colorFill`) |
 | Success tone on `Button` | sign-off, update-banner | `Button variant="success"` |
 | A lasting notice in the window's corner | update-banner | `Notice` (`notice.tsx`) |

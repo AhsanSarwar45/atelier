@@ -178,6 +178,9 @@ export const card = (page: Page, title: string) => cards(page).filter({ hasText:
 export const player = (page: Page) => page.getByRole('region', { name: 'Video player' });
 export const button = (within: Page | Locator, name: string | RegExp) => within.getByRole('button', { name, exact: typeof name === 'string' });
 
+/** How much of a button on the image shows: they fade away, and stay there for a screen reader. */
+export const shows = (on: Locator) => on.evaluate((node) => Number(getComputedStyle(node.parentElement!).opacity));
+
 /** What the page reports as an error. Next.js keeps an empty alert of its own on every page. */
 export const alert = (page: Page) => page.getByRole('alert').filter({ hasText: /\S/ });
 

@@ -2,7 +2,7 @@
 
 use super::super::protocol::{record_event_id, Event, EventKind};
 use super::super::store::CATALOGUE_BUILD;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -87,13 +87,20 @@ pub struct AcpNormalizer {
     /// When the current turn began: the user sending this chat something,
     /// or the agent starting a turn of its own. A provider record that says
     /// the reply ended before then is about the reply before (bw-1fw6).
-    prompted_at: Option<chrono::DateTime<Utc>>,
-    /// A turn the agent started by itself is going. An agent may wake when a
-    /// background command ends or a wakeup fires, and that turn answers no
-    /// prompt of ours, so the request lease that stands for every other turn
-    /// is not there to say it is going: the chat read Ready while it ran
-    /// thirty-seven commands. The agent says when it begins and ends
-    /// ([`Turn`]).
+    prompted_at: Option<DateTime<Utc>>,
+    /// Whether the agent says it is at work, as it said last: none while it
+    /// never has. Only the agent changes this. It says each once, when it
+    /// changes, so an agent that goes straight on from our prompt to work of
+    /// its own says nothing in between.
+    at_work: Option<bool>,
+    /// When the agent answered the prompt whose turn still goes on, and the
+    /// stop reason it gave.
+    answered: Option<(DateTime<Utc>, Value)>,
+    /// The turn that is going has no prompt of ours behind it, or none that
+    /// still waits for its answer. An agent may wake when a background command
+    /// ends or a wakeup fires, or go on with that after its answer, so the
+    /// request lease that stands for every other turn is not there to say it
+    /// is going: the chat read Ready while it ran thirty-seven commands.
     unprompted: bool,
     /// The turn the agent began itself is over once it has been quiet
     /// ([`Turn::AtWork`]).
@@ -207,6 +214,8 @@ impl Default for AcpNormalizer {
             outcome: json!({"state":"idle","label":"Ready"}),
             prompt_generation: 0,
             prompted_at: None,
+            at_work: None,
+            answered: None,
             unprompted: false,
             ends_when_quiet: false,
             halted: false,
@@ -925,47 +934,22 @@ impl AcpNormalizer {
         if !self.turn_finished && said.turn == Some(Turn::WaitsForAgents) {
             self.waiting_for_agents = true;
             // The parent's result ended its answer, not its subagents' lanes.
-            let roots: Vec<_> = self
-                .active_messages
-                .iter()
-                .filter(|(_, (_, id))| self.root_assistant_messages.contains(id))
-                .map(|(lane, (_, id))| (lane.clone(), id.clone()))
-                .collect();
-            for (lane, id) in roots {
-                self.active_messages.remove(&lane);
-                events.extend(self.complete_message(session_id, provider, raw, id, Value::Null));
-            }
-            let roots: Vec<_> = self
-                .active_thinking
-                .keys()
-                .filter(|lane| lane.ends_with(":root"))
-                .cloned()
-                .collect();
-            for lane in roots {
-                if let Some(id) = self.active_thinking.remove(&lane) {
-                    events.extend(self.complete_message(
-                        session_id,
-                        provider,
-                        raw,
-                        id,
-                        Value::Null,
-                    ));
-                }
-            }
+            events.extend(self.complete_answer(session_id, provider, raw, &Value::Null));
             events.extend(self.says_standing(session_id, provider, raw));
         }
-        match said.turn {
-            // One that begins with no prompt of ours behind it is a turn the
-            // agent began itself. One inside our prompt, including the
-            // followups of a turn waiting for its subagents, belongs to that
-            // prompt and changes nothing.
-            Some(Turn::Began) if !self.suppress_local_user && !self.unprompted => self.begin_own_turn(false),
-            // Only the agent's own turn ends on this: a prompt waiting for its
-            // subagents sees one per followup and is still running.
-            Some(Turn::Over) if self.unprompted => {
-                let mut end = raw.clone();
-                end["stopReason"] = json!("end_turn");
-                end["_meta"] = Value::Null;
+        let at_work = said.at_work();
+        self.at_work = at_work.or(self.at_work);
+        match at_work {
+            // It says when it is over, so being quiet does not end it.
+            Some(true) if self.unprompted => self.ends_when_quiet = false,
+            // With no prompt of ours open, this is a turn the agent began
+            // itself.
+            Some(true) if !self.suppress_local_user => self.begin_own_turn(false),
+            // A prompt of ours ends with its answer, and one that waits for
+            // its subagents sees one of these per followup. A standing that
+            // ends the turn also says how it ended (`agent_standing`).
+            Some(false) if self.unprompted && said.standing.is_none() => {
+                let end = self.over(raw);
                 events.extend(self.finish_turn(session_id, provider, &end));
             }
             _ => {}
@@ -1026,15 +1010,21 @@ impl AcpNormalizer {
         events
     }
 
+    /// The end of a turn by the agent's word that it rests. The accounting is
+    /// the prompt's answer's, before this or after it.
+    fn over(&self, raw: &Value) -> Value {
+        let mut end = raw.clone();
+        end["stopReason"] = self.answered.as_ref().map_or_else(|| json!("end_turn"), |(_, reason)| reason.clone());
+        end["_meta"] = Value::Null;
+        end
+    }
+
     /// The agent's program saying what the whole chat is doing.
     fn agent_standing(&mut self, session_id: &str, provider: &str, raw: &Value, said: Standing) -> Vec<Event> {
         let Standing { state, label, ends_turn } = said;
         let mut events = Vec::new();
         if ends_turn && self.turn_is_open() {
-            let mut end = raw.clone();
-            end["stopReason"] = json!("end_turn");
-            // Final accounting belongs to the eventual prompt response.
-            end["_meta"] = Value::Null;
+            let end = self.over(raw);
             events.extend(self.finish_turn(session_id, provider, &end));
             if state != "idle" {
                 self.outcome = json!({"state":state,"label":label});
@@ -1050,8 +1040,7 @@ impl AcpNormalizer {
         // that was only filed: over a turn still going it stopped the clock,
         // dropped the row out of the working list, and left nothing after it to
         // put either right (bw-xfb4).
-        let works = matches!(state, "thinking" | "waiting_permission");
-        if (!self.turn_finished || !works) && (state != "idle" || !self.turn_is_open()) {
+        if (!self.turn_finished || !said.works()) && (state != "idle" || !self.turn_is_open()) {
             events.push(self.envelope(
                 session_id,
                 provider,
@@ -1344,20 +1333,23 @@ impl AcpNormalizer {
     /// chat drawn as finished in the middle of a turn stops its clock, drops it
     /// out of the working list, and has nothing after it to put it right.
     pub fn turn_is_open(&self) -> bool {
-        !self.turn_finished && (self.suppress_local_user || self.said_standing.is_some())
+        !self.turn_finished && (self.suppress_local_user || self.unprompted || self.said_standing.is_some())
     }
 
     pub fn request_is_active(&self, requests: &super::super::status::Requests) -> bool {
         requests.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|generation| self.owns_prompt(*generation))
     }
 
-    /// Whether something stands behind the open turn: our prompt's request,
-    /// or the agent's own word that it began one. A turn the agent began has
-    /// no request; it ends on the CLI's idle, failing that on the record
-    /// ending its reply (status::resolve), with the process, or by the agent
-    /// being quiet ([`Turn::AtWork`]).
+    /// Whether something stands behind the open turn: our prompt's request, or
+    /// the agent's word that it is at work. A turn the agent began has no
+    /// request; it ends when the agent says that it rests, failing that on the
+    /// record ending its reply (status::resolve), with the process, or by the
+    /// agent being quiet where it says neither ([`Turn::AtWork`]).
     pub fn turn_is_owned(&self, requests: &super::super::status::Requests) -> bool {
-        self.request_is_active(requests) || (self.unprompted && !self.has_gone_quiet())
+        !self.turn_finished
+            && (self.request_is_active(requests)
+                || self.at_work == Some(true)
+                || (self.unprompted && !self.has_gone_quiet()))
     }
 
     /// The user stopped the chat. It is stopped until the next message.
@@ -1381,6 +1373,7 @@ impl AcpNormalizer {
 
     fn has_gone_quiet(&self) -> bool {
         self.ends_when_quiet
+            && self.compactions.is_empty()
             && self.running_calls.iter().all(|call| self.outlive_turn.contains_key(call))
             && self.seen_at_work.is_none_or(|at| at.elapsed() >= QUIET)
     }
@@ -1389,9 +1382,46 @@ impl AcpNormalizer {
     fn begin_own_turn(&mut self, ends_when_quiet: bool) {
         self.unprompted = true;
         self.ends_when_quiet = ends_when_quiet;
+        self.seen_at_work = Some(Instant::now());
+        self.signal_standing = None;
         self.turn_finished = false;
         self.waiting_for_agents = false;
         self.prompted_at = Some(Utc::now());
+    }
+
+    /// Open a turn for work that comes while none is open.
+    ///
+    /// The turn after one that failed or was cancelled can begin with nothing
+    /// but its first words or its first call, because an agent that goes
+    /// straight on does not say again that it is at work. An agent that says
+    /// nothing of its turns, or that says it rests and works all the same,
+    /// begins one with a call. Words alone are not enough there: they may be
+    /// the last of the turn before.
+    fn notice_work(&mut self, raw: &Value, said: &Said) {
+        let update = &raw["update"];
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        let compaction = said.compaction.as_ref().or((kind == "compaction_update").then_some(update));
+        let open = self.suppress_local_user || self.unprompted;
+        if (open && !self.ends_when_quiet)
+            || (compaction.is_none() && !matches!(kind, "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update"))
+            || self.parent_tool_call(raw, said).is_some()
+        {
+            return;
+        }
+        if open {
+            self.seen_at_work = Some(Instant::now());
+            return;
+        }
+        let over = matches!(compaction.unwrap_or(update)["status"].as_str(), Some("completed" | "failed" | "cancelled"));
+        let new_call = kind == "tool_call" && !self.tool_starts.contains_key(update["toolCallId"].as_str().unwrap_or_default());
+        if self.at_work == Some(true) && kind != "tool_call_update" && !(compaction.is_some() && over) {
+            self.begin_own_turn(false);
+        } else if said.turn == Some(Turn::AtWork) {
+            self.begin_own_turn(true);
+        } else if self.turn_finished && !over && (compaction.is_some() || new_call) {
+            tracing::warn!(update = kind, "the agent works in no turn it told of");
+            self.begin_own_turn(true);
+        }
     }
 
     pub fn runtime_facts(&self, connected: bool, pending_answer: bool, requests: &super::super::status::Requests) -> super::super::status::RuntimeFacts {
@@ -1401,14 +1431,16 @@ impl AcpNormalizer {
             turn_open,
             pending_answer,
             prompted_at: self.prompted_at,
+            at_work: self.at_work == Some(true) && !self.waiting_for_agents,
+            answered_at: self.answered.as_ref().map(|(at, _)| *at),
             activity: self.signal_standing.clone().or_else(|| self.standing_now().map(|(state, detail, call)| json!({
                 "state":state, "label":Value::Null, "detail":detail, "call":call
             }))),
-            // A future that vanished without publishing completion still
-            // cannot leave its old activity behind. The request lifetime wins.
+            // An open turn has no outcome yet, and the one before says nothing
+            // about it.
             outcome: if self.halted {
                 json!({"state":"stopped","label":"Stopped","cancelled":true})
-            } else if !turn_open && self.turn_is_open() {
+            } else if self.turn_is_open() {
                 json!({"state":"idle","label":"Ready"})
             } else { self.outcome.clone() },
         }
@@ -1850,12 +1882,7 @@ impl AcpNormalizer {
             self.in_chat(provider, chat);
         }
         let said = self.reader(provider).read(&raw["update"]);
-        if said.turn == Some(Turn::AtWork) {
-            self.seen_at_work = Some(Instant::now());
-            if !self.suppress_local_user && !self.unprompted {
-                self.begin_own_turn(true);
-            }
-        }
+        self.notice_work(raw, &said);
         for event in self.update_inner(session_id, provider, raw, &said) {
             let status = (event.kind == EventKind::ProviderMessage)
                 .then(|| event.fields.get("signal"))
@@ -2607,6 +2634,51 @@ impl AcpNormalizer {
         self.reader(provider).turn_ended(raw, &said)
     }
 
+    /// The answer to our prompt.
+    ///
+    /// It ends the turn, except for an agent that says it is still at work: it
+    /// rests a moment later, or it goes straight on with what already waited
+    /// for it, such as a background command that ended during the answer. That
+    /// is no new turn to the agent, which says nothing when it begins, so the
+    /// turn goes on until the agent says that it rests.
+    pub fn prompt_answered(&mut self, session_id: &str, provider: &str, raw: &Value, failure: Option<Failure>) -> Vec<Event> {
+        if self.at_work != Some(true) || failure.is_some() || raw["stopReason"] == "cancelled" {
+            return self.finish_turn_with(session_id, provider, raw, failure);
+        }
+        self.suppress_local_user = false;
+        self.unprompted = true;
+        self.ends_when_quiet = false;
+        self.waiting_for_agents = false;
+        self.said_standing = None;
+        self.signal_standing = None;
+        self.answered = Some((Utc::now(), raw["stopReason"].clone()));
+        let mut events = self.complete_answer(session_id, provider, raw, &raw["stopReason"]);
+        events.extend(self.prompt_usage(session_id, provider, raw));
+        events
+    }
+
+    /// The agent's answer is whole, while the turn or its subagents go on.
+    fn complete_answer(&mut self, session_id: &str, provider: &str, raw: &Value, stop_reason: &Value) -> Vec<Event> {
+        let mut events = Vec::new();
+        let roots: Vec<_> = self
+            .active_messages
+            .iter()
+            .filter(|(_, (_, id))| self.root_assistant_messages.contains(id))
+            .map(|(lane, (_, id))| (lane.clone(), id.clone()))
+            .collect();
+        for (lane, id) in roots {
+            self.active_messages.remove(&lane);
+            events.extend(self.complete_message(session_id, provider, raw, id, stop_reason.clone()));
+        }
+        let roots: Vec<_> = self.active_thinking.keys().filter(|lane| lane.ends_with(":root")).cloned().collect();
+        for lane in roots {
+            if let Some(id) = self.active_thinking.remove(&lane) {
+                events.extend(self.complete_message(session_id, provider, raw, id, stop_reason.clone()));
+            }
+        }
+        events
+    }
+
     /// End a turn with the failure that was found, or with none.
     pub fn finish_turn_with(&mut self, session_id: &str, provider: &str, raw: &Value, failure: Option<Failure>) -> Vec<Event> {
         self.end_turn(session_id, provider, raw, failure, false)
@@ -2625,6 +2697,7 @@ impl AcpNormalizer {
     ) -> Vec<Event> {
         self.suppress_local_user = false;
         self.unprompted = false;
+        self.answered = None;
         self.ends_when_quiet = false;
         self.told_to_end = false;
         self.turn_finished = true;
@@ -2858,8 +2931,10 @@ impl AcpNormalizer {
         self.prompt_generation
     }
 
+    /// Whether the open turn is the one this prompt began. It is not when the
+    /// agent ended that turn and began one of its own before it answered.
     pub fn owns_prompt(&self, generation: u64) -> bool {
-        generation == self.prompt_generation && !self.turn_finished
+        generation == self.prompt_generation && !self.turn_finished && !self.unprompted
     }
 
     // A response to an already ended turn may still supply its final usage.
@@ -2871,11 +2946,25 @@ impl AcpNormalizer {
             json!({"type":"cost","cost":self.cumulative_usage.value(),"source":source}))]
     }
 
+    /// A message of ours goes into the turn under way.
+    ///
+    /// It has no answer that ends a turn, so the turn stays whose it was, and
+    /// this opens none: an agent that begins one for the message says so.
+    pub fn begin_steer(&mut self) {
+        self.prompted_at = Some(Utc::now());
+        self.signal_standing = None;
+        self.answered = None;
+        self.halted = false;
+        self.told_to_end = false;
+        self.waiting_for_agents = false;
+    }
+
     pub fn begin_local_prompt(&mut self) {
         self.prompted_at = Some(Utc::now());
         self.signal_standing = None;
         self.suppress_local_user = true;
         self.unprompted = false;
+        self.answered = None;
         self.ends_when_quiet = false;
         self.halted = false;
         self.told_to_end = false;
@@ -2895,6 +2984,42 @@ mod tests {
             .collect()
     }
 
+    fn cycle(state: &str) -> Value {
+        json!({"sessionId":"remote","update":{
+            "sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":state}}
+        }})
+    }
+
+    fn thread_status(kind: &str) -> Value {
+        json!({"sessionId":"remote","update":{
+            "sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":kind,"activeFlags":[]}}}
+        }})
+    }
+
+    /// The agents that say whether they are at work: who, "I am" and "I rest".
+    fn agents_that_say() -> [(&'static str, Value, Value); 2] {
+        [("claude", cycle("running"), cycle("idle")), ("codex", thread_status("active"), thread_status("idle"))]
+    }
+
+    fn words(text: &str) -> Value {
+        json!({"sessionId":"remote","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}})
+    }
+
+    fn command(kind: &str, status: &str) -> Value {
+        json!({"sessionId":"remote","update":{
+            "sessionUpdate":kind,"toolCallId":"command","title":"Run tests","kind":"execute","status":status,
+            "rawInput":{"command":"cargo test"}
+        }})
+    }
+
+    fn states(events: &[Event]) -> Vec<Value> {
+        told(events, "session.state").into_iter().map(|event| event["state"].clone()).collect()
+    }
+
+    fn facts(normalizer: &AcpNormalizer) -> crate::workbench::status::RuntimeFacts {
+        normalizer.runtime_facts(true, false, &Default::default())
+    }
+
     /// A background command ended, Claude woke and started a turn of its own,
     /// and the chat read Ready for the two minutes it worked: no prompt of
     /// ours stood behind the turn, so nothing counted it (bw-hlu1o).
@@ -2902,9 +3027,6 @@ mod tests {
     fn a_turn_the_agent_starts_itself_is_open_until_its_idle() {
         let mut n = AcpNormalizer::default();
         let requests = super::super::super::status::Requests::default();
-        let cycle = |state: &str| json!({"sessionId":"remote","update":{
-            "sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":state}}
-        }});
         let call = json!({"sessionId":"remote","update":{
             "sessionUpdate":"tool_call","toolCallId":"woken-call","title":"Run tests",
             "kind":"execute","status":"pending","rawInput":{"command":"cargo test"}
@@ -2938,9 +3060,6 @@ mod tests {
     fn a_cycle_inside_our_prompt_is_the_prompts() {
         let mut n = AcpNormalizer::default();
         let requests = super::super::super::status::Requests::default();
-        let cycle = |state: &str| json!({"sessionId":"remote","update":{
-            "sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":state}}
-        }});
         let generation = n.begin_prompt();
         requests.lock().unwrap().insert(generation);
         assert!(n.update("local", "claude", &cycle("running")).is_empty());
@@ -2961,14 +3080,139 @@ mod tests {
         assert!(n.runtime_facts(true, false, &requests).turn_open);
     }
 
+    /// A background command that ends during the answer is the agent's next
+    /// turn, which it begins with nothing said. The answer used to close the
+    /// turn, so the chat read Idle while the agent worked.
+    #[test]
+    fn a_turn_goes_on_after_its_answer_until_the_agent_rests() {
+        for (provider, works, rests) in agents_that_say() {
+            let mut n = AcpNormalizer::default();
+            let generation = n.begin_prompt();
+            n.update("local", provider, &works);
+            n.update("local", provider, &words("Started it."));
+            let answered = n.prompt_answered("local", provider, &json!({
+                "stopReason":"end_turn","usage":{"totalTokens":60,"inputTokens":40,"outputTokens":20}
+            }), None);
+            assert_eq!(told(&answered, "message.completed").len(), 1, "{provider}");
+            assert_eq!(told(&answered, "cost").len(), 1, "{provider}");
+            assert!(states(&answered).is_empty(), "{provider}");
+            assert!(!n.owns_prompt(generation), "{provider}");
+            let now = facts(&n);
+            assert!(now.turn_open && now.at_work && now.answered_at.is_some(), "{provider}: {now:?}");
+
+            assert_eq!(states(&n.update("local", provider, &command("tool_call", "in_progress"))), ["running_tool"], "{provider}");
+            let over = n.update("local", provider, &rests);
+            assert_eq!(states(&over), ["idle"], "{provider}");
+            assert!(told(&over, "cost").is_empty(), "{provider}: its tokens were counted twice");
+            assert!(!facts(&n).turn_open, "{provider}");
+        }
+    }
+
+    #[test]
+    fn a_turn_that_goes_on_ends_the_way_its_answer_said() {
+        for (provider, works, rests) in agents_that_say() {
+            let mut n = AcpNormalizer::default();
+            n.begin_prompt();
+            n.update("local", provider, &works);
+            n.update("local", provider, &words("Half of"));
+            n.prompt_answered("local", provider, &json!({"stopReason":"max_tokens"}), None);
+            let over = n.update("local", provider, &rests);
+            assert_eq!(told(&over, "provider.message")[0]["signal"]["kind"], "turn_limit", "{provider}");
+            assert_eq!(states(&over).last(), Some(&json!("errored")), "{provider}");
+
+            n.update("local", provider, &works);
+            let next = facts(&n);
+            assert!(next.turn_open && next.activity.is_none(), "{provider}: it reads the limit of the turn before: {next:?}");
+        }
+    }
+
+    /// Nothing goes on after a turn that failed or that the user stopped. What
+    /// the agent does later is a turn of its own, begun with nothing said.
+    #[test]
+    fn a_failed_or_cancelled_answer_ends_the_turn_at_once() {
+        for (provider, works, rests) in agents_that_say() {
+            for (reason, failure, state) in [
+                ("cancelled", None, "idle"),
+                ("end_turn", Some(Failure::new(Kind::Overloaded, "Overloaded")), "errored"),
+            ] {
+                let mut n = AcpNormalizer::default();
+                n.begin_prompt();
+                n.update("local", provider, &works);
+                let over = n.prompt_answered("local", provider, &json!({"stopReason":reason}), failure);
+                assert_eq!(states(&over), [state], "{provider}: {reason}");
+                assert!(!facts(&n).turn_open, "{provider}: {reason}");
+                n.update("local", provider, &words("The build is through."));
+                assert!(facts(&n).turn_open, "{provider}: {reason}");
+                n.update("local", provider, &rests);
+                assert!(!facts(&n).turn_open, "{provider}: {reason}");
+            }
+        }
+    }
+
+    /// Whatever an agent says or fails to say of its turns, a call or a
+    /// compaction is work. Words alone can be the last of the turn before.
+    #[test]
+    fn work_that_comes_in_no_turn_opens_one() {
+        let compaction = |status: &str| json!({"sessionId":"remote","update":{
+            "sessionUpdate":"compaction_update","compactionId":"c1","status":status
+        }});
+        for provider in ["claude", "codex", "goose"] {
+            for (begins, ends) in [
+                (command("tool_call", "in_progress"), command("tool_call_update", "completed")),
+                (compaction("in_progress"), compaction("completed")),
+            ] {
+                let quiet = || Instant::now().checked_sub(QUIET);
+                let mut n = AcpNormalizer::default();
+                n.begin_local_prompt();
+                n.finish_turn("local", provider, &json!({"stopReason":"end_turn"}));
+                n.update("local", provider, &words("the last of it"));
+                assert!(!facts(&n).turn_open, "{provider}: {begins}");
+                n.update("local", provider, &begins);
+                n.seen_at_work = quiet();
+                assert!(facts(&n).turn_open, "{provider}: {begins}");
+                n.update("local", provider, &ends);
+                assert!(facts(&n).turn_open, "{provider}: {begins}");
+                n.seen_at_work = quiet();
+                assert!(!facts(&n).turn_open, "{provider}: {begins}");
+            }
+        }
+    }
+
+    /// A message into a turn under way has no answer that ends it.
+    #[test]
+    fn a_message_into_a_turn_leaves_the_turn_whose_it_is() {
+        for (provider, works, rests) in agents_that_say() {
+            let mut n = AcpNormalizer::default();
+            let generation = n.begin_prompt();
+            n.begin_steer();
+            assert!(n.owns_prompt(generation), "{provider}");
+
+            // Into a turn the agent began, which ends when the agent rests.
+            let mut n = AcpNormalizer::default();
+            n.update("local", provider, &works);
+            n.begin_steer();
+            assert!(facts(&n).turn_open, "{provider}");
+            assert_eq!(states(&n.update("local", provider, &rests)), ["idle"], "{provider}");
+            assert!(!facts(&n).turn_open, "{provider}");
+
+            // Into a stopped chat. The agent says so when it begins a turn for it.
+            n.halt();
+            n.begin_steer();
+            let now = facts(&n);
+            assert!(!now.turn_open && now.outcome["state"] == "idle", "{provider}: {now:?}");
+            n.update("local", provider, &works);
+            assert!(facts(&n).turn_open, "{provider}");
+            assert!(!n.woke_after_stop(), "{provider}");
+            n.update("local", provider, &rests);
+            assert!(!facts(&n).turn_open, "{provider}");
+        }
+    }
+
     /// A chat blocked by its usage limit is still woken by its own background work, and
     /// the SDK answers each wake with only the usage limit message. That is the
     /// limit standing, not the turn going through (bw-uic5z).
     #[test]
     fn a_turn_that_says_only_its_limit_keeps_the_limit_standing() {
-        let cycle = |state: &str| json!({"sessionId":"remote","update":{
-            "sessionUpdate":"session_info_update","_meta":{"atelier":{"cycle":state}}
-        }});
         let said = |text: &str| json!({"sessionId":"remote","update":{
             "sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}
         }});
@@ -5334,10 +5578,6 @@ mod tests {
                     "kind":"execute","rawInput":{"command":"git status"}
                 }}));
                 normalizer.finish_turn("local", provider, &json!({"stopReason":reason}));
-                let late = normalizer.update("local", provider, &json!({"sessionId":"remote","update":{
-                    "sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}
-                }}));
-                assert!(late.iter().all(|event| event.kind != EventKind::SessionState));
                 let late_call = normalizer.update("local", provider, &json!({"sessionId":"remote","update":{
                     "sessionUpdate":"tool_call_update","toolCallId":"old-call", "status":"in_progress",
                     "title":"Check the tree", "rawInput":{"command":"git status"}

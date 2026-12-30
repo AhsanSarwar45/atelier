@@ -7,8 +7,8 @@ import { Trash2 } from 'lucide-react';
 
 import { ColorPicker } from '@/components/color-picker';
 import { SettingsGroup } from '@/components/settings/section';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -163,17 +163,17 @@ export function TagsSettings() {
           </div>
         </div>
       )}
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>This tag will be removed from all projects. This can&apos;t be undone.</AlertDialogDescription>
-          {deleteError && <p role="alert" className="text-sm text-danger">{deleteError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={deleteBusy} onClick={() => void remove()}>{deleteBusy ? 'Deleting…' : 'Delete tag'}</Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={() => setDeleting(null)}
+        title={`Delete ${deleting?.name}?`}
+        description="This tag will be removed from all projects. This can’t be undone."
+        error={deleteError}
+        action={deleteBusy ? 'Deleting…' : 'Delete tag'}
+        busy={deleteBusy}
+        keepOpen
+        onConfirm={() => void remove()}
+      />
     </SettingsGroup>
   );
 }

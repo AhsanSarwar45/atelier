@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { Copy, ExternalLink, FileDiff, FolderOpen, Pencil, Quote, TextSelect } from 'lucide-react';
+import { Check, Copy, ExternalLink, FileDiff, FolderOpen, Pencil, Quote, TextSelect } from 'lucide-react';
 
 import { isMarkdownPath } from '@/components/file-kinds';
 import { ToolButton } from '@/components/shell';
@@ -33,6 +33,7 @@ import { Panel } from '@/components/ui/panel';
 import { Tooltip } from '@/components/ui/tooltip';
 import { copyAndSay } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
+import motion from '@/workbench/chat-motion.module.css';
 import { CodeEditor, type CopiedSelection, type EditorMenuAsk } from '@/workbench/code-editor';
 import { DownloadFileItem } from '@/workbench/download-file';
 import { MarkdownPane, SourceSwitch } from '@/workbench/file-preview';
@@ -235,8 +236,17 @@ export function FileViewer({
   // A save, and then the folder read again — whether it landed or was refused,
   // since a refusal means the file moved and the tree is out of date either way.
   const asked = edits.save;
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saved || edits.dirty || saved !== path) {
+      setSaved(null);
+      return;
+    }
+    const timer = setTimeout(() => setSaved(null), 1400);
+    return () => clearTimeout(timer);
+  }, [saved, edits.dirty, path]);
   const save = useCallback(async () => {
-    await asked();
+    if (await asked()) setSaved(path);
     onSaved?.(path);
   }, [asked, onSaved, path]);
 
@@ -261,7 +271,8 @@ export function FileViewer({
         className="flex shrink-0 items-center gap-2 border-b border-b-default bg-surface-raised/50 px-3 py-1.5"
       >
         <Breadcrumb relative={relative} />
-        {edits.dirty && <UnsavedDot />}
+        {edits.dirty ? <UnsavedDot /> : saved && saved === path
+          ? <Check aria-label="Saved" className={cn('size-4 text-success', motion.saved)} /> : null}
         {size != null && (
           <span data-testid="file-viewer-size" className="shrink-0 text-[11px] tabular-nums text-t-faint">
             {humaneSize(size)}
