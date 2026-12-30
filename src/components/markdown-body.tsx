@@ -6,7 +6,7 @@
  * no second renderer; a place that needs different spacing passes `tight`, and
  * a document that may carry HTML of its own, such as a README, passes `html`.
  */
-import { isValidElement, memo, useMemo, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { isValidElement, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import {
   Check,
@@ -35,6 +35,7 @@ import { isTouchScreen } from "@/hooks/use-touch-screen";
 import { COPY_REFUSED, copyText } from "@/lib/clipboard";
 import { selectionWithAddresses } from "@/lib/copied-selection";
 import { DOCUMENT_SCHEMA, hasImage, rehypePlaceholders } from "@/lib/document-html";
+import { accent, animateAction } from "@/lib/interaction-motion";
 import { cn } from "@/lib/utils";
 import { rehypeMentions, type Piece } from "@/workbench/mentions";
 import { usePathActions } from "@/workbench/path-menu";
@@ -226,11 +227,19 @@ function CodeBlock({ code, children, className, ...props }: ComponentPropsWithou
   code: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => {
+  const reset = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(reset.current), []);
+  const copy = (button: HTMLButtonElement) => {
     void copyText(code).then((done) => {
       if (!done) return void toast(COPY_REFUSED);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      clearTimeout(reset.current);
+      reset.current = setTimeout(() => setCopied(false), 2000);
+      animateAction(button.previousElementSibling, 'copy-code', [
+        { boxShadow: 'inset 0 0 0 2px hsl(var(--success) / .7)' },
+        { boxShadow: 'inset 0 0 0 2px transparent' },
+      ], 430);
+      accent(button, 'code-check');
     });
   };
   return (
@@ -256,7 +265,7 @@ function CodeBlock({ code, children, className, ...props }: ComponentPropsWithou
           'focus-visible:opacity-100 group-hover:opacity-100',
           copied && 'text-success opacity-100',
         )}
-        onClick={copy}
+        onClick={event => copy(event.currentTarget)}
       >
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </Button>

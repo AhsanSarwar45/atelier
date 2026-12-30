@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useArrival } from '@/workbench/chat-motion';
 import type { QueuedMessage } from '@/workbench/protocol';
 
 /**
@@ -209,8 +210,10 @@ function QueuedRow({
 }) {
   const { onPush, onEdit, onDrop, busyId } = actions;
   const Shell = part ? 'div' : Panel;
+  const row = useArrival('queued', message.id);
   return (
     <Shell
+      ref={row}
       {...(part ? {} : { inset: 'sm' as const })}
       data-testid={part ? 'queued-message-part' : 'queued-message'}
       data-queued-id={message.id}

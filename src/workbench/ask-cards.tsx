@@ -24,6 +24,7 @@ import { Row } from '@/components/ui/row';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import motion from '@/workbench/chat-motion.module.css';
 import { ItemStamp, StampedLine, timestampOf } from '@/workbench/item-time';
 import { PinActions, PinRow } from '@/workbench/pin-row';
 import type { AskOption, WbpCommand } from '@/workbench/protocol';
@@ -579,7 +580,7 @@ export const QuestionCard = memo(function QuestionCard({
             const selected = draft.optionIds.includes(option.id);
             return (
               <Panel asChild key={option.id} tone={selected ? 'accent' : 'frame'} className={cn(
-                'flex cursor-pointer items-start gap-3',
+                motion.answer, 'flex cursor-pointer items-start gap-3',
                 !selected && 'hover:bg-muted/50',
               )}>
                 <label>
@@ -666,7 +667,7 @@ export const QuestionCard = memo(function QuestionCard({
               </Button>
               {draft.noteOpen && (
                 <Textarea
-                  className="mt-2 min-h-20"
+                  className={cn('mt-2 min-h-20', motion.note)}
                   aria-label={`Note for ${question.header}`}
                   placeholder="Optional context for this answer"
                   value={draft.note}

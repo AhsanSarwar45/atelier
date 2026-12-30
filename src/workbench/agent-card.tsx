@@ -303,6 +303,7 @@ export interface GroupedCardListProps<T> {
   finishedCount?: number;
   /** What the ones behind the toggle are called: completed, paused. */
   finishedWord?: string;
+  finishedMarker?: ReactNode;
   keyOf: (row: T) => string;
   draw: (row: T) => ReactNode;
   /** Controlled toggle, for a list that loads its history when opened. */
@@ -320,6 +321,7 @@ export function GroupedCardList<T>({
   finished,
   finishedCount = finished.length,
   finishedWord = 'completed',
+  finishedMarker,
   keyOf,
   draw,
   showing: shown,
@@ -359,6 +361,7 @@ export function GroupedCardList<T>({
               <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             )}
             <span className="min-w-0 truncate">{groupLabel(showing, finishedCount, finishedWord)}</span>
+            {finishedMarker}
           </Row>
           {/* Closed history mounts no rows, tooltips or result text. */}
           <div

@@ -73,10 +73,11 @@ import { drawnMarks } from '@/workbench/drawn-marks';
 import type { DescribeReference } from '@/workbench/reference-names';
 import { findAtelierReferences, findReferences, referenceForPaste, referenceLabel, type Reference as FileReference } from '@/workbench/references';
 
-/** What the chat holds this box by: the one thing it ever asks of it. */
+/** The imperative actions available to the chat. */
 export interface ComposerHandle {
   focus(): void;
   cursor(): number;
+  content(): HTMLElement | null;
 }
 
 /**
@@ -360,7 +361,7 @@ export interface ComposerEditorProps {
   /** Every modifier the chat's reading needs: Enter holds, Cmd/Ctrl+Enter pushes. */
   onKey: (event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => boolean;
   /** Files arriving by paste or by drop; both are the chat's to absorb. */
-  onFiles: (files: File[], at: number) => void;
+  onFiles: (files: File[], at: number, source: 'paste' | 'drop') => void;
   images?: DraftImage[];
   onOpenImage?: (image: DraftImage) => void;
   placeholder?: string;
@@ -495,12 +496,13 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
               });
               return true;
             }
-            filed.current(Array.from(event.clipboardData?.files ?? []), editorView.state.selection.main.head);
+            filed.current(Array.from(event.clipboardData?.files ?? []), editorView.state.selection.main.head, 'paste');
             return false;
           },
           drop: (event, editorView) => {
             event.preventDefault();
-            filed.current(Array.from(event.dataTransfer?.files ?? []), editorView.posAtCoords({ x: event.clientX, y: event.clientY }) ?? editorView.state.selection.main.head);
+            const at = editorView.posAtCoords({ x: event.clientX, y: event.clientY }) ?? editorView.state.selection.main.head;
+            filed.current(Array.from(event.dataTransfer?.files ?? []), at, 'drop');
             return true;
           },
         }),
@@ -534,6 +536,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   useEffect(() => { view.current?.dispatch({ effects: RefreshImages.of() }); }, [images, describe, isReal]);
 
   useImperativeHandle(ref, () => ({
+    content: () => view.current?.contentDOM ?? null,
     focus: () => view.current?.focus(),
     cursor: () => view.current?.state.selection.main.head ?? value.length,
   }), [value]);
@@ -569,11 +572,11 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
             onChange(value.slice(0, box.selectionStart) + insert + value.slice(box.selectionEnd));
             return;
           }
-          onFiles(Array.from(e.clipboardData.files), value.length);
+          onFiles(Array.from(e.clipboardData.files), value.length, 'paste');
         }}
         onDrop={(e) => {
           e.preventDefault();
-          onFiles(Array.from(e.dataTransfer.files), value.length);
+          onFiles(Array.from(e.dataTransfer.files), value.length, 'drop');
         }}
         className="sr-only"
       />
@@ -612,10 +615,12 @@ export function ComposerFrame({
 
 /** The round send button at the end of a message input's row. */
 export function SendButton({
+  motionRef,
   testId = 'send-button',
   disabled,
   onClick,
 }: {
+  motionRef?: React.Ref<HTMLButtonElement>;
   testId?: string;
   disabled: boolean;
   onClick: () => void;
@@ -625,6 +630,7 @@ export function SendButton({
       variant="primary"
       mode="icon"
       size="sm"
+      ref={motionRef}
       aria-label="Send"
       data-testid={testId}
       radius="full"
