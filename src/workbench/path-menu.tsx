@@ -44,7 +44,6 @@
 
 import {
   useCallback,
-  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -59,6 +58,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { useLongPress } from '@/hooks/use-long-press';
 import { copyAndSay } from '@/lib/clipboard';
 import { DownloadFileItem } from '@/workbench/download-file';
 import {
@@ -279,9 +279,6 @@ function ChipMenu({ asked, menu, onClose }: { asked: Asked; menu: PathMenuItems;
   );
 }
 
-/** How long a touch must last before it counts as a long press (right-click). */
-const LONG_PRESS_MS = 500;
-
 /** What a box full of chips puts on itself, and the menu it draws beside it. */
 export interface PathActions {
   /** Spread onto the box that holds the chips. */
@@ -314,16 +311,8 @@ export function usePathActions(): PathActions {
   // menu, which unmounts `ChipMenu`, and a dialog inside it would unmount
   // with it before the user had typed anything.
   const menu = usePathMenuItems();
-  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Where the finger went down, so a scroll can be told from a press. */
-  const from = useRef<{ x: number; y: number } | null>(null);
-
-  const letGo = useCallback(() => {
-    from.current = null;
-    if (pressTimer.current === null) return;
-    clearTimeout(pressTimer.current);
-    pressTimer.current = null;
-  }, []);
+  // A touch has no second button, so it says the same thing by staying still.
+  const { press, handlers } = useLongPress<PathTarget>((at, target) => setAsked({ ...at, target }));
 
   const onClickCapture = useCallback(
     (event: ReactMouseEvent) => {
@@ -340,33 +329,12 @@ export function usePathActions(): PathActions {
     setAsked({ x: event.clientX, y: event.clientY, target: targetOf(chip) });
   }, []);
 
-  // A touch has no second button, so it says the same thing by staying still.
   const onPointerDown = useCallback(
     (event: ReactPointerEvent) => {
-      letGo();
-      if (event.pointerType === 'mouse') return;
       const chip = chipUnder(event.target);
-      if (!chip) return;
-      const { clientX: x, clientY: y } = event;
-      const target = targetOf(chip);
-      from.current = { x, y };
-      pressTimer.current = setTimeout(() => {
-        pressTimer.current = null;
-        setAsked({ x, y, target });
-      }, LONG_PRESS_MS);
+      press(event, chip && targetOf(chip));
     },
-    [letGo],
-  );
-
-  // A touch that moves is a scroll, not a long press. A few pixels of movement
-  // are tolerated, and nothing more.
-  const moved = useCallback(
-    (event: ReactPointerEvent) => {
-      const start = from.current;
-      if (start === null) return;
-      if (Math.abs(event.clientX - start.x) + Math.abs(event.clientY - start.y) > 10) letGo();
-    },
-    [letGo],
+    [press],
   );
 
   return {
@@ -374,9 +342,7 @@ export function usePathActions(): PathActions {
       onClickCapture,
       onContextMenu,
       onPointerDown,
-      onPointerUp: letGo,
-      onPointerCancel: letGo,
-      onPointerMove: moved,
+      ...handlers,
     },
     menu: (
       <>

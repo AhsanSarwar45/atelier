@@ -139,6 +139,7 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
           variant="foreground"
           size="none"
           data-testid="attachment-thumb"
+          data-attachment={file.id}
           data-file-kind={kind}
           data-look={look}
           aria-label={file.alt}

@@ -1,6 +1,6 @@
 /** The mini player on a phone: scripts/sift-e2e.sh mini-player */
 import { hear, insideTheApp, messages } from '../fixture-android-app';
-import { button, cards, expect, player, playing, sift, SHOT, test, time, watch } from './helpers';
+import { button, cards, expect, player, playing, shows, sift, SHOT, test, time, watch } from './helpers';
 
 import type { Locator, Page } from '@playwright/test';
 
@@ -61,7 +61,16 @@ async function isOpen(page: Page, width = 390): Promise<void> {
   expect((await image(page)).width).toBeLessThanOrEqual(width);
   await expect(page.getByRole('searchbox')).toBeHidden();
   await expect(page.getByTestId('sift-bar').and(page.locator(':visible'))).toHaveCount(0);
-  await expect(button(player(page), 'Minimize')).toBeVisible();
+  await expect(player(page).getByLabel('Minimize')).toBeAttached();
+}
+
+/** Presses a button that lies on the image. A tap on the image shows it, when it has gone away. */
+async function tapOverVideo(page: Page, name: 'Minimize' | 'Videos'): Promise<void> {
+  const on = button(player(page), name);
+  await expect(async () => {
+    if ((await shows(on)) === 0) await page.touchscreen.tap(...(Object.values(await onImage(page)) as [number, number]));
+    await on.tap({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 /** One finger from a point. A step takes a frame and `wait` milliseconds. `held` runs before it is lifted. */
@@ -96,7 +105,7 @@ test('a video becomes a mini player', async ({ page, request }) => {
   await mark(page);
   await page.screenshot({ path: SHOT('phone-video') });
 
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await expect(page).toHaveURL(/\/sift\?view=all$/);
   await isMini(page);
   await expect(page).toHaveTitle(/^All videos/);
@@ -126,7 +135,7 @@ test('a video becomes a mini player', async ({ page, request }) => {
   expect(await time(page)).toBeGreaterThanOrEqual(before);
   expect(await same(page), 'the video was never loaded again').toBe('yes');
 
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await expect(page, 'the section that was open last').toHaveURL(/view=library/);
   await isMini(page);
   await button(mini(page), 'Close').tap();
@@ -181,7 +190,7 @@ test('a finger moves the mini player to another corner, and two change its size'
   await page.goto('/sift?view=all');
   await card(page, 'Video moving0001').getByRole('link').first().tap();
   await playing(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isMini(page);
 
   await pull(page, await onImage(page), { x: -160, y: -60 }, {
@@ -215,7 +224,7 @@ test('a finger moves the mini player to another corner, and two change its size'
 
   await button(mini(page), 'Expand').tap();
   await isOpen(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isMini(page, { right: false }, WIDTH * 1.5);
 });
 
@@ -254,7 +263,7 @@ test('a video becomes a mini player on its side and from full screen', async ({ 
   await playing(page);
 
   await fill();
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isMini(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await isMini(page);
@@ -269,7 +278,7 @@ test('Back brings a video down, and another one takes its place', async ({ page,
   await page.goto('/sift');
   await card(page, 'Video backing000').getByRole('link').first().tap();
   await playing(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isMini(page);
 
   const other = card(page, 'Video backing008');
@@ -302,7 +311,7 @@ test('a video that was opened by its address', async ({ page, request }) => {
   await sift(request, { address001: { level: 80, duration: 120 }, broken0001: { level: 70 } });
   await watch(page, 'address001', '&tab=score');
   await mark(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await expect(page).toHaveURL(/\/sift$/);
   await isMini(page);
   await expect(shown(page).first()).toBeVisible();
@@ -313,7 +322,7 @@ test('a video that was opened by its address', async ({ page, request }) => {
 
   await page.goto('/sift/video?id=yt:nowhere0001');
   await expect(page.getByText('Couldn’t load this video.')).toBeVisible();
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await expect(shown(page).first()).toBeVisible();
   await expect(player(page)).toHaveCount(0);
 });
@@ -341,7 +350,7 @@ async function downInChat(page: Page, request: Parameters<typeof sift>[0], id: s
   await card(page, 'Bread and work').getByRole('link').first().tap();
   await playing(page);
   await mark(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isMini(page);
   await page.getByTestId('sift-bar').getByRole('link').first().tap();
   await expect(page).toHaveURL(/\/$/);
@@ -372,7 +381,7 @@ test('a video plays on while the user goes to a chat', async ({ page, request })
   await isInChat(page, replies(page));
   expect((await image(page)).y, 'the message box pushes it up').toBeLessThan(single - 20);
 
-  for (const back of [() => page.goBack(), () => button(player(page), 'Minimize').tap()]) {
+  for (const back of [() => page.goBack(), () => tapOverVideo(page, 'Minimize')]) {
     const before = await time(page);
     await button(mini(page), 'Expand').tap();
     await isOpen(page);
@@ -407,7 +416,7 @@ test('the page of a video over a chat', async ({ page, request }) => {
   await expect(page.getByRole('heading', { name: 'Rain' })).toBeVisible();
   await expect(page).toHaveURL(chat);
   await playing(page);
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await isInChat(page, replies(page));
   await expect(mini(page)).toHaveAccessibleName('Mini player: Rain');
 
@@ -430,6 +439,49 @@ test('the page of a video over a chat', async ({ page, request }) => {
   await button(mini(page), 'Close').tap();
   await expect(page.locator('video')).toHaveCount(0);
   await expect.poll(async () => { const [message, box] = [(await replies(page).boundingBox())!, (await messageBox(page).boundingBox())!]; return box.y - message.y - message.height; }, { message: 'no room is left free' }).toBeLessThan(70);
+});
+
+/// given: a video that was brought down over the chat about it
+/// when: it is opened there and left alone, its image is tapped, it is paused and left alone, it plays on and Videos is pressed; it is opened from the videos; and Back is pressed there
+/// then: the buttons on the image go away while it plays, a tap shows them and does not pause it, and they stay while it is paused; Videos shows the videos with the same video over them; from the videos there is only Minimize; Back is the chat
+test('the buttons on the image, and the way to the videos', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const chat = await downInChat(page, request, 'choosing0');
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  const [minimise, videos] = [button(player(page), 'Minimize'), button(player(page), 'Videos')];
+  await expect.poll(() => shows(videos), 'they go away by themselves').toBe(0);
+  expect(await shows(minimise)).toBe(0);
+  const place = (await minimise.boundingBox())!;
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x + 20, y + 20)?.getAttribute('data-testid'), place), 'and take no touches').toBe('surface');
+  await page.screenshot({ path: SHOT('phone-video-alone') });
+  await page.touchscreen.tap(...(Object.values(await onImage(page)) as [number, number]));
+  await expect.poll(() => shows(videos)).toBe(1);
+  expect(await shows(minimise)).toBe(1);
+  expect(await paused(page), 'a tap does not pause it').toBe(false);
+  await page.screenshot({ path: SHOT('phone-video-buttons') });
+  await button(player(page), 'Pause').tap();
+  await page.waitForTimeout(3000);
+  expect(await shows(videos), 'they stay while it is paused').toBe(1);
+  await button(player(page), 'Play').tap();
+  await playing(page);
+
+  await tapOverVideo(page, 'Videos');
+  await expect(page).toHaveURL(/\/sift(\?view=\w+)?$/);
+  await isMini(page);
+  await expect(card(page, 'Rain')).toBeVisible();
+  await playing(page);
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+  await page.screenshot({ path: SHOT('phone-videos-from-chat') });
+
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await expect(player(page).getByLabel('Videos', { exact: true })).toHaveCount(0);
+  await tapOverVideo(page, 'Minimize');
+  await isMini(page);
+  await page.goBack();
+  await expect(page).toHaveURL(chat);
+  await isInChat(page, replies(page));
 });
 
 /** The app was told this about the video last. */
@@ -510,7 +562,7 @@ test('the video floats over other apps', async ({ page, request }) => {
   await float(undefined, side);
   await back(side);
   await expect(button(player(page), 'Exit full screen'), 'full screen again').toBeVisible();
-  await button(player(page), 'Minimize').tap();
+  await tapOverVideo(page, 'Minimize');
   await page.setViewportSize(wide);
   await isInChat(page, replies(page));
 
