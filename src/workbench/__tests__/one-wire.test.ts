@@ -62,6 +62,7 @@ import {
   forgetEverything,
   onChat,
   onFolder,
+  onUpdate,
   onWorkbench,
   streamsOpen,
   watching,
@@ -272,6 +273,34 @@ describe('one wire', () => {
     onWorkbench({ frame: () => {}, dropped: () => {} });
     await settled();
     expect(watching()).toContain('since=7');
+  });
+
+  it('gives a screen opened during an update the state it is at, on the same connection', async () => {
+    onUpdate(() => {});
+    await settled();
+    Stream.open[0].says('update', '{"phase":"idle"}');
+    Stream.open[0].says('update', '{"phase":"downloading"}');
+
+    const heard: string[] = [];
+    onUpdate((said) => heard.push(said));
+    await settled();
+
+    expect(heard).toEqual(['{"phase":"downloading"}']);
+    expect(Stream.made).toBe(1);
+  });
+
+  it('does not repeat an update state from a connection that is gone', async () => {
+    const leave = onUpdate(() => {});
+    await settled();
+    Stream.open[0].says('update', '{"phase":"downloading"}');
+    leave();
+    onWorkbench({ frame: () => {}, dropped: () => {} });
+    await settled();
+
+    const heard: string[] = [];
+    onUpdate((said) => heard.push(said));
+
+    expect(heard).toEqual([]);
   });
 
   it('closes the connection when nothing on screen is watching', async () => {

@@ -99,6 +99,12 @@ const repositories = new Map<string, Set<RepositoryListener>>();
 const watchedFolders = new Map<string, Set<FolderListener>>();
 const bootstrappers = new Set<(data: string) => void>();
 const updaters = new Set<(data: string) => void>();
+/**
+ * The last `update` frame on this connection. The server sends the current
+ * state only when a connection opens, and the update notice keeps `update` in
+ * the shape, so a screen mounted later does not open a new one.
+ */
+let lastUpdate: string | null = null;
 const changers = new Set<(said: ChangesFrame) => void>();
 
 /**
@@ -430,6 +436,7 @@ function heard(raw: string): void {
       bootstrappers.forEach((tell) => tell(said));
       return;
     case 'update':
+      lastUpdate = said;
       updaters.forEach((tell) => tell(said));
       return;
     case 'chat': {
@@ -511,6 +518,8 @@ function open(): void {
   // speaking (`spoke`) earns the short wait back.
   waitNoLonger();
   asked = want;
+  // The server sends the current state again on a connection that asks for it.
+  lastUpdate = null;
   const socket = new WebSocket(wire(want));
   source = socket;
   chats.forEach((listeners) => listeners.forEach((c) => c.syncing?.()));
@@ -695,10 +704,12 @@ export function onBootstrap(tell: (data: string) => void): () => void {
  * Watch the running update on the window's existing connection.
  *
  * The state as it stands arrives first, so a screen opened halfway through an
- * update draws where it has got to rather than an empty bar (live.rs).
+ * update draws where it has got to rather than an empty bar. The server sends it
+ * on a new connection (live.rs); on one already open, it is the last frame heard.
  */
 export function onUpdate(tell: (data: string) => void): () => void {
   updaters.add(tell);
+  if (lastUpdate !== null) tell(lastUpdate);
   reshape();
   return () => {
     updaters.delete(tell);
@@ -740,6 +751,7 @@ export function forgetEverything(): void {
   chats.clear();
   bootstrappers.clear();
   updaters.clear();
+  lastUpdate = null;
   changers.clear();
   changesRev = null;
   serverVersion = null;

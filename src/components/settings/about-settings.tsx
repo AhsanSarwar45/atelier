@@ -181,13 +181,13 @@ export function AboutSettings() {
             )}
           </SettingRow>
 
-          {run.phase !== 'idle' && (
+          {run.phase !== 'idle' && run.phase !== 'failed' && (
             <div className="px-3 py-3" data-testid="about-progress">
               {/* A step with no byte count leaves `far` null, and the bar is
                   drawn as moving rather than as a made-up number. */}
               <Progress
                 value={far ?? undefined}
-                indeterminate={far === null && run.phase !== 'failed'}
+                indeterminate={far === null}
                 pace="steady"
               />
               <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -199,13 +199,13 @@ export function AboutSettings() {
             </div>
           )}
 
-          {run.phase === 'failed' && run.failed && (
+          {run.phase === 'failed' && (
             <div className="px-3 py-3">
               {/* The server's own words. A checksum that does not match is not
                   a hiccup, and the sentence saying so is the whole message
                   (bw-167m.2). */}
               <p className="break-words text-xs text-destructive" data-testid="about-update-error">
-                {run.failed}
+                {run.failed ?? inWords(run)}
               </p>
             </div>
           )}

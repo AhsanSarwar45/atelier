@@ -224,6 +224,33 @@ describe('AboutSettings', () => {
     expect(await screen.findByRole('button', { name: /Try again/ })).toBeEnabled();
   });
 
+  it('joins an update that is already running instead of calling it failed', async () => {
+    mockCheck.mockResolvedValue(WAITING);
+    mockPerform.mockRejectedValue(
+      Object.assign(new Error('API error: 409 An update is already running'), { status: 409 }),
+    );
+
+    render(<AboutSettings />);
+    fireEvent.click(await screen.findByTestId('about-update-now'));
+    await waitFor(() => expect(mockPerform).toHaveBeenCalled());
+    saysItIsAt({ phase: 'unpacking', note: 'Installing the new version' });
+
+    expect(await screen.findByTestId('about-progress')).toHaveTextContent('Installing the new version');
+    expect(screen.queryByTestId('about-update-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('about-update-now')).toBeDisabled();
+  });
+
+  it('draws no progress bar for an update that failed', async () => {
+    mockCheck.mockResolvedValue(WAITING);
+
+    render(<AboutSettings />);
+    await screen.findByTestId('about-update-now');
+    saysItIsAt({ phase: 'failed', failed: 'brew upgrade failed' });
+
+    expect(await screen.findByTestId('about-update-error')).toHaveTextContent('brew upgrade failed');
+    expect(screen.queryByTestId('about-progress')).not.toBeInTheDocument();
+  });
+
   it('keeps a skip on the server, and takes it back', async () => {
     // Kept by the server rather than the browser, because the app answers the
     // whole network: skipping at the desk has to quieten the phone too.

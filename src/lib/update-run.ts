@@ -190,6 +190,9 @@ export function useUpdateRun(): {
         setRun((was) => ({ ...was, phase: "failed", failed: answer.error ?? null }));
       }
     } catch (trouble) {
+      // 409: an update is already running, started from another screen or
+      // device. It has not failed, and its progress arrives on the wire.
+      if ((trouble as { status?: number } | null)?.status === 409) return;
       setRun((was) => ({ ...was, phase: "failed", failed: whatTheServerSaid(trouble) }));
     }
   }, []);
