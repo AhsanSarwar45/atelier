@@ -12,9 +12,11 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AndroidAppUpdateBanner } from '@/components/android-app-update-banner';
 import { AndroidAppSettings } from '@/components/settings/android-app-settings';
 import { NotificationSettings } from '@/components/settings/notification-settings';
 import { Shell } from '@/components/shell';
+import { ANDROID_APP_VERSION, tellPhotoPlace } from '@/workbench/android-app';
 import { Terminals } from '@/workbench/terminal-tabs';
 
 type Message = { type: string; [field: string]: unknown };
@@ -215,6 +217,70 @@ describe('the Android app’s settings page inside the app', () => {
     expect(await screen.findByText(location.host)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Switch server' }));
     expect(kinds(sent)).toContain('switch-server');
+  });
+});
+
+describe('the notice of a newer Android app', () => {
+  const old = ANDROID_APP_VERSION - 1;
+
+  it('names both versions and offers the file', async () => {
+    insideTheApp({ version: old });
+    render(<AndroidAppUpdateBanner />);
+    const notice = await screen.findByTestId('android-app-update-banner');
+    expect(notice).toHaveTextContent(`Atelier for Android update available: v${ANDROID_APP_VERSION}`);
+    expect(notice).toHaveTextContent(`You’re running v${old}`);
+    expect(within(notice).getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/atelier.apk');
+    expect(within(notice).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/settings?section=android-app');
+  });
+
+  it.each(['Skip this version', 'Dismiss'])('goes away after %s, and only a skipped version stays away', async (name) => {
+    insideTheApp({ version: old });
+    const first = render(<AndroidAppUpdateBanner />);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    expect(screen.queryByTestId('android-app-update-banner')).toBeNull();
+    first.unmount();
+
+    asked.length = 0;
+    render(<AndroidAppUpdateBanner />);
+    if (name === 'Dismiss') {
+      expect(await screen.findByTestId('android-app-update-banner')).toBeInTheDocument();
+      return;
+    }
+    await waitFor(() => expect(asked).toContain('HEAD /atelier.apk'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId('android-app-update-banner')).toBeNull();
+  });
+
+  it.each([
+    ['the app is current', () => insideTheApp({ version: ANDROID_APP_VERSION })],
+    ['this server has no Android app', () => { apk = null; insideTheApp({ version: old }); }],
+    ['the page is in a browser', onAndroid],
+  ])('is not there when %s', async (_, set) => {
+    set();
+    render(<AndroidAppUpdateBanner />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('android-app-update-banner')).toBeNull();
+  });
+});
+
+describe('a photo from the Android app’s camera', () => {
+  it('is told where its thumbnail was drawn', async () => {
+    const sent = insideTheApp();
+    const told = tellPhotoPlace('one');
+    // The thumbnail is drawn a moment after the photo is attached.
+    const thumbnail = document.createElement('div');
+    thumbnail.dataset.attachment = 'one';
+    thumbnail.getBoundingClientRect = () => new DOMRect(10, 600, 80, 60);
+    document.body.append(thumbnail);
+    await told;
+    thumbnail.remove();
+    expect(sent).toEqual([{ type: 'photo', box: { x: 10, y: 600, width: 80, height: 60 } }]);
+  });
+
+  it('is told that it has no place when it was not attached', async () => {
+    const sent = insideTheApp();
+    await tellPhotoPlace(undefined);
+    expect(sent).toEqual([{ type: 'photo' }]);
   });
 });
 

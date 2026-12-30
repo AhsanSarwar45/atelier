@@ -177,14 +177,20 @@ test('a tap on the paperclip opens a chooser, and both an image and a file land 
     // files — and the files are then handed to the chooser the tap opened.
     const attach = page.getByTestId('attach-image');
     await expect(attach).toBeVisible();
+    const from = async (source: 'Camera' | 'Gallery' | 'Files') => {
+      await attach.tap();
+      await page.getByRole('menuitem', { name: source }).tap();
+      // It fades out, and takes a tap for as long.
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    };
     const chooser = page.waitForEvent('filechooser', { timeout: WAIT });
-    await attach.tap();
+    await from('Files');
     const asked = await chooser;
     const whoAsked = await asked.element().evaluate((el) => ({
       testid: el.getAttribute('data-testid'),
       multiple: (el as HTMLInputElement).multiple,
     }));
-    expect(whoAsked.testid, 'the tap on the paperclip is what opened the chooser, and it opened the composer\'s own input').toBe('image-input');
+    expect(whoAsked.testid, 'the tap on Files is what opened the chooser, and it opened the composer\'s own input').toBe('image-input');
     expect(whoAsked.multiple, 'and it asks for as many files as a person wants to attach').toBe(true);
 
     await asked.setFiles(IMAGE);
@@ -197,28 +203,28 @@ test('a tap on the paperclip opens a chooser, and both an image and a file land 
     // Through the same input, by the same tap: it is attached beside the image
     // under its own name (bw-oamr.6).
     const again = page.waitForEvent('filechooser', { timeout: WAIT });
-    await attach.tap();
+    await from('Files');
     await (await again).setFiles(NOTES);
     await expect(page.getByTestId('composer-image-badge')).toHaveText(['shot.png', 'notes.txt'], { timeout: WAIT });
     await expect(page.getByTestId('attachment-thumb')).toHaveCount(2);
     await expect(page.getByTestId('send-error'), 'and nothing was refused').toHaveCount(0);
     await shoot(page, '02-a-file-is-attached');
 
-    // ---- 3. A photo. ---------------------------------------------------
-    // `capture` is what makes a phone, and the Android app, open the camera
-    // and not its files.
-    const camera = page.getByRole('button', { name: 'Take a photo' });
+    // ---- 3. An image from the gallery, and a photo. ---------------------
+    // Images alone make a phone open its gallery. `capture` makes it, and the
+    // Android app, open the camera.
     for (const width of [360, PHONE.width]) {
       await page.setViewportSize({ ...PHONE, width });
-      await expect(camera).toBeVisible();
-      const row = await camera.evaluate((el) => ({ holds: el.parentElement!.scrollWidth, wide: el.parentElement!.clientWidth }));
+      await expect(attach).toBeVisible();
+      const row = await attach.evaluate((el) => ({ holds: el.parentElement!.scrollWidth, wide: el.parentElement!.clientWidth }));
       expect(row.holds, `the row fits at ${width}px`).toBeLessThanOrEqual(row.wide);
     }
-    for (const count of [3, 4]) {
+    const asks = { Gallery: ['image/*', null, true], Camera: ['image/*', 'environment', false] };
+    for (const [count, source] of [[3, 'Gallery'], [4, 'Camera'], [5, 'Camera']] as const) {
       const opened = page.waitForEvent('filechooser', { timeout: WAIT });
-      await camera.tap();
+      await from(source);
       const photo = await opened;
-      expect(await photo.element().evaluate((el: HTMLInputElement) => [el.accept, el.getAttribute('capture'), el.multiple])).toEqual(['image/*', 'environment', false]);
+      expect(await photo.element().evaluate((el: HTMLInputElement) => [el.accept, el.getAttribute('capture'), el.multiple])).toEqual(asks[source]);
       await photo.setFiles(IMAGE);
       await expect(page.getByTestId('attachment-thumb'), 'the same photo can be taken twice').toHaveCount(count, { timeout: WAIT });
     }

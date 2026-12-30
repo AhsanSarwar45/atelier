@@ -17,17 +17,9 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { ArrowDown, ArrowLeft, ArrowRight, Bot, ChevronRight, GripVertical, Hourglass, Play, Plus, Save, SquareTerminal, Trash2, UserCheck, X } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
@@ -393,16 +385,14 @@ export function WorkflowEditor({ id, workflows, commands, projectId, projectPath
         </Button>
       </section>
 
-      <AlertDialog open={askingDelete} onOpenChange={setAskingDelete}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete this workflow?</AlertDialogTitle>
-          <AlertDialogDescription>{draft.name || 'This workflow'} will be removed from the project.</AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void remove()}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={askingDelete}
+        onOpenChange={setAskingDelete}
+        title="Delete this workflow?"
+        description={`${draft.name || 'This workflow'} will be removed from the project.`}
+        action="Delete"
+        onConfirm={() => void remove()}
+      />
     </div>
   );
 }

@@ -37,7 +37,7 @@
  * still be pinched open (bw-e3dw.4).
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 export interface ImageTransform {
   scale: number;
@@ -202,10 +202,18 @@ export interface ZoomPanOptions {
    * at its real pixel size, which may be far larger.
    */
   content?: Size | null;
+  /**
+   * Whether one finger, or the mouse, moves the image. Off where it draws on
+   * the image instead, and two fingers and the wheel are what zoom and move it.
+   */
+  drags?: boolean;
 }
 
 export interface ZoomPan {
-  viewportRef: RefObject<HTMLDivElement>;
+  /** Put it on the element that shows the image. A window's content is in the page later than the window. */
+  viewportRef: (node: HTMLDivElement | null) => void;
+  /** That element, once it is in the page. */
+  viewport: HTMLDivElement | null;
   /** True when there is something off screen to go and look at. */
   pannable: boolean;
   dragging: boolean;
@@ -239,8 +247,8 @@ function isControl(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest('button, a, input, select, textarea, [role="slider"], [data-no-pan]');
 }
 
-export function useZoomPan({ transform, onChange, minScale, maxScale, content }: ZoomPanOptions): ZoomPan {
-  const viewportRef = useRef<HTMLDivElement>(null);
+export function useZoomPan({ transform, onChange, minScale, maxScale, content, drags = true }: ZoomPanOptions): ZoomPan {
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   /**
    * Every pointer currently down on the image, in the order they arrived.
    *
@@ -262,12 +270,11 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
   latest.current = { transform, onChange, minScale, maxScale, content };
 
   const limitNow = useCallback((scale: number): Size | null => {
-    const node = viewportRef.current;
-    if (!node) return null;
-    const box = { width: node.clientWidth, height: node.clientHeight };
+    if (!viewport) return null;
+    const box = { width: viewport.clientWidth, height: viewport.clientHeight };
     const own = latest.current.content ?? box;
     return panLimit(box, own, scale);
-  }, []);
+  }, [viewport]);
 
   useLayoutEffect(() => {
     const limit = limitNow(transform.scale);
@@ -282,19 +289,18 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
   }, [limitNow]);
 
   useEffect(() => {
-    const node = viewportRef.current;
-    if (!node) return;
+    if (!viewport) return;
     const onWheel = (event: WheelEvent) => {
       // Not passive, so this is allowed — and it is the whole point: without it
       // the page behind the image scrolls away while the image zooms.
       event.preventDefault();
       const { transform: was, minScale: min, maxScale: max } = latest.current;
       const next = clampScale(was.scale * wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey), min, max);
-      zoomTo(next, fromCentre(node.getBoundingClientRect(), event.clientX, event.clientY));
+      zoomTo(next, fromCentre(viewport.getBoundingClientRect(), event.clientX, event.clientY));
     };
-    node.addEventListener('wheel', onWheel, { passive: false });
-    return () => node.removeEventListener('wheel', onWheel);
-  }, [zoomTo]);
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onWheel);
+  }, [viewport, zoomTo]);
 
   /** The two fingers, oldest first, or nothing when there are not two. */
   const twoFingers = useCallback((): [Point, Point] | null => {
@@ -315,10 +321,11 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
   }, []);
 
   return {
-    viewportRef,
+    viewportRef: setViewport,
+    viewport,
     pannable,
     dragging,
-    cursor: dragging ? 'grabbing' : pannable ? 'grab' : undefined,
+    cursor: dragging ? 'grabbing' : pannable && drags ? 'grab' : undefined,
     zoomTo,
     handlers: {
       onPointerDown: (event) => {
@@ -337,6 +344,7 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
           return;
         }
 
+        if (!drags) return;
         const limit = limitNow(transform.scale);
         if (limit && limit.width <= 0.5 && limit.height <= 0.5) return;
         drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: transform.x, startY: transform.y };
@@ -344,13 +352,12 @@ export function useZoomPan({ transform, onChange, minScale, maxScale, content }:
         event.currentTarget.setPointerCapture?.(event.pointerId);
       },
       onPointerMove: (event) => {
-        const node = viewportRef.current;
         if (down.current.has(event.pointerId)) down.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
         const began = fingers.current;
         const both = twoFingers();
-        if (began && both && node) {
-          const box = node.getBoundingClientRect();
+        if (began && both && viewport) {
+          const box = viewport.getBoundingClientRect();
           /** From the screen to where anchors are measured: the box's centre. */
           const middled = (at: Point) => fromCentre(box, at.x, at.y);
           const now = spread(both[0], both[1]);

@@ -11,15 +11,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 interface Unsaved {
   reset: () => void;
@@ -129,23 +121,18 @@ export function UnsavedChangesDialog() {
   }, []);
 
   return (
-    <AlertDialog open={then !== null} onOpenChange={(open) => !open && setThen(null)}>
-      <AlertDialogContent data-testid="discard-changes">
-        <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-        <AlertDialogDescription>Your changes will be lost.</AlertDialogDescription>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => {
-              if (then) discard(then.losing);
-              setThen(null);
-              then?.run();
-            }}
-          >
-            Discard
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={then !== null}
+      onOpenChange={() => setThen(null)}
+      title="Discard changes?"
+      description="Your changes will be lost."
+      action="Discard"
+      testIds={{ dialog: 'discard-changes' }}
+      onConfirm={() => {
+        if (then) discard(then.losing);
+        setThen(null);
+        then?.run();
+      }}
+    />
   );
 }

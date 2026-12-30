@@ -38,16 +38,8 @@ import { TopicsSettings } from '@/components/settings/topics-settings';
 import { useUnsavedChanges } from '@/components/settings/unsaved-changes';
 import { WatcherPresetsSettings } from '@/components/settings/watcher-presets-settings';
 import { WorkflowsSettings } from '@/components/settings/workflows-settings';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -479,18 +471,14 @@ export function ProjectSettingsScreen({
               >
                 <Trash2 /> Delete
               </Button>
-              <AlertDialog open={askingDelete} onOpenChange={setAskingDelete}>
-                <AlertDialogContent>
-                  <AlertDialogTitle>Delete this project from the list?</AlertDialogTitle>
-                  <AlertDialogDescription>Its files stay on this computer.</AlertDialogDescription>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => void leave(() => api.projects.delete(projectId), 'Removed')}>
-                      Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+              <ConfirmDialog
+                open={askingDelete}
+                onOpenChange={setAskingDelete}
+                title="Delete this project from the list?"
+                description="Its files stay on this computer."
+                action="Delete"
+                onConfirm={() => void leave(() => api.projects.delete(projectId), 'Removed')}
+              />
             </SettingRow>
           </SettingsGroup>
         </>

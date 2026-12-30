@@ -27,16 +27,8 @@ import {
   type WatcherSettings,
   type WatcherTriggers,
 } from '@/components/settings/watcher-settings-fields';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -443,16 +435,14 @@ function WatcherCard({
         }
       />
       {onSettings && <SettingsDialog row={row} open={editing} onOpenChange={setEditing} onSettings={onSettings} />}
-      <AlertDialog open={deleting} onOpenChange={setDeleting}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete {row.name}?</AlertDialogTitle>
-          <AlertDialogDescription>The watcher and what it has checked will be deleted.</AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => onDelete(row.id)}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete ${row.name}?`}
+        description="The watcher and what it has checked will be deleted."
+        action="Delete"
+        onConfirm={() => onDelete(row.id)}
+      />
     </>
   );
 }

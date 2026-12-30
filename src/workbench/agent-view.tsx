@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import { commandRun } from '@/workbench/command-run';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import type { SubagentRow, TranscriptItem } from '@/workbench/fold';
+import { ImageMenuArea } from '@/workbench/image-menu';
 import { withPresented } from '@/workbench/presented';
 import type { AgentControl, Provider } from '@/workbench/protocol';
 import { ProviderCannot } from '@/workbench/provider-cannot';
@@ -553,9 +554,11 @@ export function AgentView({ row: opened, items, sessionId, controls, provider, m
               <p className="text-center text-xs text-muted-foreground">No messages yet</p>
             )}
             <InSubagentPane.Provider value={true}>
-              {said.map((item) => (
-                <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
-              ))}
+              <ImageMenuArea>
+                {said.map((item) => (
+                  <TranscriptRow key={item.id} item={item} sessionId={sessionId} mentions={mentions} onLook={() => {}} />
+                ))}
+              </ImageMenuArea>
             </InSubagentPane.Provider>
           </div>
         )}

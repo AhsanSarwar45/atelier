@@ -1,15 +1,18 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { GripVertical, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { GripVertical, ImagePlus, Minus, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Panel } from '@/components/ui/panel';
+import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { animateAction, motionAllowed } from '@/lib/interaction-motion';
+import { cn } from '@/lib/utils';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { AddImageContext, ImageMenuArea, useAddToMessage } from '@/workbench/image-menu';
 import type { ImageComparison, ImagePayload, LookableImage } from '@/workbench/protocol';
 import { NO_TRANSFORM, clampScale, useZoomPan, type ImageTransform } from '@/workbench/zoom-pan';
 
@@ -36,7 +39,7 @@ export function changedScale(transform: ImageTransform, by: number): ImageTransf
   return scale === MIN_SCALE ? RESET : { ...transform, scale };
 }
 
-function TransformLayer({ transform, children, testId }: { transform: ImageTransform; children: ReactNode; testId?: string }) {
+export function TransformLayer({ transform, children, testId }: { transform: ImageTransform; children: ReactNode; testId?: string }) {
   return (
     <div
       data-testid={testId}
@@ -103,10 +106,11 @@ function Controls({ transform, onChange }: { transform: ImageTransform; onChange
 
 /**
  * The image takes the pointer, so a right click lands on the image itself and
- * the browser offers Copy image and Save image. It used to be
- * `pointer-events-none`, which sent the click to the viewport behind it and left
- * only the page's own menu (bw-1fhx). Panning is unaffected: the press bubbles
- * to the viewport, and `draggable={false}` stops the browser's own image drag.
+ * brings up its menu: the one of `image-menu.tsx`, or the browser's where there
+ * is no message to add the image to. It used to be `pointer-events-none`, which
+ * sent the click to the viewport behind it and left only the page's own menu
+ * (bw-1fhx). Panning is unaffected: the press bubbles to the viewport, and
+ * `draggable={false}` stops the browser's own image drag.
  */
 function ViewerImage({ image, testId }: { image: ImagePayload; testId?: string }) {
   // eslint-disable-next-line @next/next/no-img-element
@@ -225,12 +229,47 @@ function Wipe({ comparison, transform, onChange }: { comparison: ImageComparison
   );
 }
 
+/** Something to do with the image in the viewer: a round button over its name. */
+export function ViewerAction({ icon: Icon, label, busy = false, onClick, testId }: {
+  icon: LucideIcon;
+  label: string;
+  busy?: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <Button variant="media" size="none" data-testid={testId} disabled={busy} onClick={onClick}
+      className="group min-w-16 flex-col gap-1.5 text-xs font-normal hover:bg-transparent">
+      <span className="flex size-12 items-center justify-center rounded-full bg-white/15 transition-colors group-hover:bg-white/25">
+        {busy ? <Spinner /> : <Icon className="size-5" aria-hidden />}
+      </span>
+      {label}
+    </Button>
+  );
+}
+
+function AddToMessage({ image, onAdded }: { image: ImagePayload; onAdded: () => void }) {
+  const { add, adding } = useAddToMessage(onAdded);
+  return (
+    <ViewerAction icon={ImagePlus} label="Add to message" busy={adding} testId="image-viewer-add"
+      onClick={() => add?.({ src: attachmentSrc(image), alt: image.alt })} />
+  );
+}
+
 /**
  * `children` is drawn inside the dialog, over the image — which is where the
  * steps to the next and the previous image go (`attachment-viewer.tsx`).
  * Drawn outside, they would sit behind the dialog's overlay and take no click.
+ *
+ * `actions` is the row of `ViewerAction`s below a single image. Without it an
+ * image can be added to the message, where there is one.
  */
-export function ImageViewer({ image, onClose, children }: { image: LookableImage; onClose: () => void; children?: ReactNode }) {
+export function ImageViewer({ image, onClose, children, actions }: {
+  image: LookableImage;
+  onClose: () => void;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
   const [transform, setTransform] = useState<ImageTransform>(RESET);
   const viewer = useRef<HTMLDivElement>(null);
   const zooms = useRef<Animation[]>([]);
@@ -267,9 +306,11 @@ export function ImageViewer({ image, onClose, children }: { image: LookableImage
   const [comparisonMode, setComparisonMode] = useState<ImageComparison['mode'] | null>(comparison?.mode ?? null);
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
+  const addable = useContext(AddImageContext) !== null;
+  const row = single && (actions ?? (addable && <AddToMessage image={single} onAdded={onClose} />));
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName="bg-black/80" aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className="flex h-full w-full flex-col items-center justify-center p-2 pb-16 pt-16 sm:p-6 sm:pb-16 sm:pt-16"
+      <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}
         onWheelCapture={cancelZoom}
         onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) cancelZoom(); }}>
         <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
@@ -280,9 +321,12 @@ export function ImageViewer({ image, onClose, children }: { image: LookableImage
             <ToggleGroupItem value="wipe">Wipe</ToggleGroupItem>
           </ToggleGroup>
         </Panel>}
-        {comparison && comparisonMode === 'side_by_side' && <SideBySide comparison={comparison} transform={transform} onChange={setTransform} />}
-        {comparison && comparisonMode === 'wipe' && <Wipe comparison={comparison} transform={transform} onChange={setTransform} />}
-        {single && <Single image={single} transform={transform} onChange={setTransform} />}
+        <ImageMenuArea onAdd={onClose}>
+          {comparison && comparisonMode === 'side_by_side' && <SideBySide comparison={comparison} transform={transform} onChange={setTransform} />}
+          {comparison && comparisonMode === 'wipe' && <Wipe comparison={comparison} transform={transform} onChange={setTransform} />}
+          {single && <Single image={single} transform={transform} onChange={setTransform} />}
+        </ImageMenuArea>
+        {row && <div data-testid="image-viewer-actions" className="absolute inset-x-0 bottom-4 z-20 flex justify-center gap-4">{row}</div>}
         {children}
         <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={onClose}><X /></Button>
       </DialogContent>
