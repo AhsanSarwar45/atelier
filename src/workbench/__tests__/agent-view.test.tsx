@@ -9,7 +9,7 @@
  * everything would look right on a chat with one subagent and be useless on a
  * chat with four.
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Mentions } from '@/components/markdown-body';
@@ -216,6 +216,30 @@ describe('the pane itself', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]).toContain('parent=call-1');
     expect(calls[1]).toContain('before=-41');
+  });
+
+  it('drops an answer that was taken back, also from the copy it has read', async () => {
+    const message = (id: string, text: string): TranscriptItem => ({
+      kind: 'message', id, role: 'assistant', text, images: [], done: false, parentId: 'call-1',
+    });
+    let stored = [message('kept', 'The first answer.'), message('half', 'Half an answ')];
+    const read = vi.fn(async () => ({ ok: true, json: async () => ({ items: stored, cursor: null, hasOlder: false }) }) as Response);
+    vi.stubGlobal('fetch', read);
+    const row = view.agents.find((agent) => agent.id === 'task-1')!;
+    const pane = (items: TranscriptItem[]) => <AgentView row={row} items={items} sessionId="chat-1" controls={[]} mentions={PLAINLY} onClose={() => {}} />;
+    const { rerender } = render(pane(stored));
+    expect(await screen.findByText('Half an answ')).toBeInTheDocument();
+
+    const [kept, half] = stored;
+    rerender(pane([kept, { ...half, text: 'Half an answer' } as TranscriptItem]));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    stored = [kept, message('whole', 'The whole answer.')];
+    rerender(pane([kept]));
+    rerender(pane(stored));
+    await waitFor(() => expect(screen.queryByText(/Half an answ/)).not.toBeInTheDocument());
+    expect(screen.getByText('The first answer.')).toBeInTheDocument();
+    expect(screen.getAllByText('The whole answer.')).toHaveLength(1);
   });
 
   // The name this case used to carry outlived the copy pass that emptied it

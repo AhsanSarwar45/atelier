@@ -503,13 +503,14 @@ function absorb(frame: WatchFrame): void {
     return;
   }
   if (frame.kind === 'opened') {
-    // The server's row as it stands, read when the chat was started. A chat
-    // already known has been started again, perhaps under another provider — a
+    // The server's row as it stands, read when the chat was started or got
+    // another title. A chat already known may be under another provider — a
     // profile switch keeps the chat and replaces the conversation under it
-    // (registry.rs, `switch_profile`) — so what it is and where it works are
-    // taken from here; what it is doing still comes from its own events.
-    const { id, provider, externalId, projectId, projectPath, cwd } = fromSummary(frame.session);
-    if (sessions.some((s) => s.id === id)) patch(id, { provider, externalId, projectId, projectPath, cwd });
+    // (registry.rs, `switch_profile`) — so what it is, what it is called and
+    // where it works are taken from here; what it is doing still comes from
+    // its own events.
+    const { id, provider, externalId, projectId, projectPath, cwd, title, name } = fromSummary(frame.session);
+    if (sessions.some((s) => s.id === id)) patch(id, { provider, externalId, projectId, projectPath, cwd, title, name });
     else sessions = [...sessions, fromSummary(frame.session)];
     announce();
     return;

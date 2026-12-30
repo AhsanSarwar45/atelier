@@ -121,7 +121,10 @@ sweep and reload, then checks the parent's actual completion.
 Stop terminates the current attachment. The driver sends ACP cancellation,
 closes its connection and owned process group, then persists the stopped
 outcome after the connection's pending tasks have finished. It does not wait for the
-outstanding prompt to acknowledge cancellation. The next prompt resumes the
+outstanding prompt to acknowledge cancellation, and nothing the agent says after
+Stop changes the chat. An agent whose commands go on without its process says
+`_meta.atelier.commandsOutliveAgent` when it starts. Stop then sends it
+`session/close` and gives it up to 4 seconds to end them. The next prompt resumes the
 same durable provider conversation through a fresh attachment. The registry
 rejects closed senders and only removes the exact attachment it retired.
 Stopping an already detached chat is idempotent.

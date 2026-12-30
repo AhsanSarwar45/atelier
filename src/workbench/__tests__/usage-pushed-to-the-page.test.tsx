@@ -68,6 +68,7 @@ function reading(percent: number): PlanUsage {
       { key: 'week', label: 'This week', chip: 'wk', spanSeconds: 604_800, percent: 70, resetsAt: null, severity: 'normal' },
     ],
     credits: null,
+    balances: [],
     driving: [],
     resets: null,
     at: '2026-08-20T18:00:00Z',

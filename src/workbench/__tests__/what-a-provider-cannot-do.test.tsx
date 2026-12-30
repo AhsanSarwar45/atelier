@@ -14,7 +14,7 @@ import type { AgentControl, Provider } from '@/workbench/protocol';
 import { providerList, setProviderList, type Ability } from '@/workbench/provider-list';
 import { UsageView } from '@/workbench/usage-view';
 
-const USAGE: PlanUsage = { available: true, plan: null, windows: [], credits: null, driving: [], resets: null, at: '2026-12-27T10:00:00Z' };
+const USAGE: PlanUsage = { available: true, plan: null, windows: [], credits: null, balances: [], driving: [], resets: null, at: '2026-12-27T10:00:00Z' };
 
 const SERVER = {
   id: 'docs', name: 'docs', source: 'account', from: 'Account', transport: 'http', config: {}, enabled: true,

@@ -7,6 +7,7 @@
 
 use serde_json::json;
 
+use crate::provider_cli::patch;
 use crate::provider_cli::tools::{self, Carried};
 
 /// A script this long is generated; its first calls say enough.
@@ -15,7 +16,7 @@ const MOST_CALLS: usize = 64;
 /// The calls a script or a patch makes, in order. None for a shell command.
 pub fn carries(text: &str) -> Vec<Carried> {
     if text.trim_start().starts_with("*** Begin Patch") {
-        return edits(&patched_files(text));
+        return patch::edits(&patch::files(text));
     }
     if !is_script(text) {
         return Vec::new();
@@ -32,7 +33,7 @@ pub fn carries(text: &str) -> Vec<Carried> {
             // read from the whole script, once.
             "apply_patch" if !patched => {
                 patched = true;
-                carried.extend(edits(&patched_files(text)));
+                carried.extend(patch::edits(&patch::files(text)));
             }
             "view_image" => {
                 let input = argument(given, &["path"]).map_or_else(|| json!({}), |path| json!({"file_path":path}));
@@ -47,22 +48,6 @@ pub fn carries(text: &str) -> Vec<Carried> {
         }
     }
     carried
-}
-
-/// The files a patch names. In a script its lines are parted by a written
-/// `\n`.
-pub fn patched_files(patch: &str) -> Vec<String> {
-    patch
-        .replace("\\n", "\n")
-        .lines()
-        .filter_map(|line| ["Update", "Add", "Delete"].iter().find_map(|how| line.strip_prefix("*** ")?.strip_prefix(how)?.strip_prefix(" File: ")))
-        .map(|path| path.trim().to_string())
-        .filter(|path| !path.is_empty())
-        .collect()
-}
-
-pub fn edits(files: &[String]) -> Vec<Carried> {
-    files.iter().map(|path| Carried { name: tools::EDIT, input: json!({"file_path":path}) }).collect()
 }
 
 /// A script begins as no shell command does.

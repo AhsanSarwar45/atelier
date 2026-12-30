@@ -227,10 +227,10 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
 
 /**
  * The chats the live stream knows in this project that the list does not hold
- * as they now are: one begun since the list was asked for, or one whose
- * conversation has been replaced under it (a profile switch). Each is named by
- * what it is — id, provider and conversation — so the same change is asked about
- * once.
+ * as they now are: one begun since the list was asked for, one whose
+ * conversation has been replaced under it (a profile switch), or one with
+ * another title. Each is named by what it is — id, provider, conversation and
+ * title — so the same change is asked about once.
  *
  * The list never adds or drops a chat on the stream's word. Which chats belong
  * in it is the server's rule alone (store.rs, `list_restore_sessions`): who
@@ -240,12 +240,15 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
  * (bw-ljko.1). What this returns is only a reason to ask the server again.
  */
 export function unlisted(rows: readonly RestoreRow[], live: readonly LiveSession[], projectId: string): string[] {
-  const what = (id: string, provider: string, externalId: string | null) => `${id}:${provider}:${externalId ?? ''}`;
-  const listed = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.provider, r.externalId)));
+  const listed = new Map(rows.filter((r) => r.sessionId).map((r) => [r.sessionId!, r]));
   return live
     .filter((session) => session.projectId === projectId)
-    .map((session) => what(session.id, session.provider, session.externalId))
-    .filter((key) => !listed.has(key));
+    .filter((session) => {
+      const row = listed.get(session.id);
+      const { provider, externalId, title } = session;
+      return !row || row.provider !== provider || row.externalId !== externalId || (title !== null && row.title !== title);
+    })
+    .map(({ id, provider, externalId, title }) => [id, provider, externalId ?? '', title ?? ''].join(':'));
 }
 
 /**
@@ -880,8 +883,8 @@ export const ChatSidebar = memo(function ChatSidebar({
 
   /**
    * A chat the stream knows in this project and the list does not hold as it
-   * now is — begun a moment ago, here or anywhere, or switched to another
-   * provider — is the server's to place, so the database's answer is asked for
+   * now is — begun a moment ago, here or anywhere, switched to another
+   * provider, or given another title — is the server's to place, so the database's answer is asked for
    * again. Asked once per change: a chat the server leaves out stays out, and
    * the list is not asked for it again.
    */

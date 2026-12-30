@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::provider_cli::account::{Account, Run, Standing};
-use crate::provider_cli::capabilities::{Accounts, AfterSignIn, Choice, ChoiceOption, SignIn, Who};
+use crate::provider_cli::capabilities::{AfterSignIn, Choice, ChoiceOption, Prompt, SignIn, Who};
 
 use super::{marketplaces, Antigravity};
 
@@ -35,7 +35,7 @@ pub static SIGN_IN: SignIn = SignIn {
     prepare: Some(prepare),
     page: "https://accounts.google.com/",
     one_time_code: |_| None,
-    asks_for_code: Some("Paste the authorization code"),
+    prompts: &[Prompt::code("Paste the authorization code")],
     choice: plan_to_choose,
 };
 
@@ -99,7 +99,7 @@ fn plan_to_choose(said: &str) -> Option<Choice> {
     (!options.is_empty()).then_some(Choice { question, options })
 }
 
-pub static WHO: Who = Who { args: &["login", "--status"], in_a_terminal: false, read };
+pub static WHO: Who = Who::Program { args: &["login", "--status"], in_a_terminal: false, read };
 
 /// "Signed in as someone@example.com (Google OAuth)."
 fn read(said: &str, _: &Account) -> Standing {
@@ -113,16 +113,7 @@ fn read(said: &str, _: &Account) -> Standing {
 
 /// The folder of an account.
 pub fn folder_of(account: &Account) -> PathBuf {
-    match account {
-        Account::Added(added) => added.folder.clone(),
-        Account::System => system_folder(),
-    }
-}
-
-/// The folder of the user's own account.
-pub fn system_folder() -> PathBuf {
-    let home = directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf()).unwrap_or_default();
-    Accounts::system_folder(&Antigravity, &home)
+    account.kept_in(&Antigravity)
 }
 
 /// Have `run` use this folder, unless it was given one that stands for it. The

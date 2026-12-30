@@ -336,7 +336,7 @@ async fn a_workflow_shows_its_phases_and_agents_while_it_runs_and_at_the_end() {
 
 /// The rows of the subagents and workflows on the screen: those that run, then
 /// those that are over, which the screen asks for apart.
-async fn drawn_rows(app: &App, chat: &str) -> Vec<Value> {
+pub(crate) async fn drawn_rows(app: &App, chat: &str) -> Vec<Value> {
     let (drawn, over) = (app.drawn(chat).await, app.get(&format!("/api/workbench/agents?session={chat}")).await);
     [&drawn, &over].into_iter().flat_map(|part| part["agents"].as_array().expect("the rows").clone()).collect()
 }

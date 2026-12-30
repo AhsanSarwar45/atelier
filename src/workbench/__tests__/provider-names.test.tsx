@@ -1,7 +1,8 @@
 /**
  * A provider has two names. The family of its models is what a person chats
- * with, picks and signs in to: Claude, ChatGPT, Gemini. The app is what is
- * installed, started and updated: Claude Code, Codex CLI, Antigravity CLI.
+ * with, picks and signs in to: Claude, ChatGPT, Gemini, DeepSeek. The app is
+ * what is installed, started and updated: Claude Code, Codex CLI, Antigravity
+ * CLI, DeepSeek Harness.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +19,7 @@ vi.mock('@/lib/api', () => ({
   request: () => Promise.resolve({ ok: false, status: 503 }),
 }));
 
-const FAMILIES = ['Claude', 'ChatGPT', 'Local models', 'Gemini'];
+const FAMILIES = ['Claude', 'ChatGPT', 'Local models', 'Gemini', 'DeepSeek'];
 
 afterEach(cleanup);
 
@@ -36,7 +37,7 @@ describe('the family of the models', () => {
 
   it('names each provider in the settings menu', () => {
     const labels = providerSections(providerList().providers, new Map()).map((section) => section.label);
-    expect(labels).toEqual(['Claude', 'ChatGPT', 'Gemini']);
+    expect(labels).toEqual(['Claude', 'ChatGPT', 'Gemini', 'DeepSeek']);
   });
 
   it('is what the search box suggests and writes', async () => {
@@ -77,6 +78,6 @@ describe('the app', () => {
 
   it('is what takes up space in the storage settings', () => {
     const { providers } = providerList();
-    expect(['claude', 'codex', 'antigravity'].map((part) => partLabel(part, providers))).toEqual(['Claude Code', 'Codex CLI', 'Antigravity CLI']);
+    expect(['claude', 'codex', 'antigravity', 'deepseek'].map((part) => partLabel(part, providers))).toEqual(['Claude Code', 'Codex CLI', 'Antigravity CLI', 'DeepSeek Harness']);
   });
 });

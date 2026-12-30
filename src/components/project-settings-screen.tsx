@@ -59,7 +59,7 @@ import type { ChatNamePart, ManifestStorage, ProjectManifest } from '@/lib/api';
 import { updateProject } from '@/lib/db';
 import { readNewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider } from '@/workbench/protocol';
-import { useProvider, useProviderList, useProviderName } from '@/workbench/providers';
+import { providerInfo, useProvider, useProviderList, useProviderName } from '@/workbench/providers';
 
 export interface ProjectSettingsScreenProps {
   projectId: string;
@@ -423,7 +423,7 @@ export function ProjectSettingsScreen({
       onHit={onHit}
       wide={open === 'library'}
       bar={open === 'project' && (generalDirty || saving) ? saveButton : null}
-      related={page ? relatedLinks({ scope: 'project', page: page.id, tab, project: projectId, provider: Boolean(provider) }) : []}
+      related={page ? relatedLinks({ scope: 'project', page: page.id, tab, project: projectId, provider: providerInfo(providers, provider) }) : []}
     >
       {open === 'project' && (
         <>
