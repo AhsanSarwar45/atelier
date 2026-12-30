@@ -128,12 +128,15 @@ DeepSeek account.
   your user can read. Commands of the agent run as your user, so they can read it
   too.
 - **Program:** `ATELIER_ACP_DEEPSEEK_PATH` names another file to run instead of
-  the downloaded one. `DEEPSEEK_BASE_URL` names another server for the models.
+  the downloaded one. `DEEPSEEK_BASE_URL`, also in the `.env` of the account
+  folder, names another server for the models. An API key is then sent to that
+  server only, so its balance is not shown.
 - **Models:** the ones your account offers. The effort is off, low, high or max.
 - **Permission modes:** Read only, Workspace write, Plan and Full access. In the
   first two, a command that needs more than the mode allows asks you. Full access
-  never asks and has no sandbox. Atelier keeps the commands you always allow, for
-  each account.
+  never asks and has no sandbox. A command you always allow is kept for the
+  account, and only for the same folder and the same access. A subagent never
+  asks: DeepSeek Harness refuses what the mode does not allow.
 - **Sandbox:** in every mode but Full access, commands run in a sandbox. Linux
   needs bubblewrap (`bwrap`) or a kernel with Landlock for it. Without either, no
   command runs in these modes, and the chat says what to install.
@@ -141,8 +144,10 @@ DeepSeek account.
   limits. When it is used up, the chat stops with a link to top it up.
 - **Context window:** DeepSeek Harness compacts a chat by itself at 727,040 of
   1,048,576 tokens. The rest is kept free for the answer.
-- **Workflows:** a workflow run shows its phases and agents. One run or one
-  subagent can be stopped. The chat waits until its workflow has ended.
+- **Workflows:** a workflow run shows its phases and agents, and what each agent
+  did. The chat waits until its workflow has ended.
+- **Stopping:** one workflow run, one subagent or one command left running can be
+  stopped by itself. Closing the chat ends them all.
 - **MCP servers:** you add them for an account, by address or by command. They
   are for chats in Atelier only. DeepSeek Harness cannot sign in to a server, so
   add the server with a token in its headers.

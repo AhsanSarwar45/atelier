@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 import { shown } from './content.mjs';
 import { words } from './dsh.mjs';
-import { checklist, COMMAND, described, diffs, HELPERS, input, PLAN, printed, title, TODO, tool, wentWrong, WORKFLOW } from './tools.mjs';
+import { checklist, described, diffs, HELPERS, input, isCommand, PLAN, printed, title, TODO, tool, wentWrong, WORKFLOW } from './tools.mjs';
 import { added, NO_USAGE } from './usage.mjs';
 import { Workflow } from './workflow.mjs';
 
@@ -21,21 +21,19 @@ export class Thread {
     this.parent = parent;
     /** Calls under way, by id. */
     this.calls = new Map();
-    /** Attempts whose text was sent as it came. dsh counts them anew when a conversation is opened again. */
-    this.streamed = new Map();
+    /** The messages of the answer that is coming, once some of it was sent. */
+    this.answer = undefined;
     this.usage = NO_USAGE;
     /** How many calls it made. */
     this.count = 0;
   }
 
-  /** An agent of a workflow is shown by the workflow alone, and so is all that is under it. */
+  /**
+   * An agent of a workflow is not a subagent of the chat, and neither is one
+   * under it. `place` is the agent's id in its workflow, which shows what it did.
+   */
   get hidden() {
     return this.concealed || Boolean(this.parent?.hidden);
-  }
-
-  /** The conversation that asks the user on this agent's behalf. */
-  get asker() {
-    return this.hidden ? this.chat.id : this.id;
   }
 
   /** What was used since the last time this was asked. */
@@ -60,19 +58,33 @@ export class Thread {
     this.send({ sessionUpdate: kind, messageId, content: { type: 'text', text } });
   }
 
-  stream({ type, attemptId, chunk }) {
+  stream({ type, chunk }) {
+    if (type === 'start') this.again();
     if (type !== 'chunk' || !chunk.text) return;
     const thought = chunk.type === 'reasoning-delta';
     if (!thought && chunk.type !== 'text-delta') return;
-    if (!this.streamed.has(attemptId)) this.streamed.set(attemptId, randomUUID());
-    const messageId = `${this.streamed.get(attemptId)}:${chunk.index}`;
+    // dsh counts its attempts anew when a conversation is opened again, so the name is not theirs.
+    this.answer ??= { name: randomUUID(), sent: new Set() };
+    const messageId = `${this.answer.name}:${chunk.index}`;
+    this.answer.sent.add(messageId);
     this.say(thought ? 'agent_thought_chunk' : 'agent_message_chunk', messageId, chunk.text);
+  }
+
+  /** An answer that broke off is asked for again, and comes from its beginning. */
+  again() {
+    if (!this.answer) return;
+    this.send({ sessionUpdate: 'session_info_update', _meta: { atelier: { takenBack: [...this.answer.sent] } } });
+    this.answer = undefined;
   }
 
   event({ type, data }) {
     switch (type) {
       case 'assistant/message':
         this.answered(data);
+        break;
+      case 'turn/end':
+        // What came of an answer that was not asked for again stays.
+        this.answer = undefined;
         break;
       case 'tool/call':
         this.called(data);
@@ -91,14 +103,14 @@ export class Thread {
   }
 
   answered({ message, usage }) {
-    if (!this.streamed.size) {
+    if (!this.answer) {
       message.content.forEach((block, at) => {
         if (!block.text) return;
         if (block.type === 'text') this.say('agent_message_chunk', `${message.id}:${at}`, block.text);
         if (block.type === 'reasoning') this.say('agent_thought_chunk', `${message.id}:${at}`, block.text);
       });
     }
-    this.streamed.clear();
+    this.answer = undefined;
     const text = message.content.filter((block) => block.type === 'text').map((block) => block.text);
     if (text.length) this.said = text.join('\n');
     if (usage) this.uses(usage);
@@ -109,7 +121,12 @@ export class Thread {
     this.calls.set(callId, call);
     this.count += 1;
     this.doing = title(call);
-    if (name !== TODO && name !== PLAN && !HELPERS.includes(name)) this.start(call);
+    if (name !== TODO && name !== PLAN && !this.spawns(call)) this.start(call);
+  }
+
+  /** The subagent this call starts is shown for it. */
+  spawns({ name }) {
+    return HELPERS.includes(name) && !this.hidden;
   }
 
   start(call) {
@@ -119,15 +136,31 @@ export class Thread {
       status: 'in_progress',
       _meta: {
         atelier: tool(call),
-        ...(call.name === COMMAND ? { terminal_info: { terminal_id: call.id } } : {}),
+        ...(isCommand(call) ? { terminal_info: { terminal_id: call.id } } : {}),
       },
     });
   }
 
-  /** A call became a job, which prints while it runs. */
+  /** A call became a job. A command prints while it runs. */
   running({ jobId, toolCall }) {
     const call = toolCall && this.calls.get(toolCall.callId);
-    if (call?.name === COMMAND) this.chat.jobs.set(jobId, { call, thread: this });
+    if (!call) return;
+    call.job = jobId;
+    if (isCommand(call)) this.chat.jobs.set(jobId, { call, thread: this });
+  }
+
+  /** A workflow that its call waits for can be stopped alone: `next` runs the call. */
+  async stoppable(exec, next) {
+    const call = this.calls.get(exec.callId);
+    if (call?.name !== WORKFLOW) return next();
+    const { signal } = exec;
+    call.stop = new AbortController();
+    exec.signal = AbortSignal.any([signal, call.stop.signal]);
+    try {
+      return await next();
+    } finally {
+      exec.signal = signal;
+    }
   }
 
   /** The output of a running command so far, at most every `PACE`. */
@@ -159,7 +192,7 @@ export class Thread {
       if (!failed) this.send({ sessionUpdate: 'plan', entries: checklist(call.input) });
       return;
     }
-    if (HELPERS.includes(call.name)) {
+    if (this.spawns(call)) {
       if (!failed) return;
       this.start(call);
     }
@@ -171,9 +204,9 @@ export class Thread {
       content: [...diffs(meta), ...(await shown(this.chat.ctx, message.content).catch((why) => [
         { type: 'content', content: { type: 'text', text: words(why) } },
       ]))],
-      ...(call.name === COMMAND ? { _meta: this.ended(call) } : {}),
+      ...(isCommand(call) ? { _meta: this.ended(call) } : {}),
     }));
-    if (call.name === COMMAND && call.value?.jobId) this.chat.leftRunning(call);
+    if (isCommand(call) && call.value?.jobId) this.chat.leftRunning(call);
   }
 
   ended({ id, value, output }) {

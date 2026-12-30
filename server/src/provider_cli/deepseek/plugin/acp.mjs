@@ -1,12 +1,10 @@
 // Atelier's chats, over the Agent Client Protocol on stdin and stdout.
 
 import { randomUUID } from 'node:crypto';
-import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import { permission, questions } from './asks.mjs';
 import { Chat } from './chat.mjs';
-import { home, report, wait } from './dsh.mjs';
+import { report, wait } from './dsh.mjs';
 import { FIRST, signedIn } from './models.mjs';
 import { INVALID, listen, NO_METHOD, NOT_FOUND, Refused } from './rpc.mjs';
 
@@ -22,7 +20,7 @@ const ABOUT = {
     loadSession: false,
     promptCapabilities: { image: true, audio: false, embeddedContext: true },
     mcpCapabilities: { http: true, sse: false },
-    sessionCapabilities: { close: {}, resume: {}, delete: {}, fork: {} },
+    sessionCapabilities: { close: {}, resume: {}, fork: {} },
   },
   authMethods: [],
   _meta: { atelier: { subagentControls: ['stop'] } },
@@ -78,6 +76,10 @@ export async function chats(ctx) {
   });
   on('agent/assistant-stream', ({ agent, frame }) => at(agent.session)?.thread.stream(frame));
   on('tools/result', (call, result) => call.agent && at(call.agent.session)?.thread.result(call, result));
+  ctx.on('tools/execute', (exec, next) => {
+    const one = exec.agent && at(exec.agent.session);
+    return one ? one.thread.stoppable(exec, next) : next();
+  });
   on('agent/status', ({ agent, status }) => open.get(agent.session.id)?.status(status));
   on('agent/inbox/claimed', ({ agent, message, turn }) => open.get(agent.session.id)?.claimed({ message, turn }));
   on('agent/error', ({ agent, turn, error }) => {
@@ -166,24 +168,6 @@ export async function chats(ctx) {
     }
   }
 
-  /** dsh cannot delete a conversation, so its files go, with those of its subagents. */
-  async function remove({ sessionId }) {
-    if (!/^[\w-]+$/.test(sessionId)) throw gone(sessionId);
-    await close(sessionId);
-    const known = [];
-    for await (const { header: one } of (await ctx.sessionPersistence.list({})) ?? []) known.push(one);
-    const all = [sessionId];
-    for (const id of all) all.push(...known.filter((one) => one.parentSession === id).map((one) => one.id));
-    const sessions = join(home, 'sessions');
-    const folders = await readdir(sessions).catch(() => []);
-    await Promise.all(
-      all.flatMap((id) => [
-        ...folders.map((folder) => rm(join(sessions, folder, id), { recursive: true, force: true })),
-        rm(join(home, 'storages', 'session_projcache', 'sessions', `${id}.json`), { force: true }),
-      ])
-    );
-  }
-
   const answers = {
     initialize: () => ABOUT,
     'session/new': async (params) => {
@@ -202,7 +186,6 @@ export async function chats(ctx) {
       return chat.state();
     },
     'session/fork': fork,
-    'session/delete': remove,
     'session/close': ({ sessionId }) => close(sessionId),
     'session/prompt': ({ sessionId, prompt }) => chatOf(sessionId).prompt(prompt),
     'session/set_mode': ({ sessionId, modeId }) => chatOf(sessionId).setMode(modeId),

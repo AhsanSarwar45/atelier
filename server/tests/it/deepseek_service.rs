@@ -33,6 +33,8 @@ struct Held {
     returns: HashMap<String, String>,
     /// The next messages answered with an error, and which.
     failing: Option<(usize, u16)>,
+    /// How many of the next answers in words break off.
+    breaking: usize,
     download: Option<Download>,
     /// Only half of the download is sent for now.
     half: bool,
@@ -91,6 +93,11 @@ impl Service {
     /// The next `times` messages are answered with this HTTP status.
     pub(crate) fn fail(&self, times: usize, status: u16) {
         self.held().failing = Some((times, status));
+    }
+
+    /// The connection of the next `times` answers in words is lost halfway.
+    pub(crate) fn break_off(&self, times: usize) {
+        self.held().breaking = times;
     }
 
     pub(crate) fn offer(&self, download: Download) {
@@ -255,14 +262,22 @@ impl Service {
             return reply(stream, status, &refusal(status));
         }
         let next = next(&scene, &argument, &since, &tools, &body["messages"].to_string());
-
-        stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n")?;
+        let breaks = matches!(next, Next::Say(_)) && {
+            let mut held = self.held();
+            let breaks = held.breaking > 0;
+            held.breaking -= usize::from(breaks);
+            breaks
+        };
+        // With a length, an end before it is a lost connection.
+        let length = if breaks { "content-length: 1000000\r\n" } else { "" };
+        write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n{length}connection: close\r\n\r\n")?;
+        let read = if scene == "FULL" { 900_000 } else { 1200 };
         let mut tell = |event: Value| -> std::io::Result<()> {
             write!(stream, "event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())?;
             stream.flush()
         };
         tell(json!({"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": body["model"], "content": [],
-            "usage": {"input_tokens": 1200, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0, "output_tokens": 0}}}))?;
+            "usage": {"input_tokens": read, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0, "output_tokens": 0}}}))?;
         tell(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}))?;
         tell(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Let me think."}}))?;
         tell(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "signed"}}))?;
@@ -276,7 +291,11 @@ impl Service {
             }
             Next::Say(text) => {
                 tell(json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}))?;
+                let text = if breaks { "Half an answ".into() } else { text };
                 tell(json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": text}}))?;
+                if breaks {
+                    return Ok(());
+                }
                 "end_turn"
             }
             Next::KeepTalking => {
@@ -341,6 +360,15 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("ESCALATE", 0) => call("bash", json!({"description": "Write outside the project", "command": format!("echo out >> {argument}"),
             "sandbox_permissions": "danger-full-access", "justification": "The file is outside the project."})),
         ("ESCALATE", _) => say("I tried."),
+        // The access, the folder and the command.
+        ("ACCESS", 0) => {
+            let [access, folder, command] = argument.splitn(3, ' ').collect::<Vec<_>>()[..] else { panic!("{argument}") };
+            call("bash", json!({"description": "Try it", "command": command, "workdir": folder,
+                "sandbox_permissions": access, "justification": "The sandbox refused it."}))
+        }
+        ("ACCESS", _) => say("I tried."),
+        // An answer that fills the context window.
+        ("FULL", _) => say("It is full."),
         ("GREP", 0) => call("grep", json!({"pattern": argument})),
         ("GREP", _) => say("I looked."),
         ("WAIT", _) => Next::KeepTalking,
@@ -360,6 +388,10 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("HELPER", 0) => call("subagent", json!({"description": "Read the notes", "prompt": format!("SCENE-{argument}")})),
         ("HELPER", 1) => say("A helper is at work."),
         ("HELPER", _) => say("The helper is done."),
+        // The main agent has a command of its own to wait for meanwhile.
+        ("BESIDE", 0) => call("subagent", json!({"description": "Read the notes", "prompt": "SCENE-WAIT"})),
+        ("BESIDE", 1) => bash("sleep 60"),
+        ("BESIDE", _) => say("Both are done."),
         // The helper is given more to do after it has ended.
         ("AGAIN", 0) => call("subagent", json!({"description": "Read the notes", "prompt": "SCENE-CHILD"})),
         ("AGAIN", 1 | 3) => say("A helper is at work."),
@@ -377,6 +409,12 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
             "meta": {"name": "survey", "description": "Survey the notes", "phases": [{"title": "Look", "detail": "Read them"}]},
             "script": "phase('Look')\nconst read = await agent('SCENE-CHILD', {label: 'notes reader', phase: 'Look'})\nreturn read"})),
         ("WORKFLOW", _) => say("The survey is done."),
+        ("SURVEY", 0) => call("workflow", json!({
+            "meta": {"name": "survey", "description": "Survey the notes", "phases": [{"title": "Look", "detail": "Read them"}]},
+            "script": "await agent('SCENE-WAIT', {label: 'first reader'})\nreturn await agent('SCENE-WAIT', {label: 'second reader'})",
+            "run_in_background": argument == "background"})),
+        ("SURVEY", 1) if argument == "background" => say("The survey runs on."),
+        ("SURVEY", _) => say("The survey was stopped."),
         ("MCP", 0) => call("mcp__notes__look_up", json!({"topic": "tea"})),
         ("MCP", _) => say("The word is there."),
         ("FIND", 0) => call(tools.iter().find(|tool| tool.ends_with("search_chats")).expect("the search tool"), json!({"query": argument})),

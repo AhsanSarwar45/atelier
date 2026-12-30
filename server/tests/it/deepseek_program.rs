@@ -39,7 +39,9 @@ async fn looking_at_the_accounts_downloads_nothing() {
     app.about().await;
     assert_eq!(app.standing("system").await["signedIn"], false);
     app.usage("system").await;
-    app.ask(reqwest::Method::POST, "/api/workbench/command", Some(json!({"type": "provider.models", "provider": "deepseek", "profileId": null}))).await;
+    let offered = app.command(json!({"type": "provider.models", "provider": "deepseek", "profileId": null})).await;
+    assert_eq!(offered["models"], json!([]));
+    assert!(offered["reason"].as_str().unwrap_or_default().contains("is not downloaded yet"), "an empty list says why: {offered}");
     app.get("/api/providers/updates?refresh=true").await;
     assert!(downloads(&app).is_empty(), "a hundred megabytes for a list");
 }
@@ -97,9 +99,10 @@ async fn a_chat_says_how_far_the_download_is_and_keeps_what_is_written_meanwhile
     loop {
         let now = chat.event("session.state").await;
         assert_eq!(now["state"], "starting", "{now}");
-        let label = now["label"].as_str().unwrap();
-        assert!(label.starts_with("Downloading DeepSeek"), "{now}");
-        if !label.contains("(0 of") {
+        assert_eq!(now["label"], "Downloading DeepSeek Harness", "{now}");
+        let far = now["detail"].as_str().unwrap();
+        assert!(far.ends_with(" MB"), "{now}");
+        if !far.starts_with("0 of") {
             break;
         }
     }

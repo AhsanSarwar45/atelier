@@ -191,9 +191,9 @@ impl Accounts for DeepSeek {
 
     /// The key of the user's own environment is not this account's.
     fn point(&self, folder: &Path, run: &mut Run) -> std::io::Result<()> {
-        run.env(program::HOME, folder).env_remove(signin::KEY);
-        if program::server().is_none() {
-            run.env_remove(program::ADDRESS);
+        run.env(program::HOME, folder).env_remove(signin::KEY).env_remove(program::ADDRESS);
+        if let Some(server) = program::server() {
+            run.env(program::ADDRESS, server);
         }
         Ok(())
     }

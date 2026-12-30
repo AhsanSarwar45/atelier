@@ -2401,9 +2401,9 @@ async fn history(
     ))
 }
 
-/// A page of a workflow agent's transcript, which the provider keeps in a file
-/// of its own and never sends to the chat. The cursor is a place in that
-/// file's rows. None for any other id.
+/// A page of the transcript of a workflow agent, for a provider that keeps it
+/// in a file of its own and never sends it to the chat. The cursor is a place
+/// in that file's rows. None for any other id.
 async fn workflow_agent_page(
     state: &WorkbenchState,
     session: String,

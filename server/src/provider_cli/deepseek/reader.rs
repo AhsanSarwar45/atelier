@@ -22,6 +22,8 @@ impl Reader for DeepSeekReader {
             // Said once is enough: the list is long and sent often.
             kept: said["workflow"].is_object().then(|| without_meta(update)),
             workflow: Some(&said["workflow"]).filter(|workflow| workflow.is_object()).cloned(),
+            workflow_agent: words("workflowAgent"),
+            taken_back: said["takenBack"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             notice: words("note"),
             // A turn the agent began itself has no request to answer with it.
             failure: words("failure").map(|text| self.failure(&text).unwrap_or_else(|| Failure::new(Kind::Other, text))),
@@ -98,6 +100,7 @@ pub fn context(raw: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workbench::acp::normalize::AcpNormalizer;
 
     fn said(atelier: Value) -> Said {
         DeepSeekReader.read(&json!({"sessionUpdate": "session_info_update", "_meta": {"atelier": atelier}}))
@@ -109,6 +112,62 @@ mod tests {
         let other = said(json!({"failure": "The turn failed."})).failure.unwrap();
         assert_eq!((other.kind, other.text.as_str()), (Kind::Other, "The turn failed."));
         assert_eq!(said(json!({"note": "Install it."})).notice.as_deref(), Some("Install it."));
+    }
+
+    #[test]
+    fn an_answer_that_broke_off_is_named_and_so_is_the_agent_that_gave_it() {
+        let told = said(json!({"takenBack": ["a:0", "a:1"], "workflowAgent": "run:2"}));
+        assert_eq!((told.taken_back, told.workflow_agent.as_deref()), (vec!["a:0".to_string(), "a:1".to_string()], Some("run:2")));
+        assert_eq!(said(json!({"note": "Install it."})).taken_back, Vec::<String>::new());
+    }
+
+    /// What the chat draws for these updates.
+    fn drawn(chat: &mut AcpNormalizer, session: &str, updates: &[Value]) -> Vec<Value> {
+        let events = updates.iter().flat_map(|update| chat.update("chat", "deepseek", &json!({"sessionId": session, "update": update})));
+        events.map(|event| serde_json::to_value(event).unwrap()).collect()
+    }
+
+    fn chunk(kind: &str, id: &str, text: &str, atelier: Value) -> Value {
+        json!({"sessionUpdate": kind, "messageId": id, "content": {"type": "text", "text": text}, "_meta": {"atelier": atelier}})
+    }
+
+    #[test]
+    fn an_answer_that_broke_off_leaves_nothing_behind() {
+        let mut chat = AcpNormalizer::default();
+        chat.begin_prompt();
+        drawn(&mut chat, "main", &[json!({"sessionUpdate": "subagent_spawned", "subagentSessionId": "helper", "name": "Reader", "task": "Read", "capabilities": {}})]);
+        for session in ["main", "helper"] {
+            let (thought, words) = (format!("{session}-a:0"), format!("{session}-a:1"));
+            let told = drawn(&mut chat, session, &[
+                chunk("agent_thought_chunk", &thought, "Hm.", json!({})),
+                chunk("agent_message_chunk", &words, "Half an answ", json!({})),
+                json!({"sessionUpdate": "session_info_update", "_meta": {"atelier": {"takenBack": [thought, words]}}}),
+                chunk("agent_message_chunk", &format!("{session}-b:1"), "The whole answer.", json!({})),
+            ]);
+            let gone: Vec<_> = told.iter().filter(|event| event["type"] == "message.retracted").map(|event| event["messageId"].clone()).collect();
+            assert_eq!(gone, [format!("acp-{thought}"), format!("acp-{words}")], "{told:?}");
+        }
+        let ended = drawn(&mut chat, "main", &[json!({"sessionUpdate": "subagent_state_update", "subagentSessionId": "helper", "state": "completed"})]);
+        let ended = ended.iter().find(|event| event["type"] == "agent.finished").unwrap();
+        assert_eq!(ended["result"], "The whole answer.", "{ended}");
+        let events = chat.finish_turn("chat", "deepseek", &json!({"stopReason": "end_turn"}));
+        assert!(!serde_json::to_string(&events).unwrap().contains("Half an answ"), "{events:?}");
+    }
+
+    #[test]
+    fn what_a_workflows_agent_does_is_drawn_under_that_agent() {
+        let mut chat = AcpNormalizer::default();
+        chat.begin_prompt();
+        let agent = json!({"workflowAgent": "run:2"});
+        let told = drawn(&mut chat, "main", &[
+            chunk("agent_message_chunk", "a:0", "Reading.", agent.clone()),
+            json!({"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Read notes.txt", "kind": "read", "status": "in_progress", "_meta": {"atelier": agent}}),
+        ]);
+        let rows: Vec<_> = told.iter().filter(|event| event["type"] == "message.started" || event["type"] == "tool.started").collect();
+        assert_eq!(rows.iter().map(|row| row["parentToolCallId"].as_str()).collect::<Vec<_>>(), [Some("run:2"); 2], "{told:?}");
+        let events = chat.finish_turn("chat", "deepseek", &json!({"stopReason": "end_turn"}));
+        let events = serde_json::to_value(events).unwrap();
+        assert!(events.as_array().unwrap().iter().all(|event| event["agentId"] != "run:2"), "it is no subagent of the chat: {events}");
     }
 
     #[test]

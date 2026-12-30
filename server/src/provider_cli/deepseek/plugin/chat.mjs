@@ -6,18 +6,18 @@ import { added, connect } from './mcp.mjs';
 import { changed, compactsAt, expired, options, signedIn } from './models.mjs';
 import { INTERNAL, INVALID, Refused } from './rpc.mjs';
 import { Thread } from './thread.mjs';
+import { WIDTH } from './tools.mjs';
 import { acpUsage } from './usage.mjs';
 
 const PLAN = 'plan';
 const USUAL = 'workspace-write';
-/** The permission modes, with the sandbox of each from narrow to wide. `mod.rs` names them. */
+/** The permission modes, with the sandbox of each. `mod.rs` names them. */
 const MODES = {
   'read-only': 'read-only',
   [PLAN]: 'read-only',
   [USUAL]: 'workspace-write',
   'danger-full-access': 'danger-full-access',
 };
-const WIDTH = ['read-only', 'workspace-write', 'danger-full-access'];
 
 /** Commands Atelier has its own controls for, and one that writes to DeepSeek. */
 const LEFT_OUT = ['feedback', 'permission', 'plan'];
@@ -26,6 +26,15 @@ const REASONS = { completed: 'end_turn', 'max-tokens': 'max_tokens', aborted: 'c
 const HELPER_ENDED = { completed: 'completed', 'max-tokens': 'completed', aborted: 'cancelled' };
 
 const USER = { kind: 'user' };
+const STOPPED = 'The user stopped this command.';
+/** How long stopping waits for a workflow in the background, in milliseconds. */
+const PATIENCE = 30_000;
+
+/** An update of a workflow's agent, which `place` names. */
+const placed = (update, place) => ({
+  ...update,
+  _meta: { ...update._meta, atelier: { ...update._meta?.atelier, workflowAgent: place } },
+});
 
 export class Chat {
   constructor({ ctx, line }, id, cwd) {
@@ -84,15 +93,15 @@ export class Chat {
   /** `update` is an update, or makes one that takes a moment. */
   send(id, update) {
     const thread = this.threads.get(id);
-    if (thread.hidden) return;
     if (thread.held) {
       thread.held.push(update);
       return;
     }
+    if (thread.hidden && !thread.place) return;
     this.told = this.told
       .then(async () => {
         const made = typeof update === 'function' ? await update() : update;
-        this.line.notify('session/update', { sessionId: id, update: made });
+        this.line.notify('session/update', { sessionId: id, update: thread.place ? placed(made, thread.place) : made });
       })
       .catch(report);
   }
@@ -126,7 +135,8 @@ export class Chat {
   noSandbox() {
     if (this.saidNoSandbox) return;
     this.saidNoSandbox = true;
-    this.tell({ note: 'Commands need a sandbox in this permission mode. Install bubblewrap (bwrap) to run them.' });
+    const way = process.platform === 'linux' ? 'Install bubblewrap (bwrap) to run them.' : 'This computer has none that works.';
+    this.tell({ note: `Commands need a sandbox in this permission mode. ${way}` });
   }
 
   /** How full the context window is, as dsh measures it to decide whether to compact. */
@@ -214,7 +224,7 @@ export class Chat {
       const content = await heard(this.ctx, await this.routed(), blocks);
       if (!turn.cancelling && !(await this.command(turn, spoken(blocks), content)) && !turn.cancelling) {
         const message = createUserMessage({ content, source: USER });
-        turn.message = message.id;
+        turn.message = message;
         this.agent.followup(message);
       }
       await this.settles(turn);
@@ -222,11 +232,22 @@ export class Chat {
       await this.told;
       if (turn.cancelling) return this.answer('cancelled');
       const failure = turn.failure ?? (await expired(this.ctx, turn.reason));
-      if (failure) throw new Refused(INTERNAL, coded(failure));
+      if (failure) {
+        this.unread(turn.message);
+        throw new Refused(INTERNAL, coded(failure));
+      }
       return this.answer(REASONS[turn.reason ?? 'completed'] ?? 'end_turn');
     } finally {
       this.turn = undefined;
     }
+  }
+
+  /**
+   * dsh keeps a message whose turn failed before it was read, and answers it
+   * in a turn of its own before the next one. It is read with the next one.
+   */
+  unread(message) {
+    if (message && this.agent.inbox.remove(message.id)) this.agent.inject(message);
   }
 
   /** What a turn of dsh's own used, or one that failed, is counted with the next answer. */
@@ -253,7 +274,7 @@ export class Chat {
     for (;;) {
       await Promise.race([this.agent.whenIdle(), turn.stopped]);
       if (turn.cancelling) return;
-      if (this.working().some(({ hidden }) => !hidden)) this.tell({ turnPhase: 'waiting_for_agents' });
+      if (this.working().some(({ hidden }) => !hidden) || this.runs().length) this.tell({ turnPhase: 'waiting_for_agents' });
       const waited = await Promise.race([this.ctx.subagents.waitForTreeWork(this.agent), turn.stopped]);
       if (turn.cancelling) return;
       if (!waited && this.agent.status === 'idle') return;
@@ -301,7 +322,12 @@ export class Chat {
     if (turn?.cancelling) return turn.cancelling;
     const stopping = (async () => {
       agent.cancel(USER);
+      // A workflow in the background would go on with its next agents.
+      const jobs = this.runs().filter(({ call }) => call.job);
+      for (const run of jobs) run.stop();
       for (const { id } of this.working()) this.ctx.subagents.interrupt(id, USER);
+      // dsh wakes the main agent for a job that ends, unless somebody waits for it.
+      await Promise.all(jobs.map(({ call, thread }) => this.ctx.jobs.wait(call.job, PATIENCE, thread.id)));
       await agent.whenIdle();
       await this.ctx.subagents.waitForTreeWork(agent);
       agent.cancel(USER);
@@ -317,11 +343,22 @@ export class Chat {
   /** Stop the main agent alone. Its subagents go on, and what they report still reaches it. */
   stopMain() {
     this.agent.cancel(USER, { keepInbox: true });
+    // Atelier stops everything when nothing was stopped, and dsh always stops what the main agent does.
+    return { stopped: 1, kept: 0 };
   }
 
+  /** Stop one subagent, one workflow, or one command left running. dsh tells the agent that started it. */
   stopHelper(id) {
-    if (!this.threads.get(id)?.working) throw new Refused(INVALID, 'This subagent has already ended.');
-    this.ctx.subagents.interrupt(id, USER);
+    const run = this.runs().find((one) => one.id === id);
+    if (run) run.stop();
+    else if (this.left.has(id)) this.ctx.jobs.kill(id, this.jobs.get(id).thread.id, STOPPED);
+    else if (this.threads.get(id)?.working) this.ctx.subagents.interrupt(id, USER);
+    else throw new Refused(INVALID, 'This has already ended.');
+  }
+
+  /** The workflows under way. */
+  runs() {
+    return [...this.workflows.values()].filter(({ over }) => !over);
   }
 
   working() {
@@ -340,7 +377,7 @@ export class Chat {
   }
 
   claimed({ message, turn }) {
-    if (this.turn && message.id === this.turn.message) this.turn.number = turn;
+    if (this.turn && message.id === this.turn.message?.id) this.turn.number = turn;
   }
 
   ends({ turn, reason }) {
@@ -426,21 +463,27 @@ export class Chat {
       this.show(child, false);
     } else {
       child.concealed = true;
-      child.held = undefined;
     }
   }
 
-  show(child, again) {
+  /** It is known whose this agent is, so what it did meanwhile is sent. */
+  release(child) {
     const { held } = child;
     child.held = undefined;
-    child.parent.send({
-      sessionUpdate: 'subagent_spawned',
-      subagentSessionId: child.id,
-      name: child.name ?? 'subagent',
-      task: child.label ?? child.name ?? 'subagent',
-      ...(again ? { _meta: { 'atelier.dev/resumed': true } } : {}),
-    });
-    for (const update of held) this.send(child.id, update);
+    for (const update of held ?? []) this.send(child.id, update);
+  }
+
+  show(child, again) {
+    if (!child.hidden) {
+      child.parent.send({
+        sessionUpdate: 'subagent_spawned',
+        subagentSessionId: child.id,
+        name: child.name ?? 'subagent',
+        task: child.label ?? child.name ?? 'subagent',
+        ...(again ? { _meta: { 'atelier.dev/resumed': true } } : {}),
+      });
+    }
+    this.release(child);
   }
 
   helperStarts({ id }) {
@@ -449,7 +492,7 @@ export class Chat {
     child.working = true;
     child.failure = undefined;
     child.began = Date.now();
-    if (child.held && (child.shown || this.knew(child))) this.show(child, true);
+    if (child.held && !child.hidden && (child.shown || this.knew(child))) this.show(child, true);
   }
 
   /** A subagent from before the chat was opened again is in its parent's list already. */

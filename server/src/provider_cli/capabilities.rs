@@ -268,10 +268,17 @@ pub enum AlwaysAllow {
 /// The provider's own list of calls its agent need not ask about. An agent may
 /// read it only when it starts.
 pub trait KeptRules: Send + Sync {
-    /// The rule that allows the call of a permission request, as the provider
-    /// writes it, or none for a call no rule can allow. The user reads it on
-    /// the button.
-    fn rule(&self, call: &Value) -> Option<String>;
-    /// Add the rule to the settings in an account's folder.
+    /// The rule that allows the call of a permission request, or none for a
+    /// call no rule can allow.
+    fn rule(&self, call: &Value) -> Option<Rule>;
+    /// Add what [`Rule::kept`] says to the settings in an account's folder.
     fn keep(&self, account: &Path, rule: &str) -> Result<(), String>;
+}
+
+pub struct Rule {
+    /// What it allows, as the user reads it on the button.
+    pub says: String,
+    /// The rule as the provider's list has it. It covers all that the user
+    /// agreed to: two calls with the same one are both allowed.
+    pub kept: String,
 }

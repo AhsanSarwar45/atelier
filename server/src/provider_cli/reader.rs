@@ -62,6 +62,14 @@ pub struct Said {
     pub compacted: bool,
     /// The call that started the subagent this came from.
     pub parent_call: Option<String>,
+    /// The agent of a workflow this came from, by its id in
+    /// [`Said::workflow`]. It has no row of its own; what it says and does is
+    /// what the user sees when they open it there.
+    pub workflow_agent: Option<String>,
+    /// Messages the agent began and gave up, by the ids they came with, such
+    /// as an answer that broke off and is asked for again. The update says
+    /// nothing else.
+    pub taken_back: Vec<String>,
     /// The call it is about, where the agent names its tool. ACP itself has
     /// only a title in prose.
     pub call: Option<Call>,

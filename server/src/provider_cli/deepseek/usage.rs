@@ -10,8 +10,8 @@ use chrono::Utc;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
-use super::program::{server, ADDRESS};
-use super::signin::{login, Login};
+use super::program::{server, API};
+use super::signin::{elsewhere, login, Login};
 use super::DeepSeek;
 use crate::provider_cli::support::Support;
 use crate::provider_cli::usage::{Balance, Breakdown, Miss, PlanUsage, Resets, Usage};
@@ -25,8 +25,8 @@ impl Usage for DeepSeek {
         Duration::from_secs(15)
     }
 
-    fn read<'a>(&'a self, account: &'a Account, folder: &'a Path) -> BoxFuture<'a, Result<PlanUsage, Miss>> {
-        Box::pin(async move { Ok(left(account, folder).await?) })
+    fn read<'a>(&'a self, _: &'a Account, folder: &'a Path) -> BoxFuture<'a, Result<PlanUsage, Miss>> {
+        Box::pin(async move { Ok(left(folder).await?) })
     }
 
     fn saved(&self, _: &Path) -> Option<PlanUsage> {
@@ -46,13 +46,11 @@ impl Usage for DeepSeek {
     }
 }
 
-async fn left(account: &Account, folder: &Path) -> Result<PlanUsage, String> {
+async fn left(folder: &Path) -> Result<PlanUsage, String> {
     let none = PlanUsage::none(None, Utc::now().to_rfc3339());
-    // The key of someone who uses another server is not for DeepSeek.
-    let elsewhere = *account == Account::System && server().is_none() && std::env::var_os(ADDRESS).is_some_and(|address| !address.is_empty());
     let balances = match login(folder)? {
-        _ if elsewhere => return Ok(none),
         None => return Ok(none),
+        Some(Login::Key(_)) if elsewhere(folder) => return Ok(none),
         Some(Login::Key(key)) => of_key(&key).await,
         Some(Login::Browser(token)) => of_browser(&token).await,
     };
@@ -77,7 +75,7 @@ impl From<String> for Unread {
 }
 
 async fn of_key(key: &str) -> Result<Vec<Balance>, Unread> {
-    let address = server().unwrap_or_else(|| "https://api.deepseek.com".into());
+    let address = server().unwrap_or_else(|| API.into());
     let answer = ask(client()?.get(format!("{address}/user/balance")).bearer_auth(key)).await?;
     Ok(added([&answer["balance_infos"]], "total_balance")?)
 }

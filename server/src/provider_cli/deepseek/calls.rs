@@ -23,7 +23,8 @@ fn call(tool: &str, input: &Value) -> Call {
     // With its own name for a title, a call is shown in Atelier's words for it.
     let known = |name: &str, input: Value| Call { title: Some(name.to_string()), ..Call::new(name, input) };
     match tool {
-        "bash" => Call { title: input["command"].as_str().map(str::to_string), ..named(tools::BASH) },
+        // dsh has PowerShell for its shell on Windows.
+        "bash" | "pwsh" => Call { title: input["command"].as_str().map(str::to_string), ..named(tools::BASH) },
         "read" | "read_image" => titled(tools::READ),
         "write" => titled(tools::WRITE),
         "edit" => titled(tools::EDIT),
@@ -62,6 +63,7 @@ mod tests {
     fn a_tool_has_ateliers_name_and_arguments() {
         for (tool, input, name, given) in [
             ("bash", json!({"command": "ls"}), tools::BASH, json!({"command": "ls"})),
+            ("pwsh", json!({"command": "dir"}), tools::BASH, json!({"command": "dir"})),
             ("web_search", json!({"queries": ["a", "b"]}), tools::WEB_SEARCH, json!({"query": "a, b"})),
             ("job_output", json!({"job_id": "job-1", "wait": true}), tools::BASH_OUTPUT, json!({"bash_id": "job-1"})),
             ("skill", json!({"name": "review"}), "Skill", json!({"skill": "review"})),

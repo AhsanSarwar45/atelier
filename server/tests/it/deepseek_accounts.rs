@@ -6,7 +6,7 @@
 //! DeepSeek's servers writes down which key each request really came with.
 use crate::agy_app::{eventually, of_type, text, write};
 use crate::deepseek_app::{app, app_and, app_with, new_app, DeepSeek, PROVIDER};
-use crate::deepseek_service::{EMAIL, FIRST, SECOND, TOKEN};
+use crate::deepseek_service::{Service, EMAIL, FIRST, SECOND, TOKEN};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 
@@ -148,6 +148,25 @@ async fn a_key_in_the_environment_is_not_used_for_an_added_account() {
     let second = app.second_account(SECOND).await;
     says_hello(&app, &second).await;
     assert_eq!(ran_as(&app), [SECOND]);
+}
+
+/// Such as the server of a company that gives out its own keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_of_another_server_is_not_sent_to_deepseek() {
+    const THEIRS: &str = "key-of-another-server";
+    let other = Service::start();
+    other.set_balance(THEIRS, "1.00");
+    let app = app_and(|_, program| {
+        program.env("DEEPSEEK_BASE_URL", &other.address);
+    }).await;
+    app.sign_in_with_key("system", THEIRS).await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    assert_eq!(text(&chat.rest().await), HELLO);
+    assert_eq!(other.heard("HELLO")[0]["key"], THEIRS);
+    app.usage("system").await;
+    let shown: Vec<_> = app.service.asked().into_iter().filter(|asked| asked["key"] == THEIRS).collect();
+    assert!(shown.is_empty(), "{shown:?}");
 }
 
 /// The new chat on this account is kept, asks to sign in, and goes on after.

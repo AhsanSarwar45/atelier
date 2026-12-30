@@ -239,6 +239,12 @@ pub fn to_fetch(cli: &dyn CliAdapter) -> Option<&'static managed::Managed> {
     cli.managed().filter(|managed| managed.installed().is_none())
 }
 
+/// Why the provider cannot be asked anything yet: a question is no reason for
+/// a download.
+pub fn not_downloaded(cli: &dyn CliAdapter) -> Option<String> {
+    to_fetch(cli).map(|managed| format!("{} is not downloaded yet. The first chat or sign-in downloads it.", managed.name))
+}
+
 /// Before the provider's program runs: download it, where Atelier does that
 /// and it is not here yet.
 pub async fn fetch(cli: &dyn CliAdapter) -> Result<(), String> {

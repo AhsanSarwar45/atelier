@@ -3,11 +3,14 @@
 //! downloaded when something is about to run it, and never to answer a
 //! question about the provider.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
+use futures::future::{BoxFuture, FutureExt, Shared};
 use serde::Deserialize;
+use tokio::task::AbortHandle;
 
 use super::Run;
 use crate::download;
@@ -37,11 +40,13 @@ pub struct Managed {
 }
 
 /// The download that runs now. Whoever needs the program meanwhile waits for
-/// the same one.
+/// the same one, and hears of its failure with the others.
 pub struct Fetching {
-    one: tokio::sync::Mutex<()>,
+    now: Mutex<Option<(AbortHandle, Fetched)>>,
     done: AtomicU64,
 }
+
+type Fetched = Shared<BoxFuture<'static, Result<(), String>>>;
 
 impl Default for Fetching {
     fn default() -> Self {
@@ -51,7 +56,20 @@ impl Default for Fetching {
 
 impl Fetching {
     pub const fn new() -> Self {
-        Self { one: tokio::sync::Mutex::const_new(()), done: AtomicU64::new(0) }
+        Self { now: Mutex::new(None), done: AtomicU64::new(0) }
+    }
+
+    /// The download under way, or the one that `download` starts.
+    fn or_start<F: Future<Output = Result<(), String>> + Send + 'static>(&self, download: impl FnOnce() -> F) -> Fetched {
+        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, running)) = now.as_ref().filter(|(task, _)| !task.is_finished()) {
+            return running.clone();
+        }
+        let task = tokio::spawn(download());
+        let handle = task.abort_handle();
+        let fetched = async { task.await.unwrap_or_else(|error| Err(error.to_string())) }.boxed().shared();
+        *now = Some((handle, fetched.clone()));
+        fetched
     }
 }
 
@@ -96,16 +114,15 @@ impl Managed {
         if let Some(named) = self.named() {
             return Err(format!("{} names {}, which is not a program.", self.variable, named.display()));
         }
-        let fetched = tokio::spawn(async move {
-            let _one = self.fetching.one.lock().await;
+        let fetched = self.fetching.or_start(|| async {
+            // The last one may have ended since.
             if self.installed().is_some() {
                 return Ok(());
             }
             self.fetching.done.store(0, Relaxed);
             self.download().await
         });
-        fetched.await.unwrap_or_else(|error| Err(error.to_string()))
-            .map_err(|why| format!("{} could not be downloaded. {}.", self.name, why.trim_end_matches('.')))
+        fetched.await.map_err(|why| format!("{} could not be downloaded. {}.", self.name, why.trim_end_matches('.')))
     }
 
     /// What someone who waits for [`Managed::fetch`] is told: what happens,
@@ -248,6 +265,17 @@ mod tests {
         }
         zip.finish().unwrap();
         package
+    }
+
+    #[tokio::test]
+    async fn everyone_who_waits_hears_how_the_one_download_ended() {
+        let fetching = Fetching::new();
+        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let first = fetching.or_start(|| async { ended.await.map_err(|_| "offline".to_string()) });
+        let second = fetching.or_start(|| async { panic!("a second download began") });
+        drop(end);
+        assert_eq!(tokio::join!(first, second), (Err("offline".into()), Err("offline".into())));
+        assert_eq!(fetching.or_start(|| async { Ok(()) }).await, Ok(()), "whoever asks later tries again");
     }
 
     #[test]

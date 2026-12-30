@@ -8,6 +8,8 @@ import { kept, load, wait, words } from './dsh.mjs';
 import { apiKey } from './models.mjs';
 
 const API = process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://api.deepseek.com';
+/** The server for the models, when the user has one of their own. dsh takes it from the account's `.env` too. */
+const MODELS = process.env.DEEPSEEK_BASE_URL || API;
 const CALLBACK = '/oauth/callback';
 /** How long signing out waits for DeepSeek to hear of it, in milliseconds. */
 const GOODBYE = 5000;
@@ -59,8 +61,14 @@ async function remember(who) {
 
 const forget = () => rm(kept('account.json'), { force: true });
 
-/** Why DeepSeek does not take the key, or nothing when it does. A key with no money left is still valid. */
+const host = (address) => (URL.canParse(address) ? new URL(address).host : undefined);
+
+/**
+ * Why DeepSeek does not take the key, or nothing when it does. A key with no money left is still valid.
+ * The key of another server is not DeepSeek's to see, so it is kept as it is.
+ */
 async function refused(key) {
+  if (host(MODELS) !== host(API)) return undefined;
   let answer;
   try {
     answer = await fetch(`${API}/user/balance`, {

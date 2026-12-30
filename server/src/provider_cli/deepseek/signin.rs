@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
+use super::program::{server, ADDRESS, API};
 use super::{kept, DeepSeek};
 use crate::provider_cli::account::{Account, Standing};
 use crate::provider_cli::capabilities::{Choice, ChoiceOption, Field, Link, Prompt, SignIn, Who};
@@ -86,18 +87,32 @@ pub fn login(folder: &Path) -> Result<Option<Login>, String> {
         Err(error) => return Err(format!("Couldn't read {}: {error}", file.display())),
     };
     let own = || (folder == Account::System.kept_in(&DeepSeek)).then(|| std::env::var(KEY).ok()).flatten();
-    let key = [kept.refs.remove(KEY), own(), in_env_file(folder)].into_iter().flatten().find(|key| !key.trim().is_empty());
+    let key = [kept.refs.remove(KEY), own(), in_env_file(folder, KEY)].into_iter().flatten().find(|key| !key.trim().is_empty());
     let token = || kept.records.get("deepseek-account-platform/default")?.payload["token"].as_str().map(str::to_string);
     Ok(key.map(|key| Login::Key(key.trim().to_string())).or_else(|| token().map(Login::Browser)))
 }
 
-fn in_env_file(folder: &Path) -> Option<String> {
+/// What the `.env` of the folder gives a variable. The harness reads it with
+/// Node, where the last value counts and `#` begins a comment outside quotes.
+fn in_env_file(folder: &Path, variable: &str) -> Option<String> {
     let text = std::fs::read_to_string(folder.join(".env")).ok()?;
-    text.lines().find_map(|line| {
+    let mut values = text.lines().filter_map(|line| {
         let line = line.trim();
         let (name, value) = line.strip_prefix("export ").unwrap_or(line).split_once('=')?;
-        (name.trim() == KEY).then(|| value.trim().trim_matches(['"', '\'']).to_string())
-    })
+        (name.trim() == variable).then(|| value.trim())
+    });
+    let value = values.next_back()?;
+    let quoted = ['"', '\'', '`'].into_iter().find_map(|quote| value.strip_prefix(quote)?.split_once(quote));
+    Some(quoted.map_or_else(|| value.split('#').next().unwrap_or_default().trim(), |(inside, _)| inside).to_string())
+}
+
+/// Whether the account's models come from a server that is not DeepSeek's. Its
+/// key is then not for DeepSeek.
+pub fn elsewhere(folder: &Path) -> bool {
+    let own = || (folder == Account::System.kept_in(&DeepSeek)).then(|| std::env::var(ADDRESS).ok()).flatten();
+    let named = own().or_else(|| in_env_file(folder, ADDRESS)).filter(|address| !address.is_empty());
+    let host = |address: &str| reqwest::Url::parse(address).ok().map(|url| (url.host_str().map(str::to_string), url.port_or_known_default()));
+    named.is_some_and(|address| host(&address) != host(&server().unwrap_or_else(|| API.into())))
 }
 
 fn standing(folder: &Path) -> Standing {
@@ -175,6 +190,35 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join(".env"), "# mine\nexport DEEPSEEK_API_KEY=\"sk-second-0123456789fedcba\"\n").unwrap();
         assert!(matches!(login(folder.path()), Ok(Some(Login::Key(key))) if key == "sk-second-0123456789fedcba"));
+    }
+
+    #[test]
+    fn the_env_file_is_read_as_the_harness_reads_it() {
+        let folder = tempfile::tempdir().unwrap();
+        for (text, value) in [
+            ("DEEPSEEK_API_KEY=sk-one # work", Some("sk-one")),
+            ("DEEPSEEK_API_KEY=\"sk#one\" # work", Some("sk#one")),
+            ("DEEPSEEK_API_KEY=sk-one\n DEEPSEEK_API_KEY = sk-two", Some("sk-two")),
+            ("DEEPSEEK_API_KEY='sk-one", Some("'sk-one")),
+            ("# DEEPSEEK_API_KEY=sk-one", None),
+        ] {
+            std::fs::write(folder.path().join(".env"), text).unwrap();
+            assert_eq!(in_env_file(folder.path(), KEY).as_deref(), value, "{text}");
+        }
+    }
+
+    #[test]
+    fn an_account_can_name_another_server_in_its_env_file() {
+        let folder = tempfile::tempdir().unwrap();
+        for (text, other) in [
+            ("", false),
+            ("DEEPSEEK_BASE_URL=", false),
+            ("DEEPSEEK_BASE_URL=https://api.deepseek.com/anthropic", false),
+            ("DEEPSEEK_BASE_URL=https://models.example.com/deepseek", true),
+        ] {
+            std::fs::write(folder.path().join(".env"), text).unwrap();
+            assert_eq!(elsewhere(folder.path()), other, "{text}");
+        }
     }
 
     #[test]

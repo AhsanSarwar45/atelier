@@ -813,7 +813,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'message.retracted':
-      next.items = items.filter((it) => !(it.kind === 'message' && it.id === e.messageId));
+      next.items = items.filter((it) => !((it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId));
       return next;
 
     case 'tool.started': {
@@ -1414,10 +1414,11 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
       }
 
       case 'message.retracted': {
-        const at = messageAt.get(e.messageId);
-        if (at !== undefined) {
+        for (const written of [messageAt, thinkingAt]) {
+          const at = written.get(e.messageId);
+          if (at === undefined) continue;
           items.splice(at, 1);
-          messageAt.delete(e.messageId);
+          written.delete(e.messageId);
           for (const index of [messageAt, thinkingAt, toolAt, askAt]) {
             index.forEach((row, id) => {
               if (row > at) index.set(id, row - 1);

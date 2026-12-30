@@ -128,6 +128,16 @@ async function shootOnPhone(page: Page, name: string) {
 test('the first chat downloads the program and signs in with a key', async ({ page, request }) => {
   computerHas(null);
   await tell('download half');
+  // Before the download there are no models to choose from.
+  const settings = page.getByTestId('settings-body');
+  await page.goto('/settings?section=default-agents');
+  await settings.getByRole('combobox', { name: 'New chat provider' }).click();
+  await page.getByRole('option', { name: 'DeepSeek' }).click();
+  await expect(settings).toContainText('DeepSeek Harness is not downloaded yet.', { timeout: 30_000 });
+  await shoot(page, 'settings-not-downloaded');
+  await page.setViewportSize(PHONE);
+  await shoot(page, 'settings-not-downloaded-phone');
+  await page.setViewportSize(DESKTOP);
   await withRepository('first', request, async (project) => {
     await openChat(page, project, 'new-chat');
     const working = page.getByTestId('working-line');
@@ -203,6 +213,7 @@ test('a chat works, asks, plans and stops when the balance is used up', async ({
     const [words, row] = await pin.getByTestId('pin-actions').evaluate((answers) => [
       (answers.previousElementSibling as HTMLElement).offsetWidth, (answers.parentElement as HTMLElement).offsetWidth]);
     expect(words, `${words} of ${row} px`).toBeGreaterThan(row * 0.3);
+    await expect(permission).toContainText('Always allow with full access in this project: echo');
     await shoot(page, 'permission');
     await shootOnPhone(page, 'permission-phone');
     await permission.getByTestId('permission-allow').click();
@@ -230,6 +241,12 @@ test('a chat works, asks, plans and stops when the balance is used up', async ({
     await expect(run.getByTestId('workflow-phase').first()).toContainText('Look', { timeout: 30_000 });
     await expect(run).toContainText('DeepSeek-V4.1-Flash');
     await shoot(page, 'workflow');
+    // What an agent of it did is read by opening it.
+    await run.locator('[data-testid^="workflow-agent-open-"]').first().click();
+    const agent = page.getByTestId('agent-view-said');
+    await expect(agent).toContainText('The notes say one.', { timeout: 30_000 });
+    await expect(agent).toContainText('notes.txt');
+    await shoot(page, 'workflow-agent');
     await page.getByTestId('agent-view-close').click();
 
     await page.getByTestId('context-chip-open').click();

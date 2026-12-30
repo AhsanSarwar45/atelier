@@ -150,13 +150,14 @@ pub struct AcpNormalizer {
     terminals: HashMap<String, Value>,
     tool_starts: HashMap<String, Value>,
     subagent_tools: HashSet<String>,
-    deferred_agents: HashMap<String, String>,
+    /// The subagents that go on after the call that started them.
+    deferred_agents: HashSet<String>,
     agent_tools: HashMap<String, String>,
     agent_names: HashMap<String, String>,
     task_agents: HashMap<String, String>,
     unbound_agents: Vec<String>,
-    agent_words: HashMap<String, String>,
-    agent_word_message: HashMap<String, String>,
+    /// What each subagent said, message by message, with the message's id.
+    agent_words: HashMap<String, Vec<(String, String)>>,
     agent_doing: HashMap<String, String>,
     left_running: HashSet<String>,
     /// The calls that may go on after the turn, as the work each one is then.
@@ -223,13 +224,12 @@ impl Default for AcpNormalizer {
             terminals: HashMap::new(),
             tool_starts: HashMap::new(),
             subagent_tools: HashSet::new(),
-            deferred_agents: HashMap::new(),
+            deferred_agents: HashSet::new(),
             agent_tools: HashMap::new(),
             agent_names: HashMap::new(),
             task_agents: HashMap::new(),
             unbound_agents: Vec::new(),
             agent_words: HashMap::new(),
-            agent_word_message: HashMap::new(),
             agent_doing: HashMap::new(),
             left_running: HashSet::new(),
             outlive_turn: HashMap::new(),
@@ -660,25 +660,49 @@ impl AcpNormalizer {
             // state ends it when there is one; otherwise the end of the turn does
             // (bw-t26l.20).
             if self.subagent_tools.contains(under) {
-                self.deferred_agents.entry(under.to_string()).or_default().push_str(&words);
+                self.deferred_agents.insert(under.to_string());
             }
             // Everything said under a subagent, kept whether or not the
             // subagent is still on the books. A native subagent's ending and
             // its own last words race, and the ending wins about half the
             // time: told only what had been said by then, the card
             // announced "I'll read both files" as the answer to a question
-            // about two files (bw-t26l.20). One blank line between the
-            // things it said, because they are separate messages and run
-            // together they read as one sentence that never was.
-            let previous = self.agent_word_message.insert(under.to_string(), id.to_string());
+            // about two files (bw-t26l.20).
             let said = self.agent_words.entry(under.to_string()).or_default();
-            if !said.is_empty() && previous.is_some_and(|was| was != id) {
-                said.push_str("\n\n");
+            match said.last_mut().filter(|(message, _)| message == id) {
+                Some((_, so_far)) => so_far.push_str(&words),
+                None => said.push((id.to_string(), words.clone())),
             }
-            said.push_str(&words);
         }
         self.message_text.insert(id.to_string(), message);
         (words, machine, plans)
+    }
+
+    /// Everything a subagent said, with one blank line between its messages:
+    /// run together they read as one sentence that never was. None while it
+    /// said nothing.
+    fn words_of(&self, agent: &str) -> Option<String> {
+        let said: Vec<&str> = self.agent_words.get(agent)?.iter().map(|(_, words)| words.as_str()).collect();
+        (!said.is_empty()).then(|| said.join("\n\n"))
+    }
+
+    /// Messages the agent gave up, as if it had never begun them.
+    fn take_back(&mut self, session_id: &str, provider: &str, raw: &Value, ids: &[String]) -> Vec<Event> {
+        let mut events = Vec::new();
+        for id in ids.iter().map(|id| format!("acp-{id}")) {
+            self.active_messages.retain(|_, (_, open)| *open != id);
+            self.active_thinking.retain(|_, open| *open != id);
+            self.message_text.remove(&id);
+            self.root_assistant_messages.remove(&id);
+            self.started_messages.remove(&id);
+            self.visuals_said.remove(&id);
+            self.turn_said.retain(|(message, _)| *message != id);
+            for said in self.agent_words.values_mut() {
+                said.retain(|(message, _)| *message != id);
+            }
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"message.retracted","messageId":id})));
+        }
+        events
     }
 
     /// The finished visuals in what a message has said, each sent on once.
@@ -1132,9 +1156,10 @@ impl AcpNormalizer {
 
     fn parent_tool_call(&mut self, raw: &Value, said: &Said) -> Option<String> {
         let thread = raw["sessionId"].as_str().unwrap_or("root");
-        match &said.parent_call {
-            Some(call) => Some(self.agent_for_call(call.clone())),
-            None => self.agent_tools.get(thread).cloned(),
+        match (&said.workflow_agent, &said.parent_call) {
+            (Some(agent), _) => Some(agent.clone()),
+            (None, Some(call)) => Some(self.agent_for_call(call.clone())),
+            (None, None) => self.agent_tools.get(thread).cloned(),
         }
     }
 
@@ -1851,6 +1876,9 @@ impl AcpNormalizer {
         if let Some(compaction) = &said.compaction {
             return self.compaction_update(session_id, provider, raw, compaction);
         }
+        if !said.taken_back.is_empty() {
+            return self.take_back(session_id, provider, raw, &said.taken_back);
+        }
         if let Some(steps) = &said.checklist {
             let items = json!(Self::plan_items(steps));
             // The chat shows one checklist, and it is not a subagent's.
@@ -2149,7 +2177,7 @@ impl AcpNormalizer {
                         self.end_with_turn.insert(id.clone());
                     }
                     if self.subagent_tools.contains(&id) && (said.in_background || said.ends_with_turn) {
-                        self.deferred_agents.entry(id.clone()).or_default();
+                        self.deferred_agents.insert(id.clone());
                     } else if self.subagent_tools.remove(&id) {
                         let usage = said.usage.clone().unwrap_or_default();
                         events.extend(self.agent_cost(session_id, provider, raw, &id, &usage));
@@ -2456,11 +2484,7 @@ impl AcpNormalizer {
                     // carries no report of its own. What it says AFTER this is
                     // reported at the end of the turn, once there is nothing
                     // left for it to add.
-                    let said = self
-                        .agent_words
-                        .get(child)
-                        .filter(|said| !said.is_empty())
-                        .cloned();
+                    let said = self.words_of(child);
                     self.agent_reports.insert(
                         child.to_string(),
                         (state.to_string(), said.clone().unwrap_or_default()),
@@ -2594,7 +2618,7 @@ impl AcpNormalizer {
         }
 
         let mut reports = std::mem::take(&mut self.reports);
-        let silent: Vec<String> = self.deferred_agents.keys().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
+        let silent: Vec<String> = self.deferred_agents.iter().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
         if self.chat.is_some() && !silent.is_empty() {
             reports.extend(self.reader(provider).subagents(&silent));
         }
@@ -2605,15 +2629,11 @@ impl AcpNormalizer {
                 "seconds":seconds, "tokens":tokens, "calls":calls, "model":model
             })
         };
-        for (agent, chunks) in std::mem::take(&mut self.deferred_agents) {
-            // Its words as the user saw them, message breaks and all, rather
-            // than the raw run of chunks; the two say the same thing, and
-            // reporting the spaced one keeps the correction below quiet.
-            let result = match self.agent_words.get(&agent) {
-                Some(said) if !said.is_empty() => said.clone(),
-                _ if chunks.is_empty() => reports.get(&agent).map(|report| report.answer.clone()).unwrap_or_default(),
-                _ => chunks,
-            };
+        for agent in std::mem::take(&mut self.deferred_agents) {
+            let result = self
+                .words_of(&agent)
+                .or_else(|| reports.get(&agent).map(|report| report.answer.clone()))
+                .unwrap_or_default();
             if !self.end_with_turn.remove(&agent) && result.is_empty() {
                 continue;
             }
@@ -2646,10 +2666,8 @@ impl AcpNormalizer {
             .agent_reports
             .iter()
             .filter_map(|(agent, (state, reported))| {
-                let said = self.agent_words.get(agent)?;
-                (!said.is_empty() && said != reported).then(|| {
-                    (agent.clone(), state.clone(), said.clone())
-                })
+                let said = self.words_of(agent)?;
+                (said != *reported).then(|| (agent.clone(), state.clone(), said))
             })
             .collect::<Vec<_>>();
         for (agent, state, said) in corrections {

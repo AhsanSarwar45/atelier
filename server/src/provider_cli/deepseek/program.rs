@@ -15,6 +15,8 @@ pub const ONCE: &str = "once";
 pub const HOME: &str = "DSH_HOME";
 /// Names another server for the models.
 pub const ADDRESS: &str = "DEEPSEEK_BASE_URL";
+/// The server a key of DeepSeek's is for.
+pub const API: &str = "https://api.deepseek.com";
 
 pub static MANAGED: Managed = Managed {
     name: "DeepSeek Harness",
@@ -58,7 +60,7 @@ fn start(root: &Path, run: &mut Run) -> Result<(), String> {
     if std::env::var_os(UNPACKED).is_none() {
         run.env(UNPACKED, root.join("unpacked"));
     }
-    if let Some(server) = server() {
+    if let Some(server) = server().filter(|_| std::env::var_os(ADDRESS).is_none()) {
         run.env(ADDRESS, server);
     }
     Ok(())

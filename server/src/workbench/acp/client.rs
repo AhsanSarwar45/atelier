@@ -6,7 +6,7 @@ use super::client_io::ClientIo;
 use super::normalize::{AcpNormalizer, Asking};
 use super::plans::PlanAnswer;
 use crate::provider_cli::about::{Asks, Modes};
-use crate::provider_cli::capabilities::{AlwaysAllow, ContextBreakdown, Controls, KeptRules, Steer, StopSubagent};
+use crate::provider_cli::capabilities::{AlwaysAllow, ContextBreakdown, Controls, KeptRules, Rule, Steer, StopSubagent};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::failure::Kind;
 use crate::provider_cli::models::{AsOffered, Models};
@@ -690,9 +690,8 @@ pub async fn ask_provider_catalogue(session: &Session, on: Option<&str>) -> Resu
     let cli_build = super::super::provider_build::current(&session.provider);
     let account = super::super::profiles::account(&session.provider, session.profile.as_deref())?;
     let cli = provider_cli::find(&ProviderId::stored(&session.provider))?;
-    // A list is no reason for a download.
-    if let Some(program) = provider_cli::to_fetch(cli) {
-        return Err(format!("{} is not downloaded yet.", program.name));
+    if let Some(why) = provider_cli::not_downloaded(cli) {
+        return Err(why);
     }
     let cleared = repository_trust::outside_a_project(cli)?;
     let agent = adapter::agent(&cleared, session.model.as_deref(), None, &account, &[]).await?;
@@ -924,15 +923,15 @@ struct RulesHere {
 }
 
 impl RulesHere {
-    fn allows(&self, rule: &str) -> bool {
-        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(rule)
+    fn allows(&self, rule: &Rule) -> bool {
+        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&rule.kept)
     }
 
     /// Hold to a rule for the rest of this chat, and keep it for later ones.
-    async fn make(&self, rule: String) -> Result<(), String> {
-        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(rule.clone());
+    async fn make(&self, rule: Rule) -> Result<(), String> {
+        self.made.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(rule.kept.clone());
         let (of, account) = (self.of, self.account.clone().ok_or("this computer has no home folder")?);
-        tokio::task::spawn_blocking(move || of.keep(&account, &rule)).await.map_err(|error| error.to_string())?
+        tokio::task::spawn_blocking(move || of.keep(&account, &rule.kept)).await.map_err(|error| error.to_string())?
     }
 }
 
@@ -1426,10 +1425,10 @@ async fn permission(
     let rule = broker.rules.as_ref().filter(|_| plan.is_none() && allowed.is_some()).and_then(|rules| rules.of.rule(&raw["toolCall"]));
     if let Some(rule) = rule.as_ref().filter(|_| options.iter().all(|option| option["kind"] != "allow_always")) {
         let after = options.iter().position(|option| option["id"] == json!(allowed)).map_or(0, |at| at + 1);
-        options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {rule}"), "kind":"allow_always"}));
+        options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {}", rule.says), "kind":"allow_always"}));
     }
     // An agent that keeps such a rule itself does not mention the call again.
-    let made = rule.as_deref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
+    let made = rule.as_ref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
     if let Some(allowed) = allowed.clone().filter(|_| made) {
         return Ok(Box::pin(std::future::ready(Ok(RequestPermissionResponse::new(
             RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(allowed)),
@@ -5704,8 +5703,9 @@ mod tests {
     struct Notebook;
 
     impl KeptRules for Notebook {
-        fn rule(&self, call: &Value) -> Option<String> {
-            Some(format!("run {}", call["rawInput"]["command"].as_str()?))
+        fn rule(&self, call: &Value) -> Option<Rule> {
+            let command = call["rawInput"]["command"].as_str()?;
+            Some(Rule { says: format!("{command} here"), kept: format!("run {command}") })
         }
 
         fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
@@ -5743,7 +5743,7 @@ mod tests {
 
         let first = ask("call-1", "ls").await.unwrap();
         let options = events(EventKind::AskPermission).await[0]["options"].clone();
-        assert_eq!(options[1], json!({"id":ALWAYS, "label":"Always allow run ls", "kind":"allow_always"}), "{options}");
+        assert_eq!(options[1], json!({"id":ALWAYS, "label":"Always allow ls here", "kind":"allow_always"}), "{options}");
         broker.answer("call-1", ALWAYS).await.unwrap();
         assert_eq!(chosen(first.await.unwrap()), "allow", "the agent was given an answer it did not offer");
         assert_eq!(std::fs::read_to_string(account.join("rules")).unwrap(), "run ls", "later chats do not have the rule");

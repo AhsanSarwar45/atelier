@@ -3584,6 +3584,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               {fresh && ahead.pending && (
                 <p role="status" className="flex h-10 items-center gap-2 px-2.5 text-xs text-muted-foreground"><Spinner size="xs" />Loading models…</p>
               )}
+              {fresh && ahead.reason && <p className="px-2.5 py-2 text-xs text-muted-foreground">{ahead.reason}</p>}
               {fresh && ahead.error && <ReadFailed what="Couldn’t load the models." why={ahead.error} onRetry={ahead.retry} />}
               <SessionConfigPickers
                 options={view.menu.configOptions}
@@ -3596,7 +3597,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </DialogContent>
         </Dialog>
     </>
-  ), [asleep, busy, accountOf, ahead.error, ahead.pending, ahead.retry, fresh, host, keepAhead, steer, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [asleep, busy, accountOf, ahead.error, ahead.pending, ahead.reason, ahead.retry, fresh, host, keepAhead, steer, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, composerSettingsOpen, effortDefaults, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, chatId, sessionProfile, sessionProfileLabel, sessionStanding, switchAccount, view.collaborationMode, view.effort, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   if (!projectId || !projectPath) {
     return <div className="p-8 text-muted-foreground">Select a project</div>;

@@ -9,6 +9,7 @@ const KINDS = {
   write: 'edit',
   apply_patch: 'edit',
   bash: 'execute',
+  pwsh: 'execute',
   glob: 'search',
   grep: 'search',
   web_fetch: 'fetch',
@@ -23,8 +24,13 @@ const SAYS = ['description', 'file_path', 'path', 'pattern', 'url', 'name', 'ski
 export const TODO = 'todo_write';
 export const PLAN = 'exit_plan_mode';
 export const HELPERS = ['subagent', 'subagent_fork'];
-export const COMMAND = 'bash';
 export const WORKFLOW = 'workflow';
+
+/** A command in the shell: dsh has PowerShell on Windows, and Bash elsewhere. */
+export const isCommand = ({ name }) => name === 'bash' || name === 'pwsh';
+
+/** What a command may do in dsh's sandbox, from least to most. */
+export const WIDTH = ['read-only', 'workspace-write', 'danger-full-access'];
 
 export function input(text) {
   try {
