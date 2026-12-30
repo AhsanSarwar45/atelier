@@ -63,6 +63,7 @@ async fn app() -> App {
     for folder in [&data, &home, &repo] {
         std::fs::create_dir_all(folder).unwrap();
     }
+    crate::database_fixture::seed(&data);
     git(&repo, &["init", "-q", "-b", "main"]);
     std::fs::write(repo.join("README.md"), "hello\n").unwrap();
     git(&repo, &["add", "README.md"]);

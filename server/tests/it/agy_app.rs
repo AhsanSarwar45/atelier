@@ -20,6 +20,7 @@ const SOON: Duration = Duration::from_secs(20);
 
 pub(crate) struct App {
     running: Child,
+    client: reqwest::Client,
     pub(crate) port: u16,
     pub(crate) root: PathBuf,
     pub(crate) project: Value,
@@ -80,6 +81,7 @@ pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, pre
     let git = Command::new("git").args(["init", "-q", "-b", "main"]).arg(root.join("home/project")).status().unwrap();
     assert!(git.success(), "the project is a repository");
     prepare(&root, &mut program);
+    crate::database_fixture::seed(&root.join("data"));
 
     let maker = maker(root.join("agy"));
     let other_agent = fixtures.join("provider-models/agent");
@@ -121,7 +123,9 @@ pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, pre
             return None;
         }
     };
-    let mut app = App { running, port, root, project: Value::Null, _scratch: scratch };
+    let mut app = App {
+        running, port, root, client: reqwest::Client::new(), project: Value::Null, _scratch: scratch,
+    };
     app.project = app.post("/api/projects", json!({"name": "Antigravity", "path": app.work(), "isTest": true})).await;
     Some(app)
 }
@@ -196,7 +200,7 @@ impl App {
 
     /// What the app answers, refusals included.
     pub(crate) async fn ask(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
-        let mut request = reqwest::Client::new().request(method, self.url(path));
+        let mut request = self.client.request(method, self.url(path));
         if let Some(body) = body {
             request = request.json(&body);
         }

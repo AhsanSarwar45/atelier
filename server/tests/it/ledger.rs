@@ -291,6 +291,7 @@ pub(super) async fn fixture() -> Fixture {
     git(&folder, &["add", "-A"]);
     git(&folder, &["commit", "-q", "-m", "start"]);
     let seen: Seen = Arc::default();
+    crate::database_fixture::seed_workbench(directory.path());
     let state = state_in(directory.path(), seen.clone());
     let workers = json!({"workers": {"provider": "claude", "profileId": "system"}});
     // `picky` runs on an account and model of its own choosing.

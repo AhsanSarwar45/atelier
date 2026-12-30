@@ -6089,6 +6089,7 @@ mod tests {
                     .append_event(&serde_json::from_value(Value::Object(object)).unwrap())
                     .unwrap());
             };
+            store.begin_event_batch().unwrap();
             for turn in 0..turns {
                 for (role, id) in [("user", format!("ask-{turn}")), ("assistant", format!("say-{turn}"))] {
                     append(json!({"type":"message.started","messageId":id,"role":role}));
@@ -6105,7 +6106,8 @@ mod tests {
                 append(json!({"type":"tool.completed","toolCallId":call,"output":"done"}));
                 append(json!({"type":"notice","text":format!("notice {turn}")}));
             }
-            // The first open may file an old chat's ids; measure the next.
+            store.commit_event_batch().unwrap();
+            // The first open may file an old chat's ids. Measure the next.
             store.transcript_items("long", None, 40).unwrap();
             let steps = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
             let counter = steps.clone();

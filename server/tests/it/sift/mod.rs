@@ -95,6 +95,7 @@ fn wait_for_line(child: &mut Child, what: &str) {
 
 pub struct Sift {
     app: Option<Child>,
+    client: reqwest::Client,
     world: Child,
     port: u16,
     world_port: u16,
@@ -116,9 +117,16 @@ pub async fn atelier(state: Value) -> Sift {
 }
 
 pub async fn atelier_with(state: Value, extra: &[(&str, &str)]) -> Sift {
+    start_app(state, extra, false).await
+}
+
+async fn start_app(state: Value, extra: &[(&str, &str)], seed_databases: bool) -> Sift {
     let scratch = tempfile::tempdir().unwrap();
     for folder in ["data", "home/.claude", "home/.codex", "xdg", "media"] {
         std::fs::create_dir_all(scratch.path().join(folder)).unwrap();
+    }
+    if seed_databases {
+        crate::database_fixture::seed(&scratch.path().join("data"));
     }
     write_clock(&scratch.path().join("clock"), 0.0, 20.0);
     std::fs::write(scratch.path().join("home/.claude/.credentials.json"),
@@ -129,7 +137,9 @@ pub async fn atelier_with(state: Value, extra: &[(&str, &str)]) -> Sift {
         .stdout(Stdio::piped()).spawn().unwrap();
     wait_for_line(&mut world, "ready");
     let extra = extra.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
-    let mut sift = Sift { app: None, world, port: free_port(), world_port, extra, scratch };
+    let mut sift = Sift {
+        app: None, client: reqwest::Client::new(), world, port: free_port(), world_port, extra, scratch,
+    };
     sift.world(state).await;
     sift.start();
     sift
@@ -141,7 +151,7 @@ pub async fn sift(state: Value) -> Sift {
 }
 
 pub async fn sift_with(state: Value, extra: &[(&str, &str)]) -> Sift {
-    let sift = atelier_with(state, extra).await;
+    let sift = start_app(state, extra, true).await;
     sift.enable().await;
     sift.until("status", "Sift is ready", |now| now["install"]["state"] == "ready").await;
     sift
@@ -187,6 +197,7 @@ impl Sift {
 
     pub fn restart(&mut self) {
         self.stop();
+        self.client = reqwest::Client::new();
         self.start();
     }
 
@@ -197,12 +208,12 @@ impl Sift {
     /// Changes what the outside world answers.
     pub async fn world(&self, state: Value) {
         let url = format!("http://127.0.0.1:{}/_state", self.world_port);
-        reqwest::Client::new().post(url).json(&state).send().await.unwrap();
+        self.client.post(url).json(&state).send().await.unwrap();
     }
 
     /// Every request the outside world received whose fields match `like`.
     pub async fn asked(&self, like: Value) -> Vec<Value> {
-        let log: Vec<Value> = reqwest::get(format!("http://127.0.0.1:{}/_log", self.world_port)).await.unwrap().json().await.unwrap();
+        let log: Vec<Value> = self.client.get(format!("http://127.0.0.1:{}/_log", self.world_port)).send().await.unwrap().json().await.unwrap();
         log.into_iter().filter(|one| like.as_object().unwrap().iter().all(|(name, value)| &one[name] == value)).collect()
     }
 
@@ -234,7 +245,7 @@ impl Sift {
     /// An answer as it comes, with the status.
     pub async fn ask(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
         let path = if path.starts_with("/api") { path.to_string() } else { format!("/api/sift/{path}") };
-        let mut request = reqwest::Client::new()
+        let mut request = self.client
             .request(method.parse().unwrap(), format!("http://127.0.0.1:{}{path}", self.port))
             .timeout(Duration::from_secs(100));
         if !body.is_null() {
@@ -258,7 +269,7 @@ impl Sift {
     /// The chat as a window that opens it now draws it.
     pub async fn drawn(&self, chat: &str) -> Value {
         let address = format!("http://127.0.0.1:{}/api/workbench/events?session={chat}", self.port);
-        let mut events = reqwest::get(address).await.unwrap();
+        let mut events = self.client.get(address).send().await.unwrap();
         let mut told = String::new();
         while !told.contains("\n\n") {
             told += &String::from_utf8(events.chunk().await.unwrap().expect("the chat").to_vec()).unwrap();

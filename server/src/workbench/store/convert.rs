@@ -539,8 +539,9 @@ fn columns(connection: &Connection, table: &str) -> rusqlite::Result<String> {
 /// the next `Store::open` of `path` to convert.
 #[cfg(test)]
 pub(crate) fn write_old_log(path: &std::path::Path, events: &[Event]) {
-    let connection = Connection::open(path).unwrap();
-    connection
+    let mut connection = Connection::open(path).unwrap();
+    let transaction = connection.transaction().unwrap();
+    transaction
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS event (
                session_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL,
@@ -549,7 +550,7 @@ pub(crate) fn write_old_log(path: &std::path::Path, events: &[Event]) {
                PRIMARY KEY (session_id, seq));",
         )
         .unwrap();
-    let mut insert = connection
+    let mut insert = transaction
         .prepare(
             "INSERT INTO event (session_id, seq, at, type, json, provider, provider_thread_id, provider_event_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -573,6 +574,8 @@ pub(crate) fn write_old_log(path: &std::path::Path, events: &[Event]) {
             ])
             .unwrap();
     }
+    drop(insert);
+    transaction.commit().unwrap();
 }
 
 #[cfg(test)]

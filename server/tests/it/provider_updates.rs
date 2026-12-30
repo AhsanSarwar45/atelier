@@ -192,6 +192,7 @@ async fn app(setup: Setup<'_>) -> App {
     for folder in [&data, &home, &tools, &windows, &home.join(".claude"), &home.join(".codex")] {
         std::fs::create_dir_all(folder).unwrap();
     }
+    crate::database_fixture::seed(&data);
     if let Some(settings) = &setup.claude_settings {
         std::fs::write(home.join(".claude/settings.json"), settings.to_string()).unwrap();
     }
