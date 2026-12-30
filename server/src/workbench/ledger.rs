@@ -93,6 +93,13 @@ CREATE TABLE IF NOT EXISTS watcher_tray (
 );
 "#;
 
+/// How many ledger entries a watcher run recorded. `watcher_run_totals` indexes
+/// this expression, so a query has to use it as written here: a run's result is
+/// far too large to parse on every read of the Watchers section.
+pub const RUN_ENTRIES: &str = "CASE WHEN json_valid(result) THEN COALESCE(json_array_length(json_extract(result, '$.entries')), 0) ELSE 0 END";
+/// How many warnings a watcher run raised, indexed the same way.
+pub const RUN_WARNINGS: &str = "CASE WHEN json_valid(result) THEN COALESCE(json_array_length(json_extract(result, '$.warnings')), 0) + COALESCE(json_array_length(json_extract(result, '$.drift')), 0) + COALESCE(json_array_length(json_extract(result, '$.concerns')), 0) ELSE 0 END";
+
 /// Columns added after a table was first made: `(table, column, type)`.
 const ADDED: &[(&str, &str, &str)] = &[
     ("watcher_note", "watcher", "TEXT NOT NULL DEFAULT ''"),
@@ -122,7 +129,21 @@ pub fn ensure_schema(connection: &Connection) -> rusqlite::Result<()> {
             connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
         }
     }
+    // These read columns from ADDED, so they come after it.
+    connection.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS watcher_run_totals ON watcher_run (session, watcher, at, cost, unknown_cost, {RUN_ENTRIES}, {RUN_WARNINGS});
+         CREATE INDEX IF NOT EXISTS watcher_note_by_watcher ON watcher_note (watcher, at);"
+    ))?;
     resume_account_pauses(connection)
+}
+
+/// What all of a watcher's runs add up to: `(runs, entries, warnings)`.
+pub fn run_totals(db: &Connection, session: &str, watcher: &str) -> Result<(i64, i64, i64), String> {
+    db.query_row(&run_totals_sql(), params![session, watcher], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(|e| e.to_string())
+}
+
+fn run_totals_sql() -> String {
+    format!("SELECT COUNT(*), COALESCE(SUM({RUN_ENTRIES}), 0), COALESCE(SUM({RUN_WARNINGS}), 0) FROM watcher_run WHERE session = ?1 AND watcher = ?2")
 }
 
 /// Whether a failed model call failed because its account could not run it
@@ -1346,6 +1367,31 @@ pub fn take_unexplained(db: &Connection, chat: &str) -> Result<Vec<(String, i64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Watchers section asks for the totals every few seconds, and a
+    /// result can be hundreds of kilobytes: the index has to answer alone.
+    #[test]
+    fn a_watchers_totals_are_read_without_its_results() {
+        let db = Connection::open_in_memory().unwrap();
+        ensure_schema(&db).unwrap();
+        let add = |watcher: &str, result: &str| {
+            db.execute("INSERT INTO watcher_run (session, watcher, chat, at, trigger, status, result) VALUES ('s', ?1, 'c', 'x', 't', 'ok', ?2)", params![watcher, result]).unwrap();
+        };
+        add("w", r#"{"entries":[1,2],"warnings":[1],"drift":[1],"concerns":[1,2]}"#);
+        add("w", r#"{"entries":[3]}"#);
+        add("w", "{}");
+        add("w", "cut off {");
+        add("other", r#"{"entries":[1],"warnings":[1]}"#);
+        assert_eq!(run_totals(&db, "s", "w").unwrap(), (4, 3, 4));
+        assert_eq!(run_totals(&db, "s", "none").unwrap(), (0, 0, 0));
+        // SQLite's program for the query: a call to a JSON function in it means
+        // it parses results instead of taking the numbers from the index.
+        let program: Vec<String> = db
+            .prepare(&format!("EXPLAIN {}", run_totals_sql())).unwrap()
+            .query_map(params!["s", "w"], |row| Ok(row.get::<_, Option<String>>(5)?.unwrap_or_default())).unwrap()
+            .collect::<Result<_, _>>().unwrap();
+        assert!(!program.iter().any(|step| step.starts_with("json_")), "{program:?}");
+    }
 
     #[test]
     fn the_summary_a_chat_is_told_stays_short_however_long_the_ledger_is() {
