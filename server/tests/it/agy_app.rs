@@ -81,7 +81,7 @@ pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, pre
     let git = Command::new("git").args(["init", "-q", "-b", "main"]).arg(root.join("home/project")).status().unwrap();
     assert!(git.success(), "the project is a repository");
     prepare(&root, &mut program);
-    crate::settings_fixture::seed(&root.join("data"));
+    crate::database_fixture::seed(&root.join("data"));
 
     let maker = maker(root.join("agy"));
     let other_agent = fixtures.join("provider-models/agent");

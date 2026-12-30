@@ -120,13 +120,13 @@ pub async fn atelier_with(state: Value, extra: &[(&str, &str)]) -> Sift {
     start_app(state, extra, false).await
 }
 
-async fn start_app(state: Value, extra: &[(&str, &str)], seed_settings: bool) -> Sift {
+async fn start_app(state: Value, extra: &[(&str, &str)], seed_databases: bool) -> Sift {
     let scratch = tempfile::tempdir().unwrap();
     for folder in ["data", "home/.claude", "home/.codex", "xdg", "media"] {
         std::fs::create_dir_all(scratch.path().join(folder)).unwrap();
     }
-    if seed_settings {
-        crate::settings_fixture::seed(&scratch.path().join("data"));
+    if seed_databases {
+        crate::database_fixture::seed(&scratch.path().join("data"));
     }
     write_clock(&scratch.path().join("clock"), 0.0, 20.0);
     std::fs::write(scratch.path().join("home/.claude/.credentials.json"),

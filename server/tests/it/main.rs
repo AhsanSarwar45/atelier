@@ -67,7 +67,7 @@ mod legacy_database_clone;
 mod native_machinery;
 mod no_node_runtime;
 mod one_version_for_the_whole_product;
-mod settings_fixture;
+mod database_fixture;
 mod sift;
 mod sign_in_codes;
 mod stop_and_close;

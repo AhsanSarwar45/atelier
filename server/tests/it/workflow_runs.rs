@@ -118,6 +118,7 @@ async fn fixture() -> Fixture {
     git(&repo, &["branch", "staging"]);
     project_manifest::create(std::path::Path::new(&repo), directory.path(), ManifestStorage::Repository,
         &project_manifest::named("Run test")).unwrap();
+    crate::database_fixture::seed_workbench(directory.path());
     boot(Arc::new(directory), repo)
 }
 
