@@ -396,8 +396,11 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                 }
             }
             EventKind::MessageRetracted => {
-                if let Some(at) = find(&items, "message", &string(event, "messageId")) {
-                    items.remove(at);
+                let id = string(event, "messageId");
+                for kind in ["message", "thinking"] {
+                    if let Some(at) = find(&items, kind, &id) {
+                        items.remove(at);
+                    }
                 }
             }
             EventKind::ToolStarted => {
@@ -736,6 +739,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     "allowText",
                     "secret",
                     "href",
+                    "reason",
                 ] {
                     copy_if_present(&mut row, event, field);
                 }
@@ -1139,6 +1143,16 @@ mod tests {
         let view = fold_all(&events);
         assert_eq!(view.items().len(), 1);
         assert_eq!(view.items()[0]["id"], "answer");
+    }
+
+    #[test]
+    fn a_retracted_answer_takes_its_thoughts_with_it() {
+        let events = ["thinking.delta", "message.started", "message.retracted"].into_iter().zip(1..).map(|(kind, seq)| {
+            serde_json::from_value(json!({"type":kind, "sessionId":"chat", "seq":seq, "at":"2026-08-31T00:00:00Z", "messageId":"answer", "text":"Hm.", "role":"assistant"})).unwrap()
+        });
+        let events: Vec<Event> = events.collect();
+        assert_eq!(fold_all(&events[..2]).items().len(), 2);
+        assert!(fold_all(&events).items().is_empty());
     }
 
     #[test]

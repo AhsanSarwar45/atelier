@@ -2,9 +2,9 @@
 //! Atelier's. A chat's record has them too, and older records have the names
 //! its tools had before.
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::provider_cli::tools::{self, Call, Mcp};
+use crate::provider_cli::tools::{self, object, Call};
 
 /// The tool that writes the agent's checklist.
 pub const CHECKLIST: &str = "update_steps";
@@ -53,7 +53,7 @@ pub fn told(update: &Value) -> Option<Call> {
     // the title says where the tool begins.
     let server = method.and_then(|method| name.strip_prefix(MCP_NAME)?.strip_suffix(method)?.strip_suffix('_'));
     let mut call = match (server, method) {
-        (Some(server), Some(method)) => mcp(server, method, input),
+        (Some(server), Some(method)) => Call::to_server(server, method, input),
         _ => call(name, input),
     };
     // Its title for a call it has no words for has its own name of the tool.
@@ -114,39 +114,17 @@ pub fn call(name: &str, input: Value) -> Call {
         "read_resource" | "list_resources" => return to_server(&input, name.into(), object([("uri", given("Uri"))])),
         _ => {
             return match name.strip_prefix(MCP_NAME).filter(|rest| !rest.starts_with('_')).and_then(|rest| rest.split_once('_')) {
-                Some((server, method)) => mcp(server, method, input),
-                None => titled(name, input),
+                Some((server, method)) => Call::to_server(server, method, input),
+                None => Call::titled(name, input),
             }
         }
     };
-    titled(name, input)
-}
-
-/// A call with the title a permission request shows. The agent's own title
-/// leaves out the file of a read, and whether another call reads or writes.
-fn titled(name: &str, input: Value) -> Call {
-    let (verb, on) = match name {
-        tools::READ => ("Read", "file_path"),
-        tools::WRITE => ("Write", "file_path"),
-        tools::EDIT | tools::MULTI_EDIT => ("Edit", "file_path"),
-        tools::WEB_FETCH => ("Fetch", "url"),
-        _ => return Call::new(name, input),
-    };
-    Call { title: input[on].as_str().map(|on| format!("{verb} {on}")), ..Call::new(name, input) }
+    Call::titled(name, input)
 }
 
 /// A call of a tool that names its MCP server in an argument.
 fn to_server(input: &Value, method: Value, given: Value) -> Call {
-    mcp(input["ServerName"].as_str().unwrap_or_default(), method.as_str().unwrap_or_default(), given)
-}
-
-fn mcp(server: &str, method: &str, input: Value) -> Call {
-    Call { mcp: Some(Mcp::new(server, method)), ..Call::new(format!("mcp__{server}__{method}"), input) }
-}
-
-/// The arguments that were given.
-fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
-    Value::Object(fields.into_iter().filter(|(_, value)| !value.is_null()).map(|(name, value)| (name.to_string(), value)).collect::<Map<_, _>>())
+    Call::to_server(input["ServerName"].as_str().unwrap_or_default(), method.as_str().unwrap_or_default(), given)
 }
 
 fn read(path: Value, input: &Value) -> Value {
@@ -259,10 +237,10 @@ mod tests {
     #[test]
     fn a_tool_of_an_mcp_server_names_the_server() {
         let asked = told(&json!({"name": "call_mcp_tool", "title": "MCP Tool look_up", "rawInput": {"ServerName": "notes", "ToolName": "look_up", "Arguments": {"topic": "tea"}}})).unwrap();
-        assert_eq!((asked.mcp, asked.input), (Some(Mcp::new("notes", "look_up")), json!({"topic": "tea"})));
+        assert_eq!((asked.mcp, asked.input), (Some(tools::Mcp::new("notes", "look_up")), json!({"topic": "tea"})));
         // Neither name says where the server's ends.
         let eager = told(&json!({"name": "mcp_my_notes_look_up", "title": "MCP Tool look_up", "rawInput": {}})).unwrap();
-        assert_eq!(eager.mcp, Some(Mcp::new("my_notes", "look_up")));
+        assert_eq!(eager.mcp, Some(tools::Mcp::new("my_notes", "look_up")));
     }
 
     #[test]

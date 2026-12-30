@@ -64,18 +64,25 @@ describe('which chats are listed is the server\'s answer', () => {
     // profile was just changed; both used to fall out of the list here
     // (bw-ljko.1). A chat in a worktree the page has never heard of is the
     // server's to place, not the page's.
-    expect(unlisted([row()], [session()], PROJECT)).toEqual(['s2:claude:']);
-    expect(unlisted([row()], [session({ state: 'dormant' })], PROJECT)).toEqual(['s2:claude:']);
-    expect(unlisted([row()], [session({ cwd: '/somewhere/else' })], PROJECT)).toEqual(['s2:claude:']);
+    expect(unlisted([row()], [session()], PROJECT)).toEqual(['s2:claude::Just started']);
+    expect(unlisted([row()], [session({ state: 'dormant' })], PROJECT)).toEqual(['s2:claude::Just started']);
+    expect(unlisted([row()], [session({ cwd: '/somewhere/else' })], PROJECT)).toEqual(['s2:claude::Just started']);
   });
 
   it('a chat whose conversation was replaced under it is asked about again', () => {
     // A profile switch keeps the chat and its provider and starts a new
     // conversation, so the row's conversation id is the old one.
-    const listed = row({ externalId: 'x-old' });
-    expect(unlisted([listed], [session({ id: 's1', externalId: 'x-old' })], PROJECT)).toEqual([]);
-    expect(unlisted([listed], [session({ id: 's1', externalId: null })], PROJECT)).toEqual(['s1:claude:']);
-    expect(unlisted([listed], [session({ id: 's1', provider: 'codex', externalId: 'x-old' })], PROJECT)).toEqual(['s1:codex:x-old']);
+    const listed = row({ externalId: 'x-old', title: 'Tea' });
+    const now = (over: Partial<LiveSession>) => [session({ id: 's1', externalId: 'x-old', title: 'Tea', ...over })];
+    expect(unlisted([listed], now({}), PROJECT)).toEqual([]);
+    expect(unlisted([listed], now({ externalId: null }), PROJECT)).toEqual(['s1:claude::Tea']);
+    expect(unlisted([listed], now({ provider: 'codex' }), PROJECT)).toEqual(['s1:codex:x-old:Tea']);
+  });
+
+  it('a chat with a new title is asked about again', () => {
+    const now = (title: string | null) => [session({ id: 's1', title })];
+    expect(unlisted([row({ title: 'Tea' })], now('Tea notes'), PROJECT)).toEqual(['s1:claude::Tea notes']);
+    expect(unlisted([row({ title: 'Tea' })], now(null), PROJECT)).toEqual([]);
   });
 
   it('another project\'s chats are not this list\'s question', () => {

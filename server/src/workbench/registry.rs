@@ -1842,7 +1842,8 @@ impl WorkbenchRegistry {
             && model_rows::needed_to_start(&session.provider)
             && !matches!(
                 session.state.as_str(),
-                "thinking"
+                "starting"
+                    | "thinking"
                     | "streaming"
                     | "running_tool"
                     | "waiting_for_agents"
@@ -2943,10 +2944,11 @@ impl WorkbenchRegistry {
                 // place. Only the user puts a message first.
                 let left = async || Ok(json!({"ok":true,"queued":{"pushed":false}}));
                 let by_atelier = !questions::is_users_own(command.at("from"));
-                if by_atelier && self.has_driver(session_id).await && !self.has_agent(session_id).await? {
+                let waits = self.has_driver(session_id).await && !self.has_agent(session_id).await?;
+                if by_atelier && waits {
                     return left().await;
                 }
-                if self.mid_turn(session_id).await? {
+                if waits || self.mid_turn(session_id).await? {
                     let queued_id = match queued_id {
                         Some(id) => id,
                         None => self
@@ -2980,8 +2982,8 @@ impl WorkbenchRegistry {
                             return Err(error);
                         }
                     };
-                    // Its agent waits for an answer first, and the message with it.
-                    if launched["state"] == "waiting_permission" {
+                    // Its agent has not started, and the message waits with it.
+                    if launched["waits"] == true {
                         self.database.release_queued(queued_id.clone()).await?;
                         if by_atelier {
                             return left().await;
@@ -3094,7 +3096,7 @@ impl WorkbenchRegistry {
     }
 
     /// Whether the agent of an attached chat is starting, and messages that
-    /// came while it waited for the user go to it first.
+    /// came while it waited go to it first.
     async fn starts_with_a_queue(&self, session_id: &str) -> Result<bool, String> {
         if !self.has_driver(session_id).await {
             return Ok(false);
@@ -3105,14 +3107,18 @@ impl WorkbenchRegistry {
     }
 
     /// Whether the agent of a chat has started. One that has not waits for the
-    /// user first, which the chat says before its driver is attached.
+    /// user first, which the chat says before its driver is attached, or for
+    /// the download of its program.
     pub(crate) async fn has_agent(&self, session_id: &str) -> Result<bool, String> {
         let session = self.database.get_session(session_id.to_string()).await?;
-        if session.is_none_or(|session| session.state != "waiting_permission") {
-            return Ok(true);
-        }
-        let Some(driver) = self.drivers.read().await.get(session_id).cloned() else {
-            return Ok(false);
+        let asks = match session.as_ref().map(|session| session.state.as_str()) {
+            Some("waiting_permission") => true,
+            Some("starting") => false,
+            _ => return Ok(true),
+        };
+        let driver = self.drivers.read().await.get(session_id).filter(|driver| asks || !driver.is_starting()).cloned();
+        let Some(driver) = driver else {
+            return Ok(!asks);
         };
         let (reply, answer) = oneshot::channel();
         let _ = driver.send(DriverRequest::HasAgent(reply));
@@ -3237,7 +3243,7 @@ impl WorkbenchRegistry {
         let Ok(Some(session)) = self.database.get_session(session_id.to_string()).await else {
             return false;
         };
-        if session.state == "waiting_permission" {
+        if session.state == "waiting_permission" || !self.has_agent(session_id).await.unwrap_or(true) {
             return false;
         }
         let steer = provider_cli::find(&ProviderId::stored(&session.provider)).ok().and_then(|cli| cli.controls().steer.yes());

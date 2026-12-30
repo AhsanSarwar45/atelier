@@ -3621,10 +3621,9 @@ fn projection_items_for_event(
         EventKind::Image
         | EventKind::ImageCompare
         | EventKind::Widget
-        | EventKind::TextDelta
-        | EventKind::MessageRetracted => vec![format!("message:{}", field("messageId"))],
+        | EventKind::TextDelta => vec![format!("message:{}", field("messageId"))],
         EventKind::ThinkingDelta => vec![format!("thinking:{}", field("messageId"))],
-        EventKind::MessageCompleted => vec![
+        EventKind::MessageCompleted | EventKind::MessageRetracted => vec![
             format!("message:{}", field("messageId")),
             format!("thinking:{}", field("messageId")),
         ],

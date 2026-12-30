@@ -19,9 +19,12 @@ import { cn } from '@/lib/utils';
 /** The bar the pins measure themselves by. */
 export const PIN_CONTAINER = '[container-type:inline-size]';
 
-/** A pin's answers, the main one first and the quietest last. */
+/**
+ * A pin's answers, the main one first and the quietest last. Beside the words
+ * they leave a third of the row to them, whatever the answers are called.
+ */
 export function PinActions({ children }: { children: ReactNode }) {
-  return <div data-testid="pin-actions" className="flex min-w-0 flex-wrap items-center gap-2 [@container(min-width:44rem)]:justify-end">{children}</div>;
+  return <div data-testid="pin-actions" className="flex min-w-0 flex-wrap items-center gap-2 [@container(min-width:44rem)]:max-w-[66%] [@container(min-width:44rem)]:justify-end">{children}</div>;
 }
 
 const Says = ({ children, className }: { children: ReactNode; className?: string }) => (

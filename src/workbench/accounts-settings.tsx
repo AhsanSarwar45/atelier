@@ -38,6 +38,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { ReadFailed } from '@/components/ui/read-failed';
+import { signedInWords } from '@/workbench/account-standing';
 import { NO_DEFAULTS, readNewChatDefaults, saveNewChatProfile, type NewChatDefaults } from '@/workbench/new-chat-defaults';
 import type { Provider, ProfileChoice, ProfileStanding } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
@@ -287,7 +288,7 @@ export function AccountsSettings() {
                           )}
                         </p>
                       )}
-                      <p className="truncate text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
+                      <p className="break-words text-xs text-t-muted" data-testid={`account-standing-${provider}-${profile.id}`}>
                         {standingWords(group.standing[profile.id])}
                       </p>
                     </div>
@@ -375,12 +376,6 @@ function standingWords(standing: ProfileStanding | undefined): string {
   if (!standing) return 'Not checked';
   if (standing.unknown) return standing.unknown;
   if (!standing.signedIn) return 'Not signed in';
-  // Some providers name the account. Others only say what it was signed in
-  // with, which is a method and not a person (server/src/workbench/signin.rs).
-  const who = standing.account
-    ? `Signed in as ${standing.account}`
-    : standing.how
-      ? `Signed in with ${standing.how}`
-      : 'Signed in';
+  const who = signedInWords(standing);
   return standing.plan ? `${who} · ${standing.plan}` : who;
 }

@@ -307,6 +307,10 @@ mod tests {
             self.0.saved.lock().unwrap().clone()
         }
 
+        fn limits(&self) -> Support<()> {
+            Support::Yes(&())
+        }
+
         fn breakdown(&self) -> Support<dyn Breakdown> {
             Support::Yes(self.0)
         }

@@ -1,7 +1,8 @@
 //! Every request Sift sends to the outside.
 
 use std::sync::OnceLock;
-use std::time::Duration;
+
+use crate::download::{self, host};
 
 /// What the video sites are told the program is: the browser that also plays
 /// their videos.
@@ -32,14 +33,7 @@ pub fn address(url: &str) -> String {
 
 impl Web {
     fn client(&self) -> &reqwest::Client {
-        self.client.get_or_init(|| {
-            reqwest::Client::builder()
-                .user_agent(BROWSER)
-                .connect_timeout(Duration::from_secs(10))
-                .read_timeout(Duration::from_secs(30))
-                .build()
-                .unwrap_or_default()
-        })
+        self.client.get_or_init(|| download::client(BROWSER))
     }
 
     pub fn get(&self, url: &str) -> reqwest::RequestBuilder {
@@ -56,22 +50,21 @@ impl Web {
     }
 }
 
-/// The site of an address, for messages.
-pub fn host(url: &str) -> &str {
-    url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?']).next().unwrap_or(url)
+impl download::Source for Web {
+    fn get(&self, url: &str) -> reqwest::RequestBuilder {
+        Web::get(self, url)
+    }
+
+    fn why(&self, error: &reqwest::Error) -> String {
+        why(error)
+    }
 }
 
 /// What went wrong with a request, without its address, which can hold a key.
+/// A test's server is not named.
 pub fn why(error: &reqwest::Error) -> String {
-    let what = if error.is_timeout() {
-        "The connection timed out"
-    } else if error.is_connect() {
-        "The connection failed"
-    } else {
-        "The connection ended early"
-    };
-    match error.url().and_then(|url| url.host_str()) {
-        Some(host) if test_server().is_none() => format!("{what} ({host})"),
-        _ => what.to_string(),
+    match test_server() {
+        Some(_) => download::what(error).into(),
+        None => download::why(error),
     }
 }

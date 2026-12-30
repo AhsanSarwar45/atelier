@@ -36,6 +36,7 @@ vi.mock('@/workbench/live', () => ({
     plan: null,
     windows: [],
     credits: null,
+    balances: [],
     driving: [],
     at: '2026-08-22T09:00:00.000Z',
   }),

@@ -42,6 +42,7 @@ export function AskAnswers({ ask, sessionId, says }: { ask: Ask; sessionId: stri
           allowText={ask.allowText}
           secret={ask.secret}
           href={ask.href}
+          reason={ask.reason}
           chosen={ask.chosen}
           chosenBy={ask.chosenBy}
           sentBy={ask.parentId}

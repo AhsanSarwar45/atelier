@@ -5,6 +5,7 @@ pub mod app;
 pub mod command_line;
 pub mod commands;
 pub mod db;
+pub mod download;
 pub mod handover;
 pub mod identity;
 pub mod io_count;

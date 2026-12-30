@@ -205,12 +205,10 @@ fn optional_param(name: &str) -> Value {
 
 /// Every control, as `atelier app controls --json` prints it.
 pub fn list() -> Vec<Value> {
-    let pages = |of: fn(&dyn CliAdapter) -> Section| {
-        provider_cli::all().iter().filter(|cli| cli.settings().yes().is_some()).map(|cli| of(*cli)).collect()
-    };
+    let pages = |ability: &str, of: fn(&dyn CliAdapter) -> Section| able(ability).map(of).collect();
     controls(&Providers {
-        pages: pages(page),
-        project_pages: pages(project_page),
+        pages: pages("settings", page),
+        project_pages: pages("projectSettings", project_page),
         param: |what| {
             let ids = ids(what);
             (param("provider", Some(&ids)), json!(ids.first()))
@@ -233,9 +231,12 @@ pub fn for_screens() -> Vec<Value> {
     for one in all.iter_mut().filter_map(Value::as_object_mut) {
         // The words `atelier app find` searches.
         one.remove("keywords");
-        if one["id"].as_str().is_some_and(|id| id.ends_with("{provider}")) {
-            one.insert("can".into(), "settings".into());
-        }
+        let can = match one["id"].as_str() {
+            Some("section.{provider}") => "settings",
+            Some("project-section.{provider}") => "projectSettings",
+            _ => continue,
+        };
+        one.insert("can".into(), can.into());
     }
     all
 }

@@ -53,6 +53,10 @@ impl Usage for Claude {
         snapshot(&config(folder)?, plan, Utc::now().timestamp_millis())
     }
 
+    fn limits(&self) -> Support<()> {
+        Support::Yes(&())
+    }
+
     fn breakdown(&self) -> Support<dyn Breakdown> {
         Support::Yes(&Claude)
     }
@@ -195,6 +199,8 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
         plan,
         windows: windows.into_iter().flatten().collect(),
         credits,
+        balances: vec![],
+        top_up: None,
         driving: ["day", "week"].into_iter().filter_map(|span| driving(span, raw["behaviors"].get(span))).collect(),
         resets: None,
         at,

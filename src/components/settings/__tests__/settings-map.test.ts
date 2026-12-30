@@ -110,7 +110,7 @@ describe('links to the settings', () => {
   it('between related pages name pages, tabs and settings that exist, and have icons', () => {
     const all = (['app', 'project'] as const).flatMap((scope) =>
       PAGES[scope].flatMap((page) =>
-        (page.tabs ?? [{ id: '' }]).flatMap((tab) => relatedLinks({ scope, page: page.id, tab: tab.id, project: 'p1', provider: page.group === 'Providers' })),
+        (page.tabs ?? [{ id: '' }]).flatMap((tab) => relatedLinks({ scope, page: page.id, tab: tab.id, project: 'p1', provider: page.group === 'Providers' ? { can: { updates: true, projectSettings: true } } : undefined })),
       ),
     );
     expect(all.map(({ href }) => wrong(href)).filter(Boolean)).toEqual([]);
@@ -118,10 +118,17 @@ describe('links to the settings', () => {
   });
 
   it('go from a project’s page to the app’s page of the same name, and back', () => {
-    const open = { page: 'watchers', tab: '', project: 'p1', provider: false };
+    const open = { page: 'watchers', tab: '', project: 'p1' };
     expect(relatedLinks({ scope: 'project', ...open })[0]).toMatchObject({ label: 'All projects', href: '/settings?project=p1&section=watchers' });
     expect(relatedLinks({ scope: 'app', ...open })[0]).toMatchObject({ label: 'This project', href: '/project?id=p1&settings=watchers' });
     expect(relatedLinks({ scope: 'app', ...open, project: null }).map((l) => l.label)).not.toContain('This project');
+  });
+
+  it('leave out what a provider does not have', () => {
+    const links = (can: { updates: true | string; projectSettings: true | string }) =>
+      relatedLinks({ scope: 'app', page: 'made-up', tab: 'defaults', project: 'p1', provider: { can } }).map((l) => l.label);
+    expect(links({ updates: true, projectSettings: true })).toEqual(['This project', 'Accounts', 'Output styles', 'Updates']);
+    expect(links({ updates: 'It has none.', projectSettings: 'It has none.' })).toEqual(['Accounts', 'Output styles']);
   });
 
   it('are built with the setting to scroll to', () => {

@@ -60,8 +60,8 @@ export function UsageStopSettings({
   onSave: (stopAt: Record<string, number>) => void;
 }) {
   const accounts = useAccounts();
-  // An account can be stopped only at usage the provider tells.
-  const listed: Account[] = providersThatCan(useProviders(), 'usage').flatMap(({ provider, name }) => {
+  // An account can be stopped only at a limit the provider tells.
+  const listed: Account[] = providersThatCan(useProviders(), 'usageLimits').flatMap(({ provider, name }) => {
     const profiles = accounts[provider]?.length
       ? accounts[provider]!
       : [{ id: SYSTEM_PROFILE, provider, name, system: true }];

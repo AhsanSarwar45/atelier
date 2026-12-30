@@ -58,9 +58,32 @@ pub struct Carried {
     pub input: Value,
 }
 
+/// The arguments that were given.
+pub fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Object(fields.into_iter().filter(|(_, value)| !value.is_null()).map(|(name, value)| (name.to_string(), value)).collect())
+}
+
 impl Call {
     pub fn new(name: impl Into<String>, input: Value) -> Self {
         Self { name: name.into(), input, ..Self::default() }
+    }
+
+    /// A call with the title a permission request shows: what is done, to which
+    /// file or page. An agent's own title may leave out one of the two.
+    pub fn titled(name: &str, input: Value) -> Self {
+        let (verb, on) = match name {
+            READ => ("Read", "file_path"),
+            WRITE => ("Write", "file_path"),
+            EDIT | MULTI_EDIT => ("Edit", "file_path"),
+            WEB_FETCH => ("Fetch", "url"),
+            _ => return Self::new(name, input),
+        };
+        Self { title: input[on].as_str().map(|on| format!("{verb} {on}")), ..Self::new(name, input) }
+    }
+
+    /// A call of a tool of an MCP server.
+    pub fn to_server(server: &str, method: &str, input: Value) -> Self {
+        Self { mcp: Some(Mcp::new(server, method)), ..Self::new(format!("mcp__{server}__{method}"), input) }
     }
 
     /// Writes what the call is on its event or its row.
