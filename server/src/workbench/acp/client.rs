@@ -3308,54 +3308,78 @@ impl AcpDriver {
                         // that says it has providers is asked; one that does
                         // not is not, and its chat says nothing about an
                         // endpoint it cannot report (bw-t26l.20).
-                        let providers = if initialized
-                            .pointer("/agentCapabilities/providers")
-                            .is_some()
-                        {
-                            connection
-                                .send_request(UntypedMessage::new("providers/list", json!({}))?)
-                                .block_task()
-                                .await
-                                .ok()
-                                .and_then(|answer| answer.get("providers").cloned())
-                                .filter(Value::is_array)
-                                .map(|providers| with_apis_named(provider, providers))
-                                .unwrap_or_else(|| json!([]))
-                        } else {
-                            json!([])
-                        };
-                        let (remote_id, mut modes, mut config_options) = if create_remote {
-                            let response = connection
-                                .send_request(NewSessionRequest::new(PathBuf::from(
-                                    &task_session.cwd,
-                                )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
-                                .block_task()
-                                .await?;
-                            keep_plan(cli, &signed_in, response.meta.as_ref());
-                            (
-                                response.session_id.to_string(),
-                                serde_json::to_value(response.modes).map_err(acp_error)?,
-                                serde_json::to_value(response.config_options).map_err(acp_error)?,
-                            )
-                        } else {
-                            let remote = task_session
-                                .external_id
-                                .clone()
-                                .ok_or_else(|| acp_error("saved session has no provider id"))?;
-                            // Reattaching is two methods and one outcome, so
-                            // the answer is carried rather than acted on here:
-                            // a provider that has forgotten the id refuses
-                            // either method the same way, and the recovery
-                            // below is written once for both (bw-m15v.1).
-                            let reattached = if initialized.pointer("/agentCapabilities/sessionCapabilities/resume").is_some() {
+                        // The endpoint catalogue depends only on initialization.
+                        // It can be read while the agent opens the conversation.
+                        let provider_list = async {
+                            let providers = if initialized
+                                .pointer("/agentCapabilities/providers")
+                                .is_some()
+                            {
                                 connection
-                                    .send_request(ResumeSessionRequest::new(
-                                        remote.clone(),
-                                        PathBuf::from(&task_session.cwd),
-                                    ).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
+                                    .send_request(UntypedMessage::new("providers/list", json!({}))?)
                                     .block_task()
                                     .await
-                                    .and_then(|response| {
+                                    .ok()
+                                    .and_then(|answer| answer.get("providers").cloned())
+                                    .filter(Value::is_array)
+                                    .map(|providers| with_apis_named(provider, providers))
+                                    .unwrap_or_else(|| json!([]))
+                            } else {
+                                json!([])
+                            };
+                            Ok::<_, agent_client_protocol::Error>(providers)
+                        };
+                        let session = async {
+                            let opened = if create_remote {
+                                let response = connection
+                                    .send_request(NewSessionRequest::new(PathBuf::from(
+                                        &task_session.cwd,
+                                    )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
+                                    .block_task()
+                                    .await?;
+                                keep_plan(cli, &signed_in, response.meta.as_ref());
+                                (
+                                    response.session_id.to_string(),
+                                    serde_json::to_value(response.modes).map_err(acp_error)?,
+                                    serde_json::to_value(response.config_options).map_err(acp_error)?,
+                                )
+                            } else {
+                                let remote = task_session
+                                    .external_id
+                                    .clone()
+                                    .ok_or_else(|| acp_error("saved session has no provider id"))?;
+                                // Reattaching is two methods and one outcome, so
+                                // the answer is carried rather than acted on here:
+                                // a provider that has forgotten the id refuses
+                                // either method the same way, and the recovery
+                                // below is written once for both (bw-m15v.1).
+                                let reattached = if initialized.pointer("/agentCapabilities/sessionCapabilities/resume").is_some() {
+                                    connection
+                                        .send_request(ResumeSessionRequest::new(
+                                            remote.clone(),
+                                            PathBuf::from(&task_session.cwd),
+                                        ).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
+                                        .block_task()
+                                        .await
+                                        .and_then(|response| {
+                                            keep_plan(cli, &signed_in, response.meta.as_ref());
+                                            Ok((
+                                                remote.clone(),
+                                                serde_json::to_value(response.modes).map_err(acp_error)?,
+                                                serde_json::to_value(response.config_options).map_err(acp_error)?,
+                                            ))
+                                        })
+                                } else if initialized.pointer("/agentCapabilities/loadSession") == Some(&Value::Bool(true)) {
+                                    replaying.store(true, Ordering::Release);
+                                    let response = connection
+                                        .send_request(LoadSessionRequest::new(
+                                            remote.clone(),
+                                            PathBuf::from(&task_session.cwd),
+                                        ).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
+                                        .block_task()
+                                        .await;
+                                    replaying.store(false, Ordering::Release);
+                                    response.and_then(|response| {
                                         keep_plan(cli, &signed_in, response.meta.as_ref());
                                         Ok((
                                             remote.clone(),
@@ -3363,78 +3387,65 @@ impl AcpDriver {
                                             serde_json::to_value(response.config_options).map_err(acp_error)?,
                                         ))
                                     })
-                            } else if initialized.pointer("/agentCapabilities/loadSession") == Some(&Value::Bool(true)) {
-                                replaying.store(true, Ordering::Release);
-                                let response = connection
-                                    .send_request(LoadSessionRequest::new(
-                                        remote.clone(),
-                                        PathBuf::from(&task_session.cwd),
-                                    ).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
-                                    .block_task()
-                                    .await;
-                                replaying.store(false, Ordering::Release);
-                                response.and_then(|response| {
-                                    keep_plan(cli, &signed_in, response.meta.as_ref());
-                                    Ok((
-                                        remote.clone(),
-                                        serde_json::to_value(response.modes).map_err(acp_error)?,
-                                        serde_json::to_value(response.config_options).map_err(acp_error)?,
-                                    ))
-                                })
-                            } else {
-                                return Err(acp_error("agent supports neither session/resume nor session/load"));
-                            };
-                            match reattached {
-                                Ok(reattached) => reattached,
-                                Err(error) if remote_session_is_gone(provider, &error, &remote) => {
-                                    let response = connection
-                                        .send_request(NewSessionRequest::new(PathBuf::from(
-                                            &task_session.cwd,
-                                        )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
-                                        .block_task()
-                                        .await?;
-                                    keep_plan(cli, &signed_in, response.meta.as_ref());
-                                    // The conversation it leaves is kept as
-                                    // this chat's when the replacement's id
-                                    // is saved below (`update_session`).
-                                    normalizer.lock().await.namespace_generated_ids();
-                                    // Said only where there is something to
-                                    // lose. A chat that has drawn nothing yet
-                                    // — one opened, left while a message was
-                                    // typed, and asleep before it was sent —
-                                    // loses nothing by starting again, and a
-                                    // notice about it would be the first thing
-                                    // in a chat that has not begun (bw-m15v.2).
-                                    let drawn = task_database
-                                        .timeline_count(task_session.id.clone())
-                                        .await
-                                        .unwrap_or(0);
-                                    let past = task_database.account_handoff(task_session.id.clone()).await.map_err(acp_error)?;
-                                    let restored = !past.is_empty();
-                                    if restored {
-                                        task_database.save_account_handoff(task_session.id.clone(), past).await.map_err(acp_error)?;
-                                    }
-                                    if drawn > 0 {
-                                        let _ = super::super::provider::append_notice(
-                                            &task_database,
-                                            &task_session.id,
-                                            if restored {
-                                                crate::workbench::provider_messages::CONVERSATION_IS_RESTORED
-                                            } else {
-                                                crate::workbench::provider_messages::CONVERSATION_IS_GONE
-                                            },
+                                } else {
+                                    return Err(acp_error("agent supports neither session/resume nor session/load"));
+                                };
+                                match reattached {
+                                    Ok(reattached) => reattached,
+                                    Err(error) if remote_session_is_gone(provider, &error, &remote) => {
+                                        let response = connection
+                                            .send_request(NewSessionRequest::new(PathBuf::from(
+                                                &task_session.cwd,
+                                            )).mcp_servers(shared_servers.clone()).meta(session_meta.clone()))
+                                            .block_task()
+                                            .await?;
+                                        keep_plan(cli, &signed_in, response.meta.as_ref());
+                                        // The conversation it leaves is kept as
+                                        // this chat's when the replacement's id
+                                        // is saved below (`update_session`).
+                                        normalizer.lock().await.namespace_generated_ids();
+                                        // Said only where there is something to
+                                        // lose. A chat that has drawn nothing yet
+                                        // — one opened, left while a message was
+                                        // typed, and asleep before it was sent —
+                                        // loses nothing by starting again, and a
+                                        // notice about it would be the first thing
+                                        // in a chat that has not begun (bw-m15v.2).
+                                        let drawn = task_database
+                                            .timeline_count(task_session.id.clone())
+                                            .await
+                                            .unwrap_or(0);
+                                        let past = task_database.account_handoff(task_session.id.clone()).await.map_err(acp_error)?;
+                                        let restored = !past.is_empty();
+                                        if restored {
+                                            task_database.save_account_handoff(task_session.id.clone(), past).await.map_err(acp_error)?;
+                                        }
+                                        if drawn > 0 {
+                                            let _ = super::super::provider::append_notice(
+                                                &task_database,
+                                                &task_session.id,
+                                                if restored {
+                                                    crate::workbench::provider_messages::CONVERSATION_IS_RESTORED
+                                                } else {
+                                                    crate::workbench::provider_messages::CONVERSATION_IS_GONE
+                                                },
+                                            )
+                                            .await;
+                                        }
+                                        (
+                                            response.session_id.to_string(),
+                                            serde_json::to_value(response.modes).map_err(acp_error)?,
+                                            serde_json::to_value(response.config_options).map_err(acp_error)?,
                                         )
-                                        .await;
                                     }
-                                    (
-                                        response.session_id.to_string(),
-                                        serde_json::to_value(response.modes).map_err(acp_error)?,
-                                        serde_json::to_value(response.config_options).map_err(acp_error)?,
-                                    )
+                                    Err(error) => return Err(error),
                                 }
-                                Err(error) => return Err(error),
-                            }
+                            };
+                            Ok::<_, agent_client_protocol::Error>(opened)
                         };
+                        let (providers, (remote_id, mut modes, mut config_options)) =
+                            tokio::try_join!(provider_list, session)?;
+                        let session_ms = launch_time.elapsed().as_millis() as u64;
                         io.set_session(remote_id.clone()).await;
                         chat_normalizer.lock().await.in_chat(&task_session.provider, &remote_id);
                         match guidance {
@@ -3650,7 +3661,7 @@ impl AcpDriver {
                         if !mid_turn {
                             ready_reconcile().await.map_err(acp_error)?;
                         }
-                        tracing::info!(provider, setup_ms, initialized_ms, ready_ms = launch_time.elapsed().as_millis() as u64, "ACP launch");
+                        tracing::info!(provider, setup_ms, initialized_ms, session_ms, ready_ms = launch_time.elapsed().as_millis() as u64, "ACP launch");
                         if let Some(ready) = ready.lock().await.take() {
                             let _ = ready.send(Ok(remote_id.clone()));
                         }
