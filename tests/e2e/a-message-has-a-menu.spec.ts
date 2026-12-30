@@ -57,6 +57,8 @@ test.afterAll(async ({ request }) => {
 });
 
 async function openChat(page: Page) {
+  // The provider update notice of the computer this runs on covers the foot of the page.
+  await page.route('**/api/providers/updates*', (route) => route.fulfill({ json: [] }));
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());
