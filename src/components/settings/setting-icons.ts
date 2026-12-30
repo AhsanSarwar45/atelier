@@ -249,6 +249,8 @@ const ICONS: Record<string, LucideIcon> = {
   'Always allow': CircleCheck,
   'Always ask': CircleHelp,
   'Never allow': Ban,
+  'Workspace write': PenLine,
+  'Full access': ShieldAlert,
   'Extra directories': FolderPlus,
   'Trusted folders': FolderCheck,
   Sandbox: Shield,

@@ -1,20 +1,15 @@
-//! What a new chat of an account starts with. DeepSeek Harness has its own
-//! defaults, which its other clients use, so Atelier's are in a file of their
-//! own.
+//! What a new chat of an account starts with.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 
-use super::{kept, DeepSeek, ABOUT, MODES};
+use super::settings::file;
+use super::{DeepSeek, ABOUT, MODES};
 use crate::provider_cli::capabilities::Defaults;
 use crate::workbench::model_rows;
 use crate::workbench::provider_defaults::{OwnerSettings, ProviderDefaults};
 use crate::workbench::provider_settings::{load_json, rewrite_json};
-
-fn file(account: &Path) -> PathBuf {
-    kept(account, "defaults.json")
-}
 
 impl Defaults for DeepSeek {
     fn read(&self, account: &Path) -> Result<ProviderDefaults, String> {

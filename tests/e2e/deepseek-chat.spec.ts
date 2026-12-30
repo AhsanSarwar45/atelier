@@ -9,7 +9,7 @@
  *   ATELIER_DEEPSEEK_SERVER=http://127.0.0.1:<port> scripts/workbench-e2e.sh tests/e2e/deepseek-chat.spec.ts
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
@@ -370,4 +370,35 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await page.goto('/settings?section=default-agents');
   await expect(settings.getByRole('combobox', { name: 'New chat provider' })).toContainText('DeepSeek', { timeout: 30_000 });
   await shoot(page, 'settings-default-agents-phone');
+});
+
+test('its settings page has its defaults, the commands it always allows and its MCP servers', async ({ page }) => {
+  computerHas(FIRST);
+  const file = join(HOME, 'atelier/settings.json');
+  const saved = () => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {});
+  await page.goto('/settings?section=deepseek');
+  await expect(page.getByTestId('settings-section-claude')).toBeVisible({ timeout: 60_000 });
+  await shoot(page, 'settings-page');
+  const section = page.getByTestId('provider-section-deepseek');
+  await section.locator('#setting-deepseek-permission').click();
+  await expect(page.getByRole('option', { name: 'Full access' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Read only' }).click();
+  await expect.poll(saved).toMatchObject({ permission: 'read-only' });
+
+  await section.getByRole('tab', { name: 'Permissions' }).click();
+  await section.locator('#setting-deepseek-allow-workspace-write').fill('/work: cargo test');
+  await section.locator('#setting-deepseek-allow-workspace-write').blur();
+  await expect.poll(saved).toMatchObject({ allow: { 'workspace-write': ['/work: cargo test'] } });
+  await shoot(page, 'settings-page-permissions');
+
+  await section.getByRole('tab', { name: 'MCP servers' }).click();
+  await section.getByTestId('mcp-add').click();
+  await page.getByTestId('mcp-add-id').fill('notes');
+  await page.getByTestId('mcp-add-command').fill('python3 notes.py');
+  await page.getByTestId('mcp-add-submit').click();
+  await expect(section.getByTestId('mcp-server-notes')).toBeVisible();
+  await shoot(page, 'settings-page-servers');
+  await page.setViewportSize(PHONE);
+  await shoot(page, 'settings-page-servers-phone');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing is wider than the phone').toBeLessThanOrEqual(PHONE.width);
 });

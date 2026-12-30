@@ -14,6 +14,7 @@ mod once;
 mod program;
 mod reader;
 mod rules;
+mod settings;
 mod signin;
 mod usage;
 
@@ -144,7 +145,7 @@ impl CliAdapter for DeepSeek {
     }
 
     fn settings(&self) -> Support<dyn Settings> {
-        Support::No("DeepSeek Harness has no settings that apply to chats in Atelier.")
+        Support::Yes(&DeepSeek)
     }
 
     fn mcp(&self) -> Support<dyn Mcp> {

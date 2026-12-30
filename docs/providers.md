@@ -135,8 +135,9 @@ DeepSeek account.
 - **Permission modes:** Read only, Workspace write, Plan and Full access. In the
   first two, a command that needs more than the mode allows asks you. Full access
   never asks and has no sandbox. A command you always allow is kept for the
-  account, and only for the same folder and the same access. A subagent never
-  asks: DeepSeek Harness refuses what the mode does not allow.
+  account, and only for the same folder and the same access. Settings → DeepSeek
+  Harness → Permissions lists these commands, and you can remove one there. A
+  subagent never asks: DeepSeek Harness refuses what the mode does not allow.
 - **Sandbox:** in every mode but Full access, commands run in a sandbox. In
   Workspace write they can write in the project and in the folders for temporary
   files, `/tmp` and `TMPDIR`. Linux needs bubblewrap (`bwrap`) for the sandbox.
@@ -149,9 +150,10 @@ DeepSeek account.
   did. The chat waits until its workflow has ended.
 - **Stopping:** one workflow run, one subagent or one command left running can be
   stopped by itself. Closing the chat ends them all.
-- **MCP servers:** you add them for an account, by address or by command. They
-  are for chats in Atelier only. DeepSeek Harness cannot sign in to a server, so
-  add the server with a token in its headers.
+- **MCP servers:** you add them for an account, by address or by command, in
+  Settings → DeepSeek Harness. They are for chats in Atelier only. DeepSeek
+  Harness cannot sign in to a server, so add the server with a token in its
+  headers.
 - **Instruction files:** `AGENTS.md` in the account folder and in `~/.agents`,
   and `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md` in a
   project. Skills are read from `skills` in the account folder, `~/.agents/skills`,

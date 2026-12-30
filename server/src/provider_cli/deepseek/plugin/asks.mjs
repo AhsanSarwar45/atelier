@@ -20,12 +20,12 @@ function rule(chat, call) {
   return { command, folder, access, inProject: folder === chat.cwd };
 }
 
-/** Whether a rule that `rules.rs` keeps allows it. One for more access allows less, too. */
+/** Whether a command that `rules.rs` keeps allows it. One for more access allows less, too. */
 async function always({ command, folder, access }) {
   try {
-    const { commands } = JSON.parse(await readFile(kept('allowed-commands.json'), 'utf8'));
-    const wide = (one) => WIDTH.indexOf(one);
-    return commands.some((one) => one.command === command && one.folder === folder && wide(one.access) >= wide(access));
+    const { allow } = JSON.parse(await readFile(kept('settings.json'), 'utf8'));
+    const enough = WIDTH.slice(WIDTH.indexOf(access));
+    return enough.some((given) => allow[given]?.includes(`${folder}: ${command}`));
   } catch {
     return false;
   }

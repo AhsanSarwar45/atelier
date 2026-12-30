@@ -57,6 +57,34 @@ async fn its_instruction_files_can_be_written_and_reach_the_agent() {
     assert!(format!("{} {}", told["system"], told["messages"]).contains("Always say pistachio."), "{told}");
 }
 
+/// The settings page writes the file that a new chat and `asks.mjs` read.
+#[tokio::test(flavor = "multi_thread")]
+async fn its_settings_page_has_the_defaults_and_the_commands_it_always_allows() {
+    let app = app().await;
+    let schema = app.get(&format!("/api/providers/{PROVIDER}/settings-schema")).await;
+    let keys: Vec<&str> = schema["pages"].as_array().unwrap().iter().flat_map(|page| page["groups"].as_array().unwrap())
+        .flat_map(|group| group["settings"].as_array().unwrap()).map(|setting| setting["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["model", "effort", "permission", "allow.workspace-write", "allow.danger-full-access"]);
+    let write = |patch: Value| json!({"layer": "user", "patch": patch});
+    app.account("provider-settings.write", write(json!({"permission": "read-only"}))).await;
+
+    let mut chat = app.chat_with(json!({"permissionMode": null})).await;
+    let scene = "SCENE-ACCESS workspace-write . echo out >> made.txt";
+    chat.send(scene).await;
+    chat.permit("allow_always").await;
+    chat.rest().await;
+    let read = app.account("provider-settings.read", json!({})).await;
+    let folder = app.project["path"].as_str().unwrap();
+    assert_eq!(read["files"][0]["value"], json!({
+        "permission": "read-only",
+        "allow": {"workspace-write": [format!("{folder}: echo out >> made.txt")]},
+    }), "{read}");
+    app.account("provider-settings.write", write(json!({"allow.workspace-write": null}))).await;
+    let mut later = app.chat_with(json!({"permissionMode": null})).await;
+    later.send(scene).await;
+    later.permit("reject_once").await;
+}
+
 /// A server with one tool, `look_up`.
 const NOTES: &str = r#"
 import json, sys

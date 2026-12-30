@@ -17,4 +17,10 @@ describe('the settings section of a provider', () => {
   it('is left out when Atelier cannot show its settings', () => {
     expect(providerSections([row({ can: { settings: 'It has no settings.' } })], new Map())).toEqual([]);
   });
+
+  it('is in a project only when it has something to set for one', () => {
+    const providers = [row({ can: { settings: true, projectSettings: true } }), row({ provider: 'two', can: { settings: true, projectSettings: 'Only for an account.' } })];
+    expect(providerSections(providers, new Map(), 'project').map(({ id }) => id)).toEqual(['one']);
+    expect(providerSections(providers, new Map()).map(({ id }) => id)).toEqual(['one', 'two']);
+  });
 });

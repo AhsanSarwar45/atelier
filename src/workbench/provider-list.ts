@@ -22,6 +22,7 @@ export type Ability =
   | 'usageReset'
   | 'defaults'
   | 'settings'
+  | 'projectSettings'
   | 'mcp'
   | 'mcpSignIn'
   | 'plugins'

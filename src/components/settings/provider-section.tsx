@@ -24,13 +24,13 @@ import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { providersThatCan, useProvider, useProviderName, type ProviderInfo } from '@/workbench/providers';
 
-/** A page of the settings menu for each provider whose settings Atelier can show. */
+/** A page of the settings menu for each provider that has something to set there. */
 export function providerSections(
   providers: ProviderInfo[],
   schemas: ReadonlyMap<Provider, ProviderSchema>,
   where: ScopeKind = 'account',
 ): SettingsPageDef[] {
-  return providersThatCan(providers, 'settings').map((info) => {
+  return providersThatCan(providers, where === 'project' ? 'projectSettings' : 'settings').map((info) => {
     const { provider, name, cliName, settingsName } = info;
     const schema = schemas.get(provider);
     return {
