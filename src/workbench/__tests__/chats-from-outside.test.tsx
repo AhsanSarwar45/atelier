@@ -476,3 +476,28 @@ it('restores the selected project immediately during refresh', async () => {
   view.rerender(sidebar(PROJECT));
   expect(screen.queryByTestId('row-name')?.textContent).toContain('An older chat');
 });
+
+it('keeps chats only provider discovery finds while a project is refreshed', async () => {
+  const ChatSidebar = await freshSidebar();
+  const stored = row({ title: 'Already stored' });
+  const outside = row({ sessionId: null, externalId: 'external', title: 'Found outside', origin: 'terminal' });
+  const answers = (full: () => Promise<RestoreRow[]>) => vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const answer = String(input).includes('local=1') ? [stored] : await full();
+    return { ok: true, json: async () => answer } as unknown as Response;
+  });
+  const sidebar = (id: string) => <ChatSidebar projectId={id} projectPath={PATH} openSessionId={null} onOpen={() => {}} />;
+  answers(async () => [stored, outside]);
+  const view = render(sidebar(PROJECT));
+  await screen.findByText('Found outside');
+
+  let localAnswered = 0;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    if (!String(input).includes('local=1')) return new Promise<Response>(() => {});
+    return { ok: true, json: async () => { localAnswered++; return [stored]; } } as unknown as Response;
+  });
+  view.rerender(sidebar('other'));
+  view.rerender(sidebar(PROJECT));
+  await waitFor(() => expect(localAnswered).toBeGreaterThan(1));
+  await act(async () => {});
+  expect(screen.queryByText('Found outside'), 'the stored list replaced the full one').toBeTruthy();
+});

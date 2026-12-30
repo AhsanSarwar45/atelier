@@ -893,6 +893,7 @@ pub fn router(state: WorkbenchState) -> Router {
         .route("/memory/terminate", post(terminate_memory_process))
         .route("/tokens", get(tokens))
         .route("/history", get(history))
+        .route("/preview", get(preview))
         .route("/agents", get(agents))
         .route("/chat-text", get(chat_text))
         .route("/mention", get(mention))
@@ -2413,6 +2414,11 @@ async fn agents(State(state): State<WorkbenchState>, Query(query): Query<AgentsQ
 }
 
 #[derive(Deserialize)]
+struct PreviewQuery {
+    session: String,
+}
+
+#[derive(Deserialize)]
 struct HistoryQuery {
     session: String,
     before: Option<i64>,
@@ -2846,6 +2852,20 @@ async fn events(
 }
 
 pub(crate) async fn snapshot(state: &WorkbenchState, session_id: &str) -> Result<Value, String> {
+    chat_view(state, session_id, true).await
+}
+
+/// The same view for a chat nobody has opened, so a click can draw it at once.
+/// Reading it starts nothing: only opening a chat may ask its provider for a
+/// menu, which can start the provider's program.
+async fn preview(
+    State(state): State<WorkbenchState>,
+    Query(query): Query<PreviewQuery>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(chat_view(&state, &query.session, false).await?))
+}
+
+async fn chat_view(state: &WorkbenchState, session_id: &str, opening: bool) -> Result<Value, String> {
     let database = state.database();
     let snapshot = database.snapshot(session_id.to_string()).await?;
     let mut view = fold_all(&snapshot.history).view;
@@ -2865,7 +2885,7 @@ pub(crate) async fn snapshot(state: &WorkbenchState, session_id: &str) -> Result
     // themselves are unaffected: they ride on `session.pinned`, the chips name
     // them through the app's own words, and the real catalog replaces nothing
     // when the agent supplies it.
-    with_atelier_commands(state.database(), state.registry(), session_id, &mut view["menu"]).await?;
+    with_atelier_commands(state.database(), state.registry(), session_id, &mut view["menu"], opening).await?;
     view["items"] = json!(snapshot.page.items);
     view["agents"] = json!(snapshot.agents);
     view["finishedAgentCount"] = json!(snapshot.finished_agent_count);
@@ -2902,6 +2922,7 @@ async fn with_atelier_commands(
     registry: &WorkbenchRegistry,
     session_id: &str,
     menu: &mut Value,
+    opening: bool,
 ) -> Result<(), String> {
     if registry.has_driver(session_id).await {
         return Ok(());
@@ -2922,7 +2943,7 @@ async fn with_atelier_commands(
     // (bw-2m8so.1), or a catalogue newer than the CLI build that told it.
     // Until it answers, the menu says the provider's commands are on their way
     // rather than that there are none.
-    if (commands.is_empty() || !models || stale) && ask_provider_for_menu(database, &session) {
+    if opening && (commands.is_empty() || !models || stale) && ask_provider_for_menu(database, &session) {
         if !menu.is_object() {
             *menu = json!({});
         }
@@ -4333,6 +4354,25 @@ mod tests {
         assert!(chunk.contains("still here"), "{chunk}");
         assert!(!chunk.contains("GPT-5"), "{chunk}");
         assert!(!chunk.contains("project-only"), "{chunk}");
+    }
+
+    /// Reading a chat ahead of a click must not start the provider's program,
+    /// which is what asking it for a menu does.
+    #[tokio::test]
+    async fn a_chat_read_ahead_is_whole_and_asks_its_provider_nothing() {
+        let (_directory, state) = fixture();
+        let session = saved_session();
+        state.database().create_session(session.clone()).await.unwrap();
+        let response = router(state.clone())
+            .oneshot(axum::http::Request::get(format!("/preview?session={}", session.id)).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let view: Value = serde_json::from_slice(&body).unwrap();
+        assert!(view["items"].is_array(), "{view}");
+        assert!(view["lastSeq"].is_i64(), "{view}");
+        assert_ne!(view["menu"]["commandsPending"], json!(true), "{view}");
     }
 
     /// A chat that is set to something is not thereby a chat that offers it.

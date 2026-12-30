@@ -60,10 +60,12 @@ import {
 } from '@/workbench/live';
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
 import { ModelIcon } from '@/workbench/model-icon';
+import { cancelPreload, IDLE_PRELOADS, preloadNow, preloadSoon, preloadWhenIdle } from '@/workbench/preload-chats';
 import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type RestoreRow } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProvider, useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
+import { RefreshStatus } from '@/workbench/refresh-status';
 import { openElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
 import { badgeWord, useWaiting, waitingInChat } from '@/workbench/waiting';
@@ -465,6 +467,10 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       onClick={() => {
         if (!busy) onEnter(row);
       }}
+      onPointerEnter={() => preloadSoon(row.sessionId)}
+      onPointerLeave={cancelPreload}
+      onPointerDown={() => preloadNow(row.sessionId)}
+      onFocus={() => preloadSoon(row.sessionId)}
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu(row, { left: event.clientX, top: event.clientY });
@@ -781,7 +787,8 @@ interface ChatSidebarProps {
   startingNewChat?: boolean;
 }
 
-const recentLists = new Map<string, RestoreRow[]>();
+/** The last list drawn for each project, and whether provider discovery had answered it. */
+const recentLists = new Map<string, { rows: RestoreRow[]; full: boolean }>();
 const MAX_RECENT_LISTS = 10;
 
 export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps) {
@@ -806,13 +813,13 @@ const ProjectChats = memo(function ProjectChats({
 }: ChatSidebarProps & { listKey: string }) {
   const providers = useProviders();
   const anyProviderAvailable = providers.some((provider) => provider.available);
-  const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey) ?? []);
+  const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey)?.rows ?? []);
   const [pending, setPending] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     if (pending || unavailable) return;
     recentLists.delete(listKey);
-    recentLists.set(listKey, fetched);
+    recentLists.set(listKey, { rows: fetched, full: fullFor.current === listKey });
     if (recentLists.size > MAX_RECENT_LISTS) recentLists.delete(recentLists.keys().next().value!);
   }, [fetched, listKey, pending, unavailable]);
   const live = useLiveSessions();
@@ -842,8 +849,9 @@ const ProjectChats = memo(function ProjectChats({
   const loadGeneration = useRef(0);
   // Which list the last full answer was for. The local answer is only a
   // stand-in until that answer exists; once it does, a later local answer is
-  // laid over it rather than replacing it (withLocal, bw-0nie).
-  const fullFor = useRef<string | null>(null);
+  // laid over it rather than replacing it (withLocal, bw-0nie). A list kept
+  // from an earlier visit counts, so its discovered chats stay on screen.
+  const fullFor = useRef<string | null>(recentLists.get(listKey)?.full ? listKey : null);
   // Which list has had any answer, and which live chats that answer already
   // spoke for: a chat the server knew of and left out is not asked about again
   // (unlisted, bw-ljko.1).
@@ -1294,6 +1302,9 @@ const ProjectChats = memo(function ProjectChats({
   // not here (docs/designs/orchestrator-workers.md).
   const topLevel = useMemo(() => withoutWorkers(rows), [rows]);
   const groups = groupRows(topLevel.slice(0, shown));
+  // The chats at the top are the ones most often opened next.
+  const likely = topLevel.slice(0, IDLE_PRELOADS).flatMap((row) => row.sessionId ?? []).join(' ');
+  useEffect(() => (likely ? preloadWhenIdle(likely.split(' ')) : undefined), [likely]);
 
   return (
     <aside
@@ -1309,11 +1320,14 @@ const ProjectChats = memo(function ProjectChats({
       */}
       {header}
 
-      {pending && (
+      {pending && fetched.length === 0 && (
         <div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-          <Spinner /> {fetched.length ? 'Refreshing chats…' : 'Loading chats…'}
+          <Spinner /> Loading chats…
         </div>
       )}
+      <div className="relative z-10 h-0">
+        <RefreshStatus active={pending && fetched.length > 0}>Refreshing chats…</RefreshStatus>
+      </div>
       {unavailable && <p role="alert" className="px-3 py-2 text-xs text-destructive">Couldn’t load chats.</p>}
       {failed && (
         <Panel asChild shape="strip" tone="danger" className="text-xs text-destructive">
