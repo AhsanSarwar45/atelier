@@ -88,7 +88,7 @@ impl Resets for Antigravity {
             let server = match server(account).await {
                 Ok(server) => server,
                 Err(refusal) => {
-                    tracing::warn!(%refusal, "Antigravity's local server did not start, so no reset was used");
+                    tracing::warn!(%refusal, "Antigravity CLI's local server did not start, so no reset was used");
                     return Ok(Reset::Unavailable.into());
                 }
             };
@@ -110,14 +110,14 @@ async fn beyond_the_limits(account: &Account, server: Result<Server, Refusal>) -
     let server = match server {
         Ok(server) => server,
         Err(refusal) => {
-            tracing::warn!(%refusal, "could not read Antigravity's resets and credits");
+            tracing::warn!(%refusal, "could not read Antigravity CLI's resets and credits");
             return (None, None);
         }
     };
     let nothing = json!({});
     let (quota, status) = tokio::join!(server.ask("RetrieveUserQuotaSummary", &nothing), server.ask("GetUserStatus", &nothing));
     server.close().await;
-    let told = |answer: Result<Value, Unanswered>| answer.inspect_err(|error| tracing::warn!(%error, "could not read Antigravity's resets or credits")).ok();
+    let told = |answer: Result<Value, Unanswered>| answer.inspect_err(|error| tracing::warn!(%error, "could not read Antigravity CLI's resets or credits")).ok();
     (told(quota).map(|quota| resets(&quota["response"])), told(status).and_then(|status| credits(account, &status["userStatus"]["userTier"])))
 }
 
@@ -126,11 +126,11 @@ fn claimed(answer: Result<(), Unanswered>) -> Reset {
     match answer {
         Ok(()) => Reset::Reset,
         Err(Unanswered::Refused { status, why }) if status < 500 => {
-            tracing::warn!(why, "Antigravity did not use the reset");
+            tracing::warn!(why, "Antigravity CLI did not use the reset");
             Reset::Unavailable
         }
         Err(error) => {
-            tracing::warn!(%error, "it is not known whether Antigravity used the reset");
+            tracing::warn!(%error, "it is not known whether Antigravity CLI used the reset");
             Reset::Unconfirmed
         }
     }
@@ -206,7 +206,7 @@ async fn limits(account: &Account) -> Result<PlanUsage, Miss> {
     };
     let ended = plain::output(&ready, &crate::workbench::profiles::account_folder(), WITHIN).await?;
     if ended.status.success() {
-        let answer = serde_json::from_slice(&ended.stdout).map_err(|_| "Couldn't load Antigravity's usage.".to_string())?;
+        let answer = serde_json::from_slice(&ended.stdout).map_err(|_| "Couldn't load Gemini's usage.".to_string())?;
         return Ok(usage(&answer, at));
     }
     let said = String::from_utf8_lossy(&ended.stderr);

@@ -38,8 +38,8 @@ async function open(page: Page, url: string, ready: Locator) {
 }
 
 test('switches and checkboxes stay beside their words on a phone', async ({ page }) => {
-  await open(page, '/settings?section=notifications', page.locator('#notify-action'));
-  for (const id of ['#notify-action', '#notify-updates']) {
+  await open(page, '/settings?section=notifications', page.locator('#notify-permission'));
+  for (const id of ['#notify-permission', '#notify-worker', '#notify-finished']) {
     const at = await besideWords(page.locator(id));
     expect(at.under, `${id} drops under its words`).toBe(false);
     expect(at.right).toBeLessThan(20);

@@ -48,7 +48,7 @@ impl Records for Antigravity {
 
     fn list(&self, account: &Path) -> Result<Vec<Listed>, String> {
         let mut known = summaries::all(account).unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not read Antigravity's list of its conversations");
+            tracing::warn!(%error, "could not read Antigravity CLI's list of its conversations");
             Default::default()
         });
         let mut all: Vec<Listed> = with_transcripts(account).map(|(id, record)| {
@@ -121,7 +121,7 @@ impl Records for Antigravity {
     }
 
     fn notes(&self) -> Support<dyn Notes> {
-        Support::No("Antigravity's agent says itself how what it left running ended.")
+        Support::No("Antigravity CLI's agent says itself how what it left running ended.")
     }
 
     fn spend(&self) -> Option<SpendOf> {

@@ -75,7 +75,7 @@ fn run_with(
     let launch = cli.launch(&Ask { program: installed, model, mode })?;
     let mut run = match bundled {
         Some(program) => Run::of(cli, program),
-        None => Run::own(cli, installed.ok_or_else(|| format!("{} is not installed.", cli.about().name))?)?,
+        None => Run::own(cli, installed.ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))?)?,
     };
     run.args(launch.args).env(super::super::external::OWNER_ENV, super::super::external::owner_token());
     for (name, value) in launch.env {
@@ -121,7 +121,7 @@ pub async fn agent(
 }
 
 fn not_bundled(cli: &dyn CliAdapter) -> String {
-    format!("the bundled {} ACP adapter was not found", cli.about().name)
+    format!("the bundled {} ACP adapter was not found", cli.about().cli_name)
 }
 
 /// Whether a chat can start on a provider: the user's own program, and the
@@ -133,7 +133,7 @@ pub fn availability(cli: &dyn CliAdapter) -> Availability {
     let path = if let Some(None) = adapter { None } else { installed_at(cli) };
     let reason = match (&adapter, &path) {
         (Some(None), _) => Some(not_bundled(cli)),
-        (_, None) => Some(format!("the user-installed {} provider was not found", cli.about().name)),
+        (_, None) => Some(format!("{} is not installed.", cli.about().cli_name)),
         _ => None,
     };
     Availability { available: reason.is_none(), path, adapter: adapter.flatten(), reason, models: Vec::new() }

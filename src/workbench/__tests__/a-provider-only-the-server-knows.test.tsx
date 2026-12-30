@@ -23,7 +23,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 /** Names that may reach a screen only through the server's answer. */
-const NAMES_OF_REAL_PROVIDERS = /Claude|Codex|Local models|Antigravity|DeepSeek/;
+const NAMES_OF_REAL_PROVIDERS = /Claude|ChatGPT|Codex|Local models|Gemini|Antigravity|DeepSeek/;
 
 const WINDOWS = [
   { key: 'today', label: 'Today', percent: 40, resetsAt: null, severity: 'normal' },
@@ -183,13 +183,17 @@ describe('a provider only the server knows', () => {
     expect(screen.getByTestId('settings-nav').textContent).not.toMatch(NAMES_OF_REAL_PROVIDERS);
   });
 
-  it('has a section in the settings of a project', async () => {
+  it('has a section in the settings of a project, when it has settings for one', async () => {
+    const madeUp = described['made-up'];
+    const forProjects = { ...madeUp, provider: 'by-project', name: 'By Project', can: { ...madeUp.can, projectSettings: true } };
+    providersAnswer = async () => ({ providers: [...Object.values(described), forProjects] });
     const { ProjectSettingsScreen } = await import('@/components/project-settings-screen');
     const none = () => {};
     render(
       <ProjectSettingsScreen projectId="p1" projectName="Coffee" projectPath="/coffee" section={null} tab={null} onOpen={none} onTab={none} onHit={none} backHref="/" onUpdated={none} />,
     );
-    expect(await screen.findByTestId('settings-section-made-up')).toHaveTextContent('Made Up');
+    expect(await screen.findByTestId('settings-section-by-project')).toHaveTextContent('By Project');
+    expect(screen.queryByTestId('settings-section-made-up')).toBeNull();
     expect(screen.queryByTestId('settings-section-bare')).toBeNull();
     expect(screen.getByTestId('settings-nav').textContent).not.toMatch(NAMES_OF_REAL_PROVIDERS);
   });

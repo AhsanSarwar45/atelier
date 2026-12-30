@@ -51,17 +51,46 @@ pub struct Registration {
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
+    #[serde(flatten)]
+    pub wants: Wants,
+}
+
+/// The notification kinds a device wants: the checkboxes in Settings >
+/// Notifications, for a browser and a phone alike.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Wants {
+    /// The two choices there were before each kind had its own. A device that
+    /// has not been updated still sends only these.
     #[serde(default = "yes")]
     pub needs_action: bool,
     #[serde(default = "yes")]
     pub updates: bool,
+    /// The kinds that are off (`tests/fixtures/notification-kinds.json`).
+    /// `None` from a device that has not chosen: `OFF_BY_DEFAULT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off: Option<Vec<String>>,
 }
+
+/// A worker's request reaches its orchestrator, so it does not notify the user
+/// until they enable it.
+const OFF_BY_DEFAULT: &[&str] = &["worker"];
 
 fn yes() -> bool {
     true
 }
 
-/// What to say, and which of the two kinds of thing it is.
+impl Wants {
+    pub fn wants(&self, note: &Note) -> bool {
+        let off = match &self.off {
+            Some(off) => off.contains(&note.kind),
+            None => OFF_BY_DEFAULT.contains(&note.kind.as_str()),
+        };
+        !off && if note.needs_action { self.needs_action } else { self.updates }
+    }
+}
+
+/// What to say, and which kind of notification it is.
 #[derive(Clone, Debug, Serialize)]
 pub struct Note {
     pub title: String,
@@ -76,8 +105,11 @@ pub struct Note {
     /// what it has already heard.
     #[serde(skip)]
     pub at: String,
+    /// Its kind, by the names in `tests/fixtures/notification-kinds.json`.
+    #[serde(skip)]
+    pub kind: String,
     /// True when this is a chat stopped for the user rather than one that
-    /// merely finished, which is the line the two preferences are drawn on.
+    /// merely finished, which is the line between the two groups of kinds.
     #[serde(skip)]
     pub needs_action: bool,
     /// Whether the tray lists it too, and so knows if it has been read.
@@ -113,14 +145,6 @@ impl Note {
             "at": self.at,
             "needsAction": self.needs_action,
         })
-    }
-
-    fn wanted_by(&self, device: &Registration) -> bool {
-        if self.needs_action {
-            device.needs_action
-        } else {
-            device.updates
-        }
     }
 }
 
@@ -240,6 +264,7 @@ pub async fn send_test(db: &Database, http: &reqwest::Client) -> Result<usize, S
         href: "/".into(),
         tag: Some("test".into()),
         at: chrono::Utc::now().to_rfc3339(),
+        kind: "test".into(),
         needs_action: false,
         in_tray: false,
     };
@@ -256,7 +281,7 @@ async fn send(db: &Database, http: &reqwest::Client, note: &Note, to_all: bool) 
 
     let mut retired = Vec::new();
     for device in &devices {
-        if !to_all && !note.wanted_by(device) {
+        if !to_all && !device.wants.wants(note) {
             continue;
         }
         let message = match seal(&private, device, note) {
@@ -444,6 +469,7 @@ pub fn note_for(row: crate::workbench::notice::Row) -> Note {
         href: row.href,
         tag: row.item.map(|key| format!("waiting:{key}")),
         at: row.at,
+        kind: row.kind,
         needs_action: row.needs_action,
         in_tray: true,
     }
@@ -460,8 +486,7 @@ mod tests {
             endpoint: "https://push.example.com/one".into(),
             p256dh: "BLMbF9ffKBiWQLCKvTHb6LO8Nb6dcUh6TItC455vu2kElga6PQvUmaFyCdykxY2nOSSL3yKgfbmFLRTUaGv4yV8".into(),
             auth: "xS03Fi5ErfTNH_l9WHE9Ig".into(),
-            needs_action: true,
-            updates: true,
+            wants: Wants { needs_action: true, updates: true, off: None },
         }
     }
 
@@ -472,6 +497,7 @@ mod tests {
             href: "/chat/7".into(),
             tag: None,
             at: String::new(),
+            kind: "permission".into(),
             needs_action: true,
             in_tray: true,
         }
@@ -479,17 +505,36 @@ mod tests {
 
     #[test]
     fn a_note_goes_only_to_a_device_that_asked_for_its_kind() {
-        let note = Note { needs_action: false, ..a_note() };
+        let note = Note { kind: "finished".into(), needs_action: false, ..a_note() };
         let mut device = a_device();
-        device.updates = false;
-        assert!(!note.wanted_by(&device), "an update reached a device that turned updates off");
-        device.updates = true;
-        assert!(note.wanted_by(&device));
+        device.wants.updates = false;
+        assert!(!device.wants.wants(&note), "an update reached a device that disabled updates");
+        device.wants.updates = true;
+        assert!(device.wants.wants(&note));
 
         let urgent = a_note();
         let mut deaf = a_device();
-        deaf.needs_action = false;
-        assert!(!urgent.wanted_by(&deaf), "a needs-action note reached a device that disabled them");
+        deaf.wants.needs_action = false;
+        assert!(!deaf.wants.wants(&urgent), "a needs-action note reached a device that disabled them");
+
+        device.wants.off = Some(vec!["finished".into()]);
+        assert!(!device.wants.wants(&note), "a finished response reached a device with that kind off");
+        assert!(device.wants.wants(&urgent), "one kind being off kept another from a device");
+    }
+
+    /// A browser that subscribed before there were kinds gets the default ones.
+    #[test]
+    fn a_device_that_chose_no_kinds_gets_the_default_ones() {
+        let stored = serde_json::json!({"endpoint": "https://push.example.com/one", "p256dh": "a", "auth": "b", "needsAction": true, "updates": true});
+        let device: Registration = serde_json::from_value(stored.clone()).unwrap();
+        let kinds: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/notification-kinds.json")).unwrap();
+        for (group, needs_action) in [("needsAction", true), ("updates", false)] {
+            for kind in kinds[group].as_array().unwrap() {
+                let note = Note { kind: kind["kind"].as_str().unwrap().into(), needs_action, ..a_note() };
+                assert_eq!(device.wants.wants(&note), kind["default"], "{kind}");
+            }
+        }
+        assert_eq!(serde_json::to_value(&device).unwrap(), stored, "saving the device again changed what it chose");
     }
 
     #[test]

@@ -142,6 +142,15 @@ pub fn find(id: &ProviderId) -> Result<&'static dyn CliAdapter, UnknownProvider>
     all().iter().copied().find(|cli| cli.about().id == named).ok_or_else(|| UnknownProvider(id.clone()))
 }
 
+/// The provider a person means by this word: its id, its name, the name of its
+/// program or another word it goes by, in any case.
+pub fn called(word: &str) -> Option<&'static dyn CliAdapter> {
+    all().iter().copied().find(|cli| {
+        let about = cli.about();
+        [about.id, about.name, about.cli_name].iter().chain(about.aliases).any(|name| name.eq_ignore_ascii_case(word))
+    })
+}
+
 /// The adapter with this id, for a test about one provider.
 #[cfg(test)]
 pub(crate) fn adapter(id: &str) -> &'static dyn CliAdapter {
@@ -223,7 +232,7 @@ pub fn installed_at(cli: &dyn CliAdapter) -> Option<PathBuf> {
 
 /// [`installed_at`], or a sentence that says the program is missing.
 pub fn program(cli: &dyn CliAdapter) -> Result<PathBuf, String> {
-    installed_at(cli).ok_or_else(|| format!("{} is not installed.", cli.about().name))
+    installed_at(cli).ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))
 }
 
 /// Whether [`fetch`] and then a start can work, or a sentence that says why not.

@@ -44,7 +44,7 @@ impl Maintenance for DeepSeek {
 /// its project was. One that is not there is deleted already.
 pub fn delete(account: &Path, conversation: &str) -> Result<(), String> {
     if uuid::Uuid::parse_str(conversation).is_err() {
-        return Err(format!("{conversation} is not a DeepSeek conversation."));
+        return Err(format!("{conversation} is not the id of a DeepSeek Harness conversation."));
     }
     let all: Vec<PathBuf> = folders_in(&account.join("sessions")).iter().flat_map(|project| folders_in(project)).collect();
     let subagents: Vec<(String, String)> = all.iter().filter_map(|folder| subagent(folder)).collect();

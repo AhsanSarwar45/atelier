@@ -23,8 +23,8 @@ test('the chosen provider and model survive a reload', async ({ page }) => {
   await page.screenshot({ path: join(results, 'before.png') });
 
   await page.getByTestId('search-provider').click();
-  await page.getByRole('option', { name: 'Codex' }).click();
-  await expect(page.getByTestId('search-provider')).toContainText('Codex');
+  await page.getByRole('option', { name: 'ChatGPT' }).click();
+  await expect(page.getByTestId('search-provider')).toContainText('ChatGPT');
   await page.getByTestId('search-model').click();
   const model = page.getByRole('option').nth(1);
   const named = (await model.textContent())!.trim();
@@ -35,7 +35,7 @@ test('the chosen provider and model survive a reload', async ({ page }) => {
   await expect(page.getByTestId('search-time-limit')).toContainText('5 minutes');
 
   await page.reload();
-  await expect(page.getByTestId('search-provider')).toContainText('Codex');
+  await expect(page.getByTestId('search-provider')).toContainText('ChatGPT');
   await expect(page.getByTestId('search-model')).toContainText(named);
   await expect(page.getByTestId('search-time-limit')).toContainText('5 minutes');
   await expect(page.getByTestId('search-effort')).toBeVisible();

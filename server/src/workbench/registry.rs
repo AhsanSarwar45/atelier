@@ -4886,7 +4886,7 @@ mod tests {
             .filter(|event| event.kind == crate::workbench::protocol::EventKind::Notice)
             .filter_map(|event| event.fields.get("text").and_then(Value::as_str).map(str::to_string))
             .collect();
-        assert!(notices.iter().any(|text| text.starts_with("Switched to Codex.")), "{notices:?}");
+        assert!(notices.iter().any(|text| text.starts_with("Switched to ChatGPT.")), "{notices:?}");
 
         // Claude reads its records under a newer recipe than Codex; moving
         // back must not make an older Codex mark look stale and re-read.

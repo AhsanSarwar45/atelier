@@ -247,7 +247,7 @@ test.describe('the Android app', () => {
           await page.getByRole('button', { name: button, exact: true }).click();
           expect(await said(page)).toContain(message);
         }
-        await page.getByRole('checkbox', { name: 'Other updates' }).click();
+        await page.getByRole('checkbox', { name: 'Finished responses' }).click();
         expect(await said(page)).toContain('preferences');
         await context.close();
       }

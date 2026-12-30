@@ -125,7 +125,7 @@ impl Unstarted {
             }
             DECLINE => {
                 self.chat.resolved(ask_id, chosen).await?;
-                let name = self.chat.cli.about().name;
+                let name = self.chat.cli.about().cli_name;
                 append_notice(&self.chat.database, &self.chat.session_id, &format!("{name} was not started. To be asked again, send a message.")).await?;
                 self.end("stopped", "Stopped").await?;
                 Ok(json!({"ok":true,"detached":true}))

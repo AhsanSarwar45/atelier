@@ -183,9 +183,7 @@ pub trait Defaults: Send + Sync {
 
 /// The provider's settings files, shown and changed in Atelier.
 pub trait Settings: Send + Sync {
-    /// The name of the settings page they are on.
-    fn page(&self) -> &'static str;
-    /// What is on that page, as JSON: the settings, the control each one has,
+    /// What is on the provider's settings page, as JSON: the settings, the control each one has,
     /// and the layers they are kept in, strongest first. The screen draws it
     /// (`provider-schema.ts` has its shape).
     fn pages(&self) -> &'static str;

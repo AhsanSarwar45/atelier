@@ -33,10 +33,10 @@ have. There is no model charge from us.
 
 ## Features
 
-- **Chat with agents** — Claude Code, Codex CLI, Antigravity CLI with Gemini
-  models, or DeepSeek. Local models run through Goose. Chats survive a closed
-  browser, and ones you began in a terminal are picked up too. See
-  [docs/providers.md](docs/providers.md)
+- **Chat with agents** — Claude, ChatGPT, Gemini and DeepSeek, through their own
+  programs: Claude Code, Codex CLI, Antigravity CLI and DeepSeek Harness. Local
+  models run through Goose. Chats survive a closed browser, and ones you began in
+  a terminal are picked up too. See [docs/providers.md](docs/providers.md)
 - **Tasks** — each project has a Tasks tab, and each chat holds its own
   tasks. A task has a type (bug, feature, UI change, optimization, and more), a
   plan given when it is created, and a result given when it is done. The result
@@ -63,8 +63,9 @@ Macchiato, Mocha) are available from the theme switcher.
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Radix UI, dnd-kit
 - **Backend**: Rust (Axum), SQLite
-- **Agents**: Claude Code, Codex CLI, Antigravity CLI, DeepSeek Harness for
-  DeepSeek, and Goose for Local models, driven over the Agent Client Protocol
+- **Agents**: Claude (Claude Code), ChatGPT (Codex CLI), Gemini (Antigravity CLI),
+  DeepSeek (DeepSeek Harness) and Local models (Goose), driven over the Agent
+  Client Protocol
 - **Build**: Static export embedded into Rust binary via rust-embed
 
 ## Installation

@@ -28,9 +28,9 @@ pub enum ClaudeTransportError {
     Start(String),
     #[error("Claude Code stopped")]
     Stopped,
-    #[error("Claude control request {subtype} timed out")]
+    #[error("Claude Code control request {subtype} timed out")]
     Timeout { subtype: String },
-    #[error("Claude control request failed: {0}")]
+    #[error("Claude Code control request failed: {0}")]
     Request(String),
 }
 
@@ -182,15 +182,15 @@ impl ClaudeTransport {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| ClaudeTransportError::Start("Claude stdin was not piped".into()))?;
+            .ok_or_else(|| ClaudeTransportError::Start("Claude Code stdin was not piped".into()))?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| ClaudeTransportError::Start("Claude stdout was not piped".into()))?;
+            .ok_or_else(|| ClaudeTransportError::Start("Claude Code stdout was not piped".into()))?;
         let stderr = child
             .stderr
             .take()
-            .ok_or_else(|| ClaudeTransportError::Start("Claude stderr was not piped".into()))?;
+            .ok_or_else(|| ClaudeTransportError::Start("Claude Code stderr was not piped".into()))?;
 
         let (controls, control_rx) = mpsc::unbounded_channel();
         let (inbound_tx, inbound_rx) = mpsc::unbounded_channel();
@@ -319,7 +319,7 @@ async fn supervise(
                         "request": request
                     });
                     if write_line(&mut stdin, &message).await.is_err() {
-                        fail_pending(&mut pending, "Claude stdin closed");
+                        fail_pending(&mut pending, "Claude Code stdin closed");
                         break;
                     }
                 }
@@ -372,9 +372,9 @@ fn receive_line(
                 Some("error") => Err(response
                     .get("error")
                     .and_then(Value::as_str)
-                    .unwrap_or("Claude control request failed")
+                    .unwrap_or("Claude Code control request failed")
                     .to_string()),
-                _ => Err("malformed Claude control response".into()),
+                _ => Err("malformed Claude Code control response".into()),
             };
             let _ = reply.send(result);
         }

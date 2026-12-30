@@ -42,7 +42,7 @@ impl Mcp for DeepSeek {
     fn add(&self, site: &Site, source: &str, id: &str, config: &Map<String, Value>) -> Result<(), String> {
         let path = file_for(site, source)?;
         if config.get("type").is_some_and(|kind| kind == "sse" || kind == "ws") {
-            return Err("DeepSeek connects to a remote MCP server only over streamable HTTP.".into());
+            return Err("DeepSeek Harness connects to a remote MCP server only over streamable HTTP.".into());
         }
         let entry = config.iter().filter(|(key, _)| *key != "type").map(|(key, value)| (key.clone(), value.clone())).collect();
         rewrite_json(&path, |root| {
@@ -75,7 +75,7 @@ impl Mcp for DeepSeek {
     fn changed(&self) {}
 
     fn sign_in(&self) -> Support<McpSignIn> {
-        Support::No("DeepSeek cannot sign in to an MCP server. Add the server with a token in its headers.")
+        Support::No("DeepSeek Harness cannot sign in to an MCP server. Add the server with a token in its headers.")
     }
 }
 

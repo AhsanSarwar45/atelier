@@ -153,7 +153,7 @@ pub fn saved_answers() {
     }
     match save_answers(store, &known) {
         Ok(()) => *saved = Some((std::time::Instant::now(), learned)),
-        Err(error) => tracing::warn!(%error, "could not cache Codex rollout responses"),
+        Err(error) => tracing::warn!(%error, "could not cache Codex CLI rollout responses"),
     }
 }
 
@@ -398,7 +398,7 @@ fn read_session_source(path: &Path) -> Option<Value> {
 /// message: the three copies of it are 68 of the database's 80 MB.
 pub fn state_threads(home: &Path) -> Result<Vec<Value>, String> {
     let database = newest_state_database(home)
-        .ok_or_else(|| format!("no Codex state database in {}", home.display()))?;
+        .ok_or_else(|| format!("no Codex CLI state database in {}", home.display()))?;
     let stamp = state_stamp(&database);
     let kept = listed()
         .lock()
@@ -497,7 +497,7 @@ fn saved_listed(listed: &HashMap<PathBuf, Listed>) {
     let written = save_listed(&store, listed);
     match written {
         Ok(()) => *saved = Some(std::time::Instant::now()),
-        Err(error) => tracing::warn!(%error, "could not cache the Codex thread list"),
+        Err(error) => tracing::warn!(%error, "could not cache the Codex CLI thread list"),
     }
 }
 
@@ -867,8 +867,8 @@ pub async fn menu(
     let native = [
         ("compact","Compact this conversation now",Value::Null),
         ("review","Review uncommitted changes, or follow the supplied instructions",json!("[instructions]")),
-        ("status","Show this Codex thread and its background commands",Value::Null),
-        ("usage","Show Codex account usage limit and reset times",Value::Null),
+        ("status","Show this thread and its background commands",Value::Null),
+        ("usage","Show the usage limit and reset times of the ChatGPT account",Value::Null),
         ("model","Show or change the model",json!("[model]")),
         ("permissions","Show or change the permission mode",json!("[mode]")),
     ].into_iter().map(|(name,description,hint)|json!({"name":name,"description":description,"argumentHint":hint,"kind":"command","execution":"native"}));
@@ -881,7 +881,7 @@ pub async fn menu(
         "commands": commands,
         "skills": skills.iter().map(|skill|skill["name"].clone()).collect::<Vec<_>>(),
         "skillPaths": Value::Object(skills.iter().filter_map(|skill|Some((skill["name"].as_str()?.to_string(),skill["path"].clone()))).collect()),
-        "models": std::iter::once(json!({"value":"default","displayName":"Default","description":"Use the Codex default model"}))
+        "models": std::iter::once(json!({"value":"default","displayName":"Default","description":"Use Codex CLI's default model"}))
             .chain(models.iter().map(|model|json!({"value":model["model"],"displayName":model["displayName"],"description":model["description"]}))).collect::<Vec<_>>(),
         "efforts": efforts.efforts,
         "defaultEffort": efforts.default_effort,

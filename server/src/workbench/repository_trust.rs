@@ -89,7 +89,7 @@ impl TrustCheck {
             Self::Cleared(cleared) => Ok(cleared),
             Self::Ask(question) => Err(format!(
                 "{} runs commands of this repository that you have not trusted yet. Send a message in the chat to be asked about them.",
-                question.cli.about().name
+                question.cli.about().cli_name
             )),
         }
     }
@@ -154,7 +154,7 @@ pub fn free_of_code(cli: &dyn CliAdapter, folder: &Path) -> Result<PathBuf, Stri
     let folder = folder.canonicalize().map_err(|error| error.to_string())?;
     if let Support::Yes(code) = cli.project_code() {
         if let Some(file) = files_in(code, &folder, &checkout_of(&folder)).first() {
-            return Err(format!("{} would run commands from {}, so it was not started.", cli.about().name, file.path.display()));
+            return Err(format!("{} would run commands from {}, so it was not started.", cli.about().cli_name, file.path.display()));
         }
     }
     Ok(folder)
@@ -247,7 +247,7 @@ impl Question {
 
     /// The files, each with the commands that would run.
     fn text(&self) -> String {
-        let name = self.cli.about().name;
+        let name = self.cli.about().cli_name;
         let mut lines = vec![if self.trusted_before {
             format!("{name} runs these commands without asking. They are new since you trusted this repository.")
         } else {

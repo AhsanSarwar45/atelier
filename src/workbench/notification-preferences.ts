@@ -4,15 +4,28 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { tellAndroidApp } from '@/workbench/android-app';
 import { subscribeThisDevice, unsubscribeThisDevice } from '@/workbench/device-push';
+import { NEEDS_ACTION, OFF_BY_DEFAULT, UPDATES, wantedKinds } from '@/workbench/notification-kinds';
 
-export interface NotificationPreferences { needsAction: boolean; updates: boolean; device: boolean }
-export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = { needsAction: true, updates: true, device: false };
+export interface NotificationPreferences {
+  /** The kinds that are off (`notification-kinds.ts`). */
+  off: string[];
+  device: boolean;
+}
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = { off: OFF_BY_DEFAULT, device: false };
 const KEY = 'atelier.notification-preferences.v1';
 
 export function readNotificationPreferences(): NotificationPreferences {
   if (typeof window === 'undefined') return DEFAULT_NOTIFICATION_PREFERENCES;
-  try { return { ...DEFAULT_NOTIFICATION_PREFERENCES, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; }
+  try { return asPreferences(JSON.parse(localStorage.getItem(KEY) ?? '{}')); }
   catch { return DEFAULT_NOTIFICATION_PREFERENCES; }
+}
+
+/** A saved value, which from before there were kinds is two choices: `needsAction` and `updates`. */
+function asPreferences(saved: { off?: unknown; device?: unknown; needsAction?: unknown; updates?: unknown }): NotificationPreferences {
+  const device = saved.device === true;
+  if (Array.isArray(saved.off)) return { off: saved.off.filter((kind) => typeof kind === 'string'), device };
+  const disabled = [...(saved.needsAction === false ? NEEDS_ACTION : []), ...(saved.updates === false ? UPDATES : [])];
+  return { off: [...new Set([...OFF_BY_DEFAULT, ...disabled.map(({ kind }) => kind)])], device };
 }
 
 export function useNotificationPreferences() {
@@ -61,8 +74,7 @@ export async function disableDeviceNotifications(): Promise<void> {
  * Does nothing in a browser that was never subscribed.
  */
 export async function resendDevicePreferences(preferences: NotificationPreferences): Promise<void> {
-  const { needsAction, updates } = preferences;
-  if (tellAndroidApp({ type: 'preferences', needsAction, updates })) return;
+  if (tellAndroidApp({ type: 'preferences', ...wantedKinds(preferences.off) })) return;
   if (!preferences.device) return;
   await subscribeThisDevice(preferences).catch(() => undefined);
 }

@@ -121,7 +121,7 @@ pub fn write(
                 Scope::Account { .. } => "an account",
                 Scope::Project { .. } => "a project",
             };
-            format!("{} has no \"{layer}\" settings for {of}.", settings.page())
+            format!("There are no \"{layer}\" settings for {of}.")
         })?;
     if !writable {
         return Err(format!(
@@ -485,10 +485,6 @@ mod tests {
     const TOML: &Kept = &Kept(Format::Toml);
 
     impl Settings for Kept {
-        fn page(&self) -> &'static str {
-            "Made Up"
-        }
-
         fn pages(&self) -> &'static str {
             "{}"
         }
@@ -769,7 +765,7 @@ mod tests {
         assert!(!backup_of(&view.files[1].path).exists(), "a first write has nothing to back up");
         assert_eq!(
             write(JSON, &scope, nowhere, "own", &patch(json!({}))).unwrap_err(),
-            "Made Up has no \"own\" settings for a project."
+            "There are no \"own\" settings for a project."
         );
         assert!(read(JSON, &Scope::Project { path: "relative".into() }, nowhere).is_err());
     }

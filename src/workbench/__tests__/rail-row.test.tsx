@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatStateChip } from '@/workbench/chat-state-chip';
 import type { RestoreRow } from '@/workbench/protocol';
+import { providerList } from '@/workbench/provider-list';
 
 import { tagged } from './tagged';
 
@@ -90,7 +91,10 @@ function row(over: Partial<RestoreRow> = {}): RestoreRow {
 }
 
 async function freshSidebar() {
+  // The new modules start with no providers; a page has read them by now.
+  const known = providerList();
   vi.resetModules();
+  (await import('@/workbench/provider-list')).setProviderList(known);
   return (await import('@/workbench/chat-sidebar')).ChatSidebar;
 }
 
@@ -168,7 +172,7 @@ describe('a row on the restore rail', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
 
     expect(rows()[0].getAttribute('data-provider')).toBe('codex');
-    expect(rows()[0].querySelector('[aria-label="Codex"]')).not.toBeNull();
+    expect(rows()[0].querySelector('[aria-label="ChatGPT"]')).not.toBeNull();
   });
 
   it('says the word, what it is on and the clock, and cuts only the middle', async () => {

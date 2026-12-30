@@ -29,7 +29,7 @@ export interface AndroidAppStatus {
 
 export type AndroidAppMessage =
   | { type: 'status' | 'switch-server' | 'enable-notifications' | 'notification-settings' | 'allow-background' }
-  | { type: 'preferences'; needsAction: boolean; updates: boolean }
+  | { type: 'preferences'; needsAction: boolean; updates: boolean; off: string[] }
   /** A video, which moves into a window over other apps when the user leaves while it plays. `box` is where its image is on the page. */
   | { type: 'video'; playing: boolean; width: number; height: number; box?: { x: number; y: number; width: number; height: number } }
   | { type: 'download'; url: string; name: string };

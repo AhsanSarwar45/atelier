@@ -172,7 +172,7 @@ impl CliAdapter for Claude {
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {
-        let program = ask.program.ok_or("Claude is not installed.")?;
+        let program = ask.program.ok_or("Claude Code is not installed.")?;
         Ok(Launch {
             args: Vec::new(),
             env: vec![
@@ -336,10 +336,6 @@ impl Apis for Claude {
 }
 
 impl Settings for Claude {
-    fn page(&self) -> &'static str {
-        ABOUT.cli_name
-    }
-
     /// From Claude Code 2.1.268, read on 13 September 2026. A project cannot
     /// choose the modes `auto` and `bypassPermissions`: Claude honours them in
     /// the account's file only. `sandbox.allowUnsandboxedCommands` is on
@@ -387,7 +383,7 @@ impl Defaults for Claude {
                         .entry("permissions")
                         .or_insert_with(|| Value::Object(Map::new()))
                         .as_object_mut()
-                        .ok_or("Claude permissions setting is not an object")?,
+                        .ok_or("Claude Code permissions setting is not an object")?,
                     "defaultMode",
                 ),
                 "model" => (settings, "model"),

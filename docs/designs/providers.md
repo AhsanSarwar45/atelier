@@ -32,6 +32,21 @@ Three things hold the rule in place:
   both. This finds what a word search cannot: an assumption that every provider
   has accounts, a program or a usage limit.
 
+## Two names
+
+A provider has the name of its model family, and its program has the name its
+maker gives it. `About` holds both, and each text uses the one it is about.
+
+| Name | Used for | Examples |
+|---|---|---|
+| `name` | who the user chats with, chooses, signs in to and sees the usage of; the provider's settings pages, search and notices | Claude, ChatGPT, Gemini, DeepSeek |
+| `cli_name` | the program: installing, updating and storage, a program that is missing or does not respond, and what it does with a repository | Claude Code, Codex CLI, Antigravity CLI, DeepSeek Harness |
+
+Rows, accounts, links and folders store the `id`, so a name can change without
+touching them. A search and `--provider` take the id, either name or an alias.
+The check fails when an adapter writes "Codex" or "Antigravity" alone, because
+that is neither name.
+
 ## Asking the adapter
 
 A capability is a `Support`: `Yes` with the trait that does it, or `No` with a

@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{kept, DeepSeek, ABOUT};
+use super::{kept, DeepSeek};
 use crate::provider_cli::capabilities::Settings;
 use crate::provider_cli::files::{Format, SettingsFile, SettingsOf};
 
@@ -14,10 +14,6 @@ pub(super) fn file(account: &Path) -> PathBuf {
 }
 
 impl Settings for DeepSeek {
-    fn page(&self) -> &'static str {
-        ABOUT.cli_name
-    }
-
     fn pages(&self) -> &'static str {
         include_str!("settings.json")
     }

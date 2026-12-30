@@ -18,7 +18,7 @@
 
 ## Зачем
 
-Claude Code и Codex хорошо делают саму работу и плохо — всё, что вокруг неё.
+Claude, ChatGPT, Gemini и DeepSeek хорошо делают саму работу и плохо — всё, что вокруг неё.
 Запустите три таких агента в трёх терминалах, и вы не увидите, какой из них
 ждёт вас, что каждый изменил и проверял ли кто-нибудь того, кто говорит, что
 закончил.
@@ -33,7 +33,8 @@ Atelier управляет агентом, которого вы уже уста
 
 ## Возможности
 
-- **Чат с агентами** — Claude Code, Codex CLI и локальные модели через Goose.
+- **Чат с агентами** — Claude, ChatGPT, Gemini и DeepSeek через Claude Code,
+  Codex CLI, Antigravity CLI и DeepSeek Harness. Локальные модели работают через Goose.
   Чаты переживают закрытый браузер, а начатые в терминале тоже подхватываются
 - **Задачи** — у каждого проекта есть вкладка Tasks, а каждый чат держит свои
   задачи. У задачи есть тип (bug, feature, UI change, optimization и другие),
@@ -63,7 +64,8 @@ Macchiato, Mocha) доступны в переключателе тем.
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS, Radix UI, dnd-kit
 - **Backend**: Rust (Axum), SQLite
-- **Агенты**: Claude Code, Codex CLI и Goose через Agent Client Protocol
+- **Агенты**: Claude (Claude Code), ChatGPT (Codex CLI), Gemini (Antigravity CLI),
+  DeepSeek (DeepSeek Harness) и локальные модели (Goose) через Agent Client Protocol
 - **Сборка**: Статический экспорт, встроенный в Rust-бинарник через rust-embed
 
 ## Установка
@@ -81,7 +83,8 @@ cd my-project && atelier init                # сделать папку про�
 ### Требования
 
 - [Git](https://git-scm.com/) — через него Atelier читает и пишет ваш проект
-- Claude Code или Codex CLI, установленные и с выполненным входом, для чата
+- Claude Code, Codex CLI или Antigravity CLI, установленные и с выполненным
+  входом, для чата
 
 Чат, протоколы провайдеров, задачи, hooks и настройка проектов работают внутри
 бинарника Atelier. Python, Node.js и npm не нужны для запуска и не входят в

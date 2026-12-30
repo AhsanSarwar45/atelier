@@ -101,7 +101,7 @@ describe('a tray row', () => {
 
     const said = screen.getAllByTestId('tray-when').map((it) => it.textContent);
     expect(said).toEqual([whenItAppeared(thisMorning()), whenItAppeared(aFortnightAgo())]);
-    // A row under "other updates" is timed too. Both kinds sit in the same
+    // A row under "updates" is timed too. Both kinds sit in the same
     // tray, and a reader comparing two of them needs the same fact on each.
     expect(said[1]).not.toBe(said[0]);
   });

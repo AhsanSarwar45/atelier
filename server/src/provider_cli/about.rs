@@ -5,12 +5,14 @@ use serde::Serialize;
 pub struct About {
     /// What rows, settings and folders store. It never changes.
     pub id: &'static str,
-    /// The name on the screen and in a message.
+    /// The family of its models: the name of who a person chats with, picks,
+    /// signs in to and sees the usage of.
     pub name: &'static str,
     /// What a sentence calls whoever answers: "a chat with …", "switched to
     /// …".
     pub spoken: &'static str,
-    /// The name of its program, as its maker writes it.
+    /// The name of its program, as its maker writes it: what is installed,
+    /// started, updated and missing.
     pub cli_name: &'static str,
     /// `None` when Atelier ships everything the provider runs on.
     pub program: Option<Program>,

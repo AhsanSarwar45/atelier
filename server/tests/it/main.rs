@@ -104,6 +104,7 @@ mod phone_app;
 mod pins_by_importance;
 mod questions_after_stop;
 mod provider_model_default;
+mod provider_names;
 mod provider_model_lists;
 mod provider_updates;
 mod transcript_timestamps;

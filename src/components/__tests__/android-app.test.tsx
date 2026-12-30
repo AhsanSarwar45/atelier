@@ -188,8 +188,9 @@ describe('notification settings inside the Android app', () => {
   it('tells the app which notifications are wanted', async () => {
     const sent = insideTheApp();
     render(<NotificationSettings />);
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Other updates/ }));
-    expect(sent).toContainEqual({ type: 'preferences', needsAction: true, updates: false });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Finished responses' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'High-scoring videos' }));
+    expect(sent).toContainEqual({ type: 'preferences', needsAction: true, updates: false, off: ['worker', 'finished', 'video'] });
   });
 
 });

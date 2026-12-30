@@ -11,6 +11,7 @@
  */
 
 import { request } from '@/lib/api';
+import { wantedKinds } from '@/workbench/notification-kinds';
 import type { NotificationPreferences } from '@/workbench/notification-preferences';
 
 /** What the server stores to be able to reach one browser on one device. */
@@ -20,6 +21,8 @@ export interface PushRegistration {
   auth: string;
   needsAction: boolean;
   updates: boolean;
+  /** The kinds that are off. */
+  off: string[];
 }
 
 /**
@@ -84,8 +87,7 @@ export async function subscribeThisDevice(preferences: NotificationPreferences):
   const body: PushRegistration = {
     endpoint: subscription.endpoint,
     ...keysOf(subscription),
-    needsAction: preferences.needsAction,
-    updates: preferences.updates,
+    ...wantedKinds(preferences.off),
   };
   const stored = await request('/api/push/subscribe', {
     method: 'POST',

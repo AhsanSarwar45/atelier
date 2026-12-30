@@ -44,7 +44,6 @@ function whatItSays(row: Notification, live: Map<string, string | null>): string
 function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  const { preferences } = useNotificationPreferences();
   // What the stream knows about a chat that the row cannot carry: the tool it
   // is asking to run, the message its error came with.
   const sessions = useLiveSessions();
@@ -53,12 +52,8 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
     [sessions],
   );
 
-  // Which kinds the user wants to hear about is still their own browser's
-  // business — it is a setting, not a fact about the chats.
-  const waiting = preferences.needsAction ? rows.filter((row) => row.needsAction) : [];
-  const updates = preferences.updates ? rows.filter((row) => !row.needsAction) : [];
-
-  if (!waiting.length && !updates.length) return null;
+  const waiting = rows.filter((row) => row.needsAction);
+  const updates = rows.filter((row) => !row.needsAction);
 
   return (
     /*
@@ -190,7 +185,7 @@ function WaitingTray({ rows, clear }: { rows: Notification[]; clear: () => void 
             </div>
           </Row>
         ))}
-        {updates.length > 0 && <div className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-t-muted">Other updates</div>}
+        {updates.length > 0 && <div className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-t-muted">Updates</div>}
         {updates.map((row) => (
           <Row key={row.key} ruled data-testid="tray-row" data-notification-type="update" onClick={() => { setOpen(false); router.push(row.href); }}>
             <div className="flex items-baseline gap-2">
@@ -224,6 +219,9 @@ export function WorkbenchStatus() {
   const { notifications, loaded, clear } = useNotifications();
   const { preferences } = useNotificationPreferences();
   const unheard = useAlreadyToldThisPage();
+  // Which kinds the user wants to hear about is still their own browser's
+  // business — it is a setting, not a fact about the chats.
+  const wanted = useMemo(() => notifications.filter((row) => !preferences.off.includes(row.kind)), [notifications, preferences.off]);
 
   useEffect(() => {
     // Nothing is news until the server has actually answered: the empty list
@@ -238,7 +236,7 @@ export function WorkbenchStatus() {
       return;
     }
     for (const row of unheard(notifications)) {
-      if (row.needsAction ? preferences.needsAction : preferences.updates) {
+      if (!preferences.off.includes(row.kind)) {
         // An item carries the tag its push from the server does, so the two
         // replace each other rather than the chat's own notification.
         if (row.item) void showDeviceNotification(row.name, row.says, row.href, `waiting:${row.item}`);
@@ -253,7 +251,7 @@ export function WorkbenchStatus() {
     // project menu's dots; the project's name is what gives way now, truncated
     // by its own `truncate` (bw-weih.10).
     <div data-testid="workbench-globals" className="flex flex-1 items-center justify-end gap-3">
-      {notifications.length > 0 && <WaitingTray rows={notifications} clear={() => void clear()} />}
+      {wanted.length > 0 && <WaitingTray rows={wanted} clear={() => void clear(wanted)} />}
     </div>
   );
 }

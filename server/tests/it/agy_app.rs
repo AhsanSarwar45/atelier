@@ -45,8 +45,8 @@ pub(crate) async fn app_with(prepare: impl FnOnce(&Path)) -> App {
     let app = any_app(prepare).await;
     let offered = app.command(json!({"type": "providers.list"})).await;
     assert!(
-        offered["providers"].as_array().unwrap().iter().any(|provider| provider["name"] == "Antigravity"),
-        "Atelier offers no provider named Antigravity"
+        offered["providers"].as_array().unwrap().iter().any(|provider| provider["provider"] == PROVIDER),
+        "Atelier does not offer the provider {PROVIDER}"
     );
     app
 }

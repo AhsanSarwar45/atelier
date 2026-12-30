@@ -14,6 +14,8 @@
 
 import type { ReactNode } from 'react';
 
+import { NEEDS_ACTION, UPDATES } from '@/workbench/notification-kinds';
+
 export interface SettingEntry {
   label: string;
   /** Other words the search finds it by. */
@@ -82,8 +84,7 @@ const APP_BEFORE: SettingsPageDef[] = [
     group: 'App',
     words: 'alerts',
     settings: [
-      { label: 'Needs action', words: 'approval question alert sound' },
-      { label: 'Other updates', words: 'finished failed alert sound' },
+      ...[...NEEDS_ACTION, ...UPDATES].map(({ label, words }) => ({ label, words })),
       { label: 'Device notifications', words: 'push browser permission' },
       { label: 'Test notification', words: 'send push phone mobile' },
     ],

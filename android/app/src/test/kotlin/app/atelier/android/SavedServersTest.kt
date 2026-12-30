@@ -66,4 +66,21 @@ class SavedServersTest {
         assertEquals("2026-12-29T10:00:00Z", servers().lastHeard(home))
         assertNull(servers().lastHeard(work))
     }
+
+    @Test
+    fun `each server keeps the notification kinds that are off`() {
+        assertEquals("needsAction=true&updates=true", servers().wants(home).query)
+        servers().choose(home, Wants(needsAction = true, updates = false, off = listOf("finished", "root-access")))
+        assertEquals("needsAction=true&updates=false&off=finished%2Croot-access", servers().wants(home).query)
+        assertEquals("needsAction=true&updates=true", servers().wants(work).query)
+        // Every kind on is a choice too: the server leaves worker requests off otherwise.
+        servers().choose(home, Wants(needsAction = true, updates = true, off = emptyList()))
+        assertEquals("needsAction=true&updates=true&off=", servers().wants(home).query)
+    }
+
+    @Test
+    fun `a choice from before there were kinds is kept`() {
+        stored["off $home"] = "updates"
+        assertEquals("needsAction=true&updates=false", servers().wants(home).query)
+    }
 }
