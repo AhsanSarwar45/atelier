@@ -55,13 +55,13 @@ describe('the browser session cache', () => {
     first.unmount();
 
     act(() => sidebarEvent({
-      type: 'message.started', sessionId: 'cache-background', seq: 4, at: '', messageId: 'm2', role: 'assistant',
+      type: 'message.started', sessionId: 'cache-background', seq: 5, at: '', messageId: 'm2', role: 'assistant',
     }));
     const reopened = renderHook(() => useSession('cache-background'));
     expect(reopened.result.current.items.map(item => item.id)).toEqual(['m1']);
     expect(reopened.result.current.lastSeq).toBe(3);
     act(() => listener!.snapshot(JSON.stringify({
-      ...opened, items: [...opened.items, { ...opened.items[0], id: 'm2' }], lastSeq: 4,
+      ...opened, items: [...opened.items, { ...opened.items[0], id: 'm2' }], lastSeq: 5,
     })));
     expect(reopened.result.current.items.map(item => item.id)).toEqual(['m1', 'm2']);
   });
@@ -148,4 +148,27 @@ describe('the browser session cache', () => {
     expect(result.current.items).toHaveLength(1);
     expect(result.current.items[0]?.kind === 'message' && result.current.items[0].text).toBe('once');
   });
+});
+
+it('reports catch-up until a cached transcript is confirmed', () => {
+  const first = renderHook(() => useSession('refresh-status'));
+  act(() => listener!.snapshot(JSON.stringify(opened)));
+  first.unmount();
+  const next = renderHook(() => useSession('refresh-status'));
+  expect(next.result.current.items[0]?.id).toBe('m1');
+  expect(next.result.current).toMatchObject({ catchingUp: true });
+  act(() => listener!.snapshot(JSON.stringify(opened)));
+  expect(next.result.current).toMatchObject({ catchingUp: false });
+});
+
+it('shows a contiguous background update before the next snapshot', () => {
+  renderHook(useLiveSessions);
+  const first = renderHook(() => useSession('recent-chat'));
+  act(() => listener!.snapshot(JSON.stringify(opened)));
+  first.unmount();
+  act(() => sidebarEvent({
+    type: 'message.started', sessionId: 'recent-chat', seq: 4, at: '', messageId: 'm2', role: 'assistant',
+  }));
+  const next = renderHook(() => useSession('recent-chat'));
+  expect(next.result.current.items.map(item => item.id)).toEqual(['m1', 'm2']);
 });

@@ -456,3 +456,23 @@ describe('when the stream has been away', () => {
     expect(restores(), 'opening the tab fetched the list twice').toHaveLength(1);
   });
 });
+
+it('shows loading chats while the first project list is pending', async () => {
+  const ChatSidebar = await freshSidebar();
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  render(<ChatSidebar projectId={PROJECT} projectPath={PATH} openSessionId={null} onOpen={() => {}} />);
+  expect(screen.queryByText(/loading chats/i)).toBeTruthy();
+});
+
+it('restores the selected project immediately during refresh', async () => {
+  const ChatSidebar = await freshSidebar();
+  list = [row()];
+  const sidebar = (id: string) => <ChatSidebar key={id} projectId={id} projectPath={'/' + id} openSessionId={null} onOpen={() => {}} />;
+  const view = render(sidebar(PROJECT));
+  await screen.findByTestId('row-name');
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+  view.rerender(sidebar('other'));
+  expect(screen.queryByTestId('row-name')).toBeNull();
+  view.rerender(sidebar(PROJECT));
+  expect(screen.queryByTestId('row-name')?.textContent).toContain('An older chat');
+});

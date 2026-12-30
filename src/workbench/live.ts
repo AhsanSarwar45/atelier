@@ -15,6 +15,7 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 
+import { backgroundEvent } from '@/workbench/background-events';
 import { chatState, counting, type ChatState, type ExternalSession } from '@/workbench/chat-state';
 import { onWorkbench } from '@/workbench/live-wire';
 import { NOTHING_KNOWN, type PlanUsage } from '@/workbench/plan-usage';
@@ -516,6 +517,7 @@ function absorb(frame: WatchFrame): void {
     return;
   }
   const e = frame.event;
+  backgroundEvent(e);
   // A session started while we were watching is not in the snapshot; it joins
   // the list on the first event that says what it is.
   if (e.type === 'session.started' && !sessions.some((s) => s.id === e.sessionId)) {

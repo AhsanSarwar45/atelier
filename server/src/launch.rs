@@ -305,8 +305,7 @@ const ENDS_WITHIN: Duration = Duration::from_secs(1);
 /// The last of what an agent wrote on stderr, kept to explain a failure.
 const STDERR_KEPT: usize = 64 * 1024;
 
-/// An agent reached over the agent client protocol. Its process starts when
-/// the connection is made and ends with it.
+/// An ACP command. Interactive launches can start the process before connecting.
 pub struct AcpAgent {
     command: tokio::process::Command,
     process: AgentProcess,
@@ -400,9 +399,24 @@ async fn write_line(
     }
 }
 
+pub(crate) struct StartedAgent(std::io::Result<Running>);
+
+impl AcpAgent {
+    // Running owns the process group even if setup is cancelled before connect.
+    pub(crate) fn start(self) -> StartedAgent {
+        StartedAgent(Running::start(self.command, self.process))
+    }
+}
+
 impl ConnectTo<Client> for AcpAgent {
     async fn connect_to(self, client: impl ConnectTo<agent_client_protocol::Agent>) -> Result<(), Error> {
-        let mut agent = Running::start(self.command, self.process).map_err(Error::into_internal_error)?;
+        self.start().connect_to(client).await
+    }
+}
+
+impl ConnectTo<Client> for StartedAgent {
+    async fn connect_to(self, client: impl ConnectTo<agent_client_protocol::Agent>) -> Result<(), Error> {
+        let mut agent = self.0.map_err(Error::into_internal_error)?;
         let not_open = || internal_error("The agent's input and output could not be opened");
         let stdin = agent.child.stdin.take().ok_or_else(not_open)?;
         let stdout = agent.child.stdout.take().ok_or_else(not_open)?;

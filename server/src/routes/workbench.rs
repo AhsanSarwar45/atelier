@@ -1453,6 +1453,7 @@ async fn chat_name_preview(
 
 #[derive(Deserialize)]
 struct RestoreQuery {
+    metadata: Option<String>,
     project: Option<String>,
     path: Option<String>,
     all: Option<String>,
@@ -1972,7 +1973,13 @@ async fn restore(
     // (bw-t26l.22).
     if query.local.is_some() {
         let lately = state.holds_lately().await;
-        let checkouts = checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await;
+        // The sidebar requests complete Git metadata separately. Even a
+        // single slow worktree must not delay the first list of saved chats.
+        let checkouts = if query.metadata.as_deref() == Some("0") {
+            HashMap::new()
+        } else {
+            checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await
+        };
         let mut rows: Vec<Value> = sessions
             .into_iter()
             .map(|session| restore_row(session, &lately, &checkouts))
@@ -4507,7 +4514,7 @@ mod tests {
                 .insert("/work/project".to_string(), (std::time::Instant::now(), listed.clone()));
             restore(
                 State(state.clone()),
-                Query(RestoreQuery { project: Some("p".into()), path: Some("/work/project".into()), all: None, local: None }),
+                Query(RestoreQuery { metadata: None, project: Some("p".into()), path: Some("/work/project".into()), all: None, local: None }),
             )
             .await
             .unwrap_or_else(|_| panic!("the chat list failed"));
