@@ -5135,15 +5135,14 @@ mod tests {
         assert_eq!((&status["state"], &status["label"]), (&json!("dormant"), &json!("Closed")));
     }
 
-    /// Reading a new local chat by address does not put it to sleep.
+    /// Reading a new local chat by address changes nothing about it.
     ///
     /// Starting a chat navigates straight to it, so this read happens within a
     /// breath of the chat being made. A local chat waiting to be told its
-    /// model has no driver on purpose, and judging it on the driver alone
-    /// filed it as closed — after which the sidebar dropped it, because the
-    /// live half of that list keeps only what is awake (bw-u6cl.2).
+    /// model has no process, so it is closed, and reading it starts nothing
+    /// and writes no status event (bw-u6cl.2).
     #[tokio::test]
-    async fn reading_a_new_local_chat_by_address_leaves_it_awake() {
+    async fn reading_a_new_local_chat_by_address_changes_nothing() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::fixture(&root);
         database
@@ -5197,7 +5196,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(session.state, "idle");
+        assert_eq!(session.state, "dormant");
         assert!(!registry.has_driver("waiting").await);
         assert!(
             !database
@@ -5209,7 +5208,7 @@ mod tests {
                     |event| event.kind == crate::workbench::protocol::EventKind::SessionState
                         && event.fields["state"] == "dormant"
                 ),
-            "reading a chat that is waiting for its model must not file it as asleep"
+            "reading a chat that is waiting for its model must not write a status event"
         );
     }
 
@@ -5284,7 +5283,7 @@ mod tests {
         let (another, _requests) = Driver::starting();
         registry.drivers.write().await.insert("another".into(), another);
 
-        let ready_events = |id: &'static str| {
+        let status_events = |id: &'static str| {
             let database = database.clone();
             async move {
                 database
@@ -5309,13 +5308,12 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            ready_events("working").await,
-            vec!["idle".to_string()],
+            status_events("working").await,
+            vec!["dormant".to_string()],
             "a driverless cached running state must not pretend that a turn exists"
         );
-        // And a chat at rest is still told it is ready, which is what this
-        // write is for.
-        assert_eq!(ready_events("resting").await, vec!["idle"]);
+        // And a chat whose saved state is idle has no process either.
+        assert_eq!(status_events("resting").await, vec!["dormant"]);
     }
 
     #[tokio::test]
