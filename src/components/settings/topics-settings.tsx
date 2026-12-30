@@ -15,16 +15,8 @@ import { useRouter } from 'next/navigation';
 
 import { ArrowLeft, BookMarked, GitMerge, Plus, Save, Trash2 } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
@@ -281,56 +273,41 @@ function TopicPage({ projectId, topic, topics, onChanged, onBack }: {
         </section>
       )}
 
-      <AlertDialog open={asking === 'delete'} onOpenChange={(next) => !next && setAsking(null)}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete this topic?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {topic?.name} and its {counted(topic?.entries ?? 0, 'entry', 'entries')} will be deleted, and chats will no longer be attached to it. This can&apos;t be undone.
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void run(async () => {
-                await ask({ action: 'topic.delete', project: projectId, topic: topic!.slug });
-                return null;
-              })}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={asking === 'delete'}
+        onOpenChange={() => setAsking(null)}
+        title="Delete this topic?"
+        description={`${topic?.name} and its ${counted(topic?.entries ?? 0, 'entry', 'entries')} will be deleted, and chats will no longer be attached to it. This can’t be undone.`}
+        action="Delete"
+        onConfirm={() => void run(async () => {
+          await ask({ action: 'topic.delete', project: projectId, topic: topic!.slug });
+          return null;
+        })}
+      />
 
-      <AlertDialog open={asking === 'merge'} onOpenChange={(next) => !next && setAsking(null)}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Merge {topic?.name} into another topic</AlertDialogTitle>
-          <AlertDialogDescription>
-            Its entries move to the end of the topic you pick, and its chats are attached there instead. {topic?.name} is then removed.
-          </AlertDialogDescription>
-          <Select value={into} onValueChange={setInto}>
-            <SelectTrigger aria-label="Merge into" className="w-full">
-              <SelectValue placeholder="Choose a topic" />
-            </SelectTrigger>
-            <SelectContent>
-              {others.map((t) => (
-                <SelectItem key={t.slug} value={t.slug}>{t.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={!into}
-              onClick={() => void run(async () => {
-                await ask({ action: 'topic.merge', project: projectId, topic: topic!.slug, into });
-                return into;
-              })}
-            >
-              {mergeName ? `Merge into ${mergeName}` : 'Merge'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={asking === 'merge'}
+        onOpenChange={() => setAsking(null)}
+        title={`Merge ${topic?.name} into another topic`}
+        description={`Its entries move to the end of the topic you pick, and its chats are attached there instead. ${topic?.name} is then removed.`}
+        action={mergeName ? `Merge into ${mergeName}` : 'Merge'}
+        disabled={!into}
+        onConfirm={() => void run(async () => {
+          await ask({ action: 'topic.merge', project: projectId, topic: topic!.slug, into });
+          return into;
+        })}
+      >
+        <Select value={into} onValueChange={setInto}>
+          <SelectTrigger aria-label="Merge into" className="w-full">
+            <SelectValue placeholder="Choose a topic" />
+          </SelectTrigger>
+          <SelectContent>
+            {others.map((t) => (
+              <SelectItem key={t.slug} value={t.slug}>{t.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </ConfirmDialog>
     </div>
   );
 }

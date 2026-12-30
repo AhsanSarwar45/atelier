@@ -47,19 +47,10 @@ import {
 } from 'lucide-react';
 
 import { ToolButton } from '@/components/shell';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
@@ -1609,45 +1600,21 @@ export function GitView({
           agrees is the only red one in it. Keep is the way out and does nothing
           at all; so is Escape. It is the library's confirmation window, so a
           press on the dim behind it does not count as an answer. */}
-      <AlertDialog
+      <ConfirmDialog
         open={asking !== null}
-        onOpenChange={(wanted) => {
-          if (!wanted) setAsking(null);
+        onOpenChange={() => setAsking(null)}
+        title={asking?.verb}
+        description={asking?.said}
+        action={asking?.verb}
+        disabled={busy}
+        testIds={{ dialog: 'git-confirm-dialog', cancel: 'git-confirm-cancel', action: 'git-confirm' }}
+        onConfirm={() => {
+          if (!asking) return;
+          const { run, told } = asking;
+          setAsking(null);
+          void act(told, () => run());
         }}
-      >
-        {asking && (
-          <AlertDialogContent
-            className="w-[90vw] gap-3 border-b-default bg-surface-raised sm:max-w-md"
-            data-testid="git-confirm-dialog"
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle className="text-base text-t-primary">{asking.verb}</AlertDialogTitle>
-              <AlertDialogDescription className="break-words">{asking.said}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="gap-2">
-              <AlertDialogCancel
-                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-                disabled={busy}
-                data-testid="git-confirm-cancel"
-              >
-                Cancel
-              </AlertDialogCancel>
-              <AlertDialogAction
-                className={buttonVariants({ variant: 'destructive', size: 'sm' })}
-                disabled={busy}
-                data-testid="git-confirm"
-                onClick={() => {
-                  const { run, told } = asking;
-                  setAsking(null);
-                  void act(told, () => run());
-                }}
-              >
-                {asking.verb}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        )}
-      </AlertDialog>
+      />
 
       {fault && (
         <div className="px-3 py-2">

@@ -3,8 +3,8 @@
 
 import { useState } from 'react';
 
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Textarea } from '@/components/ui/textarea';
@@ -30,23 +30,17 @@ export function AccountRows() {
         <Named key={site} name={`${SITE[site]} account`} description={USE[site]}>
           <span className="text-sm text-t-tertiary">{data[site].added ? 'Connected' : 'Not connected'}</span>
           {data[site].added ? (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
+            <ConfirmDialog
+              trigger={
                 <Button variant="outline" size="sm">
                   Disconnect
                 </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Disconnect the {SITE[site]} account?</AlertDialogTitle>
-                  <AlertDialogDescription>Its cookies are deleted from this computer.</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => disconnect(site)}>Disconnect</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+              }
+              title={`Disconnect the ${SITE[site]} account?`}
+              description="Its cookies are deleted from this computer."
+              action="Disconnect"
+              onConfirm={() => disconnect(site)}
+            />
           ) : (
             <Button variant="outline" size="sm" onClick={() => setConnecting(site)}>
               Connect

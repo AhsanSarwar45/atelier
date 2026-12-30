@@ -11,8 +11,8 @@ import dynamic from 'next/dynamic';
 import { PageTabs } from '@/components/settings/page-tabs';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { appPages } from '@/components/settings/settings-map';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Switch } from '@/components/ui/switch';
@@ -129,24 +129,16 @@ function EnableDialog({ state, busy, failed, onClose, onEnable }: { state: Switc
 
 function DeleteData({ data, busy, onDelete }: { data: SwitchState['data']; busy: boolean; onDelete: () => void }) {
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
+    <ConfirmDialog
+      trigger={
         <Button variant="outline" size="sm" disabled={busy}>
           Delete data
         </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete Sift’s data?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {size(data.bytes)} and {count(data.chats, 'chat')} are deleted. This can’t be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onDelete}>Delete</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      title="Delete Sift’s data?"
+      description={`${size(data.bytes)} and ${count(data.chats, 'chat')} are deleted. This can’t be undone.`}
+      action="Delete"
+      onConfirm={onDelete}
+    />
   );
 }

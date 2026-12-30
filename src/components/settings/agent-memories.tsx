@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Brain, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { Textarea } from '@/components/ui/textarea';
@@ -126,12 +126,15 @@ export function AgentMemories({ projectPath, onChange, onOpenChange }: { project
     {error && <Panel role="alert" tone="danger" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => confirmClose(() => { closeDraft(); void load(); })}>Reload</Button></Panel>}
     {notice && <p role="status" className="text-sm text-t-secondary">{notice}</p>}
     <MasterDetail label="Memories" open={opened} list={list} detail={detail} />
-    <AlertDialog open={!!deleting} onOpenChange={open => { if (!open && !saving) setDeleting(undefined); }}>
-      <AlertDialogContent>
-        <AlertDialogTitle>Delete memory {deleting?.id}?</AlertDialogTitle>
-        <AlertDialogDescription>{projectPath ? 'It will be removed from this project.' : 'It will be removed from all projects.'} This can’t be undone.</AlertDialogDescription>
-        <AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><Button variant="destructive" disabled={saving} onClick={() => deleting && void send('DELETE', { scope: deleting.scope, id: deleting.id, revision: deleting.revision }, `Deleted ${deleting.id}.`)}>{saving ? 'Deleting…' : 'Delete'}</Button></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={!!deleting}
+      onOpenChange={() => setDeleting(undefined)}
+      title={`Delete memory ${deleting?.id}?`}
+      description={`${projectPath ? 'It will be removed from this project.' : 'It will be removed from all projects.'} This can’t be undone.`}
+      action={saving ? 'Deleting…' : 'Delete'}
+      busy={saving}
+      keepOpen
+      onConfirm={() => deleting && void send('DELETE', { scope: deleting.scope, id: deleting.id, revision: deleting.revision }, `Deleted ${deleting.id}.`)}
+    />
   </section>;
 }
