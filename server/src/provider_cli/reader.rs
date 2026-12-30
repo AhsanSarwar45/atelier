@@ -121,6 +121,8 @@ pub struct Said {
     pub turn: Option<Turn>,
     pub standing: Option<Standing>,
     pub note: Option<Note>,
+    /// The model's server did not answer and is asked again.
+    pub retrying: bool,
     /// Something went wrong while the turn goes on, or between two turns.
     pub failure: Option<Failure>,
     /// The models among these options are not the ones the chat offers.

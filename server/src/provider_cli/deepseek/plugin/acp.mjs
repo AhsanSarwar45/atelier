@@ -92,7 +92,7 @@ export async function chats(ctx) {
   });
   ctx.on('tools/execute', (exec, next) => {
     const one = exec.agent && at(exec.agent.session);
-    return one ? one.thread.stoppable(exec, next) : next();
+    return one ? one.thread.runs(exec, next) : next();
   });
   on('agent/status', ({ agent, status }) => open.get(agent.session.id)?.status(status));
   on('agent/inbox/claimed', ({ agent, message, turn }) => open.get(agent.session.id)?.claimed({ message, turn }));

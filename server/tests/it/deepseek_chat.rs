@@ -416,6 +416,61 @@ async fn a_command_left_running_is_stopped_from_its_row() {
     assert_eq!((rows.len(), &rows[0]["state"]), (1, &json!("stopped")), "{rows:?}");
 }
 
+/// The call is over long before the command is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_left_running_shows_what_it_prints_and_how_it_ends() {
+    let app = app().await;
+    for scene in ["LEAVE", "OUTLAST"] {
+        let mut chat = app.chat().await;
+        chat.send(&format!("SCENE-{scene} echo early; sleep 3; echo late; exit 3")).await;
+        chat.event("agent.started").await;
+        let ran = async || {
+            let drawn = app.drawn(&chat.id).await;
+            let call = drawn["items"].as_array().unwrap().iter().find(|item| item["terminal"].is_object()).cloned().unwrap_or_default();
+            let run = &call["terminal"];
+            (run["output"].as_str().unwrap_or_default().trim().to_string(), run["running"].clone(), run["exitCode"].clone(), run["command"].clone())
+        };
+        let command = json!("echo early; sleep 3; echo late; exit 3");
+        eventually("what it printed so far", async || ran().await == ("early".into(), json!(true), Value::Null, command.clone())).await;
+        eventually("the chat's own answer", async || chat.answers().await == ["It runs on.", "It has ended."]).await;
+        assert_eq!(ran().await, ("early\nlate".into(), json!(false), json!(3), command), "{scene}");
+        let rows = drawn_rows(&app, &chat.id).await;
+        assert_eq!((rows.len(), &rows[0]["state"], &rows[0]["result"]), (1, &json!("failed"), &json!("exit code: 3")), "{rows:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_that_the_model_did_not_describe_runs() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-BARE echo ran >> bare.txt").await;
+    let turn = chat.rest().await;
+    assert_eq!(std::fs::read_to_string(app.work().join("bare.txt")).unwrap_or_default(), "ran\nran\n", "{turn:?}");
+    assert!(of_type(&turn, "tool.completed").iter().all(|call| call["ok"] == true), "{turn:?}");
+}
+
+/// Then the model works on by itself, round after round.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goal_that_the_model_sets_itself_is_told_and_so_is_its_end() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-GOAL").await;
+    // The program looks at the limit once the agent rests, so either can be told first.
+    let (mut told, mut rests) = (Vec::new(), false);
+    chat.until("the end of the goal and of the turn", |event| {
+        match event["type"].as_str().unwrap_or_default() {
+            "notice" => told.push(event["text"].as_str().unwrap().to_string()),
+            "session.state" => rests = event["state"] == "idle",
+            _ => {}
+        }
+        (rests && told.len() == 2).then_some(())
+    }).await;
+    assert_eq!(told, ["Goal set: SCENE-ROUND of the notes", "Goal blocked: Goal reached its configured limit of 1 rounds."]);
+    chat.send("/goal clear").await;
+    let turn = chat.rest().await;
+    assert!(text(&turn).contains("cleared") && of_type(&turn, "notice").is_empty(), "the command says so itself: {turn:?}");
+}
+
 /// The script of a workflow would go on with its next agent, and the program
 /// starts a turn of its own when something in the background ends.
 #[tokio::test(flavor = "multi_thread")]
@@ -850,8 +905,12 @@ async fn a_busy_service_is_tried_again() {
     app.service.fail(2, 503);
     let mut chat = app.chat().await;
     chat.send("SCENE-HELLO").await;
-    assert_eq!(text(&chat.rest().await), HELLO);
-    assert_eq!(app.service.heard("HELLO").len(), 3);
+    let turn = chat.rest().await;
+    assert_eq!((text(&turn).as_str(), app.service.heard("HELLO").len()), (HELLO, 3));
+    let states: Vec<_> = of_type(&turn, "session.state").iter().map(|event| event["label"].clone()).collect();
+    let retrying = states.iter().rposition(|label| label == "Retrying").unwrap_or_else(|| panic!("the chat says what it waits for: {states:?}"));
+    assert!(retrying + 2 < states.len(), "and says so no more once the answer comes: {states:?}");
+    assert!(of_type(&turn, "provider.message").is_empty(), "nothing about it stays in the chat: {turn:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

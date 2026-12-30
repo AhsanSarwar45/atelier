@@ -5,14 +5,15 @@ import { randomUUID } from 'node:crypto';
 
 import { shown } from './content.mjs';
 import { words } from './dsh.mjs';
-import { checklist, described, diffs, HELPERS, input, isCommand, PLAN, printed, title, TODO, tool, wentWrong, WORKFLOW } from './tools.mjs';
+import { checklist, described, diffs, HELPERS, input, isCommand, PLAN, printed, purpose, title, TODO, tool, wentWrong, WORKFLOW } from './tools.mjs';
 import { added, NO_USAGE } from './usage.mjs';
 import { Workflow } from './workflow.mjs';
 
 /** The most of a command's output that is sent. The end of it matters most. */
 const OUTPUT = 200_000;
-/** How often a running command's output is sent, in milliseconds. */
+/** How often a running command's output is sent, in milliseconds, and that of one left running. */
 const PACE = 200;
+const SLOW_PACE = 2000;
 
 /** An update or a call of a workflow's agent, which `place` names. */
 export const placed = (update, place) =>
@@ -158,9 +159,13 @@ export class Thread {
     if (isCommand(call)) this.chat.jobs.set(jobId, { call, thread: this });
   }
 
-  /** A workflow that its call waits for can be stopped alone: `next` runs the call. */
-  async stoppable(exec, next) {
+  /**
+   * `next` runs a call. dsh refuses a command that the model did not describe,
+   * and a workflow that its call waits for can be stopped alone.
+   */
+  async runs(exec, next) {
     const call = this.calls.get(exec.callId);
+    if (call && isCommand(call)) exec.arguments = { ...exec.arguments, description: purpose(call.input) };
     if (call?.name !== WORKFLOW) return next();
     const { signal } = exec;
     call.stop = new AbortController();
@@ -172,16 +177,33 @@ export class Thread {
     }
   }
 
-  /** The output of a running command so far, at most every `PACE`. */
+  /** What a job of this agent printed since the last time. */
+  reads(call) {
+    const { chunks, next } = this.chat.ctx.jobs.readAt(call.job, call.read, this.id);
+    call.read = next;
+    call.output = (call.output + chunks.map(({ text }) => text).join('')).slice(-OUTPUT);
+  }
+
+  /** The output of a running command so far, sent once in a while. */
   prints(call) {
     call.due ??= setTimeout(() => {
       call.due = undefined;
-      this.send({
-        sessionUpdate: 'tool_call_update',
-        toolCallId: call.id,
-        _meta: { terminal_output: { terminal_id: call.id, data: call.output.slice(-OUTPUT) } },
-      });
-    }, PACE);
+      this.send({ sessionUpdate: 'tool_call_update', toolCallId: call.id, _meta: { terminal_output: { terminal_id: call.id, data: call.output } } });
+    }, this.chat.left.has(call.job) ? SLOW_PACE : PACE);
+  }
+
+  /** The end of a command left running, which its call did not wait for. */
+  exited(call, { exitCode, detail }) {
+    clearTimeout(call.due);
+    this.reads(call);
+    this.send({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: call.id,
+      _meta: {
+        terminal_output: { terminal_id: call.id, data: call.output },
+        terminal_exit: { terminal_id: call.id, exit_code: exitCode, signal: /^signal: (\w+)/.exec(detail)?.[1] },
+      },
+    });
   }
 
   /** dsh tells the plain result just before the one for the model. */
@@ -195,6 +217,7 @@ export class Thread {
     if (!call) return;
     this.calls.delete(call.id);
     clearTimeout(call.due);
+    call.due = undefined;
     const failed = Boolean(message.isError) || wentWrong(call.value);
     if (call.name === PLAN) return;
     if (call.name === TODO) {
@@ -205,7 +228,7 @@ export class Thread {
       if (!failed) return;
       this.start(call);
     }
-    if (error?.code === 'SANDBOX_UNAVAILABLE') this.chat.noSandbox();
+    if (error?.code === 'SANDBOX_UNAVAILABLE') this.chat.noSandbox(error);
     this.send(async () => ({
       sessionUpdate: 'tool_call_update',
       toolCallId: call.id,
@@ -215,10 +238,17 @@ export class Thread {
       ]))],
       ...(isCommand(call) ? { _meta: this.ended(call) } : {}),
     }));
-    if (isCommand(call) && call.value?.jobId) this.chat.leftRunning(call);
+    if (isCommand(call) && call.value?.jobId) this.chat.leftRunning(this, call);
+    else this.chat.forget(call.job);
   }
 
-  ended({ id, value, output }) {
+  ended({ id, value, output, input: given }) {
+    if (value?.jobId) {
+      return {
+        atelier: { leftRunning: { id: value.jobId, what: purpose(given) } },
+        terminal_output: { terminal_id: id, data: output },
+      };
+    }
     if (value?.kind !== 'foreground') return {};
     const data = output || printed(value);
     return {

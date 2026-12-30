@@ -130,7 +130,8 @@ DeepSeek account.
 - **Program:** `ATELIER_ACP_DEEPSEEK_PATH` names another file to run instead of
   the downloaded one. `DEEPSEEK_BASE_URL`, also in the `.env` of the account
   folder, names another server for the models. An API key is then sent to that
-  server only, so its balance is not shown.
+  server only, so its balance is not shown and web searches go there too.
+  `DEEPSEEK_SEARCH_BASE_URL` names another server for the searches alone.
 - **Models:** the ones your account offers. The effort is off, low, high or max.
 - **Permission modes:** Read only, Workspace write, Plan and Full access. In the
   first two, a command that needs more than the mode allows asks you. Full access
@@ -146,10 +147,19 @@ DeepSeek account.
   Workspace write they can write in the project and in the folders for temporary
   files, `/tmp` and `TMPDIR`. Linux needs bubblewrap (`bwrap`) for the sandbox.
   Without it, no command runs in these modes, and the chat says what to install.
+  On Windows the sandbox works only for a project on drive C:. A project on
+  another drive needs Full access.
 - **Balance:** the usage page and the composer show the balance in place of usage
   limits. When it is used up, the chat stops with a link to top it up.
 - **Context window:** DeepSeek Harness compacts a chat by itself at 727,040 of
   1,048,576 tokens. The rest is kept free for the answer.
+- **Goals:** the agent can set itself a goal, and `/goal` sets one yourself. It
+  then works on, one round after another, until the goal is met, blocked or 256
+  rounds have passed. The chat says when a goal is set and how it ends. Stop
+  pauses it, `/goal resume` continues it and `/goal clear` removes it.
+- **Commands left running:** a command that takes longer than its time limit, 60
+  seconds unless the agent sets another, goes on in the background. Its row shows
+  what it prints and its exit code.
 - **Workflows:** a workflow run shows its phases and agents, and what each agent
   did. The chat waits until its workflow has ended.
 - **Subagents:** you can write to one while it works. Its question closes when you

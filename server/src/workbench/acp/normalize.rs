@@ -979,6 +979,12 @@ impl AcpNormalizer {
         if let Some(text) = &said.notice {
             events.push(self.envelope(session_id, provider, raw, json!({"type":"notice","text":text,"family":"background","audience":"you"})));
         }
+        if said.retrying && !self.turn_finished {
+            // Whatever the chat does next is said again after this.
+            self.said_standing = Some(("thinking".into(), Some("Retrying".into()), None));
+            self.signal_standing = Some(json!({"state":"thinking", "label":"Retrying"}));
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"session.state","state":"thinking","label":"Retrying"})));
+        }
         if let Some(standing) = said.standing {
             events.extend(self.agent_standing(session_id, provider, raw, standing));
         }
@@ -1549,8 +1555,10 @@ impl AcpNormalizer {
                 run["output"] = before["output"].clone();
                 run["truncated"] = before["truncated"].clone();
             }
-            if empty(&run["command"]) {
-                run["command"] = before["command"].clone();
+            for told in ["command", "cwd"] {
+                if empty(&run[told]) {
+                    run[told] = before[told].clone();
+                }
             }
             if run["seconds"].as_f64().unwrap_or_default() <= 0.0 {
                 run["seconds"] = before["seconds"].clone();
@@ -2122,7 +2130,11 @@ impl AcpNormalizer {
                     self.running_calls.retain(|call| call != &id);
                     self.tool_starts.remove(&id);
                     self.tool_images.remove(&id);
-                    self.terminals.remove(&id);
+                    // The agent may go on telling what a command prints that
+                    // it left running.
+                    if left_running.is_none() {
+                        self.terminals.remove(&id);
+                    }
                     // A call that is over was running a command that is over,
                     // unless the whole point of it was to outlive the call.
                     // Said either way round it is the row's own account of
@@ -2212,6 +2224,10 @@ impl AcpNormalizer {
                     }
                     events
                 } else {
+                    // The command that a finished call left running has ended.
+                    if terminal["running"] == false && !self.tool_starts.contains_key(&id) {
+                        self.terminals.remove(&id);
+                    }
                     let mut events = refinements;
                     events.extend(diffs);
                     events.extend(images);

@@ -29,6 +29,9 @@ export const WORKFLOW = 'workflow';
 /** A command in the shell: dsh has PowerShell on Windows, and Bash elsewhere. */
 export const isCommand = ({ name }) => name === 'bash' || name === 'pwsh';
 
+/** What a command does, in the model's words where it has said so. */
+export const purpose = ({ description, command }) => description?.trim?.() || command;
+
 /** What a command may do in dsh's sandbox, from least to most. */
 export const WIDTH = ['read-only', 'workspace-write', 'danger-full-access'];
 

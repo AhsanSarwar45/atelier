@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::{calls, failure};
 use crate::provider_cli::failure::{Failure, Kind};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, fields, Form, Reader, Report, Run, Said, TokenTally, Working};
+use crate::provider_cli::reader::{self, fields, Form, LeftRunning, Reader, Report, Run, Said, TokenTally, Working};
 
 pub struct DeepSeekReader;
 
@@ -25,6 +25,13 @@ impl Reader for DeepSeekReader {
             workflow_agent: words("workflowAgent"),
             taken_back: said["takenBack"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             notice: words("note"),
+            retrying: said["retrying"] == true,
+            left_running: said["leftRunning"]["id"].as_str().map(|id| LeftRunning {
+                id: id.to_string(),
+                kind: "command",
+                what: said["leftRunning"]["what"].as_str().map(str::to_string),
+                task_type: "shell".into(),
+            }),
             // A turn the agent began itself has no request to answer with it.
             failure: words("failure").map(|text| self.failure(&text).unwrap_or_else(|| Failure::new(Kind::Other, text))),
             ..reader::shared(update)
@@ -152,6 +159,48 @@ mod tests {
         assert_eq!(ended["result"], "The whole answer.", "{ended}");
         let events = chat.finish_turn("chat", "deepseek", &json!({"stopReason": "end_turn"}));
         assert!(!serde_json::to_string(&events).unwrap().contains("Half an answ"), "{events:?}");
+    }
+
+    #[test]
+    fn a_command_left_running_keeps_its_terminal_until_it_ends() {
+        let mut chat = AcpNormalizer::default();
+        chat.begin_prompt();
+        let update = |more: Value| {
+            let mut update = json!({"sessionUpdate": "tool_call_update", "toolCallId": "call-1"});
+            update.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            update
+        };
+        let printed = |text: &str| json!({"terminal_id": "call-1", "data": text});
+        let told = drawn(&mut chat, "main", &[
+            json!({"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "bash: make", "kind": "execute", "status": "in_progress",
+                "rawInput": {"command": "make", "cwd": "/work"}, "_meta": {"atelier": {"tool": "bash"}, "terminal_info": {"terminal_id": "call-1"}}}),
+            update(json!({"status": "completed", "_meta": {"terminal_output": printed("one"), "atelier": {"leftRunning": {"id": "job-1", "what": "Build it"}}}})),
+        ]);
+        let row = told.iter().find(|event| event["type"] == "agent.started").unwrap();
+        assert_eq!((&row["agentId"], &row["toolCallId"], &row["kind"], &row["what"]), (&json!("job-1"), &json!("call-1"), &json!("command"), &json!("Build it")));
+        assert_eq!(told.iter().find(|event| event["type"] == "tool.completed").unwrap()["terminal"]["running"], true);
+        chat.finish_turn("chat", "deepseek", &json!({"stopReason": "end_turn"}));
+        let told = drawn(&mut chat, "main", &[
+            update(json!({"_meta": {"terminal_output": printed("one\ntwo")}})),
+            update(json!({"_meta": {"terminal_exit": {"terminal_id": "call-1", "exit_code": 2}}})),
+        ]);
+        let shown = |event: &Value| ["command", "cwd", "output", "running", "exitCode"].map(|field| event["terminal"][field].clone());
+        assert_eq!(told.iter().map(shown).collect::<Vec<_>>(), [
+            [json!("make"), json!("/work"), json!("one\ntwo"), json!(true), Value::Null],
+            [json!("make"), json!("/work"), json!("one\ntwo"), json!(false), json!(2)],
+        ]);
+    }
+
+    #[test]
+    fn the_chat_is_retrying_until_it_does_something_else() {
+        let mut chat = AcpNormalizer::default();
+        let retrying = json!({"sessionUpdate": "session_info_update", "_meta": {"atelier": {"retrying": true}}});
+        chat.begin_prompt();
+        let told = drawn(&mut chat, "main", &[chunk("agent_thought_chunk", "a:0", "Hm.", json!({})), retrying.clone(), chunk("agent_thought_chunk", "b:0", "Hm.", json!({}))]);
+        let labels: Vec<_> = told.iter().filter(|event| event["type"] == "session.state").map(|event| (event["state"].as_str().unwrap(), event["label"].as_str())).collect();
+        assert_eq!(labels, [("thinking", None), ("thinking", Some("Retrying")), ("thinking", None)], "{told:?}");
+        chat.finish_turn("chat", "deepseek", &json!({"stopReason": "end_turn"}));
+        assert!(drawn(&mut chat, "main", &[retrying]).iter().all(|event| event["type"] != "session.state"), "a turn that is over does not retry");
     }
 
     #[test]

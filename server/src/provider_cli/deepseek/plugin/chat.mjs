@@ -6,7 +6,7 @@ import { added, connect, isMcp } from './mcp.mjs';
 import { changed, compactsAt, expired, options, signedIn } from './models.mjs';
 import { INTERNAL, INVALID, Refused } from './rpc.mjs';
 import { placed, Thread } from './thread.mjs';
-import { WIDTH } from './tools.mjs';
+import { purpose, WIDTH } from './tools.mjs';
 import { acpUsage } from './usage.mjs';
 
 const PLAN = 'plan';
@@ -33,6 +33,22 @@ const STOPPED = 'The user stopped this command.';
 const CONNECTING = 10_000;
 /** How long stopping waits for a workflow in the background, in milliseconds. */
 const PATIENCE = 30_000;
+
+/** The first line of a goal, which can be a page long. */
+const inShort = ({ objective }) => {
+  const [line] = objective.trim().split('\n');
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+};
+
+const GOALS = {
+  create: (goal) => `Goal set: ${inShort(goal)}`,
+  edit: (goal) => `Goal changed: ${inShort(goal)}`,
+  pause: () => 'Goal paused',
+  resume: () => 'Goal resumed',
+  complete: () => 'Goal complete',
+  block: ({ blockedReason }) => `Goal blocked: ${blockedReason.message}`,
+  clear: () => 'Goal cleared',
+};
 
 /** dsh asks the model to go on with a goal, round by round. */
 const isRound = ({ source }) => source.kind === 'goal' && source.round > 0;
@@ -163,11 +179,19 @@ export class Chat {
     }));
   }
 
-  noSandbox() {
+  noSandbox({ message }) {
     if (this.saidNoSandbox) return;
     this.saidNoSandbox = true;
-    const way = process.platform === 'linux' ? 'Install bubblewrap (bwrap) to run them.' : 'This computer has none that works.';
+    const why = /Runner failure: (.+)/s.exec(message)?.[1] ?? 'This computer has none that works.';
+    const way = process.platform === 'linux' ? 'Install bubblewrap (bwrap) to run them.' : why;
     this.tell({ note: `Commands need a sandbox in this permission mode. ${way}` });
+  }
+
+  /** The model can set itself a goal, and then works on by itself until it is met. */
+  goal({ operation, goal }) {
+    // The user's own command answers with what it changed.
+    if (this.commanding) return;
+    this.tell({ note: GOALS[operation](goal) });
   }
 
   /** How full the context window is, as dsh measures it to decide whether to compact. */
@@ -327,7 +351,10 @@ export class Chat {
     turn.number = 0;
     const attached = content.filter(({ type }) => type !== 'text');
     this.waitingFirst();
-    const done = await this.ctx.commands.execute(this.agent, text.trim(), attached, stopped.signal);
+    this.commanding = true;
+    const done = await this.ctx.commands.execute(this.agent, text.trim(), attached, stopped.signal).finally(() => {
+      this.commanding = false;
+    });
     if (!done) return false;
     if (done.result.text && !turn.compacted) this.main.say('agent_message_chunk', `command:${done.commandId}`, done.result.text);
     return true;
@@ -526,6 +553,12 @@ export class Chat {
         // The session takes no other event while it reports this one.
         queueMicrotask(() => this.planned(data));
         break;
+      case 'llm/retry':
+        this.tell({ retrying: true });
+        break;
+      case 'goal/change':
+        this.goal(data);
+        break;
       case 'compaction/start':
         this.main.send({ sessionUpdate: 'compaction_update', compactionId: data.compactionId, status: 'in_progress' });
         break;
@@ -634,10 +667,9 @@ export class Chat {
   job(event) {
     if (event.type === 'output') {
       const job = this.jobs.get(event.id);
-      if (!job || !job.thread.calls.has(job.call.id)) return;
-      const { chunks, next } = this.ctx.jobs.readAt(event.id, job.call.read, event.owner);
-      job.call.read = next;
-      job.call.output += chunks.map(({ text }) => text).join('');
+      // dsh tells the last of it once more after the end.
+      if (!job || this.settled.has(event.id)) return;
+      job.thread.reads(job.call);
       job.thread.prints(job.call);
     } else if (event.type === 'settled' && this.jobs.has(event.job.id)) {
       this.settled.set(event.job.id, event.job);
@@ -645,27 +677,38 @@ export class Chat {
     }
   }
 
-  /** A command outlives its call. */
-  leftRunning({ id, value, input }) {
+  /** A command outlives its call, which has said so unless nobody sees that call. */
+  leftRunning(thread, { id, value, input }) {
     this.left.add(value.jobId);
-    this.main.send({
-      sessionUpdate: 'async_task_spawned',
-      asyncTaskId: value.jobId,
-      toolCallId: id,
-      taskType: 'shell',
-      description: input.description ?? input.command,
-    });
+    if (thread.hidden && !thread.place) {
+      this.main.send({
+        sessionUpdate: 'async_task_spawned',
+        asyncTaskId: value.jobId,
+        toolCallId: id,
+        taskType: 'shell',
+        description: purpose(input),
+      });
+    }
     this.tellLeft(value.jobId);
   }
 
   tellLeft(id) {
-    const job = this.settled.get(id);
-    if (!job || !this.left.delete(id)) return;
+    const ended = this.settled.get(id);
+    if (!ended || !this.left.delete(id)) return;
+    const { call, thread } = this.jobs.get(id);
+    thread.exited(call, ended);
+    const state = ended.status === 'completed' && ended.exitCode ? 'failed' : ended.status;
     this.main.send({
       sessionUpdate: 'async_task_state_update',
       asyncTaskId: id,
-      state: job.status === 'killed' ? 'stopped' : job.status,
-      ...(job.detail ? { summary: job.detail } : {}),
+      state: state === 'killed' ? 'stopped' : state,
+      ...(ended.detail ? { summary: ended.detail } : {}),
     });
+    this.forget(id);
+  }
+
+  forget(job) {
+    this.jobs.delete(job);
+    this.settled.delete(job);
   }
 }
