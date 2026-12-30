@@ -35,6 +35,8 @@
 
 @layer base {
   :root {
+    /* What a page leaves free at the end of what it scrolls, for a video that plays over it. */
+    --mini-player: 0px;
     --background: 0 0% 100%;
     --foreground: 240 10% 3.9%;
     --card: 0 0% 100%;

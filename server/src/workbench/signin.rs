@@ -39,7 +39,7 @@ use serde::Serialize;
 use tokio::sync::{oneshot, watch, Notify};
 
 use crate::launch::Purpose;
-use crate::provider_cli::capabilities::{AfterSignIn, Choice, SignOut};
+use crate::provider_cli::capabilities::{AfterSignIn, Choice, SignIn, SignOut};
 use crate::provider_cli::{Account, CliAdapter, Run, Standing};
 
 /// How long to wait on a program that answers a question, before deciding it
@@ -67,13 +67,15 @@ const KEEP_LAST: usize = 8 * 1024;
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
-    /// `starting`, `open-the-link`, `paste-the-code`, `choose`, `signed-in`,
-    /// `failed`.
+    /// `starting`, `open-the-link`, `paste-the-code`, `verifying`, `choose`,
+    /// `signed-in`, `failed`.
     pub state: &'static str,
     /// The address to open, once the program has printed one.
     pub url: Option<String>,
     /// The one-time code to type into that page, for the flow that uses one.
     pub code: Option<String>,
+    /// Why the last code was refused, while the program waits for another.
+    pub refused: Option<String>,
     /// The question to answer, while the program waits for a choice.
     pub choice: Option<Choice>,
     /// The last of what the program printed, plainly, for the user to read
@@ -215,8 +217,7 @@ pub type SignedIn = Box<dyn FnOnce(Standing) -> BoxFuture<'static, Result<(), St
 /// One sign-in, running or ended.
 struct Attempt {
     cli: &'static dyn CliAdapter,
-    /// What the program has printed, with the terminal's own marks taken out.
-    said: Arc<Mutex<String>>,
+    said: Arc<Mutex<Said>>,
     /// The terminal's own end of the conversation, for typing a code back.
     typing: Mutex<Box<dyn Write + Send>>,
     stop: Notify,
@@ -225,6 +226,75 @@ struct Attempt {
     /// Behind a lock because a terminal is `Send` and not `Sync`, and this
     /// whole registry is shared across tasks.
     _terminal: Mutex<Box<dyn MasterPty + Send>>,
+}
+
+/// What the program has printed, with the terminal's own marks taken out.
+#[derive(Default)]
+struct Said {
+    text: String,
+    answer: Option<Answer>,
+}
+
+/// The last code or choice that was entered.
+#[derive(Clone)]
+struct Answer {
+    typed: String,
+    /// How much was printed before it was entered. What follows is the
+    /// program's reply to it.
+    at: usize,
+}
+
+/// What the program waits for.
+#[derive(Debug, PartialEq)]
+enum Waits {
+    /// A code. The reason is why the one before was refused.
+    ForCode(Option<String>),
+    ForChoice(Choice),
+    /// Nothing: it is busy with the last answer.
+    Verifying,
+    /// Something Atelier has no part in, such as the page.
+    Elsewhere,
+}
+
+impl Said {
+    fn print(&mut self, printed: &str) {
+        self.text.push_str(printed);
+        let Some(over) = self.text.len().checked_sub(KEEP_LAST) else { return };
+        // Cut at a character boundary, so that no character is split.
+        let cut = (over..=self.text.len()).find(|at| self.text.is_char_boundary(*at)).unwrap_or(self.text.len());
+        self.text.drain(..cut);
+        if let Some(answer) = &mut self.answer {
+            answer.at = answer.at.saturating_sub(cut);
+        }
+    }
+
+    fn waits(&self, sign_in: &SignIn) -> Waits {
+        let reply = self.answer.as_ref().map(|answer| (answer, self.text.get(answer.at..).unwrap_or_default()));
+        if reply.is_none_or(|(_, printed)| !printed.is_empty()) {
+            if let Some(choice) = (sign_in.choice)(&self.text) {
+                return Waits::ForChoice(choice);
+            }
+        }
+        match (reply, sign_in.asks_for_code) {
+            (None, Some(asks)) if self.text.contains(asks) => Waits::ForCode(None),
+            (None, _) => Waits::Elsewhere,
+            (Some((answer, printed)), Some(asks)) => match printed.rfind(asks) {
+                // The question again, with no answer behind it.
+                Some(at) if !printed[at..].contains('\n') && !printed[at..].trim_end().ends_with(&answer.typed) => {
+                    Waits::ForCode(reason(&printed[..at], &answer.typed))
+                }
+                _ => Waits::Verifying,
+            },
+            (Some(_), None) => Waits::Verifying,
+        }
+    }
+}
+
+/// What was printed between an answer and the same question again. A terminal
+/// shows what is entered, and that is no part of the reason.
+fn reason(printed: &str, typed: &str) -> Option<String> {
+    let lines: Vec<&str> = printed.lines().map(str::trim).filter(|line| !line.is_empty() && !line.contains(typed) && !typed.contains(line)).collect();
+    (!lines.is_empty()).then(|| lines.join(" "))
 }
 
 #[derive(Clone)]
@@ -271,15 +341,7 @@ impl SignIns {
     pub fn paste(&self, cli: &'static dyn CliAdapter, account: &Account, code: &str) -> Result<Progress, String> {
         let Some(attempt) = self.last(cli, account) else { return Ok(interrupted()) };
         if attempt.end.borrow().is_none() {
-            let line = format!("{}\r", code.trim());
-            let mut typing = attempt
-                .typing
-                .lock()
-                .map_err(|_| "Couldn't send input to the sign-in process.".to_string())?;
-            typing
-                .write_all(line.as_bytes())
-                .and_then(|()| typing.flush())
-                .map_err(|why| format!("The answer could not be sent to the sign-in process: {why}"))?;
+            attempt.enter(code.trim())?;
         }
         Ok(attempt.progress())
     }
@@ -304,6 +366,7 @@ fn interrupted() -> Progress {
         state: "failed",
         url: None,
         code: None,
+        refused: None,
         choice: None,
         said: "The sign-in was interrupted. Start again.".into(),
         standing: None,
@@ -358,7 +421,7 @@ fn begin(cli: &'static dyn CliAdapter, account: &Account, then: SignedIn) -> Res
     };
     drop(pair.slave);
 
-    let said = Arc::new(Mutex::new(String::new()));
+    let said = Arc::new(Mutex::new(Said::default()));
     let attempt = Arc::new(Attempt {
         cli,
         said: Arc::clone(&said),
@@ -453,7 +516,7 @@ fn finish(after: Option<AfterSignIn>, signed_in: bool) {
 ///
 /// A thread rather than a task: this is a blocking read on a file descriptor,
 /// and the one thing that must not happen is an executor thread parked on it.
-fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<String>>) -> oneshot::Receiver<()> {
+fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<Said>>) -> oneshot::Receiver<()> {
     let (silent, told) = oneshot::channel();
     std::thread::spawn(move || {
         let mut buffer = [0u8; 4096];
@@ -461,17 +524,8 @@ fn drain(mut reader: Box<dyn Read + Send>, said: Arc<Mutex<String>>) -> oneshot:
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let Ok(mut text) = said.lock() else { break };
-                    text.push_str(&plain(&String::from_utf8_lossy(&buffer[..n])));
-                    if text.len() > KEEP_LAST {
-                        // Kept from a character boundary, or the next read
-                        // appends to a string cut through the middle of one.
-                        let from = text.len() - KEEP_LAST;
-                        let from = (from..text.len())
-                            .find(|at| text.is_char_boundary(*at))
-                            .unwrap_or(text.len());
-                        *text = text[from..].to_string();
-                    }
+                    let Ok(mut said) = said.lock() else { break };
+                    said.print(&plain(&String::from_utf8_lossy(&buffer[..n])));
                 }
             }
         }
@@ -537,39 +591,67 @@ pub(crate) fn address_in(said: &str, page: &str) -> Option<String> {
 }
 
 impl Attempt {
+    /// Enter a code, or the answer to a choice.
+    fn enter(&self, typed: &str) -> Result<(), String> {
+        const LOST: &str = "Couldn't send input to the sign-in process.";
+        let mut typing = self.typing.lock().map_err(|_| LOST.to_string())?;
+        // Before it is written, because the reply to it may come at once.
+        let before = {
+            let mut said = self.said.lock().map_err(|_| LOST.to_string())?;
+            let answer = Answer { typed: typed.to_string(), at: said.text.len() };
+            said.answer.replace(answer)
+        };
+        typing.write_all(format!("{typed}\r").as_bytes()).and_then(|()| typing.flush()).map_err(|why| {
+            if let Ok(mut said) = self.said.lock() {
+                said.answer = before;
+            }
+            format!("The answer could not be sent to the sign-in process: {why}")
+        })
+    }
+
     /// Add a line of Atelier's own to what the program printed.
     fn add(&self, line: &str) {
         if let Ok(mut said) = self.said.lock() {
-            let printed = said.trim_end().len();
-            said.truncate(printed);
+            let printed = said.text.trim_end().len();
+            said.text.truncate(printed);
             if printed > 0 {
-                said.push('\n');
+                said.text.push('\n');
             }
-            said.push_str(line);
+            said.text.push_str(line);
         }
     }
 
     /// What the screen should draw for this attempt, now.
     fn progress(&self) -> Progress {
         let end = self.end.borrow().clone();
-        let said = self.said.lock().map(|text| text.clone()).unwrap_or_default();
         let sign_in = self.cli.accounts().yes().map(|accounts| accounts.sign_in());
+        let (said, waits) = match (self.said.lock(), sign_in) {
+            (Ok(said), Some(sign_in)) => (said.text.clone(), said.waits(sign_in)),
+            _ => (String::new(), Waits::Elsewhere),
+        };
         let url = sign_in.and_then(|sign_in| address_in(&said, sign_in.page));
-        let waits_for_code = sign_in.and_then(|sign_in| sign_in.asks_for_code).is_some_and(|asked| said.contains(asked));
-        let choice = sign_in.filter(|_| end.is_none()).and_then(|sign_in| (sign_in.choice)(&said));
-        let state = match &end {
-            Some(End::SignedIn(_)) => "signed-in",
-            Some(End::Failed) => "failed",
-            None if choice.is_some() => "choose",
+        let (mut refused, mut choice) = (None, None);
+        let state = match (&end, waits) {
+            (Some(End::SignedIn(_)), _) => "signed-in",
+            (Some(End::Failed), _) => "failed",
+            (None, Waits::ForChoice(question)) => {
+                choice = Some(question);
+                "choose"
+            }
             // Until it asks for the code there is nothing to hand it to.
-            None if waits_for_code => "paste-the-code",
-            None if url.is_some() => "open-the-link",
-            None => "starting",
+            (None, Waits::ForCode(why)) => {
+                refused = why;
+                "paste-the-code"
+            }
+            (None, Waits::Verifying) => "verifying",
+            (None, Waits::Elsewhere) if url.is_some() => "open-the-link",
+            (None, Waits::Elsewhere) => "starting",
         };
         Progress {
             state,
             url,
             code: sign_in.and_then(|sign_in| (sign_in.one_time_code)(&said)),
+            refused,
             choice,
             said: said.trim().to_string(),
             standing: match end {
@@ -583,6 +665,53 @@ impl Attempt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SIGN_IN: SignIn = SignIn {
+        args: &[],
+        prepare: None,
+        page: "https://",
+        one_time_code: |_| None,
+        asks_for_code: Some("Paste code"),
+        choice: |said| said.ends_with("Which one? ").then(|| Choice { question: "Which one?".into(), options: vec![] }),
+    };
+
+    fn answered(typed: &str) -> Said {
+        let mut said = Said::default();
+        said.print("Open https://example.com/\nPaste code > ");
+        assert_eq!(said.waits(&SIGN_IN), Waits::ForCode(None));
+        said.answer = Some(Answer { typed: typed.into(), at: said.text.len() });
+        said
+    }
+
+    #[test]
+    fn a_code_is_verified_from_its_entry_to_the_reply() {
+        let mut said = answered("my-code");
+        for printed in ["", "my-code", "\n\n", "Finishing sign-in…\n"] {
+            said.print(printed);
+            assert_eq!(said.waits(&SIGN_IN), Waits::Verifying, "after {printed:?}");
+        }
+        said.print("Which one? ");
+        assert!(matches!(said.waits(&SIGN_IN), Waits::ForChoice(_)));
+    }
+
+    #[test]
+    fn a_question_drawn_again_with_the_code_behind_it_is_no_new_question() {
+        let mut said = answered("my-code");
+        said.print("\nPaste code > my-code");
+        assert_eq!(said.waits(&SIGN_IN), Waits::Verifying);
+        said.print("\nThat is not a code.\nCopy all of it.\n\nPaste code > ");
+        assert_eq!(said.waits(&SIGN_IN), Waits::ForCode(Some("That is not a code. Copy all of it.".into())));
+    }
+
+    #[test]
+    fn output_that_is_cut_moves_the_answer_with_it() {
+        let mut said = answered("my-code");
+        said.print(&"…".repeat(KEEP_LAST));
+        assert!(said.text.len() <= KEEP_LAST && said.text.starts_with('…'));
+        assert_eq!(said.waits(&SIGN_IN), Waits::Verifying);
+        said.print("\nPaste code > ");
+        assert!(matches!(said.waits(&SIGN_IN), Waits::ForCode(Some(_))));
+    }
 
     #[test]
     fn a_terminals_own_marks_are_not_part_of_what_was_said() {

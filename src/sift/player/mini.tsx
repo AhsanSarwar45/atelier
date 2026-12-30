@@ -5,6 +5,7 @@ import { useRef, type PointerEvent } from 'react';
 
 import { Pause, Play, X } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
 import { MediaButton } from '@/components/ui/media-controls';
 import { cn } from '@/lib/utils';
 import type { Card } from '@/sift/api';
@@ -78,7 +79,7 @@ export function MiniPlayer({ player, video, hidden, passive, hold, onExpand, onC
         if (event.detail > 0 && press.current.moved) event.stopPropagation();
       }}
     >
-      <button type="button" aria-label="Expand" className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white" onClick={onExpand} />
+      <Button variant="foreground" aria-label="Expand" className="absolute inset-0 size-full rounded-xl focus-visible:ring-inset focus-visible:ring-white focus-visible:ring-offset-0" onClick={onExpand} />
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between bg-gradient-to-b from-black/80 to-transparent pb-3 [&>button]:pointer-events-auto">
         {passive ? (
           <span />

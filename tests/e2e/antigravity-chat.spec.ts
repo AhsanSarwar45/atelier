@@ -10,12 +10,24 @@
  *     scripts/workbench-e2e.sh tests/e2e/antigravity-chat.spec.ts
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const FAKE = process.env.AGY_FAKE_DIR ?? '';
+/** The files that change what the stand-in answers. */
+const SWITCHES = ['login.wait', 'subagents.done', 'marketplaces.off', 'marketplaces.json', 'usage.json', 'resets.json', 'claimed.json', 'credits.json'];
+const drop = (name: string) => rmSync(join(FAKE, name), { force: true });
+const fake = (name: string, body: unknown) => writeFileSync(join(FAKE, name), JSON.stringify(body));
+/** Every local server Atelier started has ended. */
+const noServerIsLeft = () => expect(() => {
+  const log = join(FAKE, 'log.jsonl');
+  const events = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { event?: string }).event) : [];
+  const count = (name: string) => events.filter((event) => event === name).length;
+  expect(count('server-started')).toBeGreaterThan(0);
+  expect(count('server-stopped')).toBe(count('server-started'));
+}).toPass({ timeout: 20_000 });
 /** Save the screen once its transitions are over. */
 async function shoot(page: Page, name: string) {
   await page.waitForTimeout(500);
@@ -28,11 +40,14 @@ const PHONE = { width: 390, height: 844 };
 test.beforeEach(async ({ page }) => {
   test.skip(!FAKE, 'needs the stand-in for Antigravity; see the comment above');
   test.setTimeout(150_000);
-  writeFileSync(join(FAKE, 'keyring.json'), JSON.stringify({ email: 'first@example.com', plan: 'Google AI Pro' }));
+  SWITCHES.forEach(drop);
+  fake('keyring.json', { email: 'first@example.com', plan: 'Google AI Pro' });
   // The run's own home starts signed out, so that no real keyring is asked. The stand-in has its own.
   const home = resolve(process.env.ATELIER_ANTIGRAVITY_HOME ?? '');
   expect(home.startsWith(resolve(process.env.WORKBENCH_E2E_RUN ?? 'no-run') + sep), `${home} is the run's own`).toBe(true);
   rmSync(join(home, 'antigravity-cli/cache/antigravity-keyring-unavailable'), { force: true });
+  mkdirSync(join(home, 'config'), { recursive: true });
+  writeFileSync(join(home, 'config/mcp_config.json'), JSON.stringify({ mcpServers: { notes: { serverUrl: 'https://notes.example.com/mcp' } } }));
   await page.setViewportSize(DESKTOP);
   // This computer's own provider CLIs may be out of date, and that notice covers buttons.
   await page.route(/\/api\/providers\/updates/, (route) => route.fulfill({ json: [] }));
@@ -125,8 +140,8 @@ test('a chat asks about the repository, works, asks, plans and stops at a limit'
     await expect(transcript(page)).toContainText('You chose 2.', { timeout: 30_000 });
 
     // A subagent has its own row.
-    await say(page, 'SCENE-HELPER');
-    await expect(transcript(page)).toContainText('The helper found them.', { timeout: 30_000 });
+    await say(page, 'SCENE-SUBAGENT');
+    await expect(transcript(page)).toContainText('The subagent found them.', { timeout: 30_000 });
     await shoot(page, 'subagent');
 
     // A workflow shows its phases and agents, and an agent's question is asked in the chat.
@@ -182,8 +197,22 @@ test('accounts, usage, limits and settings show it as they show the others', asy
   const dialog = page.getByTestId('account-signin-dialog');
   await dialog.getByTestId('account-signin-has-code').click({ timeout: 30_000 });
   await shoot(page, 'sign-in');
-  await dialog.getByTestId('account-signin-code').fill('code-for-second');
+  const code = dialog.getByTestId('account-signin-code');
+  // A wrong code ends its sign-in, and the reason is shown. The next try has a page of its own.
+  await code.fill('wrong');
   await page.keyboard.press('Enter');
+  await expect(dialog.getByTestId('account-signin-reason')).toContainText('invalid_grant', { timeout: 30_000 });
+  await shoot(page, 'sign-in-refused');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByTestId('account-signin-has-code').click({ timeout: 30_000 });
+  // The code stays while it is checked.
+  fake('login.wait', '');
+  await code.fill('code-for-second');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByTestId('signing-in')).toBeVisible();
+  await expect(code).toHaveValue('code-for-second');
+  await shoot(page, 'sign-in-checking');
+  drop('login.wait');
   const plans = dialog.getByTestId('account-signin-choice');
   await expect(plans).toHaveCount(2, { timeout: 30_000 });
   await shoot(page, 'sign-in-plan');
@@ -215,4 +244,125 @@ test('accounts, usage, limits and settings show it as they show the others', asy
   await expect(effort).toHaveText('Low');
   await page.waitForLoadState('networkidle');
   await shoot(page, 'settings-antigravity-phone');
+});
+
+test('one subagent is stopped, and the chat shows its context window and the usage', async ({ page, request }) => {
+  const day = 24 * 60 * 60 * 1000;
+  const reset = (days: number) => new Date(Date.now() + days * day).toISOString();
+  fake('usage.json', { status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: [
+    { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.41, reset_time: reset(4) },
+    { id: 'gemini-5h', window: '5h', remaining_fraction: 0.08, reset_time: reset(0.1) }] }] } } });
+  fake('resets.json', [
+    { resetId: 'r-full', displayLabel: 'Full reset', expireTime: reset(20), claimable: true, remainingCount: 1, bucketIds: ['gemini-weekly', 'gemini-5h'] },
+    { resetId: 'r-week', displayLabel: 'Weekly reset', claimable: false, remainingCount: 1, bucketIds: ['gemini-weekly'], ineligibleReason: 'QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_USAGE_BELOW_THRESHOLD' }]);
+  fake('credits.json', [{ creditType: 'GOOGLE_ONE_AI', creditAmount: '1234' }]);
+  await withRepository('controls', request, async (project) => {
+    await page.goto(`/project?id=${project.id}&tab=chat`);
+    await page.getByTestId('new-chat').first().click();
+    await page.getByTestId('new-chat-provider-antigravity').click();
+    await page.getByRole('button', { name: 'Start chat' }).click();
+    await page.getByTestId('permission-card').getByRole('button', { name: 'Trust and start' }).click({ timeout: 60_000 });
+
+    // The first is stopped, and the second goes on.
+    await say(page, 'SCENE-SUBAGENTS');
+    const working = page.locator('[data-testid="subagent-row"][data-state="running"]');
+    await expect(working).toHaveCount(2, { timeout: 60_000 });
+    await working.first().getByTestId('subagent-stop').click();
+    await expect(working).toHaveCount(1, { timeout: 30_000 });
+    await shoot(page, 'subagent-stopped');
+    await expect(page.getByTestId('send-button')).toHaveCount(0);
+    writeFileSync(join(FAKE, 'subagents.done'), '');
+    await expect(transcript(page)).toContainText('A subagent found them.', { timeout: 30_000 });
+
+    await page.getByTestId('context-chip-open').click();
+    await expect(page.getByTestId('token-piece').first()).toBeVisible({ timeout: 30_000 });
+    await shoot(page, 'context');
+    await page.keyboard.press('Escape');
+
+    // A saved reset is used, after a confirmation.
+    await page.getByTestId('plan-chip').first().click();
+    const resets = page.getByTestId('usage-reset');
+    await expect(resets).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByTestId('usage-credits')).toContainText('1,234');
+    await expect(page.getByTestId('usage-driving').first()).toBeVisible();
+    await shoot(page, 'usage');
+    await page.setViewportSize(PHONE);
+    await shoot(page, 'usage-phone');
+    await page.setViewportSize(DESKTOP);
+    await resets.first().getByTestId('usage-reset-use').click();
+    await page.getByTestId('usage-reset-confirm').click();
+    await expect(page.getByTestId('usage-reset-outcome')).toBeVisible({ timeout: 30_000 });
+    await shoot(page, 'usage-reset');
+  });
+  await noServerIsLeft();
+});
+
+test('an MCP server is signed in to and out of', async ({ page }) => {
+  await page.goto('/settings?section=antigravity&tab=mcp');
+  const signIn = page.getByTestId('mcp-login-notes');
+  await signIn.click({ timeout: 60_000 });
+  const dialog = page.getByTestId('mcp-signin-dialog');
+  await expect(dialog.getByTestId('account-signin-url')).toHaveAttribute('data-url', /^https:\/\/sign-in\.example\//, { timeout: 30_000 });
+  const code = dialog.getByTestId('account-signin-code');
+  await code.fill('wrong');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByTestId('account-signin-refused')).toBeVisible({ timeout: 30_000 });
+  await expect(code).toHaveValue('wrong');
+  await shoot(page, 'mcp-refused');
+  fake('login.wait', '');
+  await code.fill('code-for-mcp');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByTestId('signing-in')).toBeVisible();
+  await expect(code).toHaveValue('code-for-mcp');
+  await page.setViewportSize(PHONE);
+  await shoot(page, 'mcp-sign-in-phone');
+  await page.setViewportSize(DESKTOP);
+  drop('login.wait');
+  await expect(dialog).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByTestId('mcp-auth-notes')).toContainText(/signed in/i);
+  await shoot(page, 'mcp-signed-in');
+  await page.getByTestId('mcp-logout-notes').click();
+  await expect(signIn).toBeVisible({ timeout: 30_000 });
+
+  // Opened over the page of the server, Escape closes the sign-in alone.
+  await page.getByTestId('mcp-open-notes').click();
+  const about = page.getByTestId('mcp-dialog');
+  await about.getByRole('button', { name: 'Sign in' }).click();
+  await expect(dialog.getByTestId('account-signin-url')).toBeVisible({ timeout: 30_000 });
+  await shoot(page, 'mcp-dialog-over-page');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(about).toBeVisible();
+  await noServerIsLeft();
+});
+
+test('a marketplace is added, installed from and removed, where Google allows it', async ({ page }) => {
+  fake('marketplaces.json', { 'me/market': { displayName: 'my-market', plugins: [{ name: 'hello', description: 'Says hello' }] } });
+  await page.goto('/settings?section=antigravity&tab=plugins');
+  await page.getByTestId('marketplace-add').click({ timeout: 60_000 });
+  await page.getByTestId('marketplace-add-input').fill('me/none');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Repository not found/).first()).toBeVisible({ timeout: 30_000 });
+  await shoot(page, 'marketplace-not-found');
+  await page.reload();
+  await page.getByTestId('marketplace-add').click({ timeout: 60_000 });
+  await page.getByTestId('marketplace-add-input').fill('me/market');
+  await page.keyboard.press('Enter');
+  const added = page.getByTestId('extension-marketplaces-custom-me-market');
+  await expect(added).toContainText('my-market', { timeout: 30_000 });
+  await shoot(page, 'marketplace-added');
+
+  await page.getByTestId('plugin-browse').click();
+  await page.getByTestId('plugin-catalogue-search').fill('hello');
+  await page.getByTestId('plugin-catalogue-install-hello@custom-me-market').click({ timeout: 30_000 });
+  await expect(page.getByTestId('extension-plugins-hello')).toContainText('my-market', { timeout: 30_000 });
+  await shoot(page, 'marketplace-installed');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(PHONE);
+  await added.scrollIntoViewIfNeeded();
+  await shoot(page, 'marketplaces-phone');
+  await page.setViewportSize(DESKTOP);
+  await page.getByTestId('extension-remove-custom-me-market').click();
+  await expect(added).toBeHidden({ timeout: 30_000 });
+  await noServerIsLeft();
 });

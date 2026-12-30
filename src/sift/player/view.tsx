@@ -66,11 +66,13 @@ interface VideoPlayerProps {
   onSave: () => void;
   /** Told when the player covers the whole window. */
   onFull: (full: boolean) => void;
+  /** The image has all of the window, and nothing lies on it. */
+  floats: boolean;
   /** On a phone, what brings the player down and up again. */
   sheet: (ReturnType<typeof useSheet> & { mini: boolean; moving: boolean; close: () => void }) | null;
 }
 
-export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, sheet }: VideoPlayerProps) {
+export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, floats, sheet }: VideoPlayerProps) {
   const [region, setRegion] = useState<HTMLElement | null>(null);
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [help, setHelp] = useState(false);
@@ -93,6 +95,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
 
   const mini = sheet?.mini ?? false;
   const away = mini && !sheet!.moving;
+  const bare = mini || floats;
 
   useEffect(() => onFull(full), [full, onFull]);
   useEffect(() => {
@@ -184,9 +187,10 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
             // As wide as the image itself, which is all that the mini player shows.
             !full && (sheet ? 'z-20 w-[min(100%,calc(var(--stage-height)*16/9))]' : 'max-h-[var(--stage-height)] w-full'),
             mini && 'pointer-events-none',
+            floats && 'visible fixed inset-0 z-20 !size-full !transform-none !transition-none',
           )}
         >
-          <div className="absolute inset-0" style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
+          <div className={cn('absolute inset-0', floats && 'bg-black')} style={full && light !== 1 ? { filter: `brightness(${light})` } : undefined}>
             {poster && (listening || !drawn) && !substitute && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={poster} alt="" referrerPolicy="no-referrer" className={cn('absolute inset-0 size-full object-contain', listening && 'opacity-40')} />
@@ -197,7 +201,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
           <Surface player={player} full={full} onClick={press} onDoubleClick={toggle} onTap={full ? showControls : press} pull={sheet?.pull ?? null} />
           {video && (
             <>
-              {!mini && (
+              {!bare && (
                 <>
                   <Captions player={player} card={video} spoken={spoken} raised={full && !idle} />
                   <Waiting player={player} card={video} />
@@ -209,7 +213,7 @@ export function VideoPlayer({ player, video, spoken, onNext, onSave, onFull, she
               {substitute && !stopped && <Substitute key={video.id} card={video} player={player} onStopped={() => setStopped(true)} />}
             </>
           )}
-          {!mini && !idle && (
+          {!bare && !idle && (
             <div className="absolute left-2 top-2 flex gap-2 sm:left-3 sm:top-3">
               {sheet && (
                 <MediaButton label="Minimize" onClick={sheet.minimise} className={ON_BLACK.box}>

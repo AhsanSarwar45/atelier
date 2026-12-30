@@ -38,6 +38,7 @@ import { Row } from '@/components/ui/row';
 import { Spinner } from '@/components/ui/spinner';
 import { usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 
 function PageHeading({ page }: { page: SettingsPageDef }) {
   return (
@@ -100,6 +101,7 @@ export function SettingsScreen({
 
   const body = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
+  const edge = useWindowEdge();
   const hit = (chosen: SettingsHit) =>
     confirmLeave(() => {
       search.setQuery('');
@@ -126,6 +128,7 @@ export function SettingsScreen({
     <div data-testid="settings-screen" className="flex h-dvh flex-col overflow-hidden bg-surface-base">
       <UnsavedChangesDialog />
       <div
+        ref={edge}
         data-shell-bar
         data-testid="settings-bar"
         className="relative flex h-12 shrink-0 items-center gap-2 border-b border-border/40 bg-background/80 px-3"
@@ -165,7 +168,7 @@ export function SettingsScreen({
           aria-label={title}
           data-testid="settings-nav"
           className={cn(
-            'w-full shrink-0 overflow-y-auto border-border/40 md:w-56 md:border-r',
+            'w-full shrink-0 overflow-y-auto border-border/40 pb-[--mini-player] md:w-56 md:border-r',
             phone && page && 'hidden',
           )}
         >
@@ -209,7 +212,7 @@ export function SettingsScreen({
           ref={body}
           tabIndex={-1}
           data-testid="settings-body"
-          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto focus:outline-none', phone && !page && 'hidden')}
+          className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto pb-[--mini-player] focus:outline-none', phone && !page && 'hidden')}
         >
           {!phone && searching && <div className="mx-auto max-w-3xl p-4 sm:p-6">{results}</div>}
           {/* The one heading a page gets. A phone already names it in the

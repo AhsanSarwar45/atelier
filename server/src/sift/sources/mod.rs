@@ -3,6 +3,7 @@
 pub mod bilibili;
 mod bilibili_page;
 pub mod limiter;
+pub mod rutube;
 pub mod youtube;
 pub mod ytdlp;
 
@@ -12,21 +13,24 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::index::{Piece, Place};
+use super::playlist::File;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Site {
     YouTube,
     Bilibili,
+    RuTube,
 }
 
 impl Site {
-    pub const ALL: [Site; 2] = [Site::YouTube, Site::Bilibili];
+    pub const ALL: [Site; 3] = [Site::YouTube, Site::Bilibili, Site::RuTube];
 
     pub fn name(self) -> &'static str {
         match self {
             Site::YouTube => "youtube",
             Site::Bilibili => "bilibili",
+            Site::RuTube => "rutube",
         }
     }
 
@@ -34,6 +38,7 @@ impl Site {
         match self {
             Site::YouTube => "YouTube",
             Site::Bilibili => "Bilibili",
+            Site::RuTube => "RuTube",
         }
     }
 
@@ -45,6 +50,7 @@ impl Site {
         match self {
             Site::YouTube => "yt",
             Site::Bilibili => "bl",
+            Site::RuTube => "rt",
         }
     }
 
@@ -66,6 +72,7 @@ impl Site {
         match self {
             Site::YouTube => format!("https://www.youtube.com/watch?v={own}"),
             Site::Bilibili => format!("https://www.bilibili.com/video/{own}/"),
+            Site::RuTube => format!("https://rutube.ru/video/{own}/"),
         }
     }
 }
@@ -186,11 +193,19 @@ pub struct Track {
     pub place: tokio::sync::OnceCell<Place>,
     /// The pieces that the index names, once it was read.
     pub pieces: tokio::sync::OnceCell<Option<Vec<Piece>>>,
+    /// For a stream that is one file for each piece: those files, once its
+    /// playlist was read. `urls` are those of the playlist then.
+    pub files: Option<tokio::sync::OnceCell<Vec<File>>>,
 }
 
 impl Track {
     pub fn family(&self) -> &str {
         self.codecs.split('.').next().unwrap_or_default()
+    }
+
+    /// Whether it is known where its pieces are, so that it can be played.
+    pub fn known(&self) -> bool {
+        self.files.as_ref().map_or(self.place.initialized(), tokio::sync::OnceCell::initialized)
     }
 }
 
@@ -245,6 +260,7 @@ mod tests {
     fn only_ids_of_a_known_site_are_accepted() {
         assert_eq!(Site::of("yt:dQw4w9WgXcQ"), Some((Site::YouTube, "dQw4w9WgXcQ")));
         assert_eq!(Site::of("bl:BV1xx411c7mD"), Some((Site::Bilibili, "BV1xx411c7mD")));
+        assert_eq!(Site::of("rt:72817848dc18941e5282605658ae3655"), Some((Site::RuTube, "72817848dc18941e5282605658ae3655")));
         for wrong in ["yt:", "xx:abc", "abc", "yt:a/b", "yt:..", "yt:https://example.com", "yt:a&b"] {
             assert_eq!(Site::of(wrong), None, "{wrong}");
         }

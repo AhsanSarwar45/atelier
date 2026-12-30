@@ -11,7 +11,7 @@ import { AgentView } from '@/workbench/agent-view';
 import type { SubagentRow } from '@/workbench/fold';
 import { creditsRead, type PlanUsage } from '@/workbench/plan-usage';
 import type { AgentControl, Provider } from '@/workbench/protocol';
-import { providerList, type Ability } from '@/workbench/provider-list';
+import { providerList, setProviderList, type Ability } from '@/workbench/provider-list';
 import { UsageView } from '@/workbench/usage-view';
 
 const USAGE: PlanUsage = { available: true, plan: null, windows: [], credits: null, driving: [], resets: null, at: '2026-12-27T10:00:00Z' };
@@ -35,18 +35,22 @@ vi.mock('@/lib/api', () => ({
 
 afterEach(cleanup);
 
+// Every real provider may do all of it, so one that cannot is made up.
 const { providers } = providerList();
+const able = providers.find((one) => Object.values(one.can).every((can) => can === true))!;
 const can = (ability: Ability) => providers.find((one) => one.can[ability] === true)!.provider;
-const cannot = (ability: Ability, but: Ability) => {
-  const { provider, can } = providers.find((one) => one.can[but] === true && one.can[ability] !== true)!;
-  return { provider, why: can[ability] as string };
+const cannot = (ability: Ability) => {
+  const provider = 'made-up' as Provider;
+  const why = `Made Up has no ${ability}.`;
+  setProviderList({ providers: [...providers, { ...able, provider, name: 'Made Up', can: { ...able.can, [ability]: why } }] });
+  return { provider, why };
 };
 const said = (ability: Ability) => screen.queryByTestId(`provider-cannot-${ability}`)?.textContent;
 
 describe('what a provider cannot do', () => {
   it('is said beside its usage', () => {
     for (const ability of ['usageReset', 'usageBreakdown'] as const) {
-      const { provider, why } = cannot(ability, 'usage');
+      const { provider, why } = cannot(ability);
       render(<UsageView provider={provider} onClose={() => {}} />);
       expect(said(ability)).toBe(why);
       cleanup();
@@ -66,14 +70,14 @@ describe('what a provider cannot do', () => {
       render(<AgentView row={{ ...row, state }} items={[]} sessionId="chat" controls={controls} provider={provider} mentions={{ split: (text) => [{ kind: 'text', text }] }} onClose={() => {}} />);
       return said('stopSubagent');
     };
-    const { provider, why } = cannot('stopSubagent', 'importChats');
+    const { provider, why } = cannot('stopSubagent');
     expect(open(provider, 'running', [])).toBe(why);
     expect(open(provider, 'done', [])).toBeUndefined();
     expect(open(can('stopSubagent'), 'running', ['stop'])).toBeUndefined();
   });
 
   it('is said under the MCP servers that may need a sign-in', async () => {
-    const { provider, why } = cannot('mcpSignIn', 'mcp');
+    const { provider, why } = cannot('mcpSignIn');
     const list = async (provider: Provider, transport: string) => {
       cleanup();
       servers = [{ ...SERVER, transport }];
@@ -87,7 +91,7 @@ describe('what a provider cannot do', () => {
   });
 
   it('is said under the plugins', async () => {
-    const { provider, why } = cannot('marketplaces', 'plugins');
+    const { provider, why } = cannot('marketplaces');
     const list = async (provider: Provider) => {
       cleanup();
       render(<ExtensionsPanel provider={provider} scope={{ kind: 'account' }} />);
@@ -100,7 +104,7 @@ describe('what a provider cannot do', () => {
 });
 
 it('credits are money that was used', () => {
-  const none = { enabled: true, percent: null, used: null, limit: null, currency: null };
+  const none = { enabled: true, percent: null, used: null, limit: null, currency: null, remaining: null };
   expect(creditsRead(none)).toBe('Available');
   expect(creditsRead({ ...none, enabled: false })).toBe('Off');
   expect(creditsRead({ ...none, percent: 20, used: 4, limit: 20, currency: 'USD' })).toBe('20% used · $4.00 of $20.00');

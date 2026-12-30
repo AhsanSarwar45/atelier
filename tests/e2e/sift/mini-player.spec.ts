@@ -1,4 +1,5 @@
 /** The mini player on a phone: scripts/sift-e2e.sh mini-player */
+import { hear, insideTheApp, messages } from '../fixture-android-app';
 import { button, cards, expect, player, playing, sift, SHOT, test, time, watch } from './helpers';
 
 import type { Locator, Page } from '@playwright/test';
@@ -28,7 +29,7 @@ async function isMini(page: Page, corner: { right?: boolean; low?: boolean } = {
   const height = (width * 9) / 16;
   const place = [
     right ? window.width - MARGIN - width : MARGIN,
-    low ? window.height - MARGIN - height - (upright ? SECTIONS : 0) : MARGIN + (upright ? 56 : 96),
+    low ? window.height - MARGIN - height - (upright ? SECTIONS : 0) : MARGIN + (upright ? 57 : 96),
     width,
     height,
   ].map(Math.round);
@@ -315,4 +316,205 @@ test('a video that was opened by its address', async ({ page, request }) => {
   await button(player(page), 'Minimize').tap();
   await expect(shown(page).first()).toBeVisible();
   await expect(player(page)).toHaveCount(0);
+});
+
+/** It is in the lower right corner, between the last message and the message box of a chat, which is at its end. */
+async function isInChat(page: Page, last: Locator): Promise<void> {
+  await expect(mini(page)).toBeVisible();
+  const place = async () => {
+    const [{ x, y, width, height }, box, message] = [await image(page), (await messageBox(page).boundingBox())!, (await last.boundingBox())!];
+    return { side: Math.round(x + width), overBox: y + height > box.y, farFromBox: y + height < box.y - 40, overMessage: y < message.y + message.height, farFromMessage: y > message.y + message.height + 60 };
+  };
+  await expect.poll(place).toEqual({ side: 390 - MARGIN, overBox: false, farFromBox: false, overMessage: false, farFromMessage: false });
+  await expect(page.getByTestId('back-to-now')).toHaveAttribute('data-shown', 'no');
+}
+const messageBox = (page: Page) => page.getByTestId('chat-tab').getByRole('textbox', { name: /message/i });
+const replies = (page: Page) => page.getByTestId('transcript').getByText(/He explains this at/);
+
+/** A video brought down over the chat about it, whose first message is longer than the window. The user went there through the projects. */
+async function downInChat(page: Page, request: Parameters<typeof sift>[0], id: string): Promise<string> {
+  const api = await sift(request, { [`${id}1`]: { level: 80, title: 'Bread and work', duration: 120 }, [`${id}2`]: { level: 70, title: 'Rain', duration: 120 } });
+  const { id: chat } = await api.post(`videos/yt:${id}1/chats`, { text: Array.from({ length: 60 }, (_, at) => `Line ${at + 1} of the question`).join('\n\n') });
+  await page.goto('/');
+  await page.getByTestId('shell-menu').tap();
+  await page.getByRole('menuitem', { name: 'Sift' }).tap();
+  await card(page, 'Bread and work').getByRole('link').first().tap();
+  await playing(page);
+  await mark(page);
+  await button(player(page), 'Minimize').tap();
+  await isMini(page);
+  await page.getByTestId('sift-bar').getByRole('link').first().tap();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(mini(page)).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('project-card').first().tap();
+  await page.getByTestId('chat-rail-toggle').tap();
+  await page.getByTestId('chat-rail').getByTestId('row-name').first().tap();
+  await expect(page).toHaveURL(new RegExp(`/project\\?.*chat=${chat}`));
+  await expect(replies(page)).toBeVisible();
+  return page.url();
+}
+
+/// given: a video that plays, and a chat with a long message
+/// when: the user leaves Sift for the projects, opens the chat, writes a message of several lines, opens the video there, goes back with Back and with Minimize, and sends the message
+/// then: the same video plays all the time, between the last message and the message box; it opens over the chat, which is as it was afterwards, at the same address
+test('a video plays on while the user goes to a chat', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const chat = await downInChat(page, request, 'leaving00');
+  await isInChat(page, replies(page));
+  await expect(page).toHaveTitle(/Sift/);
+  await page.screenshot({ path: SHOT('phone-mini-player-chat') });
+  const single = (await image(page)).y;
+  await messageBox(page).tap();
+  for (const line of ['What does he', 'mean by', 'that?']) {
+    if (line !== 'What does he') await page.keyboard.press('Shift+Enter');
+    await page.keyboard.insertText(line);
+  }
+  await isInChat(page, replies(page));
+  expect((await image(page)).y, 'the message box pushes it up').toBeLessThan(single - 20);
+
+  for (const back of [() => page.goBack(), () => button(player(page), 'Minimize').tap()]) {
+    const before = await time(page);
+    await button(mini(page), 'Expand').tap();
+    await isOpen(page);
+    await expect(messageBox(page)).toBeHidden();
+    await expect(page).toHaveURL(chat);
+    await playing(page);
+    expect(await time(page)).toBeGreaterThanOrEqual(before);
+    await back();
+    await isInChat(page, replies(page));
+    await expect(page).toHaveURL(chat);
+    await expect(messageBox(page)).toContainText('that?');
+  }
+  await page.getByTestId('chat-tab').getByRole('button', { name: 'Send' }).tap();
+  await expect(replies(page)).toHaveCount(2, { timeout: 30_000 });
+  await isInChat(page, replies(page).last());
+  await playing(page);
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+});
+
+/// given: a video that was brought down over the chat about it
+/// when: it is opened there, another tab of its page and another video are chosen, the settings are opened, the chat's link to its video is followed, and the mini player is closed over the chat
+/// then: only the video changes, and the chat stays below; it plays on over the settings; the link opens the video in Sift; closed, it is gone and the chat uses the whole height
+test('the page of a video over a chat', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const chat = await downInChat(page, request, 'staying00');
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await page.getByRole('tab', { name: 'Score' }).tap();
+  await expect(page.getByRole('tab', { name: 'Score' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(chat);
+  await card(page, 'Rain').getByRole('link').first().tap();
+  await expect(page.getByRole('heading', { name: 'Rain' })).toBeVisible();
+  await expect(page).toHaveURL(chat);
+  await playing(page);
+  await button(player(page), 'Minimize').tap();
+  await isInChat(page, replies(page));
+  await expect(mini(page)).toHaveAccessibleName('Mini player: Rain');
+
+  await page.getByTestId('shell-menu').tap();
+  await page.getByTestId('shell-menu-settings').tap();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect(mini(page)).toBeInViewport({ ratio: 1 });
+  await playing(page);
+  await page.screenshot({ path: SHOT('phone-mini-player-settings') });
+  await page.goBack();
+  await isInChat(page, replies(page));
+
+  await page.getByTestId('chat-page').tap();
+  await expect(page).toHaveURL(/\/sift\/video\?id=yt(:|%3A)staying001/);
+  await isOpen(page);
+  await expect(page.getByRole('heading', { name: 'Bread and work' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(chat);
+  await isInChat(page, replies(page));
+  await button(mini(page), 'Close').tap();
+  await expect(page.locator('video')).toHaveCount(0);
+  await expect.poll(async () => { const [message, box] = [(await replies(page).boundingBox())!, (await messageBox(page).boundingBox())!]; return box.y - message.y - message.height; }, { message: 'no room is left free' }).toBeLessThan(70);
+});
+
+/** The app was told this about the video last. */
+const told = async (page: Page) => (await messages(page)).filter((one) => one.type === 'video').at(-1);
+
+/** The window is only the video, without a button or a word. */
+async function isAlone(page: Page): Promise<void> {
+  const window = page.viewportSize()!;
+  await expect.poll(async () => { const { x, y, width, height } = await image(page); return [x, y, width, height].map(Math.round); }).toEqual([0, 0, window.width, window.height]);
+  for (const role of ['button', 'link', 'textbox', 'tab', 'slider', 'heading'] as const) {
+    await expect(page.getByRole(role).and(page.locator(':visible')), `no ${role} shows`).toHaveCount(0);
+  }
+  const lies = await page.locator('video').evaluate((video) => {
+    const root = video.closest('[aria-label="Video player"]')!;
+    // What takes no touch is not found by its place.
+    const all = document.head.appendChild(document.createElement('style'));
+    all.textContent = '* { pointer-events: auto !important; }';
+    const found = [0.05, 0.5, 0.95].flatMap((x) => [0.05, 0.5, 0.95].map((y) => { const on = document.elementFromPoint(innerWidth * x, innerHeight * y); return root.contains(on) || on?.outerHTML.slice(0, 200); }));
+    all.remove();
+    return found;
+  });
+  expect(lies, 'nothing lies on it').toEqual(Array(9).fill(true));
+}
+
+/// given: the Android app, which shows Atelier in a small window over other apps while the user is elsewhere
+/// when: that window opens and closes over an open video, the mini player over Sift and over a chat, and full screen; its button pauses and plays the video; the video is closed
+/// then: the app knows the size and the place of the video and whether it plays; the window is only the video, which plays on; afterwards everything is as it was
+test('the video floats over other apps', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await insideTheApp(page);
+  const chat = await downInChat(page, request, 'floating0');
+  const [wide, small] = [page.viewportSize()!, { width: 240, height: 135 }];
+  const float = async (shot?: string, size = small) => {
+    await page.setViewportSize(size);
+    await hear(page, { type: 'floating', floating: true });
+    await isAlone(page);
+    await playing(page);
+    if (shot) await page.screenshot({ path: SHOT(shot) });
+  };
+  const back = async (size = wide) => {
+    await page.setViewportSize(size);
+    await hear(page, { type: 'floating', floating: false });
+  };
+  const place = async () => { const { x, y, width, height } = await image(page); return { x, y, width, height }; };
+  const near = async () => {
+    const [{ box }, at] = [(await told(page)) as { box: Awaited<ReturnType<typeof place>> }, await place()];
+    return (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(box[side] - at[side]) <= 2);
+  };
+
+  await isInChat(page, replies(page));
+  await expect.poll(near, { message: 'the app knows where the mini player is' }).toBe(true);
+  expect(await told(page)).toMatchObject({ playing: true, ...(await page.evaluate(() => { const { videoWidth: width, videoHeight: height } = document.querySelector('video')!; return { width, height }; })) });
+  await float('phone-floating');
+  await hear(page, { type: 'playback', play: false });
+  await expect.poll(() => paused(page)).toBe(true);
+  await expect.poll(async () => (await told(page))?.playing).toBe(false);
+  expect(await told(page), 'the place is kept from before').not.toHaveProperty('box');
+  await hear(page, { type: 'playback', play: true });
+  await playing(page);
+  await expect.poll(async () => (await told(page))?.playing).toBe(true);
+  await back();
+  await isInChat(page, replies(page));
+  await expect(page).toHaveURL(chat);
+
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await expect.poll(near, { message: 'the app knows where the open video is' }).toBe(true);
+  await float();
+  await back();
+  await isOpen(page);
+  await expect(button(player(page), 'Playback settings')).toBeVisible();
+
+  const side = { width: wide.height, height: wide.width };
+  await page.setViewportSize(side);
+  await button(player(page), 'Full screen').tap();
+  await expect.poll(async () => (await image(page)).height).toBe(wide.width);
+  // Chromium keeps the size of a window that is in full screen.
+  await float(undefined, side);
+  await back(side);
+  await expect(button(player(page), 'Exit full screen'), 'full screen again').toBeVisible();
+  await button(player(page), 'Minimize').tap();
+  await page.setViewportSize(wide);
+  await isInChat(page, replies(page));
+
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+  await button(mini(page), 'Close').tap();
+  await expect.poll(async () => (await told(page))?.playing).toBe(false);
 });

@@ -6,6 +6,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Video } from '@/sift/api';
 import { Claims, hasOverview, Overview, Score, Sources } from '@/sift/details';
+import type { ChangeAddress } from '@/sift/paths';
 import type { Player } from '@/sift/player/player';
 
 const TABS = [
@@ -19,7 +20,7 @@ export type TabId = (typeof TABS)[number]['id'];
 const named = (text: string | null): TabId | null => TABS.find(({ id }) => id === text)?.id ?? null;
 
 /** The open tab, which the address names. Another video begins with its overview. */
-export function useTab(params: URLSearchParams) {
+export function useTab(params: URLSearchParams, onAddress: ChangeAddress) {
   const id = params.get('id');
   const [chosen, setChosen] = useState<{ id: string | null; tab: TabId } | null>(null);
   const area = useRef<HTMLElement>(null);
@@ -27,10 +28,7 @@ export function useTab(params: URLSearchParams) {
   const show = useCallback(
     (next: TabId, from: 'tabs' | 'elsewhere' = 'tabs') => {
       setChosen({ id, tab: next });
-      const address = new URL(window.location.href);
-      if (next === 'overview') address.searchParams.delete('tab');
-      else address.searchParams.set('tab', next);
-      window.history.replaceState(null, '', address);
+      onAddress((address) => (next === 'overview' ? address.delete('tab') : address.set('tab', next)));
       const list = area.current?.querySelector('[role=tablist]');
       if (!area.current || !list) return;
       // The new tab begins at its top, also when the old one was scrolled.
@@ -41,7 +39,7 @@ export function useTab(params: URLSearchParams) {
         list.querySelector<HTMLElement>(`[data-tab=${next}]`)?.focus({ preventScroll: true });
       } else if (scrolled) area.current.scrollIntoView({ block: 'start' });
     },
-    [id],
+    [id, onAddress],
   );
   return { tab, show, area };
 }

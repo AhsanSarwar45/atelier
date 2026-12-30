@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, StopSubagent, TerminalChats, Usage, Who};
 use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -130,7 +130,7 @@ impl CliAdapter for Codex {
         Controls {
             steer: Support::Yes(&Steer::Method("_session/steering")),
             stop_main: Support::No("Codex stops a turn only as a whole."),
-            stop_subagent: Support::Yes(&()),
+            stop_subagent: Support::Yes(&StopSubagent::Asked),
             context_breakdown: Support::No("Codex does not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
             plan_by_message: Support::No("A plan of Codex is part of its answer."),

@@ -41,6 +41,14 @@ pub trait Reader: Send {
     /// What the subagents did that these calls started, where the agent tells
     /// it only in its records. It is asked when their turn is over.
     fn subagents(&mut self, calls: &[String]) -> HashMap<String, Report>;
+    /// Who works for the row of this call now: its subagents, or the agents of
+    /// its workflow. Nobody where the agent does not tell it.
+    fn working(&mut self, call: &str) -> Working;
+    /// Whether a workflow runs whose progress is told only in the records, so
+    /// that it has to be looked up while the agent says nothing.
+    fn follows(&self) -> bool;
+    /// What is new of those workflows.
+    fn followed(&mut self) -> Vec<Run>;
 }
 
 /// What one update says beyond ACP. Empty for an update that says no more.
@@ -215,6 +223,16 @@ pub struct Report {
     pub usage: AgentUsage,
 }
 
+/// Who works for a row in the list of subagents.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Working {
+    /// The agent's own ids of the conversations that do the work of the row.
+    pub conversations: Vec<String>,
+    /// The calls of the rows below it: what those conversations started, which
+    /// ends with them.
+    pub below: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Turn {
     /// The answer is over, and the turn waits for its subagents.
@@ -278,6 +296,18 @@ impl Reader for Plain {
 
     fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
+    }
+
+    fn working(&mut self, _: &str) -> Working {
+        Working::default()
+    }
+
+    fn follows(&self) -> bool {
+        false
+    }
+
+    fn followed(&mut self) -> Vec<Run> {
+        Vec::new()
     }
 }
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Sift stays removable: outside its own folders the sources use it in five places.
+"""Sift stays removable: outside its own folders the sources use it in six places.
 
     scripts/sift-boundary.py [ROOT]
 
-Prints each other use as FILE:LINE and fails, or states the five.
+Prints each other use as FILE:LINE and fails, or states the six.
 """
 import pathlib
 import re
@@ -20,6 +20,7 @@ ALLOWED = {
     "the command": ("server/src/rules.rs", r"crate::sift::cli::"),
     "the settings section": ("src/app/settings/page.tsx", r"@/sift/"),
     "the menu entry": ("src/components/shell.tsx", r"""@/sift/"""),
+    "the window over every page": ("src/app/layout.tsx", r"@/sift/"),
 }
 
 

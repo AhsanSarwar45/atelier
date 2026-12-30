@@ -53,7 +53,7 @@ fn claim(text: &str, support: &str) -> Value {
 
 fn link(name: &str, kind: &str, shows: &str) -> Value {
     let basis = if kind == "report" { "" } else { "Counted by the statistics office in 2026" };
-    json!({"title": name, "url": format!("https://example.com/{name}"), "type": kind, "shows": shows, "basis": basis, "own": false})
+    json!({"title": name, "url": format!("https://example.com/{name}"), "type": kind, "published_by": "maker", "shows": shows, "basis": basis, "own": false})
 }
 
 fn page(name: &str, opened: bool) -> Value {
@@ -79,6 +79,7 @@ async fn an_invented_link_is_removed() {
     app.topic("Economy", &["links00001"]).await;
     let claims = app.scored("yt:links00001").await["claims"].clone();
     let mut kept = link("table", "data", "supports");
+    kept.as_object_mut().unwrap().remove("published_by");
     kept["opened"] = json!(true);
     kept["primary"] = json!(true);
     assert_eq!(claims[0]["check"]["links"], json!([kept]), "{claims}");
@@ -111,6 +112,32 @@ async fn a_report_is_followed_to_its_primary_source() {
     let names: Vec<&str> = check["links"].as_array().unwrap().iter().map(|one| one["title"].as_str().unwrap()).collect();
     assert_eq!(names, ["table", "news"], "the source that decides it comes first");
     assert_eq!(video["claims"][1]["check"]["verdict"], "confirmed");
+}
+
+/// given: a first web check that names a witness's words in a newspaper and a filing on the register's own site
+/// when: the video is scored
+/// then: the newspaper is a report that decides nothing and is followed, and the filing decides its claim
+#[tokio::test(flavor = "multi_thread")]
+async fn a_witness_in_a_newspaper_is_a_report() {
+    let by = |mut link: Value, who: &str| {
+        link["published_by"] = json!(who);
+        link
+    };
+    let app = sift(json!({"ai": {
+        "reading": {"claims": [claim("Prices rose", "none"), claim("Wages fell", "none")]},
+        "check": {"pages": [page("witness", true), page("filing", true)], "checks": [
+            {"claim": 0, "finding": "A farmer says so", "links": [by(link("witness", "first_hand", "supports"), "other")]},
+            {"claim": 1, "finding": "The filing shows it", "links": [by(link("filing", "document", "supports"), "holder")]},
+        ]},
+    }})).await;
+    app.topic("Economy", &["witness001"]).await;
+    let video = app.scored("yt:witness001").await;
+    assert_eq!(steps(&app).await, ["reading", "check", "check", "score"]);
+    let second = app.asked(json!({"kind": "ai", "step": "check"})).await[1]["text"].as_str().unwrap().to_string();
+    assert!(second.contains("https://example.com/witness") && !second.contains("Wages fell"), "{second}");
+    let (told, filed) = (&video["claims"][0]["check"], &video["claims"][1]["check"]);
+    assert_eq!((&told["verdict"], &told["links"][0]["type"], &told["links"][0]["primary"]), (&json!("unverified"), &json!("report"), &json!(false)));
+    assert_eq!((&filed["verdict"], &filed["links"][0]["type"]), (&json!("confirmed"), &json!("document")));
 }
 
 /// given: a claim that many reports repeat, and a table that was seen among the search results but never opened

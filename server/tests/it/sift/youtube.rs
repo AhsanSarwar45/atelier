@@ -129,11 +129,13 @@ async fn a_refusal_is_visible_and_pauses_the_background() {
     app.until("videos/yt:refused001", "it is found", |now| now["id"] == "yt:refused001").await;
     app.world(json!({"refuse": ["*"]})).await;
     app.put("settings", json!({"paused": false})).await;
-    app.post("videos/yt:refused001/prepare", json!({"opened": true})).await;
+    assert!(app.ask("GET", "videos/yt:refused001/manifest", Value::Null).await.0 >= 400);
     let now = app.until("status", "the refusal is shown", |now| now["sources"]["youtube"]["state"] == "refusing").await;
     assert!(now["sources"]["youtube"]["retryAt"].is_string(), "{now}");
     let tried = app.asked(json!({"kind": "yt-dlp", "what": "lookup", "id": "refused001"})).await;
     assert!((1..=5).contains(&tried.len()), "{} lookups", tried.len());
+    // The other video may have been looked up at the same time.
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let before = app.asked(json!({"kind": "yt-dlp"})).await.len();
     app.later(1500.0, 1.0);
     tokio::time::sleep(Duration::from_secs(2)).await;

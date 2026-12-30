@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use futures::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -29,11 +30,41 @@ pub trait Mcp: Send + Sync {
     /// Something changed which servers are loaded: forgets what was kept.
     fn changed(&self);
     /// Signing in to a server from Atelier.
-    fn sign_in(&self) -> Support<dyn McpSignIn>;
+    fn sign_in(&self) -> Support<McpSignIn>;
+}
+
+pub enum McpSignIn {
+    /// A command of the provider's does it. The browser calls back to it.
+    Command(&'static dyn SignInCommand),
+    /// The page gives the user a code to enter in Atelier.
+    Code(&'static dyn SignInByCode),
+}
+
+pub trait SignInByCode: Send + Sync {
+    fn start<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<Box<dyn AwaitsCode>, String>>;
+    fn sign_out<'a>(&'a self, site: &'a Site, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
+}
+
+/// A sign-in that was started.
+pub trait AwaitsCode: Send + Sync {
+    /// The address to sign in at.
+    fn page(&self) -> &str;
+    fn enter<'a>(&'a self, code: &'a str) -> BoxFuture<'a, Result<(), CodeError>>;
+    /// Ends what runs for it, after a sign-in or without one.
+    fn close(self: Box<Self>) -> BoxFuture<'static, ()>;
+}
+
+/// Why a code did not sign in, as a sentence for the user.
+#[derive(Debug, Eq, PartialEq)]
+pub enum CodeError {
+    /// Another code can be entered.
+    Refused(String),
+    /// It has to be started again.
+    Over(String),
 }
 
 /// Signing in to an MCP server with a command that asks for a terminal.
-pub trait McpSignIn: Send + Sync {
+pub trait SignInCommand: Send + Sync {
     /// The words before the server's name that sign in, or sign out.
     fn verb(&self, out: bool) -> &'static [&'static str];
     /// The names the server may go by, in the order to try them. An error when

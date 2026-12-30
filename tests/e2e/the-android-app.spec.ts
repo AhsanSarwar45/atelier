@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { hear, insideTheApp, said, VERSION } from './fixture-android-app';
+
 /**
  * The server and the page as the Android app (`android/`) uses them.
  *
@@ -54,25 +56,6 @@ async function listen(baseURL: string): Promise<{ notes: Note[]; stop: () => voi
   await ready;
   return { notes, stop: () => answer.destroy() };
 }
-
-/** Adds what the app's window adds: an object that takes messages and answers `status`. */
-async function insideTheApp(page: Page, status = { version: 1, notifications: 'on', background: true }): Promise<void> {
-  await page.addInitScript((answer) => {
-    const app = Object.assign(new EventTarget(), {
-      said: [] as { type: string }[],
-      hear: (message: object) => app.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })),
-      postMessage: (text: string) => {
-        const message = JSON.parse(text) as { type: string };
-        app.said.push(message);
-        if (message.type === 'status') setTimeout(() => app.hear({ type: 'status', ...answer }));
-      },
-    });
-    Object.assign(window, { AtelierApp: app });
-  }, status);
-}
-
-type AppWindow = Window & { AtelierApp: { said: { type: string }[]; hear: (message: object) => void }; sameLoad?: boolean };
-const said = (page: Page) => page.evaluate(() => (window as unknown as AppWindow).AtelierApp.said.map((one) => one.type));
 
 function seedRepository(): void {
   rmSync(FIXTURE, { recursive: true, force: true });
@@ -149,10 +132,10 @@ test.describe('the Android app', () => {
       await page.setViewportSize(PHONE);
       await page.goto('/');
       await expect.poll(() => said(page)).toContain('status');
-      await page.evaluate(() => { (window as unknown as AppWindow).sameLoad = true; });
-      await page.evaluate((href) => (window as unknown as AppWindow).AtelierApp.hear({ type: 'open', href }), note.href);
+      await page.evaluate(() => { Object.assign(window, { sameLoad: true }); });
+      await hear(page, { type: 'open', href: note.href });
       await page.getByTestId('chat-tab').waitFor({ timeout: 30_000 });
-      expect(await page.evaluate(() => (window as unknown as AppWindow).sameLoad), 'the page was loaded again').toBe(true);
+      expect(await page.evaluate(() => 'sameLoad' in window), 'the page was loaded again').toBe(true);
       // The app compares these two to leave out a notification of the open chat.
       expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(note.href);
       await shoot(page, 'app-phone');
@@ -220,7 +203,7 @@ test.describe('the Android app', () => {
     const app = await inside.newPage();
     await insideTheApp(app);
     await app.goto('/settings?section=android-app');
-    await expect(app.getByText('Version 1', { exact: true })).toBeVisible();
+    await expect(app.getByText(`Version ${VERSION}`, { exact: true })).toBeVisible();
     await expect(app.getByRole('link', { name: 'Download' })).toHaveCount(0);
     await shoot(app, 'page-app');
     await app.getByRole('button', { name: 'Switch server' }).click();
@@ -235,10 +218,12 @@ test.describe('the Android app', () => {
         const context = await browser.newContext({ baseURL, viewport });
         const page = await context.newPage();
         await page.goto('/settings?section=notifications');
-        const before = phone.notes.length;
+        // The other tests' replies arrive here too.
+        const tests = () => phone.notes.filter((one) => one.tag === 'test').length;
+        const before = tests();
         await page.getByRole('button', { name: 'Send test notification' }).click();
         await expect(page.getByText('Sent', { exact: true })).toBeVisible();
-        await expect.poll(() => phone.notes.length).toBe(before + 1);
+        await expect.poll(tests).toBe(before + 1);
         await page.mouse.move(0, 0);
         await shoot(page, `settings-${name}`);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -246,10 +231,10 @@ test.describe('the Android app', () => {
       }
 
       for (const [name, status, button, message] of [
-        ['on', { version: 1, notifications: 'on', background: true }, null, null],
-        ['restricted', { version: 1, notifications: 'on', background: false }, 'Allow background use', 'allow-background'],
-        ['off', { version: 1, notifications: 'off', background: false }, 'Enable', 'enable-notifications'],
-        ['blocked', { version: 1, notifications: 'blocked', background: false }, 'Open Android settings', 'notification-settings'],
+        ['on', { version: VERSION, notifications: 'on', background: true }, null, null],
+        ['restricted', { version: VERSION, notifications: 'on', background: false }, 'Allow background use', 'allow-background'],
+        ['off', { version: VERSION, notifications: 'off', background: false }, 'Enable', 'enable-notifications'],
+        ['blocked', { version: VERSION, notifications: 'blocked', background: false }, 'Open Android settings', 'notification-settings'],
       ] as const) {
         const context = await browser.newContext({ baseURL, viewport: PHONE });
         const page = await context.newPage();

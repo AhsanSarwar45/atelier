@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 
 import Link from 'next/link';
 
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Info, Plus, Trash2 } from 'lucide-react';
 
 import { ItemDialog, useOpenItem } from '@/components/settings/item-page';
 import { KindIcon } from '@/components/settings/kind-icon';
@@ -278,7 +278,7 @@ export function ExtensionsPanel({
           <Spinner size="2xs" /> Updating the plugin catalogue
         </p>
       )}
-      {kinds.map(({ kind, label, add, items }) => {
+      {kinds.map(({ kind, label, add, cannotAdd, items }) => {
         const actions = fixed ? (
           <Button asChild variant="outline" size="sm">
             <Link href={`/settings?section=${encodeURIComponent(provider)}&tab=plugins`} data-testid="plugins-account-link">
@@ -307,7 +307,12 @@ export function ExtensionsPanel({
         );
         return (
           <SettingsGroup key={kind} title={label} actions={actions} data-testid={`extensions-${kind}`}>
-            {items.length === 0 && <p className="p-3 text-sm text-t-tertiary">None</p>}
+            {cannotAdd && (
+              <p className="flex items-center gap-2 p-3 text-sm text-t-tertiary" data-testid={`${kind}-cannot-add`}>
+                <Info className="size-4 shrink-0" /> {cannotAdd}
+              </p>
+            )}
+            {items.length === 0 && !cannotAdd && <p className="p-3 text-sm text-t-tertiary">None</p>}
             {items.map((item) => {
               const key = `${kind}:${item.id}`;
               return (

@@ -1061,13 +1061,16 @@ export interface SignInProgress {
   /**
    * `starting` while the program is still coming up, `open-the-link` once
    * there is an address to open, `paste-the-code` while the provider waits for
-   * the code the browser handed back, `choose` while it waits for the answer
-   * to a question of its own, then `signed-in` or `failed`.
+   * the code the browser handed back, `verifying` from that code until it has
+   * answered, `choose` while it waits for the answer to a question of its own,
+   * then `signed-in` or `failed`.
    */
-  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'choose' | 'signed-in' | 'failed';
+  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'verifying' | 'choose' | 'signed-in' | 'failed';
   url: string | null;
   /** The one-time code to type into the page, for the flow that uses one. */
   code: string | null;
+  /** Why the last code was refused, while the program waits for another. */
+  refused?: string | null;
   /** The question to answer, while the program waits for a choice. */
   choice?: { question: string; options: { answer: string; label: string }[] } | null;
   /** The last of what the program printed, for when the state is not enough. */
@@ -1099,6 +1102,15 @@ export interface McpServerList {
   /** Where a new server can be added, the usual place first. */
   places: McpPlace[];
   elsewhere?: McpElsewhere[];
+}
+
+/** What `mcp.login` answers with. */
+export interface McpSignInStarted {
+  started: boolean;
+  /** The page to sign in on, when the provider said it in time. */
+  url?: string;
+  /** The page gives a code, which `mcp.login.code` takes. */
+  asksForCode?: boolean;
 }
 
 export interface McpServer {
@@ -1313,6 +1325,8 @@ export interface ExtensionKindList {
   label: string;
   /** What to type to add one. Absent when they cannot be added by name. */
   add?: { title: string; what: string; placeholder: string };
+  /** Why this account cannot add one, where others can. */
+  cannotAdd?: string;
   /** The same for every account of this provider. */
   shared?: boolean;
   items: ExtensionItem[];
@@ -1365,6 +1379,8 @@ export type WbpCommand =
   | ({ type: 'mcp.remove'; provider: Provider; source: McpSource; id: string } & SettingsScope)
   | ({ type: 'mcp.set-enabled'; provider: Provider; source: McpSource; id: string; enabled: boolean } & SettingsScope)
   | ({ type: 'mcp.login'; provider: Provider; id: string } & SettingsScope)
+  | ({ type: 'mcp.login.code'; provider: Provider; id: string; code: string } & SettingsScope)
+  | ({ type: 'mcp.login.cancel'; provider: Provider; id: string } & SettingsScope)
   | ({ type: 'mcp.logout'; provider: Provider; id: string } & SettingsScope)
   | ({ type: 'extensions.list'; provider: Provider } & SettingsScope)
   | ({ type: 'plugin.set-enabled'; provider: Provider; id: string; enabled: boolean } & SettingsScope)

@@ -77,18 +77,16 @@ async fn from_stream(sift: &Sift, found: &Found) -> Vec<Vec<u8>> {
         let part = found.parts.iter().find(|part| moment < part.start + part.seconds).or(found.parts.last())?;
         let track = part.tracks.iter().filter(|track| track.kind == Kind::Video && track.mime == "video/mp4").min_by_key(|track| (track.height, track.bandwidth))?;
         let local = moment - part.start;
-        let place = *streams::place(sift, found, track).await.ok()?;
-        let pieces = streams::pieces(sift, found, track).await.ok()??;
-        let piece = pieces.iter().find(|piece| local < piece.end).or(pieces.last())?;
-        let mut file = streams::bytes(sift, found, track, 0, place.init - 1).await.ok()?.to_vec();
-        file.extend_from_slice(&streams::bytes(sift, found, track, piece.first, piece.last).await.ok()?);
+        let times = streams::times(sift, found, track).await.ok()??;
+        let at = times.iter().position(|(_, end)| local < *end).or(times.len().checked_sub(1))?;
+        let cut = streams::cut(sift, found, track, at, at).await.ok()?;
         // Decoded up to the moment itself: a short video has fewer pieces than images.
-        let skip = format!("select='gte(t-start_t\\,{:.2})',scale={WIDTH}:-2", (local - piece.start).max(0.0));
+        let skip = format!("select='gte(t-start_t\\,{:.2})',scale={WIDTH}:-2", (local - cut.start).max(0.0));
         let args = |filter| ["-i", "pipe:0", "-vf", filter, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "pipe:1"];
-        let made = ffmpeg::run(&args(&skip), Some(file.clone()), 30).await.ok().filter(|image| !image.is_empty());
+        let made = ffmpeg::run(&args(&skip), Some(cut.bytes.clone()), 30).await.ok().filter(|image| !image.is_empty());
         match made {
             Some(image) => Some(image),
-            None => ffmpeg::run(&args(&format!("scale={WIDTH}:-2")), Some(file), 30).await.ok().filter(|image| !image.is_empty()),
+            None => ffmpeg::run(&args(&format!("scale={WIDTH}:-2")), Some(cut.bytes), 30).await.ok().filter(|image| !image.is_empty()),
         }
     };
     stream::iter(moments).map(image).buffered(4).boxed().filter_map(|image| async move { image }).collect().await

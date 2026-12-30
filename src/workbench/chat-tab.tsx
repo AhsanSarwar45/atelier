@@ -12,7 +12,7 @@ import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Camera, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
 import { type Mentions } from '@/components/markdown-body';
 import { ReferenceBadge } from '@/components/reference-badge';
@@ -53,6 +53,7 @@ import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
+import { useWindowEdge } from '@/lib/window-edges';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
 import { AgentView } from '@/workbench/agent-view';
@@ -767,7 +768,7 @@ function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean;
         tabIndex={shown ? 0 : -1}
         onClick={onClick}
         className={cn(
-          'absolute bottom-4 right-4 z-10 shadow-lg transition-all',
+          'absolute bottom-[calc(1rem+var(--mini-player))] right-4 z-10 shadow-lg transition-all',
           shown ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
         )}
       >
@@ -997,6 +998,7 @@ const ComposerBody = memo(function ComposerBody({
   steerError,
   sendError,
   picker,
+  camera,
   typing,
   absorb,
   completeFiles,
@@ -1012,6 +1014,7 @@ const ComposerBody = memo(function ComposerBody({
   steerError: string | null;
   sendError: string | null;
   picker: RefObject<HTMLInputElement>;
+  camera: RefObject<HTMLInputElement>;
   typing: RefObject<ComposerHandle>;
   absorb: (files: FileList | File[] | null, at?: number) => void;
   completeFiles: Parameters<typeof ComposerEditor>[0]['extra'];
@@ -1081,21 +1084,27 @@ const ComposerBody = memo(function ComposerBody({
           for its own mirror at composer-editor.tsx. The value is cleared on
           the way out so choosing the same image twice running still
           raises a change event. */}
-      <input
-        ref={picker}
-        data-testid="image-input"
-        type="file"
-        multiple
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
-        onChange={(e) => {
-          const chosen = e.target.files;
-          void Promise.resolve(absorb(chosen)).finally(() => {
-            e.target.value = '';
-          });
-        }}
-      />
+      {[
+        { ref: picker, 'data-testid': 'image-input', multiple: true },
+        // `capture` opens the camera itself: the one of the phone, or the one
+        // of the Android app.
+        { ref: camera, 'data-testid': 'photo-input', accept: 'image/*', capture: 'environment' as const },
+      ].map((input) => (
+        <input
+          {...input}
+          key={input['data-testid']}
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(e) => {
+            const chosen = e.target.files;
+            void Promise.resolve(absorb(chosen)).finally(() => {
+              e.target.value = '';
+            });
+          }}
+        />
+      ))}
       <ComposerEditor
         ref={typing}
         value={draft}
@@ -1999,6 +2008,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (typing.current && takeComposerFocus(sessionId)) typing.current.focus();
   });
   const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   /** The POST being accepted; Escape waits for it before sending Stop. */
   const sending = useRef<Promise<{ messageId?: string; queued?: QueuedMessage }> | null>(null);
   /** Names for drawn-but-unsent rows, which only have to be unique on this page. */
@@ -2013,7 +2023,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * transcript, which is once per word while an answer arrives, so reading
    * history meant being dragged back down over and over (bw-n6yh).
    */
-  const { atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
+  const { mounted: paneMounted, atBottom: atTheEnd, toTheEnd, stand, paneRef, contentRef } = useStickToBottom(pane);
+  const edge = useWindowEdge();
 
   // A search's jump is made once and then dropped from the address, so the
   // history holds the chat and not the match: Back returns to where the chat
@@ -3202,6 +3213,20 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 <Paperclip className="h-4 w-4" />
               </Button>
             </Tooltip>
+            <Tooltip label="Take a photo">
+              <Button
+                variant="ghost"
+                mode="icon"
+                size="sm"
+                aria-label="Take a photo"
+                data-testid="take-photo"
+                // A device that is held in the hand has a camera to point.
+                radius="full" className="hidden text-muted-foreground [@media(pointer:coarse)]:inline-flex"
+                onClick={() => camera.current?.click()}
+              >
+                <Camera className="h-4 w-4" />
+              </Button>
+            </Tooltip>
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
@@ -3802,7 +3827,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the user watching
             the end must stay at the end through both. */}
-        <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 py-4">
+        <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 pb-[calc(1rem+var(--mini-player))] pt-4">
         {view.loading && (
           <div
             data-testid="chat-loading"
@@ -3820,7 +3845,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {rows.length === 0 && hisDoing(view.items, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
-        {!view.loading && (
+        {!view.loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
           <MessageRepliesContext.Provider value={replies}>
           <DrawnTranscript
@@ -3869,7 +3894,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       </div>
       </SplitPaths.Provider>
 
-      <div className="border-t border-border/60 px-4 py-3">
+      <div ref={edge} className="border-t border-border/60 px-4 py-3">
         {/* Nothing to write in while another program holds the conversation.
             The box used to be drawn in full and refuse every keystroke, which
             is a door with a lock on it where there is no door: typing here
@@ -3907,6 +3932,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             steerError={steerError}
             sendError={sendError}
             picker={picker}
+            camera={camera}
             typing={typing}
             absorb={absorbSteady}
             completeFiles={completeFiles}

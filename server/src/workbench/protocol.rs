@@ -62,6 +62,8 @@ wire_kinds!(CommandKind {
     McpRemove => "mcp.remove",
     McpSetEnabled => "mcp.set-enabled",
     McpLogin => "mcp.login",
+    McpLoginCode => "mcp.login.code",
+    McpLoginCancel => "mcp.login.cancel",
     McpLogout => "mcp.logout",
     ProviderDefaultsRead => "provider-defaults.read",
     ProviderDefaultsWrite => "provider-defaults.write",

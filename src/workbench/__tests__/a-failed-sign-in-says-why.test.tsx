@@ -33,3 +33,17 @@ it('shows the last line the program printed as the reason', async () => {
   await screen.findByText('Sign-in failed.');
   expect(screen.queryByTestId('account-signin-reason')?.textContent).toBe('Error: token exchange failed: "invalid_grant"');
 });
+
+it('starts again from the dialog, and says when that fails', async () => {
+  sent.mockResolvedValue(failed);
+  render(<Account />);
+  fireEvent.click(screen.getByText('Start'));
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  sent.mockReset().mockRejectedValueOnce(new Error('It could not be started.'));
+  fireEvent.click(again);
+  expect((await screen.findByRole('alert')).textContent).toBe('It could not be started.');
+  sent.mockResolvedValue({ ...failed, state: 'open-the-link', url: 'https://example.com/' });
+  fireEvent.click(again);
+  await screen.findByRole('link', { name: /Open the sign-in page/ });
+  expect(sent.mock.calls.map(([command]) => command.type)).toEqual(['profile.signin.start', 'profile.signin.start']);
+});

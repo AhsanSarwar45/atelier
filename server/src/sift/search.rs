@@ -11,7 +11,7 @@ use super::jobs::Ended;
 use super::queue::{self, MOST};
 use super::settings::Part;
 use super::sources::limiter::{Ask, Turn};
-use super::sources::{bilibili, youtube, ytdlp, Row, Site, Trouble};
+use super::sources::{bilibili, rutube, youtube, ytdlp, Row, Site, Trouble};
 use super::{Sift, What};
 
 /// How far back each search of a topic looks, in days, one after the other.
@@ -31,7 +31,7 @@ impl Site {
     fn first_phrases(self) -> usize {
         match self {
             Site::YouTube => 10,
-            Site::Bilibili => 5,
+            Site::Bilibili | Site::RuTube => 5,
         }
     }
 
@@ -39,7 +39,7 @@ impl Site {
     fn creators(self) -> usize {
         match self {
             Site::YouTube => 4,
-            Site::Bilibili => 1,
+            Site::Bilibili | Site::RuTube => 1,
         }
     }
 }
@@ -121,6 +121,7 @@ async fn search_topic(sift: &Sift, site: Site, topic: i64, first: bool) -> Resul
             match site {
                 Site::YouTube => youtube::uploads(sift, &own).await,
                 Site::Bilibili => bilibili::uploads(sift, &name, &own).await,
+                Site::RuTube => rutube::uploads(sift, &own).await,
             }
         }).await? else { return Ok(()) };
         let now = sift.clock.now();
@@ -142,6 +143,7 @@ async fn search_topic(sift: &Sift, site: Site, topic: i64, first: bool) -> Resul
             match site {
                 Site::YouTube => youtube::search(sift, &phrase.text, days).await,
                 Site::Bilibili => bilibili::search(sift, &phrase.text, days).await,
+                Site::RuTube => rutube::search(sift, &phrase.text, days).await,
             }
         }).await? else { return Ok(()) };
         let now = sift.clock.now();

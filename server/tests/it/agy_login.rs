@@ -112,3 +112,26 @@ async fn a_sign_in_that_is_started_again_keeps_its_link() {
     app.sign_in_at(SYSTEM, "choose").await;
     assert_eq!(app.events("login").len(), 1);
 }
+
+/// `agy` asks its service about a code, and prints nothing until it knows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_that_agy_is_checking_is_shown_as_such() {
+    let app = app_with(|root| {
+        signed_out(root);
+        std::fs::write(root.join("agy/login.wait"), "").unwrap();
+    }).await;
+    app.sign_in_step("start", SYSTEM, json!({})).await;
+    app.sign_in_at(SYSTEM, "paste-the-code").await;
+    let answered = app.sign_in_step("paste", SYSTEM, json!({"code": "code-for-first"})).await;
+    assert_eq!(answered["state"], "verifying", "at once: {answered}");
+    for _ in 0..10 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let now = app.sign_in_step("read", SYSTEM, json!({})).await;
+        assert_eq!(now["state"], "verifying", "for as long as it takes: {now}");
+    }
+    std::fs::remove_file(app.root.join("agy/login.wait")).unwrap();
+    let asked = app.sign_in_at(SYSTEM, "choose").await;
+    let chosen = app.sign_in_step("paste", SYSTEM, json!({"code": asked["choice"]["options"][0]["answer"]})).await;
+    assert!(chosen["state"] == "verifying" || chosen["state"] == "signed-in", "not the question for a code again: {chosen}");
+    app.sign_in_at(SYSTEM, "signed-in").await;
+}

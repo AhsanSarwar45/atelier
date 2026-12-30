@@ -48,8 +48,8 @@ pub struct Call {
 /// The MCP server a call went to, and the method it asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mcp {
-    server: String,
-    method: String,
+    pub server: String,
+    pub method: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

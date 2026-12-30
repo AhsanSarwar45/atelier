@@ -2,6 +2,10 @@ package app.atelier.android
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,8 +13,11 @@ import android.widget.EditText
 import android.widget.TextView
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -112,6 +120,119 @@ class AppTest {
         val opens = shadowOf(notification.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, opens.component?.className)
         assertEquals("http://my-pc.local:3008/project?id=1&tab=chat&chat=2", opens.dataString)
+    }
+
+    /** The app at the page of a server, and what the page is answered when it asks for a photo. */
+    private inner class Opened {
+        val window = Robolectric.buildActivity(MainActivity::class.java).also {
+            servers.connect("http://my-pc.local:3008")
+            servers.askedForNotifications = true
+        }.setup()
+        val activity: MainActivity = window.get()
+        val answers = mutableListOf<List<Uri>?>()
+        val camera get() = activity.findViewById<View>(R.id.camera)
+
+        fun askForPhoto() = activity.chooseFiles({ answers += it?.toList() }, object : WebChromeClient.FileChooserParams() {
+            override fun getMode() = MODE_OPEN
+            override fun getAcceptTypes() = arrayOf("image/*")
+            override fun isCaptureEnabled() = true
+            override fun getTitle() = null
+            override fun getFilenameHint() = null
+            override fun createIntent() = Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+        })
+
+        fun tell(vararg message: Pair<String, Any>) = activity.said(JSONObject(message.toMap()))
+        @Suppress("DEPRECATION") fun back() = activity.onBackPressed()
+    }
+
+    private fun phoneWithCamera() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+
+    @Test
+    fun `the camera shares the window with the page until it is closed`() {
+        phoneWithCamera()
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.CAMERA)
+        val app = Opened()
+        app.askForPhoto()
+        val page = find(app.activity.window.decorView, android.webkit.WebView::class.java)!!
+        app.activity.window.decorView.run { measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)); layout(0, 0, 1080, 2000) }
+        assertEquals("the camera is not half as high as the window", 1000, app.camera!!.height)
+        assertEquals("the camera is not below the page", listOf(page, app.camera), (page.parent as ViewGroup).let { all -> List(all.childCount, all::getChildAt) })
+        assertTrue("nothing is answered yet", app.answers.isEmpty())
+
+        app.camera!!.findViewById<View>(R.id.close).performClick()
+        assertNull(app.camera)
+        assertEquals("the page was not told that there is no photo", listOf(null), app.answers)
+
+        app.askForPhoto()
+        app.back()
+        assertNull("Back did not close the camera", app.camera)
+        assertEquals(listOf(null, null), app.answers)
+
+        app.askForPhoto()
+        app.window.pause().stop()
+        assertNull("the camera stayed on after the user left", app.camera)
+    }
+
+    @Test
+    fun `the first photo asks for access to the camera`() {
+        phoneWithCamera()
+        val app = Opened()
+        app.askForPhoto()
+        assertNull(app.camera)
+        val asked = shadowOf(app.activity).lastRequestedPermission
+        assertEquals(listOf(Manifest.permission.CAMERA), asked.requestedPermissions.toList())
+        app.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED))
+        assertNotNull(app.camera)
+        app.back()
+    }
+
+    @Test
+    fun `a phone without a camera offers its files`() {
+        val app = Opened()
+        app.askForPhoto()
+        assertNull(app.camera)
+        assertEquals(Intent.ACTION_GET_CONTENT, shadowOf(app.activity).nextStartedActivityForResult.intent.action)
+    }
+
+    @Test
+    fun `a photo is a file the page can read, and is not kept`() {
+        val app = Opened()
+        val old = File(context.cacheDir, "photos/photo-1.jpg").apply { parentFile!!.mkdirs(); writeText("old"); setLastModified(1) }
+        val uri = CameraPanel.keep(app.activity, Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888))
+        assertEquals("content", uri.scheme)
+        assertEquals("image/jpeg", context.contentResolver.getType(uri))
+        assertTrue("$uri", uri.lastPathSegment!!.matches(Regex("photo-\\d+\\.jpg")))
+        val read = context.contentResolver.openInputStream(uri).use(BitmapFactory::decodeStream)!!
+        assertEquals(40 to 30, read.width to read.height)
+        assertFalse("an old photo is still there", old.exists())
+    }
+
+    @Test
+    fun `a video that plays floats over other apps, and one that does not stays behind`() {
+        val app = Opened()
+        app.tell("type" to "video", "playing" to true, "width" to 1920, "height" to 1080)
+        app.back()
+        assertTrue("the video does not float", app.activity.isInPictureInPictureMode)
+
+        val still = Opened()
+        still.tell("type" to "video", "playing" to true, "width" to 1920, "height" to 1080)
+        still.tell("type" to "video", "playing" to false, "width" to 1920, "height" to 1080)
+        still.back()
+        assertFalse("a paused video floats", still.activity.isInPictureInPictureMode)
+    }
+
+    @Test
+    fun `the floating window has a button for playback and a shape that Android allows`() {
+        val activity = Robolectric.buildActivity(ServersActivity::class.java).setup().get()
+        val pressed = mutableListOf<Boolean>()
+        val video = FloatingVideo(activity) { pressed += it }
+        context.sendBroadcast(Intent("app.atelier.android.VIDEO").setPackage(context.packageName).putExtra("play", true))
+        shadowOf(context.mainLooper).idle()
+        assertEquals(listOf(true), pressed)
+        video.close()
+        for ((size, ratio) in listOf((1920 to 1080) to 1.7777, (1080 to 1920) to 0.5625, (4000 to 1000) to 2.38, (100 to 1000) to 0.4201)) {
+            assertEquals(ratio, FloatingVideo.allowed(size.first, size.second).toDouble(), 0.0002)
+        }
     }
 
     @Test

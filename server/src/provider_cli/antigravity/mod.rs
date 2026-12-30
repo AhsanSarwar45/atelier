@@ -2,11 +2,16 @@
 //! agent. An account is a Gemini folder, `~/.gemini` for the user's own.
 
 mod calls;
+mod context;
 mod conversations;
+mod driving;
 mod failure;
 mod files;
+mod local;
 mod maintenance;
+mod marketplaces;
 mod mcp;
+mod mcp_signin;
 mod models;
 mod once;
 mod plugins;
@@ -36,7 +41,7 @@ use serde_json::{json, Value};
 
 use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran, Said};
 use crate::provider_cli::account::{Account, Run};
-use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who};
+use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, ContextBreakdown, Controls, Defaults, Maintenance, PlanByMessage, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, StopSubagent, TerminalChats, Usage, Who};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
@@ -83,6 +88,9 @@ static MODES: Modes = Modes {
     ],
 };
 
+/// The size of the context window, which the agent says of every model.
+const CONTEXT_WINDOW: i64 = 1_048_576;
+
 static PLAN: PlanByMessage = PlanByMessage { mode: "plan", approved: "Proceed" };
 
 /// Any command may replace the program with a newer release, also while a chat
@@ -110,8 +118,8 @@ impl CliAdapter for Antigravity {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
             stop_main: Support::No("Antigravity stops a turn only as a whole."),
-            stop_subagent: Support::No("One subagent can only be stopped or messaged in Antigravity's terminal. Stop the answer instead."),
-            context_breakdown: Support::No("Only /context in Antigravity's terminal shows what fills the context window."),
+            stop_subagent: Support::Yes(&StopSubagent::Cancel),
+            context_breakdown: Support::Yes(&ContextBreakdown::Recorded(context::window)),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
             plan_by_message: Support::Yes(&PLAN),
         }

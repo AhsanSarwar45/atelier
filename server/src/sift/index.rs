@@ -1,6 +1,8 @@
 //! Where the index of a media file is, and what it says. A player needs both
 //! before it can ask for any moment of the file.
 
+use std::ops::Range;
+
 /// How much of the start of a file holds its index, or says where it is.
 pub const HEAD: usize = 4096;
 
@@ -27,8 +29,26 @@ pub fn place(head: &[u8]) -> Option<Place> {
     Some(Place { init: first, first, last: first.checked_add(bytes)?.checked_sub(1)? })
 }
 
-fn number(bytes: &[u8]) -> u64 {
+pub fn number(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0, |sum, byte| sum << 8 | u64::from(*byte))
+}
+
+/// Where the content of an MP4 box is, by the names of the boxes around it and
+/// its own: the first of each name.
+pub fn inside(file: &[u8], names: &[&[u8; 4]]) -> Option<Range<usize>> {
+    let mut place = 0..file.len();
+    for name in names {
+        loop {
+            let size = usize::try_from(number(file.get(place.start..place.start + 4)?)).ok().filter(|size| *size >= 8)?;
+            let end = place.start.checked_add(size).filter(|end| *end <= place.end)?;
+            if file.get(place.start + 4..place.start + 8)? == *name {
+                place = place.start + 8..end;
+                break;
+            }
+            place.start = end;
+        }
+    }
+    Some(place)
 }
 
 /// The `sidx` box of an MP4 file: where it begins and how long it is.
@@ -95,10 +115,10 @@ pub fn pieces(index: &[u8], after: u64) -> Option<Vec<Piece>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn atom(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    pub fn atom(name: &[u8; 4], content: &[u8]) -> Vec<u8> {
         [&(content.len() as u32 + 8).to_be_bytes()[..], name, content].concat()
     }
 
@@ -127,6 +147,15 @@ mod tests {
             &[0x1C, 0x53, 0xBB, 0x6B, 0x40, 200],
         ].concat();
         assert_eq!(place(&file), Some(Place { init: 27, first: 27, last: 27 + 6 + 200 - 1 }));
+    }
+
+    #[test]
+    fn a_box_inside_others_is_found() {
+        let file = [atom(b"styp", b"dash"), atom(b"moof", &[atom(b"mfhd", &[0; 8]), atom(b"traf", &atom(b"tfdt", b"time"))].concat())].concat();
+        assert_eq!(inside(&file, &[b"moof", b"traf", b"tfdt"]).map(|place| &file[place]), Some(&b"time"[..]));
+        assert_eq!(inside(&file, &[b"moof", b"tfdt"]), None);
+        assert_eq!(inside(&file[..file.len() - 1], &[b"moof"]), None);
+        assert_eq!(inside(&[0; 16], &[b"moof"]), None);
     }
 
     #[test]

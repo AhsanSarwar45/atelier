@@ -56,6 +56,15 @@ export interface PlayerState extends Omit<Choices, 'bandwidth'> {
   said: { text: string; turn: number } | null;
 }
 
+/** The usual heights of a 16:9 picture. */
+const QUALITIES = [144, 240, 360, 480, 720, 1080, 1440, 2160, 4320];
+/** The quality of a track, such as 1080, also for a picture that is wider, upright or a few lines short, as 848 × 476. */
+function qualityOf({ width, height }: { width: number | null; height: number | null }): number {
+  if (!width || !height) return height ?? 0;
+  const lines = Math.max(Math.min(width, height), (Math.max(width, height) * 9) / 16);
+  return QUALITIES.reduce((best, one) => (Math.abs(one - lines) < Math.abs(best - lines) ? one : best));
+}
+
 type Shaka = typeof shaka;
 let library: Promise<Shaka> | undefined;
 /** The program that plays the streams. It is loaded on the page of a video only. */
@@ -611,11 +620,12 @@ export class Player {
   private tracks(): void {
     if (!this.shaka || !this.ready) return;
     const all = this.shaka.getVideoTracks();
-    const heights = Array.from(new Set(all.map((track) => track.height ?? 0))).filter((height) => height > 0).sort((a, b) => b - a);
+    const heights = Array.from(new Set(all.map(qualityOf))).filter((height) => height > 0).sort((a, b) => b - a);
+    const active = all.find((track) => track.active);
     const same = heights.join() === this.now.heights.join();
     this.set({
       heights: same ? this.now.heights : heights,
-      height: all.find((track) => track.active)?.height ?? 0,
+      height: active ? qualityOf(active) : 0,
       dubbed: this.shaka.getAudioTracks().some((track) => track.roles.includes('dub')),
     });
   }
@@ -626,8 +636,8 @@ export class Player {
     if (!this.shaka || !this.ready) return;
     this.shaka.configure('abr.enabled', !quality);
     if (!quality) return;
-    const all = this.shaka.getVideoTracks().sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || b.bandwidth - a.bandwidth);
-    const track = all.find((one) => (one.height ?? 0) <= quality) ?? all.at(-1);
+    const all = this.shaka.getVideoTracks().sort((a, b) => qualityOf(b) - qualityOf(a) || b.bandwidth - a.bandwidth);
+    const track = all.find((one) => qualityOf(one) <= quality) ?? all.at(-1);
     if (track && !track.active) this.shaka.selectVideoTrack(track, true, 1);
   };
 
@@ -641,6 +651,18 @@ export class Player {
     this.useVoice(voice);
     choose({ voice });
   };
+
+  /** The size of the video, and where its image is in the window. */
+  image(): { width: number; height: number; box?: { x: number; y: number; width: number; height: number } } {
+    const { media } = this;
+    if (!(media instanceof HTMLVideoElement) || !media.videoWidth) return { width: 0, height: 0 };
+    const { videoWidth: width, videoHeight: height } = media;
+    const place = media.getBoundingClientRect();
+    const scale = Math.min(place.width / width, place.height / height);
+    const [wide, high] = [width * scale, height * scale];
+    const box = { x: place.x + (place.width - wide) / 2, y: place.y + (place.height - high) / 2, width: wide, height: high };
+    return { width, height, box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(wide), height: Math.round(high) } };
+  }
 
   canFloat(): boolean {
     return typeof document !== 'undefined' && document.pictureInPictureEnabled === true;

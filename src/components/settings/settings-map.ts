@@ -120,7 +120,7 @@ const APP_AFTER: SettingsPageDef[] = [
     id: 'sift',
     label: 'Sift',
     group: 'Work',
-    words: 'youtube bilibili videos',
+    words: 'youtube bilibili rutube videos',
     tabs: [
       {
         id: 'general',
