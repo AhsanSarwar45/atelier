@@ -1,3 +1,4 @@
+import { AndroidAppUpdateBanner } from '@/components/android-app-update-banner';
 import { DevTools } from '@/components/dev-tools';
 import { ProjectTitleInitScript } from '@/components/project-title-init';
 import { ProviderUpdateBanner } from '@/components/provider-update-banner';
@@ -64,6 +65,7 @@ export default function RootLayout({
             </div>
           </Terminals>
           <NoticeStack>
+            <AndroidAppUpdateBanner />
             <ProviderUpdateBanner />
             <UpdateBanner />
           </NoticeStack>
