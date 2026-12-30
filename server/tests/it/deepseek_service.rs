@@ -35,8 +35,10 @@ struct Held {
     failing: Option<(usize, u16)>,
     /// How many of the next answers in words break off.
     breaking: usize,
-    /// The model does not begin to answer for now.
-    silent: bool,
+    /// The model does not begin to answer for now: this message and later ones.
+    silent_from: Option<usize>,
+    /// The model that needs a newer version of the program.
+    too_new: Option<String>,
     download: Option<Download>,
     /// Only half of the download is sent for now.
     half: bool,
@@ -104,7 +106,18 @@ impl Service {
 
     /// Take messages and answer none, until this is told that answers may go on.
     pub(crate) fn say_nothing(&self, silent: bool) {
-        self.held().silent = silent;
+        self.held().silent_from = silent.then_some(0);
+    }
+
+    /// Answer the messages it has, and none that come later.
+    pub(crate) fn say_nothing_more(&self) {
+        let mut held = self.held();
+        held.silent_from = Some(held.asked.len());
+    }
+
+    /// This model needs a version of the program that is not out yet.
+    pub(crate) fn needs_a_newer_program(&self, model: &str) {
+        self.held().too_new = Some(model.into());
     }
 
     pub(crate) fn offer(&self, download: Download) {
@@ -206,9 +219,16 @@ impl Service {
             ("current", Some(_)) => platform(stream, json!({"id": "u1", "email": EMAIL, "mobile": "", "id_profile": {"name": "Browser Person", "picture": null}})),
             ("logout", Some(_)) => platform(stream, json!({})),
             ("models", Some(_)) => {
-                let model = |id: &str, name: &str, reads: &[&str]| json!({"id": id, "name": name, "object": "model", "owned_by": "deepseek",
-                    "context_window": 1_048_576, "input_modalities": reads, "output_modalities": ["text"],
-                    "api_capabilities": {"anthropic_messages": {}}});
+                let too_new = self.held().too_new.clone();
+                let model = |id: &str, name: &str, reads: &[&str]| {
+                    let mut row = json!({"id": id, "name": name, "object": "model", "owned_by": "deepseek",
+                        "context_window": 1_048_576, "input_modalities": reads, "output_modalities": ["text"],
+                        "api_capabilities": {"anthropic_messages": {}}});
+                    if too_new.as_deref() == Some(id) {
+                        row["client_requirements"] = json!({"deepseek-harness": {"min_version": "99.0.0"}});
+                    }
+                    row
+                };
                 reply(stream, 200, &json!({"object": "list", "data": [
                     model("deepseek-flash", "DeepSeek-V4.1-Flash", &["text", "image"]), model("deepseek-v4-pro", "DeepSeek-V4-Pro", &["text"])]}))
             }
@@ -250,10 +270,10 @@ impl Service {
             "more": body.as_object().map(|body| body.keys().filter(|key| key.starts_with("dsh")).cloned().collect::<Vec<_>>()),
         });
         asked.as_object_mut().unwrap().extend(heard.as_object().unwrap().clone());
-        let failing = {
+        let (number, failing) = {
             let mut held = self.held();
             held.asked.push(asked.clone());
-            match held.balances.get(key).map(String::as_str) {
+            let failing = match held.balances.get(key).map(String::as_str) {
                 None => Some(401),
                 Some("0.00") => Some(402),
                 Some(_) => match held.failing.as_mut() {
@@ -263,12 +283,13 @@ impl Service {
                     }
                     _ => None,
                 },
-            }
+            };
+            (held.asked.len() - 1, failing)
         };
         if let Some(status) = failing {
             return reply(stream, status, &refusal(status));
         }
-        while self.held().silent {
+        while self.held().silent_from.is_some_and(|from| number >= from) {
             std::thread::sleep(Duration::from_millis(50));
         }
         let next = next(&scene, &argument, &since, &tools, &body["messages"].to_string());

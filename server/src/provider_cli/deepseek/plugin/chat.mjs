@@ -38,6 +38,9 @@ const placed = (update, place) => ({
   _meta: { ...update._meta, atelier: { ...update._meta?.atelier, workflowAgent: place } },
 });
 
+/** dsh asks the model to go on with a goal, round by round. */
+const isRound = ({ source }) => source.kind === 'goal' && source.round > 0;
+
 export class Chat {
   constructor({ ctx, line }, id, cwd) {
     this.ctx = ctx;
@@ -81,6 +84,7 @@ export class Chat {
     if (this.mode() === PLAN) this.before = this.modeBeforePlan(past);
     for (const event of past) this.track(event);
     this.keep();
+    this.dropRounds();
     await this.ctx.sessions.flush(this.session);
   }
 
@@ -274,11 +278,20 @@ export class Chat {
     }
   }
 
-  /** dsh would read a message whose turn failed or was stopped after the next one, or in a turn of its own. */
+  /**
+   * dsh would read a message whose turn failed or was stopped after the next
+   * one, in a turn of its own, or never.
+   */
   waitingFirst() {
+    if (this.agent.status === 'idle') this.keep();
     for (const message of [...this.agent.inbox.nextTurn]) {
-      if (this.agent.inbox.remove(message.id)) this.agent.inject(message);
+      if (!isRound(message) && this.agent.inbox.remove(message.id)) this.agent.inject(message);
     }
+  }
+
+  /** A goal's round that still waits when nothing is at work never runs, and dsh refuses whatever comes with it. */
+  dropRounds() {
+    for (const message of [...this.agent.inbox.nextTurn]) if (isRound(message)) this.agent.inbox.remove(message.id);
   }
 
   /** What a turn of dsh's own used, or one that failed, is counted with the next answer. */
@@ -295,6 +308,7 @@ export class Chat {
     void turn.stopped.then(() => stopped.abort());
     turn.number = 0;
     const attached = content.filter(({ type }) => type !== 'text');
+    this.waitingFirst();
     const done = await this.ctx.commands.execute(this.agent, text.trim(), attached, stopped.signal);
     if (!done) return false;
     if (done.result.text && !turn.compacted) this.main.say('agent_message_chunk', `command:${done.commandId}`, done.result.text);
@@ -428,6 +442,7 @@ export class Chat {
 
   /** dsh starts a turn of its own when something it left running ends. */
   status(status) {
+    if (status === 'idle') this.dropRounds();
     if (status === 'running' && !this.turn) {
       this.alone = true;
       this.tell({ cycle: 'running' });

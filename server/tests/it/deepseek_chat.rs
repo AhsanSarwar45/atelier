@@ -3,6 +3,7 @@
 use crate::agy_app::{eventually, of_type, text, write, Chat};
 use crate::agy_chat::drawn_rows;
 use crate::deepseek_app::{app, app_and, app_in, app_with, atelier, conversations, DeepSeek};
+use crate::deepseek_service::{FIRST, TOKEN};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -593,7 +594,7 @@ async fn a_projects_env_file_does_not_stop_or_steer_the_program() {
     let mut chat = app.chat().await;
     chat.send("SCENE-HELLO").await;
     assert_eq!(text(&chat.rest().await), HELLO);
-    assert_eq!(app.service.heard("HELLO")[0]["key"], crate::deepseek_service::FIRST);
+    assert_eq!(app.service.heard("HELLO")[0]["key"], FIRST);
 }
 
 /// As on a computer whose kernel does not allow it.
@@ -609,6 +610,15 @@ async fn a_sandbox_that_does_not_start_is_explained() {
     assert!(!app.work().join("ran.txt").exists(), "nothing runs outside the sandbox in its place");
 }
 
+/// The processes of the program that run for the app in this folder.
+fn programs(root: &Path) -> Vec<String> {
+    let processes = std::fs::read_dir("/proc").unwrap().flatten().map(|entry| entry.path());
+    processes.filter(|process| {
+        std::fs::read(process.join("environ")).is_ok_and(|held| String::from_utf8_lossy(&held).contains(root.to_str().unwrap()))
+            && std::fs::read_link(process.join("exe")).is_ok_and(|exe| exe.to_string_lossy().contains("deepseek-acp"))
+    }).map(|process| process.file_name().unwrap().to_string_lossy().into_owned()).collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_program_is_left_after_the_app_ends() {
     let app = app().await;
@@ -616,17 +626,10 @@ async fn no_program_is_left_after_the_app_ends() {
     chat.send("SCENE-WAIT").await;
     chat.answering().await;
     let root = app.root.clone();
-    let running = move || {
-        let processes = std::fs::read_dir("/proc").unwrap().flatten().map(|entry| entry.path());
-        processes.filter(|process| {
-            std::fs::read(process.join("environ")).is_ok_and(|held| String::from_utf8_lossy(&held).contains(root.to_str().unwrap()))
-                && std::fs::read_link(process.join("exe")).is_ok_and(|exe| exe.to_string_lossy().contains("deepseek-acp"))
-        }).count()
-    };
-    assert!(running() > 0, "the program runs");
+    assert!(!programs(&root).is_empty(), "the program runs");
     drop(chat);
     drop(app);
-    eventually("the program ended", async || running() == 0).await;
+    eventually("the program ended", async || programs(&root).is_empty()).await;
 }
 
 /// The program starts commands outside its own process group, and with a user's
@@ -674,7 +677,7 @@ async fn nothing_but_the_conversation_leaves_the_computer() {
             "exec strace -D -f --seccomp-bpf -qq -e trace=connect,sendto,sendmsg,sendmmsg -A -o '{}' '{real}' \"$@\"", record.path().display()));
         runs(&root.join("bin/npx"), "exit 1");
     }).await;
-    app.sign_in_with_key("system", crate::deepseek_service::FIRST).await;
+    app.sign_in_with_key("system", FIRST).await;
     let mut chat = app.chat().await;
     chat.send("SCENE-WORK").await;
     chat.rest().await;
@@ -718,7 +721,7 @@ async fn failure(app: &DeepSeek) -> (Value, Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_balance_is_said_with_a_way_to_top_up() {
     let app = app().await;
-    app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
+    app.service.set_balance(FIRST, "0.00");
     let (signal, state) = failure(&app).await;
     assert_eq!((signal["kind"].as_str(), state.as_str()), (Some("insufficient_balance"), Some("errored")), "{signal}");
     assert!(signal["action"]["href"].as_str().unwrap_or_default().contains("platform.deepseek.com"), "{signal}");
@@ -727,7 +730,7 @@ async fn an_empty_balance_is_said_with_a_way_to_top_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_that_is_no_longer_valid_asks_to_sign_in() {
     let app = app().await;
-    app.service.revoke(crate::deepseek_service::FIRST);
+    app.service.revoke(FIRST);
     let (signal, state) = failure(&app).await;
     assert_eq!((signal["kind"].as_str(), state.as_str()), (Some("authentication"), Some("errored")), "{signal}");
 }
@@ -756,12 +759,17 @@ async fn an_answer_that_broke_off_is_replaced_by_the_whole_one() {
     assert_eq!((thoughts, app.service.heard("HELLO").len()), (1, 3), "{drawn}");
 }
 
-/// A chat that is compacted before the next message is read. It is too full
-/// for a new model: more than 727,040 tokens, at four letters each.
+/// Three of these are more than 727,040 tokens, at four letters each. Then a
+/// chat is too full for another model, and is compacted before it goes on.
+fn long(message: &str) -> String {
+    format!("{message} {}", "word ".repeat(200_000))
+}
+
+/// A chat that is compacted before the next message is read.
 async fn full_chat(app: &DeepSeek) -> Chat<'_> {
     let mut chat = app.chat().await;
     for _ in 0..3 {
-        chat.send(&format!("SCENE-STEER {}", "word ".repeat(200_000))).await;
+        chat.send(&long("SCENE-STEER")).await;
         chat.rest().await;
     }
     chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
@@ -783,13 +791,13 @@ async fn reads(app: &DeepSeek, chat: &mut Chat<'_>, messages: &[&str]) {
 async fn a_message_that_was_never_read_goes_with_the_next_one() {
     let app = app().await;
     let mut chat = full_chat(&app).await;
-    app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
+    app.service.set_balance(FIRST, "0.00");
     for unread in ["the unread one", "another unread one"] {
         chat.send(&format!("SCENE-RECALL {unread}")).await;
         chat.rest().await;
     }
     assert!(app.service.heard("RECALL").iter().all(|asked| asked["model"] == "deepseek-flash"), "only the old model was asked");
-    app.service.set_balance(crate::deepseek_service::FIRST, "12.50");
+    app.service.set_balance(FIRST, "12.50");
     chat.send("SCENE-HELLO the last one").await;
     reads(&app, &mut chat, &["RECALL the unread one", "another unread one", "the last one"]).await;
 }
@@ -799,10 +807,10 @@ async fn a_message_that_was_never_read_goes_with_the_next_one() {
 async fn a_message_that_was_never_read_is_kept_when_the_chat_is_closed() {
     let app = app().await;
     let mut chat = full_chat(&app).await;
-    app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
+    app.service.set_balance(FIRST, "0.00");
     chat.send("SCENE-RECALL the unread one").await;
     chat.rest().await;
-    app.service.set_balance(crate::deepseek_service::FIRST, "12.50");
+    app.service.set_balance(FIRST, "12.50");
     chat.command("session.close", json!({})).await;
     chat.send("SCENE-HELLO the last one").await;
     reads(&app, &mut chat, &["the unread one", "the last one"]).await;
@@ -845,4 +853,95 @@ async fn a_message_that_is_stopped_before_it_is_taken_goes_with_the_next_one() {
     assert!(app.service.heard("HELLO").is_empty(), "it was not read");
     chat.send("SCENE-HELLO the last one").await;
     reads(&app, &mut chat, &["the stopped one", "the last one"]).await;
+}
+
+/// The program has begun to read it when it finds that the model needs a newer
+/// version of the program. It asks for the models again soon after the token
+/// has changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_whose_model_was_refused_goes_with_the_next_one() {
+    let app = app().await;
+    let account = app.new_account().await;
+    let page = app.begin_in_browser(&account).await;
+    assert!(reqwest::get(page).await.unwrap().status().is_success());
+    app.step_at(&account, "signed-in").await;
+    let mut chat = app.chat_with(json!({"profileId": account})).await;
+    chat.send("SCENE-STEER").await;
+    chat.rest().await;
+    app.service.needs_a_newer_program("deepseek-flash");
+    app.service.set_balance("another-token", "7.25");
+    for file in app.files_holding(TOKEN) {
+        let held = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(file, held.replace(TOKEN, "another-token")).unwrap();
+    }
+    let mut sent = 0;
+    eventually("a message that is refused", async || {
+        sent += 1;
+        chat.send(&format!("SCENE-RECALL ({sent})")).await;
+        let turn = chat.rest().await;
+        let refused = turn.iter().any(|event| event["type"] == "provider.message" && event.to_string().contains("99.0.0"));
+        assert_eq!(app.service.heard("RECALL").len(), sent - usize::from(refused), "a refused one is not read");
+        refused
+    }).await;
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &[&format!("({sent})"), "the last one"]).await;
+}
+
+/// A goal whose first round is asked and not answered yet. The second has to
+/// wait until the chat is compacted for its new model.
+async fn goal_with_a_full_chat(app: &DeepSeek) -> Chat<'_> {
+    let mut chat = app.chat().await;
+    for _ in 0..2 {
+        chat.send(&long("SCENE-STEER")).await;
+        chat.rest().await;
+    }
+    app.service.say_nothing(true);
+    chat.send(&long("/goal SCENE-STEER")).await;
+    eventually("the first round", async || app.service.heard("STEER").len() == 3).await;
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    chat
+}
+
+/// A goal whose second round failed. It can go on again.
+async fn failed_goal(app: &DeepSeek) -> Chat<'_> {
+    let mut chat = goal_with_a_full_chat(app).await;
+    app.service.set_balance(FIRST, "0.00");
+    app.service.say_nothing(false);
+    chat.until("the second round's failure", |event| (event["type"] == "provider.message").then_some(())).await;
+    app.service.set_balance(FIRST, "12.50");
+    chat
+}
+
+/// The program finds the round in the record when it starts again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_after_a_goal_whose_program_was_killed_is_answered() {
+    let app = app().await;
+    let mut chat = goal_with_a_full_chat(&app).await;
+    let asked = app.service.asked().len();
+    app.service.say_nothing_more();
+    eventually("the chat being compacted", async || app.service.asked().len() > asked).await;
+    assert!(Command::new("kill").arg("-9").args(programs(&app.root)).status().unwrap().success());
+    chat.until("the program's end", |event| (event["type"] == "session.state" && event["state"] == "errored").then_some(())).await;
+    app.service.say_nothing(false);
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the last one"]).await;
+}
+
+/// The program would refuse it together with the round that failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_after_a_goal_that_failed_is_answered() {
+    let app = app().await;
+    let mut chat = failed_goal(&app).await;
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the last one"]).await;
+}
+
+/// The program would pause it again at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_goal_that_failed_is_resumed() {
+    let app = app().await;
+    let chat = failed_goal(&app).await;
+    chat.send("/goal resume").await;
+    eventually("the next round", async || app.service.heard("STEER").iter().any(|asked| asked["model"] == "deepseek-v4-pro")).await;
 }
