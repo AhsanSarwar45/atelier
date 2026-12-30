@@ -1,5 +1,6 @@
 {
   "variable": "CLAUDE_CONFIG_DIR",
+  "program": "CLAUDE_PATH",
   "folder": ".claude",
   "make": [
     "projects",

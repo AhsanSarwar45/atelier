@@ -7,6 +7,7 @@ programs use. Each provider says where it keeps an account in
 
     variable   the environment variable that moves the folder
     folder     where it is otherwise, in the home folder
+    program    the environment variable that names the provider's program
     make       folders the program expects to find in it
     login      files that hold the login, copied only for a live run
     signedOut  a file that keeps the program from using a login the computer
@@ -15,6 +16,8 @@ programs use. Each provider says where it keeps an account in
     homes.py env RUN       make RUN/<id> and print `export NAME=…` for a shell
     homes.py json RUN      the same, printed as one JSON object
                            (either with --fresh empties the folders first)
+    homes.py no-programs RUN  print `export NAME=…` that hides every provider's
+                              program on this computer; a test then names its own
     homes.py sign-in RUN   copy the logins, for a run against the real services
     homes.py sign-out RUN  remove the copies
 
@@ -73,6 +76,16 @@ def make(run, fresh):
     return variables
 
 
+def no_programs(run):
+    # Atelier looks at no other place once a file is named.
+    return {home['program']: str(run / 'not-installed') for home in providers().values()}
+
+
+def export(variables):
+    for name, value in variables.items():
+        print(f'export {name}={shlex.quote(value)}')
+
+
 def sign_in(run):
     real = real_homes()
     for name, home in providers().items():
@@ -101,12 +114,13 @@ def sign_out(run):
 def main():
     fresh = '--fresh' in sys.argv
     what, *rest = [word for word in sys.argv[1:] if word != '--fresh'] or ['']
-    if what not in ('env', 'json', 'sign-in', 'sign-out') or len(rest) != 1:
+    if what not in ('env', 'json', 'no-programs', 'sign-in', 'sign-out') or len(rest) != 1:
         sys.exit(__doc__)
     run = Path(rest[0]).absolute()
     if what == 'env':
-        for name, value in make(run, fresh).items():
-            print(f'export {name}={shlex.quote(value)}')
+        export(make(run, fresh))
+    elif what == 'no-programs':
+        export(no_programs(run))
     elif what == 'json':
         print(json.dumps(make(run, fresh)))
     elif what == 'sign-in':

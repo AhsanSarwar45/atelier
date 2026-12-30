@@ -39,6 +39,23 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Sift's own icon, which the app enables while Sift is. It is a task of
+             its own that ends at once, so the window is never its. -->
+        <activity
+            android:name=".SiftActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_sift"
+            android:label="@string/sift"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- "Open in app" in Settings > Android app of a browser. -->
         <activity
             android:name=".ServersActivity"

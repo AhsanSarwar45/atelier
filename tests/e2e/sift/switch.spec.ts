@@ -1,4 +1,5 @@
 /** Sift's switch in Settings: scripts/sift-e2e.sh switch */
+import { insideTheApp, messages } from '../fixture-android-app';
 import { alert, asked, button, cards, expect, oldVideos, sift, test, untouched, world } from './helpers';
 import { appPages, settingsHref } from '../../../src/components/settings/settings-map';
 
@@ -22,6 +23,22 @@ test('a disabled Sift adds nothing to any page', async ({ page, request }) => {
   await expect(page).toHaveURL(/section=sift/);
   // Atelier itself reads the usage of every account while one of its pages is open.
   expect((await asked({})).filter(({ kind }) => kind !== 'usage'), 'requests to the outside').toEqual([]);
+});
+
+/// given: the Android app and a new install
+/// when: Sift is enabled and disabled again
+/// then: the app is told each time, for Sift's icon, and gets no address of Sift
+test('the Android app knows whether Sift is enabled', async ({ page, request }) => {
+  const api = await untouched(request);
+  await insideTheApp(page);
+  await page.goto('/');
+  const told = async () => (await messages(page)).filter((one) => one.type === 'sift').map((one) => one.enabled);
+  await expect.poll(told).toEqual([false]);
+  await api.put('/api/settings/sift', { enabled: true });
+  await expect.poll(told).toEqual([false, true]);
+  await api.put('/api/settings/sift', { enabled: false });
+  await expect.poll(told).toEqual([false, true, false]);
+  expect((await messages(page)).filter((one) => one.type === 'left')).toEqual([{ type: 'left', side: 'atelier', href: '/' }]);
 });
 
 /// given: Settings > Sift

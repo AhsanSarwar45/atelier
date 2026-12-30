@@ -145,6 +145,50 @@ class AppTest {
         @Suppress("DEPRECATION") fun back() = activity.onBackPressed()
     }
 
+    /** The icons of the app that the phone shows, by name. */
+    private fun icons() = context.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
+        .map { it.loadLabel(context.packageManager).toString() }.sorted()
+
+    @Test
+    fun `Sift has an icon only while the server has it enabled`() {
+        assertEquals(listOf("Atelier"), icons())
+        val app = Opened()
+        app.tell("type" to "sift", "enabled" to true)
+        assertEquals(listOf("Atelier", "Sift"), icons())
+        app.tell("type" to "sift", "enabled" to false)
+        assertEquals(listOf("Atelier"), icons())
+
+        app.tell("type" to "sift", "enabled" to true)
+        val root = serversScreen().window.decorView
+        find(root, View::class.java) { it.contentDescription?.toString() == "Remove my-pc.local:3008" }!!.performClick()
+        assertEquals("the icon leads to no server", listOf("Atelier"), icons())
+    }
+
+    @Test
+    fun `each icon opens its side where it was left`() {
+        val atelier = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java)
+        val icon = Robolectric.buildActivity(SiftActivity::class.java).create().get()
+        val sift = shadowOf(icon).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, sift.component?.className)
+        assertTrue("it has a window of its own", icon.isFinishing)
+
+        fun address(app: MainActivity) = shadowOf(find(app.window.decorView, android.webkit.WebView::class.java)!!).lastLoadedUrl
+        val app = Opened()
+        app.tell("type" to "left", "side" to "atelier", "href" to "/project?id=1")
+        app.tell("type" to "left", "side" to "sift", "href" to "/sift/video?id=a")
+        app.activity.visited("http://my-pc.local:3008/sift/video?id=a")
+        // The page has not spoken, so it is loaded.
+        app.window.pause().newIntent(sift).resume()
+        assertEquals("http://my-pc.local:3008/sift/video?id=a", address(app.activity))
+        app.window.pause().newIntent(atelier).resume()
+        assertEquals("http://my-pc.local:3008/project?id=1", address(app.activity))
+
+        for ((opened, page) in listOf(sift to "/sift/video?id=a", atelier to "/project?id=1", Intent(context, MainActivity::class.java) to "/sift/video?id=a")) {
+            assertEquals("http://my-pc.local:3008$page", address(Robolectric.buildActivity(MainActivity::class.java, opened).setup().get()))
+        }
+    }
+
     private fun phoneWithCamera() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
 
     @Test
