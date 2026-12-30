@@ -1,0 +1,6 @@
+{
+  "variable": "DSH_HOME",
+  "folder": ".dsh",
+  "make": [],
+  "login": [".credentials.yaml"]
+}

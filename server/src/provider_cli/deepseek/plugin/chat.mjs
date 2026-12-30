@@ -1,0 +1,529 @@
+// One conversation: its main agent, its subagents, and the turn under way.
+
+import { heard, spoken } from './content.mjs';
+import { coded, createUserMessage, installModelSelection, ready, report, setSandboxMode, wait } from './dsh.mjs';
+import { added, connect } from './mcp.mjs';
+import { changed, compactsAt, expired, options, signedIn } from './models.mjs';
+import { INTERNAL, INVALID, Refused } from './rpc.mjs';
+import { Thread } from './thread.mjs';
+import { acpUsage } from './usage.mjs';
+
+const PLAN = 'plan';
+const USUAL = 'workspace-write';
+/** The permission modes, with the sandbox of each from narrow to wide. `mod.rs` names them. */
+const MODES = {
+  'read-only': 'read-only',
+  [PLAN]: 'read-only',
+  [USUAL]: 'workspace-write',
+  'danger-full-access': 'danger-full-access',
+};
+const WIDTH = ['read-only', 'workspace-write', 'danger-full-access'];
+
+/** Commands Atelier has its own controls for, and one that writes to DeepSeek. */
+const LEFT_OUT = ['feedback', 'permission', 'plan'];
+
+const REASONS = { completed: 'end_turn', 'max-tokens': 'max_tokens', aborted: 'cancelled', interrupted: 'cancelled' };
+const HELPER_ENDED = { completed: 'completed', 'max-tokens': 'completed', aborted: 'cancelled' };
+
+const USER = { kind: 'user' };
+
+export class Chat {
+  constructor({ ctx, line }, id, cwd) {
+    this.ctx = ctx;
+    this.line = line;
+    this.id = id;
+    this.cwd = cwd;
+    this.main = new Thread(this, id);
+    this.threads = new Map([[id, this.main]]);
+    /** Commands that run as jobs, by the job's id. */
+    this.jobs = new Map();
+    /** Commands left running, and how the ones that ended did. */
+    this.left = new Set();
+    this.settled = new Map();
+    this.workflows = new Map();
+    /** Everything Atelier is told, in order. */
+    this.told = Promise.resolve();
+  }
+
+  get session() {
+    return this.agent.session;
+  }
+
+  // Opening and closing.
+
+  /** `make(setup)` is one of dsh's ways to start an agent. */
+  async open(servers, make) {
+    const own = await added();
+    this.handle = await ready(() =>
+      make(async (agentCtx) => {
+        installModelSelection(agentCtx);
+        await connect(agentCtx, this.cwd, servers, own);
+      })
+    );
+    this.agent = this.handle.agent;
+    this.main.agent = this.agent;
+    if (this.mode() === PLAN) this.before = await this.modeBeforePlan();
+    await this.ctx.sessions.flush(this.session);
+  }
+
+  async state() {
+    return { sessionId: this.id, modes: this.modes(), configOptions: await options(this.ctx, this.agent.model.current()) };
+  }
+
+  async close() {
+    await this.cancel();
+    await this.agent.whenIdle();
+    await this.told;
+    await this.ctx.subagents.drainDescendants([this.agent]);
+    await this.ctx.sessions.flush(this.session);
+    await this.handle.dispose();
+  }
+
+  // What Atelier is told.
+
+  /** `update` is an update, or makes one that takes a moment. */
+  send(id, update) {
+    const thread = this.threads.get(id);
+    if (thread.hidden) return;
+    if (thread.held) {
+      thread.held.push(update);
+      return;
+    }
+    this.told = this.told
+      .then(async () => {
+        const made = typeof update === 'function' ? await update() : update;
+        this.line.notify('session/update', { sessionId: id, update: made });
+      })
+      .catch(report);
+  }
+
+  tell(atelier) {
+    this.main.send({ sessionUpdate: 'session_info_update', _meta: { atelier } });
+  }
+
+  async commands() {
+    const known = await this.ctx.commands.list(this.agent);
+    return known.filter(({ name }) => !LEFT_OUT.includes(name));
+  }
+
+  async tellCommands() {
+    const availableCommands = (await this.commands()).map(({ name, description, input }) => ({
+      name,
+      description,
+      ...(input?.hint ? { input: { hint: input.hint } } : {}),
+    }));
+    this.main.send({ sessionUpdate: 'available_commands_update', availableCommands });
+  }
+
+  tellContext() {
+    this.main.send(async () => ({
+      sessionUpdate: 'usage_update',
+      used: await this.filled(),
+      size: this.session.requestContext()?.contextWindow ?? 0,
+    }));
+  }
+
+  noSandbox() {
+    if (this.saidNoSandbox) return;
+    this.saidNoSandbox = true;
+    this.tell({ note: 'Commands need a sandbox in this permission mode. Install bubblewrap (bwrap) to run them.' });
+  }
+
+  /** How full the context window is, as dsh measures it to decide whether to compact. */
+  async filled() {
+    return (await this.ctx.get('tokenMeter').measure(this.session)).totalTokens;
+  }
+
+  async breakdown() {
+    return {
+      used: await this.filled(),
+      size: this.session.requestContext()?.contextWindow,
+      compactsAt: await compactsAt(this.ctx, this.session.requestHeader()?.config),
+      parts: this.ctx.sessionProjections.getProjections(this.session).values.contextBreakdown,
+    };
+  }
+
+  // Permission modes.
+
+  mode() {
+    return this.ctx.permissionPresets.current(this.session);
+  }
+
+  modes() {
+    return { currentModeId: this.mode(), availableModes: Object.keys(MODES).map((id) => ({ id, name: id })) };
+  }
+
+  setMode(mode) {
+    if (!Object.hasOwn(MODES, mode)) throw new Refused(INVALID, `DeepSeek has no permission mode named "${mode}".`);
+    if (mode === this.mode()) return;
+    this.allow(mode);
+    this.ctx.planMode.set(this.agent, mode === PLAN);
+  }
+
+  /** Subagents at work lose what the chat no longer allows. They never gain anything. */
+  allow(mode) {
+    const before = this.mode();
+    if (mode === PLAN) this.before = before;
+    this.ctx.permissionPresets.set(this.session, mode);
+    const width = (one) => WIDTH.indexOf(MODES[one]);
+    if (width(mode) >= width(before)) return;
+    for (const { agent, working } of this.threads.values()) {
+      if (working && agent) setSandboxMode(agent.session, MODES[mode]);
+    }
+  }
+
+  /** The user approved a plan, so the chat returns to the mode it planned in. */
+  planned({ active }) {
+    if (active || this.mode() !== PLAN) return;
+    this.allow(this.before ?? USUAL);
+    this.main.send({ sessionUpdate: 'current_mode_update', currentModeId: this.mode() });
+  }
+
+  /** For a chat that was planning when it was opened again. */
+  async modeBeforePlan() {
+    const events = await this.session.readEvents();
+    const chosen = events.filter(({ type }) => type === 'permission/preset').map(({ data }) => data.preset);
+    return chosen.findLast((name) => name !== PLAN && Object.hasOwn(MODES, name));
+  }
+
+  // The model.
+
+  async setOption(option, value) {
+    this.agent.model.select(await changed(this.ctx, this.agent.model.current(), option, value));
+    return { configOptions: await options(this.ctx, this.agent.model.current()) };
+  }
+
+  /** The account may have been signed in or out since the last message. */
+  async routed() {
+    const choice = this.agent.model.current();
+    const provider = await signedIn(this.ctx);
+    if (choice.provider !== provider) this.agent.model.select({ ...choice, provider });
+    return { ...choice, provider };
+  }
+
+  // The turn.
+
+  async prompt(blocks) {
+    if (this.turn) throw new Refused(INVALID, 'DeepSeek is still answering the last message.');
+    const turn = {};
+    turn.stopped = new Promise((done) => {
+      turn.stop = done;
+    });
+    this.turn = turn;
+    try {
+      const content = await heard(this.ctx, await this.routed(), blocks);
+      if (!turn.cancelling && !(await this.command(turn, spoken(blocks), content)) && !turn.cancelling) {
+        const message = createUserMessage({ content, source: USER });
+        turn.message = message.id;
+        this.agent.followup(message);
+      }
+      await this.settles(turn);
+      await turn.cancelling;
+      await this.told;
+      if (turn.cancelling) return this.answer('cancelled');
+      const failure = turn.failure ?? (await expired(this.ctx, turn.reason));
+      if (failure) throw new Refused(INTERNAL, coded(failure));
+      return this.answer(REASONS[turn.reason ?? 'completed'] ?? 'end_turn');
+    } finally {
+      this.turn = undefined;
+    }
+  }
+
+  /** What a turn of dsh's own used, or one that failed, is counted with the next answer. */
+  answer(stopReason) {
+    return { stopReason, usage: acpUsage(this.main.spent()) };
+  }
+
+  /** A message that starts with a command of dsh's own runs it. */
+  async command(turn, text, content) {
+    const name = /^\/([\w-]+)/.exec(text)?.[1];
+    if (!name || !(await this.commands()).some((one) => one.name === name)) return false;
+    const stopped = new AbortController();
+    void turn.stopped.then(() => stopped.abort());
+    turn.number = 0;
+    const attached = content.filter(({ type }) => type !== 'text');
+    const done = await this.ctx.commands.execute(this.agent, text.trim(), attached, stopped.signal);
+    if (!done) return false;
+    if (done.result.text && !turn.compacted) this.main.say('agent_message_chunk', `command:${done.commandId}`, done.result.text);
+    return true;
+  }
+
+  /** The main agent has stopped, and no subagent is left that will wake it. */
+  async settles(turn) {
+    for (;;) {
+      await Promise.race([this.agent.whenIdle(), turn.stopped]);
+      if (turn.cancelling) return;
+      if (this.working().some(({ hidden }) => !hidden)) this.tell({ turnPhase: 'waiting_for_agents' });
+      const waited = await Promise.race([this.ctx.subagents.waitForTreeWork(this.agent), turn.stopped]);
+      if (turn.cancelling) return;
+      if (!waited && this.agent.status === 'idle') return;
+    }
+  }
+
+  /**
+   * The user reviews a plan. What they want changed is a message of its own,
+   * which can come before their answer, so messages are kept meanwhile. `ask`
+   * gets a function that waits up to `patience` for one, and gives them all.
+   */
+  async reviewing(ask) {
+    const kept = [];
+    let said;
+    const words = new Promise((done) => {
+      said = done;
+    });
+    this.review = (blocks) => {
+      kept.push(blocks);
+      said();
+    };
+    try {
+      return await ask(async (patience) => {
+        await Promise.race([words, wait(patience), ...(this.turn ? [this.turn.stopped] : [])]);
+        return kept.splice(0).map(spoken).join('\n\n');
+      });
+    } finally {
+      this.review = undefined;
+      for (const blocks of kept) await this.steer(blocks);
+    }
+  }
+
+  async steer(blocks) {
+    if (this.review) {
+      this.review(blocks);
+      return;
+    }
+    const content = await heard(this.ctx, this.agent.model.current(), blocks);
+    this.agent.steer(createUserMessage({ content, source: USER }));
+  }
+
+  /** Stop everything. A subagent that is stopped tells the main agent, which must not start again on it. */
+  async cancel() {
+    const { agent, turn } = this;
+    if (turn?.cancelling) return turn.cancelling;
+    const stopping = (async () => {
+      agent.cancel(USER);
+      for (const { id } of this.working()) this.ctx.subagents.interrupt(id, USER);
+      await agent.whenIdle();
+      await this.ctx.subagents.waitForTreeWork(agent);
+      agent.cancel(USER);
+      await agent.whenIdle();
+    })();
+    if (turn) {
+      turn.cancelling = stopping;
+      turn.stop();
+    }
+    return stopping;
+  }
+
+  /** Stop the main agent alone. Its subagents go on, and what they report still reaches it. */
+  stopMain() {
+    this.agent.cancel(USER, { keepInbox: true });
+  }
+
+  stopHelper(id) {
+    if (!this.threads.get(id)?.working) throw new Refused(INVALID, 'This subagent has already ended.');
+    this.ctx.subagents.interrupt(id, USER);
+  }
+
+  working() {
+    return [...this.threads.values()].filter(({ working }) => working);
+  }
+
+  /** dsh starts a turn of its own when something it left running ends. */
+  status(status) {
+    if (status === 'running' && !this.turn) {
+      this.alone = true;
+      this.tell({ cycle: 'running' });
+    } else if (status === 'idle' && this.alone) {
+      this.alone = false;
+      this.tell({ cycle: 'idle' });
+    }
+  }
+
+  claimed({ message, turn }) {
+    if (this.turn && message.id === this.turn.message) this.turn.number = turn;
+  }
+
+  ends({ turn, reason }) {
+    const mine = this.turn;
+    if (reason.kind !== 'error') {
+      if (!mine) void expired(this.ctx, reason.kind).then((error) => error && this.fails(turn, error), report);
+      if (!mine || !(turn >= mine.number)) return;
+      mine.reason = reason.kind;
+      mine.failure = undefined;
+    } else {
+      this.fails(turn, reason.error);
+    }
+  }
+
+  fails(turn, error) {
+    if (!this.turn) this.tell({ failure: coded(error ?? 'The turn failed.') });
+    else if (turn >= this.turn.number) this.turn.failure = error ?? 'The turn failed.';
+  }
+
+  // What dsh reports.
+
+  event(thread, event) {
+    const { type, data } = event;
+    thread.event(event);
+    thread.run?.tell();
+    switch (type) {
+      case 'subagent/descriptor':
+        thread.label = data.label;
+        break;
+      case 'subagent/catalog':
+        this.listed(thread, data);
+        break;
+      default:
+        if (thread === this.main) this.mainEvent(type, data);
+    }
+  }
+
+  mainEvent(type, data) {
+    switch (type) {
+      case 'assistant/message':
+        this.tellContext();
+        break;
+      case 'turn/end':
+        this.ends(data);
+        break;
+      case 'plan/mode':
+        // The session takes no other event while it reports this one.
+        queueMicrotask(() => this.planned(data));
+        break;
+      case 'compaction/start':
+        this.main.send({ sessionUpdate: 'compaction_update', compactionId: data.compactionId, status: 'in_progress' });
+        break;
+      case 'compaction/end':
+        this.main.send({
+          sessionUpdate: 'compaction_update',
+          compactionId: data.compactionId,
+          status: data.error ? 'failed' : 'completed',
+        });
+        if (this.turn && !data.error) this.turn.compacted = true;
+        this.tellContext();
+        break;
+      default:
+    }
+  }
+
+  /** A subagent appears. Its updates wait until it is known whose it is. */
+  child(session, parent) {
+    const thread = new Thread(this, session.header.id, parent);
+    thread.held = [];
+    this.threads.set(thread.id, thread);
+    return thread;
+  }
+
+  /** The parent's list has a new subagent: the model's own, or an agent of a workflow, which shows them itself. */
+  listed(parent, { childId, label, name }) {
+    const child = this.threads.get(childId);
+    if (!child) return;
+    child.name = name;
+    child.label = label;
+    const call = parent.asked(label);
+    if (call) {
+      call.child = childId;
+      this.show(child, false);
+    } else {
+      child.concealed = true;
+      child.held = undefined;
+    }
+  }
+
+  show(child, again) {
+    const { held } = child;
+    child.held = undefined;
+    child.parent.send({
+      sessionUpdate: 'subagent_spawned',
+      subagentSessionId: child.id,
+      name: child.name ?? 'subagent',
+      task: child.label ?? child.name ?? 'subagent',
+      ...(again ? { _meta: { 'atelier.dev/resumed': true } } : {}),
+    });
+    for (const update of held) this.send(child.id, update);
+  }
+
+  helperStarts({ id }) {
+    const child = this.threads.get(id);
+    if (!child) return;
+    child.working = true;
+    child.failure = undefined;
+    child.began = Date.now();
+    if (child.held && (child.shown || this.knew(child))) this.show(child, true);
+  }
+
+  /** A subagent from before the chat was opened again is in its parent's list already. */
+  knew(child) {
+    const parent = child.parent.agent;
+    if (!parent) return false;
+    const list = this.ctx.sessionProjections.getProjections(parent.session).values.subagentCatalog ?? [];
+    const known = list.find(({ id }) => id === child.id);
+    if (known) Object.assign(child, { name: known.name, label: known.label });
+    return Boolean(known);
+  }
+
+  helperEnds({ id, stopReason }) {
+    const child = this.threads.get(id);
+    if (!child?.working) return;
+    child.working = false;
+    child.shown = true;
+    child.seconds = (child.seconds ?? 0) + (Date.now() - child.began) / 1000;
+    if (child.hidden) return;
+    if (child.held) this.show(child, false);
+    child.parent.send({
+      sessionUpdate: 'subagent_state_update',
+      subagentSessionId: id,
+      state: HELPER_ENDED[stopReason] ?? 'failed',
+      ...(child.failure ? { detail: child.failure } : {}),
+      _meta: {
+        'atelier.dev/usage': {
+          ...acpUsage(child.usage),
+          seconds: Math.round(child.seconds),
+          tokens: child.usage.total,
+          calls: child.count,
+          model: child.agent?.model.current()?.model,
+          includedInPromptUsage: false,
+        },
+      },
+    });
+    child.held = [];
+  }
+
+  job(event) {
+    if (event.type === 'output') {
+      const job = this.jobs.get(event.id);
+      if (!job || !job.thread.calls.has(job.call.id)) return;
+      const { chunks, next } = this.ctx.jobs.readAt(event.id, job.call.read, event.owner);
+      job.call.read = next;
+      job.call.output += chunks.map(({ text }) => text).join('');
+      job.thread.prints(job.call);
+    } else if (event.type === 'settled' && this.jobs.has(event.job.id)) {
+      this.settled.set(event.job.id, event.job);
+      this.tellLeft(event.job.id);
+    }
+  }
+
+  /** A command outlives its call. */
+  leftRunning({ id, value, input }) {
+    this.left.add(value.jobId);
+    this.main.send({
+      sessionUpdate: 'async_task_spawned',
+      asyncTaskId: value.jobId,
+      toolCallId: id,
+      taskType: 'shell',
+      description: input.description ?? input.command,
+    });
+    this.tellLeft(value.jobId);
+  }
+
+  tellLeft(id) {
+    const job = this.settled.get(id);
+    if (!job || !this.left.delete(id)) return;
+    this.main.send({
+      sessionUpdate: 'async_task_state_update',
+      asyncTaskId: id,
+      state: job.status === 'killed' ? 'stopped' : job.status,
+      ...(job.detail ? { summary: job.detail } : {}),
+    });
+  }
+}

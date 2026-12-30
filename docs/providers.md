@@ -2,32 +2,33 @@
 
 A provider is an agent Atelier can chat with. Atelier starts the program you
 installed and signed in to, and talks to it over the
-[Agent Client Protocol](https://agentclientprotocol.com) (ACP). It needs no API
-key and adds no charge of its own.
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP). It adds no
+charge of its own. For DeepSeek and for local models Atelier brings the program
+itself.
 
 Everything Atelier knows about a provider is in one folder,
 `server/src/provider_cli/<id>/`. The rest of the app asks that folder what the
 provider can do. Where a provider cannot do something, the screen says why, in
 the adapter's words.
 
-| | Claude Code | Codex CLI | Antigravity CLI | Local models |
-|---|---|---|---|---|
-| Program | `claude` | `codex` | `agy` | none, Goose is included |
-| Models | Anthropic | OpenAI | Gemini | what your local server offers |
-| Several accounts | yes | yes | yes | no accounts |
-| Usage limits and stop levels | yes | yes | yes | no limits |
-| What the usage was spent on | yes | no | yes | no limits |
-| Settings pages | yes | yes | yes | no |
-| MCP servers and plugins | yes | yes | yes | no |
-| Adding a marketplace | yes | yes | if Google allows it for the account | no |
-| Instruction files, skills, hooks | yes | yes | yes | no |
-| Continue a chat begun in a terminal | yes | yes | yes | no |
-| Send a message during a turn | yes | yes | yes | no |
-| Stop one subagent | yes | yes | yes | no |
-| What fills the context window | yes | no | yes | no |
-| Sign in to an MCP server | yes | yes | yes | no |
-| Commit messages, AI search, workers | yes | yes | yes | chats only |
-| Update from Settings → Updates | yes | yes | yes | updated with Atelier |
+| | Claude Code | Codex CLI | Antigravity CLI | DeepSeek | Local models |
+|---|---|---|---|---|---|
+| Program | `claude` | `codex` | `agy` | DeepSeek Harness, downloaded by Atelier | none, Goose is included |
+| Models | Anthropic | OpenAI | Gemini | DeepSeek | what your local server offers |
+| Several accounts | yes | yes | yes | yes | no accounts |
+| Usage limits and stop levels | yes | yes | yes | a balance paid in advance, no limits | no limits |
+| What the usage was spent on | yes | no | yes | no | no limits |
+| Settings pages | yes | yes | yes | no | no |
+| MCP servers and plugins | yes | yes | yes | MCP servers only | no |
+| Adding a marketplace | yes | yes | if Google allows it for the account | no | no |
+| Instruction files, skills, hooks | yes | yes | yes | instruction files and skills | no |
+| Continue a chat begun in a terminal | yes | yes | yes | no | no |
+| Send a message during a turn | yes | yes | yes | yes | no |
+| Stop one subagent | yes | yes | yes | yes | no |
+| What fills the context window | yes | no | yes | yes | no |
+| Sign in to an MCP server | yes | yes | yes | no | no |
+| Commit messages, AI search, workers | yes | yes | yes | yes | chats only |
+| Update from Settings → Updates | yes | yes | yes | updated with Atelier | updated with Atelier |
 
 `POST /api/workbench/command` with `{"type": "providers.list"}` returns these
 answers for the version you run. Each value in `can` is `true` or the reason
@@ -107,6 +108,56 @@ plan.
   allow it, the plugin page says so.
 - **Not available:** what a chat cost. Antigravity does not report it.
 
+## DeepSeek (`deepseek`)
+
+DeepSeek chats run on
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), DeepSeek's
+own agent program. Its models are paid for in advance, from the balance of your
+DeepSeek account.
+
+- **Install:** nothing. The first DeepSeek chat or sign-in downloads the official
+  program, about 100 MB. Atelier fixes its version and SHA-256 checksum, and
+  refuses any other file. An interrupted download continues where it stopped. It
+  runs on Linux, on macOS 14 or newer, and on Windows with an x86-64 processor.
+- **Signing in:** with an API key from
+  [platform.deepseek.com](https://platform.deepseek.com/api_keys), or with your
+  DeepSeek account in the browser. An account folder can hold both. The API key
+  is then the one used.
+- **Account folder:** `~/.dsh`, or the folder in `DSH_HOME`. Each account you add
+  gets a folder of its own. The sign-in is in its `.credentials.yaml`, which only
+  your user can read. Commands of the agent run as your user, so they can read it
+  too.
+- **Program:** `ATELIER_ACP_DEEPSEEK_PATH` names another file to run instead of
+  the downloaded one. `DEEPSEEK_BASE_URL` names another server for the models.
+- **Models:** the ones your account offers. The effort is off, low, high or max.
+- **Permission modes:** Read only, Workspace write, Plan and Full access. In the
+  first two, a command that needs more than the mode allows asks you. Full access
+  never asks and has no sandbox. Atelier keeps the commands you always allow, for
+  each account.
+- **Sandbox:** in every mode but Full access, commands run in a sandbox. Linux
+  needs bubblewrap (`bwrap`) or a kernel with Landlock for it. Without either, no
+  command runs in these modes, and the chat says what to install.
+- **Balance:** the usage page and the composer show the balance in place of usage
+  limits. When it is used up, the chat stops with a link to top it up.
+- **Context window:** DeepSeek Harness compacts a chat by itself at 727,040 of
+  1,048,576 tokens. The rest is kept free for the answer.
+- **Workflows:** a workflow run shows its phases and agents. One run or one
+  subagent can be stopped. The chat waits until its workflow has ended.
+- **MCP servers:** you add them for an account, by address or by command. They
+  are for chats in Atelier only. DeepSeek Harness cannot sign in to a server, so
+  add the server with a token in its headers.
+- **Instruction files:** `AGENTS.md` in the account folder and in `~/.agents`,
+  and `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md` in a
+  project. Skills are read from `skills` in the account folder, `~/.agents/skills`,
+  and `.dsh/skills` and `.agents/skills` in a project.
+- **Telemetry:** Atelier disables the telemetry and the session upload of
+  DeepSeek Harness. The conversation itself goes to DeepSeek's servers, as it does
+  with every provider's own models.
+- **Repository code:** DeepSeek Harness runs no hooks or MCP servers of a
+  repository.
+- **Not available:** what a chat cost, plugins, and chats begun in DeepSeek
+  Harness outside Atelier.
+
 ## Local models (`local`)
 
 - **Set up:** run a server with an OpenAI-compatible or Ollama API, and add its
@@ -129,6 +180,7 @@ other file may name the provider.
    | `terms.txt` | the words only this adapter may use, one on each line: its id, its program, its names |
    | `icon.svg` | its icon in one colour, with `currentColor` |
    | `settings.json` | the pages of its settings, when it has a settings file |
+   | `program.json` | the address, version and checksum of its program for each platform, when Atelier downloads it |
 
 2. Add the folder to both halves of `server/src/provider_cli/adapters.rs`.
 3. Answer every method of `trait CliAdapter`. The trait has no default bodies,
@@ -158,6 +210,7 @@ What the methods answer:
 | `controls` | Can a turn be steered, can a subagent be stopped, can a permission be given for always? |
 | `guidance` | How does Atelier's own guidance reach its agent? |
 | `bundled` | Which program does Atelier ship that speaks ACP for it, if any? |
+| `managed` | Which program does Atelier download for it, in which version, if any? |
 | `launch` | How is its agent started for a chat? |
 | `reader` | What does its agent say beyond ACP? |
 | `after_turn` | What can only be found out by asking once a turn is over, such as when a limit resets? |

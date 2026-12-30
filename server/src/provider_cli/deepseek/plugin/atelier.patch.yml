@@ -1,0 +1,57 @@
+# What Atelier changes in DeepSeek Harness for its own runs. The user's own
+# settings of dsh are not touched.
+
+# Its own protocol server and what starts it. The plugin takes their place.
+- id: acp
+  disabled: true
+- id: acp-app-startup
+  disabled: true
+
+# Nothing but the conversation leaves the computer.
+- id: session-telemetry-otel
+  disabled: true
+- id: plugin-package-inventory-deepseek
+  disabled: true
+- id: session-log-deepseek
+  config:
+    enabled: false
+- id: command-feedback
+  disabled: true
+
+# A run without a chat keeps its conversation in a folder that goes with it.
+- id: session-persistence-jsonl
+  config:
+    root: !!js "process.env.ATELIER_DEEPSEEK_KEEP ? `${process.env.ATELIER_DEEPSEEK_KEEP}/sessions` : dshHomePath('sessions')"
+- id: storage-json
+  config:
+    root: !!js "process.env.ATELIER_DEEPSEEK_KEEP ? `${process.env.ATELIER_DEEPSEEK_KEEP}/storages` : dshHomePath('storages')"
+
+- id: attachment-local
+  config:
+    dshHome: !!js process.env.ATELIER_DEEPSEEK_KEEP ?? dshHomePath()
+
+- id: permission
+  config:
+    presets:
+      read-only: { sandbox: read-only, approval: ask }
+      workspace-write: { sandbox: workspace-write, approval: ask }
+      danger-full-access: { sandbox: danger-full-access, approval: never }
+      plan: { sandbox: read-only, approval: never }
+
+# Tests stand in for DeepSeek's servers.
+- id: deepseek-account
+  config:
+    platformOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://platform.deepseek.com'"
+    harnessOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://harness.deepseek.com'"
+    inferenceOrigin: !!js "process.env.ATELIER_DEEPSEEK_SERVER ?? 'https://api.deepseek.com'"
+    allowLoopbackHttp: !!js process.env.ATELIER_DEEPSEEK_SERVER !== undefined
+
+- insert:
+    # Commits in a linked worktree write to the main checkout's .git folder.
+    - id: sandbox-policy-git
+      name: '@deepseek-ai/dsh-sandbox-policy-git'
+    - id: tool-ask-user
+      name: '@deepseek-ai/dsh-tool-ask-user'
+    # dsh waits forever for a plugin that fails to load, except under this id.
+    - id: sdk-jsonrpc-server
+      name: './main.mjs'

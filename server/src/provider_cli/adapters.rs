@@ -7,6 +7,7 @@ use super::CliAdapter;
 mod antigravity;
 mod claude;
 mod codex;
+mod deepseek;
 mod local;
 
 pub static ADAPTERS: &[&dyn CliAdapter] = &[
@@ -14,4 +15,5 @@ pub static ADAPTERS: &[&dyn CliAdapter] = &[
     &codex::Codex,
     &local::Local,
     &antigravity::Antigravity,
+    &deepseek::DeepSeek,
 ];
