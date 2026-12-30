@@ -21,7 +21,7 @@ const add = (can: Partial<ProviderInfo['can']>) =>
 
 describe('the controls of the providers that run', () => {
   it('has a settings page for each provider with settings, and says what is on it', () => {
-    add({ settings: true, defaults: true, mcp: true, plugins: 'It has no plugins.' });
+    add({ settings: true, projectSettings: true, defaults: true, mcp: true, plugins: 'It has no plugins.' });
     const control = appControls().find((one) => one.id === page);
     expect(control).toMatchObject({
       title: added.settingsName ?? added.cliName,
@@ -31,6 +31,13 @@ describe('the controls of the providers that run', () => {
     });
     expect(appControls().find((one) => one.id === `project-${page}`)?.link).toBe(`/project?id={project}&settings=${added.provider}`);
     for (const { id: one, title, summary } of appControls()) expect(one + title + summary).not.toContain('{');
+  });
+
+  it('has no settings page in a project for a provider whose settings are for an account only', () => {
+    add({ settings: true, projectSettings: 'Its settings are for an account.' });
+    const pages = appControls().map((one) => one.id);
+    expect(pages).toContain(page);
+    expect(pages).not.toContain(`project-${page}`);
   });
 
   it('refuses a control the provider does not have', () => {
