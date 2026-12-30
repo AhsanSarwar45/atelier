@@ -17,6 +17,7 @@ async fn serve() {
     for line in std::io::stdin().lines().map_while(Result::ok) {
         match line.split(' ').collect::<Vec<_>>().as_slice() {
             ["balance", key, left] => service.set_balance(key, left),
+            ["fail", times, status] => service.fail(times.parse().unwrap(), status.parse().unwrap()),
             ["download", "half"] => service.stop_halfway(true),
             ["download", "all"] => service.stop_halfway(false),
             unknown => panic!("{unknown:?} is nothing this stand-in does"),

@@ -69,7 +69,8 @@ async function shoot(page: Page, name: string) {
 test.beforeEach(async ({ page }) => {
   test.setTimeout(150_000);
   await page.setViewportSize(DESKTOP);
-  // This computer's own provider CLIs may be out of date, and that notice covers buttons.
+  // This build and this computer's own provider CLIs may be out of date, and those notices cover buttons.
+  await page.route(/\/api\/version\/check/, (route) => route.abort());
   await page.route(/\/api\/providers\/updates/, (route) => route.fulfill({ json: [] }));
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
@@ -317,6 +318,42 @@ test('a plan waits for approval, and a turn is stopped', async ({ page, request 
     await page.getByTestId('stop-button').click();
     await expect(page.getByTestId('send-button')).toBeVisible({ timeout: 30_000 });
     await shoot(page, 'stopped');
+  });
+});
+
+test('what the agent does by itself is seen', async ({ page, request }) => {
+  computerHas(FIRST);
+  await tell(`balance ${FIRST} 12.50`);
+  await withRepository('alone', request, async (project) => {
+    await openChat(page, project);
+    // A busy service is asked again.
+    await tell('fail 3 503');
+    await say(page, 'hello');
+    await expect(page.getByTestId('working-line')).toContainText('Retrying', { timeout: 60_000 });
+    await shoot(page, 'retrying');
+    await expect(transcript(page)).toContainText('Hello from DeepSeek.', { timeout: 60_000 });
+
+    // A command left running shows what it prints, and how it ended.
+    await say(page, 'SCENE-LEAVE echo early; sleep 12; echo $((6 * 7)); exit 3');
+    await expect(transcript(page)).toContainText('It runs on.', { timeout: 30_000 });
+    const row = page.getByTestId('agent-card').filter({ hasText: 'Leave it running' }).first();
+    await row.click();
+    const view = page.getByTestId('agent-view');
+    await expect(view).toContainText('early', { timeout: 10_000 });
+    await expect(view).not.toContainText('42');
+    await shoot(page, 'left-running');
+    await expect(view).toContainText('42', { timeout: 30_000 });
+    await expect(view).toContainText(/exit(ed| code)?:? ?(with )?3/i);
+    await shoot(page, 'left-running-ended');
+    await page.getByTestId('agent-view-close').click();
+    await expect(transcript(page)).toContainText('It has ended.', { timeout: 30_000 });
+
+    // The agent works on towards a goal of its own.
+    await say(page, 'SCENE-GOAL');
+    await expect(transcript(page)).toContainText('Goal set: SCENE-ROUND of the notes', { timeout: 30_000 });
+    await expect(transcript(page)).toContainText('Goal blocked: Goal reached its configured limit of 1 rounds.', { timeout: 30_000 });
+    await shoot(page, 'goal');
+    await shootOnPhone(page, 'goal-phone');
   });
 });
 
