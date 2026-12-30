@@ -81,7 +81,11 @@ test('reopening a chat restores a turn missed by the sidebar without reloading',
     const messages = page.getByTestId('user-message');
     await expect(messages.filter({ hasText: last })).toBeVisible();
     try {
-      await expect(messages).toHaveText([first, missed, last]);
+      await expect.poll(() => messages.evaluateAll(rows => rows.map(row => {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('time').forEach(time => time.remove());
+        return copy.textContent;
+      }))).toEqual([first, missed, last]);
       await expect(page.getByTestId('assistant-message').filter({ hasText: missed })).toBeVisible();
     } finally {
       await page.screenshot({ path: test.info().outputPath('reopened-chat.png') });

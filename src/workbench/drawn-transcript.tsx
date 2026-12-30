@@ -14,6 +14,7 @@ import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 
 import type { Mentions } from '@/components/markdown-body';
 import { NEAR, type StickToBottom } from '@/hooks/use-stick-to-bottom';
+import { itemKeysFor } from '@/workbench/item-links';
 import type { OnLook } from '@/workbench/protocol';
 import type { DrawnRow } from '@/workbench/system-messages';
 import { SystemMessageLine, TranscriptRow } from '@/workbench/transcript-rows';
@@ -32,7 +33,7 @@ interface DrawnTranscriptProps {
   onLook: OnLook;
   pane: React.RefObject<HTMLElement | null>;
   onOlder?: (() => Promise<{ added: number; hasOlder: boolean }>) | null;
-  /** A message to open the chat at — one a search found — named by its id. */
+  /** An item to open the chat at, from a link or a search, named as a link names it. */
   target?: string | null;
   /** Told once the chat has gone to `target`, or found it is not there. */
   onArrived?: () => void;
@@ -44,6 +45,11 @@ interface DrawnTranscriptProps {
 const rowKey = (row: DrawnRow): string => row.row === 'machine'
   ? `machine:${row.id}`
   : `${row.item.kind}:${row.item.id}`;
+
+/** The keys of the items a row draws: its own, or each notice folded into it. */
+const itemKeys = (row: DrawnRow): string[] => row.row === 'machine'
+  ? row.lines.flatMap((line) => itemKeysFor(line.linkId))
+  : [rowKey(row)];
 
 /** A row, and how far below the top of the pane it sits. */
 interface Place {
@@ -90,17 +96,6 @@ function readingRow(box: HTMLElement): Place | null {
     if (!found || at < found.at) found = { key, at };
   }
   return found;
-}
-
-/** The rows a message id can be drawn as. */
-function keysFor(target: string): string[] {
-  // A chat read straight from its record names a message by the record's own
-  // id; the same message replayed into this app's store carries an `acp-` in
-  // front. Either finds it.
-  const bare = target.replace(/^acp-/, '');
-  return target.startsWith('tool:')
-    ? [target, `machine:${target.slice('tool:'.length)}`]
-    : [`message:${bare}`, `message:acp-${bare}`];
 }
 
 /**
@@ -357,7 +352,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
     return saved && rows.some(row => rowKey(row) === saved.key) ? saved : null;
   });
   const goal = useMemo(
-    () => (target ? { keys: keysFor(target), at: null } : left && { keys: [left.key], at: left.at }),
+    () => (target ? { keys: itemKeysFor(target), at: null } : left && { keys: [left.key], at: left.at }),
     [target, left],
   );
   const [found, setFound] = useState<string | null>(null);
@@ -392,7 +387,7 @@ export const DrawnTranscript = memo(function DrawnTranscript({
       // The row it was left on has been removed, so it opens where any other chat does.
       else if (how === 'missing') toTheEnd();
     };
-    const row = rows.find((one) => goal.keys.includes(rowKey(one)));
+    const row = rows.find((one) => goal.keys.includes(rowKey(one)) || itemKeys(one).some((key) => goal.keys.includes(key)));
     if (row) {
       const key = rowKey(row);
       // A search's message is put a third of the way down, where the eye

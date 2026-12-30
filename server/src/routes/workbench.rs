@@ -1453,6 +1453,7 @@ async fn chat_name_preview(
 
 #[derive(Deserialize)]
 struct RestoreQuery {
+    metadata: Option<String>,
     project: Option<String>,
     path: Option<String>,
     all: Option<String>,
@@ -1972,7 +1973,13 @@ async fn restore(
     // (bw-t26l.22).
     if query.local.is_some() {
         let lately = state.holds_lately().await;
-        let checkouts = checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await;
+        // The sidebar requests complete Git metadata separately. Even a
+        // single slow worktree must not delay the first list of saved chats.
+        let checkouts = if query.metadata.as_deref() == Some("0") {
+            HashMap::new()
+        } else {
+            checkouts_of(sessions.iter().map(|session| session.cwd.as_str())).await
+        };
         let mut rows: Vec<Value> = sessions
             .into_iter()
             .map(|session| restore_row(session, &lately, &checkouts))
@@ -2648,7 +2655,7 @@ const MENTION_WAIT: Duration = Duration::from_millis(250);
 #[derive(Deserialize)]
 struct ChatTextQuery {
     session: String,
-    /// One message of the chat, printed whole instead of the conversation.
+    /// One item of the chat, named as its link names it, printed whole instead of the conversation.
     message: Option<String>,
 }
 
@@ -2667,15 +2674,23 @@ async fn chat_text(
         .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
     if let Some(message) = query.message.filter(|message| !message.is_empty()) {
-        let (role, text) = database
-            .message_text(query.session.clone(), message.clone())
+        let (what, text) = database
+            .linked_item(query.session.clone(), message.clone())
             .await?
-            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: message not found.", query.session)))?;
+            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: not found in this chat.", query.session)))?;
         return Ok(format!(
-            "Message {message} in chat {} — \"{name}\" ({})\n\n{}: {text}\n",
+            "{} {message} in chat {} — \"{name}\" ({})\n\n{}{text}\n",
+            match what.as_str() {
+                "assistant" | "user" => "Message".to_string(),
+                other => other[..1].to_uppercase() + &other[1..],
+            },
             session.id,
             provider_cli::name_of(&session.provider),
-            if role == "assistant" { "Assistant" } else { "User" },
+            match what.as_str() {
+                "assistant" => "Assistant: ",
+                "user" => "User: ",
+                _ => "",
+            },
         ));
     }
     let text = database.chat_text(query.session.clone()).await?;
@@ -4507,7 +4522,7 @@ mod tests {
                 .insert("/work/project".to_string(), (std::time::Instant::now(), listed.clone()));
             restore(
                 State(state.clone()),
-                Query(RestoreQuery { project: Some("p".into()), path: Some("/work/project".into()), all: None, local: None }),
+                Query(RestoreQuery { metadata: None, project: Some("p".into()), path: Some("/work/project".into()), all: None, local: None }),
             )
             .await
             .unwrap_or_else(|_| panic!("the chat list failed"));
