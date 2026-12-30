@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 
 import * as api from "@/lib/api";
-import { getProjectWithTags, type Project, type Tag } from "@/lib/db";
+import { getProjects, type Project, type Tag } from "@/lib/db";
 
 export interface ProjectWithTags extends Project {
   tags: Tag[];
@@ -23,24 +23,27 @@ interface UseProjectResult {
  * @returns Object containing project data, loading state, error, and refetch function
  */
 export function useProject(projectId: string | null): UseProjectResult {
-  const [project, setProject] = useState<ProjectWithTags | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  // The API returns every project. Keep that response so a route change
+  // selects its own folder immediately, even while the list refreshes.
+  const [projects, setProjects] = useState<ProjectWithTags[]>([]);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ id: string; error: Error } | null>(null);
+  const generation = useRef(0);
   const touchedProjectIdRef = useRef<string | null>(null);
 
   const fetchProject = useCallback(async () => {
-    if (!projectId) {
-      setProject(null);
-      setIsLoading(false);
-      setError(null);
-      return;
-    }
+    const request = ++generation.current;
+    setLoaded(null);
+    setFailure(null);
+    if (!projectId) return;
 
     try {
-      setIsLoading(true);
-      setError(null);
-      const data = await getProjectWithTags(projectId);
-      setProject(data);
+      const data = await getProjects();
+      if (request !== generation.current) return;
+      setProjects(data);
+      if (!data.some((row) => row.id === projectId)) {
+        throw new Error(`Project not found: ${projectId}`);
+      }
       if (touchedProjectIdRef.current !== projectId) {
         touchedProjectIdRef.current = projectId;
         api.projects.touch(projectId).catch((err) => {
@@ -48,22 +51,25 @@ export function useProject(projectId: string | null): UseProjectResult {
         });
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err : new Error("Failed to fetch project")
-      );
-      setProject(null);
+      if (request !== generation.current) return;
+      setFailure({
+        id: projectId,
+        error: err instanceof Error ? err : new Error("Failed to fetch project"),
+      });
     } finally {
-      setIsLoading(false);
+      if (request === generation.current) setLoaded(projectId);
     }
   }, [projectId]);
 
   useEffect(() => {
-    fetchProject();
+    void fetchProject();
+    return () => { generation.current++; };
   }, [fetchProject]);
 
+  const error = failure?.id === projectId ? failure.error : null;
   return {
-    project,
-    isLoading,
+    project: error ? null : projects.find((row) => row.id === projectId) ?? null,
+    isLoading: loaded !== projectId,
     error,
     refetch: fetchProject,
   };

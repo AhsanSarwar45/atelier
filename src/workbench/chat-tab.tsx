@@ -1526,12 +1526,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   useEffect(() => {
     setStarting((made) => (made && made.id === sessionId ? made : null));
   }, [sessionId]);
-  // A chat still being made has nothing to read: there is no transcript to ask
-  // for, and asking reshapes the one live connection — a reconnect in the
-  // middle of a launch is what kept the new chat's own row out of the list for
-  // as long as the launch took (bw-akk9.1, live-wire.ts `open`).
+  // The stream first: it is already connected when a chat is opened, while the
+  // chat's own facts are a query away and the box must refuse from the
+  // first frame it draws (live.ts, LiveSession.externalId).
+  const live = useLiveSessionWhere((s) => s.id === sessionId);
+  // session.started confirms the row exists. Subscribe while the provider
+  // connects so its first events and the initial snapshot can arrive together.
   const fresh = host?.fresh ?? false;
-  const reading = starting || fresh ? null : sessionId;
+  const reading = fresh || (starting && !live) ? null : sessionId;
   const loadedView = useSession(reading, { shape: true });
   const ahead = useFreshChatSettings(fresh ? sessionId : null, {
     defaults: newChatDefaults, providers, accountOf, starredModel: starredModels, starredEffort: effortDefaults,
@@ -2153,10 +2155,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    */
   const elsewhere = useRunningElsewhere();
   const elsewhereAt = useRunningSaidAt();
-  // The stream first: it is already connected when a chat is opened, while the
-  // chat's own facts are a query away and the box must refuse from the
-  // first frame it draws (live.ts, LiveSession.externalId).
-  const live = useLiveSessionWhere((s) => s.id === sessionId);
   // Empty until one has answered: no provider may be guessed.
   const sessionProvider = starting?.provider ?? live?.provider ?? facts?.provider ?? (fresh ? ahead.provider : null) ?? '';
   const sessionInfo = providerInfo(providers, sessionProvider);
@@ -3828,7 +3826,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {...paths.chips}
       >
         {paths.menu}
-        {view.catchingUp && (
+        {!starting && view.catchingUp && (
           <div role="status" className="sticky top-0 z-10 flex items-center justify-center gap-2 bg-background py-1 text-xs text-muted-foreground">
             <Spinner /> Catching up…
           </div>
@@ -3844,7 +3842,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </div>
         )}
         {startError && <p role="alert" className="text-sm text-destructive">{startError}</p>}
-        {view.loading && (
+        {!starting && view.loading && (
           <div
             data-testid="chat-loading"
             role="status"
