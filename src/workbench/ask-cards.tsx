@@ -8,7 +8,7 @@
  */
 'use client';
 
-import { memo, useId, useState, type ReactNode } from 'react';
+import { memo, useContext, useId, useState, type ReactNode } from 'react';
 
 import { ChevronRight } from 'lucide-react';
 
@@ -24,6 +24,7 @@ import { Row } from '@/components/ui/row';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { ChatMotion, useArrival } from '@/workbench/chat-motion';
 import motion from '@/workbench/chat-motion.module.css';
 import { ItemStamp, StampedLine, timestampOf } from '@/workbench/item-time';
 import { PinActions, PinRow } from '@/workbench/pin-row';
@@ -69,9 +70,10 @@ function AskedFor({ title, toolName }: { title: string; toolName: string }) {
 }
 
 /** What an answered permission says: one line, which opens where the text is long. */
-function Settled({ answered, title, toolName, at }: { answered: string; title: string; toolName: string; at?: number | null }) {
+function Settled({ confirmation, answered, title, toolName, at }: { confirmation?: string; answered: string; title: string; toolName: string; at?: number | null }) {
   const [open, setOpen] = useState(false);
-  const answer = <span data-testid="permission-resolved" className="font-medium text-foreground">{answered}</span>;
+  const label = useArrival<HTMLSpanElement>('confirmed', confirmation);
+  const answer = <span ref={label} data-testid="permission-resolved" className="inline-block font-medium text-foreground">{answered}</span>;
   if (!isLong(title)) {
     return (
       <div className="flex items-baseline justify-between gap-2">
@@ -106,13 +108,20 @@ function reach({ label, description = label.length > LONGEST_LABEL ? label : und
 
 /** Sends a card's answer. A failure is kept until the next attempt. */
 function useAnswer() {
+  const feedback = useContext(ChatMotion);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = (answer: WbpCommand) => {
     setSending(true);
     setError(null);
     // The card is redrawn as answered when the answer arrives in the chat.
+    // Pinned and transcript cards can answer the same request. Only the
+    // matching resolved label in the transcript claims this feedback.
+    const key = answer.type === 'ask.answer' ? `ask:${answer.askId}`
+      : answer.type === 'question.answer' ? `question:${answer.requestId}` : undefined;
+    const cancel = key ? feedback?.expect('confirmed', key) : undefined;
     sendCommand(answer).catch((reason: unknown) => {
+      cancel?.();
       setError(reason instanceof Error ? reason.message : String(reason));
       setSending(false);
     });
@@ -263,7 +272,7 @@ export const PermissionCard = memo(function PermissionCard({
         data-sent-by={sentBy ?? undefined}
         className="text-sm text-muted-foreground"
       >
-        <Settled answered={answered} title={title} toolName={toolName} at={at} />
+        <Settled confirmation={chosenBy || chosen === NOBODY_ANSWERED ? undefined : `ask:${askId}`} answered={answered} title={title} toolName={toolName} at={at} />
       </Panel>
     );
   }
@@ -507,6 +516,7 @@ export const QuestionCard = memo(function QuestionCard({
     }]),
   ));
   const { sending, error, send } = useAnswer();
+  const confirmed = useArrival('confirmed', item.answers && !pinned ? `question:${item.id}` : undefined);
   const change = (questionId: string, update: (draft: DraftQuestionAnswer) => DraftQuestionAnswer) => {
     setDrafts((current) => ({ ...current, [questionId]: update(current[questionId]!) }));
   };
@@ -537,7 +547,7 @@ export const QuestionCard = memo(function QuestionCard({
     return (
       <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
-          <div className="text-sm font-medium text-foreground">Answered</div>
+          <div ref={confirmed} className="text-sm font-medium text-foreground">Answered</div>
           <ItemStamp at={at} />
         </div>
         {item.questions.map((question) => {

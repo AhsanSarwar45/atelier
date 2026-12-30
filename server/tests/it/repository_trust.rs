@@ -159,13 +159,13 @@ async fn a_chat_that_is_not_started_keeps_its_messages_and_asks_again() {
     let chat = start(&app, json!({})).await;
     chat.send("Hello").await;
     chat.answer(&asked(&app, &chat.id).await, "reject_once").await;
-    eventually("the chat at rest, its agent never started", async || state(&app, &chat.id).await == "idle").await;
+    eventually("the chat closed, its agent never started", async || state(&app, &chat.id).await == "dormant").await;
     assert_eq!(question(&app, &chat.id).await, None);
 
     chat.send("Hello again").await;
     let ask = asked(&app, &chat.id).await;
     chat.command("session.stop", json!({})).await;
-    eventually("the chat at rest, its agent never started", async || state(&app, &chat.id).await == "idle").await;
+    eventually("the chat closed, its agent never started", async || state(&app, &chat.id).await == "dormant").await;
     assert_eq!(question(&app, &chat.id).await, None, "{ask}");
     assert!(!opened(&app).contains(&app.work()) && ran(&app).is_empty());
 

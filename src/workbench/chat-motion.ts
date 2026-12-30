@@ -6,26 +6,33 @@ import { motionAllowed as canAnimate } from '@/lib/interaction-motion';
 
 import styles from './chat-motion.module.css';
 
-type Arrival = 'attachment' | 'pasted' | 'sent' | 'queued' | 'stopped';
+type Arrival = 'attachment' | 'sent' | 'queued' | 'stopped' | 'confirmed' | 'setting';
+type Effect = Arrival | 'pasted' | 'picked';
 
 // A local action can arrive before the server acknowledges it or in a later
 // update. Only its first matching mount should move, even if the transcript
 // virtualizer subsequently unmounts and restores that row.
 function createMotion() {
-  const pending = new Map<string, number>();
+  const pending = new Map<string, { expiry: number; effect: Effect }>();
   return {
-    expect(kind: Arrival, id: string) {
+    thumbnail: { current: null as HTMLImageElement | null },
+    expect(kind: Arrival, id: string, effect: Effect = kind) {
       if (!canAnimate()) return;
       const now = performance.now();
-      for (const [key, expiry] of pending) if (expiry < now) pending.delete(key);
-      pending.set(`${kind}:${id}`, now + 5000);
+      for (const [key, entry] of pending) if (entry.expiry < now) pending.delete(key);
+      const key = `${kind}:${id}`;
+      const attempt = { expiry: now + 5000, effect };
+      pending.set(key, attempt);
+      return () => {
+        if (pending.get(key) === attempt) pending.delete(key);
+      };
     },
     take(kind: Arrival, id: string) {
       const key = `${kind}:${id}`;
-      const expiry = pending.get(key);
-      if (expiry === undefined) return false;
+      const entry = pending.get(key);
+      if (!entry) return;
       pending.delete(key);
-      return expiry >= performance.now();
+      return entry.expiry >= performance.now() ? entry.effect : undefined;
     },
   };
 }
@@ -60,16 +67,17 @@ export function useArrival<T extends HTMLElement = HTMLDivElement>(
   const local = useRef<T>(null);
   const ref = existing ?? local;
   // Strict Mode can run setup twice for one mount. A remount gets a new ref.
-  const claimed = useRef<{ motion: typeof motion; id: string } | null>(null);
+  const claimed = useRef<{ motion: typeof motion; id: string; kind: Arrival; effect: Effect } | null>(null);
   useLayoutEffect(() => {
     const node = ref.current;
     const prior = claimed.current;
     claimed.current = null;
     if (!node || !id || !motion) return;
-    if (!(prior?.motion === motion && prior.id === id) && !motion.take(kind, id)) return;
-    if (!canAnimate()) return;
-    claimed.current = { motion, id };
-    if (kind === 'sent') {
+    const effect = prior?.motion === motion && prior.id === id && prior.kind === kind
+      ? prior.effect : motion.take(kind, id);
+    if (!effect || !canAnimate()) return;
+    claimed.current = { motion, id, kind, effect };
+    if (effect === 'sent') {
       // Limit the translation to the space below the message so the
       // transcript keeps its scroll height and position.
       const pane = node.closest('[data-transcript]');
@@ -78,16 +86,16 @@ export function useArrival<T extends HTMLElement = HTMLDivElement>(
         node.style.setProperty('--send-y', `${Math.max(0, Math.min(220, space - 2))}px`);
       }
     }
-    if (kind === 'attachment' || kind === 'pasted') {
+    if (effect === 'attachment') {
       const pane = node.closest('[data-drop-target]');
-      if (kind === 'attachment' && pane) {
+      if (pane) {
         const box = pane.getBoundingClientRect();
         const end = node.getBoundingClientRect();
         node.style.setProperty('--drop-x', `${box.left + box.width / 2 - end.left - end.width / 2}px`);
         node.style.setProperty('--drop-y', `${box.top + box.height / 2 - end.top - end.height / 2}px`);
       }
     }
-    return play(node, styles[kind]!);
+    return play(node, styles[effect]!);
   }, [motion, id, kind, ref]);
   return ref;
 }

@@ -23,6 +23,12 @@ it('a chat without a process is Closed, and one that was stopped is Stopped', ()
   expect([word('dormant'), word('stopped')]).toEqual(['Closed', 'Stopped']);
 });
 
+it('a new chat whose agent is still starting is Starting, not Ready', () => {
+  const read = chatState({ state: 'starting', label: '', detail: null, call: null, since: 5_000, spokenIn: false });
+  expect(read.word).toBe('Starting');
+  expect(read.since, 'a clock counts on a chat nobody has written in').toBeNull();
+});
+
 it('closed workers are folded under Closed, and stopped ones stay listed with Close', () => {
   render(<WorkersList workers={[worker('a', 'stopped'), worker('b', 'dormant'), worker('c', 'dormant')]} onOpen={vi.fn()} />);
   const listed = screen.getAllByTestId('agent-card');

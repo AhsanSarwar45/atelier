@@ -41,8 +41,13 @@
     animation: land 510ms cubic-bezier(.22,.72,.25,1);
   }
 
+  .picked { transform-origin: bottom left; animation: pick 160ms ease-out; }
+  .confirmed, .sendError { animation: confirm 150ms ease-out; }
+  .setting { animation: select 130ms ease-out; }
   .pasted { animation: paste 360ms cubic-bezier(.18,.74,.28,1.18); }
-  .stopped { animation: restore 325ms ease-out; }
+  .saved, .stopped { animation: restore 310ms ease-out; }
+  .terminal { animation: rise 295ms cubic-bezier(.18,.8,.2,1); }
+  .stopped { animation-duration: 325ms; }
   .stopped svg { animation: point 270ms ease-out; }
   .answer { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
   .answer [role="radio"], .answer [role="checkbox"] {
@@ -201,9 +206,14 @@
   from { opacity: .2; translate: 0 -12px; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .saved { animation: restore 310ms ease-out; }
-  .terminal { animation: rise 295ms cubic-bezier(.18,.8,.2,1); }
+@keyframes pick {
+  from { translate: 0 8px; scale: .92; opacity: .3; }
+}
+@keyframes confirm {
+  from { translate: 0 4px; opacity: .5; }
+}
+@keyframes select {
+  from { scale: .86; opacity: .5; }
 }
 
 @keyframes rise {

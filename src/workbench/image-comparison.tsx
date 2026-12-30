@@ -6,8 +6,8 @@ import { ZoomIn } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
-import { animateAction } from '@/lib/interaction-motion';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { pressDivider } from '@/workbench/image-motion';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImageComparison } from '@/workbench/protocol';
 
@@ -44,6 +44,7 @@ export function ImageComparisonView({ comparison, onLook }: {
 }) {
   const [pct, setPct] = useState(50);
   const frame = useRef<HTMLDivElement>(null);
+  const divider = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const place = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const box = frame.current?.getBoundingClientRect();
@@ -101,9 +102,7 @@ export function ImageComparisonView({ comparison, onLook }: {
         if (event.button !== 0) return;
         dragging.current = true;
         frame.current?.setPointerCapture?.(event.pointerId);
-        animateAction(frame.current?.lastElementChild, 'comparison-divider', [
-          { scale: '1 1' }, { scale: '2.2 1' }, { scale: '1 1' },
-        ]);
+        pressDivider(divider.current, 'bar');
         place(event);
       }}
       onPointerMove={(event) => { if (dragging.current) place(event); }}
@@ -127,7 +126,7 @@ export function ImageComparisonView({ comparison, onLook }: {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={attachmentSrc(comparison.before)} alt={comparison.before.alt} className="absolute left-0 top-0 h-full w-auto max-w-none" draggable={false} />
       </div>
-      <div data-testid="comparison-divider" className={`absolute inset-y-0 cursor-ew-resize ${DIVIDER}`} style={{ left: `${pct}%` }} />
+      <div ref={divider} data-testid="comparison-divider" className={`absolute inset-y-0 cursor-ew-resize ${DIVIDER}`} style={{ left: `${pct}%` }} />
     </div>
     <div className="flex items-start gap-3 border-t border-border/60 px-2 py-1.5">
       <p data-testid="comparison-before-label" className="min-w-0 flex-1 text-xs text-muted-foreground">

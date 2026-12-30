@@ -24,7 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Row } from '@/components/ui/row';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { slideSelection } from '@/lib/interaction-motion';
+import { cancelOverlay, slideSelection } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { Ask } from '@/search/ask';
 import { QueryBox } from '@/search/parts';
@@ -234,7 +234,7 @@ export function Search<Item, Thing extends Found = Found>({
   const advance = (next: number) => {
     if (next === active) return;
     const item = (i: number) => list.current?.querySelector<HTMLElement>(`[data-choice="${i}"]`) ?? null;
-    slideSelection(item(active), item(next), 'search-result');
+    slideSelection(list.current, item(active), item(next), 'search-result');
     setActive(next);
   };
 
@@ -376,7 +376,10 @@ export function Search<Item, Thing extends Found = Found>({
       data-choice={index}
       data-testid={place.testId}
       {...place.attrs}
-      onMouseMove={() => setActive(index)}
+      onMouseMove={() => {
+        if (index !== active && list.current) cancelOverlay(list.current);
+        setActive(index);
+      }}
       onClick={() => open(place)}
       className={`relative ${place.className ?? ''}`}
     >

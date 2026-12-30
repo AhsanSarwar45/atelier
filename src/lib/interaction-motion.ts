@@ -1,17 +1,19 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 export function motionAllowed() {
   return !document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
+// Durations are milliseconds. Keep bespoke choreography in the component's CSS.
+export const motionDuration = { feedback: 160, exit: 220, move: 280, accent: 310 } as const;
 const playing = new WeakMap<Element, Animation>();
 
 /** Only interrupt our own feedback. Keep the DOM in its final state so
  * cancellation and reduced motion leave controls immediately usable. */
 export function animateAction(
-  node: Element | null | undefined, action: string, frames: Keyframe[], duration = 280,
+  node: Element | null | undefined, action: string, frames: Keyframe[], duration: number = motionDuration.move,
 ) {
   if (!node?.animate || !motionAllowed()) return;
   playing.get(node)?.cancel();
@@ -35,11 +37,11 @@ export function useMotionChange<T>(id: string, value: T, changed: (previous: T) 
   }, [id, value, changed]);
 }
 
-export function reveal(node: Element | null | undefined, action: string, x = 0, y = 12) {
+export function reveal(node: Element | null | undefined, action: string, x = 0, y = 12, duration?: number) {
   return animateAction(node, action, [
     { opacity: .24, translate: `${x}px ${y}px` },
     { opacity: 1, translate: '0 0' },
-  ]);
+  ], duration);
 }
 
 export function accent(node: Element | null | undefined, action: string) {
@@ -47,40 +49,67 @@ export function accent(node: Element | null | undefined, action: string) {
     { opacity: .4, scale: '.62' },
     { opacity: 1, scale: '1.18', offset: .55 },
     { scale: '1' },
-  ], 310);
+  ], motionDuration.accent);
+}
+
+// A list or thumbnail can outlive several temporary elements. Interrupt the
+// previous one before the browser paints the next selection or image.
+const overlays = new WeakMap<Element, HTMLElement>();
+
+export function cancelOverlay(owner: Element) {
+  const previous = overlays.get(owner);
+  if (!previous) return;
+  overlays.delete(owner);
+  playing.get(previous)?.cancel();
+  previous.remove();
+}
+
+function removeAfter(owner: Element, node: HTMLElement, animation: Animation | undefined) {
+  if (!animation) return node.remove();
+  overlays.set(owner, node);
+  const remove = () => {
+    if (overlays.get(owner) === node) overlays.delete(owner);
+    node.remove();
+  };
+  animation.addEventListener('finish', remove, { once: true });
+  animation.addEventListener('cancel', remove, { once: true });
 }
 
 /** Capture a small, soon-to-be removed tile or row while it still has a
  * position. Show the outgoing copy only once the action succeeds. */
-export function prepareExit(node: HTMLElement | null | undefined, action: string, frames: Keyframe[]) {
+export function prepareExit(node: HTMLElement | null | undefined, action: string, frames: Keyframe[], duration: number = motionDuration.exit) {
   if (!node?.animate || !motionAllowed()) return;
-  const { left, top, width, height } = node.getBoundingClientRect();
-  if (!width || !height || top + height < 0 || top > window.innerHeight) return;
+  const box = node.getBoundingClientRect();
+  if (!box.width || !box.height || box.bottom < 0 || box.top > window.innerHeight) return;
   const copy = node.cloneNode(true) as HTMLElement;
-  copy.inert = true;
-  copy.setAttribute('aria-hidden', 'true');
   for (const element of [copy, ...copy.querySelectorAll('[id], [data-testid]')]) {
     element.removeAttribute('id');
     element.removeAttribute('data-testid');
   }
+  return () => playExit(node, copy, box, action, frames, duration);
+}
+
+/** Animate a detached snapshot while the actual control closes immediately. */
+export function playExit(
+  owner: Element, copy: HTMLElement, box: DOMRect,
+  action: string, frames: Keyframe[], duration: number,
+) {
+  cancelOverlay(owner);
+  if (!motionAllowed()) return;
+  const { left, top, width, height } = box;
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
   Object.assign(copy.style, {
     position: 'fixed', margin: '0', inset: 'auto', pointerEvents: 'none', zIndex: '49',
     left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px',
   });
-  return () => {
-    if (!motionAllowed()) return;
-    document.body.appendChild(copy);
-    const animation = animateAction(copy, action, frames, 220);
-    if (animation) {
-      animation.addEventListener('finish', () => copy.remove(), { once: true });
-      animation.addEventListener('cancel', () => copy.remove(), { once: true });
-    } else copy.remove();
-  };
+  document.body.appendChild(copy);
+  removeAfter(owner, copy, animateAction(copy, action, frames, duration));
 }
 
 /** Measure only around an explicit move. Read every position before
  * starting animations so the browser can lay out the list once. */
-export function measureList(parent: HTMLElement | null, attribute: string) {
+function measureList(parent: HTMLElement | null, attribute: string) {
   if (!parent || !motionAllowed()) return;
   const positions = () => Array.from(parent.querySelectorAll<HTMLElement>(`[${attribute}]`),
     node => ({ key: node.getAttribute(attribute)!, node, box: node.getBoundingClientRect() }));
@@ -103,10 +132,27 @@ export function measureList(parent: HTMLElement | null, attribute: string) {
   };
 }
 
+/** Call before changing the order. Only the next commit may consume a measurement. */
+export function useListMotion(parent: RefObject<HTMLElement>, attribute: string) {
+  const pending = useRef<(() => void) | undefined>();
+  useLayoutEffect(() => {
+    const play = pending.current;
+    pending.current = undefined;
+    play?.();
+  });
+  return useCallback((action: string) => {
+    const move = measureList(parent.current, attribute);
+    pending.current = move && (() => move(action));
+  }, [parent, attribute]);
+}
+
 /** Move just the selection indicator. Text and buttons keep their hit areas. */
-export function slideSelection(from: HTMLElement | null, to: HTMLElement | null, action: string) {
-  if (!to?.animate || !motionAllowed()) return;
-  const distance = from ? from.getBoundingClientRect().top - to.getBoundingClientRect().top : -14;
+export function slideSelection(list: HTMLElement | null, from: HTMLElement | null, to: HTMLElement | null, action: string) {
+  if (!list) return;
+  if (!to?.animate || !motionAllowed()) return cancelOverlay(list);
+  const top = (overlays.get(list) ?? from)?.getBoundingClientRect().top;
+  const distance = top === undefined ? -14 : top - to.getBoundingClientRect().top;
+  cancelOverlay(list);
   const marker = document.createElement('span');
   marker.setAttribute('aria-hidden', 'true');
   marker.className = 'pointer-events-none absolute inset-0 rounded-[inherit] border-l-2 border-info bg-info/15';
@@ -116,7 +162,5 @@ export function slideSelection(from: HTMLElement | null, to: HTMLElement | null,
     { translate: '0 0', opacity: 1, offset: .65 },
     { translate: '0 0', opacity: 0 },
   ], 360);
-  if (!slide) return marker.remove();
-  slide.addEventListener('finish', () => marker.remove(), { once: true });
-  slide.addEventListener('cancel', () => marker.remove(), { once: true });
+  removeAfter(list, marker, slide);
 }

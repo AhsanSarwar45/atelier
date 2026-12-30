@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { lookOf, opens } from '@/workbench/attachment-look';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { AttachmentFace } from '@/workbench/attachment-tile';
+import { useThumbnailSource } from '@/workbench/image-motion';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImagePayload, OnLook } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
@@ -80,6 +81,7 @@ export interface AttachmentGridProps {
 }
 
 export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Element | null {
+  const rememberThumbnail = useThumbnailSource();
   if (files.length === 0) return null;
   const across = acrossFor(files.length);
   const alone = files.length === 1;
@@ -120,6 +122,7 @@ export function AttachmentGrid({ files, onLook }: AttachmentGridProps): JSX.Elem
                 variant="foreground"
                 size="none"
                 data-testid="message-image-open"
+                onClickCapture={rememberThumbnail}
                 onClick={press}
                 className={cn('block cursor-zoom-in p-0', alone ? 'justify-self-start' : 'w-full')}
               >

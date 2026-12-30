@@ -14,7 +14,7 @@
  * the preview slot mid-sentence. Nothing here reads or writes a file itself.
  */
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { FileDiff, GitCommitHorizontal } from 'lucide-react';
 
@@ -22,7 +22,7 @@ import { FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { BadgeDot } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
-import { measureList, reveal, useMotionChange } from '@/lib/interaction-motion';
+import { reveal, useListMotion, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { diffTabOf, type OpenFiles } from '@/workbench/open-files';
 
@@ -72,16 +72,12 @@ export function OpenFilesStrip({
 }: OpenFilesStripProps) {
   const list = useRef<HTMLDivElement>(null);
   const dragging = useRef<string | null>(null);
-  const moved = useRef<ReturnType<typeof measureList>>();
+  const moveTabs = useListMotion(list, 'data-path');
   const move = (from: string, to: string) => {
     if (!onMove || from === to) return;
-    moved.current = measureList(list.current, 'data-path');
+    moveTabs('move-tab');
     onMove(from, to);
   };
-  useLayoutEffect(() => {
-    moved.current?.('move-tab');
-    moved.current = undefined;
-  }, [state.files]);
   useMotionChange('files', state.current, () => {
     reveal(list.current?.querySelector('[data-current]'), 'open-file', -12, 0);
   });

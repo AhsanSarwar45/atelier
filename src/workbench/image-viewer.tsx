@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { GripVertical, ImagePlus, Minus, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 
@@ -9,10 +9,10 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { AddImageContext, ImageMenuArea, useAddToMessage } from '@/workbench/image-menu';
+import { pressDivider, useImageMotion } from '@/workbench/image-motion';
 import type { ImageComparison, ImagePayload, LookableImage } from '@/workbench/protocol';
 import { NO_TRANSFORM, clampScale, useZoomPan, type ImageTransform } from '@/workbench/zoom-pan';
 
@@ -112,15 +112,15 @@ function Controls({ transform, onChange }: { transform: ImageTransform; onChange
  * (bw-1fhx). Panning is unaffected: the press bubbles to the viewport, and
  * `draggable={false}` stops the browser's own image drag.
  */
-function ViewerImage({ image, testId }: { image: ImagePayload; testId?: string }) {
+function ViewerImage({ image, testId, imageRef }: { imageRef?: Ref<HTMLImageElement>; image: ImagePayload; testId?: string }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img data-testid={testId} src={attachmentSrc(image)} alt={image.alt} className="h-full w-full select-none object-contain" draggable={false} />;
+  return <img ref={imageRef} data-testid={testId} src={attachmentSrc(image)} alt={image.alt} className="h-full w-full select-none object-contain" draggable={false} />;
 }
 
-function Single({ image, transform, onChange }: { image: ImagePayload; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
+function Single({ image, transform, onChange, imageRef }: { imageRef: Ref<HTMLImageElement>; image: ImagePayload; transform: ImageTransform; onChange: (value: ImageTransform) => void }) {
   return (
     <ZoomViewport transform={transform} onChange={onChange} testId="image-zoom-viewport">
-      <TransformLayer transform={transform} testId="image-transform"><ViewerImage image={image} testId="image-viewer-image" /></TransformLayer>
+      <TransformLayer transform={transform} testId="image-transform"><ViewerImage imageRef={imageRef} image={image} testId="image-viewer-image" /></TransformLayer>
     </ZoomViewport>
   );
 }
@@ -181,7 +181,7 @@ function Split({ pct, onChange }: { pct: number; onChange: (value: number) => vo
         event.stopPropagation();
         dragging.current = true;
         strip.current?.setPointerCapture?.(event.pointerId);
-        animateAction(handle.current, 'comparison-divider', [{ scale: '1' }, { scale: '1.28' }, { scale: '1' }]);
+        pressDivider(handle.current, 'knob');
         place(event.clientX);
       }}
       onPointerMove={(event) => { if (dragging.current) place(event.clientX); }}
@@ -272,29 +272,6 @@ export function ImageViewer({ image, onClose, children, actions }: {
 }) {
   const [transform, setTransform] = useState<ImageTransform>(RESET);
   const viewer = useRef<HTMLDivElement>(null);
-  const zooms = useRef<Animation[]>([]);
-  const cancelZoom = () => {
-    for (const animation of zooms.current) animation.cancel();
-    zooms.current = [];
-  };
-  useLayoutEffect(() => cancelZoom, [image]);
-  // Both halves use the same final transform. Only discrete clicks interpolate
-  // to it. Wheel, pinch and pan must remain locked to the pointer.
-  const zoom = (next: ImageTransform) => {
-    if (motionAllowed()) {
-      const layers = viewer.current?.querySelectorAll<HTMLElement>('[data-scale]') ?? [];
-      const starts = Array.from(layers, layer => ({ layer, from: getComputedStyle(layer).transform }));
-      cancelZoom();
-      for (const { layer, from } of starts) {
-        const animation = animateAction(layer, next.scale === 1 ? 'reset-zoom' : 'zoom', [
-          { transform: from },
-          { transform: `translate3d(${next.x}px,${next.y}px,0) scale(${next.scale})` },
-        ], 300);
-        if (animation) zooms.current.push(animation);
-      }
-    } else cancelZoom();
-    setTransform(next);
-  };
   // A step to another image starts it fitted: the zoom was taken for the
   // last one and means nothing on this.
   const [shown, setShown] = useState(image);
@@ -306,17 +283,22 @@ export function ImageViewer({ image, onClose, children, actions }: {
   const [comparisonMode, setComparisonMode] = useState<ImageComparison['mode'] | null>(comparison?.mode ?? null);
   const single: ImagePayload | null = 'mode' in image ? null : image;
   const label = comparison ? `${comparison.before.alt} and ${comparison.after.alt}` : single?.alt;
+  const motion = useImageMotion(viewer, image, comparisonMode);
+  const close = () => {
+    motion.close();
+    onClose();
+  };
   const addable = useContext(AddImageContext) !== null;
   const row = single && (actions ?? (addable && <AddToMessage image={single} onAdded={onClose} />));
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}
-        onWheelCapture={cancelZoom}
-        onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) cancelZoom(); }}>
+        onWheelCapture={motion.cancel}
+        onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) motion.cancel(); }}>
         <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
-        <Controls transform={transform} onChange={zoom} />
+        <Controls transform={transform} onChange={next => { motion.zoom(next); setTransform(next); }} />
         {comparison && <Panel asChild tone="media" inset="bar">
-          <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={(mode) => setComparisonMode(mode as ImageComparison['mode'])}>
+          <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={mode => { if (mode === 'wipe' || mode === 'side_by_side') setComparisonMode(mode); }}>
             <ToggleGroupItem value="side_by_side">Side by side</ToggleGroupItem>
             <ToggleGroupItem value="wipe">Wipe</ToggleGroupItem>
           </ToggleGroup>
@@ -324,11 +306,11 @@ export function ImageViewer({ image, onClose, children, actions }: {
         <ImageMenuArea onAdd={onClose}>
           {comparison && comparisonMode === 'side_by_side' && <SideBySide comparison={comparison} transform={transform} onChange={setTransform} />}
           {comparison && comparisonMode === 'wipe' && <Wipe comparison={comparison} transform={transform} onChange={setTransform} />}
-          {single && <Single image={single} transform={transform} onChange={setTransform} />}
+          {single && <Single imageRef={motion.open} image={single} transform={transform} onChange={setTransform} />}
         </ImageMenuArea>
         {row && <div data-testid="image-viewer-actions" className="absolute inset-x-0 bottom-4 z-20 flex justify-center gap-4">{row}</div>}
         {children}
-        <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={onClose}><X /></Button>
+        <Button variant="media" mode="icon" size="sm" aria-label="Close the image" data-testid="image-viewer-close" className="absolute right-4 top-4 z-20" onClick={close}><X /></Button>
       </DialogContent>
     </Dialog>
   );

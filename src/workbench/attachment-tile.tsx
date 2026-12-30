@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { lookOf, opens } from '@/workbench/attachment-look';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { useArrival } from '@/workbench/chat-motion';
+import { useThumbnailSource } from '@/workbench/image-motion';
 import type { ImagePayload } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
 
@@ -127,9 +128,8 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
   const look = lookOf(file);
   const openable = Boolean(onOpen) && opens(file);
   const press = openable ? onOpen : undefined;
+  const rememberThumbnail = useThumbnailSource();
   const tile = useArrival<HTMLSpanElement>('attachment', file.id);
-
-  useArrival('pasted', file.id, tile);
 
   return (
     <span className="relative">
@@ -143,6 +143,7 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
           data-file-kind={kind}
           data-look={look}
           aria-label={file.alt}
+          onClickCapture={look === 'image' ? rememberThumbnail : undefined}
           onClick={press}
           disabled={!openable}
           className={cn(SQUARE, 'relative block p-0', openable ? 'cursor-zoom-in' : 'cursor-default')}

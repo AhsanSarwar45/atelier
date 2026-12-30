@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { animateAction, useMotionChange } from '@/lib/interaction-motion';
+import { animateAction, prepareExit, slideSelection, useMotionChange } from '@/lib/interaction-motion';
 import { useChatListPreferences } from '@/workbench/chat-list-preferences';
 import { moveFile } from '@/workbench/open-files';
 
@@ -82,4 +82,49 @@ it('interrupts only the previous effect on the same element', () => {
   expect(third?.playState).toBe('running');
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   expect(animateAction(target, 'select', [])).toBeUndefined();
+});
+
+it.each(['cancel', 'finish'])('removes an inert outgoing copy on %s', event => {
+  const tile = document.createElement('div');
+  tile.innerHTML = '<button id="remove" data-testid="remove">Remove</button>';
+  tile.getBoundingClientRect = () => new DOMRect(30, 40, 80, 80);
+  const animation = new EventTarget() as Animation;
+  const original = Element.prototype.animate;
+  try {
+    Element.prototype.animate = () => animation;
+    const exit = prepareExit(tile, 'remove', [{ opacity: 1 }, { opacity: 0 }]);
+    exit?.();
+    const copy = document.body.lastElementChild as HTMLElement;
+    expect(copy.inert).toBe(true);
+    expect(copy.querySelector('[id], [data-testid]')).toBeNull();
+    expect(copy.textContent).toBe('Remove');
+    animation.dispatchEvent(new Event(event));
+    expect(copy.isConnected).toBe(false);
+  } finally {
+    Element.prototype.animate = original;
+  }
+});
+
+it('keeps only the latest selection marker in each list during rapid navigation', () => {
+  const list = document.createElement('div');
+  list.innerHTML = '<button>First</button><button>Second</button>';
+  const other = list.cloneNode(true) as HTMLElement;
+  const [first, second] = list.querySelectorAll('button');
+  const original = Element.prototype.animate;
+  try {
+    class Feedback extends EventTarget {
+      cancel() { this.dispatchEvent(new Event('cancel')); }
+    }
+    Element.prototype.animate = () => new Feedback() as unknown as Animation;
+    slideSelection(list, null, first!, 'search-result');
+    slideSelection(other, null, other.querySelector('button'), 'switch-chat');
+    slideSelection(list, first!, second!, 'search-result');
+    expect(first!.childElementCount).toBe(0);
+    expect(second!.childElementCount).toBe(1);
+    expect(other.querySelectorAll('[aria-hidden]')).toHaveLength(1);
+    slideSelection(list, second!, null, 'search-result');
+    expect(list.querySelectorAll('[aria-hidden]')).toHaveLength(0);
+  } finally {
+    Element.prototype.animate = original;
+  }
 });
