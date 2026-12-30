@@ -70,13 +70,13 @@ async function start(agentCtx, cwd, server) {
 
 /**
  * Connect the agent to its servers: the ones the user added (`own`), and those
- * Atelier sends. Gives the names of those that are not connected when all have
- * tried, or after `patience`. dsh goes on trying.
+ * Atelier sends. Gives the names of the user's that are not connected when all
+ * have tried, or after `patience`. dsh goes on trying.
  */
 export async function connect(agentCtx, cwd, servers, own, patience) {
   const users = own.map((server) => [server.name, { ...server, users: true }]);
   const all = new Map([...users, ...servers.map((server) => [server.name, sent(server)])]);
-  const missing = new Set(all.keys());
+  const missing = new Set(own.map(({ name }) => name));
   const attempts = [...all.values()].map(async (server) => {
     known.set(named(server.name), server);
     try {

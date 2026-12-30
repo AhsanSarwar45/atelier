@@ -5,7 +5,7 @@ use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
 use super::repository_trust::{self, question::Unstarted, TrustCheck};
-use super::store::{Session, SessionPatch};
+use super::store::Session;
 use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -589,17 +589,15 @@ pub(super) async fn record_user_for_transport(
         let event = serde_json::from_value(value).map_err(|error| error.to_string())?;
         database.append(event).await?;
     }
-    if session.title.is_none() {
-        database
-            .update_session(
-                session.id.clone(),
-                SessionPatch {
-                    title: Some(conversation_title(text)),
-                    ..SessionPatch::default()
-                },
-                Some(at.clone()),
-            )
-            .await?;
+    // Asked of the database: the agent may have named the chat since `session`
+    // was read.
+    let unnamed = database.get_session(session.id.clone()).await?.is_some_and(|now| now.title.is_none());
+    if let Some(title) = unnamed.then(|| conversation_title(text)).flatten() {
+        let event = json!({
+            "type":"session.pinned", "sessionId":session.id, "seq":0, "at":at, "title":title, "titleSource":"prompt",
+            "permissionMode":null, "model":null, "effort":null, "collaborationMode":null
+        });
+        database.append(serde_json::from_value(event).map_err(|error| error.to_string())?).await?;
     }
     database.mark_spoke(session.id.clone(), at).await?;
     Ok(id)
@@ -694,6 +692,33 @@ mod tests {
         assert_eq!(said, 1, "the text was recorded {said} times");
         let text = database.chat_text("chat-1".into()).await.unwrap();
         assert_eq!(text.matches("Postgres").count(), 1, "the text was stored twice: {text}");
+    }
+
+    /// The driver keeps the chat as it was when it started.
+    #[tokio::test]
+    async fn a_chat_is_named_after_its_first_message_and_keeps_a_later_title() {
+        use crate::workbench::protocol::EventKind;
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = Session { title: None, ..a_codex_chat() };
+        database.create_session(session.clone()).await.unwrap();
+        let title = async || database.get_session("chat-1".into()).await.unwrap().unwrap().title;
+        let mut heard = database.subscribe_all();
+
+        record_user_for_transport(&database, &session, "one".into(), "Fix the export button", &[], None, None).await.unwrap();
+        let first = title().await.expect("a title from the message");
+        let mut told = Vec::new();
+        while let Ok(update) = heard.try_recv() {
+            told.extend(update.event.fields.get("title").cloned());
+        }
+        assert_eq!(told, [json!(first)], "the windows hear it");
+
+        let event = json!({"type":"session.pinned","sessionId":"chat-1","seq":0,"at":now(),"title":"Export button","permissionMode":null,"model":null,"acp":{}});
+        database.append(serde_json::from_value(event).unwrap()).await.unwrap();
+        record_user_for_transport(&database, &session, "two".into(), "Now the import dialog", &[], None, None).await.unwrap();
+        assert_eq!(title().await.as_deref(), Some("Export button"));
+        let pins = database.events_since("chat-1".into(), 0).await.unwrap();
+        assert_eq!(pins.iter().filter(|event| event.kind == EventKind::SessionPinned).count(), 2);
     }
 
     /// What an import of `chat-1` holds while it runs.

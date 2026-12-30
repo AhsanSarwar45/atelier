@@ -207,7 +207,11 @@ async fn relay_native_watch(state: workbench::WorkbenchState, tx: mpsc::Sender<T
                     }
                     continue;
                 }
-                if update.event.kind == crate::workbench::protocol::EventKind::SessionStarted {
+                // What the chat is called now is the database's to say: a
+                // title the user chose stays when the agent sends another.
+                let titled = update.event.kind == crate::workbench::protocol::EventKind::SessionPinned
+                    && update.event.fields.get("title").is_some_and(serde_json::Value::is_string);
+                if titled || update.event.kind == crate::workbench::protocol::EventKind::SessionStarted {
                     if let Ok(Some(session)) = state.database().get_session(update.session_id.clone()).await {
                         let name = crate::workbench::chat_name::name_session(&session);
                         let frame = serde_json::json!({"kind":"opened","session":{
@@ -902,6 +906,38 @@ mod tests {
         assert!(snapshot.contains("\"activity\":\"\""), "{snapshot}");
         let running = rx.recv().await.expect("who holds what").data;
         assert!(running.contains("\"kind\":\"running\""), "{running}");
+    }
+
+    /// A provider names a chat while it works. The title a user chose stays.
+    #[tokio::test]
+    async fn the_app_wide_feed_tells_a_new_title_as_the_chat_now_has_it() {
+        let (_directory, state) = workbench_fixture();
+        state.database().create_session(a_saved_chat()).await.unwrap();
+        let (tx, mut rx) = mpsc::channel(16);
+        tokio::spawn(relay_native_watch(state.clone(), tx));
+        rx.recv().await.expect("a snapshot");
+        for (event, title) in [
+            (serde_json::json!({"title":"Tea notes","acp":{}}), "Tea notes"),
+            (serde_json::json!({"title":"My tea","titleSource":"user"}), "My tea"),
+            (serde_json::json!({"title":"All about tea","acp":{}}), "My tea"),
+        ] {
+            let mut event = event;
+            for (key, value) in [("type", "session.pinned"), ("sessionId", "chat-1"), ("at", "2026-08-30T00:02:00.000Z")] {
+                event[key] = value.into();
+            }
+            event["seq"] = 0.into();
+            state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
+            // Its first frames also say who holds what, and what is stopped.
+            let opened = loop {
+                let frame: serde_json::Value = serde_json::from_str(&rx.recv().await.unwrap().data).unwrap();
+                assert_ne!(frame["event"]["type"], "session.pinned", "the title comes before its event");
+                if frame["kind"] == "opened" {
+                    break frame;
+                }
+            };
+            assert_eq!(opened["session"]["title"], title, "{opened}");
+            assert!(rx.recv().await.unwrap().data.contains("session.pinned"));
+        }
     }
 
     /// A burst the feed cannot keep up with — an imported history — is

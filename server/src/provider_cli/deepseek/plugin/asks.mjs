@@ -46,12 +46,18 @@ async function choose(chat, thread, call, options, signal) {
   return answer?.outcome?.outcome === 'selected' ? answer.outcome.optionId : undefined;
 }
 
+/** Why a call needs permission. dsh's own sentence names the access by its id. */
+function why({ sandbox_permissions: access, justification }) {
+  const named = { [FULL]: 'full access', 'workspace-write': 'workspace write' }[access];
+  return named && justification && `Needs ${named}: ${justification}`;
+}
+
 /** dsh asks before a command or a write leaves the sandbox. */
 export async function permission(chat, thread, { callId, toolName, input = {}, reason, displayReason, signal }) {
   const call = thread.calls.get(callId) ?? { id: callId ?? `approval-${Date.now()}`, name: toolName, input };
   const lasting = rule(chat, call);
   if (lasting && (await always(lasting))) return 'allowed-once';
-  const atelier = { ...tool(call), reason: displayReason?.en ?? reason, rule: lasting };
+  const atelier = { ...tool(call), reason: why(call.input) ?? displayReason?.en ?? reason, rule: lasting };
   const toolCall = { ...described(call), _meta: { atelier } };
   const chosen = await choose(chat, thread, toolCall, [ALLOW, REJECT], signal);
   if (chosen === undefined) return 'cancelled';

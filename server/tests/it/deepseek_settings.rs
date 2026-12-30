@@ -1,7 +1,7 @@
 //! What a user sets for DeepSeek in Atelier reaches the chats: defaults,
 //! instruction files, skills and MCP servers.
 use crate::agy_app::{eventually, of_type, text, write};
-use crate::deepseek_app::{app, DeepSeek, PROVIDER};
+use crate::deepseek_app::{app, app_and, DeepSeek, PROVIDER};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -241,10 +241,16 @@ async fn what_a_stopped_subagent_asked_is_closed() {
     }
 }
 
-/// A slow server is there for a later message.
+/// A slow server is there for a later message. Atelier's own browser server,
+/// which does not start here either, is not one the user knows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_does_not_connect_holds_up_no_chat_and_is_named() {
-    let app = app().await;
+    let app = app_and(|root, program| {
+        for name in ["npx", "chromium"] {
+            crate::deepseek_chat::runs(&root.join("bin").join(name), "exit 1");
+        }
+        program.env("ATELIER_BROWSER_PATH", root.join("bin/chromium"));
+    }).await;
     let (notes, awake) = (app.root.join("notes.py"), app.root.join("awake"));
     write(&notes, NOTES);
     let slow = "until [ -e \"$1\" ]; do sleep 0.1; done; exec python3 \"$0\"";

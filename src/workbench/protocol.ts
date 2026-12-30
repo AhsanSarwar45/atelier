@@ -524,7 +524,7 @@ export type WbpEvent = EventBase &
      * ends plan mode). A field that is `null` is one this message says nothing
      * about, and the user keeps what it had (bw-1u1.43).
      */
-    | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
+    | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user' | 'prompt'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
     | { type: 'session.ended'; reason: string }
     /**
      * `parentToolCallId` is set when a SUBAGENT said this, and names the
@@ -1721,7 +1721,7 @@ export interface SessionFacts {
  */
 export type WatchFrame =
   | { kind: 'snapshot'; sessions: (SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null })[] }
-  /** A chat that has just come into existence, before it has said anything. */
+  /** A chat that was just started, or that has another title. */
   | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
   /** One chat's row as it stands, after a batch of its history was imported. */
   | { kind: 'row'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }

@@ -91,7 +91,7 @@ async fn a_command_outside_the_project_asks_first() {
     chat.send(&scene).await;
     let asked = chat.event("ask.permission").await;
     assert!(asked["input"]["command"].as_str().unwrap_or_default().contains("outside.txt"), "the request shows the command: {asked}");
-    assert!(asked["reason"].as_str().unwrap_or_default().contains("The file is outside the project."), "it says why: {asked}");
+    assert_eq!(asked["reason"], "Needs full access: The file is outside the project.", "it says why");
     assert_eq!(lines(&app), 0, "it waits");
     chat.answer(&asked, "reject_once").await;
     chat.rest().await;
@@ -316,6 +316,9 @@ async fn a_chat_gets_a_title_that_the_user_can_change() {
     let title = async || app.saved(&id).await["title"].clone();
     eventually("the title", async || title().await == "Tea notes").await;
     assert_eq!(app.service.titled().len(), 1);
+    chat.send("SCENE-HELLO again").await;
+    chat.rest().await;
+    assert_eq!(title().await, "Tea notes", "a later message is not the title");
     chat.command("session.rename", json!({"title": "My tea"})).await;
     chat.command("session.reload", json!({})).await;
     chat.send("SCENE-HELLO").await;
@@ -766,7 +769,7 @@ fn in_its_place(root: &Path, atelier: &mut Command, does: impl FnOnce(&str) -> S
     script
 }
 
-fn runs(file: &Path, does: &str) {
+pub(crate) fn runs(file: &Path, does: &str) {
     std::fs::write(file, format!("#!/bin/sh\n{does}\n")).unwrap();
     std::fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
