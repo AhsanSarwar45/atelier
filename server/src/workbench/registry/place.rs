@@ -124,7 +124,7 @@ impl Driver {
     }
 
     /// Wait until somebody ends the agent.
-    async fn ended(&self) {
+    pub(super) async fn ended(&self) {
         let _ = self.stage.subscribe().wait_for(|stage| matches!(stage, Stage::Over(_))).await.map(drop);
     }
 
@@ -357,6 +357,9 @@ impl WorkbenchRegistry {
             () = driver.ended() => return,
             place = place => place,
         };
+        // The chat has an agent from here until this goes. It is let go before
+        // the place is, so whoever takes the place finds the chat closed.
+        let lease = self.database.attach(&id);
         let launched = tokio::select! {
             biased;
             () = driver.ended() => return,
@@ -368,8 +371,15 @@ impl WorkbenchRegistry {
                 // Out of the table before the reason is told: whoever comes
                 // now asks for another agent instead of getting this answer.
                 self.forget(&id, &driver).await;
+                drop(lease);
                 driver.over(match none {
-                    Ok((launched, _)) => Over::NoAgent(launched.reply),
+                    Ok((mut launched, _)) => {
+                        // It was answered while the chat had an agent coming.
+                        if let Ok(Some(session)) = self.database.get_session(id.clone()).await {
+                            launched.reply["state"] = json!(session.state);
+                        }
+                        Over::NoAgent(launched.reply)
+                    }
                     Err(why) => Over::Failed(why),
                 });
                 return;
@@ -377,6 +387,11 @@ impl WorkbenchRegistry {
         };
         self.describe(&id, &driver, &mut agent, build).await;
         begin_supervising(&self.supervising, &self.database, &self.profiles, &id).await;
+        // A message that started the agent says what the chat does next.
+        let quiet = command.kind != CommandKind::PromptSend;
+        if quiet {
+            self.say_ready(&id).await;
+        }
         driver.started(reply);
         tokio::select! {
             biased;
@@ -384,23 +399,52 @@ impl WorkbenchRegistry {
                 let _ = tokio::time::timeout(Duration::from_secs(1), agent.close()).await;
             }
             () = self.serve(&id, &driver, &mut agent, &mut requests) => {}
+            // Beside the commands, never before them: an agent that does not
+            // answer this must still take a Stop.
+            () = self.look_once(&id, quiet) => {}
         }
         // The table is released first: every command looks in it, and none of
         // them should wait for this chat's process or database writes.
-        let ours = self.forget(&id, &driver).await;
+        self.forget(&id, &driver).await;
         drop((requests, agent));
         if let Err(error) = end_left_behind(&id).await {
             tracing::warn!(session_id = id, %error, "an ended agent left processes running");
         }
+        drop(lease);
         if let Err(error) = questions::agent_ended(&self.database, &id).await {
             tracing::warn!(session_id = id, %error, "what an ended agent left open could not be closed");
         }
-        // Even a dropped completion callback leaves no active status. Whoever
-        // took the agent out of the table says the status themselves.
-        if ours {
-            let _ = crate::workbench::status::reconcile(&self.database, &id, None).await;
-        }
+        // The background work of the agent that went is over with it.
+        let _ = crate::workbench::status::reconcile(&self.database, &id, None).await;
         end_supervising(&self.supervising, &self.database, &self.profiles, &id).await;
+    }
+
+    /// Say that a chat is open once its agent has started. An agent that has
+    /// nothing to do may say nothing, and the chat would look as if it were
+    /// still starting.
+    async fn say_ready(&self, id: &str) {
+        let seq = self.database.latest_state_seq(id);
+        if self.database.live_state(id).as_deref() != Some("starting") {
+            return;
+        }
+        let (state, label) = crate::workbench::live_status::READY;
+        let event = serde_json::from_value(json!({
+            "type": "session.state", "sessionId": id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(),
+            "state": state, "label": label, "detail": null, "call": null,
+        }));
+        if let Ok(event) = event {
+            let _ = self.database.append_if_state_at(event, seq).await;
+        }
+    }
+
+    /// Take in what still stands from before the agent started, such as a
+    /// sign-in the user has to do. Never ends: the agent's life does not
+    /// depend on it.
+    async fn look_once(&self, id: &str, quiet: bool) {
+        if quiet {
+            let _ = reconcile_session(&self.database, &self.drivers, id).await;
+        }
+        std::future::pending().await
     }
 
     async fn start_agent(&self, id: &str, command: &Command, takeover: bool) -> Result<(LaunchedSession, Option<String>), String> {
@@ -521,8 +565,9 @@ impl WorkbenchRegistry {
         }
     }
 
-    /// Stop is what the user presses when the chat will not answer, so it does
-    /// not wait for the chat to answer it.
+    /// End everything the agent does and keep its process. A program that does
+    /// not respond in time, or that something goes on in, is ended instead, and
+    /// the chat is closed.
     pub(super) async fn stop(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         // A replacement may already be starting. Revoke its continuation
@@ -534,25 +579,25 @@ impl WorkbenchRegistry {
         if let Some(driver) = driver.filter(|driver| !driver.is_starting()) {
             match tokio::time::timeout(STOP_WAIT, driver.give(command)).await {
                 Ok(Ok(said)) => return Ok(said),
-                Ok(Err(Unanswered::Refused(why))) => return Err(why),
-                Ok(Err(_)) => {}
+                Ok(Err(Unanswered::Refused(why))) if command.kind != CommandKind::SessionStop => return Err(why),
+                Ok(Err(why)) => tracing::warn!(session_id, why = why.why(), "the agent could not be stopped; it was ended"),
                 Err(_) => tracing::warn!(session_id, "the agent did not respond to Stop in time; it was ended"),
             }
         }
         let vacated = self.vacate(session_id, Over::Stopped, None).await;
         self.end_by_conversation(command, &vacated).await?;
-        self.mark_stopped(session_id).await?;
         Ok(if vacated.attached { json!({"ok":true,"detached":true,"unanswered":true}) } else { json!({"ok":true,"detached":true}) })
     }
 
     pub(super) async fn close(&self, command: &Command) -> Result<Value, String> {
         let session_id = Self::field(command, "sessionId")?;
         let mut vacated = self.vacate(session_id, Over::Stopped, Some(Ask::Close(command))).await;
+        // The user is done with the chat, and with what it had to say.
+        self.database.mark_told(session_id.to_string()).await?;
         if let Some(answer) = vacated.answer.take() {
             return answer;
         }
         self.end_by_conversation(command, &vacated).await?;
-        self.mark_dormant(session_id).await?;
         Ok(if vacated.attached { json!({"ok":true,"unanswered":true}) } else { json!({"ok":true}) })
     }
 

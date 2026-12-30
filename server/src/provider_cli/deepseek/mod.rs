@@ -91,6 +91,7 @@ impl CliAdapter for DeepSeek {
         Controls {
             steer: Support::Yes(&Steer::Method("_atelier/session/steer")),
             stop_main: Support::Yes(&()),
+            stop_all: Support::Yes(&()),
             stop_subagent: Support::Yes(&StopSubagent::Asked),
             context_breakdown: Support::Yes(&ContextBreakdown::Asked(reader::context)),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&DeepSeek)),

@@ -219,12 +219,15 @@ const WORKER_USAGE: &str = "usage:
   atelier tool worker list
   atelier tool worker read ID [--all]
   atelier tool worker stop ID
+  atelier tool worker close ID
 
 Workers run on the provider and account the user chose for this chat.
 A message to a worker mid-turn goes in after its current tool call. --urgent
 interrupts the turn now; --queue waits until the turn ends. cancel takes back
 messages you queued.
-stop ends the worker's turn without a message.
+stop ends the worker's turn without a message and keeps its process running.
+close ends its process too, which frees its memory. Close each worker you are
+done with; a message to a closed worker starts it again.
 A brief that repeats a settled ledger entry is refused; --despite N --reason
 sends it anyway and keeps the reason in entry #N's history.
 After start or send, end your turn: Atelier tells you when the worker's turn
@@ -304,7 +307,7 @@ pub async fn worker(rest: &[String]) -> Result<i32, String> {
         }),
         "list" => serde_json::json!({"action": "list", "session": session}),
         "read" => serde_json::json!({"action": "read", "session": session, "worker": id()?, "all": rest.iter().any(|w| w == "--all")}),
-        "stop" => serde_json::json!({"action": "stop", "session": session, "worker": id()?}),
+        "stop" | "close" => serde_json::json!({"action": action, "session": session, "worker": id()?}),
         _ => return Err(WORKER_USAGE.to_string()),
     };
     let response = reqwest::Client::new()

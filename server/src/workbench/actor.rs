@@ -4,6 +4,7 @@
 //! event sequence numbers and publishes only committed appends, so replay,
 //! per-chat tails and the app-wide watch all observe one monotone order.
 
+use super::live_status::{self, Live};
 use super::protocol::{Event, EventKind};
 use super::store::{
     Notice, SearchHit, Session, SessionActivity, SessionPage, SessionPatch, Spend, Store, TokenStats,
@@ -76,6 +77,7 @@ enum Command {
     /// them behind; nothing waits for it.
     DeleteSession(String, Reply<()>),
     Notices(Reply<HashMap<String, Notice>>),
+    MarkTold(String, Reply<()>),
     MarkRead(Vec<(String, String)>, String, Reply<()>),
     MarkAnnounced(String, String, String, Reply<()>),
     ForgetNoticesForProject(String, Reply<usize>),
@@ -86,10 +88,9 @@ enum Command {
     MarkBegunBy(String, String, Reply<()>),
     CorrectFolders(Vec<(String, String, String)>, Reply<usize>),
     ListSessions(Option<String>, Reply<Vec<Session>>),
-    ActiveSessionIds(Reply<Vec<String>>),
     LastModelForProvider(String, Reply<Option<String>>),
     ListRestoreSessions(Option<String>, bool, Vec<std::path::PathBuf>, Reply<Vec<Session>>),
-    MarkAllDormant(Reply<usize>),
+    CloseOpenAsks(Reply<()>),
     SaveAccountHandoff(String, String, Reply<()>),
     SavedAccountHandoff(String, Reply<Option<String>>),
     ClearAccountHandoff(String, Reply<()>),
@@ -111,7 +112,7 @@ enum Command {
     DrivenFrom(String, Reply<Option<i64>>),
     StillDriving(Reply<Vec<String>>),
     SessionStatus(String, Reply<Option<serde_json::Value>>),
-    SessionActivity(String, Reply<SessionActivity>),
+    Detached(String, String, bool),
     NoteSummaryRun(String, String, String, i64, Reply<()>),
     SummaryRuns(String, usize, Reply<Vec<i64>>),
     SteeringMenu(String, Reply<serde_json::Value>),
@@ -149,6 +150,7 @@ impl Command {
             Command::Maintenance(..) => "chat db: Maintenance",
             Command::DeleteSession(..) => "chat db: DeleteSession",
             Command::Notices(..) => "chat db: Notices",
+            Command::MarkTold(..) => "chat db: MarkTold",
             Command::MarkRead(..) => "chat db: MarkRead",
             Command::MarkAnnounced(..) => "chat db: MarkAnnounced",
             Command::ForgetNoticesForProject(..) => "chat db: ForgetNoticesForProject",
@@ -159,10 +161,9 @@ impl Command {
             Command::MarkBegunBy(..) => "chat db: MarkBegunBy",
             Command::CorrectFolders(..) => "chat db: CorrectFolders",
             Command::ListSessions(..) => "chat db: ListSessions",
-            Command::ActiveSessionIds(..) => "chat db: ActiveSessionIds",
             Command::LastModelForProvider(..) => "chat db: LastModelForProvider",
             Command::ListRestoreSessions(..) => "chat db: ListRestoreSessions",
-            Command::MarkAllDormant(..) => "chat db: MarkAllDormant",
+            Command::CloseOpenAsks(..) => "chat db: CloseOpenAsks",
             Command::SaveAccountHandoff(..) => "chat db: SaveAccountHandoff",
             Command::SavedAccountHandoff(..) => "chat db: SavedAccountHandoff",
             Command::ClearAccountHandoff(..) => "chat db: ClearAccountHandoff",
@@ -184,7 +185,7 @@ impl Command {
             Command::DrivenFrom(..) => "chat db: DrivenFrom",
             Command::StillDriving(..) => "chat db: StillDriving",
             Command::SessionStatus(..) => "chat db: SessionStatus",
-            Command::SessionActivity(..) => "chat db: SessionActivity",
+            Command::Detached(..) => "chat db: Detached",
             Command::NoteSummaryRun(..) => "chat db: NoteSummaryRun",
             Command::SummaryRuns(..) => "chat db: SummaryRuns",
             Command::SteeringMenu(..) => "chat db: SteeringMenu",
@@ -228,8 +229,27 @@ impl Drop for Owner {
     }
 }
 
+/// A chat's agent, for as long as this is kept (`ChatDb::attach`).
+pub struct Lease {
+    database: ChatDb,
+    id: String,
+    lease: u64,
+}
+
+impl Drop for Lease {
+    /// The chat is closed from here on, for every reader. The writer then
+    /// tells the windows.
+    fn drop(&mut self) {
+        let Some(was) = self.database.live.detach(&self.id, self.lease) else { return };
+        let id = std::mem::take(&mut self.id);
+        let _ = self.database.owner.commands.send(Command::Detached(id, was.state().to_string(), was.seq > 0));
+    }
+}
+
 #[derive(Clone)]
 pub struct ChatDb {
+    /// What every chat with an agent is doing now.
+    live: Live,
     owner: Arc<Owner>,
     global: broadcast::Sender<StoreUpdate>,
     /// The revision of the last change to anything a window keeps a copy of
@@ -244,6 +264,7 @@ impl ChatDb {
         // Open before starting the thread so migration/open failures are
         // returned to startup instead of becoming a lost worker panic.
         let store = Store::open(path).map_err(|error| error.to_string())?;
+        let live = store.live().clone();
         let opening_rev = super::changes::latest(store.connection()).map_err(|error| error.to_string())?;
         let (changes, _) = watch::channel(opening_rev);
         let worker_changes = changes.clone();
@@ -252,7 +273,7 @@ impl ChatDb {
         let read_queue = Arc::new(Mutex::new(read_queue));
         let mut readers = Vec::new();
         for index in 0..READERS {
-            let reader = Store::open_reader(path).map_err(|error| error.to_string())?;
+            let reader = Store::open_reader(path, live.clone()).map_err(|error| error.to_string())?;
             let queue = read_queue.clone();
             let menus = live_menus.clone();
             readers.push(
@@ -289,6 +310,7 @@ impl ChatDb {
             })
             .map_err(|error| error.to_string())?;
         Ok(Self {
+            live,
             owner: Arc::new(Owner {
                 commands,
                 worker: Mutex::new(Some(worker)),
@@ -400,6 +422,11 @@ impl ChatDb {
     }
 
     /// Write down that the user has read these chats, in the states given.
+    /// The user knows what the chat last had to say, whatever it was.
+    pub async fn mark_told(&self, session_id: String) -> Result<(), String> {
+        self.request(|reply| Command::MarkTold(session_id, reply)).await
+    }
+
     pub async fn mark_read(&self, states: Vec<(String, String)>, at: String) -> Result<(), String> {
         self.request(|reply| Command::MarkRead(states, at, reply))
             .await
@@ -456,8 +483,66 @@ impl ChatDb {
             .await
     }
 
-    pub async fn active_session_ids(&self) -> Result<Vec<String>, String> {
-        self.request(Command::ActiveSessionIds).await
+    /// The chats in the middle of a turn, by id.
+    pub fn active_session_ids(&self) -> Vec<String> {
+        self.live.active()
+    }
+
+    /// Say that this chat's agent is about to start. While the lease is kept
+    /// the chat's status is what the agent last said of it; when it goes, the
+    /// chat is closed. Only the holder of the chat's place takes one.
+    pub fn attach(&self, session_id: &str) -> Lease {
+        Lease { database: self.clone(), id: session_id.to_string(), lease: self.live.attach(session_id) }
+    }
+
+    /// The state a chat's running agent last gave, or `None` for a chat
+    /// that has no agent.
+    pub fn live_state(&self, session_id: &str) -> Option<String> {
+        self.live.state(session_id)
+    }
+
+    /// Make a chat look as if it had an agent in `state`, for a test.
+    #[cfg(test)]
+    pub fn pretend(&self, session_id: &str, state: &str) {
+        self.live.pretend(session_id, state);
+    }
+
+    /// Keep a chat that looks as if its agent were in the state it is made
+    /// with, for a test. A `dormant` one has no agent.
+    #[cfg(test)]
+    pub async fn create_as_it_is(&self, session: Session) {
+        let (id, state) = (session.id.clone(), session.state.clone());
+        self.create_session(session).await.unwrap();
+        if state != "dormant" {
+            self.pretend(&id, &state);
+        }
+    }
+
+    /// The hold a running chat already has, for a test's stand-in agent to let
+    /// go. One hold for each chat: the entry goes with the first one dropped.
+    #[cfg(test)]
+    pub fn lease_of(&self, session_id: &str) -> Option<Lease> {
+        let lease = self.live.lease_of(session_id)?;
+        Some(Lease { database: self.clone(), id: session_id.to_string(), lease })
+    }
+
+    /// A chat's agent says `state`, for a test. It is started if it has to be,
+    /// and `dormant` ends it.
+    #[cfg(test)]
+    pub async fn becomes(&self, session_id: &str, state: &str) {
+        if state == "dormant" {
+            drop(self.lease_of(session_id));
+            // Answered after the writer has told of the agent's end.
+            self.session_status(session_id.to_string()).await.unwrap();
+            return;
+        }
+        if !self.live.is_attached(session_id) {
+            std::mem::forget(self.attach(session_id));
+        }
+        let event = serde_json::json!({
+            "type": "session.state", "sessionId": session_id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(), "state": state, "label": "",
+        });
+        self.append(serde_json::from_value(event).unwrap()).await.unwrap();
     }
 
     pub async fn background_outputs(
@@ -506,8 +591,8 @@ impl ChatDb {
             .await
     }
 
-    pub async fn mark_all_dormant(&self) -> Result<usize, String> {
-        self.request(Command::MarkAllDormant).await
+    pub async fn close_open_asks(&self) -> Result<(), String> {
+        self.request(Command::CloseOpenAsks).await
     }
 
     pub async fn search(&self, query: String, limit: usize) -> Result<Vec<SearchHit>, String> {
@@ -602,9 +687,9 @@ impl ChatDb {
         self.read(move |store, _| store.current_notices(&session_id)).await
     }
 
-    /// The seq of the chat's newest state row.
-    pub async fn latest_state_seq(&self, session_id: String) -> Result<Option<i64>, String> {
-        self.read(move |store, _| store.latest_state_seq(&session_id)).await
+    /// The seq of the newest status of a chat that has an agent.
+    pub fn latest_state_seq(&self, session_id: &str) -> Option<i64> {
+        self.live.now(session_id).map(|now| now.seq)
     }
 
     /// Persist a provider replay in one actor turn and one SQLite commit.
@@ -716,9 +801,8 @@ impl ChatDb {
         self.request(|reply| Command::WasDrivenHere(session_id, reply))
             .await
     }
-    pub async fn session_activity(&self, session_id: String) -> Result<SessionActivity, String> {
-        self.request(|reply| Command::SessionActivity(session_id, reply))
-            .await
+    pub fn session_activity(&self, session_id: &str) -> SessionActivity {
+        self.live.now(session_id).map(SessionActivity::from).unwrap_or_default()
     }
     pub async fn session_status(
         &self,
@@ -727,16 +811,10 @@ impl ChatDb {
         self.request(|reply| Command::SessionStatus(session_id, reply))
             .await
     }
-    /// On a reader: the list's query reads every chat's newest state, and a
-    /// send or a stop made meanwhile must not wait for it.
-    pub async fn session_activities(&self) -> Result<HashMap<String, SessionActivity>, String> {
-        self.read(|store, _| {
-            store.begin_read()?;
-            let activities = store.session_activities();
-            let _ = store.end_read();
-            activities
-        })
-        .await
+    /// The activity of every chat that has an agent. It is behind every
+    /// chat-list snapshot, and reads nothing from the database.
+    pub fn session_activities(&self) -> HashMap<String, SessionActivity> {
+        self.live.all().into_iter().map(|(id, now)| (id, now.into())).collect()
     }
     pub async fn token_stats(&self, session_id: String) -> Result<TokenStats, String> {
         self.read(move |store, _| store.token_stats(&session_id)).await
@@ -1040,9 +1118,7 @@ fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlit
             }
         }
         EventKind::SessionState => {
-            patch.state = string(event, "state");
-            patch.cancelled = event.fields.get("cancelled").and_then(serde_json::Value::as_bool) == Some(true);
-            happened = patch.state.as_deref() != Some("dormant");
+            happened = string(event, "state").as_deref() != Some("dormant");
         }
         EventKind::SessionPinned => {
             // The one clock ACP reports for a session, when the agent sends it.
@@ -1092,10 +1168,7 @@ fn apply_session_fact(store: &Store, session_id: &str, event: &Event) -> rusqlit
                 patch.collaboration_mode = Some(Some(collaboration_mode));
             }
         }
-        EventKind::SessionEnded => {
-            patch.state = Some("dormant".into());
-            happened = false;
-        }
+        EventKind::SessionEnded => happened = false,
         _ => return Ok(()),
     }
     let touch = said_at.or_else(|| happened.then(|| string(event, "at")).flatten());
@@ -1144,6 +1217,28 @@ fn mark_a_turn_that_continues(store: &Store, session_id: &str, event: &mut Event
     );
     if settled && store.has_queued_message(session_id).map_err(|error| error.to_string())? {
         event.fields.insert("continues".into(), serde_json::Value::Bool(true));
+    }
+    Ok(())
+}
+
+/// Only a chat's running agent says what the chat is doing. For a chat that
+/// has none the event says it is at rest, whatever it was written to say, and
+/// a chat that has one is open, so it is never called closed.
+fn say_only_what_is_true(store: &Store, session_id: &str, event: &mut Event) -> Result<(), String> {
+    let ended = string(event, "source").as_deref() == Some(live_status::AGENT_ENDED);
+    let (state, label) = if store.live().is_attached(session_id) && !ended {
+        if string(event, "state").as_deref() != Some("dormant") {
+            return Ok(());
+        }
+        live_status::READY
+    } else {
+        let Some(session) = store.get_session_at_rest(session_id).map_err(|error| error.to_string())? else {
+            return Ok(());
+        };
+        live_status::resting(&session)
+    };
+    for (field, value) in [("state", state.into()), ("label", label.into()), ("detail", serde_json::Value::Null), ("call", serde_json::Value::Null)] {
+        event.fields.insert(field.into(), value);
     }
     Ok(())
 }
@@ -1236,6 +1331,7 @@ fn canonical_event(
         return Ok(Some((session_id, event)));
     }
     if event.kind == EventKind::SessionState {
+        say_only_what_is_true(store, &session_id, &mut event)?;
         mark_a_turn_that_continues(store, &session_id, &mut event)?;
         return Ok(Some((session_id, event)));
     }
@@ -1712,22 +1808,39 @@ fn run(
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default()
                     .to_string();
-                match store.latest_state_seq(&session_id) {
-                    Ok(seq) if seq == expected => Command::Append(event, reply),
-                    Ok(_) => {
-                        let _ = reply.send(Ok(None));
-                        continue;
+                if store.live().now(&session_id).map(|now| now.seq) != expected {
+                    let _ = reply.send(Ok(None));
+                    continue;
+                }
+                Command::Append(event, reply)
+            }
+            Command::Detached(session_id, was, said) => {
+                if was == "waiting_permission" {
+                    if let Err(error) = store.asks_changed(&session_id) {
+                        tracing::warn!(session_id, %error, "an ended agent's requests could not be taken back");
                     }
-                    Err(error) => {
-                        let _ = reply.send(Err(error.to_string()));
-                        continue;
-                    }
+                }
+                // Another agent has the chat already, and says so itself; a
+                // chat that never came to be has nobody to tell.
+                let known = store.get_session(&session_id).ok().flatten().is_some();
+                if !said || !known || store.live().is_attached(&session_id) {
+                    continue;
+                }
+                let event = serde_json::from_value(serde_json::json!({
+                    "type": "session.state", "sessionId": session_id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(),
+                    "state": "dormant", "label": null, "source": live_status::AGENT_ENDED,
+                }));
+                match event {
+                    Ok(event) => Command::Append(event, oneshot::channel().0),
+                    Err(_) => continue,
                 }
             }
             other => other,
         };
         let _doing = crate::io_count::doing(&command.name());
         match command {
+            // Made an append above.
+            Command::Detached(..) => {}
             Command::CreateSession(session, reply) => {
                 respond(reply, store.create_session(&session))
             }
@@ -1747,6 +1860,7 @@ fn run(
             }
             Command::GetSession(id, reply) => respond(reply, store.get_session(&id)),
             Command::Notices(reply) => respond(reply, store.notices()),
+            Command::MarkTold(session_id, reply) => respond(reply, store.mark_told(&session_id)),
             Command::MarkRead(states, at, reply) => respond(reply, store.mark_read(&states, &at)),
             Command::ForgetNoticesForProject(project_id, reply) => {
                 respond(reply, store.forget_notices_for_project(&project_id))
@@ -1775,7 +1889,6 @@ fn run(
             Command::LastModelForProvider(provider, reply) => {
                 respond(reply, store.last_model_for_provider(&provider))
             }
-            Command::ActiveSessionIds(reply) => respond(reply, store.active_session_ids()),
             Command::ListSessions(project_id, reply) => {
                 respond(reply, store.list_sessions(project_id.as_deref()))
             }
@@ -1783,7 +1896,7 @@ fn run(
                 reply,
                 store.list_restore_sessions(project_id.as_deref(), everything, &others),
             ),
-            Command::MarkAllDormant(reply) => respond(reply, store.mark_all_dormant()),
+            Command::CloseOpenAsks(reply) => respond(reply, store.close_open_asks()),
             Command::SaveAccountHandoff(id, context, reply) => respond(reply, store.save_account_handoff(&id, &context)),
             Command::SavedAccountHandoff(id, reply) => respond(reply, store.saved_account_handoff(&id)),
             Command::ClearAccountHandoff(id, reply) => respond(reply, store.clear_account_handoff(&id)),
@@ -1973,9 +2086,6 @@ fn run(
             Command::StillDriving(reply) => respond(reply, store.still_driving()),
             Command::SessionStatus(session_id, reply) => {
                 respond(reply, store.session_status(&session_id))
-            }
-            Command::SessionActivity(session_id, reply) => {
-                respond(reply, store.session_activity(&session_id))
             }
             Command::NoteSummaryRun(project, session_id, at, ms, reply) => respond(
                 reply,
@@ -2778,14 +2888,7 @@ mod tests {
             .queue_message("chat".into(), "queued-1".into(), "and then".into(), json!([]), None, None, "now".into())
             .await
             .unwrap();
-        database
-            .update_session(
-                "chat".into(),
-                SessionPatch { state: Some("idle".into()), ..Default::default() },
-                None,
-            )
-            .await
-            .unwrap();
+        database.becomes("chat", "idle").await;
         let took = begun.elapsed();
         assert!(
             took < std::time::Duration::from_millis(500),
@@ -3234,7 +3337,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workbench.db");
         unfilled_big_chat(&path, "big", 4_000, 16 * 1024);
-        let reader = Store::open_reader(&path).unwrap();
+        let reader = Store::open_reader(&path, Default::default()).unwrap();
         let menus: LiveMenus = Default::default();
         let started = std::time::Instant::now();
         let parts = snapshot(&reader, &menus, "big").unwrap();
@@ -3297,7 +3400,6 @@ mod tests {
         let first = std::time::Instant::now();
         assert!(database.append(said("m0")).await.unwrap().is_some());
         println!("first_append_ms={:.1}", first.elapsed().as_secs_f64() * 1000.0);
-        assert_eq!(database.session_activities().await.unwrap().len(), 6_000);
         // Every state event's json, parsed: the read the list once was.
         let long_read = |database: ChatDb| async move {
             database

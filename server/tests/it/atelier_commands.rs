@@ -47,7 +47,7 @@ const EXPECTED: &[&str] = &[
     "tool chrome up", "tool chrome env", "tool chrome status", "tool chrome down", "tool chrome mcp",
     "tool skills locations", "tool skills list", "tool skills read", "tool skills mcp",
     "tool memory locations", "tool memory list", "tool memory show", "tool memory add", "tool memory edit", "tool memory remove",
-    "tool worker start", "tool worker send", "tool worker cancel", "tool worker list", "tool worker read", "tool worker stop",
+    "tool worker start", "tool worker send", "tool worker cancel", "tool worker list", "tool worker read", "tool worker stop", "tool worker close",
     "tool ledger topic create", "tool ledger topic list", "tool ledger attach", "tool ledger detach", "tool ledger add",
     "tool ledger list", "tool ledger search", "tool ledger contest", "tool ledger explain", "tool ledger finish",
     "tool ledger context", "tool ledger suggest", "tool ledger fields",

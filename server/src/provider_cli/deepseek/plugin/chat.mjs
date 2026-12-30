@@ -466,6 +466,19 @@ export class Chat {
     this.keep();
   }
 
+  /** Stop everything, and the commands left running too. */
+  async stopAll() {
+    const stopped = this.cancel();
+    for (const id of this.left) this.ctx.jobs.kill(id, this.jobs.get(id).thread.id, STOPPED);
+    await stopped;
+    for (let left = ENDING; this.left.size && left > 0; left -= 50) await wait(50);
+    if (this.left.size) throw new Refused(INTERNAL, 'A command did not end.');
+    // The end of a command wakes the agent that started it.
+    await this.cancel();
+    await this.told;
+    return {};
+  }
+
   /** dsh's own way to interrupt a subagent keeps its unread messages, and then never says that it ended. */
   halt({ agent }) {
     agent?.cancel(USER);

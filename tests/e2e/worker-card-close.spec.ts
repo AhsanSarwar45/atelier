@@ -6,7 +6,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 /**
  * A worker is a chat like any other: its card closes it as the chat list
- * does, and only a closed (asleep) worker goes behind the fold. A stopped
+ * does, and only a closed worker goes behind the fold. A stopped
  * worker still holds its process, so it stays with the loaded ones.
  *
  * Run: scripts/workbench-e2e.sh tests/e2e/worker-card-close.spec.ts
@@ -20,7 +20,7 @@ async function command(request: APIRequestContext, data: Record<string, unknown>
   return (await response.json()) as Record<string, unknown>;
 }
 
-test('a worker card closes its chat, and the closed worker goes under Show 1 asleep', async ({ page, request }) => {
+test('a worker card closes its chat, and the closed worker goes under Show 1 closed', async ({ page, request }) => {
   test.setTimeout(180_000);
   mkdirSync(SHOTS, { recursive: true });
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'atelier-worker-close-')));
@@ -64,9 +64,9 @@ test('a worker card closes its chat, and the closed worker goes under Show 1 asl
     await page.getByTestId('close-chat-confirm').click();
 
     const toggle = section.getByTestId('toggle-stopped-agents');
-    await expect(toggle).toHaveText('Show 1 asleep', { timeout: 30_000 });
+    await expect(toggle).toHaveText('Show 1 closed', { timeout: 30_000 });
     await toggle.click();
-    await expect(card.getByText('Asleep')).toBeVisible();
+    await expect(card.getByText('Closed')).toBeVisible();
     await expect(card.getByRole('button', { name: 'Close chat' })).toHaveCount(0);
     await section.screenshot({ path: `${SHOTS}/closed.png` });
   } finally {

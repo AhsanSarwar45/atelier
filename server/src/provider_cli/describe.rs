@@ -53,7 +53,7 @@ pub fn can(cli: &dyn CliAdapter) -> Value {
     // Taken apart, so that a new control does not compile until it is here.
     // Two are not: the user is never offered `stop_main` by itself, and a plan
     // is answered the same way wherever its answer goes.
-    let Controls { steer, stop_main: _, stop_subagent, context_breakdown, always_allow, plan_by_message: _ } = cli.controls();
+    let Controls { steer, stop_main: _, stop_all: _, stop_subagent, context_breakdown, always_allow, plan_by_message: _ } = cli.controls();
     let answers = [
         ("accounts", said(cli.accounts())),
         ("severalAccounts", said(cli.accounts().and(|accounts| accounts.several()))),

@@ -798,7 +798,7 @@ async fn advance(state: &WorkbenchState, run: &mut Run, session: &str, ended_in:
     // hands one whose agent is still there to the user. The user's own Stop
     // has already handed the run to them. An agent waiting on its own
     // subagents is still working: its turn ends for real later.
-    if ["errored", "stopped", "waiting_for_agents"].contains(&ended_in) {
+    if ["errored", "stopped", "dormant", "waiting_for_agents"].contains(&ended_in) {
         return Ok(());
     }
     // Only what the agent reported with `atelier workflow` moves the run;
@@ -1367,8 +1367,7 @@ pub(super) fn follow_turns(state: WorkbenchState) {
             }
             let Some(now) = update.event.fields.get("state").and_then(Value::as_str) else { continue };
             let before = last.insert(update.session_id.clone(), now.to_string());
-            let ended = before.as_deref().is_some_and(crate::workbench::status::is_mid_turn)
-                && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
+            let ended = crate::workbench::status::ends_turn(before.as_deref(), now);
             // A turn interrupted for a queued message, as the user's Send now
             // does, is not the end of the agent's work: the next turn is.
             if !ended || crate::workbench::status::continues(&update.event) {

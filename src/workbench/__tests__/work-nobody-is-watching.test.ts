@@ -9,7 +9,7 @@
  * claiming to work, 57 of them in chats that were asleep, the oldest by
  * fifteen hours (bw-t26l.20).
  *
- * Asleep is the only state that settles them. A turn ending is not: a command
+ * Closed is the only state that settles them. A turn ending is not: a command
  * sent to the background is MEANT to outlive its turn, and closing those would
  * be the same lie told the other way round.
  *
@@ -61,7 +61,7 @@ describe('work nobody is watching', () => {
   it('settles every open row when the chat goes to sleep, and says why', () => {
     const asleep = [
       ...subagentAndCommand(),
-      said({ type: 'session.state', state: 'dormant', label: 'Asleep' }),
+      said({ type: 'session.state', state: 'dormant', label: 'Closed' }),
     ];
     for (const view of [live(asleep), foldAll(asleep)]) {
       expect(view.agents.map((a) => a.state)).toEqual(['stopped', 'stopped']);
@@ -92,7 +92,7 @@ describe('work nobody is watching', () => {
         calls: 0,
         model: null,
       }),
-      said({ type: 'session.state', state: 'dormant', label: 'Asleep' }),
+      said({ type: 'session.state', state: 'dormant', label: 'Closed' }),
     ];
     for (const view of [live(answered), foldAll(answered)]) {
       const [command, subagent] = view.agents;

@@ -1284,16 +1284,17 @@ impl Engine {
                 if now == "compacting" && before.as_deref() != Some("compacting") {
                     self.fire(chat, parent.as_deref(), &["compaction"], "compaction");
                 }
-                if matches!(now.as_str(), "stopped" | "errored") {
+                let ended = crate::workbench::status::ends_turn(before.as_deref(), &now);
+                // Stopped, or closed in the middle of its turn.
+                let cut = now == "stopped" && before.as_deref() != Some("stopped") || now == "dormant" && ended;
+                if cut || now == "errored" {
                     let id = chat.to_string();
                     let _ = write(&self.state, move |db| ledger::abandon(db, &id)).await;
                 }
-                // A chat that stops for good loses what it remembers: the Scribe reads it now.
-                if now == "stopped" && before.as_deref() != Some("stopped") {
+                // It may never go on from here: the Scribe reads it now.
+                if cut {
                     self.fire(chat, parent.as_deref(), &["stopped"], "stopped");
                 }
-                let ended = before.as_deref().is_some_and(is_mid_turn)
-                    && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now.as_str());
                 if ended && !continues(event) {
                     // The turn answered the notes that went in with its message.
                     let (read, output) = self.watchers.iter()

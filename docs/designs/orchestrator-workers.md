@@ -83,7 +83,8 @@ A new `atelier tool worker` command, added beside `chat` and `present` in
 | `worker cancel ID [MESSAGE_ID]` | Takes back a message this orchestrator queued for the worker, or all of them. The user's own queued messages are left alone. |
 | `worker list` | This orchestrator's workers: title, state, turn count, last activity. |
 | `worker read ID [--all]` | The worker's last reply, or its whole transcript, as text (reuses the `@chat:` text export). |
-| `worker stop ID` | Stops the worker's turn. |
+| `worker stop ID` | Stops the worker's turn and keeps its process. |
+| `worker close ID` | Closes the worker: ends its process and frees its memory. A later message starts it again with its context. |
 
 - The calling chat is found from `ATELIER_CHAT_SESSION_ID`, which is already
   set on every provider process (`acp/client.rs:2554`).
