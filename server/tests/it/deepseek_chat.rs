@@ -166,6 +166,26 @@ async fn a_message_sent_during_a_command_leaves_the_subagents_at_work() {
     assert_eq!((rows.len(), &rows[0]["state"]), (1, &json!("running")), "{rows:?}");
 }
 
+/// Only subagents and workflows are a reason to keep the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_during_a_command_gets_a_turn_beside_what_was_left_running() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-ASIDE").await;
+    chat.until("the command", |event| (event["type"] == "tool.started" && event["input"]["command"] == "sleep 60").then_some(())).await;
+    chat.send("SCENE-STEER").await;
+    let mut turn = Vec::new();
+    chat.until("the end of a turn of its own", |event| {
+        turn.push(event.clone());
+        (event["type"] == "message.completed" && event["stopReason"] == "end_turn").then_some(())
+    }).await;
+    assert_eq!(text(&turn), "Changed direction.");
+    let ends: Vec<_> = of_type(&turn, "message.completed").iter().filter_map(|event| event["stopReason"].as_str()).collect();
+    assert_eq!(ends, ["cancelled", "end_turn"], "one turn for the command, and one for the message");
+    let rows = drawn_rows(&app, &chat.id).await;
+    assert_eq!((rows.len(), &rows[0]["state"]), (1, &json!("running")), "{rows:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_waits_for_approval_and_then_runs() {
     let app = app().await;
@@ -254,6 +274,31 @@ async fn one_subagent_is_stopped_and_the_chat_goes_on() {
     eventually("the chat's own answer", async || chat.answers().await.iter().any(|answer| answer == "The helper is done.")).await;
 }
 
+/// The program keeps a stopped subagent for the message it has not read, and tells nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_with_an_unread_message_is_stopped_too() {
+    let app = app().await;
+    for alone in [true, false] {
+        let mut chat = app.chat().await;
+        chat.send("SCENE-UNREAD").await;
+        let agent = chat.event("agent.started").await["agentId"].clone();
+        eventually("the message sent", async || chat.answers().await == ["A helper is at work."]).await;
+        if alone {
+            chat.command("agent.stop", json!({"agentId": agent})).await;
+            eventually("the chat's own answer", async || chat.answers().await.iter().any(|answer| answer == "The helper is done.")).await;
+        } else {
+            chat.command("session.interrupt", json!({})).await;
+        }
+        chat.rest().await;
+        let rows = drawn_rows(&app, &chat.id).await;
+        assert_eq!((rows.len(), &rows[0]["state"]), (1, &json!("stopped")), "alone {alone}: {rows:?}");
+        chat.send("SCENE-HELLO").await;
+        let turn = chat.rest().await;
+        assert_eq!(text(&turn), HELLO);
+        assert!(!of_type(&turn, "session.state").iter().any(|now| now["state"] == "waiting_for_agents"), "nothing is left to wait for: {turn:?}");
+    }
+}
+
 /// DeepSeek Harness refuses it by itself, so no request can outlive a stopped subagent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_does_not_ask_for_more_than_the_mode_allows() {
@@ -335,6 +380,33 @@ async fn interrupting_a_turn_ends_what_runs_in_the_background() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(chat.answers().await, ["The survey runs on.", HELLO], "nothing is said about it by itself");
     assert_eq!((app.service.heard("WAIT").len(), app.service.heard("SURVEY").len()), (1, 2));
+}
+
+/// The program works on by itself here, so no turn of the chat is open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_during_a_permission_request_is_answered_once_the_rest_has_stopped() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send(&format!("SCENE-WOKEN {}", app.root.join("outside.txt").display())).await;
+    chat.event("ask.permission").await;
+    chat.send("SCENE-HELLO").await;
+    eventually("the answer to it", async || chat.answers().await.last().is_some_and(|answer| answer == HELLO)).await;
+    chat.rest().await;
+    assert_eq!((chat.answers().await, lines(&app)), (vec!["Both run on.".to_string(), HELLO.to_string()], 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_checklist_of_another_agent_does_not_replace_the_chats() {
+    let app = app().await;
+    for other in ["workflow", "subagent"] {
+        let mut chat = app.chat().await;
+        chat.send(&format!("SCENE-LISTS {other}")).await;
+        chat.event("agent.finished").await;
+        chat.rest().await;
+        let drawn = app.drawn(&chat.id).await;
+        let steps: Vec<_> = drawn["todos"].as_array().unwrap().iter().map(|step| step["text"].as_str().unwrap()).collect();
+        assert_eq!(steps, ["Ask another agent"], "{other}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -484,6 +556,34 @@ async fn a_chat_in_a_linked_worktree_can_commit() {
     let ended = chat.event("tool.completed").await;
     assert_eq!(ended["ok"], true, "{ended}");
     assert_eq!(git(&["log", "-1", "--format=%s", "side"]).trim(), "Two");
+}
+
+/// The program would go on in the folder the conversation began in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_chat_and_its_fork_work_in_the_new_folder() {
+    let app = app().await;
+    let tree = app.work().join("worktrees/side");
+    for arguments in [&["add", "-A"][..], &["commit", "-qm", "Start"], &["worktree", "add", "-qb", "side", tree.to_str().unwrap()]] {
+        let done = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]).args(arguments).current_dir(app.work()).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+    }
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO").await;
+    chat.rest().await;
+    chat.command("session.move", json!({"cwd": tree})).await;
+    let made = chat.command("session.fork", json!({})).await;
+    let fork = app.open(made["id"].as_str().or(made["sessionId"].as_str()).unwrap()).await;
+    for (name, mut chat) in [("moved", chat), ("fork", fork)] {
+        chat.send(&format!("SCENE-RUN pwd > {name}.txt")).await;
+        chat.rest().await;
+        let ran = std::fs::read_to_string(tree.join(format!("{name}.txt")));
+        assert_eq!(ran.expect("it ran in the new folder").trim(), tree.to_str().unwrap(), "{name}");
+        chat.send(&format!("SCENE-ESCALATE {}", app.root.join("outside.txt").display())).await;
+        let asked = chat.permit("reject_once").await;
+        let always = asked["options"].as_array().unwrap().iter().find(|option| option["kind"] == "allow_always").unwrap();
+        assert!(always["label"].as_str().unwrap().contains("in this project"), "{asked}");
+        chat.rest().await;
+    }
 }
 
 /// The program itself refuses to start beside such a file.
@@ -661,16 +761,25 @@ async fn an_answer_that_broke_off_is_replaced_by_the_whole_one() {
 async fn a_message_that_was_never_read_goes_with_the_next_one() {
     let app = app().await;
     let mut chat = app.chat().await;
-    chat.send("SCENE-FULL").await;
-    chat.rest().await;
-    // The chat is compacted before the message is read, and that fails.
+    // More than 727,040 tokens as dsh reckons them, at four letters each.
+    for _ in 0..3 {
+        chat.send(&format!("SCENE-STEER {}", "word ".repeat(200_000))).await;
+        chat.rest().await;
+    }
+    // For a new model a full chat is compacted before the message is read, and that fails.
+    chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
     app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
-    chat.send("SCENE-RECALL the unread one").await;
-    chat.rest().await;
+    for unread in ["the unread one", "another unread one"] {
+        chat.send(&format!("SCENE-RECALL {unread}")).await;
+        chat.rest().await;
+    }
+    assert!(app.service.heard("RECALL").iter().all(|asked| asked["model"] == "deepseek-flash"), "only the old model was asked");
     app.service.set_balance(crate::deepseek_service::FIRST, "12.50");
     chat.send("SCENE-HELLO").await;
     chat.rest().await;
-    assert_eq!(chat.answers().await, ["It is full.", HELLO]);
+    assert_eq!(chat.answers().await.last().unwrap(), HELLO);
     let read = app.service.heard("HELLO").pop().unwrap();
-    assert!(read["messages"].to_string().contains("the unread one"), "{read}");
+    let read = read["messages"].to_string();
+    let places = ["the unread one", "another unread one", "SCENE-HELLO"].map(|said| read.find(said));
+    assert!(places.is_sorted() && places[0].is_some(), "all of them, in order: {places:?}");
 }

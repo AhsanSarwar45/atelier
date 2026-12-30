@@ -171,7 +171,7 @@ pub struct AcpNormalizer {
     /// Somebody asks again and again how far the workflows are.
     follows: bool,
     /// The checklist as it was last sent on.
-    checklist: Value,
+    checklist: Vec<Value>,
     /// The plan this turn may end with, and the call that made it.
     turn_plan: Option<(String, String)>,
     agent_reports: HashMap<String, (String, String)>,
@@ -237,7 +237,7 @@ impl Default for AcpNormalizer {
             end_with_turn: HashSet::new(),
             stopped: HashSet::new(),
             follows: false,
-            checklist: Value::Null,
+            checklist: Vec::new(),
             turn_plan: None,
             agent_reports: HashMap::new(),
             active_signals: HashMap::new(),
@@ -768,17 +768,18 @@ impl AcpNormalizer {
             .collect()
     }
 
-    fn plan_update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
+    /// The chat shows one checklist, and it is not a subagent's.
+    fn todo(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said, items: &[Value]) -> Vec<Event> {
+        if self.parent_tool_call(raw, said).is_some() {
+            return Vec::new();
+        }
+        vec![self.envelope(session_id, provider, raw, json!({"type":"todo","items":items,"acp":raw["update"]}))]
+    }
+
+    fn plan_update(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Vec<Event> {
         let plan = &raw["update"]["plan"];
         match plan["type"].as_str() {
-            Some("items") => vec![self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"todo","items":Self::plan_items(&plan["entries"]),"acp":raw["update"]
-                }),
-            )],
+            Some("items") => self.todo(session_id, provider, raw, said, &Self::plan_items(&plan["entries"])),
             Some("markdown") => {
                 vec![self.envelope(session_id, provider, raw, json!({
                 "type":"plan.proposed","proposalId":plan["planId"],"markdown":plan["content"],
@@ -1880,13 +1881,15 @@ impl AcpNormalizer {
             return self.take_back(session_id, provider, raw, &said.taken_back);
         }
         if let Some(steps) = &said.checklist {
-            let items = json!(Self::plan_items(steps));
-            // The chat shows one checklist, and it is not a subagent's.
-            if self.parent_tool_call(raw, said).is_some() || items == self.checklist {
+            let items = Self::plan_items(steps);
+            if items == self.checklist {
                 return Vec::new();
             }
-            self.checklist = items.clone();
-            return vec![self.envelope(session_id, provider, raw, json!({"type":"todo","items":items,"acp":update}))];
+            let told = self.todo(session_id, provider, raw, said, &items);
+            if !told.is_empty() {
+                self.checklist = items;
+            }
+            return told;
         }
         match update["sessionUpdate"].as_str() {
             Some("user_message_chunk") if self.suppress_local_user => Vec::new(),
@@ -2228,13 +2231,8 @@ impl AcpNormalizer {
                     events
                 }
             }
-            Some("plan") => vec![self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({"type":"todo","items":Self::plan_items(&update["entries"]),"acp":update}),
-            )],
-            Some("plan_update") => self.plan_update(session_id, provider, raw),
+            Some("plan") => self.todo(session_id, provider, raw, said, &Self::plan_items(&update["entries"])),
+            Some("plan_update") => self.plan_update(session_id, provider, raw, said),
             Some("plan_removed") => vec![self.envelope(
                 session_id, provider, raw,
                 json!({"type":"plan.resolved","proposalId":update["planId"],"status":"superseded","actionId":"removed","acp":update}),
@@ -3890,6 +3888,20 @@ mod tests {
         assert_eq!(told(&steps("in_progress"), "todo")[0]["items"][0]["status"], "in_progress");
         assert!(steps("in_progress").is_empty(), "nothing changed");
         assert_eq!(told(&steps("done"), "todo")[0]["items"][0]["status"], "completed");
+    }
+
+    #[test]
+    fn a_subagents_checklist_does_not_replace_the_chats() {
+        let mut normalizer = AcpNormalizer::default();
+        let mut tell = |session: &str, update: Value| normalizer.update("local", "acp", &json!({"sessionId":session,"update":update}));
+        tell("remote", json!({"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"helper","task":"Look"}));
+        for update in [
+            json!({"sessionUpdate":"plan","entries":[{"content":"Look","status":"pending"}]}),
+            json!({"sessionUpdate":"plan_update","plan":{"type":"items","planId":"1","entries":[{"content":"Look","status":"pending"}]}}),
+        ] {
+            assert!(told(&tell("child", update.clone()), "todo").is_empty(), "the subagent's: {update}");
+            assert_eq!(told(&tell("remote", update), "todo")[0]["items"][0]["text"], "Look");
+        }
     }
 
     #[test]

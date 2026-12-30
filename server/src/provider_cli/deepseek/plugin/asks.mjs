@@ -16,7 +16,7 @@ const FEEDBACK = 3000;
 /** What the user can always allow: this command, in this folder, with the access it asks for. */
 function rule(chat, call) {
   const { command, workdir, sandbox_permissions: access } = call.input;
-  const folder = resolve(chat.cwd, workdir ?? '');
+  const folder = resolve(chat.ctx.get('workingDirectory').get(chat.session), workdir ?? '');
   return { command, folder, access, inProject: folder === chat.cwd };
 }
 

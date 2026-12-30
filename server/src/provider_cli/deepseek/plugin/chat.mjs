@@ -71,6 +71,8 @@ export class Chat {
     );
     this.agent = this.handle.agent;
     this.main.agent = this.agent;
+    // A chat that was moved, or its fork, would go on in the folder it began in.
+    await this.ctx.get('workingDirectory').set(this.agent, this.cwd);
     if (this.mode() === PLAN) this.before = await this.modeBeforePlan();
     await this.ctx.sessions.flush(this.session);
   }
@@ -221,6 +223,8 @@ export class Chat {
     });
     this.turn = turn;
     try {
+      // What was sent before a stop is over is dropped with the rest.
+      await this.stopping;
       const content = await heard(this.ctx, await this.routed(), blocks);
       if (!turn.cancelling && !(await this.command(turn, spoken(blocks), content)) && !turn.cancelling) {
         const message = createUserMessage({ content, source: USER });
@@ -233,7 +237,7 @@ export class Chat {
       if (turn.cancelling) return this.answer('cancelled');
       const failure = turn.failure ?? (await expired(this.ctx, turn.reason));
       if (failure) {
-        this.unread(turn.message);
+        this.unread();
         throw new Refused(INTERNAL, coded(failure));
       }
       return this.answer(REASONS[turn.reason ?? 'completed'] ?? 'end_turn');
@@ -243,11 +247,13 @@ export class Chat {
   }
 
   /**
-   * dsh keeps a message whose turn failed before it was read, and answers it
-   * in a turn of its own before the next one. It is read with the next one.
+   * dsh keeps the messages whose turn failed before they were read, and answers
+   * each in a turn of its own. They are read with the next one, in their order.
    */
-  unread(message) {
-    if (message && this.agent.inbox.remove(message.id)) this.agent.inject(message);
+  unread() {
+    for (const message of [...this.agent.inbox.nextTurn]) {
+      if (this.agent.inbox.remove(message.id)) this.agent.inject(message);
+    }
   }
 
   /** What a turn of dsh's own used, or one that failed, is counted with the next answer. */
@@ -303,8 +309,17 @@ export class Chat {
       });
     } finally {
       this.review = undefined;
-      for (const blocks of kept) await this.steer(blocks);
+      for (const blocks of kept) {
+        const message = await this.message(blocks);
+        // A stop drops what it finds. Atelier has handed this over, so it is read with the next message.
+        if (this.stopping) void this.stopping.then(() => this.agent.inject(message), report);
+        else this.agent.steer(message);
+      }
     }
+  }
+
+  async message(blocks) {
+    return createUserMessage({ content: await heard(this.ctx, this.agent.model.current(), blocks), source: USER });
   }
 
   async steer(blocks) {
@@ -312,38 +327,51 @@ export class Chat {
       this.review(blocks);
       return;
     }
-    const content = await heard(this.ctx, this.agent.model.current(), blocks);
-    this.agent.steer(createUserMessage({ content, source: USER }));
+    const message = await this.message(blocks);
+    // Atelier keeps a message that is refused, and sends it after the stop.
+    if (this.stopping) throw new Refused(INVALID, 'DeepSeek is being stopped.');
+    this.agent.steer(message);
   }
 
-  /** Stop everything. A subagent that is stopped tells the main agent, which must not start again on it. */
-  async cancel() {
-    const { agent, turn } = this;
-    if (turn?.cancelling) return turn.cancelling;
-    const stopping = (async () => {
-      agent.cancel(USER);
-      // A workflow in the background would go on with its next agents.
-      const jobs = this.runs().filter(({ call }) => call.job);
-      for (const run of jobs) run.stop();
-      for (const { id } of this.working()) this.ctx.subagents.interrupt(id, USER);
-      // dsh wakes the main agent for a job that ends, unless somebody waits for it.
-      await Promise.all(jobs.map(({ call, thread }) => this.ctx.jobs.wait(call.job, PATIENCE, thread.id)));
-      await agent.whenIdle();
-      await this.ctx.subagents.waitForTreeWork(agent);
-      agent.cancel(USER);
-      await agent.whenIdle();
-    })();
+  /** Stop everything. */
+  cancel() {
+    const { turn } = this;
+    this.stopping ??= this.stop().finally(() => {
+      this.stopping = undefined;
+    });
     if (turn) {
-      turn.cancelling = stopping;
+      turn.cancelling ??= this.stopping;
       turn.stop();
     }
-    return stopping;
+    return this.stopping;
+  }
+
+  /** A subagent that is stopped tells the main agent, which must not start again on it. */
+  async stop() {
+    const { agent } = this;
+    agent.cancel(USER);
+    // A workflow in the background would go on with its next agents.
+    const jobs = this.runs().filter(({ call }) => call.job);
+    for (const run of jobs) run.stop();
+    for (const helper of this.working()) this.halt(helper);
+    // dsh wakes the main agent for a job that ends, unless somebody waits for it.
+    await Promise.all(jobs.map(({ call, thread }) => this.ctx.jobs.wait(call.job, PATIENCE, thread.id)));
+    await agent.whenIdle();
+    await this.ctx.subagents.waitForTreeWork(agent);
+    agent.cancel(USER);
+    await agent.whenIdle();
+  }
+
+  /** dsh's own way to interrupt a subagent keeps its unread messages, and then never says that it ended. */
+  halt({ agent }) {
+    agent?.cancel(USER);
   }
 
   /** Stop the main agent alone. Its subagents go on, and what they report still reaches it. */
   stopMain() {
+    // Then there is nothing to keep, and Atelier stops everything instead.
+    if (this.stopping || !(this.working().length || this.runs().length)) throw new Refused(INVALID, 'No subagent is at work.');
     this.agent.cancel(USER, { keepInbox: true });
-    // Atelier stops everything when nothing was stopped, and dsh always stops what the main agent does.
     return { stopped: 1, kept: 0 };
   }
 
@@ -352,7 +380,7 @@ export class Chat {
     const run = this.runs().find((one) => one.id === id);
     if (run) run.stop();
     else if (this.left.has(id)) this.ctx.jobs.kill(id, this.jobs.get(id).thread.id, STOPPED);
-    else if (this.threads.get(id)?.working) this.ctx.subagents.interrupt(id, USER);
+    else if (this.threads.get(id)?.working) this.halt(this.threads.get(id));
     else throw new Refused(INVALID, 'This has already ended.');
   }
 

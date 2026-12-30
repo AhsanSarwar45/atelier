@@ -271,13 +271,12 @@ impl Service {
         // With a length, an end before it is a lost connection.
         let length = if breaks { "content-length: 1000000\r\n" } else { "" };
         write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n{length}connection: close\r\n\r\n")?;
-        let read = if scene == "FULL" { 900_000 } else { 1200 };
         let mut tell = |event: Value| -> std::io::Result<()> {
             write!(stream, "event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())?;
             stream.flush()
         };
         tell(json!({"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": body["model"], "content": [],
-            "usage": {"input_tokens": read, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0, "output_tokens": 0}}}))?;
+            "usage": {"input_tokens": 1200, "cache_read_input_tokens": 800, "cache_creation_input_tokens": 0, "output_tokens": 0}}}))?;
         tell(json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}))?;
         tell(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "Let me think."}}))?;
         tell(json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "signed"}}))?;
@@ -367,11 +366,11 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
                 "sandbox_permissions": access, "justification": "The sandbox refused it."}))
         }
         ("ACCESS", _) => say("I tried."),
-        // An answer that fills the context window.
-        ("FULL", _) => say("It is full."),
         ("GREP", 0) => call("grep", json!({"pattern": argument})),
         ("GREP", _) => say("I looked."),
         ("WAIT", _) => Next::KeepTalking,
+        // A command that does not end when it is asked to.
+        ("SLOW", _) => bash("trap '' TERM; while :; do sleep 1; done"),
         ("PAUSE", 0) => bash("sleep 2; echo waited"),
         ("PAUSE", _) => say("Nothing changed."),
         ("STEER", _) => say("Changed direction."),
@@ -392,6 +391,31 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("BESIDE", 0) => call("subagent", json!({"description": "Read the notes", "prompt": "SCENE-WAIT"})),
         ("BESIDE", 1) => bash("sleep 60"),
         ("BESIDE", _) => say("Both are done."),
+        // The same with a command left running, which is no work to keep.
+        ("ASIDE", 0) => call("bash", json!({"description": "Leave it running", "command": "sleep 600", "run_in_background": true})),
+        ("ASIDE", 1) => bash("sleep 60"),
+        ("ASIDE", _) => say("Both are done."),
+        // The helper is told something while its command runs, and has not read it.
+        ("UNREAD", 0) => call("subagent", json!({"description": "Read the notes", "prompt": "SCENE-RUN sleep 60"})),
+        ("UNREAD", 1) => call("send_message", json!({"agent": "agent-1", "message": "SCENE-CHILD"})),
+        ("UNREAD", 2) => say("A helper is at work."),
+        ("UNREAD", _) => say("The helper is done."),
+        // A checklist, and another agent that writes its own.
+        ("LISTS", 0) => call("todo_write", json!({"todos": [{"content": "Ask another agent", "status": "in_progress"}]})),
+        ("LISTS", 1) if argument == "subagent" => call("subagent", json!({"description": "Do the work", "prompt": "SCENE-WORK"})),
+        ("LISTS", 1) => call("workflow", json!({
+            "meta": {"name": "work", "description": "Do the work", "phases": [{"title": "Work", "detail": "Do it"}]},
+            "script": "return await agent('SCENE-WORK', {label: 'worker'})"})),
+        ("LISTS", _) => say("The other agent is asked."),
+        // A command that ends wakes the main agent, while a workflow goes on.
+        ("WOKEN", 0) => call("workflow", json!({
+            "meta": {"name": "survey", "description": "Survey the notes", "phases": [{"title": "Look", "detail": "Read them"}]},
+            "script": "return await agent('SCENE-SLOW', {label: 'reader'})", "run_in_background": true})),
+        ("WOKEN", 1) => call("bash", json!({"description": "Leave it running", "command": "sleep 2", "run_in_background": true})),
+        ("WOKEN", 2) => say("Both run on."),
+        ("WOKEN", 3) => call("bash", json!({"description": "Write outside the project", "command": format!("echo out >> {argument}"),
+            "sandbox_permissions": "danger-full-access", "justification": "The file is outside the project."})),
+        ("WOKEN", _) => say("I tried."),
         // The helper is given more to do after it has ended.
         ("AGAIN", 0) => call("subagent", json!({"description": "Read the notes", "prompt": "SCENE-CHILD"})),
         ("AGAIN", 1 | 3) => say("A helper is at work."),
