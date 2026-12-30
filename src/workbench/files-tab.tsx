@@ -56,6 +56,7 @@ import {
   closingCurrent,
   diffTabKey,
   diffTabOf,
+  moveFile,
   openFilesFrom,
   openFilesKey,
   pinning,
@@ -567,6 +568,7 @@ export default function FilesTab({ projectId, projectPath, file: current, line }
           state={open}
           onPreview={preview}
           onPin={pin}
+          onMove={(from, to) => setStrip(previous => ({ ...previous, files: moveFile(previous.files, from, to) }))}
           onClose={close}
           onCloseCurrent={closeCurrent}
           dirty={dirty}

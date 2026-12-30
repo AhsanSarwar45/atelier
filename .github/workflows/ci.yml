@@ -48,87 +48,14 @@ jobs:
 
       # No Nix cache: it filled the repository's 10 GB of caches with thousands of
       # entries, and GitHub then deletes the ones a release needs.
-      - name: Build flake package and refresh fixed-output hashes
-        shell: bash
+      - name: Build flake package
         run: |
-          set -euo pipefail
+          nix build .#packages.x86_64-linux.default \
+            --no-update-lock-file \
+            --print-build-logs
 
-          build() {
-            local log="$1"
-            set +e
-            nix build .#packages.x86_64-linux.default \
-              --no-update-lock-file \
-              --no-link \
-              --print-build-logs \
-              2>&1 | tee "$log"
-            local status="${PIPESTATUS[0]}"
-            set -e
-            return "$status"
-          }
-
-          log="$(mktemp)"
-          if build "$log"; then
-            exit 0
-          fi
-
-          got_hash="$(
-            sed -nE 's/^[[:space:]]*got:[[:space:]]*(sha256-[A-Za-z0-9+/=]+).*/\1/p' "$log" | tail -1
-          )"
-
-          if [ -z "$got_hash" ]; then
-            {
-              echo "## Nix build failed"
-              echo
-              echo "No fixed-output hash hint was found in the build log."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          if ! grep -q 'npmDepsHash = "' flake.nix; then
-            echo "Found Nix hash mismatch, but could not find npmDepsHash in flake.nix" >&2
-            exit 1
-          fi
-
-          sed -i -E "s#npmDepsHash = \"sha256-[^\"]+\";#npmDepsHash = \"$got_hash\";#" flake.nix
-
-          {
-            echo "## Refreshed Nix fixed-output hash"
-            echo
-            echo "Updated \`npmDepsHash\` to:"
-            echo
-            echo '```text'
-            echo "$got_hash"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          rebuild_log="$(mktemp)"
-          build "$rebuild_log"
-
-          if git diff --quiet -- flake.nix; then
-            exit 0
-          fi
-
-          # This run does NOT commit the new hash back. The line online is the
-          # trunk of somebody's checkout, pushed forward and never forced. A
-          # commit written here would put a saved change online that no checkout
-          # has, so the next push could not go forward without overwriting it —
-          # and the only way to fix that would be to overwrite somebody's work
-          # (bw-8um.3.24).
-          #
-          # So the run says what the value has to be and fails. A person puts it
-          # in flake.nix and pushes, and the two lines stay the same line.
-          {
-            echo
-            echo "This run does not commit the new value. Put it in \`flake.nix\` and publish:"
-            echo
-            echo '```bash'
-            echo "sed -i -E 's#npmDepsHash = \"sha256-[^\"]+\";#npmDepsHash = \"$got_hash\";#' flake.nix"
-            echo "git push"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          echo "flake.nix needs npmDepsHash = \"$got_hash\"; commit it and publish" >&2
-          exit 1
+      - name: Check the built program starts
+        run: ./result/bin/atelier --version
 
       - name: Check lockfiles did not drift
         run: git diff --exit-code -- flake.lock package-lock.json server/Cargo.lock

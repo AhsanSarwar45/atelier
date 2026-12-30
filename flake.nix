@@ -26,7 +26,11 @@
             src = ./.;
 
             nodejs = pkgs.nodejs_22;
-            npmDepsHash = "sha256-Yas9nn/7k6neTuEjjL4BdipEIpl+CMLLrWwvx1aa5U4=";
+            # Uses the hashes in package-lock.json. One `npmDepsHash` for the whole
+            # lockfile would go stale at every release, because it also covers
+            # the version number in that file.
+            npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
+            npmConfigHook = pkgs.importNpmLock.npmConfigHook;
 
             env.NEXT_TELEMETRY_DISABLED = "1";
 

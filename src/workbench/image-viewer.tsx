@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { GripVertical, ImagePlus, Minus, Plus, RotateCcw, X, type LucideIcon } from 'lucide-react';
 
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { AddImageContext, ImageMenuArea, useAddToMessage } from '@/workbench/image-menu';
@@ -158,6 +159,7 @@ function SideBySide({ comparison, transform, onChange }: { comparison: ImageComp
  */
 function Split({ pct, onChange }: { pct: number; onChange: (value: number) => void }) {
   const strip = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLSpanElement>(null);
   const dragging = useRef(false);
   const place = (clientX: number) => {
     const box = strip.current?.parentElement?.getBoundingClientRect();
@@ -175,7 +177,13 @@ function Split({ pct, onChange }: { pct: number; onChange: (value: number) => vo
       tabIndex={0}
       className="absolute inset-y-0 z-10 flex w-4 -translate-x-1/2 cursor-ew-resize touch-none justify-center"
       style={{ left: `${pct}%` }}
-      onPointerDown={(event) => { event.stopPropagation(); dragging.current = true; strip.current?.setPointerCapture?.(event.pointerId); place(event.clientX); }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        dragging.current = true;
+        strip.current?.setPointerCapture?.(event.pointerId);
+        animateAction(handle.current, 'comparison-divider', [{ scale: '1' }, { scale: '1.28' }, { scale: '1' }]);
+        place(event.clientX);
+      }}
       onPointerMove={(event) => { if (dragging.current) place(event.clientX); }}
       onPointerUp={() => { dragging.current = false; }}
       onPointerCancel={() => { dragging.current = false; }}
@@ -185,7 +193,7 @@ function Split({ pct, onChange }: { pct: number; onChange: (value: number) => vo
       }}
     >
       <span aria-hidden data-testid="comparison-divider" className="h-full w-0.5 bg-background ring-1 ring-foreground" />
-      <span aria-hidden className="absolute top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-background text-foreground ring-1 ring-foreground shadow">
+      <span ref={handle} aria-hidden className="absolute top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-background text-foreground ring-1 ring-foreground shadow">
         <GripVertical className="size-4" />
       </span>
     </div>
@@ -263,6 +271,30 @@ export function ImageViewer({ image, onClose, children, actions }: {
   actions?: ReactNode;
 }) {
   const [transform, setTransform] = useState<ImageTransform>(RESET);
+  const viewer = useRef<HTMLDivElement>(null);
+  const zooms = useRef<Animation[]>([]);
+  const cancelZoom = () => {
+    for (const animation of zooms.current) animation.cancel();
+    zooms.current = [];
+  };
+  useLayoutEffect(() => cancelZoom, [image]);
+  // Both halves use the same final transform. Only discrete clicks interpolate
+  // to it. Wheel, pinch and pan must remain locked to the pointer.
+  const zoom = (next: ImageTransform) => {
+    if (motionAllowed()) {
+      const layers = viewer.current?.querySelectorAll<HTMLElement>('[data-scale]') ?? [];
+      const starts = Array.from(layers, layer => ({ layer, from: getComputedStyle(layer).transform }));
+      cancelZoom();
+      for (const { layer, from } of starts) {
+        const animation = animateAction(layer, next.scale === 1 ? 'reset-zoom' : 'zoom', [
+          { transform: from },
+          { transform: `translate3d(${next.x}px,${next.y}px,0) scale(${next.scale})` },
+        ], 300);
+        if (animation) zooms.current.push(animation);
+      }
+    } else cancelZoom();
+    setTransform(next);
+  };
   // A step to another image starts it fitted: the zoom was taken for the
   // last one and means nothing on this.
   const [shown, setShown] = useState(image);
@@ -278,9 +310,11 @@ export function ImageViewer({ image, onClose, children, actions }: {
   const row = single && (actions ?? (addable && <AddToMessage image={single} onAdded={onClose} />));
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}>
+      <DialogContent ref={viewer} shape="screen" still hideClose overlayClassName={row ? 'bg-black sm:bg-black/80' : 'bg-black/80'} aria-describedby={undefined} aria-label={label || 'Image'} data-testid="image-viewer" className={cn('flex h-full w-full flex-col items-center justify-center p-2 pt-16 sm:p-6 sm:pt-16', row ? 'pb-28 sm:pb-28' : 'pb-16 sm:pb-16')}
+        onWheelCapture={cancelZoom}
+        onPointerDownCapture={e => { if (!(e.target as Element).closest('button')) cancelZoom(); }}>
         <DialogTitle className="sr-only">{label || 'Image'}</DialogTitle>
-        <Controls transform={transform} onChange={setTransform} />
+        <Controls transform={transform} onChange={zoom} />
         {comparison && <Panel asChild tone="media" inset="bar">
           <ToggleGroup type="single" variant="media" size="sm" className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 gap-1" aria-label="Comparison layout" value={comparisonMode ?? ''} onValueChange={(mode) => setComparisonMode(mode as ImageComparison['mode'])}>
             <ToggleGroupItem value="side_by_side">Side by side</ToggleGroupItem>

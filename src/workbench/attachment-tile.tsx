@@ -22,9 +22,11 @@ import { Play, X } from 'lucide-react';
 import { FILE_KINDS, fileKind } from '@/components/file-kinds';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { prepareExit } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { lookOf, opens } from '@/workbench/attachment-look';
 import { attachmentSrc } from '@/workbench/attachment-store';
+import { useArrival } from '@/workbench/chat-motion';
 import type { ImagePayload } from '@/workbench/protocol';
 import { StoredImage } from '@/workbench/stored-image';
 
@@ -125,6 +127,9 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
   const look = lookOf(file);
   const openable = Boolean(onOpen) && opens(file);
   const press = openable ? onOpen : undefined;
+  const tile = useArrival<HTMLSpanElement>('attachment', file.id);
+
+  useArrival('pasted', file.id, tile);
 
   return (
     <span className="relative">
@@ -142,7 +147,9 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
           disabled={!openable}
           className={cn(SQUARE, 'relative block p-0', openable ? 'cursor-zoom-in' : 'cursor-default')}
         >
-          <AttachmentFace file={file} />
+          <span ref={tile} className="pointer-events-none relative block size-full overflow-hidden rounded">
+            <AttachmentFace file={file} />
+          </span>
         </Button>
       </Tooltip>
       {onRemove && (
@@ -162,7 +169,13 @@ export function AttachmentTile({ file, onOpen, onRemove }: AttachmentTileProps) 
              mark is read, in globals.css. */
           data-reach="own"
           aria-label={`Remove ${file.alt}`}
-          onClick={onRemove}
+          onClick={(event) => {
+            const remove = prepareExit(event.currentTarget.parentElement, 'remove-attachment', [
+              { opacity: 1 }, { opacity: 0, translate: '0 -16px', scale: '.52', rotate: '-7deg' },
+            ]);
+            onRemove();
+            remove?.();
+          }}
           className="absolute -right-1.5 -top-1.5 z-10 h-5 w-5 shadow"
         >
           <X className="h-3 w-3" />

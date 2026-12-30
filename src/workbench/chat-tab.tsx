@@ -53,6 +53,7 @@ import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
+import { animateAction, motionAllowed, prepareExit, reveal } from '@/lib/interaction-motion';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { useWindowEdge } from '@/lib/window-edges';
@@ -65,6 +66,7 @@ import { opens } from '@/workbench/attachment-look';
 import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
+import { ChatMotion, useArrival, useChatMotion } from '@/workbench/chat-motion';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
@@ -147,7 +149,7 @@ import { UsageStoppedBanner } from '@/workbench/usage-stopped-banner';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
-import { useWaiting, waitingInChat } from '@/workbench/waiting';
+import { useWaitingState, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
@@ -773,7 +775,12 @@ function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean;
         data-missed={missed}
         aria-hidden={!shown}
         tabIndex={shown ? 0 : -1}
-        onClick={onClick}
+        onClick={(event) => {
+          animateAction(event.currentTarget, 'jump-to-latest', [
+            { translate: '0 0', opacity: 1 }, { translate: '0 20px', opacity: 0, scale: '.76' },
+          ], 190);
+          onClick();
+        }}
         className={cn(
           'absolute bottom-[calc(1rem+var(--mini-player))] right-4 z-10 shadow-lg transition-all',
           shown ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
@@ -1023,7 +1030,7 @@ const ComposerBody = memo(function ComposerBody({
   gallery: RefObject<HTMLInputElement>;
   camera: RefObject<HTMLInputElement>;
   typing: RefObject<ComposerHandle>;
-  absorb: (files: FileList | File[] | null, at?: number) => Promise<DraftImage[]>;
+  absorb: (files: FileList | File[] | null, at?: number, source?: 'paste' | 'drop') => Promise<DraftImage[]>;
   completeFiles: Parameters<typeof ComposerEditor>[0]['extra'];
   describe: DescribeReference;
   onKey: (e: ComposerKey) => boolean;
@@ -1145,7 +1152,7 @@ const ComposerBody = memo(function ComposerBody({
             return left.length === images.length ? images : left;
           });
         }}
-        onFiles={(files, at) => absorb(files, at)}
+        onFiles={absorb}
         images={attached}
         // The badge can hold the image as it was before it was marked.
         onOpenImage={({ id }) => setOpened(openable.find(({ image }) => image?.id === id)?.file ?? null)}
@@ -1201,6 +1208,7 @@ const SendButtons = memo(function SendButtons({
    * buttons, so Send, Send now and Queue can never disagree about whether
    * there is something in the box (bw-r54j.4).
    */
+  const afterStop = useArrival<HTMLButtonElement>('stopped', midTurn ? undefined : sessionId);
   const sendable = useTypedSomething(sessionId) && !blocked;
   return (
     <>
@@ -1239,7 +1247,7 @@ const SendButtons = memo(function SendButtons({
           out true. What stops a send while someone else is in there is the
           composer not being drawn at all, which is what the browser checks
           measure (bw-96is.23). */}
-      {!midTurn && <SendButton onClick={onSend} disabled={!sendable} />}
+      {!midTurn && <SendButton motionRef={afterStop} onClick={onSend} disabled={!sendable} />}
     </>
   );
 });
@@ -1589,7 +1597,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // read so a task card in the transcript can show any task's status live.
   const projectTasks = useTasks(projectId, null, projectPath);
   const liveTasks = useMemo(() => byNumber(projectTasks.tasks), [projectTasks.tasks]);
-  const allWaiting = useWaiting();
+  const { data: allWaiting, loaded: waitingLoaded, error: waitingError } = useWaitingState();
   const waitingHere = useMemo(() => waitingInChat(allWaiting, sessionId), [allWaiting, sessionId]);
   const checklist = useMemo(
     () => checklistForTasks(projectTasks.tasks, reading, view.state),
@@ -1685,6 +1693,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // chat for another tab unmounts this whole screen, and switching chats does
   // not unmount it at all (src/workbench/drafts.ts).
   const chatId = sessionId ?? '';
+  const motion = useChatMotion(chatId);
   /**
    * The line is followed by the box and the Send button, each on its own, and
    * NOT by this screen: see `ComposerBody`. Everything up here reads it when it
@@ -2488,6 +2497,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // Nor is the one before it, which is no longer the last one sent.
     recallableNow.current = given ? null : pending;
     setRecallable(given ? null : pending);
+    motion.expect('sent', messageId);
     setPendingSends((prev) => [...prev, { id: messageId, text, images, at: Date.now() }]);
     if (!given) {
       setDraft('');
@@ -2556,11 +2566,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       setAttached([]);
     }
     setSendError(null);
+    const messageId = newId();
+    motion.expect('queued', messageId);
     try {
       await carry({
         type: 'prompt.queue',
         sessionId,
-        messageId: newId(),
+        messageId,
         text,
         images,
         ...(carried.length ? { parts: promptParts(written, carried) } : {}),
@@ -2598,7 +2610,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         add(draft);
         replying.current.setAttached((carried) => [...carried, ...images]);
       },
-      quote: (text) => add(quoted(text)),
+      quote: (text) => {
+        add(quoted(text));
+        reveal(replying.current.typing.current?.content(), 'quote', 0, -24);
+      },
       linkTo: (messageId) => {
         const { projectId: project, sessionId: chat } = replying.current;
         return `/project?id=${encodeURIComponent(project ?? '')}&tab=chat&chat=${encodeURIComponent(chat ?? '')}&message=${encodeURIComponent(messageId)}`;
@@ -2612,6 +2627,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setQueuedBusyId(message.id);
     setSendError(null);
     try {
+      motion.expect('sent', message.id);
       await sendCommand({
         type: 'prompt.push',
         sessionId,
@@ -2630,8 +2646,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (!sessionId) return;
     setQueuedBusyId(message.id);
     setSendError(null);
+    const rows = pane.current?.closest('[data-drop-target]')?.querySelectorAll<HTMLElement>('[data-queued-id]');
+    const node = Array.from(rows ?? []).reverse().find(row => row.dataset.queuedId === message.id);
+    const remove = prepareExit(node, 'delete-queued', [
+      { opacity: 1 }, { translate: '-36% 0', rotate: '-3deg', opacity: 0 },
+    ]);
     try {
       await sendCommand({ type: 'prompt.drop', sessionId, queuedId: message.id });
+      remove?.();
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2659,6 +2681,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${draft}` : draft));
       setAttached((carried) => [...carried, ...images]);
       typing.current?.focus();
+      reveal(typing.current?.content(), 'edit-queued', 0, -30);
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2673,6 +2696,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setRecallable(null);
     recallableNow.current = null;
     setDraft(pending.text);
+    reveal(typing.current?.content(), 'recall', 36, -24);
     setAttached(pending.images);
     // If the server's copy has already replaced the drawn line there is
     // nothing outstanding here, and `message.retracted` takes the real row.
@@ -2713,7 +2737,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    *
    * Returns the files that were attached.
    */
-  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length): Promise<DraftImage[]> {
+  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length, source?: 'paste' | 'drop'): Promise<DraftImage[]> {
     const chosen = Array.from(files ?? []);
     if (!chosen.length) return [];
     // The subagent's own window covers what is said at the message input.
@@ -2733,6 +2757,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       return [];
     }
     if (!refused.length) setSendError(null);
+    // Only one tile travels when several files arrive together.
+    if (source && read[0]) motion.expect(source === 'drop' ? 'attachment' : 'pasted', read[0].id);
     setAttached((prev) => [...prev, ...read]);
     // The badge goes into the box rather than beside it, so it sits where it
     // belongs in the sentence the user is writing (bw-ad3r.7).
@@ -2743,7 +2769,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // Steady identities so the memoized composer and send buttons skip the
   // redraw every streamed word gives this shell.
   const composerKeySteady = useSteadyCallback(composerKey);
-  const absorbSteady = useSteadyCallback((files: FileList | File[] | null, at?: number) => absorb(files, at));
+  const absorbSteady = useSteadyCallback(absorb);
   const addImage = useSteadyCallback(async (file: File) => {
     const added = await absorb([file]);
     if (added.length === 0) return;
@@ -2761,7 +2787,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const railItems = view.agents.length > 0 ? view.items : NO_ITEMS;
   const pushQueuedSteady = useSteadyCallback((message: QueuedMessage) => void pushQueued(message));
   const editQueuedSteady = useSteadyCallback((message: QueuedMessage) => void editQueued(message));
-  const dropQueuedSteady = useSteadyCallback((message: QueuedMessage) => void dropQueued(message));
+  const dropQueuedSteady = useSteadyCallback(dropQueued);
 
   // The parts of the screen that do not render the conversation, each memoized
   // until something it shows changes. They are all written inside this
@@ -3458,6 +3484,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 radius="full"
                 onClick={() => {
                   setSendError(null);
+                  motion.expect('stopped', chatId);
                   // A Stop that did not stop anything has to say so. It used to
                   // fail in silence: the rejection went nowhere, the chip went
                   // on spinning, and the only chat this ever happens in is one
@@ -3480,7 +3507,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             />
           </div>
     </>
-  ), [asleep, busy, cannotSend, chatId, fresh, host, pendingSends.length, steer, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [motion, asleep, busy, cannotSend, chatId, fresh, host, pendingSends.length, steer, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   const mobileSettings = useMemo(() => (
     <>
@@ -3697,6 +3724,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
 
   const shell = (inner: React.ReactNode) => (
     <ChatModels.Provider value={composer.models}>
+    <ChatMotion.Provider value={motion}>
     <LiveTasksContext.Provider value={liveTasks}>
     <ComposerPrefillContext.Provider value={sessionId ? prefillComposer : null}>
     {/* The height is the shell's to give: this box fills what the bars left. */}
@@ -3729,6 +3757,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </div>
     </ComposerPrefillContext.Provider>
     </LiveTasksContext.Provider>
+    </ChatMotion.Provider>
     </ChatModels.Provider>
   );
 
@@ -3780,7 +3809,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       >
       <FileDropTarget
         className="flex min-h-0 min-w-0 flex-1 flex-col"
-        onFiles={(files) => void absorb(files)}
+        onFiles={(files) => void absorb(files, undefined, 'drop')}
         // Nothing to attach to while another program holds the chat: there is
         // no box on the screen to put a badge in.
         disabled={ownership.kind === 'elsewhere'}
@@ -3824,6 +3853,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         // older messages arrive above them — so the browser's guess is disabled.
         className="w-full flex-1 overflow-y-auto [overflow-anchor:none]"
         data-testid="transcript"
+        data-transcript
         // One listener for every file chip in the conversation, wherever it was
         // drawn: in a message, in a command, or on a tool row's own line. A
         // chip that answers here never lets the click reach what it sits inside
@@ -3922,7 +3952,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           rather than the window, so the button sits at the text's own right
           edge on a wide screen, and passes clicks through everywhere else. */}
       <div className="pointer-events-none absolute inset-y-0 left-1/2 w-full max-w-[110ch] -translate-x-1/2">
-        <BackToNow missed={missed} shown={!atTheEnd} onClick={() => toTheEnd('smooth')} />
+        <BackToNow missed={missed} shown={!atTheEnd} onClick={() => toTheEnd(motionAllowed() ? 'smooth' : 'auto')} />
       </div>
       </div>
       </SplitPaths.Provider>
@@ -3942,7 +3972,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             something they can still do. */}
         {/* Whatever in this chat needs the user, pinned by its importance
             above everything else here (waiting-bar.tsx). */}
-        <WaitingBar items={waitingHere} tasks={liveTasks} />
+        <WaitingBar items={waitingHere} tasks={liveTasks} ready={waitingLoaded && !waitingError} />
         {queuedList}
         {/* Nothing can run in a folder that has been removed: the way to bring it back
             stands where the box was, as it does in the Git tab. */}

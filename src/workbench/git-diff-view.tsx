@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Columns2, Rows2 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -86,6 +86,7 @@ const FILE_OVERSCAN = 6;
 /** One changed file: its heading line, and its lines behind that line's click. */
 function FileDiff({
   root,
+  unified,
   file,
   open,
   onFlip,
@@ -94,6 +95,7 @@ function FileDiff({
   onLoad,
 }: {
   root: string;
+  unified: boolean;
   file: GitDiffFile;
   open: boolean;
   onFlip: () => void;
@@ -191,6 +193,7 @@ function FileDiff({
                 the chat's own worktree knows this file by, which is the path a
                 reference has to carry for the agent to find it again. */}
             <DiffTable
+              unified={unified}
               rows={rows}
               language={languageOf(file.path)}
               path={file.path}
@@ -310,6 +313,7 @@ export function GitDiffView({
   // handlers that answers a chip anywhere in the app answers these too.
   const { chips, menu } = usePathActions();
   const [files, setFiles] = useState<GitDiffFile[] | null>(null);
+  const [unified, setUnified] = useState(false);
   const [fault, setFault] = useState<string | null>(null);
   /** The folder has no repository, so there is no diff to draw at all. */
   const [noRepository, setNoRepository] = useState(false);
@@ -474,6 +478,7 @@ export function GitDiffView({
     const marked = focus && focus.path === file.path && focus.line ? focus : null;
     return (
       <FileDiff
+        unified={unified}
         root={path ?? ''}
         file={file}
         open={open}
@@ -498,6 +503,14 @@ export function GitDiffView({
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
     >
       {menu}
+      {shown.length > 0 && (
+        <div className="hidden shrink-0 justify-end px-2 pt-1 md:flex">
+          <Button type="button" variant="ghost" size="xs" data-testid="diff-layout"
+            onClick={() => setUnified(previous => !previous)}>
+            {unified ? <><Columns2 aria-hidden />Show split diff</> : <><Rows2 aria-hidden />Show unified diff</>}
+          </Button>
+        </div>
+      )}
       {made && (
         <CommitDetails
           commit={made}

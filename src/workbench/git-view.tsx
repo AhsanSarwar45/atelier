@@ -22,7 +22,7 @@
  */
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -71,6 +71,7 @@ import { Picker } from '@/components/ui/picker';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ApiError, git, type GitBranch, type GitChange, type GitCommit, type GitStatus } from '@/lib/api';
+import { animateAction, motionAllowed } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { CommitLog } from '@/workbench/commit-log';
 import {
@@ -365,6 +366,7 @@ function FileLine({
     <div
       className="flex items-center gap-1.5 rounded-sm py-0.5 pl-1 hover:bg-surface-overlay"
       data-testid="git-file"
+      data-action={action}
       data-path={path}
       data-status={word}
     >
@@ -407,7 +409,7 @@ function FileLine({
           data-path-mention={absolute}
           data-path-look="link"
         >
-          <span className="min-w-0 truncate text-xs text-t-secondary">{name}</span>
+          <span data-file-name className="pointer-events-none min-w-0 truncate text-xs text-t-secondary">{name}</span>
           {folder && (
             // Gives way first: a folder truncated still says roughly where the
             // file lives, a name truncated says nothing at all.
@@ -617,6 +619,24 @@ export function GitView({
   const paths = usePathActions();
   const { folded, flip } = useFolds();
   const [status, setStatus] = useState<GitStatus | null>(null);
+  const changes = useRef<HTMLDivElement>(null);
+  const committed = useRef<HTMLSpanElement>(null);
+  const movedFile = useRef<{ root: string; file: string; action: 'stage' | 'unstage'; top: number } | null>(null);
+  const fileRow = (action: string, file: string) =>
+    Array.from(changes.current?.querySelectorAll<HTMLElement>(`[data-action="${action}"][data-path]`) ?? [])
+      .find(row => row.dataset.path === file);
+  useLayoutEffect(() => {
+    const move = movedFile.current;
+    movedFile.current = null;
+    if (!move || move.root !== path || !motionAllowed()) return;
+    const target = fileRow(move.action === 'stage' ? 'unstage' : 'stage', move.file);
+    if (!target) return;
+    const distance = Math.min(100, Math.max(-100, move.top - target.getBoundingClientRect().top));
+    animateAction(target.querySelector('[data-file-name]'), move.action, [
+      { translate: `0 ${distance}px`, opacity: .2, scale: '.92' },
+      { translate: '0 0', opacity: 1, scale: '1' },
+    ], 360);
+  }, [status, path]);
   /**
    * The last saved change, and nothing before it. The history itself belongs
    * to the pane below, which reads it under whatever search is in its box; all
@@ -870,7 +890,14 @@ export function GitView({
         ? quietlyOn(told.deed, told.note)
         : reportOn(told.deed, told.note);
       try {
+        const action = told.deed;
+        const row = (action === 'stage' || action === 'unstage') && told.note && motionAllowed()
+          ? fileRow(action, told.note) : null;
+        const top = row?.getBoundingClientRect().top;
         const answer = await run(unlockWith);
+        if (top !== undefined && told.note && (action === 'stage' || action === 'unstage')) {
+          movedFile.current = { root: path, file: told.note, action, top };
+        }
         setLocked(null);
         setKeyRefused(false);
         telling.worked(told.ended?.(answer) ?? told.note);
@@ -930,6 +957,11 @@ export function GitView({
       // always was, amend and all left off the wire.
       if (amend) await git.commit(path, words, true);
       else await git.commit(path, words);
+      animateAction(committed.current, 'commit', [
+        { scale: '0 1', opacity: 1 },
+        { scale: '1 1', opacity: 1, offset: .7 },
+        { scale: '1 1', opacity: 0 },
+      ], 560);
       // Emptied only once it is saved: a box cleared on the way out loses what
       // the writer typed the moment git refuses the commit. The amend goes off
       // with it, so the next commit is an ordinary one unless it is asked for
@@ -1413,6 +1445,7 @@ export function GitView({
           this scrolls, which is what keeps the Commit button on screen under a
           list of any length at all (bw-g6zy.3). */}
       <div
+        ref={changes}
         className="min-h-0 flex-1 overflow-y-auto divide-y divide-border/60"
         data-testid="git-changes"
       >
@@ -1979,7 +2012,8 @@ export function GitView({
 
       </div>
 
-      <div className="shrink-0 border-t border-border/60" data-testid="git-compose">
+      <div className="relative shrink-0 border-t border-border/60" data-testid="git-compose">
+      <span ref={committed} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 origin-left bg-success opacity-0" />
       <Section
         title="Commit"
         actions={
