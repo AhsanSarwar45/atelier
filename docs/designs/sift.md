@@ -358,7 +358,7 @@ the same rules for every country and every side.
 | Study without peer review, such as a preprint or a think tank's report | No |
 | Estimate without a published method, also from experts and officials | No |
 | Index, ranking or score made from judgements, such as a democracy index | No |
-| Statement: what a government, authority or company asserts beyond its own acts, also in an official report or testimony | No |
+| Statement: what a government, authority or company asserts beyond its own acts or about its own products, also in an official report, interview or testimony | No |
 | Report: a newspaper, news agency, broadcaster or encyclopedia | No, it is a lead |
 | Opinion | No |
 
@@ -367,6 +367,10 @@ These rules are counted in code:
 - A page decides a claim only when it is a primary source, the AI opened it, and it
   names what makes it one. Pages that support and contradict a claim make it
   "disputed".
+- The AI also names who published each page: who made the evidence, somebody who
+  holds the whole of it unchanged, such as a journal or a register, or somebody
+  else. A page of somebody else is a report, whatever it quotes. So a witness or a
+  company in an article is a lead to the original, and decides nothing.
 - An interpretation or a prediction is decided only by data, a peer-reviewed study
   or an estimate with a published method. Documents and witnesses are context for
   it, because they prove what was decided or lived, and not why.

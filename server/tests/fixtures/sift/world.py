@@ -464,7 +464,7 @@ def answer(given):
         made["sections"] = [{**made_up(schema["properties"]["sections"]["items"]), "at": 0, "name": "All of it"}]
         made["claims"] = [{**made_up(schema["properties"]["claims"]["items"]), "claim": "Prices rose in spring", "at": 1}]
     if step == "check":
-        table = {"title": "Price table", "url": "https://example.com/found", "type": "data", "shows": "supports", "basis": "Counted by the statistics office in 2026", "own": False}
+        table = {"title": "Price table", "url": "https://example.com/found", "type": "data", "published_by": "maker", "shows": "supports", "basis": "Counted by the statistics office in 2026", "own": False}
         made["checks"] = [{"claim": 0, "finding": "The table shows it", "links": [table]}]
     if step == "firstLook":
         made["videos"] = [{**made_up(schema["properties"]["videos"]["items"]), "n": one["n"], "promise": STATE["videos"].get(id_of(one["title"]), {}).get("promise", 60),

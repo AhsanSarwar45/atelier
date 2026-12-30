@@ -23,6 +23,13 @@ const PAGES: usize = 5;
 /// says about as much as two.
 const SHORTEST: usize = 12;
 
+/// The type of a page that the AI named for a claim. One that somebody else
+/// published than who made the evidence shows what they chose of it, such as
+/// a witness's words in an article. It passes that on, and is a report.
+pub fn page_type(link: &Value) -> Value {
+    if is_primary(link) && link["published_by"] == "other" { json!("report") } else { link["type"].clone() }
+}
+
 pub fn is_primary(source: &Value) -> bool {
     source["type"].as_str().is_some_and(|kind| PRIMARY.contains(&kind))
 }
@@ -224,6 +231,15 @@ mod tests {
         for kind in ["statement", "report", "opinion", "not_peer_reviewed", "estimate_no_method", "rating", "unnamed", ""] {
             assert_eq!(verdict(&[page(kind, "supports"), page(kind, "contradicts")]), "unverified", "{kind}");
         }
+    }
+
+    #[test]
+    fn what_somebody_else_published_is_a_report() {
+        for kind in PRIMARY {
+            let by = |who: &str| page_type(&json!({"type": kind, "published_by": who}));
+            assert_eq!((by("maker"), by("holder"), by("other")), (json!(kind), json!(kind), json!("report")));
+        }
+        assert_eq!(page_type(&json!({"type": "statement", "published_by": "other"})), "statement");
     }
 
     #[test]
