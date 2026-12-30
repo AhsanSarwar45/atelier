@@ -37,6 +37,9 @@ async function shoot(page: Page, name: string) {
 const DESKTOP = { width: 1600, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
+// The tests share one account and one stand-in, so they run one after another.
+test.describe.configure({ mode: 'default' });
+
 test.beforeEach(async ({ page }) => {
   test.skip(!FAKE, 'needs the stand-in for Antigravity; see the comment above');
   test.setTimeout(150_000);
@@ -376,6 +379,9 @@ test('new chats start without permission requests once that mode is the default'
     await page.getByTestId('mobile-mode-picker-default-skip-permissions').click();
     await expect(page.getByTestId('mobile-mode-picker-default-skip-permissions')).toHaveAttribute('data-default', 'true');
     await shoot(page, 'default-mode-phone');
+    // The other tests start in the first mode.
+    await page.getByTestId('mobile-mode-picker-default-default').click();
+    await expect(page.getByTestId('mobile-mode-picker-default-default')).toHaveAttribute('data-default', 'true');
   });
   await noServerIsLeft();
 });
