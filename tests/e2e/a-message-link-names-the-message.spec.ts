@@ -62,6 +62,8 @@ test('a pasted message link names that message, and the agent is given its text'
   test.setTimeout(240_000);
   mkdirSync(SHOTS, { recursive: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The provider update notice of the computer this runs on covers the foot of the page.
+  await page.route('**/api/providers/updates*', (route) => route.fulfill({ json: [] }));
   await page.route(/\/api\/projects(\?[^/]*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     const url = new URL(route.request().url());
