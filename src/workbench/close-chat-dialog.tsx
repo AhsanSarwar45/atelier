@@ -25,16 +25,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ChevronRight } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -299,74 +292,59 @@ export function CloseChatDialog({ chat, onCancel, onBusy, onClosed }: Props) {
   );
 
   return (
-    <AlertDialog open={chat !== null} onOpenChange={(open) => { if (!open && !busy) onCancel(); }}>
-      <AlertDialogContent className="w-[90vw] gap-3 sm:max-w-xl" data-testid="close-chat-dialog">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Close chat?</AlertDialogTitle>
-          <AlertDialogDescription className="break-words">
-            {chat?.name ? `Closing “${chat.name}” stops its agent. ` : 'Closing stops the agent. '}
-            Choose what else to stop.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-
-        <Panel inset="none" className="max-h-[50vh] min-h-16 overflow-auto p-1" data-testid="close-chat-running">
-          {!running && !loadError && (
-            <div className="flex items-center gap-2 px-2 py-3 text-sm text-t-tertiary">
-              <Spinner className="size-4" /> Looking for running processes…
-            </div>
-          )}
-          {loadError && (
-            <p className="px-2 py-3 text-sm text-destructive" data-testid="close-chat-load-error">
-              Couldn’t list running processes: {loadError}
-            </p>
-          )}
-          {running && !tree.length && (
-            <p className="px-2 py-3 text-sm text-t-tertiary" data-testid="close-chat-nothing">
-              Nothing else is running for this chat.
-            </p>
-          )}
-          {tree.length > 0 && (
-            <div role="tree" aria-label="Running for this chat" className="flex flex-col">
-              {tree.map((node) => (
-                <Line
-                  key={node.key}
-                  node={node}
-                  depth={0}
-                  ticked={ticked}
-                  folded={folded}
-                  disabled={busy}
-                  onFold={(key) =>
-                    setFolded((was) => {
-                      const next = new Set(was);
-                      if (!next.delete(key)) next.add(key);
-                      return next;
-                    })
-                  }
-                  onFlip={(target) => setTicked((was) => flipTick(target, was))}
-                />
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        {failed && (
-          <p className="text-sm text-destructive" data-testid="close-chat-error">
-            {failed}
+    <ConfirmDialog
+      open={chat !== null}
+      onOpenChange={onCancel}
+      title="Close chat?"
+      description={`${chat?.name ? `Closing “${chat.name}” stops its agent.` : 'Closing stops the agent.'} Choose what else to stop.`}
+      error={failed && <span data-testid="close-chat-error">{failed}</span>}
+      action={`${count ? `Close and stop ${count}` : 'Close chat'}${frees > 0 ? ` · frees ${memoryWords(frees)}` : ''}`}
+      busy={busy}
+      keepOpen
+      width="wide"
+      testIds={{ dialog: 'close-chat-dialog', cancel: 'close-chat-cancel', action: 'close-chat-confirm' }}
+      onConfirm={() => void confirm()}
+    >
+      <Panel inset="none" className="max-h-[50vh] min-h-16 overflow-auto p-1" data-testid="close-chat-running">
+        {!running && !loadError && (
+          <div className="flex items-center gap-2 px-2 py-3 text-sm text-t-tertiary">
+            <Spinner className="size-4" /> Looking for running processes…
+          </div>
+        )}
+        {loadError && (
+          <p className="px-2 py-3 text-sm text-destructive" data-testid="close-chat-load-error">
+            Couldn’t list running processes: {loadError}
           </p>
         )}
-
-        <AlertDialogFooter className="gap-2">
-          <Button variant="ghost" disabled={busy} data-testid="close-chat-cancel" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button variant="destructive" disabled={busy} data-testid="close-chat-confirm" onClick={() => void confirm()}>
-            {busy && <Spinner className="size-4" />}
-            {count ? `Close and stop ${count}` : 'Close chat'}
-            {frees > 0 && ` · frees ${memoryWords(frees)}`}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        {running && !tree.length && (
+          <p className="px-2 py-3 text-sm text-t-tertiary" data-testid="close-chat-nothing">
+            Nothing else is running for this chat.
+          </p>
+        )}
+        {tree.length > 0 && (
+          <div role="tree" aria-label="Running for this chat" className="flex flex-col">
+            {tree.map((node) => (
+              <Line
+                key={node.key}
+                node={node}
+                depth={0}
+                ticked={ticked}
+                folded={folded}
+                disabled={busy}
+                onFold={(key) =>
+                  setFolded((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(key)) next.add(key);
+                    return next;
+                  })
+                }
+                onFlip={(target) => setTicked((was) => flipTick(target, was))}
+              />
+            ))}
+          </div>
+        )}
+      </Panel>
+    </ConfirmDialog>
   );
 }
 

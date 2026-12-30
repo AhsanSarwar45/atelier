@@ -3013,6 +3013,7 @@ impl AcpDriver {
                 return Err(refusal);
             }
         };
+        let adapter = agent.adapter();
         let (controls, receiver) = mpsc::unbounded_channel();
         let (ended_send, ended) = mpsc::unbounded_channel();
         let (ready, initialized) = oneshot::channel();
@@ -3155,11 +3156,16 @@ impl AcpDriver {
                             notification.params(),
                         )
                         .await;
-                        let (events, withheld) = withhold_standing(updates_normalizer.lock().await.update(
-                            &updates_session,
-                            updates_provider,
-                            &raw,
-                        ));
+                        let (events, status_changed) = {
+                            let mut normalizer = updates_normalizer.lock().await;
+                            let was_open = normalizer.turn_is_open();
+                            let (events, withheld) = withhold_standing(normalizer.update(
+                                &updates_session,
+                                updates_provider,
+                                &raw,
+                            ));
+                            (events, withheld || normalizer.turn_is_open() != was_open)
+                        };
                         let subagents: Vec<String> = events
                             .iter()
                             .filter(|event| matches!(
@@ -3199,7 +3205,7 @@ impl AcpDriver {
                                 subagents,
                             ));
                         }
-                        if withheld {
+                        if status_changed {
                             updates_reconcile().await.map_err(acp_error)?;
                         }
                         Ok(())
@@ -3665,11 +3671,29 @@ impl AcpDriver {
                         if let Some(ready) = ready.lock().await.take() {
                             let _ = ready.send(Ok(remote_id.clone()));
                         }
-                        while let Some(control) = receiver.recv().await {
+                        // The connection ends with the agent, as it does with
+                        // an agent that speaks for itself.
+                        if let Some(adapter) = adapter {
+                            connection.spawn(async move {
+                                super::super::liveness::agent_ended(adapter).await;
+                                Err(agent_client_protocol::Error::new(-32603, "The agent's process exited"))
+                            })?;
+                        }
+                        // A message the running turn did not take, to send as
+                        // the next prompt before anything else.
+                        let mut handed_back: Option<Control> = None;
+                        while let Some(control) = match handed_back.take() {
+                            Some(control) => Some(control),
+                            None => receiver.recv().await,
+                        } {
                             match control {
                                 Control::Prompt { content, command, reply } => {
-                                    let generation = normalizer.lock().await.begin_prompt();
-                                    let request_lease = super::super::status::RequestLease::new(in_flight.clone(), generation);
+                                    let (generation, request_lease) = {
+                                        // A turn is never seen open without its request.
+                                        let mut normalizer = normalizer.lock().await;
+                                        let generation = normalizer.begin_prompt();
+                                        (generation, super::super::status::RequestLease::new(in_flight.clone(), generation))
+                                    };
                                     let prompt_connection = connection.clone();
                                     let database = task_database.clone();
                                     let local_id = task_session.id.clone();
@@ -3706,7 +3730,7 @@ impl AcpDriver {
                                                 if !normalizer.owns_prompt(generation) {
                                                     normalizer.prompt_usage(&local_id, provider, &raw)
                                                 } else {
-                                                    normalizer.finish_turn_with(&local_id, provider, &raw, failure)
+                                                    normalizer.prompt_answered(&local_id, provider, &raw, failure)
                                                 }
                                             }
                                             // The error whole — code, message
@@ -3801,13 +3825,24 @@ impl AcpDriver {
                                     let _ = reply.send(sent);
                                 }
                                 Control::Steer { method, content, reply } => {
-                                    normalizer.lock().await.begin_local_prompt();
-                                    let result = connection
+                                    normalizer.lock().await.begin_steer();
+                                    // The turn can end while the message is on
+                                    // its way. An agent that would begin another
+                                    // for it, with no request whose answer ends
+                                    // it or says why it failed, is asked to hand
+                                    // the message back instead.
+                                    let answer = connection
                                         .send_request(UntypedMessage::new(method, json!({
-                                            "sessionId":remote_id, "prompt":content
+                                            "sessionId":remote_id, "prompt":content,
+                                            "_meta":{"steering":{"idleBehavior":"promptRequired"}}
                                         }))?)
                                         .block_task()
-                                        .await
+                                        .await;
+                                    if answer.as_ref().is_ok_and(|response| response["outcome"] == "promptRequired") {
+                                        handed_back = Some(Control::Prompt { content, command: None, reply });
+                                        continue;
+                                    }
+                                    let result = answer
                                         .map(|response| json!({"ok":true,"response":response}))
                                         .map_err(|error| error.to_string());
                                     let _ = reply.send(result);

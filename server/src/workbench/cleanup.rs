@@ -1121,8 +1121,8 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
 }
 
 /// The maintenance job that keeps the storage index caught up, hands freed space
-/// back and follows the user's rules about once a day. With no rule on it
-/// removes nothing.
+/// back, deletes finished approval reviews and follows the user's rules about
+/// once a day. With no rule on it removes no chat of the user's.
 ///
 /// `runtime` is where the parts that go through the registry run; the job
 /// waits for each from the maintenance thread, so they take their turn with every
@@ -1161,6 +1161,9 @@ pub fn job(
                 }
             }
         }
+        // No rule is about these: they are never chats of the user's.
+        runtime.block_on(super::maintenance::clear_reviews(&registry));
+        pace.settle();
         match rules(&cleaner.settings) {
             Ok(rules) if rules.iter().any(|rule| rule.enabled) => {}
             Ok(_) => return crate::maintenance::Turn::Done,

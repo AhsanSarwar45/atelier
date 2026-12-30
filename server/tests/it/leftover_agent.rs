@@ -97,6 +97,7 @@ async fn fixture_of(provider: &str) -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("project").display().to_string();
     std::fs::create_dir_all(&folder).unwrap();
+    crate::database_fixture::seed_workbench(directory.path());
     let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
     let paths = RegistryPaths {
         home: directory.path().to_path_buf(),

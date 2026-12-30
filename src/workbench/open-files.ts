@@ -135,3 +135,13 @@ export function openFilesFrom(raw: string | null): OpenFile[] {
     return [];
   }
 }
+
+/** Moving a tab keeps its preview status and the current file. */
+export function moveFile(files: OpenFile[], from: string, to: string): OpenFile[] {
+  const start = files.findIndex(file => file.path === from);
+  const end = files.findIndex(file => file.path === to);
+  if (start < 0 || end < 0 || start === end) return files;
+  const next = files.slice();
+  next.splice(end, 0, ...next.splice(start, 1));
+  return next;
+}

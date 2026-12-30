@@ -18,16 +18,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { createPasskey, onTheComputer } from '@/workbench/root-access/passkey';
@@ -183,18 +175,14 @@ export function RootAccessSettings() {
           </form>
         </SettingRow>
       )}
-      <AlertDialog open={disabling} onOpenChange={setDisabling}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Disable root access?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Approved grants end now, and chats can’t ask for root access. Passkeys are kept.
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={disable}>Disable</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={disabling}
+        onOpenChange={setDisabling}
+        title="Disable root access?"
+        description="Approved grants end now, and chats can’t ask for root access. Passkeys are kept."
+        action="Disable"
+        onConfirm={disable}
+      />
     </SettingsGroup>
   );
 }

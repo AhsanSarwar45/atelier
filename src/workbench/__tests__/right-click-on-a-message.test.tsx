@@ -92,6 +92,14 @@ it('leaves a right-click on an image to the browser', () => {
   expect(screen.queryByTestId('message-menu')).toBeNull();
 });
 
+it('leaves the key for a menu to the image inside the button that has the focus', () => {
+  const image = { mime: 'image/png', dataUrl: 'data:image/png;base64,AAAA', alt: 'shot.png' };
+  render(<TranscriptRow item={{ ...said('Look'), role: 'user', images: [image] } as TranscriptItem} sessionId="chat-1" mentions={PLAINLY} onLook={() => {}} />);
+  const button = screen.getByRole('img').closest('button')!;
+  expect(fireEvent.contextMenu(button, { clientX: 20, clientY: 20 })).toBe(true);
+  expect(screen.queryByTestId('message-menu')).toBeNull();
+});
+
 describe('in the open chat', () => {
   const replies = () => ({ resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), linkTo: vi.fn((id: string) => `/project?id=p&tab=chat&chat=c&message=${id}`) });
   const mine = (text: string, extra: Partial<TranscriptItem> = {}): TranscriptItem => ({ ...said(text), id: 'mine', role: 'user', ...extra } as TranscriptItem);

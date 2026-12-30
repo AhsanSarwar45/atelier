@@ -14,9 +14,9 @@ import dynamic from 'next/dynamic';
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, FileCode2, FilePlus2, FolderOpen, Search } from 'lucide-react';
 
 import { confirmClose, useUnsavedChanges } from '@/components/settings/unsaved-changes';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
@@ -285,23 +285,23 @@ export function AgentFilesBrowser({
           <DropdownMenuItem variant="destructive" onSelect={() => { setDeleting(menu?.file ?? null); setDeleteError(null); setMenu(null); }}>Delete file</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Permanently delete this file? This cannot be undone.
-            <span className="mt-2 block break-all font-mono text-xs">{deleting?.path}</span>
-            {deleting?.category === 'skills' && <span className="mt-2 block">Only SKILL.md is deleted; supporting files remain.</span>}
-            {deleting?.symlinkTarget && <span className="mt-2 block">Only the symbolic link is removed, not its target.</span>}
-            {deleting?.id === selected && dirty && <span className="mt-2 block">Unsaved edits will be discarded.</span>}
-          </AlertDialogDescription>
-          {deleteError && <p role="alert" className="text-sm text-danger">{deleteError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={deleteBusy} onClick={() => void deleteFile()}>{deleteBusy ? 'Deleting…' : 'Delete file'}</Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={() => setDeleting(null)}
+        title={`Delete ${deleting?.name}?`}
+        description={<>
+          Permanently delete this file? This cannot be undone.
+          <span className="mt-2 block break-all font-mono text-xs">{deleting?.path}</span>
+          {deleting?.category === 'skills' && <span className="mt-2 block">Only SKILL.md is deleted; supporting files remain.</span>}
+          {deleting?.symlinkTarget && <span className="mt-2 block">Only the symbolic link is removed, not its target.</span>}
+          {deleting?.id === selected && dirty && <span className="mt-2 block">Unsaved edits will be discarded.</span>}
+        </>}
+        error={deleteError}
+        action={deleteBusy ? 'Deleting…' : 'Delete file'}
+        busy={deleteBusy}
+        keepOpen
+        onConfirm={() => void deleteFile()}
+      />
     </div>
   );
 }

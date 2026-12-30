@@ -5,9 +5,9 @@ import { useId, useState, type FormEvent } from 'react';
 
 import { Pencil, Plus, Search, Tags } from 'lucide-react';
 
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -225,22 +225,16 @@ function TopicCard({ topic, onChanged }: { topic: Topic; onChanged: () => void }
 
 function DeleteTopic({ topic, onChanged }: { topic: Topic; onChanged: () => void }) {
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
+    <ConfirmDialog
+      trigger={
         <Button variant="outline" size="xs">
           Delete
         </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{topic.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>Its queued videos are deleted. Scored videos stay in All videos.</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={() => void api.deleteTopic(topic.id).then(onChanged, refused('Couldn’t delete the topic.'))}>Delete</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      title={`Delete “${topic.name}”?`}
+      description="Its queued videos are deleted. Scored videos stay in All videos."
+      action="Delete"
+      onConfirm={() => void api.deleteTopic(topic.id).then(onChanged, refused('Couldn’t delete the topic.'))}
+    />
   );
 }

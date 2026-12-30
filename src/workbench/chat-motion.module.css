@@ -1,0 +1,211 @@
+/* The drop hint covers the entire chat without intercepting a drop. */
+.drop {
+  background: radial-gradient(ellipse at center, hsl(var(--info) / .2), hsl(var(--background) / .8));
+}
+
+.drop::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 2px dashed hsl(var(--info) / .82);
+  border-radius: 16px;
+}
+
+.drop > [data-slot="panel"] {
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 36px;
+  border: 1px solid hsl(var(--info) / .6);
+  border-radius: 16px;
+  background: hsl(var(--background));
+  box-shadow: 0 16px 64px hsl(var(--info) / .3);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.drop svg {
+  width: 36px;
+  height: 36px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drop::before { animation: frame 320ms ease-out; }
+  .drop > [data-slot="panel"] { animation: catch 420ms cubic-bezier(.2,.9,.3,1.25); }
+  .drop svg { animation: lift 650ms ease-in-out; }
+
+  button:has(> .attachment) { overflow: visible; }
+
+  .attachment {
+    z-index: 10;
+    background: hsl(var(--background));
+    animation: land 510ms cubic-bezier(.22,.72,.25,1);
+  }
+
+  .pasted { animation: paste 360ms cubic-bezier(.18,.74,.28,1.18); }
+  .stopped { animation: restore 325ms ease-out; }
+  .stopped svg { animation: point 270ms ease-out; }
+  .answer { transition: background-color 160ms ease-out, border-color 160ms ease-out; }
+  .answer [role="radio"], .answer [role="checkbox"] {
+    transition: scale 200ms cubic-bezier(.25,.9,.32,1.65), box-shadow 270ms ease-out;
+  }
+  .answer [aria-checked="true"] {
+    scale: 1.1;
+    box-shadow: 0 0 0 4px hsl(var(--info) / .16);
+  }
+  .note { transform-origin: left; animation: unroll 245ms ease-out; }
+  .output { animation: unfold 230ms ease-out; }
+  .sent {
+    transform-origin: bottom right;
+    animation: send 360ms cubic-bezier(.2,.78,.24,1);
+  }
+
+  /* Only the accents move. Answers, queue controls and keyboard focus
+     stay at their final positions from the first frame. */
+  .queued, .question, .complete { position: relative; }
+  .queued { animation: appear 420ms ease-out; }
+  .question { animation: appear 760ms ease-out; }
+  .complete { animation: appear 900ms ease-out; }
+
+  .queued::before, .question::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    transform-origin: bottom center;
+  }
+
+  .queued::before {
+    box-shadow: inset 0 0 0 2px hsl(var(--info) / .78);
+    background: hsl(var(--info) / .09);
+    animation: queue 410ms cubic-bezier(.18,.8,.26,1) both;
+  }
+
+  .question::before {
+    background: hsl(var(--warning) / .22);
+    box-shadow: inset 5px 0 hsl(var(--warning)), inset 0 0 32px hsl(var(--warning) / .18);
+    animation: attention 750ms ease-out both;
+  }
+
+  .complete::before,
+  .complete::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: -10px;
+    margin: 0;
+    border-radius: 8px;
+  }
+
+  .complete::before {
+    border: 2px solid hsl(var(--success) / .85);
+    box-shadow: inset 0 0 24px hsl(var(--success) / .18);
+    animation: outline 880ms ease-out both;
+  }
+
+  .complete::after {
+    background: linear-gradient(110deg, hsl(var(--success) / .03), hsl(var(--success) / .22));
+    transform-origin: left;
+    animation: sweep 720ms ease-in-out both;
+  }
+
+  .complete [data-status="done"] {
+    transform-origin: right center;
+    animation: stamp 640ms ease-out;
+  }
+
+  .complete [data-status="done"] svg {
+    stroke-dasharray: 24;
+    animation: check 420ms ease-out;
+  }
+}
+
+@keyframes frame {
+  from { opacity: 0; transform: scale(.88); }
+}
+
+@keyframes catch {
+  from { opacity: 0; transform: translateY(36px) scale(.68); }
+}
+
+@keyframes lift {
+  40% { transform: translateY(-10px); }
+  70% { transform: translateY(2px); }
+}
+
+@keyframes land {
+  from { transform: translate(var(--drop-x, 0px), var(--drop-y, -48px)) scale(1.5) rotate(-8deg); }
+  78% { transform: translateY(4px) scale(.91); }
+  90% { transform: translateY(-2px) scale(1.04); }
+}
+
+@keyframes send {
+  from { opacity: .45; transform: translateY(var(--send-y, 0px)) scale(.76); }
+}
+
+@keyframes appear {
+  from { opacity: .68; }
+  22% { opacity: 1; }
+}
+
+@keyframes queue {
+  from { opacity: .2; transform: scale(.86, .42); }
+  50% { opacity: 1; transform: scale(1, 1.06); }
+  to { opacity: 0; }
+}
+
+@keyframes attention {
+  from { opacity: .4; transform: scale(.94, .35); }
+  32% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; }
+}
+
+@keyframes outline {
+  from { opacity: 0; transform: scale(.96); }
+  24% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; }
+}
+
+@keyframes sweep {
+  from { transform: scaleX(.04); opacity: 0; }
+  55% { transform: scaleX(1); opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes stamp {
+  from { opacity: .5; transform: scale(.7); }
+  36% { opacity: 1; transform: scale(1.48) rotate(-6deg); }
+  68% { transform: scale(.94); }
+}
+
+@keyframes check {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes paste {
+  from { opacity: .2; transform: translateY(18px) scale(.42); }
+  68% { opacity: 1; transform: translateY(-2px) scale(1.055); }
+}
+@keyframes restore {
+  from { opacity: .45; scale: .54; }
+  62% { opacity: 1; scale: 1.12; }
+}
+@keyframes point {
+  from { rotate: 90deg; }
+}
+@keyframes unroll {
+  from { opacity: .25; scale: .86 1; }
+}
+@keyframes unfold {
+  from { opacity: .2; translate: 0 -12px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .saved { animation: restore 310ms ease-out; }
+  .terminal { animation: rise 295ms cubic-bezier(.18,.8,.2,1); }
+}
+
+@keyframes rise {
+  from { opacity: .35; translate: 0 44px; }
+}

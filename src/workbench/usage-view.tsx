@@ -18,9 +18,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ExternalLink, RotateCcw, X } from 'lucide-react';
 
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Panel } from '@/components/ui/panel';
 import { Progress } from '@/components/ui/progress';
@@ -284,48 +284,24 @@ function ConfirmReset({
   onConfirm: () => void;
 }) {
   const spent = reset ? spentReads(reset, windows) : null;
-  const confirm = useRef<HTMLButtonElement>(null);
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={reset !== null}
-      onOpenChange={(open) => {
-        if (!open && !busy) onCancel();
-      }}
-    >
-      <AlertDialogContent
-        shape="sheet"
-        className="sm:max-w-md"
-        data-testid="usage-reset-confirmation"
-        // The yes is where the user lands, as it was: they pressed a reset on
-        // purpose, and the window only makes sure they meant it.
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          confirm.current?.focus();
-        }}
-      >
-        {reset && (
-          <>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Use this reset now?</AlertDialogTitle>
-              <AlertDialogDescription>
-                {reset.title} resets your {clearsReads(reset.clears, windows)} straight away. This cannot be undone.
-                {spent ? ` ${spent}` : ''}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="gap-2">
-              <AlertDialogCancel data-testid="usage-reset-cancel" disabled={busy}>
-                Keep it
-              </AlertDialogCancel>
-              {/* A plain button: the window stays up, saying so, until the
-                  reset has been spent. */}
-              <Button ref={confirm} variant="primary" data-testid="usage-reset-confirm" disabled={busy} onClick={onConfirm}>
-                {busy ? 'Using reset…' : 'Yes, use reset'}
-              </Button>
-            </AlertDialogFooter>
-          </>
-        )}
-      </AlertDialogContent>
-    </AlertDialog>
+      onOpenChange={onCancel}
+      title="Use this reset now?"
+      description={reset && `${reset.title} resets your ${clearsReads(reset.clears, windows)} straight away. This cannot be undone.${spent ? ` ${spent}` : ''}`}
+      cancel="Keep it"
+      action={busy ? 'Using reset…' : 'Yes, use reset'}
+      tone="primary"
+      busy={busy}
+      // The window stays up, saying so, until the reset has been spent.
+      keepOpen
+      // The yes is where the user lands: they pressed a reset on purpose, and
+      // the window only makes sure they meant it.
+      focus="action"
+      testIds={{ dialog: 'usage-reset-confirmation', cancel: 'usage-reset-cancel', action: 'usage-reset-confirm' }}
+      onConfirm={onConfirm}
+    />
   );
 }
 

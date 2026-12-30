@@ -6,6 +6,7 @@ import { ZoomIn } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
+import { animateAction } from '@/lib/interaction-motion';
 import { attachmentSrc } from '@/workbench/attachment-store';
 import { inlineMediaBounds } from '@/workbench/media-bounds';
 import type { ImageComparison } from '@/workbench/protocol';
@@ -96,9 +97,18 @@ export function ImageComparisonView({ comparison, onLook }: {
       tabIndex={0}
       className="relative block max-w-full select-none overflow-hidden"
       style={{ touchAction: 'none' }}
-      onPointerDown={(event) => { if (event.button !== 0) return; dragging.current = true; frame.current?.setPointerCapture?.(event.pointerId); place(event); }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        dragging.current = true;
+        frame.current?.setPointerCapture?.(event.pointerId);
+        animateAction(frame.current?.lastElementChild, 'comparison-divider', [
+          { scale: '1 1' }, { scale: '2.2 1' }, { scale: '1 1' },
+        ]);
+        place(event);
+      }}
       onPointerMove={(event) => { if (dragging.current) place(event); }}
       onPointerUp={() => { dragging.current = false; }}
+      onPointerCancel={() => { dragging.current = false; }}
       onPointerLeave={() => { dragging.current = false; }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowLeft') setPct((value) => Math.max(0, value - 2));

@@ -34,6 +34,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { copyAndSay } from '@/lib/clipboard';
+import { animateAction, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { paintLines } from '@/workbench/colouring';
 import { DownloadFileItem } from '@/workbench/download-file';
@@ -268,6 +269,7 @@ function isMarked(row: DiffRow, marked: MarkedLines | null | undefined): boolean
 }
 
 export function DiffTable({
+  unified = false,
   rows,
   language,
   path = null,
@@ -277,6 +279,7 @@ export function DiffTable({
   onCollapse,
   className,
 }: {
+  unified?: boolean;
   rows: DiffRow[];
   language: string | null;
   /**
@@ -322,6 +325,14 @@ export function DiffTable({
   const gutter = useMemo(() => gutterFor(rows), [rows]);
 
   const table = useRef<HTMLTableElement>(null);
+  const rowLayout = unified ? 'grid grid-cols-[calc(var(--diff-gutter)_+_0.5rem)_minmax(0,1fr)]' : STACKED_ROW;
+  const hideSide = unified ? 'hidden' : OTHER_SIDE;
+  useMotionChange(path ?? '', unified, () => {
+    animateAction(table.current, 'diff-layout', [
+      { opacity: .4, scale: '0.96 1' },
+      { opacity: 1, scale: '1' },
+    ]);
+  });
   /** The box a long diff scrolls inside. Null while the diff is short. */
   const pane = useRef<HTMLDivElement>(null);
   const many = rows.length > MANY_ROWS;
@@ -477,19 +488,20 @@ export function DiffTable({
           // the number cell's own `px-1`, which a `col` width already allows for.
           style={{ '--diff-gutter': gutter } as CSSProperties}
           className={cn(
-            'w-full table-fixed border-collapse font-mono text-[11px] leading-relaxed text-foreground/80 max-md:block',
+            'w-full table-fixed border-collapse font-mono text-[11px] leading-relaxed text-foreground/80',
+            unified ? 'block' : 'max-md:block',
             className,
           )}
         >
           {/* Column widths belong to a table, and below the breakpoint this is
               not one. */}
-          <colgroup className="max-md:hidden">
+          <colgroup className={hideSide}>
             <col style={{ width: gutter }} />
             <col />
             <col style={{ width: gutter }} />
             <col />
           </colgroup>
-          <tbody className="max-md:block">
+          <tbody className={unified ? 'block' : 'max-md:block'}>
             {/* The scroll height above the window, as one empty spacer row. A table
                 must render its rows in order, so the space for rows a windowed
                 table does not render is taken by a spacer row rather than by
@@ -504,9 +516,9 @@ export function DiffTable({
                   data-row-at={i}
                   data-index={i}
                   ref={many ? virtual.measureElement : undefined}
-                  className={STACKED_ROW}
+                  className={rowLayout}
                 >
-                  <td colSpan={4} className="bg-muted/30 px-2 py-0.5 text-center text-t-faint select-none max-md:col-span-2">
+                  <td colSpan={4} className={cn('bg-muted/30 px-2 py-0.5 text-center text-t-faint select-none', unified ? 'col-span-2' : 'max-md:col-span-2')}>
                     {r.count} unchanged {r.count === 1 ? 'line' : 'lines'}
                   </td>
                 </tr>
@@ -518,14 +530,14 @@ export function DiffTable({
                   data-index={i}
                   data-marked={isMarked(r, marked) || undefined}
                   ref={many ? virtual.measureElement : undefined}
-                  className={cn(STACKED_ROW, isMarked(r, marked) && 'outline outline-1 -outline-offset-1 outline-sky-500/70 [&>td]:!bg-sky-500/15')}
+                  className={cn(rowLayout, isMarked(r, marked) && 'outline outline-1 -outline-offset-1 outline-sky-500/70 [&>td]:!bg-sky-500/15')}
                 >
                   <td
                     className={cn(
                       'px-1 py-0.5 text-right align-top tabular-nums text-t-faint select-none',
                       r.kind === 'removed' || r.kind === 'changed' ? 'bg-red-500/15' : '',
                       r.left === null && 'bg-muted/20',
-                      (r.left === null || r.kind === 'same') && OTHER_SIDE,
+                      (r.left === null || r.kind === 'same') && hideSide,
                     )}
                   >
                     {r.leftNo ?? ''}
@@ -538,7 +550,7 @@ export function DiffTable({
                       'whitespace-pre-wrap break-words md:break-all px-2 py-0.5 align-top',
                       r.kind === 'removed' || r.kind === 'changed' ? 'bg-red-500/15' : '',
                       r.left === null && 'bg-muted/20',
-                      (r.left === null || r.kind === 'same') && OTHER_SIDE,
+                      (r.left === null || r.kind === 'same') && hideSide,
                     )}
                   >
                     {r.left === null ? '' : <Line text={r.left} language={language} html={painted[i]!.left} />}
@@ -548,10 +560,10 @@ export function DiffTable({
                       'border-l border-border/40 px-1 py-0.5 text-right align-top tabular-nums text-t-faint select-none',
                       // The rule divides two columns; below the breakpoint there
                       // are not two.
-                      'max-md:border-l-0',
+                      unified ? 'border-l-0' : 'max-md:border-l-0',
                       r.kind === 'added' || r.kind === 'changed' ? 'bg-emerald-500/15' : '',
                       r.right === null && 'bg-muted/20',
-                      r.right === null && OTHER_SIDE,
+                      r.right === null && hideSide,
                     )}
                   >
                     {r.rightNo ?? ''}
@@ -561,7 +573,7 @@ export function DiffTable({
                       'whitespace-pre-wrap break-words md:break-all px-2 py-0.5 align-top',
                       r.kind === 'added' || r.kind === 'changed' ? 'bg-emerald-500/15' : '',
                       r.right === null && 'bg-muted/20',
-                      r.right === null && OTHER_SIDE,
+                      r.right === null && hideSide,
                     )}
                   >
                     {r.right === null ? '' : <Line text={r.right} language={language} html={painted[i]!.right} />}

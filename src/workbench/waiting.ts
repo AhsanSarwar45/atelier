@@ -96,6 +96,11 @@ export function useWaiting(): Waiting[] {
   return useSyncExternalStore(list.subscribe, list.get, () => NONE);
 }
 
+// The pinned requests need to distinguish an empty list from the first read.
+export function useWaitingState() {
+  return useSyncExternalStore(list.subscribe, list.state, list.state);
+}
+
 /** For tests: start over with nothing read. */
 export function resetWaitingForTests(next: Waiting[] = NONE): void {
   list.replace(next);

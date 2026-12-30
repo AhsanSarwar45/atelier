@@ -633,6 +633,17 @@ pub(super) fn children(pid: u32) -> Vec<u32> {
     children
 }
 
+/// Whether a process of the app's has started one that still runs.
+#[cfg(target_os = "linux")]
+pub(super) fn has_child(pid: u32) -> bool {
+    children(pid).into_iter().any(|child| read_stat(child).is_some_and(|stat| stat.state != 'Z'))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn has_child(pid: u32) -> bool {
+    scan().iter().any(|found| found.parent == Some(Pid::from_u32(pid)))
+}
+
 /// A process's environment is fixed once it runs, so it is read once for each
 /// process and kept by its start, which a reused number does not share.
 #[cfg(target_os = "linux")]
