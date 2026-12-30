@@ -52,10 +52,6 @@ fn a_skill_must_be_named_by_its_id() {
 }
 
 fn create(store: &Db, types: &Catalog) -> Result<Outcome, TaskError> {
-    let names = types.names();
-    let decisions: serde_json::Map<String, Value> = names.iter()
-        .map(|name| (name.clone(), json!(if name == "bug" { "wrong behaviour with nothing to see" } else { "not this kind" })))
-        .collect();
     let requirements: Vec<Value> = types.find("bug").unwrap().items.iter()
         .map(|item| json!({"id": item["id"], "text": item["text"], "declined": "not what this test is about"}))
         .collect();
@@ -64,7 +60,7 @@ fn create(store: &Db, types: &Catalog) -> Result<Outcome, TaskError> {
         actor: "agent".into(),
         session: Some("s1".into()),
         project: "p".into(),
-        payload: json!({"type": "bug", "title": "T", "why": "W", "decisions": decisions, "plan": {
+        payload: json!({"type": "bug", "title": "T", "why": "W", "plan": {
             "symptom": "s", "repro_steps": ["r"], "expected": "e", "actual": "a",
             "checks": [shell_check("repro", "cargo test repro", "FAILED", &[])], "requirements": requirements}}),
         check_results: Some(CheckResults::default()),

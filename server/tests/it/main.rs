@@ -43,6 +43,8 @@ mod grid_column_checks;
 mod grid_next_exit;
 mod grid_next_needs_check;
 mod grid_next_one_cell;
+mod grid_rules;
+mod payload_errors;
 mod proof_dependencies;
 mod worktree_proofs;
 mod proposal_changes;
