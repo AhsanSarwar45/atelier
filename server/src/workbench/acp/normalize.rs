@@ -98,6 +98,10 @@ pub struct AcpNormalizer {
     /// The turn the agent began itself is over once it has been quiet
     /// ([`Turn::AtWork`]).
     ends_when_quiet: bool,
+    /// The user stopped the chat and has sent nothing since.
+    halted: bool,
+    /// The agent was told to end the turn that is open now.
+    told_to_end: bool,
     /// When the agent was last seen at work in such a turn.
     seen_at_work: Option<Instant>,
     event_serial: Cell<u64>,
@@ -204,6 +208,8 @@ impl Default for AcpNormalizer {
             prompted_at: None,
             unprompted: false,
             ends_when_quiet: false,
+            halted: false,
+            told_to_end: false,
             seen_at_work: None,
             event_serial: Cell::new(0),
             stream_id: uuid::Uuid::new_v4().to_string(),
@@ -1321,6 +1327,20 @@ impl AcpNormalizer {
         self.request_is_active(requests) || (self.unprompted && !self.has_gone_quiet())
     }
 
+    /// The user stopped the chat. It is stopped until the next message.
+    pub fn halt(&mut self) {
+        self.halted = true;
+        self.told_to_end = self.turn_is_open();
+    }
+
+    /// Whether the agent began a turn by itself in a stopped chat. It is said
+    /// once for each.
+    pub fn woke_after_stop(&mut self) -> bool {
+        let woke = self.halted && !self.told_to_end && self.turn_is_open();
+        self.told_to_end |= woke;
+        woke
+    }
+
     /// The agent waits for the user, which is not being quiet.
     pub fn waits_for_the_user(&mut self) {
         self.seen_at_work = Some(Instant::now());
@@ -1353,7 +1373,9 @@ impl AcpNormalizer {
             }))),
             // A future that vanished without publishing completion still
             // cannot leave its old activity behind. The request lifetime wins.
-            outcome: if !turn_open && self.turn_is_open() {
+            outcome: if self.halted {
+                json!({"state":"stopped","label":"Stopped","cancelled":true})
+            } else if !turn_open && self.turn_is_open() {
                 json!({"state":"idle","label":"Ready"})
             } else { self.outcome.clone() },
         }
@@ -2578,6 +2600,7 @@ impl AcpNormalizer {
         self.suppress_local_user = false;
         self.unprompted = false;
         self.ends_when_quiet = false;
+        self.told_to_end = false;
         self.turn_finished = true;
         self.waiting_for_agents = false;
         self.said_standing = None;
@@ -2834,6 +2857,8 @@ impl AcpNormalizer {
         self.suppress_local_user = true;
         self.unprompted = false;
         self.ends_when_quiet = false;
+        self.halted = false;
+        self.told_to_end = false;
         self.turn_finished = false;
         self.waiting_for_agents = false;
     }

@@ -119,7 +119,8 @@ fn deleting_a_chat_that_held_a_task_names_its_project() {
 
 /// A question can be answered after its chat stopped, so it is on the waiting
 /// list of a chat in any state: asking, settling and removing one are named. A
-/// permission of a chat that is not stopped on one is not on the list.
+/// permission is named as well: whether its chat still waits for the answer is
+/// not in the database.
 #[test]
 fn a_stopped_chats_question_names_its_project_whenever_it_changes() {
     let (_directory, mut store) = a_store();
@@ -136,7 +137,7 @@ fn a_stopped_chats_question_names_its_project_whenever_it_changes() {
     assert!(write(&store, &insert("question:q1")), "asking was not named");
     assert!(write(&store, "UPDATE transcript_item SET json = '{\"answers\":[]}' WHERE item_key = 'question:q1'"), "answering was not named");
     assert!(write(&store, "DELETE FROM transcript_item WHERE item_key = 'question:q1'"), "removing was not named");
-    assert!(!write(&store, &insert("ask:a1")), "a permission nobody can answer was named");
+    assert!(write(&store, &insert("ask:a1")), "asking a permission was not named");
 
     store.connection().execute(&insert("question:q2"), []).unwrap();
     let before = latest(store.connection()).unwrap();

@@ -100,6 +100,10 @@ pub fn archived_session(dir: &Path, id: &str) -> Result<super::Session, String> 
     let mut fields = Map::new();
     for (at, name) in session["columns"].as_array().into_iter().flatten().enumerate() {
         let Some(name) = name.as_str().map(super::legacy_names::current_column) else { continue };
+        // An older build saved the status the chat last had.
+        if name == "state" {
+            continue;
+        }
         let camel: String = name
             .split('_')
             .enumerate()

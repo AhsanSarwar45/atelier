@@ -554,6 +554,15 @@ export const ATELIER_COMMANDS = [
     "guide": "atelier-workers"
   },
   {
+    "path": "tool worker close",
+    "args": "ID",
+    "summary": "Close a worker chat and end its process",
+    "example": "atelier tool worker close chat-2",
+    "effect": "run",
+    "audience": "agent",
+    "guide": "atelier-workers"
+  },
+  {
     "path": "tool ledger topic create",
     "args": "SLUG --name NAME [--summary TEXT]",
     "summary": "Create a ledger topic for an area of work",

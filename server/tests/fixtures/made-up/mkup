@@ -3,7 +3,8 @@
 
 It resembles no real provider on purpose: the account is a `--home` flag, the
 usage windows have names of their own, and a failure is told in words. WAIT
-leaves a prompt open until the next one, which answers it and goes on. FORGET
+leaves a prompt open until the next one, which answers it and goes on, or until
+it is cancelled; WAIT STUBBORN is not ended by a cancel. FORGET
 is answered, and then the session is gone while the program goes on running.
 DELETE is answered, and then no program can open the session again.
 
@@ -69,7 +70,7 @@ def run_the_project():
 
 def serve():
     model, sessions, waiting, still_open = 'large-one', 0, {}, None
-    forgotten = set()
+    forgotten, stubborn = set(), False
 
     def options():
         return [{'id': 'model', 'name': 'Model', 'category': 'model', 'type': 'select', 'currentValue': model,
@@ -88,6 +89,11 @@ def serve():
             update(session, sessionUpdate='tool_call_update', toolCallId='grind', status='completed' if chosen == 'yes' else 'failed')
             say(session, 'Ground.' if chosen == 'yes' else 'Not ground.')
             send(id=prompt, result={'stopReason': 'end_turn'})
+        elif method == 'session/cancel':
+            log(event='cancel', pid=os.getpid())
+            if still_open is not None and not stubborn:
+                send(id=still_open, result={'stopReason': 'cancelled'})
+                still_open = None
         elif method == 'initialize':
             send(id=number, result={'protocolVersion': 1, 'authMethods': [], 'agentCapabilities': {
                 'loadSession': True, 'promptCapabilities': {}, 'sessionCapabilities': {'close': {}, 'resume': {}}}})
@@ -110,7 +116,7 @@ def serve():
                 send(id=number, error={'code': -32603, 'message': 'Internal error: Session not found'})
                 continue
             text = ''.join(block.get('text', '') for block in params['prompt'])
-            log(event='prompt', text=text, model=model, reckless='--reckless' in words, steers=still_open is not None)
+            log(event='prompt', pid=os.getpid(), text=text, model=model, reckless='--reckless' in words, steers=still_open is not None)
             if still_open is not None:
                 send(id=still_open, result={'stopReason': 'end_turn'})
                 still_open = None
@@ -124,7 +130,7 @@ def serve():
                 send(id=number, result={'stopReason': 'end_turn'})
             elif 'WAIT' in text:
                 say(session, 'Waiting. ')
-                still_open = number
+                still_open, stubborn = number, 'STUBBORN' in text
             elif 'GRIND' in text and '--reckless' not in words:
                 row = {'toolCallId': 'grind', 'title': 'Grind the coffee', 'kind': 'other', 'rawInput': {'beans': 'all'}}
                 update(session, sessionUpdate='tool_call', status='pending', **row)

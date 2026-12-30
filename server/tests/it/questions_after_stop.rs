@@ -284,7 +284,7 @@ async fn a_restart_keeps_a_question_open() {
     }
     fixture.asks("secret", true).await;
     fixture.asks("question-1", false).await;
-    fixture.state.database().mark_all_dormant().await.unwrap();
+    fixture.state.database().close_open_asks().await.unwrap();
     assert!(!fixture.open("moved-on").await, "a question the user moved on from is open after a restart");
     assert!(!fixture.open("secret").await, "a question for a secret is open after a restart");
     assert!(fixture.open("question-1").await, "QUESTION CLOSED by a restart");

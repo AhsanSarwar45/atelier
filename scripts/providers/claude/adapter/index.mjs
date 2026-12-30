@@ -7,6 +7,7 @@ import { patchModelIdentity } from './model-identity.mjs';
 import { patchQuestionNotes } from './question-notes.mjs';
 import { patchResumedSubagents } from './resumed-subagents.mjs';
 import { patchSessionControls } from './session-controls.mjs';
+import { patchStopAll } from './stop-all.mjs';
 import { patchStopMain } from './stop-main.mjs';
 import { patchTurnPhase } from './turn-phase.mjs';
 import { patchUltracode } from './ultracode.mjs';
@@ -37,7 +38,7 @@ export default {
   verify,
   patch(source) {
     const src = join(source, 'src');
-    rewrite(join(src, 'acp-agent.ts'), patchUltracode, patchTurnPhase, patchLiveWindow, patchStopMain, patchWorkflowMessages, patchModelIdentity);
+    rewrite(join(src, 'acp-agent.ts'), patchUltracode, patchTurnPhase, patchLiveWindow, patchStopMain, patchStopAll, patchWorkflowMessages, patchModelIdentity);
     patchSessionControls(source);
     patchAccounting(source);
     rewrite(join(src, 'native-subagents.ts'), patchResumedSubagents);
@@ -46,7 +47,7 @@ export default {
   },
   typecheck: 'build',
   manifest: {
-    compatibilityPatches: ['atelier-context-window', 'atelier-live-window', 'atelier-stop-main', 'atelier-ultracode', 'atelier-workflows', 'atelier-native-subagent-control', 'atelier-child-accounting', 'atelier-native-question-notes'],
+    compatibilityPatches: ['atelier-context-window', 'atelier-live-window', 'atelier-stop-main', 'atelier-stop-all', 'atelier-ultracode', 'atelier-workflows', 'atelier-native-subagent-control', 'atelier-child-accounting', 'atelier-native-question-notes'],
     verifiedCapabilities: ['native-mcp-config', 'session-resume'],
   },
 };

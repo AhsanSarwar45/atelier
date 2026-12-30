@@ -617,8 +617,8 @@ fn chat(store: &Store, id: &str, title: &str) {
     store
         .connection()
         .execute(
-            "INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, state, origin, created_at, last_active_at)
-             VALUES (?1, 'claude', 'p', '/p', '/p', 'default', ?2, 'idle', 'app', '2026', '2026')",
+            "INSERT INTO session (id, provider, project_id, project_path, cwd, permission_mode, title, origin, created_at, last_active_at)
+             VALUES (?1, 'claude', 'p', '/p', '/p', 'default', ?2, 'app', '2026', '2026')",
             rusqlite::params![id, title],
         )
         .unwrap();
@@ -946,7 +946,7 @@ fn listing_tasks_reads_the_same_pages_whatever_the_size_of_their_grid() {
             numbers.push(task_create(&store, &format!("s{row}"), cells).unwrap().task.number);
         }
         drop(store);
-        let reader = Store::open_reader(&directory.path().join("workbench.db")).unwrap();
+        let reader = Store::open_reader(&directory.path().join("workbench.db"), Default::default()).unwrap();
         let tasks: Vec<tasks::TaskRow> =
             numbers.iter().map(|n| tasks::get(reader.connection(), "p", *n).unwrap().unwrap()).collect();
         touched(reader.connection(), || tasks.iter().map(|task| tasks::to_json(&reader, task)).collect::<Vec<_>>())

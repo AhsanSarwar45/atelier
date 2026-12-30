@@ -32,12 +32,12 @@ function seed(projectId: string, projectPath: string) {
     db.prepare(
       `INSERT INTO session
         (id, provider, external_id, project_id, project_path, cwd, model, permission_mode,
-         effort, title, state, origin, created_at, last_active_at, ended_at, imported_at,
+         effort, title, origin, created_at, last_active_at, ended_at, imported_at,
          imported_recipe, last_spoke_at, followed_to, followed_drawn)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       CHAT, 'claude', null, projectId, projectPath, projectPath, 'claude-opus-5',
-      'default', null, 'Waiting for a sign-in', 'stopped', 'app', at, at,
+      'default', null, 'Waiting for a sign-in', 'app', at, at,
       null, at, null, at, null, null,
     );
     const events = [

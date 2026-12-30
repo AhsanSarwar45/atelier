@@ -382,6 +382,14 @@
   "because":"Every note says its family, so the screens need no table of kinds.",
   "gives":[
     {"type":"note","noteId":"acp-note-1","rank":"detail","kind":"acp/agent-file-change-report","text":"Provider reported 1 changed file","body":"{\"status\":\"reported\",\"paths\":[\"/w/a.rs\"]}","family":"breathing","audience":"machine"}]},
+{"provider":"codex","chat":"a closed and an archived thread","message":0,
+  "because":"A chat without an agent is called Closed everywhere.",
+  "gives":[
+    {"type":"session.state","state":"dormant","label":"Closed","acp":"the update"}]},
+{"provider":"codex","chat":"a closed and an archived thread","message":1,
+  "because":"A chat without an agent is called Closed everywhere.",
+  "gives":[
+    {"type":"session.state","state":"dormant","label":"Closed","acp":"the update"}]},
 {"provider":"codex","chat":"a closed and an archived thread","message":4,
   "because":"Every note says its family, so the screens need no table of kinds.",
   "gives":[

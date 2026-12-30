@@ -1,17 +1,17 @@
 //! A chat's status, decided in one place from what can be checked now.
 //!
-//! The database value is only this decision's cached projection. Every reader
-//! and every live signal comes through `reconcile`, so a reload, opening a
-//! chat, sending a message and an adapter event all ask the same question of
-//! the same facts. Those facts are the ones that stay true when a message is
+//! Whether a chat has an agent at all is in the live table (`live_status.rs`),
+//! and only a chat that has one is decided on here. Every live signal comes
+//! through `reconcile`, so a reload, opening a chat, sending a message and an
+//! adapter event all ask the same question of the same facts. Those facts are the ones that stay true when a message is
 //! lost: the runtime's own objects, the provider's record on disk and the
 //! machine's open files (`liveness.rs`) — not the last thing somebody said.
 use crate::provider_cli::{self, records::Notes, tasks};
-use super::{actor::ChatDb, liveness, model_rows, protocol::Event, records, store::Session};
+use super::{actor::ChatDb, live_status, liveness, protocol::Event, records, store::Session};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -57,6 +57,13 @@ pub const MID_TURN_STATES: [&str; 5] = [
 
 pub fn is_mid_turn(state: &str) -> bool {
     MID_TURN_STATES.contains(&state)
+}
+
+/// Whether a chat that went from `before` to `now` ended a turn. One closed in
+/// the middle of a turn ended it too.
+pub fn ends_turn(before: Option<&str>, now: &str) -> bool {
+    before.is_some_and(is_mid_turn)
+        && ["idle", "waiting_for_agents", "errored", "stopped", "dormant"].contains(&now)
 }
 
 /// Whether a `session.state` event ends a turn that another follows at once,
@@ -115,46 +122,26 @@ pub struct Evidence {
     pub background: bool,
 }
 
-/// The one status decision. An old active database state is never evidence of
-/// running work. Only terminal outcomes may survive a missing attachment.
-pub fn resolve(
-    session: &Session,
-    runtime: Option<&RuntimeFacts>,
-    evidence: &Evidence,
-    now: DateTime<Utc>,
-) -> Value {
-    match runtime {
-        Some(facts) if facts.connected => {
-            if facts.pending_answer {
-                return json!({"state":"waiting_permission","label":"Needs input"});
-            }
-            let turn_open = facts.turn_open && !reply_is_over(facts, evidence, now);
-            if !turn_open && evidence.background {
-                // The reply is over and a task it started is not. The label is
-                // the browser's own word for the state.
-                return json!({"state":"waiting_for_agents","label":Value::Null});
-            }
-            if !turn_open {
-                // A provider notice can outlive its turn; it cannot keep Stop
-                // or an activity clock alive after the request has finished.
-                return if facts.outcome["state"].as_str().is_some_and(is_active) {
-                    json!({"state":"idle","label":"Ready"})
-                } else {
-                    facts.outcome.clone()
-                };
-            }
-            facts
-                .activity
-                .clone()
-                .unwrap_or_else(|| json!({"state":"streaming","label":"Working"}))
-        }
-        _ => match session.state.as_str() {
-            "stopped" => json!({"state":"stopped","label":"Stopped"}),
-            "errored" => json!({"state":"errored","label":"Failed"}),
-            "idle" if runtime.is_none() => json!({"state":"idle","label":"Ready"}),
-            state if state != "dormant" && model_rows::waits_for_one(session) => json!({"state":"idle","label":"Ready"}),
-            _ => json!({"state":"dormant","label":"Asleep"}),
-        },
+/// The one status decision, for a chat whose agent is connected.
+pub fn resolve(facts: &RuntimeFacts, evidence: &Evidence, now: DateTime<Utc>) -> Value {
+    if facts.pending_answer {
+        return json!({"state":"waiting_permission","label":"Needs input"});
+    }
+    let turn_open = facts.turn_open && !reply_is_over(facts, evidence, now);
+    if turn_open {
+        return facts.activity.clone().unwrap_or_else(|| json!({"state":"streaming","label":"Working"}));
+    }
+    if evidence.background {
+        // The reply is over and a task it started is not. The label is the
+        // browser's own word for the state.
+        return json!({"state":"waiting_for_agents","label":Value::Null});
+    }
+    // A provider notice can outlive its turn; it cannot keep Stop or an
+    // activity clock alive after the request has finished. Nor is an agent
+    // that runs closed, whatever its provider calls the conversation.
+    match facts.outcome["state"].as_str() {
+        Some(state) if !is_active(state) && state != "dormant" => facts.outcome.clone(),
+        _ => json!({"state":live_status::READY.0,"label":live_status::READY.1}),
     }
 }
 
@@ -183,6 +170,25 @@ pub fn record_of(session: &Session) -> Option<PathBuf> {
 
 fn notes_of(session: &Session) -> Option<&'static dyn Notes> {
     records::of(&session.provider)?.notes().yes()
+}
+
+/// The rows of `open` whose command still runs: some process has its output
+/// file open.
+pub async fn background_running(database: &ChatDb, session_id: &str, open: &[Value]) -> Result<HashSet<String>, String> {
+    let calls: HashMap<&str, &str> = open
+        .iter()
+        .filter(|agent| agent["kind"] != "subagent")
+        .filter_map(|agent| Some((agent["toolCallId"].as_str()?, agent["id"].as_str()?)))
+        .collect();
+    if calls.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let named = calls.keys().map(|call| call.to_string()).collect();
+    let outputs = database.background_outputs(session_id.to_string(), named).await?;
+    let files: Vec<PathBuf> = outputs.iter().map(|(_, file)| PathBuf::from(file)).collect();
+    let open_files = liveness::open_by_process(&files);
+    let running = outputs.iter().filter(|(_, file)| open_files.contains(&PathBuf::from(file)));
+    Ok(running.filter_map(|(call, _)| calls.get(call.as_str()).map(|row| row.to_string())).collect())
 }
 
 /// Close every task this chat left open that is shown to have ended, and say
@@ -341,7 +347,9 @@ fn finished(id: &str, state: &str, words: Option<String>) -> Value {
 /// second; the sweep still comes every five.
 const SETTLE_DURING_TURN: Duration = Duration::from_secs(3);
 
-/// Recompute, persist only a change, and publish through the normal event log.
+/// Recompute, and publish only a change, through the normal event log. A chat
+/// without a connected agent has nothing to compute: the background work it
+/// left is settled, and its status is what the live table makes of it.
 /// Live callers hold the runtime's activity lock through this operation, so a
 /// terminal transition cannot race an older active snapshot into the database.
 pub async fn reconcile(
@@ -351,7 +359,7 @@ pub async fn reconcile(
 ) -> Result<Value, String> {
     // Read before the chat, so a state written after the chat was read is
     // seen at the write below and wins.
-    let expected = database.latest_state_seq(session_id.to_string()).await?;
+    let expected = database.latest_state_seq(session_id);
     let Some(session) = database.get_session(session_id.to_string()).await? else {
         return Ok(Value::Null);
     };
@@ -367,11 +375,11 @@ pub async fn reconcile_with(
     record: Option<&Path>,
     now: DateTime<Utc>,
 ) -> Result<Value, String> {
-    let expected = database.latest_state_seq(session.id.clone()).await?;
+    let expected = database.latest_state_seq(&session.id);
     reconcile_from(database, session, runtime, record, now, expected).await
 }
 
-/// The status as of the chat's state row at `expected`. Two reconciles of one
+/// The status as of the chat's newest state event, `expected`. Two reconciles of one
 /// chat can overlap — the sweep and a command's own — and the one that read
 /// the chat first must not write its older answer over the other's.
 async fn reconcile_from(
@@ -410,14 +418,15 @@ async fn reconcile_from(
             alive
         }
     };
-    let mut status = resolve(session, runtime, &evidence, now);
+    let Some(facts) = runtime.filter(|facts| facts.connected) else {
+        return Ok(database.session_status(session_id.to_string()).await?.unwrap_or(Value::Null));
+    };
+    let mut status = resolve(facts, &evidence, now);
     // A chat not at work wears the condition its transcript says still
     // stands, read by the same rule the chat draws its notices by. So the
     // sidebar cannot say "Sign-in required" while the chat shows nothing, nor
-    // "Stopped" while the chat asks the user to sign in. A chat put to sleep
-    // (closed, moved, switched account) stays asleep: its notice is still in
-    // the transcript, but wearing it again would undo the close.
-    if session.state != "dormant" && !status["state"].as_str().is_some_and(is_active) {
+    // "Ready" while the chat asks the user to sign in.
+    if !status["state"].as_str().is_some_and(is_active) {
         let current = database.current_notices(session_id.to_string()).await?;
         if let Some((state, label)) = current
             .iter()
@@ -428,13 +437,13 @@ async fn reconcile_from(
             status = json!({"state":state,"label":label});
         }
     }
-    let saved = database.session_status(session_id.to_string()).await?;
+    let said = database.session_status(session_id.to_string()).await?;
     let same_projection = status["state"] == session.state
-        && saved.as_ref().is_some_and(|saved| {
+        && said.as_ref().is_some_and(|said| {
             ["state", "label", "detail", "call"]
                 .into_iter()
                 .all(|field| {
-                    saved.get(field).unwrap_or(&Value::Null)
+                    said.get(field).unwrap_or(&Value::Null)
                         == status.get(field).unwrap_or(&Value::Null)
                 })
         });
@@ -459,7 +468,7 @@ mod tests {
     use super::*;
     fn saved(state: &str) -> Session {
         serde_json::from_value(json!({
-            "id":"chat", "provider":"claude", "projectId":"project", "projectPath":"/test", "cwd":"/test",
+            "id":"chat", "provider":"claude", "externalId":"thread", "projectId":"project", "projectPath":"/test", "cwd":"/test",
             "permissionMode":"default", "state":state, "origin":"atelier", "createdAt":"2026-09-12T00:00:00Z", "lastActiveAt":"2026-09-12T00:00:00Z"
         })).unwrap()
     }
@@ -474,49 +483,34 @@ mod tests {
         }
     }
     #[test]
-    fn cached_active_states_never_outvote_actual_runtime_work() {
-        for state in [
-            "starting",
-            "thinking",
-            "streaming",
-            "running_tool",
-            "waiting_for_agents",
-            "waiting_permission",
-            "stopped",
-            "errored",
-            "idle",
-        ] {
-            assert_eq!(resolve(&saved(state), Some(&idle()), &Evidence::default(), Utc::now())["state"], "idle");
-        }
+    fn the_status_is_what_the_agent_is_doing() {
+        let state = |facts: &RuntimeFacts| resolve(facts, &Evidence::default(), Utc::now())["state"].clone();
+        assert_eq!(state(&idle()), "idle");
         let mut working = idle();
         working.turn_open = true;
-        assert_eq!(
-            resolve(&saved("idle"), Some(&working), &Evidence::default(), Utc::now())["state"],
-            "streaming"
-        );
+        assert_eq!(state(&working), "streaming");
         working.pending_answer = true;
-        assert_eq!(
-            resolve(&saved("idle"), Some(&working), &Evidence::default(), Utc::now())["state"],
-            "waiting_permission"
-        );
-        working.connected = false;
-        assert_eq!(
-            resolve(&saved("streaming"), Some(&working), &Evidence::default(), Utc::now())["state"],
-            "dormant"
-        );
-    }
-    #[test]
-    fn detached_chats_preserve_outcomes_but_never_cached_activity() {
-        for state in ["stopped", "errored", "idle", "dormant"] {
-            assert_eq!(resolve(&saved(state), None, &Evidence::default(), Utc::now())["state"], state);
-        }
-        assert_eq!(resolve(&saved("streaming"), None, &Evidence::default(), Utc::now())["state"], "dormant");
+        assert_eq!(state(&working), "waiting_permission");
         let mut finished = idle();
         finished.outcome = json!({"state":"running_tool","label":"Retrying"});
-        assert_eq!(
-            resolve(&saved("running_tool"), Some(&finished), &Evidence::default(), Utc::now())["state"],
-            "idle"
-        );
+        assert_eq!(state(&finished), "idle");
+        for outcome in ["stopped", "errored"] {
+            finished.outcome = json!({"state":outcome,"label":""});
+            assert_eq!(state(&finished), outcome);
+        }
+        // An agent that runs is open, whatever its provider calls the conversation.
+        finished.outcome = json!({"state":"dormant","label":"Closed"});
+        assert_eq!(state(&finished), "idle");
+    }
+    #[tokio::test]
+    async fn a_chat_without_an_agent_is_closed_whatever_it_did_last() {
+        for state in ["stopped", "errored", "idle", "streaming", "waiting_permission", "dormant"] {
+            let directory = tempfile::tempdir().unwrap();
+            let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
+            db.create_as_it_is(saved(state)).await;
+            db.becomes("chat", "dormant").await;
+            assert_eq!(reconcile(&db, "chat", None).await.unwrap()["state"], "dormant", "{state}");
+        }
     }
     #[tokio::test]
     async fn aborted_prompt_futures_cannot_leave_active_request_facts() {
@@ -535,7 +529,7 @@ mod tests {
     async fn reconciliation_repairs_the_record_once_without_an_event_loop() {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("streaming")).await.unwrap();
+        db.create_as_it_is(saved("streaming")).await;
         reconcile(&db, "chat", Some(&idle())).await.unwrap();
         assert_eq!(
             db.get_session("chat".into()).await.unwrap().unwrap().state,
@@ -550,7 +544,7 @@ mod tests {
     async fn reconciliation_repairs_metadata_even_when_the_state_word_matches() {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("idle")).await.unwrap();
+        db.create_as_it_is(saved("idle")).await;
         db.append(
             serde_json::from_value(json!({
                 "type":"session.state", "sessionId":"chat", "seq":0,
@@ -567,30 +561,6 @@ mod tests {
         assert_eq!(status["label"], "Ready");
         assert_eq!(status["detail"], Value::Null);
         assert_eq!(status["call"], Value::Null);
-    }
-
-    #[tokio::test]
-    async fn reconciliation_repairs_a_divergent_session_row_too() {
-        let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("idle")).await.unwrap();
-        reconcile(&db, "chat", Some(&idle())).await.unwrap();
-        db.update_session(
-            "chat".into(),
-            super::super::store::SessionPatch {
-                state: Some("streaming".into()),
-                ..Default::default()
-            },
-            None,
-        )
-        .await
-        .unwrap();
-
-        reconcile(&db, "chat", Some(&idle())).await.unwrap();
-        assert_eq!(
-            db.get_session("chat".into()).await.unwrap().unwrap().state,
-            "idle"
-        );
     }
 
     fn event(value: Value) -> Event {
@@ -610,7 +580,7 @@ mod tests {
         open.prompted_at = Some(ago(600));
         let ended = |at| Evidence { reply_ended_at: Some(at), background: false };
         let state = |facts: &RuntimeFacts, evidence: Evidence| {
-            resolve(&saved("streaming"), Some(facts), &evidence, now)["state"].clone()
+            resolve(facts, &evidence, now)["state"].clone()
         };
         // The adapter still holds the request; the record says the reply is over.
         assert_eq!(state(&open, ended(ago(60))), "idle");
@@ -623,7 +593,7 @@ mod tests {
         open.prompted_at = Some(ago(600));
         let both = Evidence { reply_ended_at: Some(ago(60)), background: true };
         assert_eq!(state(&open, both), "waiting_for_agents");
-        let over = resolve(&saved("idle"), Some(&idle()), &Evidence { reply_ended_at: None, background: true }, now);
+        let over = resolve(&idle(), &Evidence { reply_ended_at: None, background: true }, now);
         assert_eq!(over["state"], "waiting_for_agents");
         assert_eq!(over["label"], Value::Null);
         // While the reply is going, what it is doing is what it shows.
@@ -638,7 +608,7 @@ mod tests {
     async fn tasks_left_running_are_closed_on_what_can_be_checked() {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("idle")).await.unwrap();
+        db.create_as_it_is(saved("idle")).await;
         let running = directory.path().join("running.output");
         let over = directory.path().join("over.output");
         std::fs::write(&running, "").unwrap();
@@ -698,7 +668,7 @@ mod tests {
     async fn the_status_says_background_working_until_the_last_task_ends() {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("idle")).await.unwrap();
+        db.create_as_it_is(saved("idle")).await;
         db.append(event(json!({"type":"agent.started","agentId":"h","toolCallId":"h","kind":"subagent","what":"h","agentType":null,"model":null}))).await.unwrap();
         let session = db.get_session("chat".into()).await.unwrap().unwrap();
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
@@ -707,22 +677,11 @@ mod tests {
         let status = reconcile_with(&db, &session, Some(&idle()), None, Utc::now()).await.unwrap();
         assert_eq!(status["state"], "idle");
         // Reopened after a restart with nothing attached: the task is closed too.
+        db.becomes("chat", "dormant").await;
         db.append(event(json!({"type":"agent.started","agentId":"h2","toolCallId":"h2","kind":"subagent","what":"h2","agentType":null,"model":null}))).await.unwrap();
         reconcile(&db, "chat", None).await.unwrap();
         let agents = db.projected_agents("chat".into()).await.unwrap();
         assert!(agents.iter().all(|agent| agent["state"] != "running"), "{agents:?}");
-    }
-
-    #[tokio::test]
-    async fn the_sweep_finds_a_chat_whose_last_status_is_active_even_when_its_row_is_not() {
-        let directory = tempfile::tempdir().unwrap();
-        let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("idle")).await.unwrap();
-        assert!(db.active_session_ids().await.unwrap().is_empty());
-        db.append(event(json!({"type":"session.state","state":"running_tool","label":"Terminal","detail":null,"call":null}))).await.unwrap();
-        db.update_session("chat".into(), super::super::store::SessionPatch { state: Some("dormant".into()), ..Default::default() }, None).await.unwrap();
-        assert_eq!(db.get_session("chat".into()).await.unwrap().unwrap().state, "dormant");
-        assert_eq!(db.active_session_ids().await.unwrap(), vec!["chat".to_string()]);
     }
 
     fn sign_in_required() -> Event {
@@ -752,9 +711,9 @@ mod tests {
     async fn a_stopped_chat_still_wears_its_sign_in_notice() {
         let directory = tempfile::tempdir().unwrap();
         let db = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
-        db.create_session(saved("stopped")).await.unwrap();
+        db.create_as_it_is(saved("stopped")).await;
         db.append(sign_in_required()).await.unwrap();
-        let status = reconcile(&db, "chat", None).await.unwrap();
+        let status = reconcile(&db, "chat", Some(&idle())).await.unwrap();
         assert_eq!(status["state"], "stopped");
         assert_eq!(status["label"], "Sign-in required");
     }

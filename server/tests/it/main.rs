@@ -56,6 +56,7 @@ mod no_node_runtime;
 mod one_version_for_the_whole_product;
 mod sift;
 mod sign_in_codes;
+mod stop_and_close;
 mod skill_folders;
 mod skill_locations;
 mod task_type_skills;

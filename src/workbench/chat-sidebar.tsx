@@ -14,7 +14,7 @@
  *
  * A row is also where a chat is closed, because closing one is tidying and
  * tidying is done over a list rather than one chat at a time (the manager,
- * 2026-08-25). Closing keeps it: the agent goes and the chat falls asleep,
+ * 2026-08-25). Closing keeps it: the agent goes and the chat is Closed,
  * exactly as it would if the terminal it ran in were closed, so the row reads
  * what every other sleeping row reads and opens again on a click (the manager,
  * 2026-08-26).
@@ -548,7 +548,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
 
           Only where there is an agent to take away. A sleeping chat
           has none, and a chat another program is driving has none
-          of ours: closing that one from here would call it asleep
+          of ours: closing that one from here would call it closed
           while a terminal went on typing into it (registry.ts,
           runningElsewhere).
 
@@ -659,8 +659,8 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
         already said it (the manager, 2026-09-03).
 
         The same reading the chat's own line draws, in the same words
-        (chat-state.ts). A row that is asleep says nothing at all,
-        because most of the list is asleep and a pill on every one of
+        (chat-state.ts). A row that is closed says nothing at all,
+        because most of the list is closed and a pill on every one of
         them is a pill on none (bw-96is).
 
         On a phone the line is drawn even then, because the clock

@@ -80,7 +80,7 @@ describe('a chat of ours', () => {
     expect(chatState({ state: 'running_tool', label: 'Asking about Edit' }).word).toBe('Asking about Edit');
     // The floor, for a label a dead process left behind or never wrote.
     expect(chatState({ state: 'running_tool', label: '' }).word).toBe('Running');
-    expect(chatState({ state: 'dormant', label: null }).word).toBe('Asleep');
+    expect(chatState({ state: 'dormant', label: null }).word).toBe('Closed');
   });
 
   it('waiting on the user is its own mark, not working', () => {
@@ -92,7 +92,7 @@ describe('a chat of ours', () => {
 describe('a chat open in another program', () => {
   it('shows what the external session is doing, whatever our own state says', () => {
     // Our state for an external session is dormant (no agent of ours is
-    // attached), and showing "Asleep" for a terminal mid-turn is the bug this
+    // attached), and showing "Closed" for a terminal mid-turn is the bug this
     // fixes.
     for (const state of ALL) {
       const read = chatState({ state, label: 'Answering', externalSession: externalSession() });

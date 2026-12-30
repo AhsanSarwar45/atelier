@@ -418,11 +418,11 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
  * on the user's own board, 2026-09-04: 57 of the 75 rows still claiming to
- * work belonged to chats that were asleep, the oldest by fifteen hours.
+ * work belonged to chats that were closed, the oldest by fifteen hours.
  *
- * Asleep is the only state this reads. `idle` is a turn that ended, and a
+ * Closed is the only state this reads. `idle` is a turn that ended, and a
  * command sent to the background is meant to outlive its turn; ending those
- * would be the same lie told the other way. Asleep means the driver has exited,
+ * would be the same lie told the other way. Closed means the driver has exited,
  * and the shells a driver started go with it (bw-t26l.20).
  *
  * Said as `stopped`, never as `done`: nobody watched these finish, and a row
@@ -624,7 +624,7 @@ export function asView(sent: Partial<SessionView> | null | undefined): SessionVi
     ),
     todos: list(raw.todos, EMPTY.todos),
     // Read on the way in as well as on every state event, because a snapshot
-    // arrives already folded: a chat restored asleep with rows still saying
+    // arrives already folded: a chat restored closed with rows still saying
     // "working" would never see another `session.state` to correct them.
     agents: nothingIsDriving(list(raw.agents, EMPTY.agents), raw.state ?? EMPTY.state),
     queued: list(raw.queued, EMPTY.queued),

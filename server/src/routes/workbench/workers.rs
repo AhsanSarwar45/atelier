@@ -6,7 +6,6 @@
 use super::tell::{take_back, tell_chat, Delivery, When};
 use super::{ApiError, WorkbenchState};
 use crate::workbench::protocol::{Command, CommandKind};
-use crate::workbench::status::is_mid_turn;
 use crate::workbench::store::Session;
 use axum::{extract::State, Json};
 use serde::Deserialize;
@@ -46,9 +45,10 @@ pub(super) async fn act(State(state): State<WorkbenchState>, Json(ask): Json<Ask
         "send" => send(&state, &orchestrator, &ask).await,
         "list" => list(&state, &orchestrator).await,
         "read" => read(&state, &orchestrator, &ask).await,
-        "stop" => stop(&state, &orchestrator, &ask).await,
+        "stop" => end(&state, &orchestrator, &ask, CommandKind::SessionStop).await,
+        "close" => end(&state, &orchestrator, &ask, CommandKind::SessionClose).await,
         "cancel" => cancel(&state, &orchestrator, &ask).await,
-        other => Err(format!("{other} is not a worker action; use start, send, list, read, stop or cancel").into()),
+        other => Err(format!("{other} is not a worker action; use start, send, list, read, stop, close or cancel").into()),
     }
 }
 
@@ -248,14 +248,17 @@ async fn read(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Resu
     })))
 }
 
-async fn stop(state: &WorkbenchState, orchestrator: &Session, ask: &Ask) -> Result<Json<Value>, ApiError> {
+/// Stop a worker, which keeps its process, or close it, which ends that. A
+/// message to a closed worker starts its agent again.
+async fn end(state: &WorkbenchState, orchestrator: &Session, ask: &Ask, kind: CommandKind) -> Result<Json<Value>, ApiError> {
+    let ended = if kind == CommandKind::SessionClose { "closed" } else { "stopped" };
     let worker = own_worker(state, orchestrator, ask.worker.as_deref()).await?;
     let fields = serde_json::Map::from_iter([("sessionId".into(), json!(worker.id))]);
     state
         .registry
-        .execute(&Command { kind: CommandKind::SessionStop, fields })
+        .execute(&Command { kind, fields })
         .await
-        .map_err(|error| ApiError::from(format!("the worker could not be stopped: {error}")))?;
+        .map_err(|error| ApiError::from(format!("the worker could not be {ended}: {error}")))?;
     Ok(Json(json!({"ok": true, "workerId": worker.id})))
 }
 
@@ -332,9 +335,7 @@ pub(super) fn watch(state: WorkbenchState) {
             }
             // A turn's end is reported by the watchers' report gate
             // (watchers.rs), which holds it while the guards check it.
-            let ended = before.as_deref().is_some_and(is_mid_turn)
-                && ["idle", "waiting_for_agents", "errored", "stopped"].contains(&now);
-            if ended {
+            if crate::workbench::status::ends_turn(before.as_deref(), now) {
                 asked.remove(&worker);
             }
         }
@@ -394,6 +395,7 @@ pub(super) async fn report(state: &WorkbenchState, worker: &str, ended_in: &str,
     let line = match ended_in {
         "errored" => format!("Worker \"{name}\" stopped with an error"),
         "stopped" => format!("Worker \"{name}\" was stopped"),
+        "dormant" => format!("Worker \"{name}\" was closed"),
         // Its turn ended to wait for its own background job, which wakes
         // it again: it has not finished.
         "waiting_for_agents" => format!("Worker \"{name}\" is waiting on a background job"),

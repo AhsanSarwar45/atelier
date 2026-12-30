@@ -114,7 +114,7 @@ test.describe('a Claude chat offers Ultracode', () => {
       await expect(effortButton(page)).toHaveAttribute('data-current', 'xhigh', { timeout: SETTLE_MS });
       expect(await ask(page, request, sessionId, 2)).toContain('ULTRACODE-OFF');
 
-      // Asleep with Ultracode picked, then woken by the next message.
+      // Closed with Ultracode picked, then woken by the next message.
       await pick(page, 'ultracode');
       await expect(effortButton(page)).toHaveAttribute('data-current', 'ultracode', { timeout: SETTLE_MS });
       const stopped = await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId } });

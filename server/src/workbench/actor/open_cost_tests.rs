@@ -75,7 +75,7 @@ fn write(path: &Path, id: &str, events: &[Event]) {
 /// last 40 items of each: the same work. A few pages of slack cover rows
 /// falling across page edges differently.
 fn pages_to_open(path: &Path, id: &str) -> (SnapshotParts, i64) {
-    let reader = Store::open_reader(path).unwrap();
+    let reader = Store::open_reader(path, Default::default()).unwrap();
     let menus: LiveMenus = Arc::new(Mutex::new(HashMap::new()));
     let (parts, pages) = reader.pages_read(|| snapshot(&reader, &menus, id));
     (parts.unwrap(), pages)
@@ -83,11 +83,12 @@ fn pages_to_open(path: &Path, id: &str) -> (SnapshotParts, i64) {
 
 /// The settings and standing a chat's screen draws from its opening history.
 /// The menu's lists are left out: they are the running provider's, kept in
-/// memory by the actor and never read from the history.
+/// memory by the actor and never read from the history. So is the status, which
+/// is what is true now.
 fn drawn(view: &serde_json::Value) -> serde_json::Value {
     json!({
         "permissionMode": view["permissionMode"], "model": view["model"], "effort": view["effort"],
-        "state": view["state"], "context": view["context"], "cost": view["cost"],
+        "context": view["context"], "cost": view["cost"],
         "todos": view["todos"], "thinkingTokens": view["thinkingTokens"],
     })
 }

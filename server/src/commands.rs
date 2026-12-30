@@ -114,6 +114,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(WORKERS, "tool worker list", "", "List this orchestrator's workers", "atelier tool worker list", "read"),
     agent(WORKERS, "tool worker read", "ID [--all]", "Read a worker chat's latest turn", "atelier tool worker read chat-2", "read"),
     agent(WORKERS, "tool worker stop", "ID", "Stop a worker chat's turn", "atelier tool worker stop chat-2", "run"),
+    agent(WORKERS, "tool worker close", "ID", "Close a worker chat and end its process", "atelier tool worker close chat-2", "run"),
     agent(LEDGER, "tool ledger topic create", "SLUG --name NAME [--summary TEXT]", "Create a ledger topic for an area of work", "atelier tool ledger topic create tiles --name \"Tile lookup speed\"", "write"),
     agent(LEDGER, "tool ledger topic list", "", "List this project's ledger topics", "atelier tool ledger topic list", "read"),
     agent(LEDGER, "tool ledger attach", "SLUG", "Attach this chat to a ledger topic", "atelier tool ledger attach tiles", "write"),

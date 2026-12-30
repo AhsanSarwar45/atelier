@@ -151,6 +151,7 @@ impl CliAdapter for Claude {
         Controls {
             steer: Support::Yes(&Steer::Method("_session/steering")),
             stop_main: Support::Yes(&()),
+            stop_all: Support::Yes(&()),
             stop_subagent: Support::Yes(&StopSubagent::Asked),
             context_breakdown: Support::Yes(&ContextBreakdown::Asked(context::window_now)),
             always_allow: Support::Yes(&AlwaysAllow::Offered),

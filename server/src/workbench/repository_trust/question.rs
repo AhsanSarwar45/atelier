@@ -106,18 +106,17 @@ impl Asking {
                 self.chat.resolved(ask_id, chosen).await?;
                 let name = self.chat.cli.about().name;
                 append_notice(&self.chat.database, &self.chat.session_id, &format!("{name} was not started. To be asked again, send a message.")).await?;
-                self.end("stopped", "Stopped").await?;
+                self.end().await?;
                 Ok(json!({"ok":true,"detached":true}))
             }
             _ => Err(format!("unknown answer {chosen}")),
         }
     }
 
-    async fn end(&mut self, state: &str, label: &str) -> Result<(), String> {
+    async fn end(&mut self) -> Result<(), String> {
         *self.chat.standing.lock().await = Standing::Written;
         self.stage = Stage::Ended;
-        self.chat.keep_the_messages().await?;
-        append_state(&self.chat.database, &self.chat.session_id, state, label).await
+        self.chat.keep_the_messages().await
     }
 
     async fn run(&mut self, command: &Command) -> Result<Value, String> {
@@ -136,12 +135,13 @@ impl Asking {
                 | CommandKind::SessionCollaborationMode
                 | CommandKind::SessionConfigOption,
             ) => WorkbenchRegistry::pin_saved_session(&self.chat.database, command).await,
+            // Nothing runs that could be kept.
             (_, CommandKind::SessionStop) => {
-                self.end("stopped", "Stopped").await?;
+                self.end().await?;
                 Ok(json!({"ok":true,"detached":true}))
             }
             (_, CommandKind::SessionClose) => {
-                self.end("dormant", "Asleep").await?;
+                self.end().await?;
                 Ok(json!({"ok":true}))
             }
             (Stage::Ended, _) => Ok(json!({"detached":true, "unread":true})),

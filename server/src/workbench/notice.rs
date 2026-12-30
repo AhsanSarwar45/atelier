@@ -226,6 +226,21 @@ fn nameable(projects: &Database, include_test: bool) -> Result<HashMap<String, S
         .collect())
 }
 
+/// What there is to say of a chat now: that it asks something, or what its
+/// last turn came to, which stays news after the chat is closed. Nothing while
+/// it works.
+fn news(session: &Session, notice: Option<&crate::workbench::store::Notice>) -> Option<String> {
+    let state = session.state.as_str();
+    if waits_on_you(state) || is_an_update(state) {
+        return Some(state.to_string());
+    }
+    if crate::workbench::status::is_active(state) {
+        return None;
+    }
+    let outcome = notice?.since_state.clone()?;
+    (outcome == "errored" || is_an_update(&outcome)).then_some(outcome)
+}
+
 /// Everything worth saying right now, with what the user has already read
 /// taken out.
 ///
@@ -249,26 +264,21 @@ pub async fn worth_saying(
     let ids: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
 
     let mut rows: Vec<Row> = sessions
-        .iter().filter(|&session| worth_announcing(&session.state)).filter(|&session| {
-            notices
-                .get(&session.id)
-                .and_then(|notice| notice.read_state.as_deref())
-                != Some(session.state.as_str())
-        }).cloned()
+        .iter()
+        .cloned()
         .filter_map(|session| {
+            let notice = notices.get(&session.id);
+            let state = news(&session, notice)
+                .filter(|state| notice.and_then(|notice| notice.read_state.as_ref()) != Some(state))?;
             let project_name = names.get(&session.project_id)?.clone();
             let ask = asks.get(session.id.as_str()).copied();
-            let kind = chat_kind(listener(&session, |id| ids.contains(id)), &session.state, ask)?.to_string();
-            let at = appeared(
-                notices.get(&session.id),
-                &session.state,
-                &session.last_active_at,
-            );
+            let kind = chat_kind(listener(&session, |id| ids.contains(id)), &state, ask)?.to_string();
+            let at = appeared(notice, &state, &session.last_active_at);
             Some(Row {
                 at,
                 href: chat_href(&session.project_id, &session.id),
-                needs_action: waits_on_you(&session.state),
-                says: wording(&session.state, ask).to_string(),
+                needs_action: waits_on_you(&state),
+                says: wording(&state, ask).to_string(),
                 kind,
                 name: crate::workbench::chat_name::name_session(&session),
                 key: session.id.clone(),
@@ -276,7 +286,7 @@ pub async fn worth_saying(
                 id: session.id,
                 project_id: session.project_id,
                 project_name,
-                state: session.state,
+                state,
                 silent: false,
             })
         })
@@ -595,7 +605,7 @@ mod tests {
         let project = a_project(&projects, "keystone", false);
 
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "errored")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "errored")).await;
 
         let first = worth_pushing(&board, &projects, "chat-1", "errored").await.unwrap();
         assert!(first.is_some(), "a chat that stopped with an error was never announced");
@@ -633,7 +643,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "errored")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "errored")).await;
 
         board
             .mark_read(vec![("chat-1".into(), "errored".into())], WHEN.into())
@@ -652,8 +662,7 @@ mod tests {
     /// One turn as a provider reports it: the chat works, then it is idle.
     async fn moves(board: &ChatDb, states: &[&str]) {
         for state in states {
-            let patch = crate::workbench::store::SessionPatch { state: Some((*state).to_string()), ..Default::default() };
-            board.update_session("chat-1".into(), patch, None).await.unwrap();
+            board.becomes("chat-1", state).await;
         }
     }
 
@@ -665,7 +674,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "starting")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "starting")).await;
         moves(&board, &["idle"]).await;
 
         for reply in 1..=3 {
@@ -689,7 +698,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "thinking")).await;
         moves(&board, &["idle"]).await;
         board.mark_read(vec![("chat-1".into(), "idle".into())], WHEN.into()).await.unwrap();
         assert!(worth_saying(&board, &projects, false).await.unwrap().is_empty(), "a reply already read stayed in the tray");
@@ -707,7 +716,7 @@ mod tests {
             let projects = Database::new_in_memory().unwrap();
             let project = a_project(&projects, "keystone", false);
             let board = a_board(directory.path());
-            board.create_session(a_chat("chat-1", &project, before[0])).await.unwrap();
+            board.create_as_it_is(a_chat("chat-1", &project, before[0])).await;
             moves(&board, &before[1..]).await;
             moves(&board, &["idle"]).await;
 
@@ -732,7 +741,7 @@ mod tests {
             let projects = Database::new_in_memory().unwrap();
             let project = a_project(&projects, "keystone", false);
             let board = a_board(directory.path());
-            board.create_session(a_chat("chat-1", &project, before)).await.unwrap();
+            board.create_as_it_is(a_chat("chat-1", &project, before)).await;
             let mut turn = crate::workbench::acp::normalize::AcpNormalizer::default();
             turn.finish_turn("chat-1", "claude", &serde_json::json!({"stopReason":"cancelled"}));
             let facts = turn.runtime_facts(true, false, &Default::default());
@@ -757,7 +766,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "starting")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "starting")).await;
         moves(&board, &["errored"]).await;
         assert!(worth_pushing(&board, &projects, "chat-1", "errored").await.unwrap().is_some());
     }
@@ -775,9 +784,9 @@ mod tests {
         projects.archive_project(&archived).unwrap();
         let fixture = a_project(&projects, "fixture", true);
 
-        board.create_session(a_chat("orphan", "a-project-deleted-long-ago", "errored")).await.unwrap();
-        board.create_session(a_chat("shelved", &archived, "errored")).await.unwrap();
-        board.create_session(a_chat("in-a-fixture", &fixture, "errored")).await.unwrap();
+        board.create_as_it_is(a_chat("orphan", "a-project-deleted-long-ago", "errored")).await;
+        board.create_as_it_is(a_chat("shelved", &archived, "errored")).await;
+        board.create_as_it_is(a_chat("in-a-fixture", &fixture, "errored")).await;
 
         for chat in ["orphan", "shelved", "in-a-fixture"] {
             assert!(
@@ -798,7 +807,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "thinking")).await;
 
         assert!(
             worth_pushing(&board, &projects, "chat-1", "thinking").await.unwrap().is_none(),
@@ -824,21 +833,9 @@ mod tests {
         let board = a_board(directory.path());
         // Working, so there is nothing to say and nothing to time yet.
         board
-            .create_session(a_chat("chat-1", &project, "streaming"))
-            .await
-            .unwrap();
+            .create_as_it_is(a_chat("chat-1", &project, "streaming")).await;
 
-        board
-            .update_session(
-                "chat-1".to_string(),
-                crate::workbench::store::SessionPatch {
-                    state: Some("errored".to_string()),
-                    ..Default::default()
-                },
-                None,
-            )
-            .await
-            .unwrap();
+        board.becomes("chat-1", "errored").await;
 
         let rows = worth_saying(&board, &projects, false).await.unwrap();
         let recorded = board.notices().await.unwrap()["chat-1"]
@@ -863,9 +860,7 @@ mod tests {
         // Straight into the database in the state it is in, the way a chat
         // that stopped before this column existed sits there now.
         board
-            .create_session(a_chat("chat-1", &project, "errored"))
-            .await
-            .unwrap();
+            .create_as_it_is(a_chat("chat-1", &project, "errored")).await;
 
         let rows = worth_saying(&board, &projects, false).await.unwrap();
         assert_eq!(rows[0].at, "2026-01-01T00:00:00Z");
@@ -878,7 +873,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "waiting_permission")).await;
 
         let row = worth_pushing(&board, &projects, "chat-1", "waiting_permission")
             .await
@@ -899,7 +894,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "waiting_permission")).await;
         let asked = serde_json::json!({
             "type": "ask.permission", "sessionId": "chat-1", "seq": 0, "at": WHEN, "askId": "ask-1",
             "toolName": "Bash", "title": "rm -rf build", "input": {}, "options": [],
@@ -923,7 +918,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "waiting_permission")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "waiting_permission")).await;
         let asked = serde_json::json!({
             "type": "question.requested", "sessionId": "chat-1", "seq": 0, "at": WHEN, "requestId": "question-1", "blocking": true,
             "questions": [{"id": "db", "header": "Database", "prompt": "Which database?", "selection": "single", "options": [], "allowCustom": true, "secret": false}],
@@ -935,8 +930,7 @@ mod tests {
         assert_eq!(rows[0].item, None);
 
         for ended in ["dormant", "stopped", "errored"] {
-            let state = crate::workbench::store::SessionPatch { state: Some(ended.into()), ..Default::default() };
-            board.update_session("chat-1".into(), state, None).await.unwrap();
+            board.becomes("chat-1", ended).await;
             let rows = worth_saying(&board, &projects, false).await.unwrap();
             let said: Vec<_> = rows.iter().filter(|row| row.item.is_some()).map(|row| (row.says.as_str(), row.name.as_str())).collect();
             assert_eq!(said, [("Which database?", "Chat chat-1")], "{ended}");
@@ -1000,7 +994,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "thinking")).await;
         one_of_each_waiting(&board, &project).await;
 
         let rows = worth_saying(&board, &projects, false).await.unwrap();
@@ -1043,7 +1037,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "errored")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "errored")).await;
         one_of_each_waiting(&board, &project).await;
 
         let review = format!("review:{project}:1:3");
@@ -1083,7 +1077,7 @@ mod tests {
         let projects = Database::new_in_memory().unwrap();
         let project = a_project(&projects, "keystone", false);
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "thinking")).await;
         one_of_each_waiting(&board, &project).await;
 
         let first = waiting_worth_pushing(&board, &projects).await.unwrap();
@@ -1130,7 +1124,7 @@ mod tests {
         let project = a_project(&projects, "keystone", false);
         projects.archive_project(&project).unwrap();
         let board = a_board(directory.path());
-        board.create_session(a_chat("chat-1", &project, "thinking")).await.unwrap();
+        board.create_as_it_is(a_chat("chat-1", &project, "thinking")).await;
         one_of_each_waiting(&board, &project).await;
 
         assert!(worth_saying(&board, &projects, false).await.unwrap().is_empty());
