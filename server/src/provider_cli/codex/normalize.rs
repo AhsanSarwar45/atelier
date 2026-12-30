@@ -616,12 +616,8 @@ impl CodexNormalizer {
             parent.as_deref(),
             false,
         ));
-        if ok && matches!(kind, "imageView" | "imageGeneration") {
-            let path = if kind == "imageGeneration" {
-                item["savedPath"].as_str()
-            } else {
-                item["path"].as_str()
-            };
+        if ok && kind == "imageGeneration" {
+            let path = item["savedPath"].as_str();
             if let Some(image) = path.and_then(|path| local_image(Path::new(path))) {
                 let message_id = format!("{id}:image");
                 self.open_message(&message_id, "assistant", actor_agent_id, events);

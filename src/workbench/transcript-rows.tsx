@@ -30,6 +30,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
+import { attachmentSrc } from "@/workbench/attachment-store";
 import { automatedBody } from '@/workbench/automated-body';
 import { comparisonSpecs } from '@/workbench/chat-media';
 import type { Doing } from '@/workbench/chat-state';
@@ -495,6 +496,7 @@ export const ToolRow = memo(function ToolRow({
   const words = says ?? item.title;
   const [, verb, edited] = /^([A-Z][a-z]+)\s+(.+)$/.exec(words) ?? ['', 'Changed', words];
 
+  const images = item.images?.length ? item.images : item.media?.filter(file => file.mime.startsWith('image/')) ?? [];
   return (
     <div
       data-testid={nested ? 'subagent-tool-row' : 'tool-row'}
@@ -606,11 +608,15 @@ export const ToolRow = memo(function ToolRow({
           the row rather than behind its click: a screenshot IS the answer, and
           an answer nobody can see without knowing to open the row is the
           failure this replaced (bw-t26l.20). */}
-      {item.images && item.images.length > 0 && (
+      {images.length > 0 && (
         <div className="pt-1">
-          <AttachmentGrid files={shownFrom('assistant', item.images)} onLook={onLook} />
+          <AttachmentGrid files={shownFrom('assistant', images)} onLook={onLook} />
         </div>
       )}
+      {item.media?.filter(file => file.mime.startsWith('video/')).map(file => (
+        <video key={attachmentSrc(file)} src={attachmentSrc(file)} controls preload="metadata"
+          aria-label={file.alt} className="mt-1 max-h-[60vh] w-full rounded-md bg-black" />
+      ))}
     </div>
   );
 });
