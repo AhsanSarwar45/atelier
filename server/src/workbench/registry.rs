@@ -1222,14 +1222,6 @@ impl WorkbenchRegistry {
         let _ = self.execute(&command).await;
     }
 
-    /// Opening is only a read operation. If this process already owns the
-    /// conversation, its driver and durable state are the source of truth;
-    /// asking the provider factory to "open" it would incorrectly demote the
-    /// live row to dormant and race a second driver against the first one.
-    ///
-    /// Two chats have no driver and nothing to start: a local one that waits
-    /// for its model, and one made on a stopped account. Both are answered as
-    /// they are saved.
     /// A new chat on an account stopped at its stop level (`usage_stop`) is
     /// made without its agent: the user can open it and write in it, and it
     /// says why nothing can be sent. Its first message once the stop lifts
@@ -1267,6 +1259,14 @@ impl WorkbenchRegistry {
         Ok(Some(launched.reply))
     }
 
+    /// Opening is only a read operation. If this process already owns the
+    /// conversation, its driver and durable state are the source of truth;
+    /// asking the provider factory to "open" it would incorrectly demote the
+    /// live row to dormant and race a second driver against the first one.
+    ///
+    /// Two chats have no driver and nothing to start: a local one that waits
+    /// for its model, and one made on a stopped account. Both are answered as
+    /// they are saved.
     async fn already_live_open(&self, command: &Command) -> Result<Option<Value>, String> {
         let mut session = None;
         if let Some(id) = command.fields.get("sessionId").and_then(Value::as_str) {
