@@ -7,7 +7,6 @@ on:
   push:
     branches:
       - main
-      - task/132-cut-a-release-from-29-minutes
     paths:
       - 'server/Cargo.*'
       - 'speech/**'
