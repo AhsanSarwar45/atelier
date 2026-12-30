@@ -764,7 +764,7 @@ impl Store {
         // and the spend totals still count it.
         for table in [
             "message", "queued_message", "transcript_item", "transcript_projection", "transcript_agent", "pending_delta",
-            "removed_item",
+            "removed_item", "merge_request",
         ] {
             transaction.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
         }
@@ -4380,6 +4380,8 @@ fn reconcile_capabilities(transaction: &Transaction<'_>) -> rusqlite::Result<()>
     // What the user has read and a device been told of what waits on them
     // besides a chat's own question (`waiting.rs`).
     super::waiting::ensure_schema(transaction)?;
+    // Chats that ask to merge over uncommitted changes (`merge_request.rs`).
+    super::merge_request::ensure_schema(transaction)?;
     // Each item's way through a workflow (`workflows.rs`).
     super::workflows::ensure_schema(transaction)?;
     // The repositories an agent may start in (`repository_trust.rs`).

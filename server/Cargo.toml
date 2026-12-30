@@ -34,7 +34,7 @@ toml_edit = "0.22"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 # `interpolate-folder-path` lets the screens be embedded from `$OUT_DIR`, where
-# `build.rs` has already gzipped them (see `serve_static` in `app.rs`).
+# `build.rs` has already gzipped them (see `screens.rs`).
 rust-embed = { version = "8", features = ["include-exclude", "debug-embed", "interpolate-folder-path"] }
 open = "5"
 mime_guess = "2"
@@ -146,10 +146,10 @@ rusqlite = { version = "0.31", features = ["bundled", "hooks"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 
 # The installed program is the one a person downloads and keeps running, so it
-# is built for size and speed together: one codegen unit and whole-program LTO
-# let the optimiser see across crates, and symbols are left out of the file
-# (bw-fbzd.3). Panics still unwind, so one failed request does not take the
-# server down with it.
+# is fully optimised and carries no symbols. Whole-program LTO with one codegen
+# unit made the file a third smaller, but took 394 s instead of 158 s to compile
+# on four cores, which every release waited for. Panics still unwind, so one
+# failed request does not take the server down with it.
 # Line tables keep a panic's file and line; full debug info made every test
 # program about 325 MB and cost a gigabyte to link (bw-tj2a.2).
 [profile.dev]
@@ -163,6 +163,6 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "off"
+codegen-units = 16
 strip = "symbols"

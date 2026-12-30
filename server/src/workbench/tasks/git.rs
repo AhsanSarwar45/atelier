@@ -315,7 +315,26 @@ pub async fn merge_facts(cwd: &Path, named: Option<&str>) -> MergeFacts {
 
 /// What a bare `@merge` tells the agent.
 pub fn merge_instructions(facts: &MergeFacts) -> String {
-    merge_steps("@merge — The user asks you to merge this chat's branch into the base branch.", facts, false)
+    merge_steps(MERGE_MENTION, facts, false)
+}
+
+const MERGE_MENTION: &str = "@merge — The user asks you to merge this chat's branch into the base branch.";
+
+/// What `@merge` tells the agent while the user is asked to allow the merge
+/// (`merge_request.rs`).
+pub fn merge_awaits_permission(facts: &MergeFacts) -> String {
+    format!(
+        "{MERGE_MENTION} The checkout of {base} at {checkout} has uncommitted changes, so Atelier is asking the user for permission: \
+         **Allow merge** and **Deny** are above the composer now. Do not merge yet, and do not touch those changes. \
+         Tell the user in one line to select Allow merge, then end your turn. If they allow it, the merge steps arrive as your next message.",
+        base = facts.base.as_deref().unwrap_or("the base branch"),
+        checkout = facts.base_checkout.as_deref().unwrap_or("its folder"),
+    )
+}
+
+/// What the agent is told once the user allowed the merge `@merge` asked for.
+pub fn merge_allowed(facts: &MergeFacts) -> String {
+    merge_steps("The user selected Allow merge. Merge this chat's branch into the base branch.", facts, true)
 }
 
 /// What git says about the chat's folder and the steps to merge its branch

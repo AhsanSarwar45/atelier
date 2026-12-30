@@ -4015,9 +4015,16 @@ impl AcpDriver {
     /// What the chats, skills, diffs and tasks a message names are, looked up
     /// now (`references.rs`). Chats come from this app's own store; diffs from
     /// git in the chat's own checkout.
-    async fn references_block(&self, text: &str) -> Option<String> {
+    ///
+    /// `from` is who sent it, when not the user. A notice of Atelier's own may
+    /// quote `@merge`, such as in a task's title, without anyone asking for a
+    /// merge; only the user's words and requests passed on to the chat do.
+    async fn references_block(&self, text: &str, from: &Value) -> Option<String> {
         use crate::workbench::references::{self, Kind, Looked};
-        let found = references::find(text);
+        let mut found = references::find(text);
+        if from.is_object() && from["asks"] != true {
+            found.retain(|reference| reference.kind != Kind::Merge);
+        }
         if found.iter().all(|reference| reference.run) {
             return None;
         }
@@ -4091,10 +4098,15 @@ impl AcpDriver {
         if found.iter().any(|reference| reference.kind == Kind::Audit && !reference.run) {
             looked.audit_slugs = references::audit_slugs(text);
         }
-        if found.iter().any(|reference| reference.kind == Kind::Merge && !reference.run) {
-            let named = crate::workbench::tasks::switch::merge_branch_for(Path::new(&self.session.project_path));
-            let facts = crate::workbench::tasks::git::merge_facts(Path::new(&self.session.cwd), named.as_deref()).await;
-            looked.merge = Some(crate::workbench::tasks::git::merge_instructions(&facts));
+        // Where tasks are off `@merge` is plain words (`references::block`).
+        if !self.shared_library.tasks_off && found.iter().any(|reference| reference.kind == Kind::Merge && !reference.run) {
+            let session = &self.session;
+            looked.merge = Some(
+                crate::workbench::merge_request::mentioned(
+                    &self.database, &session.id, &session.project_id, Path::new(&session.project_path), Path::new(&session.cwd),
+                )
+                .await,
+            );
         }
         references::block(&found, &looked, &self.shared_library)
     }
@@ -4118,7 +4130,7 @@ impl AcpDriver {
                     content.push(ContentBlock::Text(TextContent::new(block)));
                 }
                 if !native_command {
-                    if let Some(block) = self.references_block(typed).await {
+                    if let Some(block) = self.references_block(typed, command.at("from")).await {
                         content.push(ContentBlock::Text(TextContent::new(block)));
                     }
                     if let Some(block) = team_notes_block(command) {

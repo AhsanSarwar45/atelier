@@ -9,6 +9,7 @@
   "items": [
     { "key": "review:p1:11:3", "kind": "review", "importance": "important", "task": 11, "title": "Tidy settings", "says": "#11 is ready for review", "answers": ["Approve", "Reopen"] },
     { "key": "merge:p1:15:request-1", "kind": "merge", "importance": "blocking", "task": 15, "title": "Tidy settings", "says": "#15 needs permission to merge", "answers": ["Allow merge"] },
+    { "key": "merge:s1:request-2", "kind": "merge", "importance": "blocking", "title": "Tidy settings", "says": "Merge into main needs permission", "answers": ["Allow merge", "Deny"], "merge": { "id": "request-2", "branch": "main" } },
     { "key": "proposal:p1:4", "kind": "proposal", "importance": "blocking", "proposal": 4, "title": "Search filters", "says": "Proposal: Search filters", "answers": ["Create task", "Work without a task", "Request changes", "Cancel"] },
     { "key": "permission:s1:ask-1", "kind": "permission", "importance": "blocking", "title": "Bash", "says": "Allow Bash?", "answers": ["Allow once", "Reject"],
       "ask": { "kind": "ask", "id": "ask-1", "toolName": "Bash", "title": "rm -rf build", "options": [{ "id": "allow-once", "label": "Allow once", "kind": "allow_once" }, { "id": "reject", "label": "Reject", "kind": "reject_once" }], "chosen": null, "parentId": null, "askedBy": null } },

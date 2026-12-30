@@ -110,6 +110,12 @@ conflicts and re-run the tests.
   again and sends the assigned chat instructions to preserve the edits,
   merge locally, restore any saved changes and verify them. The task stays
   open until Git confirms the merge.
+- **Uncommitted changes and `@merge`.** `@merge` asks the same way, with or
+  without a task: the chat gets a pin with **Allow merge** and **Deny**, and
+  its agent is told to wait. Allow merge covers one merge of that branch into
+  that target checkout. Atelier checks the request again, then sends the
+  agent the same instructions. If the branch or checkout changed, the request
+  ends and `@merge` has to be sent again.
 - **Rules.** The Tasks rules chats receive name Require merge and the target
   branch, and no longer leave merging to the user.
 - Tasks without commits are not affected.
@@ -726,8 +732,11 @@ merge), whether or not Require merge is on. Without one it is the branch
   fast-forward the base (`git -C <base checkout> merge --ff-only <branch>`,
   or `git fetch . <branch>:<base>` when the base is not checked out), never
   push, and report where the base now points. If the folder is not a repository, has no base branch, is on a
-  detached HEAD or on the base itself, or the base checkout has uncommitted
-  changes, it says so and tells the agent to stop and tell the user.
+  detached HEAD or on the base itself, it says so and tells the agent to stop
+  and tell the user. If the base checkout has uncommitted changes, the user is
+  asked for permission first ("Uncommitted changes and `@merge`" above). Only
+  the user's message, or a request passed on to the chat, is read this way: a
+  notice Atelier sends that quotes `@merge` asks for nothing.
 
 ## Types
 

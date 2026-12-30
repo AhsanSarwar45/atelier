@@ -32,6 +32,7 @@
     { "type": "ask.answer", "sessionId": "session-1", "askId": "ask-1", "optionId": "once", "value": "yes" },
     { "type": "question.answer", "sessionId": "session-1", "requestId": "question-1", "response": { "answers": [{ "questionId": "field-1", "optionIds": ["choice-1"], "customText": "note" }] } },
     { "type": "plan.respond", "sessionId": "session-1", "proposalId": "plan-1", "response": { "actionId": "approve", "feedback": "go" } },
+    { "type": "merge.answer", "sessionId": "session-1", "requestId": "request-1", "allow": true },
     { "type": "session.stop", "sessionId": "session-1", "retractMessageId": "message-1" },
     { "type": "session.close", "sessionId": "session-1" },
     { "type": "session.delete", "sessionId": "session-1" },

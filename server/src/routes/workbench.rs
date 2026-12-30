@@ -3216,6 +3216,9 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         },
         _ => false,
     };
+    if command.kind == CommandKind::MergeAnswer {
+        return answer_merge(state, &command).await;
+    }
     let reply = execute_for_owner(state, &command).await?;
     if command.kind == CommandKind::ProviderSettingsWrite {
         // A setting may say what the account can spend.
@@ -3244,6 +3247,21 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         state.publish_external_sessions().await;
     }
     Ok(reply)
+}
+
+/// The user's Allow merge or Deny for a chat's own merge request. Allowed, the
+/// chat is sent the merge steps, as a task's chat is (`tasks::owner_prompt`).
+async fn answer_merge(state: &WorkbenchState, command: &Command) -> Result<Value, String> {
+    let field = |name: &str| command.fields.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"));
+    let session = field("sessionId")?.to_string();
+    let allow = command.fields.get("allow").and_then(Value::as_bool).ok_or("allow is required")?;
+    let steps = crate::workbench::merge_request::answer(state.database(), &session, field("requestId")?, allow).await?;
+    if let Some((steps, base)) = steps {
+        let from = tell::from("task", format!("You allowed the merge into {base}"));
+        let telling = state.clone();
+        tokio::spawn(async move { tell::tell_chat(&telling, &session, steps, from, tell::When::AfterToolCall).await });
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// Start a chat for a worker or a workflow, which nobody has open. One whose

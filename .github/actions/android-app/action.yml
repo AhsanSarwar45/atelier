@@ -1,0 +1,43 @@
+name: Android app
+description: Puts the signed app at public/atelier.apk. It is built only when its sources changed.
+inputs:
+  keystore-base64:
+    required: true
+  keystore-password:
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore the Android app
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: public/atelier.apk
+        key: release-android-${{ hashFiles('android/**', 'scripts/android.sh', 'src/workbench/android-app.ts', '.github/actions/android-app/action.yml') }}
+
+    - name: Setup Java
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Build the Android app
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+      run: scripts/android.sh apk
+
+    - name: Check the Android app
+      shell: bash
+      run: android/check-apk.sh public/atelier.apk
+
+    # A cache saved by a tag's run is visible to that tag only.
+    - name: Save the Android app
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+      uses: actions/cache/save@v6
+      with:
+        path: public/atelier.apk
+        key: ${{ steps.cache.outputs.cache-primary-key }}
