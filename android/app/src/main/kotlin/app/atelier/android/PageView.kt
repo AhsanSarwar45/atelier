@@ -3,11 +3,17 @@ package app.atelier.android
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ActionMode
+import android.view.InputDevice
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
+
+/** How long a finger is down in a tap. */
+private const val TAP_MILLIS = 20L
 
 /** What the page can do with the text selected in it, beside what Android can. */
 enum class SelectionAction(val key: String, val id: Int, val title: Int) {
@@ -34,6 +40,31 @@ class PageView(context: Context, private val chosen: (SelectionAction) -> Unit) 
 
     override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
         super.startActionMode(WithActions(callback), type)
+
+    /**
+     * Taps the page, at a part of its width and height from 0 to 1.
+     *
+     * After Select all the page changes the selection to one message, which hides
+     * the handles and the menu. The web view shows them when that text is tapped.
+     */
+    fun tap(x: Double, y: Double) {
+        val now = SystemClock.uptimeMillis()
+        val down = now - TAP_MILLIS
+        val finger = arrayOf(MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_FINGER })
+        val place = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                this.x = (x * width).toFloat()
+                this.y = (y * height).toFloat()
+                pressure = 1f
+                size = 1f
+            },
+        )
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to now)) {
+            val event = MotionEvent.obtain(down, time, action, 1, finger, place, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
 
     private inner class WithActions(private val browser: ActionMode.Callback) : ActionMode.Callback2() {
         override fun onCreateActionMode(mode: ActionMode, items: Menu): Boolean {

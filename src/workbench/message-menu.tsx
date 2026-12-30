@@ -225,6 +225,7 @@ function useActions({ at, name, items }: {
   const read = useCallback(() => (ref.current ? selectedIn(ref.current) : NOTHING_SELECTED), []);
   const quote = useContext(MessageRepliesContext)?.quote;
   useEffect(() => offerForSelection({
+    box: () => ref.current,
     selects: (range) => Boolean(ref.current && rangeWithin(ref.current, range)),
     markdown: () => read().markdown,
     quote,

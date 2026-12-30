@@ -52,6 +52,8 @@ export type AndroidAppMessage =
   | { type: 'left'; side: AppSide; href: string }
   /** What the text selection menu offers beside Android's own items. */
   | { type: 'selection'; actions: SelectionAction[] }
+  /** Asks for a tap on the page, at a part of its width and height from 0 to 1. */
+  | { type: 'tap'; x: number; y: number }
   /** Text for the clipboard. `html` is for an app that pastes formatted text. */
   | { type: 'copy'; text: string; html?: string }
   | { type: 'download'; url: string; name: string };
