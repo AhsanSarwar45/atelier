@@ -215,8 +215,23 @@ test('a chat works, asks, plans and stops when the balance is used up', async ({
     const [words, row] = await pin.getByTestId('pin-actions').evaluate((answers) => [
       (answers.previousElementSibling as HTMLElement).offsetWidth, (answers.parentElement as HTMLElement).offsetWidth]);
     expect(words, `${words} of ${row} px`).toBeGreaterThan(row * 0.3);
-    await expect(permission).toContainText('Always allow with full access in this project: echo');
+    // Every answer is a button of one line, however long the command is.
+    const answersFit = async (where: string) => {
+      for (const [card, place] of [[permission, 'card'], [pin, 'pin']] as const) {
+        const sizes = await card.locator('[data-ask-kind]').evaluateAll((all) =>
+          all.map((one) => ({ says: one.textContent, height: one.clientHeight, width: one.clientWidth })));
+        expect(sizes.map((one) => one.says), `${place}, ${where}`).toEqual(['Allow once', 'Always allow this command', 'Reject']);
+        for (const one of sizes) expect(one.height <= 40 && one.width <= 240, `${place}, ${where}: ${JSON.stringify(one)}`).toBe(true);
+      }
+    };
+    await answersFit('desktop');
     await shoot(page, 'permission');
+    await permission.locator('[data-ask-kind="allow_always"]').hover();
+    await expect(page.getByRole('tooltip')).toContainText('In this project, with full access');
+    await shoot(page, 'permission-tooltip');
+    await page.mouse.move(0, 0);
+    await page.setViewportSize(PHONE);
+    await answersFit('phone');
     await shootOnPhone(page, 'permission-phone');
     await permission.getByTestId('permission-allow').click();
     await expect(transcript(page)).toContainText('I tried.', { timeout: 30_000 });
@@ -369,6 +384,8 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await shootOnPhone(page, 'accounts-phone', async () => {
     const line = page.getByTestId('account-standing-deepseek-system');
     await expect(line).toHaveText('Signed in with API key ending in cdef');
+    // The page keeps its desktop menu for a frame after the window narrows.
+    await expect.poll(() => line.evaluate((shown) => shown.clientWidth), { message: 'the phone layout is drawn' }).toBeGreaterThan(100);
     expect(await line.evaluate((shown) => shown.scrollWidth <= shown.clientWidth), 'the line is not cut off').toBe(true);
   });
 

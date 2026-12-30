@@ -1464,7 +1464,7 @@ async fn permission(
     let rule = broker.rules.as_ref().filter(|_| plan.is_none() && allowed.is_some()).and_then(|rules| rules.of.rule(&raw["toolCall"]));
     if let Some(rule) = rule.as_ref().filter(|_| options.iter().all(|option| option["kind"] != "allow_always")) {
         let after = options.iter().position(|option| option["id"] == json!(allowed)).map_or(0, |at| at + 1);
-        options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {}", rule.says), "kind":"allow_always"}));
+        options.insert(after, json!({"id":ALWAYS, "label":format!("Always allow {}", rule.says), "description":rule.covers, "kind":"allow_always"}));
     }
     // An agent that keeps such a rule itself does not mention the call again.
     let made = rule.as_ref().is_some_and(|rule| broker.rules.as_ref().is_some_and(|rules| rules.allows(rule)));
@@ -5802,7 +5802,7 @@ mod tests {
     impl KeptRules for Notebook {
         fn rule(&self, call: &Value) -> Option<Rule> {
             let command = call["rawInput"]["command"].as_str()?;
-            Some(Rule { says: format!("{command} here"), kept: format!("run {command}") })
+            Some(Rule { says: "this command", covers: format!("{command} here"), kept: format!("run {command}") })
         }
 
         fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
@@ -5840,7 +5840,7 @@ mod tests {
 
         let first = ask("call-1", "ls").await.unwrap();
         let options = events(EventKind::AskPermission).await[0]["options"].clone();
-        assert_eq!(options[1], json!({"id":ALWAYS, "label":"Always allow ls here", "kind":"allow_always"}), "{options}");
+        assert_eq!(options[1], json!({"id":ALWAYS, "label":"Always allow this command", "description":"ls here", "kind":"allow_always"}), "{options}");
         broker.answer("call-1", ALWAYS).await.unwrap();
         assert_eq!(chosen(first.await.unwrap()), "allow", "the agent was given an answer it did not offer");
         assert_eq!(std::fs::read_to_string(account.join("rules")).unwrap(), "run ls", "later chats do not have the rule");

@@ -91,6 +91,14 @@ function Settled({ answered, title, toolName, at }: { answered: string; title: s
   );
 }
 
+/** A longer answer may not fit its button. */
+const LONGEST_LABEL = 80;
+
+/** What an answer's button leaves out: how far it reaches, or the end of a long label. */
+function reach({ label, description = label.length > LONGEST_LABEL ? label : undefined }: AskOption) {
+  return description && <span className="line-clamp-6 [overflow-wrap:anywhere]">{description}</span>;
+}
+
 /** Sends a card's answer. A failure is kept until the next attempt. */
 function useAnswer() {
   const [sending, setSending] = useState(false);
@@ -254,31 +262,32 @@ export const PermissionCard = memo(function PermissionCard({
     </p>
   );
   const buttons = options.map((o) => (
-    <Button
-      key={o.id}
-      size="sm"
-      // An answer can name the whole command it always allows. The card shows
-      // that command in full, so the button stops at two lines of it.
-      autoHeight
-      className="max-w-full whitespace-normal py-1 text-left"
-      // The refusal is drawn as the quiet one. Asking whether the kind
-      // was "deny" was asking about a word ACP does not use, so on every
-      // real card the No button came out styled exactly like the Yes
-      // beside it — the two answers to the question offered with equal
-      // weight (bw-t26l.20).
-      variant={refuses(o.kind) ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'primary'}
-      disabled={sending}
-      data-testid={`permission-${o.id}`}
-      // The option's id is the agent's own word — one says "allow-once",
-      // another says something else — while its ACP
-      // kind is the protocol's, and the same for every agent. Both are on
-      // the button so anything looking for "the one that allows" can ask
-      // for the kind rather than guess at a vocabulary (bw-t26l.20).
-      data-ask-kind={o.kind}
-      onClick={() => send({ type: 'ask.answer', sessionId, askId, optionId: o.id })}
-    >
-      <span className="line-clamp-2 [overflow-wrap:anywhere]">{o.label}</span>
-    </Button>
+    <Tooltip key={o.id} label={reach(o)}>
+      <Button
+        size="sm"
+        // An agent's own answer can name a whole command. The card shows that
+        // command in full, so the button stays a button: two short lines at most.
+        autoHeight
+        className="max-w-[min(20rem,100%)] whitespace-normal py-1 text-left"
+        // The refusal is drawn as the quiet one. Asking whether the kind
+        // was "deny" was asking about a word ACP does not use, so on every
+        // real card the No button came out styled exactly like the Yes
+        // beside it — the two answers to the question offered with equal
+        // weight (bw-t26l.20).
+        variant={refuses(o.kind) ? 'outline' : o.kind === 'allow_always' ? 'secondary' : 'primary'}
+        disabled={sending}
+        data-testid={`permission-${o.id}`}
+        // The option's id is the agent's own word — one says "allow-once",
+        // another says something else — while its ACP
+        // kind is the protocol's, and the same for every agent. Both are on
+        // the button so anything looking for "the one that allows" can ask
+        // for the kind rather than guess at a vocabulary (bw-t26l.20).
+        data-ask-kind={o.kind}
+        onClick={() => send({ type: 'ask.answer', sessionId, askId, optionId: o.id })}
+      >
+        <span className="line-clamp-2 [overflow-wrap:anywhere]">{o.label}</span>
+      </Button>
+    </Tooltip>
   ));
   const typed = allowText && (
     <form
