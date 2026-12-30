@@ -67,10 +67,10 @@ for line in sys.stdin:
         if "complete" in words:
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The new turn completed."}})
             send({"id": request_id, "result": {"stopReason": "end_turn"}})
-            def late_update():
+            def late_update(call):
                 time.sleep(0.15)
-                update({"sessionUpdate": "session_info_update", "_meta": {"codex": {"threadStatus": {"type": "active", "activeFlags": []}}}})
-            threading.Thread(target=late_update, daemon=True).start()
+                update({"sessionUpdate": "tool_call_update", "toolCallId": call, "title": "Check the working tree", "status": "in_progress", "rawInput": {"command": "git status"}})
+            threading.Thread(target=late_update, args=("call-" + str(turn),), daemon=True).start()
         # Otherwise never answer the prompt, even after session/cancel.
         continue
     elif method in ("session/cancel", "_atelier/session/stop-all"):
