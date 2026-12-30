@@ -434,6 +434,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                         if items[at]["diff"] != Value::Null {
                             row["diff"] = items[at]["diff"].clone();
                         }
+                        if let Some(media) = items[at].get("media") { row["media"] = media.clone(); }
                         if let Some(images) = items[at].get("images") {
                             row["images"] = images.clone();
                         }
@@ -470,6 +471,7 @@ pub fn fold_from(view: &mut Map<String, Value>, events: &[Event]) -> Projection 
                     items[at]["output"] = value(event, "output");
                     // What the presenter printed, read before the output was
                     // cut; the chat draws it beside the call (bw-yh4nu).
+                    if let Some(media) = event.fields.get("media") { items[at]["media"] = media.clone(); }
                     if let Some(presented) = event.fields.get("presented") {
                         items[at]["presented"] = presented.clone();
                     }

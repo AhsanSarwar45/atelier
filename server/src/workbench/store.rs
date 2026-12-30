@@ -7060,3 +7060,43 @@ mod tests {
         }
     }
 }
+
+impl Store {
+    pub(super) fn capture_read_media(&self, session: &str, id: &str, directory: &std::path::Path) -> Option<Value> {
+        let mut stmt = self.connection.prepare_cached(
+            "SELECT item.json, session.cwd FROM transcript_item item
+             JOIN session ON session.id=item.session_id
+             WHERE item.session_id=?1 AND item.item_key='tool:' || ?2
+               AND json_extract(item.json,'$.name')=?3"
+        ).ok()?;
+        let (row, cwd): (String,String) = stmt.query_row(
+            params![session,id,crate::provider_cli::tools::READ],
+            |r| Ok((r.get(0)?,r.get(1)?))
+        ).ok()?;
+        super::media::read_attachment(&serde_json::from_str(&row).ok()?,
+            std::path::Path::new(&cwd), directory)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn read_media_from_saved_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::fixture(&tmp);
+    let mut session = tests::session("chat", "fixture", None, "now");
+    session.cwd = tmp.path().display().to_string();
+    store.create_session(&session).unwrap();
+    std::fs::write(tmp.path().join("clip.webm"), b"\x1a\x45\xdf\xa3").unwrap();
+    let append = |body: Value| {
+        let event: Event = serde_json::from_value(body).unwrap();
+        assert!(store.append_event(&event).unwrap());
+    };
+    append(json!({"sessionId":"chat","seq":1,"at":"now","type":"tool.started","toolCallId":"call",
+        "name":"Read","input":{"path":"clip.webm"},"title":"Read clip.webm"}));
+    let media = store.capture_read_media("chat","call",tmp.path()).unwrap();
+    append(json!({"sessionId":"chat","seq":2,"at":"now","type":"tool.completed","toolCallId":"call",
+        "ok":true,"output":"[clip.webm](clip.webm)","media":[media]}));
+    std::fs::remove_file(tmp.path().join("clip.webm")).unwrap();
+    let page = store.transcript_items("chat",None,40).unwrap();
+    assert_eq!(page.items[0]["media"][0],media);
+}

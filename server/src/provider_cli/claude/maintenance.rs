@@ -31,6 +31,11 @@ impl Maintenance for Claude {
         Ok(Swept::default())
     }
 
+    /// It keeps none.
+    fn clear_reviews(&self, _: &Path, _: Duration) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
     /// The records of subagents, which are kept beside their chat's.
     fn records_by_agents(&self, account: &Path) -> Vec<PathBuf> {
         history::subagent_record_files(account)

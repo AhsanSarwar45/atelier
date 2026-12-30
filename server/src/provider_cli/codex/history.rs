@@ -290,7 +290,25 @@ fn last_row_timestamp(path: &Path, floor: u64, accept: impl Fn(&Value) -> bool) 
 /// `"exec"` thread is the agents' own; the switch that shows every chat still
 /// shows them.
 pub fn begun_by(thread: &Value) -> &'static str {
-    let source = thread
+    match source_of(thread) {
+        Value::Null => "unknown",
+        Value::String(kind) if kind == "exec" => "agent",
+        source if by_a_subagent(&source) => "agent",
+        _ => "person",
+    }
+}
+
+/// Whether Codex began this thread to decide on an approval request. With
+/// automatic review on, a second agent, the guardian, decides on each request
+/// in a thread of its own. The decision is shown in the chat that asked, so the
+/// thread is no chat to list.
+pub fn reviews_an_approval(thread: &Value) -> bool {
+    source_of(thread)["subagent"]["other"] == "guardian"
+}
+
+/// What began a thread, from the thread itself or else from its rollout.
+fn source_of(thread: &Value) -> Value {
+    thread
         .get("source")
         .filter(|source| !source.is_null())
         .cloned()
@@ -299,13 +317,7 @@ pub fn begun_by(thread: &Value) -> &'static str {
                 .as_str()
                 .and_then(|path| session_source(Path::new(path)))
         })
-        .unwrap_or(Value::Null);
-    match source {
-        Value::Null => "unknown",
-        Value::String(kind) if kind == "exec" => "agent",
-        source if by_a_subagent(&source) => "agent",
-        _ => "person",
-    }
+        .unwrap_or(Value::Null)
 }
 
 fn by_a_subagent(source: &Value) -> bool {

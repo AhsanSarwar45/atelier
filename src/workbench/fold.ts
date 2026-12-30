@@ -162,6 +162,7 @@ export interface TranscriptTool {
    * with words. A screenshot tool's whole answer used to be dropped: the row
    * said it succeeded and showed nothing (bw-t26l.20). */
   images?: ImagePayload[];
+  media?: ImagePayload[];
   /** The widgets the presenter printed, when this call ran it. Read by the
    * server before the output was cut; drawn as a row of their own after the
    * call, so the agent need not paste them (bw-yh4nu). */
@@ -857,6 +858,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
                   ...row,
                   diff: it.diff ?? row.diff,
                   ...(it.images ? { images: it.images } : {}),
+                  ...(it.media ? { media: it.media } : {}),
                   // A later word about the call is not a new start
                   // (projection.rs agrees).
                   startedAt: it.startedAt || row.startedAt,
@@ -880,6 +882,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
               output: e.output,
               endedAt: Date.parse(e.at) || 0,
               title: e.title ?? it.title,
+              ...(e.ok && e.media?.length ? { media: e.media } : {}),
               ...(e.presented?.length ? { presented: e.presented } : {}),
               // The last reading wins, and a ping that carried none leaves the
               // one already on the row: a terminal that has closed is still
@@ -1462,6 +1465,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
             ...row,
             diff: was.diff ?? row.diff,
             ...(was.images ? { images: was.images } : {}),
+            ...(was.media ? { media: was.media } : {}),
             startedAt: was.startedAt || row.startedAt,
             endedAt: was.endedAt ?? 0,
             ...(was.at || row.at ? { at: was.at || row.at } : {}),
@@ -1479,6 +1483,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           it.endedAt = Date.parse(e.at) || 0;
           if (e.title) it.title = e.title;
           if (e.terminal) it.terminal = e.terminal;
+          if (e.ok && e.media?.length) it.media = e.media;
           if (e.presented?.length) it.presented = e.presented;
         }
         break;

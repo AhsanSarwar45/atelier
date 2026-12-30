@@ -30,6 +30,11 @@ impl Maintenance for DeepSeek {
         Ok(Swept::default())
     }
 
+    /// It keeps none.
+    fn clear_reviews(&self, _: &Path, _: Duration) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
     /// They are compressed, and no program but the harness reads them.
     fn records_by_agents(&self, _: &Path) -> Vec<PathBuf> {
         Vec::new()

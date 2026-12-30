@@ -1393,6 +1393,16 @@ fn persist_event(
     event
         .fields
         .insert("seq".to_string(), serde_json::json!(seq));
+    if event.kind == EventKind::ToolCompleted {
+        event.fields.remove("media");
+        if event.fields.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            if let Some(id) = string(&event, "toolCallId") {
+                if let Some(media) = crate::identity::presentation_media_dir().and_then(|dir| store.capture_read_media(session_id, &id, &dir)) {
+                    event.fields.insert("media".into(), serde_json::json!([media]));
+                }
+            }
+        }
+    }
     let mut durable = event.clone();
     if durable.kind == EventKind::SessionMenu {
         durable
