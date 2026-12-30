@@ -401,7 +401,7 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await shoot(page, 'settings-default-agents');
   // There is no limit to stop it at.
   await page.goto('/settings?section=limits');
-  await expect(settings.getByText('Codex').first()).toBeVisible({ timeout: 30_000 });
+  await expect(settings.getByText('ChatGPT').first()).toBeVisible({ timeout: 30_000 });
   await expect(settings).not.toContainText('DeepSeek');
   await page.setViewportSize(PHONE);
   await page.goto('/settings?section=default-agents');
