@@ -7,7 +7,7 @@
  */
 'use client';
 
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -53,7 +53,7 @@ import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
-import { animateAction, motionAllowed, prepareExit, reveal } from '@/lib/interaction-motion';
+import { animateAction, motionAllowed, prepareExit } from '@/lib/interaction-motion';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { useWindowEdge } from '@/lib/window-edges';
@@ -67,6 +67,7 @@ import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
 import { ChatMotion, useArrival, useChatMotion } from '@/workbench/chat-motion';
+import motionStyles from '@/workbench/chat-motion.module.css';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
@@ -442,6 +443,8 @@ export function Picker({
   /** More menu rows under the options, such as submenus for settings that hang off the pick. */
   footer?: ReactNode;
 }) {
+  const motion = useContext(ChatMotion);
+  const iconRef = useArrival<HTMLSpanElement>('setting', `${testid}:${current}`);
   if (!options.length) return null;
   const shown = buttonLabel ?? options.find((o) => o.value === current)?.label ?? currentLabel ?? current ?? label;
   return (
@@ -458,7 +461,7 @@ export function Picker({
             aria-label={label}
             className="gap-1.5 text-muted-foreground hover:text-foreground"
           >
-            {icon}
+            <span className="inline-flex shrink-0" ref={iconRef}>{icon}</span>
             <span className="max-w-[18ch] truncate">{shown}</span>
           </Button>
         </Tooltip>
@@ -478,7 +481,10 @@ export function Picker({
                 role="menuitemradio"
                 aria-checked={o.value === current}
                 disabled={Boolean(o.unavailable)}
-                onSelect={() => onPick(o.value)}
+                onSelect={() => {
+                  if (o.value !== current) motion?.expect('setting', `${testid}:${o.value}`);
+                  onPick(o.value);
+                }}
                 className="group min-w-0 flex-1 items-start gap-2 px-2 py-1.5"
               >
                 <PickedMark picked={o.value === current} testid={testid} />
@@ -1103,7 +1109,7 @@ const ComposerBody = memo(function ComposerBody({
       )}
       {sendError && (
         <Panel asChild tone="danger" className="mb-2 text-xs text-danger">
-          <p data-testid="send-error">{sendError}</p>
+          <p data-testid="send-error" className={motionStyles.sendError}>{sendError}</p>
         </Panel>
       )}
       {/* Out of sight rather than `display: none`. A phone browser will not
@@ -2595,8 +2601,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   replying.current = { submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId };
   const replies = useMemo<MessageReplies>(() => {
     /** After what is already written, never over it. */
-    const add = (text: string) => {
+    const add = (text: string, action: 'edit-prompt' | 'quote') => {
       const { setDraft: write, typing: box } = replying.current;
+      box.current?.expectInsertion(text, action);
       write((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n\n${text}` : text));
       box.current?.focus();
     };
@@ -2607,13 +2614,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         void (now.midTurn ? now.hold({ draft, images }) : now.submit({ draft, images }));
       },
       edit: (draft, images) => {
-        add(draft);
+        add(draft, 'edit-prompt');
         replying.current.setAttached((carried) => [...carried, ...images]);
       },
-      quote: (text) => {
-        add(quoted(text));
-        reveal(replying.current.typing.current?.content(), 'quote', 0, -24);
-      },
+      quote: (text) => add(quoted(text), 'quote'),
       linkTo: (messageId) => {
         const { projectId: project, sessionId: chat } = replying.current;
         return `/project?id=${encodeURIComponent(project ?? '')}&tab=chat&chat=${encodeURIComponent(chat ?? '')}&message=${encodeURIComponent(messageId)}`;
@@ -2681,7 +2685,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${draft}` : draft));
       setAttached((carried) => [...carried, ...images]);
       typing.current?.focus();
-      reveal(typing.current?.content(), 'edit-queued', 0, -30);
+      typing.current?.expectInsertion(draft, 'edit-queued');
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2696,7 +2700,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setRecallable(null);
     recallableNow.current = null;
     setDraft(pending.text);
-    reveal(typing.current?.content(), 'recall', 36, -24);
+    typing.current?.expectInsertion(pending.text, 'recall');
     setAttached(pending.images);
     // If the server's copy has already replaced the drawn line there is
     // nothing outstanding here, and `message.retracted` takes the real row.
@@ -2758,7 +2762,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     }
     if (!refused.length) setSendError(null);
     // Only one tile travels when several files arrive together.
-    if (source && read[0]) motion.expect(source === 'drop' ? 'attachment' : 'pasted', read[0].id);
+    if (read[0]) motion.expect('attachment', read[0].id, source === 'drop' ? 'attachment' : source === 'paste' ? 'pasted' : 'picked');
     setAttached((prev) => [...prev, ...read]);
     // The badge goes into the box rather than beside it, so it sits where it
     // belongs in the sentence the user is writing (bw-ad3r.7).

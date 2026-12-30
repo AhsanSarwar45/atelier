@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ChatMotion, useArrival, useChatMotion, useNewBlocker, useTaskCompletion } from '@/workbench/chat-motion';
@@ -116,4 +116,35 @@ it('handles a second blocker without replaying the first one on dismissal', () =
   fireEvent.animationEnd(bar);
   rerender(<Requests keys={['b']} />);
   expect(bar).not.toHaveClass(styles.question!);
+});
+
+it('claims a single attachment effect and clears it after cancellation', () => {
+  function Tile({ id }: { id: string }) {
+    const tile = useArrival<HTMLSpanElement>('attachment', id);
+    return <span ref={tile}>{id}</span>;
+  }
+  const { result } = renderHook(() => useChatMotion('chat'));
+  const motion = result.current;
+  motion.expect('attachment', 'one', 'picked');
+  const { rerender } = render(<ChatMotion.Provider value={motion}><Tile id="one" /><Tile id="two" /></ChatMotion.Provider>);
+  const first = screen.getByText('one');
+  expect(first).toHaveClass(styles.picked!);
+  expect(screen.getByText('two')).not.toHaveClass(styles.picked!);
+  fireEvent(first, new Event('animationcancel'));
+  expect(first).not.toHaveClass(styles.picked!);
+  rerender(<ChatMotion.Provider value={motion}><Tile key="remount" id="one" /></ChatMotion.Provider>);
+  expect(screen.getByText('one')).not.toHaveClass(styles.picked!);
+});
+
+it('cannot confirm a failed request or erase a newer attempt', () => {
+  const { result } = renderHook(() => useChatMotion('chat'));
+  const motion = result.current;
+  const failed = motion.expect('confirmed', 'ask');
+  failed?.();
+  expect(motion.take('confirmed', 'ask')).toBeUndefined();
+  const previous = motion.expect('confirmed', 'ask');
+  motion.expect('confirmed', 'ask');
+  previous?.();
+  expect(motion.take('confirmed', 'ask')).toBe('confirmed');
+  expect(motion.take('confirmed', 'ask')).toBeUndefined();
 });

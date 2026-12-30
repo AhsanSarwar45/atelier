@@ -45,7 +45,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/hooks/use-toast';
 import { git, request, storage } from '@/lib/api';
 import { copyAndSay } from '@/lib/clipboard';
-import { accent, measureList, prepareExit, reveal, slideSelection, useMotionChange } from '@/lib/interaction-motion';
+import { accent, prepareExit, reveal, slideSelection, useListMotion, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { useChatListPreferences } from '@/workbench/chat-list-preferences';
 import { chatState, withoutActivity, CLIENT_LABEL, type ExternalSession } from '@/workbench/chat-state';
@@ -824,18 +824,16 @@ const ProjectChats = memo(function ProjectChats({
       .find(node => node.dataset.rowKey === id) ?? null
     : null;
   useMotionChange(projectId, openSessionId, (previous) => {
-    slideSelection(findRow(previous), findRow(openSessionId), 'switch-chat');
+    slideSelection(list.current, findRow(previous), findRow(openSessionId), 'switch-chat');
   });
-  const moveRows = useRef<ReturnType<typeof measureList>>();
+  const moveRows = useListMotion(list, 'data-row-key');
   const pinning = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (pinning.current) {
       accent(findRow(pinning.current)?.querySelector('[data-pin]'), 'pin-chat');
       pinning.current = null;
     }
-    moveRows.current?.(onlyUnread ? 'filter-unread' : 'reorder-chats');
-    moveRows.current = undefined;
-  }, [onlyUnread, pins]);
+  }, [pins]);
   const providers = useProviders();
   const anyProviderAvailable = providers.some((provider) => provider.available);
   const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey) ?? []);
@@ -1206,7 +1204,7 @@ const ProjectChats = memo(function ProjectChats({
             aria-pressed={onlyUnread}
             emphasis={onlyUnread ? 'loud' : 'quiet'}
             onClick={() => {
-              moveRows.current = measureList(list.current, 'data-row-key');
+              moveRows(onlyUnread ? 'reorder-chats' : 'filter-unread');
               setOnlyUnread(value => !value);
               setShown(SCREENFUL);
               reveal(list.current, 'filter-chats', 0, -8);
@@ -1273,7 +1271,7 @@ const ProjectChats = memo(function ProjectChats({
         </div>
       )}
     </>
-  ), [onlyUnread, anyProviderAvailable, everything, onNewChat, onSearch, onToggleEverything, providers, startingNewChat]);
+  ), [moveRows, onlyUnread, anyProviderAvailable, everything, onNewChat, onSearch, onToggleEverything, providers, startingNewChat]);
 
   const pinned = menu && pins.includes(rowKey(menu.row));
   const rowMenu = useMemo(() => (
@@ -1292,7 +1290,7 @@ const ProjectChats = memo(function ProjectChats({
             data-testid="chat-menu-pin"
             onSelect={() => {
               if (!menu) return;
-              moveRows.current = measureList(list.current, 'data-row-key');
+              moveRows('reorder-chats');
               pinning.current = rowKey(menu.row);
               togglePin(rowKey(menu.row));
             }}
@@ -1352,7 +1350,7 @@ const ProjectChats = memo(function ProjectChats({
         </DropdownMenuContent>
       </DropdownMenu>
     </>
-  ), [askRename, copyId, end, menu, onSwitchProvider, reload, pinned, togglePin, savingArchive, openSessionId]);
+  ), [moveRows, askRename, copyId, end, menu, onSwitchProvider, reload, pinned, togglePin, savingArchive, openSessionId]);
 
   const closeDialog = useMemo(() => (
     <CloseChatDialog
