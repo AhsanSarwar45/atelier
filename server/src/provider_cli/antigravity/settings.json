@@ -41,11 +41,12 @@
           "title": "Mode",
           "settings": [
             { "key": "agentMode", "label": "Starting mode", "description": "Permission mode used for new chats", "control": { "kind": "choice", "choices": [
-                { "value": "", "label": "Default", "hint": "Asks before file edits" },
+                { "value": "default", "label": "Default", "hint": "Asks before file edits" },
                 { "value": "accept-edits", "label": "Accept edits", "hint": "Approves edits in the workspace" },
+                { "value": "plan", "label": "Plan", "hint": "Plans before making changes" },
                 { "value": "auto", "label": "Auto", "hint": "Needs the terminal sandbox" },
-                { "value": "plan", "label": "Plan mode", "hint": "Plans before making changes" }
-            ] } },
+                { "value": "skip-permissions", "label": "Skip permissions", "hint": "Skips all permission checks" }
+            ] }, "default": "permission" },
             { "key": "toolPermission", "label": "Tool confirmation", "description": "When the agent asks before it uses a tool", "control": { "kind": "choice", "choices": [
                 { "value": "strict", "label": "Always" },
                 { "value": "request-review", "label": "Unless a rule allows it" },

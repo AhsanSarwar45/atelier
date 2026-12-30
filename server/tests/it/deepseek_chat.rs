@@ -1,6 +1,6 @@
 //! A chat with DeepSeek: everything a turn can do arrives on the screen as it
 //! does for the other providers.
-use crate::agy_app::{eventually, of_type, text, write, Chat};
+use crate::agy_app::{eventually, of_type, option, text, write, Chat};
 use crate::agy_chat::drawn_rows;
 use crate::deepseek_app::{app, app_and, app_in, app_with, atelier, conversations, DeepSeek};
 use crate::deepseek_service::{FIRST, TOKEN};
@@ -835,8 +835,8 @@ async fn a_moved_chat_and_its_fork_work_in_the_new_folder() {
         assert_eq!(ran.expect("it ran in the new folder").trim(), tree.to_str().unwrap(), "{name}");
         chat.send(&format!("SCENE-ESCALATE {}", app.root.join("outside.txt").display())).await;
         let asked = chat.permit("reject_once").await;
-        let always = asked["options"].as_array().unwrap().iter().find(|option| option["kind"] == "allow_always").unwrap();
-        assert!(always["label"].as_str().unwrap().contains("in this project"), "{asked}");
+        let always = option(&asked, "allow_always");
+        assert_eq!((always["label"].as_str(), always["description"].as_str()), (Some("Always allow this command"), Some("In this project, with full access")), "{asked}");
         chat.rest().await;
     }
 }

@@ -26,6 +26,9 @@
  * for an app that pastes only that. "Copy as Markdown" and "Copy selection as Markdown"
  * copy the words as written (`markdown-html.ts`).
  *
+ * In the Android app, Quote and Copy as Markdown are also in Android's own text
+ * selection menu, where the text was selected (`android-selection.ts`).
+ *
  * Copying works anywhere a message is drawn. Everything that reaches the chat
  * itself — sending again, the message input, a link to the message — comes from
  * `MessageReplies`, which only the chat's own conversation provides, so a
@@ -36,6 +39,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -61,6 +65,7 @@ import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
 import { selectedContents, selectionWithAddresses } from '@/lib/copied-selection';
 import { drawnToPlain, htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
 import { cn } from '@/lib/utils';
+import { offerForSelection } from '@/workbench/android-selection';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
 import { linkIdOf } from '@/workbench/item-links';
@@ -218,6 +223,13 @@ function useActions({ at, name, items }: {
   const trigger = useRef<HTMLButtonElement>(null);
 
   const read = useCallback(() => (ref.current ? selectedIn(ref.current) : NOTHING_SELECTED), []);
+  const quote = useContext(MessageRepliesContext)?.quote;
+  useEffect(() => offerForSelection({
+    box: () => ref.current,
+    selects: (range) => Boolean(ref.current && rangeWithin(ref.current, range)),
+    markdown: () => read().markdown,
+    quote,
+  }), [read, quote]);
 
   const showTouch = useCallback(() => {
     setTouchSelected(pressed.current ?? read());

@@ -614,7 +614,7 @@ pub async fn live(
     let (tx, rx) = mpsc::channel::<Tagged>(100);
     // First, so a window still running an older front end reloads before it
     // is told anything that front end may not understand.
-    let version = serde_json::json!({"version": env!("CARGO_PKG_VERSION")});
+    let version = serde_json::json!({"version": env!("CARGO_PKG_VERSION"), "chatSwitch": true});
     let _ = tx.send(Tagged::new(Some("server"), version.to_string())).await;
 
     // Reserve and construct the selected chat before starting lower-priority
@@ -735,25 +735,48 @@ pub async fn live(
         });
     }
 
-    if let Some((chat, since, updates, watermark)) = prepared_chat {
-        tokio::spawn(relay_native_chat(
-            native.clone(),
-            chat,
-            since,
-            updates,
-            watermark,
-            tx.clone(),
-        ));
+    // One relay owns the ordered chat frames. A switch cancels the old
+    // subscription before acknowledging the new one on the same queue.
+    let (select_chat, mut selections) = tokio::sync::watch::channel(None::<ChatSelection>);
+    let interactive = upgrade.is_some();
+    if interactive || prepared_chat.is_some() {
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let mut selected = prepared_chat;
+            loop {
+                let relay = async {
+                    if let Some((chat, since, updates, watermark)) = selected.take() {
+                        relay_native_chat(native.clone(), chat, since, updates, watermark, tx.clone()).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                };
+                if !interactive {
+                    relay.await;
+                    return;
+                }
+                tokio::select! {
+                    _ = tx.closed() => return,
+                    changed = selections.changed() => if changed.is_err() { return; },
+                    _ = relay => if selections.changed().await.is_err() { return; },
+                }
+                let Some(next) = selections.borrow_and_update().clone() else { return };
+                if tx.send(Tagged::new(Some("chat.selected"), next.request.to_string())).await.is_err() {
+                    return;
+                }
+                selected = next.chat.map(|id| {
+                    let updates = native.database().subscribe_session(&id);
+                    (id, next.since, updates, None)
+                });
+            }
+        });
     }
-
-    // The last sender is dropped here; a window watching nothing at all gets an
-    // open connection that says nothing, rather than an error it cannot act on.
     drop(tx);
 
     match upgrade {
         Some(upgrade) => {
             let gzip = params.pack.as_deref() == Some("gzip");
-            upgrade.on_upgrade(move |socket| carry(socket, rx, gzip))
+            upgrade.on_upgrade(move |socket| carry(socket, rx, gzip, select_chat))
         }
         // Nothing in the app asks this way any more. It is kept because a
         // stream is what a person with curl, and this file's own tests, can
@@ -777,13 +800,25 @@ const PING_EVERY: Duration = Duration::from_secs(30);
 
 /// Carries every fanned-in feed onto one WebSocket until either end stops.
 ///
+#[derive(Clone, Deserialize)]
+struct ChatSelection {
+    request: u64,
+    chat: Option<String>,
+    since: i64,
+}
+
 /// The reason this is a socket and not an event stream: a browser rations
 /// connections to one address — six, across every window it has — and an event
 /// stream holds one of those six for as long as it is open. A WebSocket is not
 /// counted against that ration at all, so a reader can have as many windows of
 /// this app open as they like and an ordinary read still goes out at once
 /// (bw-zkh4.10).
-async fn carry(socket: WebSocket, mut rx: mpsc::Receiver<Tagged>, gzip: bool) {
+async fn carry(
+    socket: WebSocket,
+    mut rx: mpsc::Receiver<Tagged>,
+    gzip: bool,
+    select_chat: tokio::sync::watch::Sender<Option<ChatSelection>>,
+) {
     let (mut writing, mut reading) = socket.split();
     let mut feeds_open = true;
     let mut ping = tokio::time::interval(PING_EVERY);
@@ -802,10 +837,15 @@ async fn carry(socket: WebSocket, mut rx: mpsc::Receiver<Tagged>, gzip: bool) {
                 // another, and there would be nothing different about it.
                 None => feeds_open = false,
             },
-            // Nothing on this app is sent up the wire; this is here to hear
-            // the window go away, which is the ordinary end of the connection.
             heard = reading.next() => match heard {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                Some(Ok(Message::Text(text))) if text.len() <= 4096 => {
+                    if let Ok(next) = serde_json::from_str::<ChatSelection>(&text) {
+                        if next.since >= 0 && next.chat.as_deref() != Some("") {
+                            select_chat.send_replace(Some(next));
+                        }
+                    }
+                }
                 _ => {}
             },
             _ = ping.tick() => {
@@ -1486,6 +1526,48 @@ mod tests {
         write_line(&record, claude_answer("outside-1", "said in a terminal"));
         tokio::time::sleep(Duration::from_millis(600)).await;
         assert!(says(&state, "said in a terminal").await, "the chat is no longer followed");
+    }
+
+    /// Older versions saved Atelier's guidance as part of what the user wrote.
+    #[tokio::test]
+    async fn a_saved_message_is_left_with_the_users_words_alone() {
+        let (directory, state) = workbench_fixture();
+        driven_chat(&directory, &state, "claude", "99999999-9999-4999-8999-999999999999").await;
+        let guidance = "<atelier_connection_guidance>\nHow to work here.\n</atelier_connection_guidance>";
+        let quoted = "What does <atelier_connection_guidance> mean?";
+        for (role, id, text) in [
+            ("user", "guided", format!("{guidance}\nUse Postgres")),
+            ("user", "moved", "<account_handoff>\nUser: hello\n</account_handoff>\ngo on".to_string()),
+            ("user", "quoted", quoted.to_string()),
+            ("user", "wordless", guidance.to_string()),
+            ("assistant", "answer", format!("{guidance}\nis what I was told")),
+        ] {
+            for (kind, more) in [
+                ("message.started", serde_json::json!({"role":role})),
+                ("text.delta", serde_json::json!({"text":text})),
+                ("message.completed", serde_json::json!({})),
+            ] {
+                let mut event = serde_json::json!({"type":kind,"sessionId":"chat-1","seq":0,"at":"2026-10-13T10:41:59Z","messageId":id});
+                event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+                state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
+            }
+        }
+        for _ in 0..2 {
+            crate::workbench::added_blocks::correct(state.database()).await.unwrap();
+            let shown = state.database().read_tasks(|store| {
+                store
+                    .connection()
+                    .prepare(
+                        "SELECT m.text, json_extract(t.json,'$.text') FROM message m JOIN transcript_item t
+                         ON t.session_id=m.session_id AND t.item_key='message:'||m.message_id ORDER BY m.rowid",
+                    )?
+                    .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            });
+            let told = format!("{guidance}\nis what I was told");
+            let expected = ["Use Postgres", "go on", quoted, guidance, &told].map(|text| (text.to_string(), text.to_string()));
+            assert_eq!(shown.await.unwrap(), expected);
+        }
     }
 
     /// The user answers in a terminal instead: what they type there closes the

@@ -1,6 +1,6 @@
 //! Antigravity's own files as Atelier shows and changes them: settings, MCP
 //! servers, plugins and instruction files.
-use crate::agy_app::{app, app_with, read_json, write, PROVIDER};
+use crate::agy_app::{app, app_with, of_type, read_json, text, write, App, Chat, PROVIDER};
 use serde_json::{json, Value};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -54,11 +54,78 @@ async fn the_default_effort_is_one_of_the_default_models() {
     assert_eq!(read_json(&file)["model"], "Gemini Neon (Extra)");
 }
 
+/// The mode of the provider that turns off permission requests.
+const NEVER_ASKS: &str = "skip-permissions";
+
+async fn set_default_mode(app: &App, account: &Value, mode: Value) -> Value {
+    app.command(json!({"type": "provider-defaults.write", "provider": PROVIDER, "profileId": account, "kind": "permission", "value": mode})).await["permissionMode"].clone()
+}
+
+async fn default_mode(app: &App, account: &Value) -> Value {
+    app.command(json!({"type": "provider-defaults.read", "provider": PROVIDER, "profileId": account})).await["permissionMode"].clone()
+}
+
+/// A new chat for which nobody chose a mode.
+async fn new_chat(app: &App) -> Chat<'_> {
+    let mut start = app.start_command(json!({}));
+    start.as_object_mut().unwrap().remove("permissionMode");
+    let made = app.command(start).await;
+    app.open(made["id"].as_str().unwrap()).await
+}
+
+/// Its settings file can turn the requests off only for every chat at once,
+/// so the default is kept by the app and the file stays as it is.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_mode_that_never_asks_cannot_be_the_default() {
+async fn new_chats_can_start_in_the_mode_that_never_asks() {
     let app = app().await;
-    app.refusal(json!({"type": "provider-defaults.write", "provider": PROVIDER, "kind": "permission", "value": "skip-permissions"})).await;
+    let mut before = app.chat().await;
+    assert_eq!(set_default_mode(&app, &Value::Null, json!(NEVER_ASKS)).await, NEVER_ASKS);
+    assert_eq!(default_mode(&app, &Value::Null).await, NEVER_ASKS);
+
+    let mut chat = new_chat(&app).await;
+    assert_eq!(chat.drawn["permissionMode"], NEVER_ASKS, "{}", chat.drawn);
+    chat.send("SCENE-TWOCOMMANDS").await;
+    let turn = chat.rest().await;
+    assert!(of_type(&turn, "ask.permission").is_empty() && text(&turn) == "Two commands ran.");
+
     assert!(!app.gemini().join("antigravity-cli/settings.json").exists());
+    before.send("SCENE-TWOCOMMANDS").await;
+    before.event("ask.permission").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_default_mode_is_the_last_one_chosen_for_the_account() {
+    let app = app().await;
+    let computer = Value::Null;
+    for (chosen, starts_in) in [(json!("plan"), "plan"), (Value::Null, "default")] {
+        set_default_mode(&app, &computer, json!(NEVER_ASKS)).await;
+        assert_eq!(set_default_mode(&app, &computer, chosen.clone()).await, chosen);
+        assert_eq!(default_mode(&app, &computer).await, chosen);
+        assert_eq!(new_chat(&app).await.drawn["permissionMode"], starts_in);
+    }
+
+    let add = async || app.command(json!({"type": "profile.create", "provider": PROVIDER, "name": "Second"})).await["profile"]["id"].clone();
+    let second = add().await;
+    set_default_mode(&app, &second, json!(NEVER_ASKS)).await;
+    assert_eq!((default_mode(&app, &computer).await, default_mode(&app, &second).await), (Value::Null, json!(NEVER_ASKS)));
+    app.command(json!({"type": "profile.delete", "provider": PROVIDER, "profileId": second})).await;
+    assert_eq!(add().await, second, "the new account gets the id of the removed one");
+    assert_eq!(default_mode(&app, &second).await, Value::Null, "but not its default");
+}
+
+/// The settings page and the menu of a chat offer the same modes by the same names.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_starting_mode_can_be_every_mode_of_the_menu() {
+    let app = app().await;
+    let offered = app.command(json!({"type": "providers.list"})).await;
+    let about = offered["providers"].as_array().unwrap().iter().find(|provider| provider["provider"] == PROVIDER).unwrap();
+    let named = |rows: &Value, id: &str| rows.as_array().unwrap().iter().map(|row| (row[id].clone(), row["label"].clone())).collect::<Vec<_>>();
+    let schema = app.get(&format!("/api/providers/{PROVIDER}/settings-schema")).await;
+    let settings: Vec<&Value> = schema["pages"].as_array().unwrap().iter()
+        .flat_map(|page| page["groups"].as_array().unwrap()).flat_map(|group| group["settings"].as_array().unwrap()).collect();
+    let mode = settings.iter().find(|setting| setting["label"] == "Starting mode").expect("the setting");
+    assert_eq!(named(&mode["control"]["choices"], "value"), named(&about["modes"], "id"));
+    assert_eq!(mode["default"], "permission", "read and saved as the default of the account");
 }
 
 #[tokio::test(flavor = "multi_thread")]

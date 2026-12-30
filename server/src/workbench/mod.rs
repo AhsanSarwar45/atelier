@@ -6,6 +6,7 @@
 
 pub mod acp;
 pub mod actor;
+pub mod added_blocks;
 pub mod agent_files;
 pub mod answering;
 pub mod browser;

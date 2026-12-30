@@ -14,7 +14,15 @@ import { useRouter } from 'next/navigation';
 import { request } from '@/lib/api';
 
 /** The version of the app this page belongs to: `versionCode` in `android/app/build.gradle.kts`. */
-export const ANDROID_APP_VERSION = 3;
+export const ANDROID_APP_VERSION = 4;
+
+/** The first version that puts a copy on the clipboard. An earlier one ignores the message. */
+const COPIES_SINCE = 4;
+/**
+ * The longest copy sent to the app, in characters. Android refuses one of about
+ * a megabyte, two bytes to a character.
+ */
+const LONGEST_COPY = 200_000;
 
 /** Where the server offers the app, when it was built with one. */
 export const ANDROID_APP_FILE = '/atelier.apk';
@@ -26,6 +34,9 @@ export interface AndroidAppStatus {
   /** Whether Android lets the app run in the background without restriction. */
   background: boolean;
 }
+
+/** An action of the page's in Android's text selection menu. */
+export type SelectionAction = 'quote' | 'copy-markdown';
 
 /** The app has an icon for each side, which opens it where it was left. */
 export type AppSide = 'atelier' | 'sift';
@@ -39,6 +50,12 @@ export type AndroidAppMessage =
   | { type: 'sift'; enabled: boolean }
   /** What the icon of a side opens from now on. */
   | { type: 'left'; side: AppSide; href: string }
+  /** What the text selection menu offers beside Android's own items. */
+  | { type: 'selection'; actions: SelectionAction[] }
+  /** Asks for a tap on the page, at a part of its width and height from 0 to 1. */
+  | { type: 'tap'; x: number; y: number }
+  /** Text for the clipboard. `html` is for an app that pastes formatted text. */
+  | { type: 'copy'; text: string; html?: string }
   | { type: 'download'; url: string; name: string };
 
 interface Bridge extends EventTarget {
@@ -47,11 +64,27 @@ interface Bridge extends EventTarget {
 
 const bridge = () => (typeof window === 'undefined' ? undefined : (window as { AtelierApp?: Bridge }).AtelierApp);
 
+/** Whether the app shows this page. A component that draws by it uses `useInsideAndroidApp`. */
+export const insideAndroidApp = () => bridge() !== undefined;
+
 /** Sends the app a message, and returns false in a browser. */
 export function tellAndroidApp(message: AndroidAppMessage): boolean {
   const app = bridge();
   app?.postMessage(JSON.stringify(message));
   return app !== undefined;
+}
+
+/** The version of the app around this page, once it has said so. */
+let appVersion = 0;
+
+/**
+ * Puts a copy on the phone's clipboard through the app, and returns false where
+ * the page has to do it. The app can write to the clipboard on a plain http
+ * address and without a press on the page, where a browser refuses both.
+ */
+export function copyWithAndroidApp(text: string, html?: string): boolean {
+  if (appVersion < COPIES_SINCE || text.length + (html?.length ?? 0) > LONGEST_COPY) return false;
+  return tellAndroidApp({ type: 'copy', text, html });
 }
 
 /** Opens the app's list of servers. */
@@ -60,7 +93,7 @@ export const switchServer = () => void tellAndroidApp({ type: 'switch-server' })
 /** Whether the page is shown by the app. The first render is made without a browser, so it says no. */
 export function useInsideAndroidApp(): boolean {
   const [inside, setInside] = useState(false);
-  useEffect(() => setInside(bridge() !== undefined), []);
+  useEffect(() => setInside(insideAndroidApp()), []);
   return inside;
 }
 
@@ -72,12 +105,18 @@ type AppSays =
   /** The app is that window now, or no longer. */
   | { type: 'floating'; floating: boolean }
   /** What the user pressed in it. */
-  | { type: 'playback'; play: boolean };
+  | { type: 'playback'; play: boolean }
+  /** What the user pressed in the text selection menu. */
+  | { type: 'selection'; action: SelectionAction };
 
 /** Hears the app's messages until the returned function is called. */
 export function hearAndroidApp(hear: (said: AppSays) => void): () => void {
   const app = bridge();
-  const listen = (event: Event) => hear(JSON.parse((event as MessageEvent<string>).data) as AppSays);
+  const listen = (event: Event) => {
+    const said = JSON.parse((event as MessageEvent<string>).data) as AppSays;
+    if (said.type === 'status') appVersion = said.version;
+    hear(said);
+  };
   app?.addEventListener('message', listen);
   return () => app?.removeEventListener('message', listen);
 }

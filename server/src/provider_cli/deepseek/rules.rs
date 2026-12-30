@@ -28,15 +28,13 @@ impl KeptRules for DeepSeek {
         let kept = |list: &Value, line: &str| json!({"list": list, "line": line}).to_string();
         if let (Some(server), Some(method)) = (rule["server"].as_str(), rule["method"].as_str()) {
             let tool = format!("{server}/{method}");
-            return Some(Rule { kept: kept(&json!(MCP), &tool), says: tool });
+            return Some(Rule { says: "this tool", kept: kept(&json!(MCP), &tool), covers: tool });
         }
         let command = rule["command"].as_str().filter(|command| !command.trim().is_empty() && !command.contains('\n'))?;
         let place = if rule["inProject"] == true { "this project".to_string() } else { rule["folder"].as_str()?.to_string() };
-        let access = if rule["access"] == FULL { "with full access " } else { "" };
+        let access = if rule["access"] == FULL { "full access" } else { "workspace write" };
         let kept = kept(&rule["access"], &format!("{}: {command}", rule["folder"].as_str()?));
-        // The command comes last: the button may cut a long one off, and the
-        // request shows it in full.
-        Some(Rule { says: format!("{access}in {place}: {command}"), kept })
+        Some(Rule { says: "this command", covers: format!("In {place}, with {access}"), kept })
     }
 
     fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {
@@ -66,13 +64,14 @@ mod tests {
     }
 
     #[test]
-    fn the_button_says_all_that_is_allowed() {
-        for (folder, access, says) in [
-            ("/work", "workspace-write", "in this project: cargo test"),
-            ("/work", FULL, "with full access in this project: cargo test"),
-            ("/other", FULL, "with full access in /other: cargo test"),
+    fn the_button_is_short_and_its_tooltip_says_how_far_the_rule_reaches() {
+        for (folder, access, covers) in [
+            ("/work", "workspace-write", "In this project, with workspace write"),
+            ("/work", FULL, "In this project, with full access"),
+            ("/other", FULL, "In /other, with full access"),
         ] {
-            assert_eq!(rule(asked("cargo test", folder, access)).unwrap().says, says);
+            let rule = rule(asked("cargo test", folder, access)).unwrap();
+            assert_eq!((rule.says, rule.covers.as_str()), ("this command", covers));
         }
     }
 
@@ -94,7 +93,7 @@ mod tests {
     fn a_tool_of_an_mcp_server_can_be_always_allowed() {
         let account = tempfile::tempdir().unwrap();
         let look_up = rule(json!({"server": "notes", "method": "look_up"})).unwrap();
-        assert_eq!(look_up.says, "notes/look_up");
+        assert_eq!((look_up.says, look_up.covers.as_str()), ("this tool", "notes/look_up"));
         DeepSeek.keep(account.path(), &look_up.kept).unwrap();
         let kept: Value = serde_json::from_slice(&std::fs::read(file(account.path())).unwrap()).unwrap();
         assert_eq!(kept, json!({"allow": {"mcp": ["notes/look_up"]}}));

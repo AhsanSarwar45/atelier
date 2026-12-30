@@ -489,9 +489,7 @@ impl Chat<'_> {
     }
 
     pub(crate) async fn answer(&self, asked: &Value, kind: &str) {
-        let option = asked["options"].as_array().unwrap().iter().find(|option| option["kind"] == kind)
-            .unwrap_or_else(|| panic!("no {kind} among {}", asked["options"]));
-        self.command("ask.answer", json!({"askId": asked["askId"], "optionId": option["id"]})).await;
+        self.command("ask.answer", json!({"askId": asked["askId"], "optionId": option(asked, kind)["id"]})).await;
     }
 
     /// The answers of the agent, without those of its subagents, as a window
@@ -501,6 +499,12 @@ impl Chat<'_> {
         drawn["items"].as_array().unwrap().iter()
             .filter(|item| item["role"] == "assistant" && item["parentId"].is_null()).filter_map(|item| item["text"].as_str().map(str::to_string)).collect()
     }
+}
+
+/// The answer of this kind that a permission request offers.
+pub(crate) fn option<'a>(asked: &'a Value, kind: &str) -> &'a Value {
+    asked["options"].as_array().unwrap().iter().find(|option| option["kind"] == kind)
+        .unwrap_or_else(|| panic!("no {kind} among {}", asked["options"]))
 }
 
 pub(crate) fn of_type<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {

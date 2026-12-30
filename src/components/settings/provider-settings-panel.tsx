@@ -12,7 +12,7 @@
 import { createElement, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 
 import { providerDefault } from '@/components/settings/agent-picker';
-import type { Control, ProviderPageDef, ProviderSchema, SettingDef } from '@/components/settings/provider-schema';
+import type { Control, DefaultKind, ProviderPageDef, ProviderSchema, SettingDef } from '@/components/settings/provider-schema';
 import {
   effective,
   getPath,
@@ -374,7 +374,11 @@ function PageNote({ note, scope }: { note: NonNullable<ProviderPageDef['note']>;
   );
 }
 
-const savedDefault = (defaults: ProviderDefaultsReply, kind: 'model' | 'effort') => (kind === 'model' ? savedModel(defaults) : defaults.effort);
+const SAVED: Record<DefaultKind, (defaults: ProviderDefaultsReply) => string | null> = {
+  model: savedModel,
+  effort: (defaults) => defaults.effort,
+  permission: (defaults) => defaults.permissionMode,
+};
 
 export function ProviderSettingsPanel({
   provider,
@@ -422,8 +426,14 @@ export function ProviderSettingsPanel({
       setBusy(def.key);
       setRefused(null);
       try {
-        if (def.default) setDefaults(await writeDefault(provider, scope, def.default, value === null ? null : asText(value)));
-        else setView(await writeSettings(provider, scope, layer, { [def.key]: value }));
+        // A default and a value of the file can change each other.
+        if (def.default) {
+          setDefaults(await writeDefault(provider, scope, def.default, value === null ? null : asText(value)));
+          setView(await readSettings(provider, scope));
+        } else {
+          setView(await writeSettings(provider, scope, layer, { [def.key]: value }));
+          if (hasDefaults) setDefaults(await readDefaults(provider, scope));
+        }
       } catch (e) {
         setRefused(said(e));
       } finally {
@@ -431,7 +441,7 @@ export function ProviderSettingsPanel({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [provider, scopeKey, layer],
+    [provider, scopeKey, layer, hasDefaults],
   );
 
   const target = view?.files.find((f) => f.layer === layer);
@@ -461,7 +471,7 @@ export function ProviderSettingsPanel({
         return (
           <SettingsGroup key={group.id} title={group.title} description={group.description} data-testid={`settings-group-${group.id}`}>
             {rows.map((def) => {
-              const own = def.default ? (defaults && savedDefault(defaults, def.default)) : target ? getPath(target.value, def.key) : undefined;
+              const own = def.default ? (defaults && SAVED[def.default](defaults)) : target ? getPath(target.value, def.key) : undefined;
               const inForce = effective(view, schema.layers, def.key);
               const elsewhere = inForce.layer !== null && inForce.layer.id !== layer;
               const id = `setting-${provider}-${def.key.replace(/\W+/g, '-')}`;

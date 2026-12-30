@@ -49,8 +49,13 @@ test('reopening a chat restores a turn missed by the sidebar without reloading',
     let turns = 0;
     let inTurn = false;
     await page.routeWebSocket(/\/api\/live/, socket => {
-      const selected = new URL(socket.url()).searchParams.get('chat');
-      socket.connectToServer().onMessage(raw => {
+      let selected = new URL(socket.url()).searchParams.get('chat');
+      const server = socket.connectToServer();
+      socket.onMessage(raw => {
+        if (typeof raw === 'string') selected = JSON.parse(raw).chat;
+        server.send(raw);
+      });
+      server.onMessage(raw => {
         if (selected === other) {
           const frame = JSON.parse(typeof raw === 'string' ? raw : gunzipSync(raw).toString());
           const event = frame.tag === 'workbench' && JSON.parse(frame.data).event;

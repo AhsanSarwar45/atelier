@@ -13,19 +13,19 @@ use crate::workbench::provider_settings::rewrite_json;
 impl KeptRules for Antigravity {
     fn rule(&self, call: &Value) -> Option<Rule> {
         let given = |argument: &str| call["rawInput"][argument].as_str().map(str::trim).filter(|text| !text.is_empty());
-        let (action, target) = match calls::name_of(call)? {
+        let (action, target, says) = match calls::name_of(call)? {
             // A rule allows every command that begins with its words.
-            calls::COMMAND => ("command", given("CommandLine")?.to_string()),
-            "write_file" | "edit_file" => ("write_file", given("Path")?.to_string()),
-            "read_file" => ("read_file", given("Path")?.to_string()),
-            "read_url_content" => ("read_url", reqwest::Url::parse(given("Url")?).ok()?.host_str()?.to_string()),
-            "call_mcp_tool" => ("mcp", format!("{}/{}", given("ServerName")?, given("ToolName")?)),
+            calls::COMMAND => ("command", given("CommandLine")?.to_string(), "commands that start with this"),
+            "write_file" | "edit_file" => ("write_file", given("Path")?.to_string(), "changes to this file"),
+            "read_file" => ("read_file", given("Path")?.to_string(), "reading this file"),
+            "read_url_content" => ("read_url", reqwest::Url::parse(given("Url")?).ok()?.host_str()?.to_string(), "this website"),
+            "call_mcp_tool" => ("mcp", format!("{}/{}", given("ServerName")?, given("ToolName")?), "this tool"),
             _ => return None,
         };
         // A rule is one line, and `*` or `regex:` would allow more than this.
         let plain = !target.contains('\n') && target != "*" && !target.starts_with("regex:");
         let rule = plain.then(|| format!("{action}({target})"))?;
-        Some(Rule { says: rule.clone(), kept: rule })
+        Some(Rule { says, covers: rule.clone(), kept: rule })
     }
 
     fn keep(&self, account: &Path, rule: &str) -> Result<(), String> {

@@ -6,6 +6,8 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -219,6 +221,12 @@ class MainActivity : Activity(), ServerPage.Owner {
             "left" -> page?.server?.let { server ->
                 Side.of(message.getString("side"))?.let { servers.leave(server, it, ServerAddress.page(server, message.getString("href"))) }
             }
+            "selection" -> message.getJSONArray("actions").let { offered ->
+                val keys = List(offered.length(), offered::getString)
+                page?.view?.actions = SelectionAction.entries.filter { it.key in keys }
+            }
+            "tap" -> page?.view?.tap(message.getDouble("x"), message.getDouble("y"))
+            "copy" -> getSystemService(ClipboardManager::class.java).setPrimaryClip(copied(message))
             "switch-server" -> open(Intent(this, ServersActivity::class.java))
             "enable-notifications" -> enableNotifications(ENABLE)
             "notification-settings" -> open(
@@ -233,6 +241,13 @@ class MainActivity : Activity(), ServerPage.Owner {
             }
             "download" -> page?.server?.let { download(ServerAddress.page(it, message.getString("url")), message.getString("name")) }
         }
+    }
+
+    /** A copy for the clipboard. An app that pastes formatted text takes the HTML. */
+    private fun copied(message: JSONObject): ClipData {
+        val label = getString(R.string.copy_label)
+        val text = message.getString("text")
+        return if (message.has("html")) ClipData.newHtmlText(label, text, message.getString("html")) else ClipData.newPlainText(label, text)
     }
 
     // Notifications, as Android allows them.

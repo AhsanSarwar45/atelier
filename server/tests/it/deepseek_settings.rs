@@ -1,6 +1,6 @@
 //! What a user sets for DeepSeek in Atelier reaches the chats: defaults,
 //! instruction files, skills and MCP servers.
-use crate::agy_app::{eventually, of_type, text, write};
+use crate::agy_app::{eventually, of_type, option, text, write};
 use crate::deepseek_app::{app, app_and, DeepSeek, PROVIDER};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -38,10 +38,14 @@ async fn a_default_model_must_be_one_it_has() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_mode_that_never_asks_cannot_be_the_default() {
+async fn full_access_as_the_default_starts_a_new_chat_that_does_not_ask() {
     let app = app().await;
-    app.refusal(default("permission", json!("danger-full-access"))).await;
-    app.command(default("permission", json!("read-only"))).await;
+    let now = app.command(default("permission", json!("danger-full-access"))).await;
+    assert_eq!(now["permissionMode"], "danger-full-access", "{now}");
+    let mut chat = app.chat_with(json!({"permissionMode": null})).await;
+    chat.send("SCENE-ACCESS workspace-write . echo out >> made.txt").await;
+    let turn = chat.rest().await;
+    assert_eq!(of_type(&turn, "ask.permission").len(), 0, "{turn:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -206,7 +210,8 @@ async fn a_tool_of_an_mcp_server_can_be_always_allowed() {
     let mut chat = app.chat_with(json!({"permissionMode": "plan"})).await;
     chat.send("SCENE-MCP").await;
     let asked = chat.permit("allow_always").await;
-    assert!(asked["options"].to_string().contains("Always allow notes/look_up"), "{asked}");
+    let always = option(&asked, "allow_always");
+    assert_eq!((always["label"].as_str(), always["description"].as_str()), (Some("Always allow this tool"), Some("notes/look_up")), "{asked}");
     chat.rest().await;
     let read = app.account("provider-settings.read", json!({})).await;
     assert_eq!(read["files"][0]["value"], json!({"allow": {"mcp": ["notes/look_up"]}}), "{read}");
