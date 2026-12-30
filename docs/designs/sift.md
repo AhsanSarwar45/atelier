@@ -217,6 +217,10 @@ player or from full screen. The window has only the video, with Play or Pause. A
 returns to Atelier as it was, and closing the window pauses the video. A paused video
 does not float.
 
+**Icon.** The Android app has a second icon, for Sift, while Sift is enabled. It opens
+Sift in the same window: the video if one was open last, otherwise the lists. Atelier's
+icon opens the last page of Atelier, over which the video plays on as the mini player.
+
 ## Feature list
 
 Every feature of today's Sift, with the decision for each one. "Same" means the

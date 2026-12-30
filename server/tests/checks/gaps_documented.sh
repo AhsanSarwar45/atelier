@@ -7,7 +7,7 @@ need docs/grids.md 'watch'
 need docs/tasks.md 'mutants'
 need docs/tasks.md 'weak-checks'
 need docs/tasks.md 'test folder'
-need machinery/skills/tasks/SKILL.md 'atelier grid checks'
+need machinery/skills/atelier-grids/SKILL.md 'atelier grid checks'
 need machinery/skills/tasks/SKILL.md 'mutants'
 need server/src/workbench/grids/cli.rs 'checks SLUG'
 [ $fail = 0 ] && echo ok

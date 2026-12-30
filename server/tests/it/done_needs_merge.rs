@@ -214,11 +214,7 @@ impl App {
                 "requirements": [{"id": "edge-cases", "text": "Tests cover errors and edge cases, not just the main path", "declined": "a test fixture"}, {"id": "docs-updated", "text": "Docs are updated where the feature changes how something is used", "declined": "a test fixture"}]}),
             _ => json!({"outcome": "work.txt exists", "done_when": [{"id": "file", "text": "work.txt exists", "checks": [check]}]}),
         };
-        let decisions: serde_json::Map<String, Value> = atelier::workbench::tasks::types::TYPES.iter()
-            .map(|other| (other.name.to_string(), json!(if other.name == kind { "the work is this kind" } else { "the work is not this kind" })))
-            .chain(std::iter::once((kind.to_string(), json!("the work is this kind"))))
-            .collect();
-        let payload = json!({"type": kind, "title": "Write work.txt", "why": "the merge rule's fixture", "decisions": decisions, "plan": plan});
+        let payload = json!({"type": kind, "title": "Write work.txt", "why": "the merge rule's fixture", "plan": plan});
         let said = self.ok(&["task", "create"], Some(&payload.to_string()));
         let number: i64 = said.split('#').nth(1).and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse().ok())
             .unwrap_or_else(|| panic!("no task number in {said}"));

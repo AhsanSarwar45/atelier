@@ -204,6 +204,8 @@ stays open in the background, opens where you left it and shows notifications
 while the phone is on your network, with nothing to set up on the computer.
 The camera button in a chat's message box takes a photo in the lower half of the
 screen, and a video keeps playing in a small window when you leave the app.
+While Sift is enabled, the phone also has an icon for Sift. Each icon opens its
+side of the app where you left it.
 **Switch server** in the top right menu connects it to another computer.
 
 `scripts/android.sh apk` builds it into `public/`, where the next frontend

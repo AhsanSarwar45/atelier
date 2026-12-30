@@ -518,3 +518,69 @@ test('the video floats over other apps', async ({ page, request }) => {
   await button(mini(page), 'Close').tap();
   await expect.poll(async () => (await told(page))?.playing).toBe(false);
 });
+
+/** What the app keeps for the icon of a side: the address the page told it last. */
+const leftAt = async (page: Page, side: string) => (await messages(page)).filter((one) => one.type === 'left' && one.side === side).at(-1)?.href as string | undefined;
+const press = async (page: Page, side: 'atelier' | 'sift') => hear(page, { type: 'side', side, href: (await leftAt(page, side)) ?? (side === 'sift' ? '/sift' : '/') });
+
+/// given: the Android app with its two icons, a video that was brought down in Sift, and a chat
+/// when: the icons are pressed in turn, also twice, while the video is open over the chat, in full screen and after it was closed
+/// then: Atelier's opens the chat and Sift's opens the lists or the video, whichever was open last; the same video plays all the time
+test('each icon of the app opens its side where it was left', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await insideTheApp(page);
+  const chat = await downInChat(page, request, 'switching');
+  const inChat = async () => {
+    await expect(page).toHaveURL(chat);
+    await isInChat(page, replies(page));
+  };
+  const onVideo = async () => {
+    await expect(page).toHaveURL(/\/sift\/video\?id=yt(:|%3A)switching1/);
+    await isOpen(page);
+  };
+
+  for (const _ of ['pressed', 'pressed again']) {
+    await press(page, 'sift');
+    await expect(page).toHaveURL(/\/sift$/);
+    await isMini(page);
+  }
+  for (const _ of ['pressed', 'pressed again']) {
+    await press(page, 'atelier');
+    await inChat();
+  }
+
+  await button(mini(page), 'Expand').tap();
+  await isOpen(page);
+  await press(page, 'atelier');
+  await inChat();
+  for (const _ of ['pressed', 'pressed again']) {
+    await press(page, 'sift');
+    await onVideo();
+  }
+  await press(page, 'atelier');
+  await inChat();
+  await press(page, 'sift');
+  await onVideo();
+  await button(player(page), 'Full screen').tap();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  await press(page, 'atelier');
+  await inChat();
+  expect(await page.evaluate(() => document.fullscreenElement), 'full screen is left').toBeNull();
+  await playing(page);
+  expect(await same(page), 'the video was never loaded again').toBe('yes');
+
+  await button(mini(page), 'Close').tap();
+  await press(page, 'sift');
+  await expect(page).toHaveURL(/\/sift$/);
+  await expect(shown(page).first()).toBeVisible();
+  await expect(page.locator('video')).toHaveCount(0);
+
+  // Android ended the app, and Sift's icon starts it.
+  await page.goto('/sift/video?id=yt:switching2');
+  await playing(page);
+  await expect.poll(() => leftAt(page, 'sift')).toMatch(/^\/sift\/video\?id=yt(:|%3A)switching2/);
+  expect(await leftAt(page, 'atelier'), 'the app still has the address of the chat').toBeUndefined();
+  await hear(page, { type: 'side', side: 'atelier', href: chat.slice(new URL(chat).origin.length) });
+  await inChat();
+  await playing(page);
+});

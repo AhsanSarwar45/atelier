@@ -23,6 +23,16 @@ data class Wants(
             off?.let { "&off=" + URLEncoder.encode(it.joinToString(","), "UTF-8") }.orEmpty()
 }
 
+/** The two sides of the app, each with an icon among the phone's apps that opens it where it was left. */
+enum class Side(val key: String, val home: String) {
+    ATELIER("atelier", "/"),
+    SIFT("sift", "/sift");
+
+    companion object {
+        fun of(key: String?): Side? = entries.firstOrNull { it.key == key }
+    }
+}
+
 /** The servers the user connected to, and where the app left off at each. */
 class SavedServers(private val storage: Storage) {
     val all: List<String> get() = storage.read(ALL)?.lines().orEmpty()
@@ -38,7 +48,7 @@ class SavedServers(private val storage: Storage) {
     fun remove(url: String) {
         storage.write(ALL, (all - url).joinToString("\n").ifEmpty { null })
         // The page's own storage keeps the notification checkboxes, so [WANTS] and [KINDS] stay to agree with them.
-        for (kept in listOf(PAGE, HEARD)) storage.write(kept + url, null)
+        for (kept in listOf(PAGE, HEARD) + Side.entries.map(::left)) storage.write(kept + url, null)
         if (current == url) storage.write(CURRENT, null)
     }
 
@@ -49,6 +59,18 @@ class SavedServers(private val storage: Storage) {
         val server = current ?: return
         if (ServerAddress.owns(server, page)) storage.write(PAGE + server, page)
     }
+
+    /** The page that a side's icon opens. */
+    fun lastPage(url: String, side: Side): String =
+        storage.read(left(side) + url)
+            // Kept by a version of the app that had one icon.
+            ?: storage.read(PAGE + url)?.takeIf { side == Side.ATELIER && !it.startsWith(url + Side.SIFT.home) }
+            ?: ServerAddress.page(url, side.home)
+
+    /** The page says where a side was left. */
+    fun leave(url: String, side: Side, page: String) = storage.write(left(side) + url, page)
+
+    private fun left(side: Side) = "left ${side.key} "
 
     /** The time of the newest note from the server, in the server's own words. */
     fun lastHeard(url: String): String? = storage.read(HEARD + url)

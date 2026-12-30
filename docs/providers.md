@@ -228,7 +228,7 @@ other file may name the provider.
 
    | File | Contents |
    |---|---|
-   | `home.json` | the variable that moves its account folder, and the login files a live test copies |
+   | `home.json` | the variable that moves its account folder, the one that names its program, and the login files a live test copies |
    | `adapter/` | the source and patches of the ACP program Atelier ships for it, when its own program does not speak ACP |
    | `fresh-machine.json` | the fake program and the test `scripts/fresh-machine.sh` runs |
 

@@ -602,16 +602,11 @@ async fn a_run_can_be_stopped() {
     assert_eq!(told(&fixture, &id).await.len(), before, "a stopped run still moved its chat on");
 }
 
-const TYPES: &[&str] = &["bug", "feature", "ui_change", "ui_feature", "ui_bug", "render_change", "render_feature",
-    "render_bug", "optimization", "plan", "investigation", "refactor", "tests", "review", "qa", "docs", "chore", "general"];
-
 /// A plan task whose one check passes once `made.txt` exists in the chat's
 /// folder. Plan tasks wait for the user's approval when they are done.
 fn plan_task() -> Value {
-    let decisions: serde_json::Map<String, Value> = TYPES.iter().map(|t| (t.to_string(), json!("not this kind of work"))).collect();
     json!({
         "type": "plan", "title": "Decide the login fix", "why": "The ticket needs a plan",
-        "decisions": decisions,
         "plan": {"question": "How to fix login?", "scope": "Login", "constraints": [],
             "checks": [{"name": "made", "kind": "structure", "command": "test -f made.txt && echo made || { echo missing; exit 1; }",
                 "given": "the worktree", "when": "the plan is written", "then": "made.txt exists", "red": "missing", "files": []}],

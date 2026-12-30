@@ -1379,8 +1379,6 @@ mod tests {
         let plan = json!({"outcome": "o", "criteria": [{"id": "value", "text": "the value is 2", "checks": [{
             "name": "value", "command": "sh check.sh", "kind": "test", "given": "g", "when": "w", "then": "t",
             "red": "value FAILED", "files": ["check.sh"]}]}]});
-        let decisions: serde_json::Map<String, Value> =
-            tasks::types::TYPES.iter().map(|kind| (kind.name.to_string(), json!(format!("{} or not", kind.name)))).collect();
         let check_results = checks::draft_check_results(&dir, "feature", &plan, &[]);
         let asked = project.to_string();
         let asked_chat = chat.to_string();
@@ -1395,7 +1393,7 @@ mod tests {
                     actor: "agent".into(),
                     session: Some(chat.into()),
                     project: asked,
-                    payload: json!({"type": "feature", "title": "T", "why": "W", "plan": plan, "decisions": decisions}),
+                    payload: json!({"type": "feature", "title": "T", "why": "W", "plan": plan}),
                     check_results: Some(check_results),
                     now: 1,
                     ..Default::default()
@@ -1586,9 +1584,7 @@ mod tests {
 
     /// A feature draft whose one check runs `check.sh`.
     fn a_draft() -> Value {
-        let decisions: serde_json::Map<String, Value> =
-            tasks::types::TYPES.iter().map(|kind| (kind.name.to_string(), json!(format!("{} or not", kind.name)))).collect();
-        json!({"type": "feature", "title": "Export", "why": "W", "decisions": decisions, "plan": {"outcome": "o",
+        json!({"type": "feature", "title": "Export", "why": "W", "plan": {"outcome": "o",
             "criteria": [{"id": "value", "text": "the value is 2", "checks": [{"name": "value", "command": "sh check.sh",
                 "kind": "test", "given": "g", "when": "w", "then": "t", "red": "value FAILED", "files": ["check.sh"]}]}],
             "requirements": [
