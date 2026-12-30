@@ -20,6 +20,8 @@ use std::path::Path;
 use std::time::Duration;
 
 mod convert;
+mod fork;
+pub use fork::ForkPoint;
 #[cfg(test)]
 pub(crate) use convert::write_old_log;
 pub(crate) mod legacy_names;
@@ -2600,31 +2602,11 @@ fn belongs_to_its_project(
         found
     }
 
-    /// A compact, provider-neutral handoff for a fresh process that takes an
-    /// existing chat over under another account. The local transcript remains
-    /// authoritative; this is only enough conversational context for the new
-    /// provider session to continue coherently.
+    /// The chat's past for an agent that takes it over without the provider's
+    /// own conversation (`handoff.rs`).
     pub fn account_handoff(&self, session_id: &str) -> rusqlite::Result<String> {
         self.store_grown_now()?;
-        let mut statement = self.connection.prepare(
-            "SELECT role, text FROM message WHERE session_id=?1 AND text<>'' ORDER BY at DESC LIMIT 80",
-        )?;
-        let mut messages = statement
-            .query_map([session_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        messages.reverse();
-        let mut kept = Vec::new();
-        let mut length = 0usize;
-        for (role, text) in messages.into_iter().rev() {
-            let line = format!("{}: {}", if role == "assistant" { "Assistant" } else { "User" }, text);
-            if length + line.len() > 60_000 && !kept.is_empty() {
-                break;
-            }
-            length += line.len();
-            kept.push(line);
-        }
-        kept.reverse();
-        Ok(kept.join("\n\n"))
+        super::handoff::of(self, session_id)
     }
 
     /// Every message of a chat, oldest first, as `User:` and `Assistant:`

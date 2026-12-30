@@ -20,7 +20,7 @@ import { SystemMessageLine, TranscriptRow } from '@/workbench/transcript-rows';
 const CHAT = '76c3ab49-326c-4ba6-a920-52eb0f7863f9';
 const PLAINLY: Mentions = { split: (text) => [{ kind: 'text', text }] };
 const linkTo = (id: string) => `/project?id=p&tab=chat&chat=${CHAT}&message=${encodeURIComponent(id)}`;
-const REPLIES: MessageReplies = { resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), linkTo };
+const REPLIES: MessageReplies = { resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), fork: vi.fn(), linkTo };
 const pasted = (id: string) => referenceForPaste(`${window.location.origin}${linkTo(id)}`, window.location.origin);
 
 const base = { parentId: null, askedBy: null };

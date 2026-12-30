@@ -23,6 +23,7 @@ pub mod controls;
 pub mod extensions;
 pub mod external;
 pub mod handback;
+pub mod handoff;
 pub mod hunks;
 pub mod import;
 pub mod item_detail;

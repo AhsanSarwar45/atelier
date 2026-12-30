@@ -99,7 +99,7 @@ describe('the new-chat dialog’s three sections', () => {
   });
 
   it('says what it is asking in its headings rather than in a sentence', () => {
-    expect(source).toContain("<DialogTitle>{moving ? 'Switch provider' : 'New chat'}</DialogTitle>");
+    expect(source).toContain("<DialogTitle>{moving ? 'Switch provider' : showing === 'fork' ? 'Fork chat' : 'New chat'}</DialogTitle>");
     expect(source).not.toContain('This choice applies to this new chat.');
   });
 

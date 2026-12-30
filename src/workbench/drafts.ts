@@ -127,6 +127,12 @@ async function writeImages(sessionId: string, images: DraftImage[]): Promise<voi
   else draftStore.delete(sessionId);
 }
 
+/** Attach images to a chat that is not the open one, such as a fork about to be opened. */
+export async function writeUnsentImages(sessionId: string, images: DraftImage[]): Promise<void> {
+  TRAYS.set(sessionId, images);
+  await writeImages(sessionId, images);
+}
+
 /** The browser's storage, or null where none is available. */
 function store(): Storage | null {
   try {

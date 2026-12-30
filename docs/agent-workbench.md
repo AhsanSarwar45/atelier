@@ -235,6 +235,24 @@ the user's own settings afterwards (§8.2.3) — and
 `compact`, `clear`. A typed command is not its own message: it is sent as
 ordinary prompt text, which is how the provider runs one (§7).
 
+`session.fork` (`at?`, `provider?`, `profileId?`) copies a chat into a new chat
+and answers its `id`. `at` is a message ID. A fork at a reply includes the
+reply. A fork at a message from the user ends before it, and the screen puts
+that message in the new chat's message input. Without `at` the whole chat is
+forked.
+
+- The copy is made from Atelier's own rows in one transaction
+  (`store/fork.rs`), so it works the same for every provider. The source is only
+  read. It can be working, and it can be deleted afterwards.
+- The new chat's agent receives the copied transcript as text with the first
+  message (`handoff.rs`). Switching the provider or account of a chat uses the
+  same text.
+- A whole fork of an idle chat with the same provider and account uses ACP
+  `session/fork` when the provider offers it. If that fails, the copied
+  transcript is sent instead.
+- Queued messages, open permission requests and usage stay with the source. A
+  tool call or subagent that was still running is shown as stopped in the fork.
+
 ### 2.3 Session state
 
 One enum, and it is what drives the waiting-on-you tray:

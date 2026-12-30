@@ -7,6 +7,8 @@ leaves a prompt open until the next one, which answers it and goes on, or until
 it is cancelled; WAIT STUBBORN is not ended by a cancel. FORGET
 is answered, and then the session is gone while the program goes on running.
 DELETE is answered, and then no program can open the session again.
+It forks a session when `mkup.forks` says `works`, and refuses to when it says
+`fails`; without that file it does not offer to.
 
   --version | models | whoami | usage | login | logout | update | once
   serve            an ACP agent on standard input and output. `--reckless`
@@ -95,8 +97,15 @@ def serve():
                 send(id=still_open, result={'stopReason': 'cancelled'})
                 still_open = None
         elif method == 'initialize':
+            forks = {'fork': {}} if (ROOT / 'mkup.forks').exists() else {}
             send(id=number, result={'protocolVersion': 1, 'authMethods': [], 'agentCapabilities': {
-                'loadSession': True, 'promptCapabilities': {}, 'sessionCapabilities': {'close': {}, 'resume': {}}}})
+                'loadSession': True, 'promptCapabilities': {}, 'sessionCapabilities': {'close': {}, 'resume': {}, 'delete': {}, **forks}}})
+        elif method == 'session/fork':
+            log(event=method, session=params['sessionId'])
+            if (ROOT / 'mkup.forks').read_text().strip() == 'works':
+                send(id=number, result={'sessionId': f"fork-of-{params['sessionId']}"})
+            else:
+                send(id=number, error={'code': -32603, 'message': 'The jar cannot be split'})
         elif method in ('session/new', 'session/load', 'session/resume'):
             sessions += 1
             session = params.get('sessionId') or f'made-up-{os.getpid()}-{sessions}'
@@ -116,11 +125,13 @@ def serve():
                 send(id=number, error={'code': -32603, 'message': 'Internal error: Session not found'})
                 continue
             text = ''.join(block.get('text', '') for block in params['prompt'])
-            log(event='prompt', pid=os.getpid(), text=text, model=model, reckless='--reckless' in words, steers=still_open is not None)
+            log(event='prompt', pid=os.getpid(), session=session, text=text, model=model, reckless='--reckless' in words, steers=still_open is not None)
+            # The handoff quotes what was said to an earlier agent.
+            asked = text.split('</account_handoff>')[-1]
             if still_open is not None:
                 send(id=still_open, result={'stopReason': 'end_turn'})
                 still_open = None
-            if 'FORGET' in text:
+            if 'FORGET' in asked:
                 forgotten.add(session)
                 say(session, 'Forgotten.')
                 send(id=number, result={'stopReason': 'end_turn'})
@@ -128,16 +139,16 @@ def serve():
                 (ROOT / f'{session}.deleted').touch()
                 say(session, 'Deleted.')
                 send(id=number, result={'stopReason': 'end_turn'})
-            elif 'WAIT' in text:
+            elif 'WAIT' in asked:
                 say(session, 'Waiting. ')
-                still_open, stubborn = number, 'STUBBORN' in text
-            elif 'GRIND' in text and '--reckless' not in words:
+                still_open, stubborn = number, 'STUBBORN' in asked
+            elif 'GRIND' in asked and '--reckless' not in words:
                 row = {'toolCallId': 'grind', 'title': 'Grind the coffee', 'kind': 'other', 'rawInput': {'beans': 'all'}}
                 update(session, sessionUpdate='tool_call', status='pending', **row)
                 waiting['ask-1'] = (session, number)
                 send(id='ask-1', method='session/request_permission', params={'sessionId': session, 'toolCall': row, 'options': [
                     {'optionId': 'yes', 'name': 'Yes', 'kind': 'allow_once'}, {'optionId': 'no', 'name': 'No', 'kind': 'reject_once'}]})
-            elif 'EMPTY' in text:
+            elif 'EMPTY' in asked:
                 say(session, 'The jar is empty until noon.')
                 send(id=number, result={'stopReason': 'end_turn'})
             else:

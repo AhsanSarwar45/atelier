@@ -101,7 +101,7 @@ it('leaves the key for a menu to the image inside the button that has the focus'
 });
 
 describe('in the open chat', () => {
-  const replies = () => ({ resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), linkTo: vi.fn((id: string) => `/project?id=p&tab=chat&chat=c&message=${id}`) });
+  const replies = () => ({ resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), fork: vi.fn(), linkTo: vi.fn((id: string) => `/project?id=p&tab=chat&chat=c&message=${id}`) });
   const mine = (text: string, extra: Partial<TranscriptItem> = {}): TranscriptItem => ({ ...said(text), id: 'mine', role: 'user', ...extra } as TranscriptItem);
   const drawIn = (item: TranscriptItem, value: MessageReplies) =>
     render(
