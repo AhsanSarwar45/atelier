@@ -23,7 +23,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 /** Names that may reach a screen only through the server's answer. */
-const NAMES_OF_REAL_PROVIDERS = /Claude|Codex|Local models|Antigravity/;
+const NAMES_OF_REAL_PROVIDERS = /Claude|ChatGPT|Codex|Local models|Gemini|Antigravity/;
 
 const WINDOWS = [
   { key: 'today', label: 'Today', percent: 40, resetsAt: null, severity: 'normal' },

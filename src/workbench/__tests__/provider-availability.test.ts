@@ -40,7 +40,7 @@ describe('why a provider cannot be started', () => {
   it('says what the server said is missing, when the server said', () => {
     expect(
       whyUnavailable({
-        name: 'Local models',
+        cliName: 'Goose',
         installUrl: 'https://block.github.io/goose',
         availabilityReason: 'no local model runtime answered at http://127.0.0.1:8080 or http://127.0.0.1:11434',
       }),
@@ -48,8 +48,8 @@ describe('why a provider cannot be started', () => {
   });
 
   it('falls back to the install line for a provider that named no reason', () => {
-    expect(whyUnavailable({ name: 'Codex', installUrl: 'https://developers.openai.com/codex/cli' })).toBe(
-      'Install Codex: https://developers.openai.com/codex/cli',
+    expect(whyUnavailable({ cliName: 'Codex CLI', installUrl: 'https://developers.openai.com/codex/cli' })).toBe(
+      'Install Codex CLI: https://developers.openai.com/codex/cli',
     );
   });
 });

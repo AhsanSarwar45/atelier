@@ -210,7 +210,7 @@ impl SignInCommand for Claude {
         let servers = self.list(site).unwrap_or_default();
         if servers.iter().any(|server| server.id == id && server.not_loaded.is_some()) {
             return format!(
-                "Claude does not load {id}: a claude.ai connector at the same address takes its place. Sign in to that connector on claude.ai."
+                "Claude Code does not load {id}: a claude.ai connector at the same address takes its place. Sign in to that connector on claude.ai."
             );
         }
         // Every server it knows follows the refusal: too long to show.

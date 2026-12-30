@@ -10,7 +10,8 @@ GUARD = Path(__file__).resolve().parent.parent / 'check-provider-names.py'
 ADAPTERS = 'server/src/provider_cli'
 CLEAN = {
     f'{ADAPTERS}/adapters.rs': 'mod acme;\nmod local;\n\npub static ADAPTERS: &[&dyn CliAdapter] = &[\n    &acme::ADAPTER,\n    &local::ADAPTER,\n];\n',
-    f'{ADAPTERS}/acme/mod.rs': 'const ID: &str = "acme"; // Acme\n',
+    f'{ADAPTERS}/acme/mod.rs': 'const ID: &str = "acme"; // Acme\nabout(About { name: "Zed", cli_name: "Acme CLI" });\n',
+    f'{ADAPTERS}/acme/about.rs': '// Acme starts slowly.\nconst CLI: &str = "Acme CLI";\nfn no() -> &str { "Acme CLI is not installed. Read /opt/Acme/log." }\n\n#[cfg(test)]\nmod tests {\n    const SAID: &str = "Welcome to Acme";\n}\n',
     f'{ADAPTERS}/acme/terms.txt': '# Acme\nacme\nzed\nrocket skates\n',
     f'{ADAPTERS}/acme/icon.svg': '<svg/>',
     f'{ADAPTERS}/local/mod.rs': 'const ID: &str = "local";\n',
@@ -47,6 +48,8 @@ VIOLATIONS = [
     ('an answer for every adapter', f'{ADAPTERS}/mod.rs', "trait CliAdapter {\n    fn usage(&self) -> Support<dyn Usage> {\n        Support::No(\"\")\n    }\n}\n"),
     ('code in the list of adapters', f'{ADAPTERS}/adapters.rs', 'mod acme;\nmod local;\nfn special() { acme::special() }\n'),
     ('code after a test module', 'server/src/a.rs', '#[cfg(test)]\nmod tests {\n}\n\nfn go() { acme() }\n'),
+    ('an app by half its name', f'{ADAPTERS}/acme/usage.rs', 'Err("Acme did not answer".into())\n'),
+    ('an app by half its name in its settings', f'{ADAPTERS}/acme/settings.json', '{ "description": "How Acme reads the web" }\n'),
     ('an adapter without its words', f'{ADAPTERS}/third/mod.rs', '\n'),
     ('an unused exception', 'scripts/provider-names-allowed.tsv', 'src/gone.ts\tacme\tno longer there\n'),
 ]

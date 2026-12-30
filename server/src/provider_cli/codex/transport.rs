@@ -17,13 +17,13 @@ use tokio::task::JoinHandle;
 
 #[derive(Debug, Error)]
 pub enum CodexTransportError {
-    #[error("could not start Codex app-server: {0}")]
+    #[error("could not start Codex CLI app-server: {0}")]
     Start(String),
-    #[error("Codex app-server stopped")]
+    #[error("Codex CLI app-server stopped")]
     Stopped,
-    #[error("Codex {method} timed out")]
+    #[error("Codex CLI {method} timed out")]
     Timeout { method: String },
-    #[error("Codex request failed: {0}")]
+    #[error("Codex CLI request failed: {0}")]
     Request(String),
 }
 
@@ -115,15 +115,15 @@ impl CodexTransport {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| CodexTransportError::Start("Codex stdin was not piped".to_string()))?;
+            .ok_or_else(|| CodexTransportError::Start("Codex CLI stdin was not piped".to_string()))?;
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| CodexTransportError::Start("Codex stdout was not piped".to_string()))?;
+            .ok_or_else(|| CodexTransportError::Start("Codex CLI stdout was not piped".to_string()))?;
         let stderr = child
             .stderr
             .take()
-            .ok_or_else(|| CodexTransportError::Start("Codex stderr was not piped".to_string()))?;
+            .ok_or_else(|| CodexTransportError::Start("Codex CLI stderr was not piped".to_string()))?;
         let (controls, control_rx) = mpsc::unbounded_channel();
         let (inbound_tx, inbound_rx) = mpsc::unbounded_channel();
         let stopped = Arc::new(Notify::new());
@@ -247,7 +247,7 @@ async fn supervise(
                 Some(Control::Call { id, method, params, reply }) => {
                     pending.insert(id, reply);
                     if write_line(&mut stdin, &json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params})).await.is_err() {
-                        fail_pending(&mut pending, "Codex stdin closed");
+                        fail_pending(&mut pending, "Codex CLI stdin closed");
                         break;
                     }
                 }
@@ -268,7 +268,7 @@ async fn supervise(
             },
         }
     }
-    fail_pending(&mut pending, "Codex app-server stopped");
+    fail_pending(&mut pending, "Codex CLI app-server stopped");
     drop(stdin);
     let _ = child.start_kill();
     let status = child.wait().await.ok();
@@ -293,7 +293,7 @@ fn receive_line(
                 let result = match message.get("error") {
                     Some(error) if !error.is_null() => Err(error["message"]
                         .as_str()
-                        .unwrap_or("Codex request failed")
+                        .unwrap_or("Codex CLI request failed")
                         .to_string()),
                     _ => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };

@@ -129,7 +129,7 @@ pub async fn login(cli: &'static dyn CliAdapter, site: &Site, id: &str, out: boo
 fn command_of(cli: &dyn CliAdapter) -> Result<&'static dyn SignInCommand, String> {
     match cli.mcp().and(|mcp| mcp.sign_in()).or_refuse()? {
         McpSignIn::Command(command) => Ok(*command),
-        McpSignIn::Code(_) => Err(format!("{} has no command to sign in to an MCP server.", cli.about().name)),
+        McpSignIn::Code(_) => Err(format!("{} has no command to sign in to an MCP server.", cli.about().cli_name)),
     }
 }
 
@@ -184,7 +184,7 @@ async fn login_once(
     out: bool,
 ) -> Result<Login, String> {
     let verb = sign_in.verb(out);
-    let command_name = format!("{} {}", cli.about().program.as_ref().map_or(cli.about().name, |program| program.name), verb.join(" "));
+    let command_name = format!("{} {}", cli.about().program.as_ref().map_or(cli.about().cli_name, |program| program.name), verb.join(" "));
     // On a terminal of its own: a command may refuse to sign in without one,
     // so that it can ask for a pasted redirect address if the browser cannot
     // call back.

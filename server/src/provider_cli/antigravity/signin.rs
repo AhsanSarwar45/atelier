@@ -107,7 +107,7 @@ fn read(said: &str, _: &Account) -> Standing {
     match who {
         Some(who) => Standing::SignedIn { who: Some(who.trim_end_matches('.').into()), plan: None, how: None },
         None if said.contains("not signed in") => Standing::SignedOut,
-        None => Standing::Unknown("Antigravity did not say whether it is signed in.".into()),
+        None => Standing::Unknown("Antigravity CLI did not say whether it is signed in.".into()),
     }
 }
 

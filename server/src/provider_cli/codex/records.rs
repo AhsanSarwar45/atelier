@@ -127,7 +127,7 @@ impl Records for Codex {
     }
 
     fn notes(&self) -> Support<dyn Notes> {
-        Support::No("Codex's records say nothing that its agent does not.")
+        Support::No("Codex CLI's records say nothing that its agent does not.")
     }
 
     fn spend(&self) -> Option<SpendOf> {

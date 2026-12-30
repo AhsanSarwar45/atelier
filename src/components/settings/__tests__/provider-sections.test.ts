@@ -6,11 +6,11 @@ import type { ProviderInfo } from '@/workbench/provider-list';
 const row = (over: object) => ({ provider: 'one', name: 'One', cliName: 'One CLI', can: { settings: true }, ...over }) as ProviderInfo;
 
 describe('the settings section of a provider', () => {
-  it('has the name of its settings page, else of its program', () => {
-    const sections = providerSections([row({}), row({ provider: 'two', settingsName: 'Two' })], new Map());
-    expect(sections.map(({ id, label, group }) => [id, label, group])).toEqual([
-      ['one', 'One CLI', 'Providers'],
-      ['two', 'Two', 'Providers'],
+  it('has the name of the provider, and is also found by the name of its program', () => {
+    const sections = providerSections([row({}), row({ provider: 'two', name: 'Two', cliName: 'Second CLI' })], new Map());
+    expect(sections.map(({ id, label, group, words }) => [id, label, group, words])).toEqual([
+      ['one', 'One', 'Providers', 'One CLI'],
+      ['two', 'Two', 'Providers', 'Second CLI'],
     ]);
   });
 

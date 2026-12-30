@@ -32,7 +32,8 @@ export function SentIcon({ svg, label, className }: { svg: string | null | undef
 
 export function ProviderIcon({ provider, label, className }: { provider: Provider; label?: string; className?: string }) {
   const known = useProvider(provider);
-  return <SentIcon svg={known?.icon} label={label ?? known?.name ?? provider} className={className} />;
+  const name = useProviderName(provider);
+  return <SentIcon svg={known?.icon} label={label ?? name} className={className} />;
 }
 
 /** The name of a provider, for where a hook cannot go. */

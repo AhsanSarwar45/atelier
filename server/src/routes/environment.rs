@@ -59,7 +59,7 @@ fn tools() -> Vec<Tool> {
         let install = if cli.accounts().yes().is_some() { "Install and sign in" } else { "Install it" };
         Some(Tool {
             program: about.program.as_ref()?.name,
-            name: about.name,
+            name: about.cli_name,
             install_url: about.install_page,
             required_for: format!("{} chats", about.name),
             hint: format!("{install} at {}.", about.install_page),

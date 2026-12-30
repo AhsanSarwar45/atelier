@@ -31,12 +31,12 @@
           "id": "behaviour",
           "title": "Behaviour",
           "settings": [
-            { "key": "web_search", "label": "Web search", "description": "How Codex retrieves current web results", "control": { "kind": "choice", "choices": [ { "value": "disabled", "label": "Off" }, { "value": "cached", "label": "Cached" }, { "value": "indexed", "label": "Indexed" }, { "value": "live", "label": "Live" } ] } },
+            { "key": "web_search", "label": "Web search", "description": "How ChatGPT retrieves current web results", "control": { "kind": "choice", "choices": [ { "value": "disabled", "label": "Off" }, { "value": "cached", "label": "Cached" }, { "value": "indexed", "label": "Indexed" }, { "value": "live", "label": "Live" } ] } },
             { "key": "hide_agent_reasoning", "label": "Hide reasoning", "description": "Hide reasoning details from the transcript", "control": { "kind": "toggle" } },
             { "key": "show_raw_agent_reasoning", "label": "Show raw reasoning", "description": "Show experimental unprocessed reasoning output", "control": { "kind": "toggle" } },
             { "key": "history.persistence", "label": "Keep history", "description": "Choose whether chats are saved on this computer", "control": { "kind": "choice", "choices": [ { "value": "save-all", "label": "Save everything" }, { "value": "none", "label": "Save nothing" } ] } },
-            { "key": "file_opener", "label": "Open files in", "description": "App used when Codex opens a local file", "control": { "kind": "choice", "choices": [ { "value": "vscode", "label": "VS Code" }, { "value": "vscode-insiders", "label": "VS Code Insiders" }, { "value": "cursor", "label": "Cursor" }, { "value": "windsurf", "label": "Windsurf" }, { "value": "none", "label": "Nowhere" } ] } },
-            { "key": "check_for_update_on_startup", "label": "Check for updates on start", "description": "Look for a newer Codex release when it starts", "control": { "kind": "toggle" } },
+            { "key": "file_opener", "label": "Open files in", "description": "App used when ChatGPT opens a local file", "control": { "kind": "choice", "choices": [ { "value": "vscode", "label": "VS Code" }, { "value": "vscode-insiders", "label": "VS Code Insiders" }, { "value": "cursor", "label": "Cursor" }, { "value": "windsurf", "label": "Windsurf" }, { "value": "none", "label": "Nowhere" } ] } },
+            { "key": "check_for_update_on_startup", "label": "Check for updates on start", "description": "Look for a newer Codex CLI release when it starts", "control": { "kind": "toggle" } },
             { "key": "project_doc_max_bytes", "label": "Instructions size limit", "description": "Bytes", "control": { "kind": "number", "min": 1024 } }
           ]
         },
@@ -44,9 +44,9 @@
           "id": "features",
           "title": "Features",
           "settings": [
-            { "key": "features.hooks", "label": "Hooks", "description": "Run configured commands around Codex actions", "control": { "kind": "toggle" } },
-            { "key": "features.memories", "label": "Memories", "description": "Let Codex retain useful details between chats", "control": { "kind": "toggle" } },
-            { "key": "features.multi_agent", "label": "Multiple agents", "description": "Allow Codex to delegate work to subagents", "control": { "kind": "toggle" } },
+            { "key": "features.hooks", "label": "Hooks", "description": "Run configured commands around ChatGPT's actions", "control": { "kind": "toggle" } },
+            { "key": "features.memories", "label": "Memories", "description": "Let ChatGPT retain useful details between chats", "control": { "kind": "toggle" } },
+            { "key": "features.multi_agent", "label": "Multiple agents", "description": "Allow ChatGPT to delegate work to subagents", "control": { "kind": "toggle" } },
             { "key": "features.fast_mode", "label": "Fast mode", "description": "Use the faster response mode when available", "control": { "kind": "toggle" } },
             { "key": "features.apps", "label": "Apps", "description": "Allow connected app tools", "control": { "kind": "toggle" } },
             { "key": "features.shell_snapshot", "label": "Shell snapshot", "description": "Reuse captured shell state for commands", "control": { "kind": "toggle" } },

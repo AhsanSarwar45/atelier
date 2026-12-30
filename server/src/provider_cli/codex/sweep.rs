@@ -49,7 +49,7 @@ pub fn forget_thread(codex_home: &Path, thread_id: &str) -> Result<(), String> {
 /// read; the rows and images go either way, since the chat is deleted.
 fn forget_thread_in(codex_home: &Path, proc_root: &Path, thread_id: &str) -> Result<(), String> {
     if !is_thread_id(thread_id) {
-        return Err(format!("{thread_id} is not a Codex thread id"));
+        return Err(format!("{thread_id} is not a Codex CLI thread id"));
     }
     let id = thread_id.to_lowercase();
     let mut rollouts = rollout_files(codex_home);

@@ -122,7 +122,7 @@ fn plan_proposal(id: &str, markdown: &str) -> DriverEvent {
             ("markdown", json!(markdown)),
             (
                 "actions",
-                json!([{"id":"implement","kind":"implement","label":"Implement plan","description":"Leave Plan mode and ask Codex to implement this plan."},{"id":"request_changes","kind":"request_changes","label":"Request changes","acceptsFeedback":true,"description":"Keep planning and tell Codex what should change."}]),
+                json!([{"id":"implement","kind":"implement","label":"Implement plan","description":"Leave Plan mode and ask ChatGPT to implement this plan."},{"id":"request_changes","kind":"request_changes","label":"Request changes","acceptsFeedback":true,"description":"Keep planning and tell Codex CLI what should change."}]),
             ),
         ],
     )

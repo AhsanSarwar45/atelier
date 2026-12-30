@@ -31,13 +31,13 @@ export function providerSections(
   where: ScopeKind = 'account',
 ): SettingsPageDef[] {
   return providersThatCan(providers, 'settings').map((info) => {
-    const { provider, name, cliName, settingsName } = info;
+    const { provider, name, cliName } = info;
     const schema = schemas.get(provider);
     return {
       id: provider,
-      label: settingsName ?? cliName ?? name,
+      label: name,
       group: PROVIDERS_GROUP,
-      words: [name, cliName].filter(Boolean).join(' '),
+      words: cliName,
       icon: <ProviderIcon provider={provider} />,
       tabs: schema && providerTabs(info, schema, where),
     };

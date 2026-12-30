@@ -60,7 +60,7 @@ pub fn waits(account: &Path, conversation: &str) -> bool {
         query.exists([conversation.to_lowercase()])
     };
     asked().unwrap_or_else(|error: rusqlite::Error| {
-        tracing::debug!(%error, "could not read whether an Antigravity conversation waits");
+        tracing::debug!(%error, "could not read whether an Antigravity CLI conversation waits");
         false
     })
 }

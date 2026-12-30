@@ -40,7 +40,7 @@ fn read(said: &str, _: &Account) -> Standing {
         .filter(|line| line.starts_with("Logged in") || line.starts_with("Not logged in"))
         .next_back();
     match line {
-        None => Standing::Unknown("Codex did not say whether it is signed in.".into()),
+        None => Standing::Unknown("Codex CLI did not say whether it is signed in.".into()),
         Some(line) if line.starts_with("Not logged in") => Standing::SignedOut,
         // "Logged in using ChatGPT" names a method and not a person, and
         // Codex answers no question about who.
