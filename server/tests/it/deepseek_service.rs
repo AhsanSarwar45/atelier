@@ -35,6 +35,8 @@ struct Held {
     failing: Option<(usize, u16)>,
     /// How many of the next answers in words break off.
     breaking: usize,
+    /// The model does not begin to answer for now.
+    silent: bool,
     download: Option<Download>,
     /// Only half of the download is sent for now.
     half: bool,
@@ -98,6 +100,11 @@ impl Service {
     /// The connection of the next `times` answers in words is lost halfway.
     pub(crate) fn break_off(&self, times: usize) {
         self.held().breaking = times;
+    }
+
+    /// Take messages and answer none, until this is told that answers may go on.
+    pub(crate) fn say_nothing(&self, silent: bool) {
+        self.held().silent = silent;
     }
 
     pub(crate) fn offer(&self, download: Download) {
@@ -260,6 +267,9 @@ impl Service {
         };
         if let Some(status) = failing {
             return reply(stream, status, &refusal(status));
+        }
+        while self.held().silent {
+            std::thread::sleep(Duration::from_millis(50));
         }
         let next = next(&scene, &argument, &since, &tools, &body["messages"].to_string());
         let breaks = matches!(next, Next::Say(_)) && {

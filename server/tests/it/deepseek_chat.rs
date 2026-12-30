@@ -1,6 +1,6 @@
 //! A chat with DeepSeek: everything a turn can do arrives on the screen as it
 //! does for the other providers.
-use crate::agy_app::{eventually, of_type, text, write};
+use crate::agy_app::{eventually, of_type, text, write, Chat};
 use crate::agy_chat::drawn_rows;
 use crate::deepseek_app::{app, app_and, app_in, app_with, atelier, conversations, DeepSeek};
 use serde_json::{json, Value};
@@ -756,18 +756,33 @@ async fn an_answer_that_broke_off_is_replaced_by_the_whole_one() {
     assert_eq!((thoughts, app.service.heard("HELLO").len()), (1, 3), "{drawn}");
 }
 
-/// The program keeps such a message, and would answer it in a turn of its own.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_was_never_read_goes_with_the_next_one() {
-    let app = app().await;
+/// A chat that is compacted before the next message is read. It is too full
+/// for a new model: more than 727,040 tokens, at four letters each.
+async fn full_chat(app: &DeepSeek) -> Chat<'_> {
     let mut chat = app.chat().await;
-    // More than 727,040 tokens as dsh reckons them, at four letters each.
     for _ in 0..3 {
         chat.send(&format!("SCENE-STEER {}", "word ".repeat(200_000))).await;
         chat.rest().await;
     }
-    // For a new model a full chat is compacted before the message is read, and that fails.
     chat.command("session.model", json!({"model": "deepseek-v4-pro"})).await;
+    chat
+}
+
+/// The model reads each of these once, in this order, and then answers.
+async fn reads(app: &DeepSeek, chat: &mut Chat<'_>, messages: &[&str]) {
+    eventually("the answer", async || chat.answers().await.last().is_some_and(|answer| answer == HELLO)).await;
+    chat.rest().await;
+    let read = app.service.heard("HELLO").pop().unwrap()["messages"].to_string();
+    let places: Vec<_> = messages.iter().map(|said| read.find(said)).collect();
+    assert!(places.is_sorted() && places[0].is_some(), "all of them, in order: {places:?}");
+    assert!(messages.iter().all(|said| read.matches(said).count() == 1), "each of them once: {read}");
+}
+
+/// The program keeps such a message, and would answer it in a turn of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_was_never_read_goes_with_the_next_one() {
+    let app = app().await;
+    let mut chat = full_chat(&app).await;
     app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
     for unread in ["the unread one", "another unread one"] {
         chat.send(&format!("SCENE-RECALL {unread}")).await;
@@ -775,11 +790,59 @@ async fn a_message_that_was_never_read_goes_with_the_next_one() {
     }
     assert!(app.service.heard("RECALL").iter().all(|asked| asked["model"] == "deepseek-flash"), "only the old model was asked");
     app.service.set_balance(crate::deepseek_service::FIRST, "12.50");
-    chat.send("SCENE-HELLO").await;
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["RECALL the unread one", "another unread one", "the last one"]).await;
+}
+
+/// The program drops what waits to be read when a chat is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_was_never_read_is_kept_when_the_chat_is_closed() {
+    let app = app().await;
+    let mut chat = full_chat(&app).await;
+    app.service.set_balance(crate::deepseek_service::FIRST, "0.00");
+    chat.send("SCENE-RECALL the unread one").await;
     chat.rest().await;
-    assert_eq!(chat.answers().await.last().unwrap(), HELLO);
-    let read = app.service.heard("HELLO").pop().unwrap();
-    let read = read["messages"].to_string();
-    let places = ["the unread one", "another unread one", "SCENE-HELLO"].map(|said| read.find(said));
-    assert!(places.is_sorted() && places[0].is_some(), "all of them, in order: {places:?}");
+    app.service.set_balance(crate::deepseek_service::FIRST, "12.50");
+    chat.command("session.close", json!({})).await;
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the unread one", "the last one"]).await;
+}
+
+/// It has been taken to be read, and waits for the chat to be compacted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_is_stopped_before_it_is_read_goes_with_the_next_one() {
+    let app = app().await;
+    let mut chat = full_chat(&app).await;
+    let before = app.service.heard("STEER").len();
+    app.service.say_nothing(true);
+    chat.send("SCENE-HELLO the stopped one").await;
+    eventually("the compaction", async || app.service.heard("STEER").len() > before).await;
+    chat.command("session.interrupt", json!({})).await;
+    chat.rest().await;
+    app.service.say_nothing(false);
+    assert!(app.service.heard("HELLO").is_empty(), "it was not read");
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the stopped one", "the last one"]).await;
+}
+
+/// The stop arrives together with the message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_is_stopped_before_it_is_taken_goes_with_the_next_one() {
+    let app = app_and(|root, program| {
+        in_its_place(root, program, |real| format!(r#"
+            while IFS= read -r line; do
+                case $line in
+                    *'the stopped one'*) held=$line ;;
+                    *) printf '%s\n' ${{held:+"$held"}} "$line"; held= ;;
+                esac
+            done | '{real}' "$@""#));
+    }).await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO the stopped one").await;
+    chat.until("it on its way", |event| (event["type"] == "message.started" && event["role"] == "user").then_some(())).await;
+    chat.command("session.interrupt", json!({})).await;
+    chat.rest().await;
+    assert!(app.service.heard("HELLO").is_empty(), "it was not read");
+    chat.send("SCENE-HELLO the last one").await;
+    reads(&app, &mut chat, &["the stopped one", "the last one"]).await;
 }

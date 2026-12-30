@@ -26,6 +26,8 @@ const REASONS = { completed: 'end_turn', 'max-tokens': 'max_tokens', aborted: 'c
 const HELPER_ENDED = { completed: 'completed', 'max-tokens': 'completed', aborted: 'cancelled' };
 
 const USER = { kind: 'user' };
+/** The source of the messages Atelier hands over. Those typed in dsh itself have no `via`. */
+const ATELIER = { ...USER, via: 'atelier' };
 const STOPPED = 'The user stopped this command.';
 /** How long stopping waits for a workflow in the background, in milliseconds. */
 const PATIENCE = 30_000;
@@ -50,6 +52,8 @@ export class Chat {
     this.left = new Set();
     this.settled = new Map();
     this.workflows = new Map();
+    /** Messages of the user's that are not in the conversation yet, by id. */
+    this.unread = new Map();
     /** Everything Atelier is told, in order. */
     this.told = Promise.resolve();
   }
@@ -73,7 +77,10 @@ export class Chat {
     this.main.agent = this.agent;
     // A chat that was moved, or its fork, would go on in the folder it began in.
     await this.ctx.get('workingDirectory').set(this.agent, this.cwd);
-    if (this.mode() === PLAN) this.before = await this.modeBeforePlan();
+    const past = await this.session.readEvents();
+    if (this.mode() === PLAN) this.before = this.modeBeforePlan(past);
+    for (const event of past) this.track(event);
+    this.keep();
     await this.ctx.sessions.flush(this.session);
   }
 
@@ -192,8 +199,7 @@ export class Chat {
   }
 
   /** For a chat that was planning when it was opened again. */
-  async modeBeforePlan() {
-    const events = await this.session.readEvents();
+  modeBeforePlan(events) {
     const chosen = events.filter(({ type }) => type === 'permission/preset').map(({ data }) => data.preset);
     return chosen.findLast((name) => name !== PLAN && Object.hasOwn(MODES, name));
   }
@@ -223,34 +229,53 @@ export class Chat {
     });
     this.turn = turn;
     try {
-      // What was sent before a stop is over is dropped with the rest.
+      // Until then a stop ends whatever starts.
       await this.stopping;
       const content = await heard(this.ctx, await this.routed(), blocks);
-      if (!turn.cancelling && !(await this.command(turn, spoken(blocks), content)) && !turn.cancelling) {
-        const message = createUserMessage({ content, source: USER });
+      if (!(await this.command(turn, spoken(blocks), content))) {
+        const message = createUserMessage({ content, source: ATELIER });
         turn.message = message;
-        this.agent.followup(message);
+        this.waitingFirst();
+        if (turn.cancelling) this.agent.inject(message);
+        else this.agent.followup(message);
       }
       await this.settles(turn);
       await turn.cancelling;
       await this.told;
       if (turn.cancelling) return this.answer('cancelled');
       const failure = turn.failure ?? (await expired(this.ctx, turn.reason));
-      if (failure) {
-        this.unread();
-        throw new Refused(INTERNAL, coded(failure));
-      }
+      if (failure) throw new Refused(INTERNAL, coded(failure));
       return this.answer(REASONS[turn.reason ?? 'completed'] ?? 'end_turn');
     } finally {
       this.turn = undefined;
     }
   }
 
+  // Messages the model has not read.
+
+  /** A message is read once it is in the conversation, or when a hook of the user's refuses it. */
+  track({ type, data }) {
+    if (type === 'user/message') this.unread.delete(data.id);
+    else if (type === 'turn/end' && data.reason.kind === 'blocked') this.unread.clear();
+    else if (type === 'agent/inbox/spliced') {
+      for (const message of data.inserted) if (message.source.via === ATELIER.via) this.unread.set(message.id, message);
+    }
+  }
+
   /**
-   * dsh keeps the messages whose turn failed before they were read, and answers
-   * each in a turn of its own. They are read with the next one, in their order.
+   * dsh drops what is unread when an agent is stopped or closed. Atelier shows
+   * those messages as sent, so they are read with the next one. Nothing may be
+   * at work: a message that is just being taken would be read twice.
    */
-  unread() {
+  keep() {
+    for (const message of [...this.unread.values()]) {
+      this.agent.inbox.remove(message.id);
+      this.agent.inject(message);
+    }
+  }
+
+  /** dsh would read a message whose turn failed or was stopped after the next one, or in a turn of its own. */
+  waitingFirst() {
     for (const message of [...this.agent.inbox.nextTurn]) {
       if (this.agent.inbox.remove(message.id)) this.agent.inject(message);
     }
@@ -265,6 +290,7 @@ export class Chat {
   async command(turn, text, content) {
     const name = /^\/([\w-]+)/.exec(text)?.[1];
     if (!name || !(await this.commands()).some((one) => one.name === name)) return false;
+    if (turn.cancelling) return true;
     const stopped = new AbortController();
     void turn.stopped.then(() => stopped.abort());
     turn.number = 0;
@@ -311,15 +337,15 @@ export class Chat {
       this.review = undefined;
       for (const blocks of kept) {
         const message = await this.message(blocks);
-        // A stop drops what it finds. Atelier has handed this over, so it is read with the next message.
-        if (this.stopping) void this.stopping.then(() => this.agent.inject(message), report);
-        else this.agent.steer(message);
+        // After a stop it is read with the next message, and starts nothing.
+        if (this.stopping) this.agent.inject(message);
+        else this.interject(message);
       }
     }
   }
 
   async message(blocks) {
-    return createUserMessage({ content: await heard(this.ctx, this.agent.model.current(), blocks), source: USER });
+    return createUserMessage({ content: await heard(this.ctx, this.agent.model.current(), blocks), source: ATELIER });
   }
 
   async steer(blocks) {
@@ -330,10 +356,16 @@ export class Chat {
     const message = await this.message(blocks);
     // Atelier keeps a message that is refused, and sends it after the stop.
     if (this.stopping) throw new Refused(INVALID, 'DeepSeek is being stopped.');
+    this.interject(message);
+  }
+
+  /** The turn that runs reads it next. */
+  interject(message) {
+    this.waitingFirst();
     this.agent.steer(message);
   }
 
-  /** Stop everything. */
+  /** Stop everything. Only the user's own messages are left, for the next turn. */
   cancel() {
     const { turn } = this;
     this.stopping ??= this.stop().finally(() => {
@@ -360,6 +392,7 @@ export class Chat {
     await this.ctx.subagents.waitForTreeWork(agent);
     agent.cancel(USER);
     await agent.whenIdle();
+    this.keep();
   }
 
   /** dsh's own way to interrupt a subagent keeps its unread messages, and then never says that it ended. */
@@ -369,7 +402,7 @@ export class Chat {
 
   /** Stop the main agent alone. Its subagents go on, and what they report still reaches it. */
   stopMain() {
-    // Then there is nothing to keep, and Atelier stops everything instead.
+    // Then nothing would go on, and Atelier stops everything instead.
     if (this.stopping || !(this.working().length || this.runs().length)) throw new Refused(INVALID, 'No subagent is at work.');
     this.agent.cancel(USER, { keepInbox: true });
     return { stopped: 1, kept: 0 };
@@ -444,6 +477,7 @@ export class Chat {
   }
 
   mainEvent(type, data) {
+    this.track({ type, data });
     switch (type) {
       case 'assistant/message':
         this.tellContext();
