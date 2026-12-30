@@ -1257,8 +1257,8 @@ export const ATELIER_COMMANDS = [
   },
   {
     "path": "chat read",
-    "args": "ID [--message MESSAGE-ID]",
-    "summary": "Read a whole chat, or one message of it",
+    "args": "ID [--message ITEM-ID]",
+    "summary": "Read a whole chat, or one item of it, such as a message or a tool call",
     "example": "atelier chat read chat-1",
     "effect": "read",
     "audience": "agent",

@@ -25,6 +25,7 @@ pub mod handback;
 pub mod hunks;
 pub mod import;
 pub mod item_detail;
+pub mod item_text;
 pub mod ledger;
 pub mod ledger_cli;
 pub mod orphaned_processes;

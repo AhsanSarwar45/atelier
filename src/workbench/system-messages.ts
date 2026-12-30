@@ -22,6 +22,7 @@
  *
  * What each family LOOKS like is next door in `system-message-style.ts`.
  */
+import { linkIdOf } from '@/workbench/item-links';
 import type { Audience, MachineFamily, NoteRank } from '@/workbench/protocol';
 import { currentProviderMessages, providerMessageReads, type ProviderMessageKind } from '@/workbench/provider-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
@@ -85,7 +86,8 @@ export interface MachineRow {
   /** What the kind's switch is called in the filter, when its provider named it. */
   label?: string;
   rank: NoteRank;
-  lines: { text: string; body: string | null; at?: number }[];
+  /** Each notice folded here, oldest first; `linkId` is what a link to it names it by. */
+  lines: { linkId: string; text: string; body: string | null; at?: number }[];
   /** Whether the run ends on a notice whose condition still stands. */
   current: boolean;
 }
@@ -181,7 +183,7 @@ export function drawnRows(
       last.family === line.family &&
       last.audience === line.audience
     ) {
-      last.lines.push({ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) });
+      last.lines.push({ linkId: linkIdOf(item), text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) });
       last.current = current.has(item.id);
       continue;
     }
@@ -193,7 +195,7 @@ export function drawnRows(
       kind: line.kind,
       ...(line.label ? { label: line.label } : {}),
       rank: line.rank,
-      lines: [{ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) }],
+      lines: [{ linkId: linkIdOf(item), text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) }],
       current: current.has(item.id),
     });
   }

@@ -176,12 +176,12 @@ pub async fn present(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-/// `atelier tool chat read CHAT-ID [--message MESSAGE-ID]`: a whole chat, or
-/// one message of it, printed from the running app — what an agent handed
-/// `@chat:<id>` or `@chat:<id>#<message>` runs to read it (bw-mi3s.3). The
-/// reference itself, `CHAT-ID#MESSAGE-ID`, reads the same as the flag.
+/// `atelier tool chat read CHAT-ID [--message ITEM-ID]`: a whole chat, or one
+/// item of it (a message, `tool:<id>`, …), printed from the running app — what an agent handed
+/// `@chat:<id>` or `@chat:<id>#<item>` runs to read it (bw-mi3s.3). The
+/// reference itself, `CHAT-ID#ITEM-ID`, reads the same as the flag.
 pub async fn chat(rest: &[String]) -> Result<i32, String> {
-    const USAGE: &str = "usage: atelier tool chat read CHAT-ID [--message MESSAGE-ID]";
+    const USAGE: &str = "usage: atelier tool chat read CHAT-ID [--message ITEM-ID]";
     let words: Vec<&str> = rest.iter().map(String::as_str).collect();
     let (id, message) = match words.as_slice() {
         ["read", id] => crate::workbench::references::chat_parts(id),

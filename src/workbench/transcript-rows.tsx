@@ -42,10 +42,11 @@ import { DiffTable } from '@/workbench/diff-table';
 import { forHowLong } from '@/workbench/elapsed';
 import type { TranscriptTool } from '@/workbench/fold';
 import { ImageComparisonView } from '@/workbench/image-comparison';
-import { ItemTime, timestampOf } from '@/workbench/item-time';
+import { linkIdOf } from '@/workbench/item-links';
+import { ItemStamp, StampedLine, timestampOf } from '@/workbench/item-time';
 import { diffLines, hunksToRows } from '@/workbench/line-diff';
 import { attachmentMarker, attachmentsIn } from '@/workbench/mentions';
-import { useMessageActions } from '@/workbench/message-menu';
+import { ItemActions, useMessageActions } from '@/workbench/message-menu';
 import { ownerAnswers } from '@/workbench/owner-answer';
 import { ChipsInAControl, PathChip } from '@/workbench/path-chip';
 import type { ImagePayload, OnLook } from '@/workbench/protocol';
@@ -222,11 +223,14 @@ function DiffView({ diff }: { diff: NonNullable<TranscriptTool['diff']> }) {
  */
 function Body({
   label,
+  end = null,
   text,
   testId,
   language = null,
 }: {
   label: string;
+  /** Drawn at the end of the label's line. */
+  end?: ReactNode;
   text: string;
   testId: string;
   /** What to colour it as, when this body is code and we know which (§8.2.4). */
@@ -235,7 +239,10 @@ function Body({
   if (!text.trim()) return null;
   return (
     <div className="mt-1">
-      <div className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</div>
+      <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+        <span className="min-w-0">{label}</span>
+        {end}
+      </div>
       {/* The frame is the Panel's; the text inside carries no edge of its own,
           and scrolls within it so a long output cannot push the conversation
           off the screen. */}
@@ -507,52 +514,56 @@ export const ToolRow = memo(function ToolRow({
       className={cn(nested && rail)}
     >
       <Panel inset="none" className="px-2.5 py-1 font-mono text-xs text-muted-foreground md:py-1.5">
-        <Row
-          look="quiet"
-          gap="md"
-          inset="none"
-          data-reach="row"
-          data-testid="tool-toggle"
-          disabled={!hasBody}
-          onClick={() => setOpen(!open)}
-        >
-          <BadgeDot size="sm" solid className={dot} />
-          {hasBody && (
-            <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
-          )}
-          {Mark && <Mark data-testid="tool-mark" className={cn('h-3 w-3 shrink-0', mark)} />}
-          {/* The row's own line is where the user sees an address most often
-              — every command an agent runs opens with the folder it ran in — so
-              the chips are here too, not only in the command behind the click.
-              A span inside a button is fine; the conversation's own listener
-              stops a chip's click reaching the toggle (bw-khe.13). */}
-          <span className="relative top-px truncate">
-            <ChipsInAControl.Provider value>
-              {ranKind === 'edit' && shown.diff?.path.startsWith('/') ? (
-                <>
-                  {verb} <EditPath path={shown.diff.path} raw={edited} line={shown.diff.line} />
-                </>
-              ) : (
-                <Chipped text={shownSays ?? item.title} />
+        <StampedLine at={timestampOf(item)}>
+          {(time) => (
+            <Row
+              look="quiet"
+              gap="md"
+              inset="none"
+              data-reach="row"
+              data-testid="tool-toggle"
+              disabled={!hasBody}
+              onClick={() => setOpen(!open)}
+            >
+              <BadgeDot size="sm" solid className={dot} />
+              {hasBody && (
+                <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
               )}
-            </ChipsInAControl.Provider>
-          </span>
-          {/* How long it has been running, while it is running: a call that takes a
-              minute must not look the same as one that took none. Once it is
-              over, how long it took, off the times the record keeps, so the
-              answer is still there after a reload (bw-iavgo.1). */}
-          {item.status === 'running' ? (
-            <RunningFor seconds={item.seconds} since={item.startedAt ?? 0} />
-          ) : (
-            tookMs(item) !== null && (
-              <span data-testid="tool-took" className="shrink-0 tabular-nums">
-                {tookFor(tookMs(item)!)}
+              {Mark && <Mark data-testid="tool-mark" className={cn('h-3 w-3 shrink-0', mark)} />}
+              {/* The row's own line is where the user sees an address most often
+                  — every command an agent runs opens with the folder it ran in — so
+                  the chips are here too, not only in the command behind the click.
+                  A span inside a button is fine; the conversation's own listener
+                  stops a chip's click reaching the toggle (bw-khe.13). */}
+              <span className="relative top-px truncate">
+                <ChipsInAControl.Provider value>
+                  {ranKind === 'edit' && shown.diff?.path.startsWith('/') ? (
+                    <>
+                      {verb} <EditPath path={shown.diff.path} raw={edited} line={shown.diff.line} />
+                    </>
+                  ) : (
+                    <Chipped text={shownSays ?? item.title} />
+                  )}
+                </ChipsInAControl.Provider>
               </span>
-            )
+              {/* How long it has been running, while it is running: a call that takes a
+                  minute must not look the same as one that took none. Once it is
+                  over, how long it took, off the times the record keeps, so the
+                  answer is still there after a reload (bw-iavgo.1). */}
+              {item.status === 'running' ? (
+                <RunningFor seconds={item.seconds} since={item.startedAt ?? 0} />
+              ) : (
+                tookMs(item) !== null && (
+                  <span data-testid="tool-took" className="shrink-0 tabular-nums">
+                    {tookFor(tookMs(item)!)}
+                  </span>
+                )
+              )}
+              <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
+              {time}
+            </Row>
           )}
-          <span className="ml-auto shrink-0 uppercase tracking-wide">{item.status}</span>
-          <ItemTime at={timestampOf(item)} />
-        </Row>
+        </StampedLine>
         {/* What the subagent this call started is doing NOW, in its own words.
             Only while it is still going: once the call is over, what it did is
             in its answer and this line is a stale guess (bw-7ks.22.2). */}
@@ -630,69 +641,78 @@ export const SystemMessageLine = memo(
     const look = lookOf(row.family);
     const Mark = markOf(row.family);
     const opens = opensOn(row);
-    const latestAt = row.lines[row.lines.length - 1]?.at;
+    // The line says where the run had got to, so its link is the newest notice's.
+    const latest = row.lines[row.lines.length - 1]!;
     return (
-      <div
-        data-testid="note-row"
-        data-note-rank={row.rank}
-        data-note-kind={row.kind}
-        data-family={row.family}
-        data-times={row.lines.length}
-        data-open={open}
-      >
-        <Panel inset="none" className={cn('px-2.5 py-1 font-mono text-xs md:py-1.5', look.row)}>
-          <Tooltip label={row.kind} wrapperClassName="w-full">
-            <Row
-              look="quiet"
-              gap="md"
-              inset="none"
-              data-reach="row"
-              data-testid="note-toggle"
-              disabled={!opens}
-              onClick={() => setOpen(!open)}
-              // The line is painted in its family's colour, which lifting the
-              // words to the ordinary text colour would wash out: it glows.
-              className="hover:text-inherit hover:brightness-125"
-            >
-              <Mark className="h-3 w-3 shrink-0" />
-              {opens && (
-                <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
+      <ItemActions linkId={latest.linkId} at={latest.at}>
+        <div
+          data-testid="note-row"
+          data-note-rank={row.rank}
+          data-note-kind={row.kind}
+          data-family={row.family}
+          data-times={row.lines.length}
+          data-open={open}
+        >
+          <Panel inset="none" className={cn('px-2.5 py-1 font-mono text-xs md:py-1.5', look.row)}>
+            <StampedLine at={latest.at}>
+              {(time) => (
+                <Tooltip label={row.kind} wrapperClassName="w-full">
+                  <Row
+                    look="quiet"
+                    gap="md"
+                    inset="none"
+                    data-reach="row"
+                    data-testid="note-toggle"
+                    disabled={!opens}
+                    onClick={() => setOpen(!open)}
+                    // The line is painted in its family's colour, which lifting the
+                    // words to the ordinary text colour would wash out: it glows.
+                    className="hover:text-inherit hover:brightness-125"
+                  >
+                    <Mark className="h-3 w-3 shrink-0" />
+                    {opens && (
+                      <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', open && 'rotate-90')} />
+                    )}
+                    <span className="truncate">{saidBy(row)}</span>
+                    {row.lines.length > 1 && (
+                      <Badge
+                        size="xs"
+                        shape="circle"
+                        data-testid="note-times"
+                        className={cn('shrink-0 tabular-nums', look.count)}
+                      >
+                        {row.lines.length}
+                      </Badge>
+                    )}
+                    {/* Where a command says OK or FAILED, this says which of the six it
+                        is — so the colour is never the only thing carrying it. */}
+                    <span className="ml-auto shrink-0 uppercase tracking-wide">{row.family}</span>
+                    {time}
+                  </Row>
+                </Tooltip>
               )}
-              <span className="truncate">{saidBy(row)}</span>
-              {row.lines.length > 1 && (
-                <Badge
-                  size="xs"
-                  shape="circle"
-                  data-testid="note-times"
-                  className={cn('shrink-0 tabular-nums', look.count)}
-                >
-                  {row.lines.length}
-                </Badge>
-              )}
-              {/* Where a command says OK or FAILED, this says which of the six it
-                  is — so the colour is never the only thing carrying it. */}
-              <span className="ml-auto shrink-0 uppercase tracking-wide">{row.family}</span>
-              <ItemTime at={latestAt} />
-            </Row>
-          </Tooltip>
-          {/* Said plainly, with the way out beside it: the provider's own
-              sentence names a token, and what it means is that this account
-              has to be signed in again (bw-lep5.1). */}
-          {NEEDS_SIGNING_IN.has(row.kind) && row.current && <ChatSignIn />}
-          {open &&
-            row.lines.map((line, i) => {
-              const lineWhen = line.at ? ` · ${whenItAppeared(new Date(line.at).toISOString())}` : '';
-              return (
-                <Body
-                  key={i}
-                  label={`${row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}${lineWhen}`}
-                  text={line.body ?? line.text}
-                  testId="note-body"
-                />
-              );
-            })}
-        </Panel>
-      </div>
+            </StampedLine>
+            {/* Said plainly, with the way out beside it: the provider's own
+                sentence names a token, and what it means is that this account
+                has to be signed in again (bw-lep5.1). */}
+            {NEEDS_SIGNING_IN.has(row.kind) && row.current && <ChatSignIn />}
+            {open &&
+              row.lines.map((line, i) => {
+                const lineWhen = line.at ? ` · ${whenItAppeared(new Date(line.at).toISOString())}` : '';
+                return (
+                  <ItemActions key={i} linkId={line.linkId} at={line.at}>
+                    <Body
+                      end={row.lines.length > 1 && <ItemStamp />}
+                      label={`${row.lines.length > 1 ? `${row.kind} · ${i + 1} of ${row.lines.length}` : row.kind}${lineWhen}`}
+                      text={line.body ?? line.text}
+                      testId="note-body"
+                    />
+                  </ItemActions>
+                );
+              })}
+          </Panel>
+        </div>
+      </ItemActions>
     );
   },
   (before, now) => sameRow(before.row, now.row),
@@ -707,7 +727,7 @@ function sameRow(a: MachineRow, b: MachineRow): boolean {
     a.rank === b.rank &&
     a.current === b.current &&
     a.lines.length === b.lines.length &&
-    a.lines.every((line, i) => line.text === b.lines[i]?.text && line.body === b.lines[i]?.body && line.at === b.lines[i]?.at)
+    a.lines.every((line, i) => line.linkId === b.lines[i]?.linkId && line.text === b.lines[i]?.text && line.body === b.lines[i]?.body && line.at === b.lines[i]?.at)
   );
 }
 /**
@@ -737,20 +757,24 @@ export const ThinkingBlock = memo(function ThinkingBlock({ item }: { item: Extra
       data-sent-by={item.parentId ?? undefined}
       className={cn('text-sm', fromSubagentCall(item.parentId) && rail)}
     >
-      <Row
-        look="quiet"
-        gap="md"
-        inset="none"
-        data-reach="row"
-        data-testid="thinking-toggle"
-        onClick={() => setOpenedByHand(!open)}
-        className="text-xs uppercase tracking-wide text-muted-foreground"
-      >
-        <Brain className="h-3.5 w-3.5 shrink-0" />
-        <span className="shrink-0">{item.done ? 'Thought' : 'Thinking'}</span>
-        {!open && <span className="truncate font-normal normal-case opacity-70">{firstLine}</span>}
-        <ItemTime at={timestampOf(item)} className="ml-auto" />
-      </Row>
+      <StampedLine at={timestampOf(item)} className="ml-auto">
+        {(time) => (
+          <Row
+            look="quiet"
+            gap="md"
+            inset="none"
+            data-reach="row"
+            data-testid="thinking-toggle"
+            onClick={() => setOpenedByHand(!open)}
+            className="text-xs uppercase tracking-wide text-muted-foreground"
+          >
+            <Brain className="h-3.5 w-3.5 shrink-0" />
+            <span className="shrink-0">{item.done ? 'Thought' : 'Thinking'}</span>
+            {!open && <span className="truncate font-normal normal-case opacity-70">{firstLine}</span>}
+            {time}
+          </Row>
+        )}
+      </StampedLine>
       {open && (
         <div className="mt-1 border-l-2 border-border/60 pl-3">
           <MarkdownBody className="text-sm italic leading-relaxed text-muted-foreground">
@@ -1118,7 +1142,7 @@ const AutomatedMessageRow = memo(function AutomatedMessageRow({ id, automated, f
             );
           })}
         </div>
-        <ItemTime at={at} />
+        <ItemStamp at={at} />
         <Button type="button" variant="ghost" size="none" data-testid="automated-message-toggle" aria-expanded={open}
           aria-label={open ? 'Hide full message' : 'Show full message'}
           className="size-4 shrink-0 text-muted-foreground" onClick={() => setOpen((o) => !o)}>
@@ -1371,15 +1395,17 @@ export const TranscriptRow = memo(function TranscriptRow({
   // The transcript is drawn from the chat's shape, which stands still while an
   // answer is written; the answer's own row reads its words here (bw-j29w).
   const item = useLatestItem(sessionId, drawnAs);
+  /** Every item but a plain message, which has a menu of its own. */
+  const linked = (row: ReactNode) => <ItemActions linkId={linkIdOf(item)} at={timestampOf(item)}>{row}</ItemActions>;
   switch (item.kind) {
     case 'tool':
-      return <ToolRow item={item} nested={fromSubagentCall(item.parentId)} sessionId={sessionId} onLook={onLook} />;
+      return linked(<ToolRow item={item} nested={fromSubagentCall(item.parentId)} sessionId={sessionId} onLook={onLook} />);
     case 'thinking':
-      return <ThinkingBlock item={item} />;
+      return linked(<ThinkingBlock item={item} />);
     case 'ask':
     case 'question':
     case 'plan':
-      return <AskAnswers ask={item} sessionId={sessionId} />;
+      return linked(<AskAnswers ask={item} sessionId={sessionId} />);
     // Notes, asides, and the lines the SDK writes in the user's name never
     // reach here: the chat folds them into system messages before it draws, which
     // is the only shape they have.
@@ -1390,7 +1416,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     default: {
       // What Atelier sent into the chat on its own is a line, not their message.
       const automated = item.kind === 'message' ? automatedOf(item) : null;
-      if (automated) return <AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} at={timestampOf(item)} />;
+      if (automated) return linked(<AutomatedMessageRow id={item.id} automated={automated} full={item.text.trim()} mentions={mentions} at={timestampOf(item)} />);
       return <MessageRow item={item} mentions={mentions} onLook={onLook} />;
     }
   }

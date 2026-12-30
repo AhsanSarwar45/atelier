@@ -192,7 +192,7 @@ pub const COMMANDS: &[Spec] = &[
     agent(WORKFLOWS, "workflow runs", "", "List this project's workflow runs", "atelier workflow runs", "read"),
     agent(WORKFLOWS, "workflow stop", "RUN", "Stop a workflow run", "atelier workflow stop run-1", "run"),
     agent(CHATS, "chat list", "[--all]", "List this project's chats", "atelier chat list", "read"),
-    agent(CHATS, "chat read", "ID [--message MESSAGE-ID]", "Read a whole chat, or one message of it", "atelier chat read chat-1", "read"),
+    agent(CHATS, "chat read", "ID [--message ITEM-ID]", "Read a whole chat, or one item of it, such as a message or a tool call", "atelier chat read chat-1", "read"),
     agent(CHATS, "chat rename", "ID TITLE", "Rename a chat", "atelier chat rename chat-1 Login fix", "write"),
     agent(CHATS, "chat reload", "", "Reload this chat's guidance and tools without closing the conversation", "atelier chat reload", "run"),
     agent(CHATS, "chat who", "[--all]", "List this project's other active chats and the files each edited lately", "atelier chat who", "read"),

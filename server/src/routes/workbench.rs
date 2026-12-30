@@ -2625,7 +2625,7 @@ const MENTION_WAIT: Duration = Duration::from_millis(250);
 #[derive(Deserialize)]
 struct ChatTextQuery {
     session: String,
-    /// One message of the chat, printed whole instead of the conversation.
+    /// One item of the chat, named as its link names it, printed whole instead of the conversation.
     message: Option<String>,
 }
 
@@ -2644,15 +2644,23 @@ async fn chat_text(
         .ok_or_else(|| ApiError::from(format!("@chat:{}: chat not found.", query.session)))?;
     let name = crate::workbench::chat_name::name_session(&session);
     if let Some(message) = query.message.filter(|message| !message.is_empty()) {
-        let (role, text) = database
-            .message_text(query.session.clone(), message.clone())
+        let (what, text) = database
+            .linked_item(query.session.clone(), message.clone())
             .await?
-            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: message not found.", query.session)))?;
+            .ok_or_else(|| ApiError::from(format!("@chat:{}#{message}: not found in this chat.", query.session)))?;
         return Ok(format!(
-            "Message {message} in chat {} — \"{name}\" ({})\n\n{}: {text}\n",
+            "{} {message} in chat {} — \"{name}\" ({})\n\n{}{text}\n",
+            match what.as_str() {
+                "assistant" | "user" => "Message".to_string(),
+                other => other[..1].to_uppercase() + &other[1..],
+            },
             session.id,
             provider_cli::name_of(&session.provider),
-            if role == "assistant" { "Assistant" } else { "User" },
+            match what.as_str() {
+                "assistant" => "Assistant: ",
+                "user" => "User: ",
+                _ => "",
+            },
         ));
     }
     let text = database.chat_text(query.session.clone()).await?;
