@@ -22,10 +22,6 @@ pub(super) fn saved_settings(account: &Path) -> Result<Map<String, Value>, Strin
 }
 
 impl Settings for Antigravity {
-    fn page(&self) -> &'static str {
-        ABOUT.cli_name
-    }
-
     /// From the schema of Antigravity CLI 1.6.4 on 27 December 2026. It reads
     /// settings from the account only, so a project has none.
     fn pages(&self) -> &'static str {
@@ -109,12 +105,12 @@ impl Defaults for Antigravity {
                 (_, None) if saved.is_none() => return Ok(()),
                 (_, value) => {
                     let name = saved.map(|(name, _)| name.to_string()).or_else(|| model_rows::fallback(ABOUT.id, models).and_then(name_of));
-                    let name = name.ok_or("Choose a default model first. Antigravity keeps the effort with it.")?;
+                    let name = name.ok_or("Choose a default model first. Antigravity CLI keeps the effort with it.")?;
                     if !has_efforts(&name) {
                         return Err(format!("{name} has no effort to choose."));
                     }
                     let effort = value.map_or(Some(USUAL_EFFORT), |value| EFFORTS.iter().find(|(id, _)| *id == value).map(|(_, called)| *called));
-                    ("model", Some(format!("{name} ({})", effort.ok_or("Antigravity has no such effort.")?)))
+                    ("model", Some(format!("{name} ({})", effort.ok_or("Gemini has no such effort.")?)))
                 }
             };
             match value {
@@ -129,12 +125,12 @@ impl Defaults for Antigravity {
     /// a mode that asks.
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str> {
         (kind == "permission" && MODES.full_access_mode() == Some(value))
-            .then_some("Antigravity would then ask for no permission in any chat. Choose this mode in the chat instead.")
+            .then_some("Antigravity CLI would then ask for no permission in any chat. Choose this mode in the chat instead.")
     }
 
     fn asks_less(&self, account: &Path, mode: &str) -> Option<&'static str> {
         let asks = MODES.find(mode).is_none_or(|mode| mode.asks != Asks::Never);
-        (asks && never_asks(&saved_settings(account).ok()?)).then_some("Antigravity's settings turn off permission requests.")
+        (asks && never_asks(&saved_settings(account).ok()?)).then_some("Antigravity CLI's settings turn off permission requests.")
     }
 
     fn effort_is_of_its_model(&self) -> bool {

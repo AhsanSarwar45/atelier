@@ -29,7 +29,7 @@ fn read(said: &str, _: &Account) -> Standing {
         .and_then(|(open, close)| said.get(open..=close))
         .and_then(|object| serde_json::from_str::<Value>(object).ok());
     let Some(answer) = answer else {
-        return Standing::Unknown("Claude did not respond in the form it says it does.".into());
+        return Standing::Unknown("Claude Code did not respond in the form it says it does.".into());
     };
     if answer["loggedIn"] != true {
         return Standing::SignedOut;

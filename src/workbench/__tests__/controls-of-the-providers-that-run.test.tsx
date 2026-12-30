@@ -24,8 +24,8 @@ describe('the controls of the providers that run', () => {
     add({ settings: true, defaults: true, mcp: true, plugins: 'It has no plugins.' });
     const control = appControls().find((one) => one.id === page);
     expect(control).toMatchObject({
-      title: added.settingsName ?? added.cliName,
-      summary: `Settings for ${added.settingsName ?? added.cliName}'s defaults and MCP servers for each account`,
+      title: added.name,
+      summary: `Settings for ${added.name}'s defaults and MCP servers for each account`,
       link: `/settings?section=${added.provider}`,
       params: [],
     });
@@ -53,6 +53,6 @@ describe('the controls of the providers that run', () => {
       setProviderList(known);
       add({ settings: true });
     });
-    expect(screen.getByRole('heading', { name: added.settingsName ?? added.cliName })).toBeVisible();
+    expect(screen.getByRole('heading', { name: added.name })).toBeVisible();
   });
 });

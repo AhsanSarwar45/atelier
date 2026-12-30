@@ -26,7 +26,7 @@ fn ask(store: &Store, action: &str, number: Option<i64>, payload: Value, check_r
         session: Some("s1".into()),
         project: "p".into(),
         number,
-        payload: super::decided(payload),
+        payload,
         check_results,
         now: 1,
         ..Default::default()

@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(naming(Some("   "), Some("bw-altj"), "claude"), "bw-altj");
         // Otherwise the provider running it, the only fact left.
         assert_eq!(naming(None, None, "claude"), "Claude chat");
-        assert_eq!(naming(None, Some(""), "codex"), "Codex chat");
+        assert_eq!(naming(None, Some(""), "codex"), "ChatGPT chat");
         // And never nothing at all.
         assert_eq!(naming(None, None, ""), "Chat");
     }

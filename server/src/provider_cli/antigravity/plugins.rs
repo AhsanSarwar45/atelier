@@ -36,7 +36,7 @@ const ADD: Add = Add {
 /// Where the program keeps the plugins it comes with.
 const BUILT_IN: &str = "antigravity-cli/builtin";
 
-pub const OF_THE_ACCOUNT: &str = "Antigravity's plugins are changed in the settings of its account.";
+pub const OF_THE_ACCOUNT: &str = "Antigravity CLI's plugins are changed in the settings of its account.";
 
 const OFFICIAL: &str = "antigravity-plugins-official";
 
@@ -91,7 +91,7 @@ impl Plugins for Antigravity {
             let have: HashSet<String> = have?.into_iter().map(|item| item.name).collect();
             match published {
                 Ok(offered) => entries.extend(offered.iter().cloned()),
-                Err(why) => unreachable.push(format!("Couldn't load Antigravity's marketplace: {why}")),
+                Err(why) => unreachable.push(format!("Couldn't load Antigravity CLI's marketplace: {why}")),
             }
             entries.sort_by_key(|entry| entry.title.to_lowercase());
             for entry in &mut entries {

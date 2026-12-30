@@ -18,7 +18,7 @@ pub fn window(account: &Path, conversation: &str) -> Option<Value> {
         return None;
     }
     let written = written(&account.join("antigravity-cli/conversations").join(format!("{conversation}.db"))).unwrap_or_else(|error| {
-        tracing::debug!(%error, "could not read what fills an Antigravity conversation's context window");
+        tracing::debug!(%error, "could not read what fills an Antigravity CLI conversation's context window");
         None
     })?;
     let said = transcript::of(&conversations::brain(account, conversation)).map(|record| Said::of(&record)).unwrap_or_default();

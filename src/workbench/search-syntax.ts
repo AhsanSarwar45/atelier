@@ -47,7 +47,7 @@ export const CHAT_GRAMMAR: words.Grammar = {
   },
 };
 
-/** The keys with the values only this app knows: the names of its projects and the ids of its providers. */
+/** The keys with the values only this app knows: the names of its projects and of its providers. */
 export const chatGrammar = (values: { project: string[]; provider: string[] }): words.Grammar =>
   ({ ...CHAT_GRAMMAR, values: { ...CHAT_GRAMMAR.values, ...values } });
 

@@ -61,6 +61,8 @@ export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
 export WORKBENCH_E2E_RUN="$run" BEADS_WEB_PORT="$web" BEADS_WORKBENCH_PORT="$workbench" BEADS_E2E_ACP_ADAPTERS=none
 export ATELIER_SIFT_TEST_SERVER="http://127.0.0.1:$world" ATELIER_SIFT_CLOCK="$run/clock"
 export ATELIER_CLAUDE_API_URL="http://127.0.0.1:$world/api.anthropic.com"
+# No provider's program of this computer: a notice about its update would lie over the page.
+eval "$(scripts/providers/homes.py no-programs "$run")"
 export CLAUDE_PATH="$stubs/agent/claude" CODEX_PATH="$stubs/agent/codex" ATELIER_ACP_CLAUDE_PATH="$stubs/agent/claude-acp" ATELIER_ACP_CODEX_PATH="$stubs/agent/claude-acp"
 printf '0 1 %s' "$(date +%s)" > "$run/clock"
 scripts/workbench-e2e.sh "$spec" --workers=1 --reporter=list "$@"

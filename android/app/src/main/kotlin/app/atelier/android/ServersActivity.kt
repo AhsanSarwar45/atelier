@@ -111,7 +111,10 @@ class ServersActivity : Activity() {
 
     private fun remove(server: String) {
         servers.remove(server)
-        if (servers.current == null) NotificationService.stop(this)
+        if (servers.current == null) {
+            NotificationService.stop(this)
+            SiftActivity.enable(this, false)
+        }
         if (server == unreachable) unreachable = null
         draw()
     }

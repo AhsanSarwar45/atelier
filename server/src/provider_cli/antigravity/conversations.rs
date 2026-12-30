@@ -23,7 +23,7 @@ pub fn brain(folder: &Path, conversation: &str) -> PathBuf {
 /// `account`.
 pub async fn delete(account: &Account, folder: &Path, conversation: &str) -> Result<(), String> {
     if !is_id(conversation) {
-        return Err(format!("{conversation} is not the id of an Antigravity conversation."));
+        return Err(format!("{conversation} is not the id of an Antigravity CLI conversation."));
     }
     let all = with_subagents(folder, conversation);
     // It deletes the subagents by itself, but not the agents of workflows.

@@ -19,6 +19,8 @@ export interface Segment {
 export interface Choice {
   value: string;
   label: string;
+  /** Other words a query may use for it. */
+  also?: string[];
 }
 
 /** A menu that writes one key. */

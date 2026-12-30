@@ -45,10 +45,8 @@ export interface ModeInfo {
 export interface ProviderInfo {
   provider: Provider;
   name: string;
-  /** The name of its program, as its maker writes it. */
+  /** The name of its program, as its maker writes it: what is installed, updated and missing. */
   cliName: string;
-  /** The name of its settings page, when that is not the name of its program. */
-  settingsName?: string;
   available: boolean;
   path: string | null;
   availabilityReason?: string | null;
@@ -185,6 +183,6 @@ export function firstAvailableProvider(providers: ProviderInfo[]): Provider | nu
  * they already have. When the server said what is missing, that is what is
  * shown; the install line is for a provider that has no reason (bw-u6cl.9).
  */
-export function whyUnavailable(provider: Pick<ProviderInfo, 'name' | 'installUrl' | 'availabilityReason'>): string {
-  return provider.availabilityReason ?? `Install ${provider.name}: ${provider.installUrl}`;
+export function whyUnavailable(provider: Pick<ProviderInfo, 'cliName' | 'installUrl' | 'availabilityReason'>): string {
+  return provider.availabilityReason ?? `Install ${provider.cliName}: ${provider.installUrl}`;
 }

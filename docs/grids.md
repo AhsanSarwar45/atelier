@@ -816,28 +816,17 @@ When the app opens a database from an older build, `bring_over` in
 
 ## Agent guidance
 
-The tasks builtin (`machinery/skills/tasks/SKILL.md`, id `atelier-tasks`,
-always on) gets a short **Grids** section: what a grid and a cell are, that
-a grid may be drafted without `@matrix` and is live at once, that nothing
-about a grid waits for the user, that every column needs check templates
-with `{row}` (a cell may add or override) and a cell without one shows
-"Needs a check" and cannot be proved, the command list above, the
-work-through loop (`grid next` → `grid prove` each cell → repeat; a task
-that references a cell ticks it with `task check N ROW.COL`), the cell
-steps order → cases → reviewed → proved with the `Step:` line, the order an
-agent must write first (every row and column, each with a reason; no
-default), cases (`atelier grid cases`, `atelier grid review`, "Needs
-cases"), the `CASE <grid>/<row>/<col>/<case> PASS|FAIL` line and
-`atelier case`, cell prerequisites in `grid order`
-(`"cells":[{"row":…}]`), that grid data
-belong to the project, not to a branch, "`grid prove` runs the cell's checks; commit the covered code
-first", "a task with `cells` ends with proof, N/A or a reason for every
-cell", and "never pass a cell your chat proved; reopen any cell that no
-longer meets its requirement". The step-by-step instructions for drafting
-and auditing are in the `@matrix` and `@audit` reference entries, as
-`@merge` carries its own steps. That way sessions that never touch grids
-pay for a few lines, not a page. `session_policy.rs`'s test that every
-session gets the task rules is extended to check for `atelier grid prove`.
+The rules, steps and commands are in the `atelier-grids` skill
+(`machinery/skills/atelier-grids/SKILL.md`), which a chat reads before it
+works on a grid. The Tasks rules (`machinery/skills/tasks/SKILL.md`, id
+`atelier-tasks`), which every chat gets, say only what a grid is and when to
+read that skill. Every request about a grid names the skill too: `@matrix`,
+`@audit` and `@grid:` entries, the reply to a task created with `cells`, and
+the message for a task the user makes from cells.
+
+The steps for drafting and for auditing are in the `@matrix` and `@audit`
+entries, as `@merge` carries its own steps. `server/tests/it/grid_rules.rs`
+checks that the skill has each rule and that the Tasks rules do not.
 
 ## Module layout
 
