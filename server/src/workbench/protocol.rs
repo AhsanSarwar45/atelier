@@ -98,6 +98,7 @@ wire_kinds!(CommandKind {
     AskAnswer => "ask.answer",
     QuestionAnswer => "question.answer",
     PlanRespond => "plan.respond",
+    MergeAnswer => "merge.answer",
     SessionStop => "session.stop",
     SessionInterrupt => "session.interrupt",
     SessionStopMain => "session.stop-main",

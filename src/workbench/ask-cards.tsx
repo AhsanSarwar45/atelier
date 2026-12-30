@@ -8,7 +8,7 @@
  */
 'use client';
 
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useId, useState, type ReactNode } from 'react';
 
 import { ChevronRight } from 'lucide-react';
 
@@ -110,6 +110,35 @@ function useAnswer() {
 /** Why an answer was not sent. */
 function AnswerError({ children }: { children: string | null }) {
   return children && <p role="alert" className="text-sm text-danger [overflow-wrap:anywhere]">{children}</p>;
+}
+
+/**
+ * The pin of a merge the chat asks for with `@merge` while the target branch
+ * has uncommitted changes. A task's merge is answered on the task.
+ */
+export function MergeRequestPin({ request, sessionId, says }: { request: { id: string; branch: string }; sessionId: string; says: string }) {
+  const { sending, error, send } = useAnswer();
+  const warning = useId();
+  const answer = (allow: boolean) => send({ type: 'merge.answer', sessionId, requestId: request.id, allow });
+  return (
+    <PinRow
+      says={says}
+      detail={
+        <span id={warning}>
+          <span className="text-foreground">Branch <bdi className="font-mono font-medium">{request.branch}</bdi> has uncommitted changes.</span>{' '}
+          The agent will preserve them while merging.
+        </span>
+      }
+      actions={
+        <>
+          <Button type="button" size="sm" aria-describedby={warning} disabled={sending} onClick={() => answer(true)}>Allow merge</Button>
+          <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => answer(false)}>Deny</Button>
+        </>
+      }
+    >
+      <AnswerError>{error}</AnswerError>
+    </PinRow>
+  );
 }
 
 /** What sends an answer, where every pin has its answers when it is in one. */

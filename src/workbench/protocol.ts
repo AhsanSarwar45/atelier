@@ -1472,6 +1472,7 @@ export type WbpCommand =
   | { type: 'ask.answer'; sessionId: string; askId: string; optionId: string; value?: string }
   | { type: 'question.answer'; sessionId: string; requestId: string; response: QuestionResponse }
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
+  | { type: 'merge.answer'; sessionId: string; requestId: string; allow: boolean }
   | { type: 'session.stop'; sessionId: string; retractMessageId?: string }
   /**
    * End the chat itself: the agent is torn down and the row is marked `ended`.

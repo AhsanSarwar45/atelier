@@ -12,7 +12,7 @@ use axum::{
     routing::{delete, get, post},
     Router,
 };
-use rust_embed::{Embed, EmbeddedFile};
+use rust_embed::EmbeddedFile;
 use std::env;
 use std::future::Future;
 use std::sync::Arc;
@@ -21,12 +21,9 @@ use tower_http::cors::{Any, CorsLayer};
 use tracing::{info, Level};
 use tracing_subscriber::FmtSubscriber;
 
-/// Embedded static files from the Next.js build output, as `build.rs` carries
-/// them: every file that shrinks is stored gzipped under `<name>.gz`.
-#[derive(Embed)]
-#[folder = "$OUT_DIR/screens/"]
-#[allow_missing = true]
-struct Assets;
+/// Finds one of the screens the program carries by its stored name. A file
+/// that shrinks is stored gzipped under `<name>.gz` (`screens.rs`).
+pub type Screens = fn(&str) -> Option<EmbeddedFile>;
 
 fn env_flag(name: &str) -> bool {
     env::var(name)
@@ -44,7 +41,7 @@ fn env_flag(name: &str) -> bool {
 /// Every answer says how long it may be kept and what it is, so a browser
 /// with the previous build cached fetches the new one instead of rendering the
 /// cached copy (bw-8um.3.11).
-async fn serve_static(req: Request<Body>) -> impl IntoResponse {
+async fn serve_static(screens: Screens, req: Request<Body>) -> impl IntoResponse {
     let path = req.uri().path().trim_start_matches('/').to_string();
     let if_none_match = req
         .headers()
@@ -66,7 +63,7 @@ async fn serve_static(req: Request<Body>) -> impl IntoResponse {
         format!("{}/index.html", path)
     };
     for name in [path.clone(), format!("{path}.html"), index_path, "index.html".into()] {
-        if let Some(found) = carried(&name) {
+        if let Some(found) = carried(screens, &name) {
             return served(&name, found, if_none_match, gzip);
         }
     }
@@ -168,10 +165,10 @@ fn compressible(
 
 /// One embedded asset by the name it is asked for, and whether it is
 /// stored gzipped.
-fn carried(name: &str) -> Option<(EmbeddedFile, bool)> {
-    Assets::get(&format!("{name}.gz"))
+fn carried(screens: Screens, name: &str) -> Option<(EmbeddedFile, bool)> {
+    screens(&format!("{name}.gz"))
         .map(|file| (file, true))
-        .or_else(|| Assets::get(name).map(|file| (file, false)))
+        .or_else(|| screens(name).map(|file| (file, false)))
 }
 
 /// Do `work` the way every start of this program does: on its own runtime, with
@@ -191,7 +188,7 @@ pub fn run(work: impl Future<Output = ()>) {
 ///
 /// The server, screens, chat storage and provider protocols in one process.
 /// Provider CLIs remain user-owned child processes; there is no app sidecar.
-pub async fn serve(open_browser: bool) {
+pub async fn serve(screens: Screens, open_browser: bool) {
     // Initialize tracing subscriber for logging
     let subscriber = FmtSubscriber::builder()
         .with_max_level(Level::INFO)
@@ -661,7 +658,7 @@ pub async fn serve(open_browser: bool) {
         )
         .route("/api/version/check", get(routes::version::version_check))
         .route("/api/update", post(routes::version::perform_update))
-        .fallback(serve_static)
+        .fallback(move |req| serve_static(screens, req))
         .layer(middleware::from_fn(said_not_to_keep))
         .layer(Extension(workbench_state))
         .layer(Extension(version_cache))

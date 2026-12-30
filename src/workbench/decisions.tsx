@@ -13,7 +13,7 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { PermissionCard, PlanProposalCard, QuestionCard } from '@/workbench/ask-cards';
+import { MergeRequestPin, PermissionCard, PlanProposalCard, QuestionCard } from '@/workbench/ask-cards';
 import { timestampOf } from '@/workbench/item-time';
 import { PinFold, PinRow } from '@/workbench/pin-row';
 import { GrantBadge, grantTimeLeft, isAsking, isLive, RootGrantDetails, useRootGrant } from '@/workbench/root-access/root-grant-card';
@@ -89,6 +89,12 @@ function TaskPin({ item, task, onOpenTask }: PinProps) {
   return <TaskOwnerActions task={task} only={TASK_ANSWERS[item.kind] ?? []} says={item.says} after={opens} onChanged={refreshWaiting} />;
 }
 
+/** A merge: a task's, or the one the chat asked for itself. */
+function MergePin(props: PinProps) {
+  const { merge, sessionId, says } = props.item;
+  return merge && sessionId ? <MergeRequestPin request={merge} sessionId={sessionId} says={says} /> : <TaskPin {...props} />;
+}
+
 function ProposalPin({ item }: PinProps) {
   if (item.proposal === null) return <PinRow says={item.says} />;
   return <ProposalAnswers projectId={item.projectId} id={item.proposal} sessionId={item.sessionId} says={item.says} onAnswered={refreshWaiting} />;
@@ -147,7 +153,7 @@ function RootAccessPin({ item }: PinProps) {
 const PINS: Record<WaitingKind, (props: PinProps) => ReactNode> = {
   review: TaskPin,
   amend: TaskPin,
-  merge: TaskPin,
+  merge: MergePin,
   proposal: ProposalPin,
   permission: PermissionPin,
   question: AskPin,
