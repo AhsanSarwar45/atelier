@@ -1639,3 +1639,77 @@ mod tests {
             .starts_with("data:image/png;base64,"));
     }
 }
+
+/// Only a successful Read's structured input identifies the file. Links in
+/// tool output can come from arbitrary documents and must never be followed.
+pub(super) fn read_attachment(call: &Value, cwd: &Path, directory: &Path) -> Option<Value> {
+    use std::io::Read;
+    let input = &call["input"];
+    let path = input["file_path"].as_str().or_else(|| input["path"].as_str())?;
+    let path = cwd.join(path);
+    let name = path.file_name()?.to_str()?;
+    let ext = attachment_extension(name);
+    let video = matches!(ext.as_str(), "mp4" | "m4v" | "webm" | "mov" | "ogv");
+    if !video && (!matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+        || call["images"].as_array().is_some_and(|images| !images.is_empty())) {
+        return None;
+    }
+    let limit = if video { ATTACHMENT_LIMIT } else { IMAGE_LIMIT };
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > limit as u64 { return None; }
+    let mut bytes = Vec::new();
+    fs::File::open(&path).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    let (mime, asset) = if video {
+        let mime = match ext.as_str() {
+            "webm" if bytes.starts_with(b"\x1a\x45\xdf\xa3") => "video/webm",
+            "ogv" if bytes.starts_with(b"OggS") => "video/ogg",
+            "mov" if bytes.get(4..8) == Some(b"ftyp") => "video/quicktime",
+            "mp4" | "m4v" if bytes.get(4..8) == Some(b"ftyp") => "video/mp4",
+            _ => return None,
+        };
+        (mime, import_attachment(&bytes, name, directory).ok()?)
+    } else {
+        let mime = match image_kind(&bytes)? {
+            ImageKind::Jpg => "image/jpeg",
+            ImageKind::Png => "image/png",
+            ImageKind::Gif => "image/gif",
+            ImageKind::Webp => "image/webp",
+        };
+        (mime, import_image(&bytes, name, directory).ok()?)
+    };
+    Some(serde_json::json!({"mime":mime,"asset":asset,"alt":name,"dataUrl":""}))
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn read_media_survives_source_removal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for (name, bytes) in [("small.png", PNG_MAGIC), ("clip.mp4", &b"0000ftypisom"[..])] {
+            fs::write(root.join(name), bytes).unwrap();
+            let media = read_attachment(&json!({"input":{"file_path":name}}),root,root).unwrap();
+            fs::remove_file(root.join(name)).unwrap();
+            assert_eq!(fs::read(root.join(media["asset"].as_str().unwrap())).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn read_media_skips_untrusted_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("secret.png"), PNG_MAGIC).unwrap();
+        assert!(read_attachment(&json!({"output":"[secret](secret.png)"}),root,root).is_none());
+    }
+
+    #[test]
+    fn read_media_deduplicates_embedded_results() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("small.png"), PNG_MAGIC).unwrap();
+        assert!(read_attachment(&json!({"input":{"path":"small.png"},"images":[{}]}),root,root).is_none());
+    }
+}
