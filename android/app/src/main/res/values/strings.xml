@@ -25,6 +25,9 @@
     <string name="camera_blocked">Camera access is off</string>
     <string name="camera_failed">Couldn\'t open camera</string>
     <string name="photo_failed">Couldn\'t take photo. Try again.</string>
+    <string name="quote">Quote</string>
+    <string name="copy_markdown">Copy as Markdown</string>
+    <string name="copy_label">Atelier</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
 </resources>

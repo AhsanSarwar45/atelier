@@ -3,6 +3,7 @@ package app.atelier.android
 import android.app.Notification
 import android.app.NotificationManager
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,6 +12,9 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.EditText
 import android.widget.TextView
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -187,6 +191,78 @@ class AppTest {
         for ((opened, page) in listOf(sift to "/sift/video?id=a", atelier to "/project?id=1", Intent(context, MainActivity::class.java) to "/sift/video?id=a")) {
             assertEquals("http://my-pc.local:3008$page", address(Robolectric.buildActivity(MainActivity::class.java, opened).setup().get()))
         }
+    }
+
+    /** The menu as the web view fills it: again on every update, removing only its own items. */
+    private inner class BrowserMenu : ActionMode.Callback2() {
+        val clicked = mutableListOf<String>()
+        lateinit var items: Menu
+        val titles get() = List(items.size()) { items.getItem(it).title.toString() }
+
+        override fun onCreateActionMode(mode: ActionMode, items: Menu) = true
+        override fun onPrepareActionMode(mode: ActionMode, items: Menu): Boolean {
+            this.items = items
+            items.removeGroup(7)
+            listOf(context.getString(android.R.string.copy), "Share", "Select all").forEachIndexed { at, title -> items.add(7, 70 + at, at + 1, title) }
+            return true
+        }
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = clicked.add(item.title.toString())
+        override fun onDestroyActionMode(mode: ActionMode) = Unit
+    }
+
+    @Test
+    fun `the text selection menu has the page's actions after Copy, only where the page has them`() {
+        val app = Opened()
+        val page = find(app.activity.window.decorView, PageView::class.java)!!
+        val browser = BrowserMenu()
+        val mode = page.startActionMode(browser, ActionMode.TYPE_FLOATING)!!
+        mode.invalidate()
+        assertEquals(listOf("Copy", "Share", "Select all"), browser.titles)
+
+        // The page answers after the menu has opened.
+        app.tell("type" to "selection", "actions" to listOf("quote", "copy-markdown", "of a later page"))
+        assertEquals(listOf("Copy", "Quote", "Copy as Markdown", "Share", "Select all"), browser.titles)
+        mode.invalidate()
+        assertEquals("an update repeats the actions", listOf("Copy", "Quote", "Copy as Markdown", "Share", "Select all"), browser.titles)
+
+        app.tell("type" to "selection", "actions" to emptyList<String>())
+        assertEquals(listOf("Copy", "Share", "Select all"), browser.titles)
+    }
+
+    @Test
+    fun `pressing an action tells the page and leaves the selection to it`() {
+        val activity = Robolectric.buildActivity(ServersActivity::class.java).setup().get()
+        val chosen = mutableListOf<SelectionAction>()
+        val page = PageView(activity) { chosen += it }
+        activity.setContentView(page)
+        page.actions = SelectionAction.entries
+        val browser = BrowserMenu()
+        var closed = false
+        val callback = object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, items: Menu) = browser.onCreateActionMode(mode, items)
+            override fun onPrepareActionMode(mode: ActionMode, items: Menu) = browser.onPrepareActionMode(mode, items)
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = browser.onActionItemClicked(mode, item)
+            override fun onDestroyActionMode(mode: ActionMode) { closed = true }
+        }
+        page.startActionMode(callback, ActionMode.TYPE_FLOATING)!!.invalidate()
+        for (id in listOf(R.id.copy_markdown, R.id.quote, 70)) browser.items.performIdentifierAction(id, 0)
+        assertEquals(listOf(SelectionAction.COPY_MARKDOWN, SelectionAction.QUOTE), chosen)
+        assertEquals("Android's own item went elsewhere", listOf("Copy"), browser.clicked)
+        assertFalse("the menu closed, which clears the selection", closed)
+    }
+
+    @Test
+    fun `a copy of the page is on the clipboard with its links`() {
+        val app = Opened()
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        app.tell("type" to "copy", "text" to "KEY-1 (https://a.example/1)", "html" to "<a href=\"https://a.example/1\">KEY-1</a>")
+        assertTrue(clipboard.primaryClip!!.description.hasMimeType("text/html"))
+        assertEquals("<a href=\"https://a.example/1\">KEY-1</a>", clipboard.primaryClip!!.getItemAt(0).htmlText)
+        assertEquals("KEY-1 (https://a.example/1)", clipboard.primaryClip!!.getItemAt(0).text.toString())
+
+        app.tell("type" to "copy", "text" to "**plain**")
+        assertFalse(clipboard.primaryClip!!.description.hasMimeType("text/html"))
+        assertEquals("**plain**", clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
 
     private fun phoneWithCamera() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)

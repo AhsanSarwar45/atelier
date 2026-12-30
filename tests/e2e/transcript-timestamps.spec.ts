@@ -236,6 +236,10 @@ test('transcript timestamps render cleanly across desktop and phone viewports', 
   });
 
   try {
+    // The provider update notice of the computer this runs on covers the foot of the page.
+    for (const context of [desktopContext, phoneContext]) {
+      await context.route('**/api/providers/updates*', (route) => route.fulfill({ json: [] }));
+    }
     seedRealisticChat(project);
 
     // Desktop view

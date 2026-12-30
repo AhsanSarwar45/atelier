@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * The menu behind a right-click on a message in a chat, or behind the message's
- * Message actions button on a phone (bw-yszdw).
+ * The menu behind a right-click on an item of a chat, or behind the item's
+ * actions button on a phone (bw-yszdw). A message can be copied, quoted and
+ * sent again; every item, of whatever kind, has a link (`ItemActions`).
  *
  * A phone's long press selects text, and the browser draws the handles that
  * extend the selection. A menu opened by the same press covered the handles and
@@ -25,6 +26,9 @@
  * for an app that pastes only that. "Copy as Markdown" and "Copy selection as Markdown"
  * copy the words as written (`markdown-html.ts`).
  *
+ * In the Android app, Quote and Copy as Markdown are also in Android's own text
+ * selection menu, where the text was selected (`android-selection.ts`).
+ *
  * Copying works anywhere a message is drawn. Everything that reaches the chat
  * itself — sending again, the message input, a link to the message — comes from
  * `MessageReplies`, which only the chat's own conversation provides, so a
@@ -35,6 +39,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -60,9 +65,11 @@ import { copyAndSay, copyRichAndSay } from '@/lib/clipboard';
 import { selectedContents, selectionWithAddresses } from '@/lib/copied-selection';
 import { drawnToPlain, htmlToMarkdown, markdownToHtml, markdownToPlain } from '@/lib/markdown-html';
 import { cn } from '@/lib/utils';
+import { offerForSelection } from '@/workbench/android-selection';
 import { imageMarker, imageId, type DraftImage } from '@/workbench/composer-attachments';
 import type { TranscriptItem } from '@/workbench/fold';
-import { fullTimestamp, ItemTime, shortTimestamp, stampWidthPx, timestampOf } from '@/workbench/item-time';
+import { linkIdOf } from '@/workbench/item-links';
+import { fullTimestamp, ItemActionsButton, ItemTime, shortTimestamp, stampWidthPx, timestampOf } from '@/workbench/item-time';
 import { chipUnder } from '@/workbench/path-chip';
 
 type Message = Extract<TranscriptItem, { kind: 'message' }>;
@@ -75,8 +82,8 @@ export interface MessageReplies {
   edit: (draft: string, images: DraftImage[]) => void;
   /** Put this text in the message input as a quote. */
   quote: (text: string) => void;
-  /** The address that opens this chat at the message. */
-  linkTo: (messageId: string) => string;
+  /** The address that opens this chat at an item, named as `linkIdOf` does. */
+  linkTo: (linkId: string) => string;
 }
 
 export const MessageRepliesContext = createContext<MessageReplies | null>(null);
@@ -161,22 +168,22 @@ function selectedIn(box: HTMLElement): Selected {
   };
 }
 
-/** A press that something inside the message answers for itself. */
+/** A press that something inside the item answers for itself. */
 function hasItsOwnMenu(target: EventTarget | null): boolean {
   if (chipUnder(target)) return true;
-  return Boolean((target as HTMLElement | null)?.closest?.('a[href], img'));
+  return Boolean((target as HTMLElement | null)?.closest?.('a[href], img, input, textarea, [contenteditable="true"]'));
 }
 
-/** What a message puts on itself, inside its last box, and beside itself. */
-export interface MessageActions {
-  /** Spread onto the message's own box. */
+/** What an item puts on itself, inside its last box, and beside itself. */
+export interface Actions {
+  /** Spread onto the item's own box. */
   box: {
     ref: RefObject<HTMLDivElement>;
     onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
     onCopy: (event: ReactClipboardEvent<HTMLElement>) => void;
   };
-  /** The corner timestamp (and on touch screens, the Message actions button). */
+  /** The corner timestamp (on touch screens, the actions button). */
   stamp: ReactNode;
   /** CSS width reserved on the last line of a message box for `stamp`. */
   stampWidth: string;
@@ -185,13 +192,26 @@ export interface MessageActions {
 }
 
 /** The menu and in-bubble timestamp for one message. */
-export function useMessageActions(item: Message): MessageActions {
+export function useMessageActions(item: Message): Actions {
+  return useActions({
+    at: timestampOf(item),
+    name: 'Message actions',
+    items: (selected) => <MessageMenuItems item={item} selected={selected} />,
+  });
+}
+
+/** An item's menu, and the timestamp that opens it on a touch screen. */
+function useActions({ at, name, items }: {
+  at: number | null;
+  /** What the button that opens the menu is called. */
+  name: string;
+  items: (selected: Selected) => ReactNode;
+}): Actions {
   const ref = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   /** What the last press was made with; not every browser says on `contextmenu`. */
   const pressedWith = useRef('');
   const touch = useTouchScreen();
-  const at = timestampOf(item);
   const label = at !== null ? shortTimestamp(at) : null;
 
   const [touchOpen, setTouchOpen] = useState(false);
@@ -203,6 +223,12 @@ export function useMessageActions(item: Message): MessageActions {
   const trigger = useRef<HTMLButtonElement>(null);
 
   const read = useCallback(() => (ref.current ? selectedIn(ref.current) : NOTHING_SELECTED), []);
+  const quote = useContext(MessageRepliesContext)?.quote;
+  useEffect(() => offerForSelection({
+    selects: (range) => Boolean(ref.current && rangeWithin(ref.current, range)),
+    markdown: () => read().markdown,
+    quote,
+  }), [read, quote]);
 
   const showTouch = useCallback(() => {
     setTouchSelected(pressed.current ?? read());
@@ -219,6 +245,9 @@ export function useMessageActions(item: Message): MessageActions {
   }, []);
 
   const onContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    // Answered already by an item inside this one, or asked over something
+    // drawn elsewhere on the page.
+    if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
     if (hasItsOwnMenu(event.target)) return;
     // A long press on a phone. Preventing it would cancel the text selection.
     if (isTouchScreen() && pressedWith.current !== 'mouse') return;
@@ -254,7 +283,7 @@ export function useMessageActions(item: Message): MessageActions {
         data-reach="band"
         aria-haspopup="menu"
         aria-expanded={touchOpen}
-        aria-label={label ? `Message actions, ${label}` : 'Message actions'}
+        aria-label={label ? `${name}, ${label}` : name}
         data-testid="message-actions"
         // The menu's own trigger opens as a finger lands, which is also how
         // a scroll starts. A click is a finished tap.
@@ -292,7 +321,7 @@ export function useMessageActions(item: Message): MessageActions {
           <DropdownMenu open modal={false} onOpenChange={(now) => { if (!now) setAsked(null); }}>
             <PointerAnchor at={{ left: asked.x, top: asked.y }} />
             <DropdownMenuContent align="start" side="bottom" sideOffset={0} className="w-64" data-testid="message-menu">
-              <MessageMenuItems item={item} selected={asked.selected} />
+              {items(asked.selected)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -311,7 +340,7 @@ export function useMessageActions(item: Message): MessageActions {
                 if (trigger.current?.contains(event.detail.originalEvent.target as Node)) event.preventDefault();
               }}
             >
-              <MessageMenuItems item={item} selected={touchSelected} />
+              {items(touchSelected)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -320,30 +349,105 @@ export function useMessageActions(item: Message): MessageActions {
   };
 }
 
+/**
+ * An item of the chat that is not a message (a tool call, a permission request,
+ * a notice), with a menu that copies its link. `ItemStamp` and `StampedLine`
+ * draw the button that opens the menu on a touch screen.
+ *
+ * Where nothing can be linked to, such as a subagent's pane, the item is drawn
+ * without one.
+ */
+export function ItemActions({ linkId, at = null, children }: { linkId: string; at?: number | null; children: ReactNode }) {
+  const replies = useContext(MessageRepliesContext);
+  if (!replies) return children;
+  return <LinkedItem linkId={linkId} at={at} linkTo={replies.linkTo}>{children}</LinkedItem>;
+}
+
+function LinkedItem({ linkId, at, linkTo, children }: {
+  linkId: string;
+  at: number | null;
+  linkTo: MessageReplies['linkTo'];
+  children: ReactNode;
+}) {
+  const touch = useTouchScreen();
+  const actions = useActions({
+    at,
+    name: 'Item actions',
+    items: (selected) => (
+      <>
+        <SelectionItems selected={selected} />
+        <CopyLinkItem link={linkTo(linkId)}>Copy link</CopyLinkItem>
+        <TimeLabel at={at} />
+      </>
+    ),
+  });
+  return (
+    <>
+      <div {...actions.box}>
+        <ItemActionsButton.Provider value={touch ? actions.stamp : null}>{children}</ItemActionsButton.Provider>
+      </div>
+      {actions.menu}
+    </>
+  );
+}
+
+function CopyLinkItem({ link, children }: { link: string; children: ReactNode }) {
+  return (
+    <DropdownMenuItem
+      data-testid="message-menu-copy-link"
+      onSelect={() => copyAndSay(new URL(link, window.location.origin).toString(), 'Link copied')}
+    >
+      <Link />
+      {children}
+    </DropdownMenuItem>
+  );
+}
+
+/** When the item appeared, in full. */
+function TimeLabel({ at }: { at: number | null }) {
+  if (at === null) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel
+        data-testid="message-menu-time"
+        className="text-xs font-normal tabular-nums text-muted-foreground"
+      >
+        {fullTimestamp(at)}
+      </DropdownMenuLabel>
+    </>
+  );
+}
+
+/** What can be done with the text selected in an item. */
+function SelectionItems({ selected }: { selected: Selected }) {
+  if (!selected.text) return null;
+  return (
+    <>
+      <DropdownMenuItem
+        data-testid="message-menu-copy-selection"
+        onSelect={() => copyRichAndSay(selected.text, selected.html, 'Selection copied')}
+      >
+        <TextSelect />
+        Copy selection
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        data-testid="message-menu-copy-selection-markdown"
+        onSelect={() => copyAndSay(selected.markdown, 'Selection copied as Markdown')}
+      >
+        <FileCode />
+        Copy selection as Markdown
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 /** What can be done with a message, and with the text selected in it. */
 function MessageMenuItems({ item, selected }: { item: Message; selected: Selected }) {
   const replies = useContext(MessageRepliesContext);
-  const at = timestampOf(item);
   return (
     <>
-      {selected.text && (
-        <>
-          <DropdownMenuItem
-            data-testid="message-menu-copy-selection"
-            onSelect={() => copyRichAndSay(selected.text, selected.html, 'Selection copied')}
-          >
-            <TextSelect />
-            Copy selection
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-testid="message-menu-copy-selection-markdown"
-            onSelect={() => copyAndSay(selected.markdown, 'Selection copied as Markdown')}
-          >
-            <FileCode />
-            Copy selection as Markdown
-          </DropdownMenuItem>
-        </>
-      )}
+      <SelectionItems selected={selected} />
       <DropdownMenuItem
         data-testid="message-menu-copy"
         onSelect={() => copyRichAndSay(markdownToPlain(item.text, { addresses: isTouchScreen() }), markdownToHtml(item.text), 'Message copied')}
@@ -357,13 +461,7 @@ function MessageMenuItems({ item, selected }: { item: Message; selected: Selecte
       </DropdownMenuItem>
       {replies && (
         <>
-          <DropdownMenuItem
-            data-testid="message-menu-copy-link"
-            onSelect={() => copyAndSay(new URL(replies.linkTo(item.id), window.location.origin).toString(), 'Link copied')}
-          >
-            <Link />
-            Copy link to message
-          </DropdownMenuItem>
+          <CopyLinkItem link={replies.linkTo(linkIdOf(item))}>Copy link to message</CopyLinkItem>
           <DropdownMenuSeparator />
           {/* What was selected, when something was; otherwise all of it. */}
           <DropdownMenuItem data-testid="message-menu-quote" onSelect={() => replies.quote(selected.markdown || item.text)}>
@@ -392,17 +490,7 @@ function MessageMenuItems({ item, selected }: { item: Message; selected: Selecte
           )}
         </>
       )}
-      {at !== null && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel
-            data-testid="message-menu-time"
-            className="text-xs font-normal tabular-nums text-muted-foreground"
-          >
-            {fullTimestamp(at)}
-          </DropdownMenuLabel>
-        </>
-      )}
+      <TimeLabel at={timestampOf(item)} />
     </>
   );
 }

@@ -32,6 +32,7 @@ import { addressWith, lineFrom } from '@/lib/address';
 import { classesFor, type Tone } from '@/lib/state-styles';
 import { cn } from '@/lib/utils';
 import { parseGridId, type Chosen, type GridRef } from '@/workbench/grids/selection';
+import { linkedNoun } from '@/workbench/item-links';
 import type { Provider } from '@/workbench/protocol';
 import { SentIcon } from '@/workbench/provider-icon';
 import { onProviderList, providerInfo, providerList, useProvider, type ProviderInfo } from '@/workbench/providers';
@@ -41,9 +42,9 @@ import { chatParts, parseDiffId, type DiffReference } from '@/workbench/referenc
 export type Reference =
   | {
       kind: 'chat';
-      /** The chat's id, then `#` and a message's id when it names one message. */
+      /** The chat's id, then `#` and an item's id when it names one item. */
       id: string;
-      /** The message in the chat it names, or none for the whole chat. */
+      /** The item of the chat it names (`linkIdOf`), or none for the whole chat. */
       message?: string | null;
       /** The chat's name, or null while it is not known yet. */
       name: string | null;
@@ -149,7 +150,7 @@ const SKILL_COLOR = 'border-[#e0a526]/40 bg-[#e0a526]/10 text-[#c98f10] dark:tex
 
 /** The words a badge shows. */
 export function referenceLabel(ref: Reference): string {
-  if (ref.kind === 'chat') return `${ref.name || 'Chat'}${ref.message ? ' · message' : ''}`;
+  if (ref.kind === 'chat') return `${ref.name || 'Chat'}${ref.message ? ` · ${linkedNoun(ref.message)}` : ''}`;
   if (ref.kind === 'diff') {
     if (!ref.diff) return ref.id;
     const name = ref.diff.path.split('/').pop() || ref.diff.path;
@@ -165,7 +166,7 @@ export function referenceLabel(ref: Reference): string {
 
 /** What the pointer says over it. `by` is the provider of the chat it names. */
 export function referenceTitle(ref: Reference, by?: ProviderInfo): string {
-  if (ref.kind === 'chat') return `${ref.message ? 'Open message' : 'Open chat'}${by ? ` · ${by.name}` : ''}`;
+  if (ref.kind === 'chat') return `Open ${ref.message ? linkedNoun(ref.message) : 'chat'}${by ? ` · ${by.name}` : ''}`;
   if (ref.kind === 'diff') {
     const what = ref.diff?.commit ? `Commit ${ref.diff.commit.slice(0, 7)}` : 'Uncommitted changes';
     return `Open diff · ${what} · ${ref.diff?.path ?? ref.id}`;

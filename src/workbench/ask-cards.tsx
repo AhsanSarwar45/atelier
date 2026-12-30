@@ -24,7 +24,7 @@ import { Row } from '@/components/ui/row';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { ItemTime, timestampOf } from '@/workbench/item-time';
+import { ItemStamp, StampedLine, timestampOf } from '@/workbench/item-time';
 import { PinActions, PinRow } from '@/workbench/pin-row';
 import type { AskOption, WbpCommand } from '@/workbench/protocol';
 import { ANSWERED_BY_APP, NOBODY_ANSWERED, refuses } from '@/workbench/protocol';
@@ -75,17 +75,21 @@ function Settled({ answered, title, toolName, at }: { answered: string; title: s
     return (
       <div className="flex items-baseline justify-between gap-2">
         <div className="min-w-0">{answer}{' · '}{title}</div>
-        <ItemTime at={at} />
+        <ItemStamp at={at} />
       </div>
     );
   }
   return (
     <>
-      <Row look="quiet" gap="md" inset="none" data-reach="row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{answer}{' · '}{firstLine(title.includes('\n') ? toolName : title)}</span>
-        <ItemTime at={at} />
-      </Row>
+      <StampedLine at={at}>
+        {(time) => (
+          <Row look="quiet" gap="md" inset="none" data-reach="row" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{answer}{' · '}{firstLine(title.includes('\n') ? toolName : title)}</span>
+            {time}
+          </Row>
+        )}
+      </StampedLine>
       {open && <div className="mt-2"><AskedFor title={title} toolName={toolName} /></div>}
     </>
   );
@@ -351,7 +355,7 @@ export const PermissionCard = memo(function PermissionCard({
       {from}
       <div className="flex items-baseline justify-between gap-2">
         <div data-testid="permission-title" className={cn('text-sm font-medium text-foreground', long && 'line-clamp-2 [overflow-wrap:anywhere]')}>{question ? asked : `Allow ${asked}?`}</div>
-        <ItemTime at={at} />
+        <ItemStamp at={at} />
       </div>
       {detail && <div className={long ? 'mt-2' : 'mt-0.5'}>{detail}</div>}
       {why}
@@ -385,7 +389,7 @@ export const PlanProposalCard = memo(function PlanProposalCard({
       <Panel data-testid="plan-card" data-plan-state="published" className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-sm font-medium text-foreground">Plan</div>
-          <ItemTime at={at} />
+          <ItemStamp at={at} />
         </div>
         <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
       </Panel>
@@ -400,7 +404,7 @@ export const PlanProposalCard = memo(function PlanProposalCard({
           <span className="text-sm font-medium text-foreground">Proposed plan</span>
           <div className="flex items-center gap-2">
             <Badge variant="secondary">{item.status === 'changes_requested' ? 'Changes requested' : item.status}</Badge>
-            <ItemTime at={at} />
+            <ItemStamp at={at} />
           </div>
         </div>
         <MarkdownBody className="text-sm">{item.markdown}</MarkdownBody>
@@ -421,7 +425,7 @@ export const PlanProposalCard = memo(function PlanProposalCard({
       {!pinned && (
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-sm font-medium text-foreground">Proposed plan</div>
-          <ItemTime at={at} />
+          <ItemStamp at={at} />
         </div>
       )}
       <Panel tone="nested" inset="md" className={cn(!pinned && 'mt-3')}>
@@ -510,7 +514,7 @@ export const QuestionCard = memo(function QuestionCard({
       <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-sm font-medium text-foreground">Not answered</div>
-          <ItemTime at={at} />
+          <ItemStamp at={at} />
         </div>
         {item.questions.map((question) => (
           <div key={question.id} className="text-sm font-medium text-muted-foreground">{question.header}</div>
@@ -524,7 +528,7 @@ export const QuestionCard = memo(function QuestionCard({
       <Panel data-testid="question-card" data-question-state="resolved" className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-sm font-medium text-foreground">Answered</div>
-          <ItemTime at={at} />
+          <ItemStamp at={at} />
         </div>
         {item.questions.map((question) => {
           const answer = item.answers!.find((candidate) => candidate.questionId === question.id);
@@ -664,7 +668,7 @@ export const QuestionCard = memo(function QuestionCard({
           );
         })}
       </div>
-      <Footer pinned={pinned} error={error} leading={at !== null ? <ItemTime at={at} /> : undefined}>
+      <Footer pinned={pinned} error={error} leading={pinned ? undefined : <ItemStamp at={at} />}>
         <Button
           size="sm"
           disabled={!complete || sending}
