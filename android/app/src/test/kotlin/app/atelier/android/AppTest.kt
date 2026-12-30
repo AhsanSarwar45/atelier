@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
@@ -249,6 +250,17 @@ class AppTest {
         assertEquals(listOf(SelectionAction.COPY_MARKDOWN, SelectionAction.QUOTE), chosen)
         assertEquals("Android's own item went elsewhere", listOf("Copy"), browser.clicked)
         assertFalse("the menu closed, which clears the selection", closed)
+    }
+
+    @Test
+    fun `the page is tapped where it asks to be`() {
+        val app = Opened()
+        val page = find(app.activity.window.decorView, PageView::class.java)!!
+        page.layout(0, 0, 400, 800)
+        val touches = mutableListOf<Triple<Int, Float, Float>>()
+        page.setOnTouchListener { _, event -> touches.add(Triple(event.actionMasked, event.x, event.y)) }
+        app.tell("type" to "tap", "x" to 0.25, "y" to 0.5)
+        assertEquals(listOf(Triple(MotionEvent.ACTION_DOWN, 100f, 400f), Triple(MotionEvent.ACTION_UP, 100f, 400f)), touches)
     }
 
     @Test

@@ -225,6 +225,7 @@ class MainActivity : Activity(), ServerPage.Owner {
                 val keys = List(offered.length(), offered::getString)
                 page?.view?.actions = SelectionAction.entries.filter { it.key in keys }
             }
+            "tap" -> page?.view?.tap(message.getDouble("x"), message.getDouble("y"))
             "copy" -> getSystemService(ClipboardManager::class.java).setPrimaryClip(copied(message))
             "switch-server" -> open(Intent(this, ServersActivity::class.java))
             "enable-notifications" -> enableNotifications(ENABLE)

@@ -1,5 +1,5 @@
 /**
- * Quote and Copy as Markdown in the Android app's text selection menu, and the
+ * Quote, Copy as Markdown and Select all in the Android app's menu, and the
  * app's clipboard. Only `window.AtelierApp`, the object the app adds to the
  * page, is faked. The app's side is tested in `android/app/src/test`.
  */
@@ -103,6 +103,73 @@ describe('the text selection menu', () => {
     select(words(/first words/), 0, words(/first words/), 5);
     unmount();
     expect(offers().at(-1)).toEqual([]);
+  });
+});
+
+describe('Select all', () => {
+  const point = { x: 50, y: 20 };
+  const nextFrames = () => act(async () => { await new Promise((done) => setTimeout(done, 100)); });
+  /** What the browser does first when Select all is pressed. Returns whether it goes on to take the page. */
+  const selectAll = () => {
+    const asked = new Event('selectstart', { bubbles: true, cancelable: true });
+    act(() => void document.body.dispatchEvent(asked));
+    return !asked.defaultPrevented;
+  };
+  const selected = () => window.getSelection()!.toString();
+
+  /** jsdom lays nothing out: every line of text is at `point`, under `top`. */
+  function onAScreen(finger: boolean, top: () => Element | null) {
+    vi.stubGlobal('matchMedia', () => ({ matches: finger, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal('visualViewport', { offsetLeft: 0, offsetTop: 0, width: 200, height: 100 });
+    Range.prototype.getClientRects = () => [{ left: 0, top: 10, width: 100, height: 20 }] as unknown as DOMRectList;
+    document.elementFromPoint = top;
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (Range.prototype as Partial<Range>).getClientRects;
+    delete (document as Partial<Document>).elementFromPoint;
+  });
+
+  it('takes only the message with the selected text, and asks the app for a tap on it', async () => {
+    insideTheApp(4);
+    draw(['first words\n\nlast words', 'second message']);
+    onAScreen(true, () => words(/last words/).parentElement);
+    select(words(/first words/), 0, words(/first words/), 5);
+    expect(selectAll()).toBe(false);
+    expect(selected()).toContain('first words');
+    expect(selected()).toContain('last words');
+    expect(selected()).not.toContain('second');
+    await nextFrames();
+    expect(sent.filter((one) => one.type === 'tap')).toEqual([{ type: 'tap', x: 0.25, y: 0.2 }]);
+
+    const heard = vi.fn();
+    const target = words(/last words/).parentElement!;
+    target.addEventListener('click', heard);
+    const press = (name: string) => target.dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, clientX: point.x, clientY: point.y }));
+    expect(press('mousedown'), 'the browser shows the handles on it').toBe(true);
+    expect(press('mouseup'), 'the browser would clear the selection on it').toBe(false);
+    press('click');
+    expect(heard).not.toHaveBeenCalled();
+    press('click');
+    expect(heard, 'the next press is the user\'s').toHaveBeenCalledTimes(1);
+  });
+
+  it('takes only the message in a browser on a phone', () => {
+    draw(['first words', 'second message']);
+    onAScreen(true, () => null);
+    select(words(/first words/), 0, words(/first words/), 5);
+    expect(selectAll()).toBe(false);
+    expect(selected().trim()).toBe('first words');
+  });
+
+  it('takes the page outside a message, and on a computer', () => {
+    draw(['first words']);
+    onAScreen(true, () => null);
+    select(words(/outside/), 0, words(/outside/), 4);
+    expect(selectAll()).toBe(true);
+    onAScreen(false, () => null);
+    select(words(/first words/), 0, words(/first words/), 5);
+    expect(selectAll()).toBe(true);
   });
 });
 
