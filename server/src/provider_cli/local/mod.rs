@@ -17,6 +17,7 @@ use crate::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes};
 use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis, Controls, Defaults, Maintenance, Plugins, Records, Releases, Settings, TerminalChats, Usage};
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{Models, Switch};
 use crate::provider_cli::one_shot::OneShot;
@@ -86,6 +87,7 @@ impl CliAdapter for Local {
         Controls {
             steer: Support::No("Local models take one message at a time."),
             stop_main: Support::No("Goose stops a turn only as a whole."),
+            stop_all: Support::No("Goose ends the turn and each subagent by itself."),
             stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
             context_breakdown: Support::No("Local models do not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
@@ -101,6 +103,10 @@ impl CliAdapter for Local {
 
     fn bundled(&self) -> Option<&'static Bundled> {
         Some(&BUNDLED)
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
+        None
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {

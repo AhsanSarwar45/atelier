@@ -34,7 +34,7 @@ toml_edit = "0.22"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 # `interpolate-folder-path` lets the screens be embedded from `$OUT_DIR`, where
-# `build.rs` has already gzipped them (see `serve_static` in `app.rs`).
+# `build.rs` has already gzipped them (see `screens.rs`).
 rust-embed = { version = "8", features = ["include-exclude", "debug-embed", "interpolate-folder-path"] }
 open = "5"
 mime_guess = "2"
@@ -60,7 +60,9 @@ futures = "0.3"
 agent-client-protocol = { version = "=2.0.0", features = ["unstable_protocol_v2", "unstable_end_turn_token_usage", "unstable_elicitation", "unstable_session_fork"] }
 # Directly speaks Chromium's DevTools WebSocket protocol without Playwright.
 tokio-tungstenite = "0.24"
-rusqlite = { version = "0.31", features = ["bundled"] }
+# `functions` for `chat_state`, the status of a chat inside a query
+# (`workbench/live_status.rs`).
+rusqlite = { version = "0.31", features = ["bundled", "functions"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
@@ -82,6 +84,7 @@ jwt-simple = { version = "0.12", default-features = false, features = ["pure-rus
 flate2 = "1"
 tar = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+zstd = { version = "0.13", default-features = false }
 # The fingerprints a release publishes for its own files, checked before
 # anything downloaded is kept (`src/published.rs`).
 sha2 = "0.10"
@@ -140,15 +143,15 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
 # Counts the work SQLite does, so a test can prove opening a chat reads the
 # same rows however long the chat grows (bw-yg67a.1).
-rusqlite = { version = "0.31", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.31", features = ["bundled", "functions", "hooks"] }
 # Signs test passkey approvals the way an authenticator does (`tests/it/root_grant.rs`).
 p256 = { version = "0.13", features = ["ecdsa"] }
 
 # The installed program is the one a person downloads and keeps running, so it
-# is built for size and speed together: one codegen unit and whole-program LTO
-# let the optimiser see across crates, and symbols are left out of the file
-# (bw-fbzd.3). Panics still unwind, so one failed request does not take the
-# server down with it.
+# is fully optimised and carries no symbols. Whole-program LTO with one codegen
+# unit made the file a third smaller, but took 394 s instead of 158 s to compile
+# on four cores, which every release waited for. Panics still unwind, so one
+# failed request does not take the server down with it.
 # Line tables keep a panic's file and line; full debug info made every test
 # program about 325 MB and cost a gigabyte to link (bw-tj2a.2).
 [profile.dev]
@@ -162,6 +165,6 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "off"
+codegen-units = 16
 strip = "symbols"

@@ -48,14 +48,14 @@ function copyChat(project: { id: string; path: string }): { events: number; anno
       .prepare(
         `INSERT INTO session
           (id, provider, external_id, project_id, project_path, cwd, model,
-           permission_mode, effort, title, state, origin, created_at,
+           permission_mode, effort, title, origin, created_at,
            last_active_at, ended_at, imported_at, imported_recipe,
            last_spoke_at, followed_to, followed_drawn)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         session.id, session.provider, null, project.id, project.path, project.path,
-        session.model, session.permission_mode, session.effort, session.title, 'dormant',
+        session.model, session.permission_mode, session.effort, session.title,
         session.origin, session.created_at, session.last_active_at, session.ended_at,
         session.last_active_at, session.imported_recipe, session.last_spoke_at, null, null,
       );

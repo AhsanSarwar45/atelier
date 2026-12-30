@@ -11,6 +11,8 @@ use chrono::{DateTime, Local, Utc};
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::workbench::protocol::{Event, EventKind};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
     /// The agent's own id for it, where it has one. The same condition said
@@ -25,12 +27,22 @@ pub struct Failure {
     /// Which of the account's limits was hit, as the word in "You've hit your
     /// … limit": `session`, `weekly`, or a model's name.
     pub window: Option<String>,
+    /// The page where the user can put it right.
+    pub action: Option<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub label: &'static str,
+    pub href: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// The account has used up what its plan allows until a reset.
     Limit,
+    /// The account pays for what it uses, and has no money left.
+    Balance,
     RateLimit,
     SignIn,
     NotAllowed,
@@ -52,6 +64,7 @@ impl Kind {
     fn word(self) -> &'static str {
         match self {
             Self::Limit => "usage_limit",
+            Self::Balance => "insufficient_balance",
             Self::RateLimit => "rate_limit",
             Self::SignIn => "authentication",
             Self::NotAllowed => "authorization",
@@ -67,13 +80,19 @@ impl Kind {
 
     /// It stands until the account changes, and not only for this turn.
     fn stands(self) -> bool {
-        matches!(self, Self::Limit | Self::SignIn)
+        matches!(self, Self::Limit | Self::Balance | Self::SignIn)
     }
 
     /// The account cannot run anything now, whatever is asked of it.
     pub fn is_the_accounts(self) -> bool {
-        matches!(self, Self::SignIn | Self::Limit | Self::RateLimit | Self::Overloaded | Self::Network)
+        matches!(self, Self::SignIn | Self::Limit | Self::Balance | Self::RateLimit | Self::Overloaded | Self::Network)
     }
+}
+
+/// An agent was just refused because its account is out of money.
+pub fn is_empty_balance(event: &Event) -> bool {
+    event.kind == EventKind::ProviderMessage
+        && event.fields.get("signal").is_some_and(|signal| signal["kind"] == Kind::Balance.word() && signal["phase"] == "active")
 }
 
 /// How much it stops. The chat is `stopped` by a blocking failure and
@@ -118,7 +137,7 @@ impl Resets {
 
 impl Failure {
     pub fn new(kind: Kind, text: impl Into<String>) -> Self {
-        Self { id: None, kind, severity: Severity::Error, text: text.into(), resets: None, window: None }
+        Self { id: None, kind, severity: Severity::Error, text: text.into(), resets: None, window: None, action: None }
     }
 
     pub fn blocking(self) -> Self {
@@ -154,7 +173,7 @@ impl Failure {
         let mut signal = json!({
             "id":id, "kind":kind, "phase":"active", "severity":self.severity.word(),
             "scope":if self.kind.stands() { "session" } else { "turn" },
-            "detail":self.text, "retryAt":retry_at, "action":Value::Null, "resets":resets
+            "detail":self.text, "retryAt":retry_at, "action":self.action.as_ref().map(|action| json!({"label":action.label, "href":action.href})), "resets":resets
         });
         if let Some(window) = &self.window {
             signal["window"] = json!(window);

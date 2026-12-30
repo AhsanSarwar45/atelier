@@ -13,6 +13,7 @@ use super::index::{self, Piece, Place};
 use super::playlist::{self, File};
 use super::sources::{Found, Kind, Track, Trouble};
 use super::{web, Sift};
+use crate::download::host;
 
 /// How long a server has to answer before the next one is asked as well.
 const PATIENCE: Duration = Duration::from_millis(1500);
@@ -33,16 +34,16 @@ impl Servers {
     fn order<'a>(&self, track: &'a Track) -> Vec<&'a str> {
         let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut urls: Vec<&str> = track.urls.iter().map(String::as_str).collect();
-        urls.sort_by_key(|url| known.get(web::host(url)).copied().unwrap_or_default());
+        urls.sort_by_key(|url| known.get(host(url)).copied().unwrap_or_default());
         urls
     }
 
     pub fn good(&self, url: &str) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(web::host(url));
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(host(url));
     }
 
     pub fn bad(&self, url: &str) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(web::host(url).into()).or_default() += 1;
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(host(url).into()).or_default() += 1;
     }
 }
 
@@ -72,7 +73,7 @@ async fn ask(sift: &Sift, found: &Found, track: &Track, url: &str, wanted: Wante
         request = request.header(name, value);
     }
     let answer = request.send().await.map_err(|error| Trouble::Offline(web::why(&error)))?;
-    let said = || format!("{} answered {}", web::host(url), answer.status());
+    let said = || format!("{} answered {}", host(url), answer.status());
     match answer.status().as_u16() {
         206 => Ok(answer),
         200 if !matches!(wanted, Wanted::Range(1.., _)) => Ok(answer),

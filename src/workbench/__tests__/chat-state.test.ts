@@ -80,7 +80,7 @@ describe('a chat of ours', () => {
     expect(chatState({ state: 'running_tool', label: 'Asking about Edit' }).word).toBe('Asking about Edit');
     // The floor, for a label a dead process left behind or never wrote.
     expect(chatState({ state: 'running_tool', label: '' }).word).toBe('Running');
-    expect(chatState({ state: 'dormant', label: null }).word).toBe('Asleep');
+    expect(chatState({ state: 'dormant', label: null }).word).toBe('Closed');
   });
 
   it('waiting on the user is its own mark, not working', () => {
@@ -92,7 +92,7 @@ describe('a chat of ours', () => {
 describe('a chat open in another program', () => {
   it('shows what the external session is doing, whatever our own state says', () => {
     // Our state for an external session is dormant (no agent of ours is
-    // attached), and showing "Asleep" for a terminal mid-turn is the bug this
+    // attached), and showing "Closed" for a terminal mid-turn is the bug this
     // fixes.
     for (const state of ALL) {
       const read = chatState({ state, label: 'Answering', externalSession: externalSession() });
@@ -431,6 +431,11 @@ describe('the whole vocabulary for what a chat is doing', () => {
     expect(read.since, 'it left a clock running').toBeNull();
     expect(read.turnSince, 'it left the quiet clock running too').toBeNull();
     expect(read.word, 'it said it was coming back from somewhere').toBe('Ready');
+  });
+
+  it('a chat nothing has been said in yet is at work while its start says how far it is', () => {
+    const read = chatState({ state: 'starting', label: 'Downloading Any Harness', detail: '50 of 101 MB', since: 5_000, spokenIn: false });
+    expect([read.working, read.since, read.word, read.detail]).toEqual([true, 5_000, 'Downloading Any Harness', '50 of 101 MB']);
   });
 
   it('a chat being woken with something already in it still says so', () => {

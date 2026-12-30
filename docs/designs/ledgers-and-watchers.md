@@ -146,7 +146,7 @@ a chat of its own (docs/designs/watchers-and-topics.md §6).
 
 | Kind | Runs |
 |---|---|
-| guard | at a stop: a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped or errored, and no queued message continues it), or a worker stops, for its orchestrator's guards |
+| guard | at a stop: a turn ends (a mid-turn state goes to idle, waiting_for_agents, stopped, errored or dormant, and no queued message continues it), or a worker stops, for its orchestrator's guards |
 | guard that warns of repeats (`redundancy`) | also after 30 tool calls, to catch a repeat while it is under way |
 | scribe | when a compaction starts, when a chat stops for good, and every 600 seconds, reading the whole tree in one call |
 | any | Run now, at once, even with nothing new |

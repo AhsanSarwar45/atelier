@@ -1,10 +1,11 @@
 //! What the product carries, told to cargo.
 //!
-//! The screens, the working rules and the report tools travel inside the
-//! binary. Cargo cannot see that on its own: it watches this crate's own source
-//! and nothing else, so a build after a change to any of these folders was
-//! answered with the previous binary, and the installed program went on serving
-//! the screens and the rules of the build before (bw-8um.3.1).
+//! The screens, the working rules, the report tools and the plugins of the
+//! adapters travel inside the binary. Cargo cannot see that on its own: it
+//! watches this crate's own source and nothing else, so a build after a change
+//! to any of these folders was answered with the previous binary, and the
+//! installed program went on serving the screens and the rules of the build
+//! before (bw-8um.3.1).
 //!
 //! Named as folders, so a file appearing or going away counts as a change and
 //! not only a file being edited. The cost is an occasional rebuild nobody asked
@@ -20,13 +21,25 @@ use flate2::{write::GzEncoder, Compression};
 
 fn main() {
     for carried in [
-        "../out",             // the screens
         "../machinery",       // the working rules
         "../reporting/tools", // the tools that build a report
     ] {
         println!("cargo:rerun-if-changed={carried}");
     }
+    plugins();
     screens();
+}
+
+/// The files an adapter carries for its provider's program. An adapter is
+/// always added in `adapters.rs`.
+fn plugins() {
+    println!("cargo:rerun-if-changed=src/provider_cli/adapters.rs");
+    for adapter in fs::read_dir("src/provider_cli").expect("the adapters can be listed").flatten() {
+        let plugin = adapter.path().join("plugin");
+        if plugin.is_dir() {
+            println!("cargo:rerun-if-changed={}", plugin.display());
+        }
+    }
 }
 
 /// The screens as they are carried: every file that shrinks is gzipped once
@@ -37,10 +50,21 @@ fn main() {
 /// bytes as they sit, with no compression work per request and no copy made
 /// (bw-fbzd.2). The rare client that cannot take gzip is answered by unpacking
 /// the file on the way out.
+///
+/// A release compiles the library before the frontend is built. It sets
+/// `ATELIER_SCREENS` to the folder `scripts/pack-screens.sh` fills later. That
+/// folder is not watched, because a change there would compile the library again.
 fn screens() {
+    println!("cargo:rerun-if-env-changed=ATELIER_SCREENS");
     let source = Path::new("../out");
     let target = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("screens");
     let _ = fs::remove_dir_all(&target);
+    #[cfg(unix)]
+    if let Some(packed) = std::env::var_os("ATELIER_SCREENS") {
+        std::os::unix::fs::symlink(packed, &target).expect("the packed screens can be linked");
+        return;
+    }
+    println!("cargo:rerun-if-changed=../out");
     fs::create_dir_all(&target).expect("the screens folder can be made");
     if source.is_dir() {
         carry(source, source, &target);
@@ -77,8 +101,6 @@ fn carry(root: &Path, dir: &Path, target: &Path) {
 
 /// Formats that are already compressed gain nothing from a second pass.
 fn shrinks(path: &Path) -> bool {
-    !matches!(
-        path.extension().and_then(|ext| ext.to_str()),
-        Some("woff2" | "woff" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "mp4" | "webm" | "gz" | "br" | "zip")
-    )
+    let format = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    !include_str!("compressed-formats.txt").lines().any(|compressed| compressed == format)
 }

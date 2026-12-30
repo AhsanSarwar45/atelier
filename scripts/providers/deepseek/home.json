@@ -1,0 +1,7 @@
+{
+  "variable": "DSH_HOME",
+  "program": "ATELIER_ACP_DEEPSEEK_PATH",
+  "folder": ".dsh",
+  "make": [],
+  "login": [".credentials.yaml"]
+}

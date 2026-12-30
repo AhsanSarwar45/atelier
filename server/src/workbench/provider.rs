@@ -4,8 +4,8 @@ use super::actor::ChatDb;
 use super::metadata::conversation_title;
 use super::protocol::{Command, CommandKind, Event};
 use super::registry::{leave_queued, LaunchFuture, LaunchedSession, ProviderDriver, SessionFactory};
-use super::repository_trust::{self, question::Asking, TrustCheck};
-use super::store::{Session, SessionPatch};
+use super::repository_trust::{self, question::Unstarted, TrustCheck};
+use super::store::Session;
 use crate::provider_cli::{self, ProviderId};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -252,12 +252,7 @@ pub(super) fn new_session(
         // it already had.
         profile: profile.map(str::to_string),
         title: field(command, "title").map(str::to_string),
-        state: if command.kind == CommandKind::SessionOpen {
-            "dormant"
-        } else {
-            "starting"
-        }
-        .to_string(),
+        state: "starting".to_string(),
         // A watcher's own chat says so, so it is never taken for a worker.
         origin: if command.kind == CommandKind::SessionStart && field(command, "origin") == Some("watcher") {
             "watcher"
@@ -313,10 +308,11 @@ pub(super) async fn append_state(
     session_id: &str,
     state: &str,
     label: &str,
+    detail: Option<&str>,
 ) -> Result<(), String> {
     let event: Event = serde_json::from_value(json!({
         "type":"session.state", "sessionId":session_id, "seq":0, "at":now(),
-        "state":state, "label":label
+        "state":state, "label":label, "detail":detail
     }))
     .map_err(|error| error.to_string())?;
     database.append(event).await?;
@@ -368,11 +364,9 @@ impl SessionFactory for NativeProviderFactory {
             let id = field(command, "sessionId")
                 .map(str::to_string)
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            let mut session = new_session(command, id, None, &self.accounts)?;
-            session.state = "idle".into();
+            let session = new_session(command, id, None, &self.accounts)?;
             database.create_session(session.clone()).await?;
             append_started(&database, &session, false).await?;
-            append_state(&database, &session.id, "idle", "Usage limit").await?;
             let stored = database.get_session(session.id.clone()).await?.unwrap_or(session);
             Ok(LaunchedSession {
                 session_id: stored.id.clone(),
@@ -387,15 +381,7 @@ impl SessionFactory for NativeProviderFactory {
             let found = existing(&database, command).await?;
             if command.kind == CommandKind::SessionOpen {
                 let session = match found {
-                    Some(mut session) => {
-                        // A detached transport does not erase the turn's outcome.
-                        // Only an unfinished/idle attachment becomes asleep on open.
-                        if !matches!(session.state.as_str(), "stopped" | "errored" | "dormant") {
-                            session.state = "dormant".into();
-                            append_state(&database, &session.id, "dormant", "Asleep").await?;
-                        }
-                        session
-                    }
+                    Some(session) => session,
                     None => {
                         let id = field(command, "sessionId")
                             .map(str::to_string)
@@ -407,8 +393,7 @@ impl SessionFactory for NativeProviderFactory {
                             &self.accounts,
                         )?;
                         database.create_session(session.clone()).await?;
-                        append_state(&database, &session.id, "dormant", "Asleep").await?;
-                        session
+                        database.get_session(session.id.clone()).await?.unwrap_or(session)
                     }
                 };
                 append_started(&database, &session, true).await?;
@@ -426,8 +411,10 @@ impl SessionFactory for NativeProviderFactory {
 
             let (mut session, create) = match found {
                 Some(mut session) => {
-                    // Another agent for a turn that has begun: it goes on.
-                    if command.at("midTurn") != true {
+                    // Another agent for a turn that has begun: it goes on. A
+                    // chat the user stopped stays stopped.
+                    let stopped = command.at("reload") == true && session.state == "stopped";
+                    if command.at("midTurn") != true && !stopped {
                         session.state = "starting".into();
                     }
                     (session, false)
@@ -479,7 +466,6 @@ impl SessionFactory for NativeProviderFactory {
                 }))
                 .map_err(|error| error.to_string())?;
                 database.append(menu).await?;
-                append_state(&database, &session.id, "idle", "Choose a model").await?;
                 let stored = database
                     .get_session(session.id.clone())
                     .await?
@@ -495,7 +481,7 @@ impl SessionFactory for NativeProviderFactory {
             let trust = repository_trust::look(&database, cli, Path::new(&session.cwd)).await?;
             let mut sign_in = None;
             let mut driver: Option<Box<dyn ProviderDriver>> = match trust {
-                TrustCheck::Cleared(cleared) => match super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await {
+                TrustCheck::Cleared(cleared) if provider_cli::to_fetch(cli).is_none() => match super::acp::client::AcpDriver::connect(database.clone(), session.clone(), create, &cleared).await {
                     Ok(driver) => {
                         if let Some(notice) = notice {
                             append_notice(&database, &session.id, notice).await?;
@@ -510,12 +496,12 @@ impl SessionFactory for NativeProviderFactory {
                     }
                     Err(refusal) => return Err(refusal.message),
                 },
-                TrustCheck::Ask(question) => {
+                trust => {
                     if create {
                         database.create_session(session.clone()).await?;
                         append_started(&database, &session, false).await?;
                     }
-                    Some(Box::new(Asking::ask(database.clone(), session.id.clone(), question, notice).await?))
+                    Some(Box::new(Unstarted::begin(database.clone(), session.id.clone(), cli, trust, notice).await?))
                 }
             };
             let stored = database
@@ -537,6 +523,9 @@ impl SessionFactory for NativeProviderFactory {
                 (None, _) => {}
             }
             let mut reply = reply(&stored)?;
+            if driver.as_ref().is_some_and(|driver| !driver.has_agent()) {
+                reply["waits"] = json!(true);
+            }
             if let Some(why) = sign_in {
                 reply["signIn"] = json!(why);
             }
@@ -585,17 +574,15 @@ pub(super) async fn record_user_for_transport(
         let event = serde_json::from_value(value).map_err(|error| error.to_string())?;
         database.append(event).await?;
     }
-    if session.title.is_none() {
-        database
-            .update_session(
-                session.id.clone(),
-                SessionPatch {
-                    title: Some(conversation_title(text)),
-                    ..SessionPatch::default()
-                },
-                Some(at.clone()),
-            )
-            .await?;
+    // Asked of the database: the agent may have named the chat since `session`
+    // was read.
+    let unnamed = database.get_session(session.id.clone()).await?.is_some_and(|now| now.title.is_none());
+    if let Some(title) = unnamed.then(|| conversation_title(text)).flatten() {
+        let event = json!({
+            "type":"session.pinned", "sessionId":session.id, "seq":0, "at":at, "title":title, "titleSource":"prompt",
+            "permissionMode":null, "model":null, "effort":null, "collaborationMode":null
+        });
+        database.append(serde_json::from_value(event).map_err(|error| error.to_string())?).await?;
     }
     database.mark_spoke(session.id.clone(), at).await?;
     Ok(id)
@@ -690,6 +677,33 @@ mod tests {
         assert_eq!(said, 1, "the text was recorded {said} times");
         let text = database.chat_text("chat-1".into()).await.unwrap();
         assert_eq!(text.matches("Postgres").count(), 1, "the text was stored twice: {text}");
+    }
+
+    /// The driver keeps the chat as it was when it started.
+    #[tokio::test]
+    async fn a_chat_is_named_after_its_first_message_and_keeps_a_later_title() {
+        use crate::workbench::protocol::EventKind;
+        let root = tempfile::tempdir().unwrap();
+        let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
+        let session = Session { title: None, ..a_codex_chat() };
+        database.create_session(session.clone()).await.unwrap();
+        let title = async || database.get_session("chat-1".into()).await.unwrap().unwrap().title;
+        let mut heard = database.subscribe_all();
+
+        record_user_for_transport(&database, &session, "one".into(), "Fix the export button", &[], None, None).await.unwrap();
+        let first = title().await.expect("a title from the message");
+        let mut told = Vec::new();
+        while let Ok(update) = heard.try_recv() {
+            told.extend(update.event.fields.get("title").cloned());
+        }
+        assert_eq!(told, [json!(first)], "the windows hear it");
+
+        let event = json!({"type":"session.pinned","sessionId":"chat-1","seq":0,"at":now(),"title":"Export button","permissionMode":null,"model":null,"acp":{}});
+        database.append(serde_json::from_value(event).unwrap()).await.unwrap();
+        record_user_for_transport(&database, &session, "two".into(), "Now the import dialog", &[], None, None).await.unwrap();
+        assert_eq!(title().await.as_deref(), Some("Export button"));
+        let pins = database.events_since("chat-1".into(), 0).await.unwrap();
+        assert_eq!(pins.iter().filter(|event| event.kind == EventKind::SessionPinned).count(), 2);
     }
 
     /// What an import of `chat-1` holds while it runs.

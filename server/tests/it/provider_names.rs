@@ -1,18 +1,19 @@
 //! A provider has two names. The family of its models is what a person chats
-//! with, picks and signs in to: Claude, ChatGPT, Gemini. The app is what is
-//! installed, started, updated and missing: Claude Code, Codex CLI,
-//! Antigravity CLI.
+//! with, picks and signs in to: Claude, ChatGPT, Gemini, DeepSeek. The app is
+//! what is installed, started, updated and missing: Claude Code, Codex CLI,
+//! Antigravity CLI, DeepSeek Harness.
 use crate::{agy_app::{any_app, app, write, App}, app_controls::controls};
 use atelier::workbench::search_query::parse;
 use serde_json::{json, Value};
 use std::process::Command;
 
 /// The id a provider is stored under, its family and its app.
-const NAMES: [(&str, &str, &str); 4] = [
+const NAMES: [(&str, &str, &str); 5] = [
     ("claude", "Claude", "Claude Code"),
     ("codex", "ChatGPT", "Codex CLI"),
     ("local", "Local models", "Goose"),
     ("antigravity", "Gemini", "Antigravity CLI"),
+    ("deepseek", "DeepSeek", "DeepSeek Harness"),
 ];
 
 /// What a search for this provider narrows the chats to.
@@ -61,7 +62,10 @@ fn a_settings_section_has_the_name_of_the_family() {
     let title = |id: &str| all.iter().find(|one| one["id"] == id).unwrap_or_else(|| panic!("no control {id}"))["title"].as_str().unwrap().to_string();
     for (id, family, _) in NAMES.iter().filter(|(id, ..)| *id != "local") {
         assert_eq!(title(&format!("section.{id}")), *family);
-        assert_eq!(title(&format!("project-section.{id}")), format!("Project {family}"));
+        // This one has settings for an account only.
+        if *id != "deepseek" {
+            assert_eq!(title(&format!("project-section.{id}")), format!("Project {family}"));
+        }
     }
 }
 
@@ -95,7 +99,7 @@ fn a_search_finds_a_provider_by_either_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_takes_a_provider_by_either_name() {
     let app = app().await;
-    for name in ["Gemini", "gemini", "Antigravity CLI"] {
+    for name in ["Gemini", "gemini", "Antigravity CLI", "DeepSeek Harness"] {
         let (worked, said) = listed(&app, name);
         assert!(worked, "--provider {name:?}: {said}");
     }

@@ -228,6 +228,8 @@ export interface TranscriptAsk {
   allowText?: boolean;
   secret?: boolean;
   href?: string;
+  /** Why the agent needs it, in its own words. */
+  reason?: string;
   chosen: string | null;
   /**
    * Who pressed the button. Absent for every card the user answered themselves,
@@ -418,11 +420,11 @@ function waited(agents: SubagentRow[], sentBy: string | null, waiting: boolean):
  * ends while a command is out leaves that row saying "working" with no
  * process, no driver and nothing left that could ever contradict it. Measured
  * on the user's own board, 2026-09-04: 57 of the 75 rows still claiming to
- * work belonged to chats that were asleep, the oldest by fifteen hours.
+ * work belonged to chats that were closed, the oldest by fifteen hours.
  *
- * Asleep is the only state this reads. `idle` is a turn that ended, and a
+ * Closed is the only state this reads. `idle` is a turn that ended, and a
  * command sent to the background is meant to outlive its turn; ending those
- * would be the same lie told the other way. Asleep means the driver has exited,
+ * would be the same lie told the other way. Closed means the driver has exited,
  * and the shells a driver started go with it (bw-t26l.20).
  *
  * Said as `stopped`, never as `done`: nobody watched these finish, and a row
@@ -624,7 +626,7 @@ export function asView(sent: Partial<SessionView> | null | undefined): SessionVi
     ),
     todos: list(raw.todos, EMPTY.todos),
     // Read on the way in as well as on every state event, because a snapshot
-    // arrives already folded: a chat restored asleep with rows still saying
+    // arrives already folded: a chat restored closed with rows still saying
     // "working" would never see another `session.state` to correct them.
     agents: nothingIsDriving(list(raw.agents, EMPTY.agents), raw.state ?? EMPTY.state),
     queued: list(raw.queued, EMPTY.queued),
@@ -811,7 +813,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
       return next;
 
     case 'message.retracted':
-      next.items = items.filter((it) => !(it.kind === 'message' && it.id === e.messageId));
+      next.items = items.filter((it) => !((it.kind === 'message' || it.kind === 'thinking') && it.id === e.messageId));
       return next;
 
     case 'tool.started': {
@@ -1082,6 +1084,7 @@ export function reduce(view: SessionView, e: WbpEvent): SessionView {
           allowText: e.allowText,
           secret: e.secret,
           href: e.href,
+          reason: e.reason,
           chosen: null,
           parentId: e.parentToolCallId ?? null,
           ...(e.execution ? { execution: e.execution } : {}),
@@ -1411,10 +1414,11 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
       }
 
       case 'message.retracted': {
-        const at = messageAt.get(e.messageId);
-        if (at !== undefined) {
+        for (const written of [messageAt, thinkingAt]) {
+          const at = written.get(e.messageId);
+          if (at === undefined) continue;
           items.splice(at, 1);
-          messageAt.delete(e.messageId);
+          written.delete(e.messageId);
           for (const index of [messageAt, thinkingAt, toolAt, askAt]) {
             index.forEach((row, id) => {
               if (row > at) index.set(id, row - 1);
@@ -1658,6 +1662,7 @@ export function foldAll(events: readonly WbpEvent[]): SessionView {
           allowText: e.allowText,
           secret: e.secret,
           href: e.href,
+          reason: e.reason,
           chosen: null,
           parentId: e.parentToolCallId ?? null,
           askedBy: briefOf(agents, e.parentToolCallId ?? null),

@@ -2,9 +2,10 @@
 
 /** The list of providers on a screen: read once, kept, and drawn again when it changes. */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
 
 import { modelName, modelWords } from '@/workbench/model-names';
+import { modelRow } from '@/workbench/model-rows';
 import type { ModelChoice, Provider } from '@/workbench/protocol';
 import {
   emptyProviderList,
@@ -83,10 +84,17 @@ export function useProviderName(provider: Provider | null | undefined): string {
   return providerName(useProviders(), provider);
 }
 
+/** The models the chat on this screen can use. Its subagents and workflows say theirs by id alone. */
+export const ChatModels = createContext<ModelChoice[]>([]);
+
 /** What to call a model on this screen, from its id and the name it was announced with. */
 export function useModelName(): (wire: string | null | undefined, announced?: string | null) => string | null {
   const { makers } = useProviderList();
-  return useCallback((wire, announced) => modelName(makers, wire ?? null, announced), [makers]);
+  const models = useContext(ChatModels);
+  return useCallback(
+    (wire, announced) => modelName(makers, wire ?? null, announced ?? modelRow(models, wire)?.displayName),
+    [makers, models],
+  );
 }
 
 /** The same, for a chat whose model picker's list is at hand. */

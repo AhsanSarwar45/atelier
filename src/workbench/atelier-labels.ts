@@ -125,6 +125,7 @@ export const ATELIER_LABELS: Record<AtelierCommandPath, Label> = {
   'tool worker list': fixed('Listed workers'),
   'tool worker read': { say: (a) => `Read worker ${nth(a, 0)}` },
   'tool worker stop': { kind: 'agent', say: (a) => `Stopped worker ${nth(a, 0)}` },
+  'tool worker close': { kind: 'agent', say: (a) => `Closed worker ${nth(a, 0)}` },
   'tool ledger topic create': { say: (a) => `Created ledger topic ${nth(a, 0)}` },
   'tool ledger topic list': fixed('Listed ledger topics'),
   'tool ledger attach': { say: (a) => `Attached to ledger ${nth(a, 0)}` },

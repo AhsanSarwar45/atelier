@@ -45,6 +45,7 @@ use crate::provider_cli::capabilities::{Accounts, AgentFiles, AlwaysAllow, Apis,
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::lines::{reread, Message};
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::Models;
 use crate::provider_cli::one_shot::OneShot;
@@ -118,6 +119,7 @@ impl CliAdapter for Antigravity {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
             stop_main: Support::No("Antigravity CLI stops a turn only as a whole."),
+            stop_all: Support::No("Antigravity CLI ends the turn and each subagent by itself."),
             stop_subagent: Support::Yes(&StopSubagent::Cancel),
             context_breakdown: Support::Yes(&ContextBreakdown::Recorded(context::window)),
             always_allow: Support::Yes(&AlwaysAllow::Kept(&Antigravity)),
@@ -130,6 +132,10 @@ impl CliAdapter for Antigravity {
     }
 
     fn bundled(&self) -> Option<&'static Bundled> {
+        None
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
         None
     }
 

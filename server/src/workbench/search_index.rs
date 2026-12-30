@@ -2091,7 +2091,7 @@ mod tests {
 
         let writer = Connection::open(&place.chats).unwrap();
         writer
-            .execute_batch("BEGIN IMMEDIATE; UPDATE session SET state='busy';")
+            .execute_batch("BEGIN IMMEDIATE; UPDATE session SET title='busy';")
             .unwrap();
         let (sent, answer) = std::sync::mpsc::channel();
         let searching = index.clone();

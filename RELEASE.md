@@ -94,21 +94,33 @@ entering the version (e.g. `v0.12.0`) — the commit still has to be online firs
 
 `.github/workflows/release.yml`:
 
-1. **build** job — for each of macOS arm64, macOS x64, Linux x64, Windows x64:
-   `npm ci` → `scripts/android.sh apk` (signed Android app →
-   `public/atelier.apk`) → `npm run build` (static export → `out/`) →
-   `cargo build --release`
-   → package the single program into `atelier-<platform>.tar.gz` → upload the
-   archive as an artifact.
-2. **release** job (Ubuntu):
-   - downloads all four archives,
+1. **screens** job: the signed Android app (`public/atelier.apk`), then
+   `npm ci` → `npm run build` (static export → `out/`) → packed for the server.
+2. **build** job, at the same time: the speech program → the server's library →
+   waits for the screens → the program that carries them → the ACP adapters →
+   `atelier-linux-x64.tar.gz`.
+3. **release** job:
    - generates `SHA256SUMS.txt`,
-   - creates the GitHub Release (archives + checksums + auto-generated notes),
+   - creates the GitHub Release (speech program, checksums, then the archive,
+     with auto-generated notes),
    - renders the Homebrew formula from `packaging/homebrew/atelier.rb.tmpl` and
      pushes it to the tap repo (skipped if `HOMEBREW_TAP_TOKEN` is unset).
 
-Homebrew is the only package manager this project publishes to. Windows users
-take `atelier-win-x64.tar.gz` straight from the release page.
+To time or test a release without publishing it, run the workflow manually and
+turn **Publish it** off:
+
+```bash
+gh workflow run release.yml --ref BRANCH -f version=v0.0.0-test -f publish=false
+```
+
+A tag's run can restore only the caches saved on `main`.
+`.github/workflows/release-cache.yml` saves them there: the server's compiled
+dependencies, and the Android app, speech program and adapters, which are built
+again only when their sources change. It runs when one of those changes and once
+a day. A release without them still works, but takes longer.
+
+Homebrew is the only package manager this project publishes to. Only
+Linux x64 is built.
 
 Separately, `.github/workflows/ci.yml` runs on every push to `main` and checks the
 Nix `npmDepsHash` is current. When it has drifted the run fails and prints the
@@ -116,7 +128,8 @@ value to use; it holds read-only rights and cannot write to the published line.
 
 ### 4. After the release
 
-- Confirm the GitHub Release has all four archives + `SHA256SUMS.txt`.
+- Confirm the GitHub Release has `atelier-linux-x64.tar.gz`, the speech program
+  and `SHA256SUMS.txt`.
 - Homebrew: `brew update && brew upgrade atelier`.
 
 A copy the computer starts at login takes the new build over by itself, within

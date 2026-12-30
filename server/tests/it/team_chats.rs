@@ -17,7 +17,7 @@ use atelier::workbench::{
     actor::ChatDb,
     protocol::Command,
     registry::{DriverFuture, LaunchFuture, LaunchedSession, ProviderDriver, RegistryPaths, SessionFactory, WorkbenchRegistry},
-    store::{Session, SessionPatch},
+    store::Session,
 };
 use axum::body::Body;
 use http_body_util::BodyExt;
@@ -212,8 +212,8 @@ fn interrupts(fixture: &Fixture, id: &str) -> usize {
 }
 
 async fn set_state(fixture: &Fixture, id: &str, state: &str) {
-    let patch = SessionPatch { state: Some(state.into()), ..Default::default() };
-    fixture.state.database().update_session(id.to_string(), patch, None).await.unwrap();
+    let event = json!({"type": "session.state", "sessionId": id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(), "state": state, "label": ""});
+    fixture.state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
 }
 
 /// Chat `id`'s agent is running, as it is for any chat in a turn.
@@ -415,6 +415,7 @@ async fn a_chat_that_floods_another_is_stopped() {
 #[tokio::test]
 async fn who_lists_this_projects_other_active_chats() {
     let fixture = fixture().await;
+    wake(&fixture, "beta").await;
     set_state(&fixture, "beta", "running_tool").await;
     let (status, answer) = team(&fixture, json!({"action": "who", "session": "alpha"})).await;
     assert_eq!(status, 200, "{answer}");

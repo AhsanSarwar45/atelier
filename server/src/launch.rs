@@ -423,12 +423,16 @@ impl ConnectTo<Client> for StartedAgent {
         let stderr = tokio::spawn(last_of(agent.child.stderr.take().ok_or_else(not_open)?));
 
         let (close, closed) = tokio::sync::watch::channel(false);
+        let (exit, exited) = tokio::sync::watch::channel(false);
         let incoming = futures::stream::unfold(
-            (BufReader::new(stdout).lines(), close),
-            async |(mut lines, close)| match lines.next_line().await.transpose() {
-                Some(line) => Some((line, (lines, close))),
+            (BufReader::new(stdout).lines(), close, exited),
+            async |(mut lines, close, mut exited)| match lines.next_line().await.transpose() {
+                Some(line) => Some((line, (lines, close, exited))),
                 None => {
                     close.send_replace(true);
+                    // An agent that ends closes its output first. How it ended
+                    // has to be known before the conversation is over.
+                    let _ = tokio::time::timeout(ENDS_WITHIN, exited.wait_for(|exited| *exited)).await;
                     None
                 }
             },
@@ -454,6 +458,7 @@ impl ConnectTo<Client> for StartedAgent {
         // open.
         agent.end();
         if status.success() {
+            exit.send_replace(true);
             return tokio::time::timeout(ENDS_WITHIN, conversation).await.unwrap_or(Ok(()));
         }
         let said = tokio::time::timeout(ENDS_WITHIN, stderr).await.ok().and_then(Result::ok).unwrap_or_default();
@@ -500,5 +505,22 @@ mod tests {
             .find(|(name, _)| *name == OsStr::new("GIT_OPTIONAL_LOCKS"))
             .and_then(|(_, value)| value);
         assert_eq!(rule, Some(OsStr::new("0")));
+    }
+
+    /// A program closes its output before its end is seen, by a moment that is
+    /// longer on a busy computer.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agent_that_ends_says_why_although_its_output_closed_before() {
+        let mut command = tokio::process::Command::new("sh");
+        command.args(["-c", "echo no key >&2; exec >&-; sleep 0.2; exit 3"]);
+        let ended = Client
+            .builder()
+            .connect_with(acp_agent(command, AgentProcess::Itself), async |connection: agent_client_protocol::ConnectionTo<agent_client_protocol::Agent>| {
+                connection.send_request(agent_client_protocol::UntypedMessage::new("initialize", serde_json::json!({}))?).block_task().await
+            })
+            .await;
+        let said = ended.unwrap_err().to_string();
+        assert!(said.contains("exit status: 3: no key"), "{said}");
     }
 }

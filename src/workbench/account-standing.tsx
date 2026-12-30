@@ -79,6 +79,15 @@ export function signedOut(standing: ProfileStanding | undefined): boolean {
   return Boolean(standing && !standing.signedIn && !standing.unknown);
 }
 
+/**
+ * How a signed-in account was signed in. Some providers name the account. Others
+ * only say what it was signed in with (server/src/workbench/signin.rs).
+ */
+export function signedInWords(standing: ProfileStanding | null | undefined): string {
+  if (standing?.account) return `Signed in as ${standing.account}`;
+  return standing?.how ? `Signed in with ${standing.how}` : 'Signed in';
+}
+
 /** A warning beside an account's name, said in full on hover. */
 export function SignedOutMark({ standing }: { standing: ProfileStanding | undefined }) {
   if (!signedOut(standing)) return null;

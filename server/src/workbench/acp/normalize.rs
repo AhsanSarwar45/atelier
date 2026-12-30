@@ -98,6 +98,10 @@ pub struct AcpNormalizer {
     /// The turn the agent began itself is over once it has been quiet
     /// ([`Turn::AtWork`]).
     ends_when_quiet: bool,
+    /// The user stopped the chat and has sent nothing since.
+    halted: bool,
+    /// The agent was told to end the turn that is open now.
+    told_to_end: bool,
     /// When the agent was last seen at work in such a turn.
     seen_at_work: Option<Instant>,
     event_serial: Cell<u64>,
@@ -150,13 +154,14 @@ pub struct AcpNormalizer {
     terminals: HashMap<String, Value>,
     tool_starts: HashMap<String, Value>,
     subagent_tools: HashSet<String>,
-    deferred_agents: HashMap<String, String>,
+    /// The subagents that go on after the call that started them.
+    deferred_agents: HashSet<String>,
     agent_tools: HashMap<String, String>,
     agent_names: HashMap<String, String>,
     task_agents: HashMap<String, String>,
     unbound_agents: Vec<String>,
-    agent_words: HashMap<String, String>,
-    agent_word_message: HashMap<String, String>,
+    /// What each subagent said, message by message, with the message's id.
+    agent_words: HashMap<String, Vec<(String, String)>>,
     agent_doing: HashMap<String, String>,
     left_running: HashSet<String>,
     /// The calls that may go on after the turn, as the work each one is then.
@@ -170,7 +175,7 @@ pub struct AcpNormalizer {
     /// Somebody asks again and again how far the workflows are.
     follows: bool,
     /// The checklist as it was last sent on.
-    checklist: Value,
+    checklist: Vec<Value>,
     /// The plan this turn may end with, and the call that made it.
     turn_plan: Option<(String, String)>,
     agent_reports: HashMap<String, (String, String)>,
@@ -188,7 +193,7 @@ pub struct AcpNormalizer {
     /// from that ({@link AcpNormalizer::on_record}).
     reports: HashMap<String, Report>,
     cumulative_usage: TokenTally,
-    agent_usage_tokens: HashMap<String, i64>,
+    agent_usage: HashMap<String, TokenTally>,
 }
 
 impl Default for AcpNormalizer {
@@ -204,6 +209,8 @@ impl Default for AcpNormalizer {
             prompted_at: None,
             unprompted: false,
             ends_when_quiet: false,
+            halted: false,
+            told_to_end: false,
             seen_at_work: None,
             event_serial: Cell::new(0),
             stream_id: uuid::Uuid::new_v4().to_string(),
@@ -223,13 +230,12 @@ impl Default for AcpNormalizer {
             terminals: HashMap::new(),
             tool_starts: HashMap::new(),
             subagent_tools: HashSet::new(),
-            deferred_agents: HashMap::new(),
+            deferred_agents: HashSet::new(),
             agent_tools: HashMap::new(),
             agent_names: HashMap::new(),
             task_agents: HashMap::new(),
             unbound_agents: Vec::new(),
             agent_words: HashMap::new(),
-            agent_word_message: HashMap::new(),
             agent_doing: HashMap::new(),
             left_running: HashSet::new(),
             outlive_turn: HashMap::new(),
@@ -237,7 +243,7 @@ impl Default for AcpNormalizer {
             end_with_turn: HashSet::new(),
             stopped: HashSet::new(),
             follows: false,
-            checklist: Value::Null,
+            checklist: Vec::new(),
             turn_plan: None,
             agent_reports: HashMap::new(),
             active_signals: HashMap::new(),
@@ -250,7 +256,7 @@ impl Default for AcpNormalizer {
             chat: None,
             reports: HashMap::new(),
             cumulative_usage: TokenTally::default(),
-            agent_usage_tokens: HashMap::new(),
+            agent_usage: HashMap::new(),
         }
     }
 }
@@ -340,8 +346,8 @@ impl AcpNormalizer {
      * work to prove the binding would be drawn before the binding existed,
      * naming nobody (bw-t26l.20).
      */
-    pub fn asking(&mut self, provider: &str, call: &Value) -> Asking {
-        let mut said = self.reader(provider).read(call);
+    pub fn asking(&mut self, provider: &str, request: &Value) -> Asking {
+        let mut said = self.reader(provider).read(&request["toolCall"]);
         // The path of a file under the chat's folder is shown from that folder.
         if let Some(tools::Call { title: Some(title), input, .. }) = &mut said.call {
             if let Some(file) = input["file_path"].as_str() {
@@ -351,7 +357,7 @@ impl AcpNormalizer {
                 }
             }
         }
-        Asking { sent_by: said.parent_call.map(|call| self.agent_for_call(call)), call: said.call, plan: said.plan }
+        Asking { sent_by: self.parent_tool_call(request, &said), call: said.call, plan: said.plan }
     }
 
     /// The reader of this chat's agent, made when it first says something. An
@@ -386,27 +392,27 @@ impl AcpNormalizer {
             .or_else(|| raw["usage"].is_object().then(|| (TokenTally::prompt(&raw["usage"]), "acp-prompt")))
     }
 
-    fn add_agent_usage(
-        &mut self,
-        agent_id: &str,
-        tokens: i64,
-        included_in_prompt_usage: bool,
-    ) -> bool {
-        let tokens = tokens.max(0);
-        let previous = self
-            .agent_usage_tokens
-            .entry(agent_id.to_string())
-            .or_default();
-        if tokens <= *previous {
+    /// Whether the chat's total grew by what a subagent used so far.
+    fn add_agent_usage(&mut self, agent_id: &str, usage: &AgentUsage) -> bool {
+        let now = TokenTally { total: usage.tokens.max(0), ..usage.kinds.clone() };
+        let previous = self.agent_usage.entry(agent_id.to_string()).or_default();
+        if now.total <= previous.total {
             return false;
         }
-        let delta = tokens - *previous;
-        *previous = tokens;
-        if !included_in_prompt_usage {
-            self.cumulative_usage.total = self.cumulative_usage.total.saturating_add(delta);
+        let new = now.since(previous);
+        *previous = now;
+        self.cumulative_usage.delegated = self.cumulative_usage.delegated.saturating_add(new.total);
+        if !usage.in_prompt_usage {
+            self.cumulative_usage.add(&new);
         }
-        self.cumulative_usage.delegated = self.cumulative_usage.delegated.saturating_add(delta);
-        !included_in_prompt_usage
+        !usage.in_prompt_usage
+    }
+
+    /// The same, as the event that tells the chat.
+    fn agent_cost(&mut self, session_id: &str, provider: &str, raw: &Value, agent_id: &str, usage: &AgentUsage) -> Option<Event> {
+        self.add_agent_usage(agent_id, usage).then(|| {
+            self.envelope(session_id, provider, raw, json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}))
+        })
     }
 
     /// Replace the negotiated catalogues, keeping the ones the agent announces
@@ -660,25 +666,49 @@ impl AcpNormalizer {
             // state ends it when there is one; otherwise the end of the turn does
             // (bw-t26l.20).
             if self.subagent_tools.contains(under) {
-                self.deferred_agents.entry(under.to_string()).or_default().push_str(&words);
+                self.deferred_agents.insert(under.to_string());
             }
             // Everything said under a subagent, kept whether or not the
             // subagent is still on the books. A native subagent's ending and
             // its own last words race, and the ending wins about half the
             // time: told only what had been said by then, the card
             // announced "I'll read both files" as the answer to a question
-            // about two files (bw-t26l.20). One blank line between the
-            // things it said, because they are separate messages and run
-            // together they read as one sentence that never was.
-            let previous = self.agent_word_message.insert(under.to_string(), id.to_string());
+            // about two files (bw-t26l.20).
             let said = self.agent_words.entry(under.to_string()).or_default();
-            if !said.is_empty() && previous.is_some_and(|was| was != id) {
-                said.push_str("\n\n");
+            match said.last_mut().filter(|(message, _)| message == id) {
+                Some((_, so_far)) => so_far.push_str(&words),
+                None => said.push((id.to_string(), words.clone())),
             }
-            said.push_str(&words);
         }
         self.message_text.insert(id.to_string(), message);
         (words, machine, plans)
+    }
+
+    /// Everything a subagent said, with one blank line between its messages:
+    /// run together they read as one sentence that never was. None while it
+    /// said nothing.
+    fn words_of(&self, agent: &str) -> Option<String> {
+        let said: Vec<&str> = self.agent_words.get(agent)?.iter().map(|(_, words)| words.as_str()).collect();
+        (!said.is_empty()).then(|| said.join("\n\n"))
+    }
+
+    /// Messages the agent gave up, as if it had never begun them.
+    fn take_back(&mut self, session_id: &str, provider: &str, raw: &Value, ids: &[String]) -> Vec<Event> {
+        let mut events = Vec::new();
+        for id in ids.iter().map(|id| format!("acp-{id}")) {
+            self.active_messages.retain(|_, (_, open)| *open != id);
+            self.active_thinking.retain(|_, open| *open != id);
+            self.message_text.remove(&id);
+            self.root_assistant_messages.remove(&id);
+            self.started_messages.remove(&id);
+            self.visuals_said.remove(&id);
+            self.turn_said.retain(|(message, _)| *message != id);
+            for said in self.agent_words.values_mut() {
+                said.retain(|(message, _)| *message != id);
+            }
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"message.retracted","messageId":id})));
+        }
+        events
     }
 
     /// The finished visuals in what a message has said, each sent on once.
@@ -744,17 +774,18 @@ impl AcpNormalizer {
             .collect()
     }
 
-    fn plan_update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
+    /// The chat shows one checklist, and it is not a subagent's.
+    fn todo(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said, items: &[Value]) -> Vec<Event> {
+        if self.parent_tool_call(raw, said).is_some() {
+            return Vec::new();
+        }
+        vec![self.envelope(session_id, provider, raw, json!({"type":"todo","items":items,"acp":raw["update"]}))]
+    }
+
+    fn plan_update(&mut self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Vec<Event> {
         let plan = &raw["update"]["plan"];
         match plan["type"].as_str() {
-            Some("items") => vec![self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({
-                    "type":"todo","items":Self::plan_items(&plan["entries"]),"acp":raw["update"]
-                }),
-            )],
+            Some("items") => self.todo(session_id, provider, raw, said, &Self::plan_items(&plan["entries"])),
             Some("markdown") => {
                 vec![self.envelope(session_id, provider, raw, json!({
                 "type":"plan.proposed","proposalId":plan["planId"],"markdown":plan["content"],
@@ -951,6 +982,13 @@ impl AcpNormalizer {
         if let Some(note) = &said.note {
             events.push(self.opaque_note(session_id, provider, raw, &note.kind, note.text.clone(), &note.body));
         }
+        events.extend(self.told(session_id, provider, raw, said));
+        if said.retrying && !self.turn_finished {
+            // Whatever the chat does next is said again after this.
+            self.said_standing = Some(("thinking".into(), Some("Retrying".into()), None));
+            self.signal_standing = Some(json!({"state":"thinking", "label":"Retrying"}));
+            events.push(self.envelope(session_id, provider, raw, json!({"type":"session.state","state":"thinking","label":"Retrying"})));
+        }
         if let Some(standing) = said.standing {
             events.extend(self.agent_standing(session_id, provider, raw, standing));
         }
@@ -1129,9 +1167,10 @@ impl AcpNormalizer {
 
     fn parent_tool_call(&mut self, raw: &Value, said: &Said) -> Option<String> {
         let thread = raw["sessionId"].as_str().unwrap_or("root");
-        match &said.parent_call {
-            Some(call) => Some(self.agent_for_call(call.clone())),
-            None => self.agent_tools.get(thread).cloned(),
+        match (&said.workflow_agent, &said.parent_call) {
+            (Some(agent), _) => Some(agent.clone()),
+            (None, Some(call)) => Some(self.agent_for_call(call.clone())),
+            (None, None) => self.agent_tools.get(thread).cloned(),
         }
     }
 
@@ -1321,6 +1360,20 @@ impl AcpNormalizer {
         self.request_is_active(requests) || (self.unprompted && !self.has_gone_quiet())
     }
 
+    /// The user stopped the chat. It is stopped until the next message.
+    pub fn halt(&mut self) {
+        self.halted = true;
+        self.told_to_end = self.turn_is_open();
+    }
+
+    /// Whether the agent began a turn by itself in a stopped chat. It is said
+    /// once for each.
+    pub fn woke_after_stop(&mut self) -> bool {
+        let woke = self.halted && !self.told_to_end && self.turn_is_open();
+        self.told_to_end |= woke;
+        woke
+    }
+
     /// The agent waits for the user, which is not being quiet.
     pub fn waits_for_the_user(&mut self) {
         self.seen_at_work = Some(Instant::now());
@@ -1353,7 +1406,9 @@ impl AcpNormalizer {
             }))),
             // A future that vanished without publishing completion still
             // cannot leave its old activity behind. The request lifetime wins.
-            outcome: if !turn_open && self.turn_is_open() {
+            outcome: if self.halted {
+                json!({"state":"stopped","label":"Stopped","cancelled":true})
+            } else if !turn_open && self.turn_is_open() {
                 json!({"state":"idle","label":"Ready"})
             } else { self.outcome.clone() },
         }
@@ -1520,8 +1575,10 @@ impl AcpNormalizer {
                 run["output"] = before["output"].clone();
                 run["truncated"] = before["truncated"].clone();
             }
-            if empty(&run["command"]) {
-                run["command"] = before["command"].clone();
+            for told in ["command", "cwd"] {
+                if empty(&run[told]) {
+                    run[told] = before[told].clone();
+                }
             }
             if run["seconds"].as_f64().unwrap_or_default() <= 0.0 {
                 run["seconds"] = before["seconds"].clone();
@@ -1776,6 +1833,17 @@ impl AcpNormalizer {
         events
     }
 
+    /// What an update tells the user, and nothing else of it.
+    pub fn notice(&mut self, session_id: &str, provider: &str, raw: &Value) -> Option<Event> {
+        let said = self.reader(provider).read(&raw["update"]);
+        self.told(session_id, provider, raw, &said)
+    }
+
+    fn told(&self, session_id: &str, provider: &str, raw: &Value, said: &Said) -> Option<Event> {
+        let text = said.notice.as_ref()?;
+        Some(self.envelope(session_id, provider, raw, json!({"type":"notice","text":text,"family":"background","audience":"you"})))
+    }
+
     pub fn update(&mut self, session_id: &str, provider: &str, raw: &Value) -> Vec<Event> {
         let mut events = Vec::new();
         if let Some(chat) = raw["sessionId"].as_str() {
@@ -1835,10 +1903,8 @@ impl AcpNormalizer {
             self.runs.remove(call);
         }
         events.push(self.envelope(session_id, provider, raw, event));
-        if over && self.add_agent_usage(call, usage.tokens, usage.in_prompt_usage) {
-            events.push(self.envelope(session_id, provider, raw, json!({
-                "type":"cost", "cost":self.cumulative_usage.value(), "source":"acp-subagent"
-            })));
+        if over {
+            events.extend(self.agent_cost(session_id, provider, raw, call, usage));
         }
         events
     }
@@ -1850,14 +1916,19 @@ impl AcpNormalizer {
         if let Some(compaction) = &said.compaction {
             return self.compaction_update(session_id, provider, raw, compaction);
         }
+        if !said.taken_back.is_empty() {
+            return self.take_back(session_id, provider, raw, &said.taken_back);
+        }
         if let Some(steps) = &said.checklist {
-            let items = json!(Self::plan_items(steps));
-            // The chat shows one checklist, and it is not a subagent's.
-            if self.parent_tool_call(raw, said).is_some() || items == self.checklist {
+            let items = Self::plan_items(steps);
+            if items == self.checklist {
                 return Vec::new();
             }
-            self.checklist = items.clone();
-            return vec![self.envelope(session_id, provider, raw, json!({"type":"todo","items":items,"acp":update}))];
+            let told = self.todo(session_id, provider, raw, said, &items);
+            if !told.is_empty() {
+                self.checklist = items;
+            }
+            return told;
         }
         match update["sessionUpdate"].as_str() {
             Some("user_message_chunk") if self.suppress_local_user => Vec::new(),
@@ -2090,7 +2161,11 @@ impl AcpNormalizer {
                     self.running_calls.retain(|call| call != &id);
                     self.tool_starts.remove(&id);
                     self.tool_images.remove(&id);
-                    self.terminals.remove(&id);
+                    // The agent may go on telling what a command prints that
+                    // it left running.
+                    if left_running.is_none() {
+                        self.terminals.remove(&id);
+                    }
                     // A call that is over was running a command that is over,
                     // unless the whole point of it was to outlive the call.
                     // Said either way round it is the row's own account of
@@ -2148,17 +2223,11 @@ impl AcpNormalizer {
                         self.end_with_turn.insert(id.clone());
                     }
                     if self.subagent_tools.contains(&id) && (said.in_background || said.ends_with_turn) {
-                        self.deferred_agents.entry(id.clone()).or_default();
+                        self.deferred_agents.insert(id.clone());
                     } else if self.subagent_tools.remove(&id) {
-                        let AgentUsage { seconds, tokens, calls, model, in_prompt_usage } = said.usage.clone().unwrap_or_default();
-                        if self.add_agent_usage(&id, tokens, in_prompt_usage) {
-                            events.push(self.envelope(
-                                session_id,
-                                provider,
-                                raw,
-                                json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                            ));
-                        }
+                        let usage = said.usage.clone().unwrap_or_default();
+                        events.extend(self.agent_cost(session_id, provider, raw, &id, &usage));
+                        let AgentUsage { seconds, tokens, calls, model, .. } = usage;
                         let state = if status == "completed" { "done" } else { "failed" };
                         self.agent_reports
                             .insert(id.clone(), (state.to_string(), summary.clone()));
@@ -2186,6 +2255,10 @@ impl AcpNormalizer {
                     }
                     events
                 } else {
+                    // The command that a finished call left running has ended.
+                    if terminal["running"] == false && !self.tool_starts.contains_key(&id) {
+                        self.terminals.remove(&id);
+                    }
                     let mut events = refinements;
                     events.extend(diffs);
                     events.extend(images);
@@ -2205,13 +2278,8 @@ impl AcpNormalizer {
                     events
                 }
             }
-            Some("plan") => vec![self.envelope(
-                session_id,
-                provider,
-                raw,
-                json!({"type":"todo","items":Self::plan_items(&update["entries"]),"acp":update}),
-            )],
-            Some("plan_update") => self.plan_update(session_id, provider, raw),
+            Some("plan") => self.todo(session_id, provider, raw, said, &Self::plan_items(&update["entries"])),
+            Some("plan_update") => self.plan_update(session_id, provider, raw, said),
             Some("plan_removed") => vec![self.envelope(
                 session_id, provider, raw,
                 json!({"type":"plan.resolved","proposalId":update["planId"],"status":"superseded","actionId":"removed","acp":update}),
@@ -2372,17 +2440,19 @@ impl AcpNormalizer {
                         ),
                     );
                 }
-                vec![self.envelope(
-                    session_id,
-                    provider,
-                    raw,
-                    json!({
-                        "type":"agent.finished", "agentId":update["asyncTaskId"],
-                        "state":state, "result":summary,
-                        "seconds":0, "tokens":0, "calls":0, "model":Value::Null,
-                        "acp":update
-                    }),
-                )]
+                let usage = said.usage.clone().unwrap_or_default();
+                let mut event = json!({
+                    "type":"agent.finished", "agentId":update["asyncTaskId"],
+                    "state":state, "result":summary,
+                    "seconds":usage.seconds, "tokens":usage.tokens, "calls":usage.calls, "model":usage.model,
+                    "acp":said.kept.as_ref().unwrap_or(update)
+                });
+                if let Some(workflow) = &said.workflow {
+                    event["workflow"] = workflow.clone();
+                }
+                let task = update["asyncTaskId"].as_str().unwrap_or_default();
+                let cost = self.agent_cost(session_id, provider, raw, task, &usage);
+                cost.into_iter().chain([self.envelope(session_id, provider, raw, event)]).collect()
             }
             Some("subagent_spawned") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default().to_string();
@@ -2435,7 +2505,9 @@ impl AcpNormalizer {
             }
             Some("subagent_state_update") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default();
-                let AgentUsage { seconds, tokens, calls, model, in_prompt_usage: included } = said.usage.clone().unwrap_or_default();
+                let usage = said.usage.clone().unwrap_or_default();
+                let cost = self.agent_cost(session_id, provider, raw, child, &usage);
+                let AgentUsage { seconds, tokens, calls, model, .. } = usage;
                 let state = match update["state"].as_str() {
                     Some("completed") => "done",
                     Some("cancelled") => "stopped",
@@ -2443,13 +2515,7 @@ impl AcpNormalizer {
                     _ => "running",
                 };
                 if state == "running" {
-                    let mut events = Vec::new();
-                    if self.add_agent_usage(child, tokens, included) {
-                        events.push(self.envelope(
-                            session_id, provider, raw,
-                            json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                        ));
-                    }
+                    let mut events = Vec::from_iter(cost);
                     events.push(self.envelope(session_id, provider, raw, json!({
                         "type":"agent.progress","agentId":child,"seconds":seconds,"tokens":tokens,"calls":calls,
                         "doing":update["detail"].as_str().unwrap_or("Working"),"state":"running","acp":update
@@ -2463,22 +2529,12 @@ impl AcpNormalizer {
                     // carries no report of its own. What it says AFTER this is
                     // reported at the end of the turn, once there is nothing
                     // left for it to add.
-                    let said = self
-                        .agent_words
-                        .get(child)
-                        .filter(|said| !said.is_empty())
-                        .cloned();
+                    let said = self.words_of(child);
                     self.agent_reports.insert(
                         child.to_string(),
                         (state.to_string(), said.clone().unwrap_or_default()),
                     );
-                    let mut events = Vec::new();
-                    if self.add_agent_usage(child, tokens, included) {
-                        events.push(self.envelope(
-                            session_id, provider, raw,
-                            json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                        ));
-                    }
+                    let mut events = Vec::from_iter(cost);
                     events.push(self.envelope(
                         session_id,
                         provider,
@@ -2504,25 +2560,17 @@ impl AcpNormalizer {
             }
             Some("subagent_usage_update") => {
                 let child = update["subagentSessionId"].as_str().unwrap_or_default();
-                let usage = &update["usage"];
-                let tokens = usage["tokens"].as_i64().unwrap_or_default().max(0);
-                let included = usage["includedInPromptUsage"].as_bool().unwrap_or(false);
-                let mut events = Vec::new();
-                if self.add_agent_usage(child, tokens, included) {
-                    events.push(self.envelope(
-                        session_id, provider, raw,
-                        json!({"type":"cost","cost":self.cumulative_usage.value(),"source":"acp-subagent"}),
-                    ));
-                }
+                let usage = AgentUsage::read(&update["usage"]);
+                let mut events = Vec::from_iter(self.agent_cost(session_id, provider, raw, child, &usage));
                 events.push(self.envelope(
                     session_id,
                     provider,
                     raw,
                     json!({
                         "type":"agent.progress", "agentId":child,
-                        "seconds":usage["seconds"].as_i64().unwrap_or_default().max(0),
-                        "tokens":tokens,
-                        "calls":usage["calls"].as_i64().unwrap_or_default().max(0),
+                        "seconds":usage.seconds,
+                        "tokens":usage.tokens,
+                        "calls":usage.calls,
                         "finalUsage":true, "acp":update
                     }),
                 ));
@@ -2578,6 +2626,7 @@ impl AcpNormalizer {
         self.suppress_local_user = false;
         self.unprompted = false;
         self.ends_when_quiet = false;
+        self.told_to_end = false;
         self.turn_finished = true;
         self.waiting_for_agents = false;
         self.said_standing = None;
@@ -2615,7 +2664,7 @@ impl AcpNormalizer {
         }
 
         let mut reports = std::mem::take(&mut self.reports);
-        let silent: Vec<String> = self.deferred_agents.keys().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
+        let silent: Vec<String> = self.deferred_agents.iter().filter(|agent| self.end_with_turn.contains(*agent)).cloned().collect();
         if self.chat.is_some() && !silent.is_empty() {
             reports.extend(self.reader(provider).subagents(&silent));
         }
@@ -2626,15 +2675,11 @@ impl AcpNormalizer {
                 "seconds":seconds, "tokens":tokens, "calls":calls, "model":model
             })
         };
-        for (agent, chunks) in std::mem::take(&mut self.deferred_agents) {
-            // Its words as the user saw them, message breaks and all, rather
-            // than the raw run of chunks; the two say the same thing, and
-            // reporting the spaced one keeps the correction below quiet.
-            let result = match self.agent_words.get(&agent) {
-                Some(said) if !said.is_empty() => said.clone(),
-                _ if chunks.is_empty() => reports.get(&agent).map(|report| report.answer.clone()).unwrap_or_default(),
-                _ => chunks,
-            };
+        for agent in std::mem::take(&mut self.deferred_agents) {
+            let result = self
+                .words_of(&agent)
+                .or_else(|| reports.get(&agent).map(|report| report.answer.clone()))
+                .unwrap_or_default();
             if !self.end_with_turn.remove(&agent) && result.is_empty() {
                 continue;
             }
@@ -2646,7 +2691,7 @@ impl AcpNormalizer {
         }
         let mut counted = false;
         for (agent, Report { usage, .. }) in &reports {
-            counted |= self.add_agent_usage(agent, usage.tokens, usage.in_prompt_usage);
+            counted |= self.add_agent_usage(agent, usage);
         }
         if counted {
             events.push(self.envelope(session_id, provider, raw, json!({
@@ -2667,10 +2712,8 @@ impl AcpNormalizer {
             .agent_reports
             .iter()
             .filter_map(|(agent, (state, reported))| {
-                let said = self.agent_words.get(agent)?;
-                (!said.is_empty() && said != reported).then(|| {
-                    (agent.clone(), state.clone(), said.clone())
-                })
+                let said = self.words_of(agent)?;
+                (said != *reported).then(|| (agent.clone(), state.clone(), said))
             })
             .collect::<Vec<_>>();
         for (agent, state, said) in corrections {
@@ -2834,6 +2877,8 @@ impl AcpNormalizer {
         self.suppress_local_user = true;
         self.unprompted = false;
         self.ends_when_quiet = false;
+        self.halted = false;
+        self.told_to_end = false;
         self.turn_finished = false;
         self.waiting_for_agents = false;
     }
@@ -3896,6 +3941,20 @@ mod tests {
     }
 
     #[test]
+    fn a_subagents_checklist_does_not_replace_the_chats() {
+        let mut normalizer = AcpNormalizer::default();
+        let mut tell = |session: &str, update: Value| normalizer.update("local", "acp", &json!({"sessionId":session,"update":update}));
+        tell("remote", json!({"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"helper","task":"Look"}));
+        for update in [
+            json!({"sessionUpdate":"plan","entries":[{"content":"Look","status":"pending"}]}),
+            json!({"sessionUpdate":"plan_update","plan":{"type":"items","planId":"1","entries":[{"content":"Look","status":"pending"}]}}),
+        ] {
+            assert!(told(&tell("child", update.clone()), "todo").is_empty(), "the subagent's: {update}");
+            assert_eq!(told(&tell("remote", update), "todo")[0]["items"][0]["text"], "Look");
+        }
+    }
+
+    #[test]
     fn a_call_that_arrives_failed_is_shown_as_failed_with_its_reason() {
         let mut normalizer = AcpNormalizer::default();
         normalizer.begin_local_prompt();
@@ -4668,6 +4727,33 @@ mod tests {
         assert_eq!(finished["result"], "Built");
     }
 
+    /// The kinds of tokens are added up too, a subagent that runs again is
+    /// counted once, and so is a workflow that ends after its call.
+    #[test]
+    fn what_subagents_and_workflows_used_is_part_of_the_chats_tokens() {
+        let mut normalizer = AcpNormalizer::default();
+        let mut cost = |update: Value| {
+            let events = normalizer.update("local", "deepseek", &json!({"sessionId":"remote","update":update}));
+            let events: Vec<_> = events.iter().map(|event| serde_json::to_value(event).unwrap()).collect();
+            let of = |kind: &str| events.iter().find(|event| event["type"] == kind).cloned().unwrap_or_default();
+            (of("cost")["cost"].clone(), of("agent.finished"))
+        };
+        let used = |fresh: i64, cached: i64| json!({"atelier.dev/usage":{
+            "seconds":4, "tokens":fresh + cached + 20, "calls":2, "model":"some-model", "includedInPromptUsage":false,
+            "inputTokens":fresh, "cachedReadTokens":cached, "outputTokens":20, "totalTokens":fresh + cached + 20}});
+        cost(json!({"sessionUpdate":"subagent_spawned","subagentSessionId":"child","name":"reader","task":"Read"}));
+        let ended = |usage: Value| json!({"sessionUpdate":"subagent_state_update","subagentSessionId":"child","state":"completed","_meta":usage});
+        let (first, _) = cost(ended(used(100, 50)));
+        assert_eq!((&first["input"], &first["cacheRead"], &first["total"], &first["delegated"]), (&json!(100), &json!(50), &json!(170), &json!(170)));
+        let (again, _) = cost(ended(used(130, 60)));
+        assert_eq!((&again["input"], &again["cacheRead"], &again["output"], &again["total"]), (&json!(130), &json!(60), &json!(20), &json!(210)));
+
+        cost(json!({"sessionUpdate":"async_task_spawned","asyncTaskId":"run","taskType":"workflow","name":"look"}));
+        let (all, run) = cost(json!({"sessionUpdate":"async_task_state_update","asyncTaskId":"run","state":"completed","_meta":used(10, 0)}));
+        assert_eq!((&all["total"], &all["delegated"]), (&json!(240), &json!(240)));
+        assert_eq!((&run["tokens"], &run["calls"], &run["model"]), (&json!(30), &json!(2), &json!("some-model")));
+    }
+
     /// One command, told in four messages, put back together as one terminal.
     ///
     /// Exactly the shape a live Claude chat sent on 2026-09-04, in order: the
@@ -4934,10 +5020,10 @@ mod tests {
             "subagentSessionId":"agent-1","name":"Count","task":"Count the rows","capabilities":{}}
         }));
 
-        let asked = normalizer.asking("claude", &json!({
+        let asked = normalizer.asking("claude", &json!({"sessionId":"root", "toolCall":{
             "toolCallId":"call-ask","title":"mcp__claude_ai_Linear__get_issue","rawInput":{"id":"KEY-1"},
             "_meta":{"claudeCode":{"parentToolUseId":"task-call"}}
-        }));
+        }}));
         assert_eq!(asked.sent_by.as_deref(), Some("agent-1"));
         assert_eq!(asked.call.and_then(|call| call.mcp), Some(tools::Mcp::new("Linear", "get_issue")));
 
@@ -4956,7 +5042,7 @@ mod tests {
         let mut normalizer = AcpNormalizer::new("/work".into());
         let mut title = |input: Value| {
             let call = json!({"toolCallId":"call", "title":"Permission", "kind":"other", "rawInput":input});
-            normalizer.asking("antigravity", &call).call.unwrap().title.unwrap()
+            normalizer.asking("antigravity", &json!({"sessionId":"root", "toolCall":call})).call.unwrap().title.unwrap()
         };
         assert_eq!(title(json!({"Path":"/work/src/main.rs"})), "Read src/main.rs");
         assert_eq!(title(json!({"Path":"/home/me/work/secret"})), "Read /home/me/work/secret");

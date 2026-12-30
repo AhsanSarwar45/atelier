@@ -1,6 +1,6 @@
 ---
 name: atelier-workers
-description: Read before starting, messaging, reading or stopping worker chats from an orchestrator chat.
+description: Read before starting, messaging, reading, stopping or closing worker chats from an orchestrator chat.
 ---
 
 # Atelier workers
@@ -15,7 +15,8 @@ worker is a full chat the user can open. Give one worker one clear job.
 | Cancel a queued message | `atelier tool worker cancel ID [MESSAGE_ID]` |
 | List this chat's workers | `atelier tool worker list` |
 | Read a worker's latest turn, or all of it | `atelier tool worker read ID [--all]` |
-| Stop a worker's turn | `atelier tool worker stop ID` |
+| Stop a worker's turn and keep its process | `atelier tool worker stop ID` |
+| Close a worker and end its process | `atelier tool worker close ID` |
 
 - With neither `--brief`/`--message` nor `--text`, the text comes from stdin.
 - A brief says the goal, the files or area, what done looks like and what the
@@ -28,6 +29,9 @@ worker is a full chat the user can open. Give one worker one clear job.
   Only the user can answer it. Send a message to change course, or stop it.
 - `list` shows each worker's ID, state and title. Read a worker after it
   finishes rather than polling it.
+- Close each worker once you have accepted its work. A stopped or idle worker
+  still uses memory; a closed one does not. A message to a closed worker
+  starts it again with its context.
 - Attach this chat to the work's ledger topic (`atelier-ledger` skill), so
   each worker gets what was already tried with its brief. A brief that
   repeats a settled entry is refused; `--despite N --reason TEXT` sends it

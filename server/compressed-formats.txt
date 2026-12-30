@@ -1,0 +1,13 @@
+woff2
+woff
+png
+jpg
+jpeg
+gif
+webp
+avif
+mp4
+webm
+gz
+br
+zip

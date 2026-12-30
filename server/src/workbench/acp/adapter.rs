@@ -73,11 +73,10 @@ fn run_with(
     mode: Option<&str>,
 ) -> Result<(Run, AgentProcess), String> {
     let launch = cli.launch(&Ask { program: installed, model, mode })?;
-    let program = match bundled {
-        Some(program) => program,
-        None => installed.ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))?.to_path_buf(),
+    let mut run = match bundled {
+        Some(program) => Run::of(cli, program),
+        None => Run::own(cli, installed.ok_or_else(|| format!("{} is not installed.", cli.about().cli_name))?)?,
     };
-    let mut run = Run::of(cli, program);
     run.args(launch.args).env(super::super::external::OWNER_ENV, super::super::external::owner_token());
     for (name, value) in launch.env {
         run.env(name, value);
@@ -102,14 +101,20 @@ pub async fn agent(
     };
     // Not in a unit test: the program would run with the account of whoever
     // runs the test.
-    let installed = if cfg!(test) { None } else { installed_at(cli) };
+    let installed = if cfg!(test) {
+        None
+    } else {
+        provider_cli::fetch(cli).await?;
+        installed_at(cli)
+    };
     let (mut run, process) = run_with(cli, bundled, installed.as_deref(), model, mode)?;
     run.args(cleared.leave_out());
     for (name, value) in environment {
         run.env(name, value);
     }
-    let mut command = run.on(account).await?.command(Purpose::Agent);
-    if let Some(folder) = cleared.folder() {
+    let ready = run.on(account).await?;
+    let mut command = ready.command(Purpose::Agent);
+    if let Some(folder) = cleared.folder().filter(|_| ready.folder().is_none()) {
         command.current_dir(folder);
     }
     Ok(acp_agent(command, process))

@@ -228,7 +228,8 @@ monotone integer, and it is the whole reconnect and replay story (§4).
 `session.start`, `session.open` (read it without waking it — see
 docs/designs/app-shell.md §1.9), `session.resume`, `prompt.send` (text +
 attachments + mentions), `ask.answer` (`askId, optionId, updatedInput?,
-freeText?`), `session.stop`, `session.end`, `session.mode` (`mode`) and
+freeText?`), `merge.answer` (`requestId, allow`: the chat's own merge request,
+docs/tasks.md), `session.stop`, `session.end`, `session.mode` (`mode`) and
 `session.model` (`model`) — both acting on the LIVE session and both kept in
 the user's own settings afterwards (§8.2.3) — and
 `compact`, `clear`. A typed command is not its own message: it is sent as
@@ -530,8 +531,9 @@ click resumes one; **nothing auto-runs**. There is no "resume all": a button
 that starts forty agents at once is a bill nobody meant to sign, and the user
 asked for it gone.
 
-At startup the sidecar marks every non-`ended` session `dormant`. A dormant
-session has no child process until it is clicked. The sidebar groups by day —
+A session without a child process is `dormant`, shown as Closed. After a restart
+that is every session, until one is opened again. The state is worked out from
+the running processes and never saved (`docs/chat-status.md`). The sidebar groups by day —
 Today, Yesterday, then dates — under one group that is not a day: the chats
 another program has open, which stand above all of them and say only that
 (§6.3.4).
@@ -2226,7 +2228,7 @@ the sentence, the line continues it.
 **Both marks carry an edge, so their shape does not depend on what they stand
 on.** A mark at rest is filled with the theme's `secondary`, and in every theme
 this app ships that is the same colour as `accent`, which is what fills the row
-the user has open — so "Idle" and "Asleep" lost their shape on exactly the row
+the user has open — so "Idle" and "Closed" lost their shape on exactly the row
 they were looking at and read as loose text (bw-96is.16). The fill stays, because
 on the other forty rows it is right; what is added is a border mixed from the
 mark's own text colour rather than named from a theme token, since `border` too
@@ -2264,7 +2266,7 @@ line perfectly whole (bw-96is.20). The badge had height to spare all along,
 which is why nothing that measured the badge saw a fault: the box that does the
 hiding is the label inside it, and that is what the check measures.
 
-**A chat that is asleep says nothing at all.** Most of a list is asleep, and a
+**A closed chat says nothing at all.** Most of a list is closed, and a
 pill on every row is a pill on none. The mark appears only when there is
 something to say — working, waiting, reachable, or open elsewhere.
 
@@ -2504,6 +2506,7 @@ atelier tool worker send ID [--message FILE | --text TEXT]             message f
 atelier tool worker list
 atelier tool worker read ID [--all]
 atelier tool worker stop ID
+atelier tool worker close ID
 ```
 
 - A worker is an ordinary chat in the orchestrator's folder, on the chosen

@@ -16,9 +16,9 @@
  * - **what it is doing this second** — working or not, in its own verb, with
  *   the seconds it has been at it. This is the moving mark, and it is the same
  *   mark whether an agent of ours is driving or a terminal is (§8.2.2).
- * - **where it stands when it is not working** — Ready, Asleep, Stopped,
+ * - **where it stands when it is not working** — Ready, Stopped, Closed,
  *   Failed. One word, and never at the same time as the mark, because a chat
- *   that is working is not also asleep.
+ *   that is working is not also closed.
  * - **where it is open** — only here, or in another program (an external
  *   session). This never stands in place of the other two: it is a badge beside
  *   them, so an external session that is working shows both (bw-96is).
@@ -122,7 +122,7 @@ export type StateMark =
   | 'working'
   | 'waiting'
   | 'ready'
-  | 'asleep'
+  | 'closed'
   | 'stopped'
   | 'failed';
 
@@ -321,7 +321,7 @@ const OWN_WORD: Record<SessionState, string> = {
   compacting: 'Compacting',
   stopped: 'Stopped',
   errored: 'Failed',
-  dormant: 'Asleep',
+  dormant: 'Closed',
 };
 
 /** Which mark each of our own states wears, per {@link StateMark}. */
@@ -336,7 +336,7 @@ const OWN_MARK: Record<SessionState, StateMark> = {
   compacting: 'compacting',
   stopped: 'stopped',
   errored: 'failed',
-  dormant: 'asleep',
+  dormant: 'closed',
 };
 
 /**
@@ -475,12 +475,13 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
  * it saying `Resuming 6s` from a chat that had never been anywhere.
  *
  * So a chat nothing has been said in stands where it is, and the word, the
- * mark, whether the mark moves and both clocks all follow from that. Decided
- * here for the reason everything else is: four screens draw this and they must
- * not disagree about which of the two a chat is.
+ * mark, whether the mark moves and both clocks all follow from that. Unless its
+ * agent says how far the start is, such as a download: that is work to watch.
+ * Decided here for the reason everything else is: four screens draw this and
+ * they must not disagree about which of the two a chat is.
  */
 function standing(input: ChatStateInput): SessionState {
-  return input.state === 'starting' && input.spokenIn === false ? 'idle' : input.state;
+  return input.state === 'starting' && input.spokenIn === false && !input.detail ? 'idle' : input.state;
 }
 
 /**
@@ -488,7 +489,7 @@ function standing(input: ChatStateInput): SessionState {
  *
  * An external session is read from what its client reports, not from our own
  * last state: our state for such a chat is `dormant` — no agent of ours is
- * attached — and showing "Asleep" for a terminal in the middle of a turn would
+ * attached — and showing "Closed" for a terminal in the middle of a turn would
  * be wrong. The reverse also applies: a chat of ours that is responding is
  * never an external session, because the server removes provider processes
  * owned by our driver before publishing the external session set. A read-only

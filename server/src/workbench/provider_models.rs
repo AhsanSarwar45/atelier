@@ -25,7 +25,8 @@ static ASKED: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::d
 /// What a chat on this account told the app is used while it came from the
 /// installed CLI build. Otherwise the CLI is asked, the way a stopped chat
 /// asks, and the answer is kept for that build. When asking fails, an older
-/// list is still better than none. Empty lists when nothing is known.
+/// list is still better than none. Empty lists when nothing is known, with a
+/// `reason` when the CLI is still to be downloaded.
 ///
 /// The efforts are those of `model`, or of the model the account starts on.
 pub async fn lists(database: &ChatDb, provider: &str, profile: &str, project_path: &str, model: Option<&str>) -> Value {
@@ -80,7 +81,13 @@ async fn told(database: &ChatDb, provider: &str, profile: &str, project_path: &s
             return lists;
         }
     }
-    kept.map(|(lists, _)| lists).unwrap_or_else(|| json!({"models": [], "efforts": []}))
+    kept.map(|(lists, _)| lists).unwrap_or_else(|| {
+        let mut none = json!({"models": [], "efforts": []});
+        if let Some(why) = crate::provider_cli::find(&ProviderId::stored(provider)).ok().and_then(crate::provider_cli::not_downloaded) {
+            none["reason"] = json!(why);
+        }
+        none
+    })
 }
 
 fn says_models(lists: &Value) -> bool {

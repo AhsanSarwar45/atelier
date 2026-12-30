@@ -179,6 +179,7 @@ impl WorkbenchState {
         workflow_runs::follow_turns(state.clone());
         watchers::start(state.clone());
         state.follow_logins();
+        state.follow_balances();
         state
     }
 
@@ -743,6 +744,35 @@ impl WorkbenchState {
         });
     }
 
+    /// Read an account's balance again when an agent is refused for an empty one.
+    fn follow_balances(&self) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let mut updates = self.database().subscribe_all();
+        let state = self.clone();
+        handle.spawn(async move {
+            loop {
+                match updates.recv().await {
+                    Ok(update) if update.batch_from.is_none() && provider_cli::failure::is_empty_balance(&update.event) => {
+                        let state = state.clone();
+                        tokio::spawn(async move { state.balance_ran_out(update.session_id).await });
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    async fn balance_ran_out(&self, session: String) {
+        let Ok(Some(session)) = self.database().get_session(session).await else { return };
+        let (provider, profile) = (session.provider.as_str(), session.profile.as_deref().unwrap_or(crate::workbench::profiles::SYSTEM));
+        if let Ok(usage) = self.account_usage_now(provider, Some(profile)).await {
+            let _ = self.watch_polls.send(
+                json!({"kind":"usage","provider":provider,"profile":profile,"usage":usage}),
+            );
+        }
+    }
+
     /// Forget everything read on an account's old login and read it again now,
     /// so the plan chip is right at once rather than on some later beat.
     async fn login_changed(&self, change: &crate::workbench::registry::LoginChange) {
@@ -1154,9 +1184,10 @@ async fn tokens(
     let spend = records::of(&session.provider).and_then(|records| records.spend());
     let record = spend.and_then(|_| records::find(&session.provider, &state.account_dir(&session), session.external_id.as_deref()?));
     let spent = spend.zip(record.as_deref()).and_then(|(spend, record)| spend(record)).or_else(||stats.cost.as_ref().map(|cost| {
-        let own = json!({"input":cost["input"],"cacheWrite":0,"cacheRead":0,"output":cost["output"],"thinking":0,"total":cost["total"]});
-        json!({"own":own,"subagents":{"input":0,"cacheWrite":0,"cacheRead":0,"output":0,"thinking":0,"total":0},"total":own,
-            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":own,"turns":stats.turns}]})
+        let delegated = cost["delegated"].as_i64().unwrap_or_default();
+        let own = cost["total"].as_i64().unwrap_or_default() - delegated;
+        json!({"own":{"total":own},"subagents":{"total":delegated},"total":cost,
+            "turns":stats.turns,"toolCalls":stats.tool_calls,"forgettings":stats.forgettings,"subagentCount":stats.subagent_count,"models":[{"model":session.model.clone().unwrap_or_else(||"unnamed".into()),"spend":cost,"turns":stats.turns}]})
     }));
     let breakdown = provider_cli::find(&ProviderId::stored(&session.provider)).ok().map(|cli| cli.controls().context_breakdown.or_refuse()).transpose();
     let (window, missing) = match breakdown {
@@ -1321,18 +1352,10 @@ pub(crate) async fn session_summaries(
     project: Option<String>,
 ) -> Result<Vec<Value>, String> {
     let sessions = database.list_sessions(project).await?;
-    let mut activities = database.session_activities().await?;
+    let mut activities = database.session_activities();
     let mut values = Vec::with_capacity(sessions.len());
     for session in sessions {
-        let activity =
-            activities
-                .remove(&session.id)
-                .unwrap_or(crate::workbench::store::SessionActivity {
-                    label: String::new(),
-                    detail: String::new(),
-                    call: Value::Null,
-                    busy_since: None,
-                });
+        let activity = activities.remove(&session.id).unwrap_or_default();
         values.push(summary_of(session, activity)?);
     }
     Ok(values)
@@ -1347,7 +1370,7 @@ pub(crate) async fn session_summary(
     let Some(session) = database.get_session(session_id.to_string()).await? else {
         return Ok(None);
     };
-    let activity = database.session_activity(session_id.to_string()).await?;
+    let activity = database.session_activity(session_id);
     summary_of(session, activity).map(Some)
 }
 
@@ -2407,9 +2430,9 @@ async fn history(
     ))
 }
 
-/// A page of a workflow agent's transcript, which the provider keeps in a file
-/// of its own and never sends to the chat. The cursor is a place in that
-/// file's rows. None for any other id.
+/// A page of the transcript of a workflow agent, for a provider that keeps it
+/// in a file of its own and never sends it to the chat. The cursor is a place
+/// in that file's rows. None for any other id.
 async fn workflow_agent_page(
     state: &WorkbenchState,
     session: String,
@@ -3192,6 +3215,9 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         },
         _ => false,
     };
+    if command.kind == CommandKind::MergeAnswer {
+        return answer_merge(state, &command).await;
+    }
     let reply = execute_for_owner(state, &command).await?;
     if command.kind == CommandKind::ProviderSettingsWrite {
         // A setting may say what the account can spend.
@@ -3220,6 +3246,21 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
         state.publish_external_sessions().await;
     }
     Ok(reply)
+}
+
+/// The user's Allow merge or Deny for a chat's own merge request. Allowed, the
+/// chat is sent the merge steps, as a task's chat is (`tasks::owner_prompt`).
+async fn answer_merge(state: &WorkbenchState, command: &Command) -> Result<Value, String> {
+    let field = |name: &str| command.fields.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"));
+    let session = field("sessionId")?.to_string();
+    let allow = command.fields.get("allow").and_then(Value::as_bool).ok_or("allow is required")?;
+    let steps = crate::workbench::merge_request::answer(state.database(), &session, field("requestId")?, allow).await?;
+    if let Some((steps, base)) = steps {
+        let from = tell::from("task", format!("You allowed the merge into {base}"));
+        let telling = state.clone();
+        tokio::spawn(async move { tell::tell_chat(&telling, &session, steps, from, tell::When::AfterToolCall).await });
+    }
+    Ok(json!({ "ok": true }))
 }
 
 /// Start a chat for a worker or a workflow, which nobody has open. One whose
@@ -3609,7 +3650,7 @@ mod tests {
             // Working is not news: nothing is waiting on the user yet.
             a_chat("busy", &project, "streaming"),
         ] {
-            state.database().create_session(chat).await.unwrap();
+            state.database().create_as_it_is(chat).await;
         }
 
         let rows = asked_for_notifications(state, "").await;
@@ -3644,9 +3685,7 @@ mod tests {
         for (id, project) in [("kept", &live), ("orphan", &deleted), ("shelved", &archived)] {
             state
                 .database()
-                .create_session(a_chat(id, project, "errored"))
-                .await
-                .unwrap();
+                .create_as_it_is(a_chat(id, project, "errored")).await;
         }
 
         let rows = asked_for_notifications(state, "").await;
@@ -3676,7 +3715,7 @@ mod tests {
             a_chat("read-but-moved-on", &project, "stopped"),
             a_chat("only-announced", &project, "errored"),
         ] {
-            state.database().create_session(chat).await.unwrap();
+            state.database().create_as_it_is(chat).await;
         }
         state
             .database()
@@ -3742,7 +3781,7 @@ mod tests {
             a_chat("asking", &project, "errored"),
             a_chat("finished", &project, "idle"),
         ] {
-            state.database().create_session(chat).await.unwrap();
+            state.database().create_as_it_is(chat).await;
         }
         assert_eq!(asked_for_notifications(state.clone(), "").await.len(), 2);
 
@@ -3765,18 +3804,7 @@ mod tests {
         // outright. That is a new thing to say about a chat already read, so it
         // comes back — clearing means "I have read this, as it stands", never
         // "never mention this chat again".
-        state
-            .database()
-            .update_session(
-                "asking".to_string(),
-                crate::workbench::store::SessionPatch {
-                    state: Some("stopped".to_string()),
-                    ..Default::default()
-                },
-                None,
-            )
-            .await
-            .unwrap();
+        state.database().becomes("asking", "stopped").await;
 
         let rows = asked_for_notifications(state, "").await;
         let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
@@ -3793,7 +3821,7 @@ mod tests {
         let (_directory, state, projects) = fixture_with_projects();
         let project = a_project(&projects, "Keystone");
         for chat in ["read", "unread"] {
-            state.database().create_session(a_chat(chat, &project, "waiting_permission")).await.unwrap();
+            state.database().create_as_it_is(a_chat(chat, &project, "waiting_permission")).await;
             let asked = json!({"type": "question.requested", "sessionId": chat, "seq": 0, "at": "2026-09-22T00:00:00Z", "requestId": "question-1",
                 "blocking": true, "questions": [{"id": "db", "header": "Database", "prompt": "Which?", "selection": "single", "options": []}]});
             state.database().append(serde_json::from_value(asked).unwrap()).await.unwrap();
@@ -3801,8 +3829,7 @@ mod tests {
         let answer = cleared(state.clone(), json!([{"id": "read", "state": "waiting_permission"}])).await;
         assert_eq!(answer, StatusCode::NO_CONTENT);
         for chat in ["read", "unread"] {
-            let dormant = crate::workbench::store::SessionPatch { state: Some("dormant".into()), ..Default::default() };
-            state.database().update_session(chat.into(), dormant, None).await.unwrap();
+            state.database().becomes(chat, "dormant").await;
         }
         let rows = asked_for_notifications(state, "").await;
         let items: Vec<&str> = rows.iter().filter_map(|row| row["item"].as_str()).collect();
@@ -3832,9 +3859,7 @@ mod tests {
         };
         state
             .database()
-            .create_session(nameless.clone())
-            .await
-            .unwrap();
+            .create_as_it_is(nameless.clone()).await;
 
         let tray = asked_for_notifications(state.clone(), "").await;
         let row = tray
@@ -3873,9 +3898,7 @@ mod tests {
             .id;
         state
             .database()
-            .create_session(a_chat("in-a-fixture", &fixture_project, "errored"))
-            .await
-            .unwrap();
+            .create_as_it_is(a_chat("in-a-fixture", &fixture_project, "errored")).await;
 
         assert!(
             asked_for_notifications(state.clone(), "").await.is_empty(),
@@ -3907,9 +3930,8 @@ mod tests {
         ] {
             state
                 .database()
-                .create_session(a_chat(id, project_id, chat_state))
-                .await
-                .unwrap();
+                .create_as_it_is(a_chat(id, project_id, chat_state)).await;
+            state.pretend_driver(id).await;
         }
         // Something has been said about one of them, so there is a notice row
         // to be left behind if nothing removes it.
@@ -3944,7 +3966,7 @@ mod tests {
             "a deleted project left behind a record of what had been said about its chats"
         );
 
-        // Asleep, so nothing keeps streaming state at a screen that cannot be
+        // Closed, so nothing keeps streaming state at a screen that cannot be
         // reached — and still there, because the delete promised as much.
         for id in ["asking", "finished"] {
             let session = state
@@ -4743,7 +4765,6 @@ mod tests {
                 "switched".into(),
                 crate::workbench::store::SessionPatch {
                     external_id: Some(None),
-                    state: Some("dormant".into()),
                     profile: Some(Some("work".into())),
                     ..crate::workbench::store::SessionPatch::default()
                 },
@@ -4972,7 +4993,6 @@ mod tests {
                 "chat-1".into(),
                 crate::workbench::store::SessionPatch {
                     external_id: Some(None),
-                    state: Some("dormant".into()),
                     profile: Some(Some("work".into())),
                     ..crate::workbench::store::SessionPatch::default()
                 },

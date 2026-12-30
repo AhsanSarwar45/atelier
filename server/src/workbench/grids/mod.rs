@@ -3096,7 +3096,7 @@ pub fn task_cells(connection: &Connection, project: &str, number: i64) -> rusqli
 /// shows it (its id when the chat has been removed).
 pub fn chat_json(connection: &Connection, session: &str) -> Value {
     let found = connection
-        .query_row("SELECT * FROM session WHERE id = ?1", [session], super::store::session_from_row)
+        .query_row(&format!("SELECT {} FROM session WHERE id = ?1", super::store::SESSION), [session], super::store::session_from_row)
         .optional()
         .ok()
         .flatten();

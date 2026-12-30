@@ -14,7 +14,7 @@
  *
  * A row is also where a chat is closed, because closing one is tidying and
  * tidying is done over a list rather than one chat at a time (the manager,
- * 2026-08-25). Closing keeps it: the agent goes and the chat falls asleep,
+ * 2026-08-25). Closing keeps it: the agent goes and the chat is Closed,
  * exactly as it would if the terminal it ran in were closed, so the row reads
  * what every other sleeping row reads and opens again on a click (the manager,
  * 2026-08-26).
@@ -227,10 +227,10 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
 
 /**
  * The chats the live stream knows in this project that the list does not hold
- * as they now are: one begun since the list was asked for, or one whose
- * conversation has been replaced under it (a profile switch). Each is named by
- * what it is — id, provider and conversation — so the same change is asked about
- * once.
+ * as they now are: one begun since the list was asked for, one whose
+ * conversation has been replaced under it (a profile switch), or one with
+ * another title. Each is named by what it is — id, provider, conversation and
+ * title — so the same change is asked about once.
  *
  * The list never adds or drops a chat on the stream's word. Which chats belong
  * in it is the server's rule alone (store.rs, `list_restore_sessions`): who
@@ -240,12 +240,15 @@ export function holdStill(fresh: RestoreRow[], settled: readonly SettledRow[], n
  * (bw-ljko.1). What this returns is only a reason to ask the server again.
  */
 export function unlisted(rows: readonly RestoreRow[], live: readonly LiveSession[], projectId: string): string[] {
-  const what = (id: string, provider: string, externalId: string | null) => `${id}:${provider}:${externalId ?? ''}`;
-  const listed = new Set(rows.filter((r) => r.sessionId).map((r) => what(r.sessionId!, r.provider, r.externalId)));
+  const listed = new Map(rows.filter((r) => r.sessionId).map((r) => [r.sessionId!, r]));
   return live
     .filter((session) => session.projectId === projectId)
-    .map((session) => what(session.id, session.provider, session.externalId))
-    .filter((key) => !listed.has(key));
+    .filter((session) => {
+      const row = listed.get(session.id);
+      const { provider, externalId, title } = session;
+      return !row || row.provider !== provider || row.externalId !== externalId || (title !== null && row.title !== title);
+    })
+    .map(({ id, provider, externalId, title }) => [id, provider, externalId ?? '', title ?? ''].join(':'));
 }
 
 /**
@@ -548,7 +551,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
 
           Only where there is an agent to take away. A sleeping chat
           has none, and a chat another program is driving has none
-          of ours: closing that one from here would call it asleep
+          of ours: closing that one from here would call it closed
           while a terminal went on typing into it (registry.ts,
           runningElsewhere).
 
@@ -659,8 +662,8 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
         already said it (the manager, 2026-09-03).
 
         The same reading the chat's own line draws, in the same words
-        (chat-state.ts). A row that is asleep says nothing at all,
-        because most of the list is asleep and a pill on every one of
+        (chat-state.ts). A row that is closed says nothing at all,
+        because most of the list is closed and a pill on every one of
         them is a pill on none (bw-96is).
 
         On a phone the line is drawn even then, because the clock
@@ -904,8 +907,8 @@ const ProjectChats = memo(function ProjectChats({
 
   /**
    * A chat the stream knows in this project and the list does not hold as it
-   * now is — begun a moment ago, here or anywhere, or switched to another
-   * provider — is the server's to place, so the database's answer is asked for
+   * now is — begun a moment ago, here or anywhere, switched to another
+   * provider, or given another title — is the server's to place, so the database's answer is asked for
    * again. Asked once per change: a chat the server leaves out stays out, and
    * the list is not asked for it again.
    */

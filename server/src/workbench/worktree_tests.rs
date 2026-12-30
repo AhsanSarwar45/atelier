@@ -209,7 +209,7 @@ async fn a_chat_cannot_move_outside_its_project_or_while_it_works() {
     assert!(refused.is_err(), "a folder outside the project was taken: {refused:?}");
     assert_eq!(cwd_of(&database, "chat-1").await, project.repo.display().to_string());
 
-    database.create_session(a_chat("chat-2", &project, &project.repo, "thinking")).await.unwrap();
+    database.create_as_it_is(a_chat("chat-2", &project, &project.repo, "thinking")).await;
     let refused = registry
         .execute(&command(json!({"type":"session.move","sessionId":"chat-2","cwd":project.tree.display().to_string()})))
         .await;
@@ -313,7 +313,7 @@ async fn the_project_folder_and_a_worktree_with_a_working_chat_are_not_deleted()
     assert!(refused.is_err(), "the project's own folder was deleted: {refused:?}");
     assert!(project.repo.join("README.md").exists());
 
-    database.create_session(a_chat("chat-1", &project, &project.tree, "thinking")).await.unwrap();
+    database.create_as_it_is(a_chat("chat-1", &project, &project.tree, "thinking")).await;
     let refused = registry
         .execute(&command(json!({"type":"worktree.delete","projectPath":repo,"path":project.tree.display().to_string(),"force":true})))
         .await;

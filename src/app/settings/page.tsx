@@ -46,7 +46,7 @@ import { LimitSettings } from '@/workbench/limit-settings';
 import { MemorySettings } from '@/workbench/memory-settings';
 import { NewChatSettings } from '@/workbench/new-chat-settings';
 import { SYSTEM_PROFILE, type Provider } from '@/workbench/protocol';
-import { providersThatCan, useProviderList, useProviders } from '@/workbench/providers';
+import { providerInfo, providersThatCan, useProviderList, useProviders } from '@/workbench/providers';
 import { SearchSettings } from '@/workbench/search-settings';
 import { StorageSettings } from '@/workbench/storage-settings';
 import { TerminalSettings } from '@/workbench/terminal-settings';
@@ -156,7 +156,7 @@ function Settings() {
       onOpen={(id) => go(id)}
       onHit={(hit) => go(hit.page, hit.tab, hit.find)}
       wide={known === 'library'}
-      related={page ? relatedLinks({ scope: 'app', page: page.id, tab, project: here.get('project'), provider: Boolean(provider) }) : []}
+      related={page ? relatedLinks({ scope: 'app', page: page.id, tab, project: here.get('project'), provider: providerInfo(providers, provider) }) : []}
     >
       {known === 'general' && (
         <>

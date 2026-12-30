@@ -1,9 +1,38 @@
 # Chat status ownership
 
-A chat's status is decided in one place, `status.rs::reconcile`, from facts that
-can be checked at the moment it is asked. The saved `session.state` is only the
-cached projection of that decision, never evidence that a turn exists, and no
-other code publishes a live turn's standing.
+A chat's status is what is true now, and it is never saved. It has two parts:
+
+1. **Process.** A chat with an agent process has one entry in the live table
+   (`live_status.rs`), held by a `Lease` from before the process starts until it
+   has ended. Dropping the lease removes the entry, however the agent ended:
+   Close, a crash or a server restart. A chat without an entry is **Closed**
+   (`dormant` on the wire). One never started, or waiting for its model to be
+   picked, is **Ready**.
+2. **Activity.** For a chat with a process, `status.rs::reconcile` decides what
+   the agent is doing from facts that can be checked at the moment it is asked.
+   The table holds the answer in memory.
+
+The database has no state column. What the last turn came to is history, kept
+with the chat's notices (`session_notice.since_state`), and no status is read
+from it. Listing chats reads the table, so it costs no process check and no
+extra query.
+
+## Stop and Close
+
+These mean the same for chats, workers and everything else that runs an agent.
+
+- **Stop** ends the agent's work, including its subagents and background
+  commands, and keeps its process. The chat reads **Stopped**, and the next
+  message goes to the same process. The driver asks through
+  `_atelier/session/stop-all` where the adapter has it, and `session/cancel`
+  otherwise. An agent that has not stopped after five seconds is frozen: its
+  process is ended, and the chat reads Closed.
+- **Close** ends the process and frees its memory. The next message starts a new
+  process with the same conversation.
+
+The Workers panel lists workers that have a process and folds the closed ones
+under "Show N closed". An orchestrator closes a worker with
+`atelier tool worker close ID`.
 
 ## The facts
 
@@ -26,7 +55,7 @@ other code publishes a live turn's standing.
 person reads Needs input. A reply still going reads its activity.
 A reply that is over, with a task it started still alive, reads
 `waiting_for_agents`, drawn as **Running in background**. Otherwise it reads its
-outcome. A detached chat keeps only a terminal outcome.
+outcome.
 
 ## Background tasks
 
@@ -71,20 +100,17 @@ and `tests/results/bw-1fw6-background-working.png`.
 
 `WorkbenchRegistry::reconcile_status` applies the decision on open, snapshots,
 commands (including sending and stopping), every event of an attached chat,
-and a five-second sweep. The sweep covers chats whose row or whose last status
-event is active, because a row can be put to sleep without an event.
+and a five-second sweep. The sweep covers the chats the live table has in the
+middle of a turn.
 
 Live signals take the same route. The client removes `session.state` from what
 the normalizer produced on the update, prompt-completion and reconciler paths.
 The normalizer keeps the signal as a runtime fact, and the client asks the
 decision straight away. A permission or question being asked sets it deciding
-through its own event. Changes are persisted as ordinary `session.state`
-events, so the session row, transcript projection, sidebar and restored screen
+through its own event. Changes go out as ordinary `session.state` events, which
+the live table takes in, so the sidebar, the Workers panel and a restored screen
 share the result. An unchanged status creates no event and no clock reset.
 While a reply is going, tasks are looked at no more than every three seconds.
-
-Terminal outcomes written as a runtime closes (Stopped, Failed, Asleep) remain
-direct facts; the decision preserves them for a detached chat.
 
 Prompt membership follows the actual future's lifetime through a `RequestLease`,
 including a failed spawn, cancellation, or unwinding. Generation IDs prevent an
@@ -106,7 +132,7 @@ never resolves. Each prompt has a generation: an old RPC response can report
 usage, but cannot finish or fail a newer turn. The next local prompt permits
 activity again.
 A rendered tool call can name the status only while the chat is running a tool;
-stopped, failed and sleeping states have no activity detail or clock.
+stopped, failed and closed states have no activity detail or clock.
 
 Session metadata belongs to the session that sent it. The shared normalizer
 uses the same subagent ownership lookup as messages and tools before interpreting
@@ -118,23 +144,27 @@ its turn. `a-child-finishing-does-not-idle-its-parent.spec.ts` reproduces this
 boundary through the ACP fixture for both provider labels, across a status
 sweep and reload, then checks the parent's actual completion.
 
-Stop terminates the current attachment. The driver sends ACP cancellation,
-closes its connection and owned process group, then persists the stopped
-outcome after the connection's pending tasks have finished. It does not wait for the
-outstanding prompt to acknowledge cancellation. The next prompt resumes the
-same durable provider conversation through a fresh attachment. The registry
-rejects closed senders and only removes the exact attachment it retired.
-Stopping an already detached chat is idempotent.
+Stop does not wait for the outstanding prompt to acknowledge it before the chat
+answers. Close, and a Stop the agent never answers, close the connection and the
+process group the driver owns, then drop the lease. An agent whose commands go
+on without its process says `_meta.atelier.commandsOutliveAgent` when it starts.
+Before its process is ended it gets `session/close` and up to 4 seconds to end
+them. The registry rejects closed senders and only removes the exact attachment
+it retired. Stopping a chat without a process does nothing.
 
-Opening a chat or recovering the app does not overwrite an explicit stopped or
-failed outcome merely because there is no provider attached. An unexpected
-transport exit uses the same turn cleanup, followed by the failure state.
+An unexpected transport exit uses the same turn cleanup. The failure stays in
+the transcript as a notice, and the chat reads Closed.
 
 The deterministic ACP peer in `tests/e2e/fixture-chat-lifecycle.py` deliberately
 withholds prompt replies and sends late activity metadata. The browser test in
 `chat-stop-settles.spec.ts` covers Stop, provider-process exit, reload, another
 turn, repeated Stop, and a provider crash for every adapter it is given. It must
 run only against an isolated app with that peer configured for those providers.
+A prompt containing "obey" gets a turn that ends when it is cancelled.
+`stop-and-close.spec.ts` uses it to check that Stop keeps the process and that
+only a closed worker is folded away. Run both with `CHAT_LIFECYCLE_FIXTURE=1` and
+`BEADS_E2E_ACP_ADAPTERS` naming a bundle whose adapters are copies of the peer.
+Evidence: `tests/results/stop-and-close-before/` and `tests/results/stop-and-close/`.
 
 The browser regression also holds an old prompt response until the next turn
 starts, proving that its delayed completion cannot clear the new activity.
@@ -201,18 +231,3 @@ permission/question answers, natural Idle, Stop/process exit, and a new turn.
 Before/after browser evidence: `tests/results/bw-b0m4-subagent-before.png` and
 `tests/results/bw-b0m4-subagent-after.png`. These use the real adapter with a fake
 provider stream; they do not claim to be captures of the user's running chat.
-
-## Architectural regression
-
-`chat-status-reconciliation.spec.ts` completes a turn through the real pinned
-adapter, then deliberately corrupts only the disposable test database to say
-Answering, including its stored status event. No event is broadcast and the
-provider remains silent. The baseline reopens with Answering and Stop. The
-fixed app repairs it to Idle on open, on sending, and through the periodic
-sweep without any interaction. The reverse corruption (Idle during a live
-subagent turn) is repaired back to Running in background, and Stop/reload are verified.
-This tests recovery rather than assuming every completion event arrives.
-
-Evidence: `tests/results/bw-b0m4-reconcile-before.png` and
-`tests/results/bw-b0m4-reconcile-after.png`. Run against the same isolated adapter
-fixture as above; `CHAT_RECONCILE_BASELINE=1` expects the old behavior.

@@ -8,13 +8,14 @@ use atelier::launch::Purpose;
 use atelier::provider_cli::about::{About, Asks, Badge, Mode, ModeBy, Modes, Program, Ran};
 use atelier::provider_cli::account::{Run, Standing};
 use atelier::provider_cli::capabilities::{
-    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
+    Accounts, AgentFiles, Apis, Controls, Defaults, Maintenance, Mcp, Plugins, Prompt, Records, Releases, Settings, SignIn, SignOut, Steer, TerminalChats, Usage, Who,
 };
 use atelier::provider_cli::failure::Kind;
 use atelier::provider_cli::files::{At, Files, Format, Place, SettingsFile, SettingsOf};
 use atelier::provider_cli::guidance::Guidance;
 use atelier::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use atelier::provider_cli::lines::Message;
+use atelier::provider_cli::managed::Managed;
 use atelier::provider_cli::models::{AsOffered, Models};
 use atelier::provider_cli::one_shot::{Asked, Failed, Heard, Input, ModelSize, OneShot, Supports};
 use atelier::provider_cli::project_code::{CodeFile, ProjectCode};
@@ -34,7 +35,7 @@ fn serve() {
     let mut providers = ADAPTERS.to_vec();
     providers.extend([&MadeUp as &dyn CliAdapter, &Bare]);
     provider_cli::install(providers).unwrap();
-    atelier::app::run(atelier::app::serve(false));
+    atelier::app::run(atelier::app::serve(|_| None, false));
 }
 
 /// Its program is all a chat needs: it speaks ACP itself.
@@ -90,6 +91,10 @@ impl CliAdapter for MadeUp {
         None
     }
 
+    fn managed(&self) -> Option<&'static Managed> {
+        None
+    }
+
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {
         let mut launch = speaks_acp();
         launch.args.extend((ask.mode == MADE_UP_MODES.full_access_mode()).then(|| "--reckless".into()));
@@ -112,6 +117,7 @@ impl CliAdapter for MadeUp {
         Controls {
             steer: Support::Yes(&Steer::SecondPrompt),
             stop_main: Support::No("Made Up has no subagents."),
+            stop_all: Support::No("Made Up has no subagents."),
             stop_subagent: Support::No("Made Up has no subagents."),
             context_breakdown: Support::No("Made Up does not say what fills the context."),
             always_allow: Support::No("Made Up asks every time."),
@@ -208,6 +214,17 @@ impl Releases for MadeUp {
     }
 }
 
+static SIGN_IN: SignIn = SignIn {
+    args: &["login"],
+    prepare: None,
+    page: "https://example.com/",
+    one_time_code: |_| None,
+    prompts: &[Prompt::code("type the code here:")],
+    choice: |_| None,
+};
+
+static WHO: Who = Who::Program { args: &["whoami"], in_a_terminal: false, read: whoever };
+
 /// The account is a flag in front of everything else.
 impl Accounts for MadeUp {
     fn several(&self) -> Support<()> {
@@ -226,14 +243,7 @@ impl Accounts for MadeUp {
     fn point_at_system(&self, _: &mut Run) {}
 
     fn sign_in(&self) -> &'static SignIn {
-        &SignIn {
-            args: &["login"],
-            prepare: None,
-            page: "https://example.com/",
-            one_time_code: |_| None,
-            asks_for_code: Some("type the code here:"),
-            choice: |_| None,
-        }
+        &SIGN_IN
     }
 
     fn sign_out(&self, _: &Account) -> SignOut {
@@ -241,7 +251,7 @@ impl Accounts for MadeUp {
     }
 
     fn who(&self) -> &'static Who {
-        &Who { args: &["whoami"], in_a_terminal: false, read: whoever }
+        &WHO
     }
 
     fn plan(&self, _: &Value) -> Option<String> {
@@ -295,6 +305,10 @@ impl Usage for MadeUp {
 
     fn saved(&self, _: &Path) -> Option<PlanUsage> {
         None
+    }
+
+    fn limits(&self) -> Support<()> {
+        Support::Yes(&())
     }
 
     fn breakdown(&self) -> Support<dyn Breakdown> {
@@ -513,6 +527,10 @@ impl CliAdapter for Bare {
         None
     }
 
+    fn managed(&self) -> Option<&'static Managed> {
+        None
+    }
+
     fn launch(&self, _: &Ask) -> Result<Launch, String> {
         Ok(speaks_acp())
     }
@@ -533,6 +551,7 @@ impl CliAdapter for Bare {
         Controls {
             steer: Support::No("Bare takes one message at a time."),
             stop_main: Support::No("Bare has no subagents."),
+            stop_all: Support::No("Bare has no subagents."),
             stop_subagent: Support::No("Bare has no subagents."),
             context_breakdown: Support::No("Bare does not say what fills the context."),
             always_allow: Support::No("Bare asks every time."),

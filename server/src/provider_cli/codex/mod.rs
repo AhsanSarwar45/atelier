@@ -33,6 +33,7 @@ use crate::provider_cli::files::{At, Files, Format, Place, SettingsFile, Setting
 use crate::provider_cli::guidance::Guidance;
 use crate::provider_cli::launch::{AgentProcess, Ask, Bundled, Launch};
 use crate::provider_cli::lines::{reread, COMPACTED};
+use crate::provider_cli::managed::Managed;
 use crate::provider_cli::mcp::Mcp;
 use crate::provider_cli::models::{AsOffered, Models};
 use crate::provider_cli::one_shot::OneShot;
@@ -130,6 +131,7 @@ impl CliAdapter for Codex {
         Controls {
             steer: Support::Yes(&Steer::Method("_session/steering")),
             stop_main: Support::No("Codex CLI stops a turn only as a whole."),
+            stop_all: Support::Yes(&()),
             stop_subagent: Support::Yes(&StopSubagent::Asked),
             context_breakdown: Support::No("Codex CLI does not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),
@@ -143,6 +145,10 @@ impl CliAdapter for Codex {
 
     fn bundled(&self) -> Option<&'static Bundled> {
         Some(&BUNDLED)
+    }
+
+    fn managed(&self) -> Option<&'static Managed> {
+        None
     }
 
     fn launch(&self, ask: &Ask) -> Result<Launch, String> {

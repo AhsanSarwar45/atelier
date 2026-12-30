@@ -45,9 +45,10 @@ export type SessionState =
    * (compaction-progress.ts).
    */
   | 'compacting'
+  /** Stopped by the user: its process runs and the agent does nothing. */
   | 'stopped'
   | 'errored'
-  /** Known, not running: nothing wakes it but a click. */
+  /** Closed: no process. Its next message starts one. */
   | 'dormant';
 
 /**
@@ -57,13 +58,13 @@ export type SessionState =
  * this app drives is itself a process of its provider and leaves the same trace
  * on the machine a terminal does, so the trace alone cannot tell our own chat from
  * a stranger's — what tells them apart is that a chat we drive is idle between
- * turns and never asleep.
+ * turns and never closed.
  *
  * The chat's own line has always asked it. The list did not, which is how one
  * chat drew "external" on the list and "Ready" in the bar above it at the same
  * moment (bw-jaoz.2). Here, so neither can ask it differently.
  */
-export function asleepHere(state: SessionState): boolean {
+export function isClosed(state: SessionState): boolean {
   return state === 'dormant';
 }
 
@@ -524,7 +525,7 @@ export type WbpEvent = EventBase &
      * ends plan mode). A field that is `null` is one this message says nothing
      * about, and the user keeps what it had (bw-1u1.43).
      */
-    | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
+    | { type: 'session.pinned'; permissionMode: string | null; autoApprove?: boolean; workers?: WorkersChoice | null; model: string | null; effort?: string | null; collaborationMode?: string | null; title?: string | null; titleSource?: 'user' | 'prompt'; configOptions?: Array<{ id: string; currentValue: boolean | string }> }
     | { type: 'session.ended'; reason: string }
     /**
      * `parentToolCallId` is set when a SUBAGENT said this, and names the
@@ -761,6 +762,8 @@ export type WbpEvent = EventBase &
         allowText?: boolean;
         secret?: boolean;
         href?: string;
+        /** Why the agent needs it, in its own words. */
+        reason?: string;
         parentToolCallId?: string;
       }
     | { type: 'ask.resolved'; askId: string; chosen: string; by?: typeof ANSWERED_BY_APP }
@@ -1056,19 +1059,32 @@ export interface ProfileStanding {
   unknown: string | null;
 }
 
+/** A line a sign-in asks for, such as an API key. */
+export interface SignInAsks {
+  label: string;
+  placeholder: string;
+  /** Not shown while it is entered. */
+  secret: boolean;
+  /** Where the user gets one. */
+  link?: { label: string; url: string } | null;
+}
+
 /** How far along a sign-in is (server/src/workbench/signin.rs). */
 export interface SignInProgress {
   /**
+   * `downloading` while Atelier fetches the program, which `said` then counts;
    * `starting` while the program is still coming up, `open-the-link` once
    * there is an address to open, `paste-the-code` while the provider waits for
    * the code the browser handed back, `verifying` from that code until it has
    * answered, `choose` while it waits for the answer to a question of its own,
    * then `signed-in` or `failed`.
    */
-  state: 'starting' | 'open-the-link' | 'paste-the-code' | 'verifying' | 'choose' | 'signed-in' | 'failed';
+  state: 'downloading' | 'starting' | 'open-the-link' | 'paste-the-code' | 'verifying' | 'choose' | 'signed-in' | 'failed';
   url: string | null;
   /** The one-time code to type into the page, for the flow that uses one. */
   code: string | null;
+  /** What the program waits for or verifies, where that is no code from the page. */
+  asks?: SignInAsks | null;
   /** Why the last code was refused, while the program waits for another. */
   refused?: string | null;
   /** The question to answer, while the program waits for a choice. */
@@ -1456,6 +1472,7 @@ export type WbpCommand =
   | { type: 'ask.answer'; sessionId: string; askId: string; optionId: string; value?: string }
   | { type: 'question.answer'; sessionId: string; requestId: string; response: QuestionResponse }
   | { type: 'plan.respond'; sessionId: string; proposalId: string; response: PlanResponse }
+  | { type: 'merge.answer'; sessionId: string; requestId: string; allow: boolean }
   | { type: 'session.stop'; sessionId: string; retractMessageId?: string }
   /**
    * End the chat itself: the agent is torn down and the row is marked `ended`.
@@ -1589,7 +1606,7 @@ export interface RestoreRow {
    * Separate from `state` on purpose. `state` is what this app's own driver
    * knows and it is what the click on a row acts on (§6.3.3); a chat running
    * in a terminal has no driver of ours attached and is `dormant` in every
-   * sense this app can act on, while being the least asleep thing in the list.
+   * sense this app can act on, while being the least idle thing in the list.
    * Overloading `state` with it would arm the wake-on-click path against a
    * process that is already awake.
    *
@@ -1706,7 +1723,7 @@ export interface SessionFacts {
  */
 export type WatchFrame =
   | { kind: 'snapshot'; sessions: (SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null })[] }
-  /** A chat that has just come into existence, before it has said anything. */
+  /** A chat that was just started, or that has another title. */
   | { kind: 'opened'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }
   /** One chat's row as it stands, after a batch of its history was imported. */
   | { kind: 'row'; session: SessionSummary & { activity: string; activityDetail?: string; activityCall?: RanCall | null } }

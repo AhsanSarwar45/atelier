@@ -23,7 +23,7 @@
  * What each family LOOKS like is next door in `system-message-style.ts`.
  */
 import type { Audience, MachineFamily, NoteRank } from '@/workbench/protocol';
-import { currentProviderMessages, providerMessageReads, type ProviderMessageKind } from '@/workbench/provider-messages';
+import { currentProviderMessages, providerMessageReads, type ProviderMessageAction, type ProviderMessageKind } from '@/workbench/provider-messages';
 import type { TranscriptItem } from '@/workbench/use-session';
 
 export type { Audience, MachineFamily };
@@ -88,6 +88,8 @@ export interface MachineRow {
   lines: { text: string; body: string | null; at?: number }[];
   /** Whether the run ends on a notice whose condition still stands. */
   current: boolean;
+  /** What the user does about that condition. */
+  action?: ProviderMessageAction | null;
 }
 
 export type DrawnRow = MachineRow | { row: 'other'; item: TranscriptItem };
@@ -183,6 +185,7 @@ export function drawnRows(
     ) {
       last.lines.push({ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) });
       last.current = current.has(item.id);
+      last.action = line.action;
       continue;
     }
     rows.push({
@@ -195,6 +198,7 @@ export function drawnRows(
       rank: line.rank,
       lines: [{ text: line.text, body: line.body, ...(line.at ? { at: line.at } : {}) }],
       current: current.has(item.id),
+      ...(line.action ? { action: line.action } : {}),
     });
   }
   return rows;
@@ -219,6 +223,7 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
   text: string;
   body: string | null;
   at?: number;
+  action?: ProviderMessageAction | null;
 } | null {
   const at = typeof item.at === 'number' && Number.isFinite(item.at) && item.at > 0 ? item.at : undefined;
   if (item.kind === 'provider_message') {
@@ -244,6 +249,7 @@ function systemMessageLine(item: TranscriptItem, current?: ReadonlySet<string>):
       text: providerMessageReads(signal, Intl.DateTimeFormat().resolvedOptions().timeZone),
       body: signal.detail ?? null,
       at,
+      action: signal.action,
     };
   }
   // The provider's program talking in one of the chat's own voices. Its adapter

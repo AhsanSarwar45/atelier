@@ -79,7 +79,14 @@ export function changed(settings: FreshChatSettings, command: WbpCommand): Fresh
   }
 }
 
-const NO_OFFER: { models: ModelChoice[]; efforts: EffortChoice[] } = { models: [], efforts: [] };
+/** `reason` is why there is no list yet, when the server knows: asking again is no use. */
+interface Offer {
+  models: ModelChoice[];
+  efforts: EffortChoice[];
+  reason: string | null;
+}
+
+const NO_OFFER: Offer = { models: [], efforts: [], reason: null };
 
 /**
  * The settings of chat `id` while it does not exist: what a new chat would
@@ -120,15 +127,15 @@ export function useFreshChatSettings(
   );
 
   const asked = id && reading && provider ? JSON.stringify([provider, profileId, settings.model ?? null]) : null;
-  const [offer, setOffer] = useState<{ asked: string; account: string; models: ModelChoice[]; efforts: EffortChoice[]; error: string | null } | null>(null);
+  const [offer, setOffer] = useState<(Offer & { asked: string; account: string; error: string | null }) | null>(null);
   const [attempt, setAttempt] = useState(0);
   const revision = useModelsRevision(provider);
   useEffect(() => {
     if (!asked) return;
     let gone = false;
     const [of, account, model] = JSON.parse(asked) as [Provider, string, string | null];
-    askProvider<Partial<typeof NO_OFFER>>({ type: 'provider.models', provider: of, profileId: account, ...(model ? { model } : {}) })
-      .then(({ models = [], efforts = [] }) => ({ models, efforts, error: models.length ? null : 'The provider returned no models.' }))
+    askProvider<Partial<Offer>>({ type: 'provider.models', provider: of, profileId: account, ...(model ? { model } : {}) })
+      .then(({ models = [], efforts = [], reason = null }) => ({ models, efforts, reason, error: models.length || reason ? null : 'The provider returned no models.' }))
       .catch((error: unknown) => ({ ...NO_OFFER, error: error instanceof Error ? error.message : String(error) }))
       .then((answer) => {
         if (gone) return;
@@ -181,6 +188,7 @@ export function useFreshChatSettings(
     /** Whether the account's models are being read. */
     pending: asked !== null && !offered,
     error: offered?.error ?? null,
+    reason: offered?.reason ?? null,
     retry,
   };
 }
