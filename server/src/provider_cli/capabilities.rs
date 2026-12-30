@@ -281,8 +281,11 @@ pub trait KeptRules: Send + Sync {
 }
 
 pub struct Rule {
-    /// What it allows, as the user reads it on the button.
-    pub says: String,
+    /// What it allows, on the button. The request shows the call itself, so
+    /// this never does: a whole command would fill the card.
+    pub says: &'static str,
+    /// How far it reaches, in the button's tooltip.
+    pub covers: String,
     /// The rule as the provider's list has it. It covers all that the user
     /// agreed to: two calls with the same one are both allowed.
     pub kept: String,

@@ -82,6 +82,8 @@ export function isClosed(state: SessionState): boolean {
 export interface AskOption {
   id: string;
   label: string;
+  /** How far it reaches, for a label that does not say. */
+  description?: string;
   kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' | 'deny' | 'answer';
 }
 
