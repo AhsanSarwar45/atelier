@@ -311,17 +311,15 @@ impl Part {
     async fn window(&self, sift: &Sift, found: &Found, from: i64, samples: usize) -> Result<Vec<f32>, Trouble> {
         let mut window = vec![0.0; samples * 2];
         let track = found.sound(self.at).ok_or_else(|| trouble("This video has no sound"))?;
-        let pieces = streams::pieces(sift, found, track).await?.ok_or_else(|| trouble("The sound of this video cannot be read in parts"))?;
+        let times = streams::times(sift, found, track).await?.ok_or_else(|| trouble("The sound of this video cannot be read in parts"))?;
         // The first blocks after a jump are not whole.
         let (begin, end) = ((from - 4 * BLOCK as i64) as f64 / RATE as f64, (from + samples as i64) as f64 / RATE as f64);
-        let mut wanted = pieces.iter().filter(|piece| piece.end > begin && piece.start < end);
-        let Some(first) = wanted.next() else { return Ok(window) };
-        let last = wanted.next_back().unwrap_or(first);
-        let init = streams::place(sift, found, track).await?.init;
-        let (init, sound) = tokio::try_join!(streams::bytes(sift, found, track, 0, init - 1), streams::bytes(sift, found, track, first.first, last.last))?;
-        let decoded = ffmpeg::run(&["-flags2", "+skip_manual", "-i", "pipe:0", "-ar", "44100", "-ac", "2", "-f", "f32le", "pipe:1"], Some([init, sound].concat()), 30).await.map_err(trouble)?;
+        let wanted = |(starts, ends): &(f64, f64)| *ends > begin && *starts < end;
+        let Some((first, last)) = times.iter().position(wanted).zip(times.iter().rposition(wanted)) else { return Ok(window) };
+        let cut = streams::cut(sift, found, track, first, last).await?;
+        let decoded = ffmpeg::run(&["-flags2", "+skip_manual", "-i", "pipe:0", "-ar", "44100", "-ac", "2", "-f", "f32le", "pipe:1"], Some(cut.bytes), 30).await.map_err(trouble)?;
         let decoded = ffmpeg::floats(&decoded);
-        let place = (first.start * RATE as f64).round() as i64 - from;
+        let place = (cut.start * RATE as f64).round() as i64 - from;
         let (skip, at) = ((-place).max(0) as usize * 2, place.max(0) as usize * 2);
         if let (Some(sound), Some(window)) = (decoded.get(skip..), window.get_mut(at..)) {
             window.iter_mut().zip(sound).for_each(|(window, sound)| *window = *sound);

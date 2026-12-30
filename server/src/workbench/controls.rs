@@ -62,7 +62,7 @@ const SECTIONS: &[Place] = &[
     (AGENT_FILES, "Agent files", "each account's agent files", &["agent files", "files"], "library&tab=files"),
     ("task-types", "Tasks", "enabling tasks, and task types", &["tasks", "task types", "use tasks"], "task-types"),
     ("watchers", "Watchers", "watcher presets", &["watcher", "watchers", "watcher preset", "judge"], "watchers"),
-    ("sift", "Sift", "Sift, its accounts, agents and points", &["sift", "videos", "youtube", "bilibili", "scoring"], "sift"),
+    ("sift", "Sift", "Sift, its accounts, agents and points", &["sift", "videos", "youtube", "bilibili", "rutube", "scoring"], "sift"),
     ("limits", "Usage limits", "resuming chats after a usage limit", &["usage limit", "limits", "resume", "rate limit"], "limits"),
     ("storage", "Storage", "disk use and cleanup", &["storage", "disk", "cleanup", "space"], "storage"),
     ("memory", "Memory limit", "memory limit", &["memory", "memory limit", "ram"], "storage&tab=memory"),

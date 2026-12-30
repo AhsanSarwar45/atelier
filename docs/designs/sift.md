@@ -109,6 +109,7 @@ flowchart LR
   AI --> P[Claude or Codex CLI]
   J --> Y[yt-dlp]
   J --> W[Bilibili]
+  J --> U[RuTube]
   M --> V[Video servers]
   J --> S[atelier-speech, own memory limit]
   B[Sift pages] --> R
@@ -602,6 +603,38 @@ account has it. This has not been tested, because no account was used.
 The comparison was small, about 50 requests on one day. The Bilibili task repeats
 it over a longer time.
 
+### RuTube
+
+Added on 30 December 2026, after the first release. Sift asks the addresses that
+RuTube's own pages read. They need no account, no browser and no signature.
+
+1. **Search** gives about 100 videos for a phrase, with date, length, views and
+   the creator's ID. Sift takes the first 20. Live streams, sold and closed videos
+   and sound recordings are left out.
+2. **New uploads of a creator** come from the channel's own list.
+3. **Details** name the captions, in the SubRip format. Most spoken videos have
+   automatic ones, whose language is the language of the video. A video without
+   captions goes to speech recognition.
+4. **Streams.** RuTube has no file of a whole track. An HLS playlist names pieces
+   of a few seconds that hold picture and sound together, as MPEG-TS. The player is
+   the DASH-only build and plays no MPEG-TS. The same server, nginx's VOD module,
+   also gives picture and sound by themselves as MP4 under the same numbers, so
+   Sift writes a DASH manifest of those. The browser still gets every byte from
+   Atelier.
+   - The playlist says when each piece of the picture begins. Numbers are left out
+     where key frames are far apart.
+   - No playlist says it for the sound. It is cut at 0, 2 and 4 seconds and then
+     every 4 seconds. All playlists of 24 videos agreed with this, and in 59 of 59
+     videos the last piece was where the rule puts it.
+   - The server counts the delay of the first picture twice, up to 0.16 seconds and
+     another delay in each quality. Sift corrects the time in every piece.
+   - Each quality has two servers. The second one has the playlists, but answers
+     502 for the MP4 pieces.
+5. **Budget and state** are the same as for the other two.
+
+There is no fallback through yt-dlp, because its RuTube support reads the same
+addresses. A topic that existed before RuTube gets one new search plan.
+
 ### Other services
 
 Skip segments come from SponsorBlock, which receives only the first characters
@@ -874,6 +907,7 @@ The user did not decide these. Each can be changed before the build starts.
 | Optional YouTube and Bilibili accounts, disabled by default | A YouTube account can be banned. Bilibili gives captions only to signed-in users |
 | Bilibili without Chrome: the search page is read over HTTP, details and streams stay as today, and yt-dlp is only the fallback | The user asked for the best method. This one gave the most results, and its lookups were at least three times faster than yt-dlp |
 | A creator's new Bilibili uploads are found through search | Bilibili's own list refused most requests. A creator who changes their name can be missed until another search finds them |
+| RuTube without an account, and its streams as MP4 pieces from its own server | Its videos and captions are open to everyone. Converting MPEG-TS in the browser would need the larger build of the player |
 | Listening needs a press on Listen, unless a phone test shows automatic switching works | The browser decides this |
 | ffmpeg is not installed by Atelier | It is a system package; Sift says when it is missing |
 | The general speech model for Chinese, Japanese and Korean; the public file for English | Today's files are a wrong version and an unpublished conversion |
@@ -907,6 +941,8 @@ The user did not decide these. Each can be changed before the build starts.
 - Bilibili's signed search interface. Rejected. A test request was refused.
 - yt-dlp for all Bilibili details and streams. Rejected. It is slower and gives
   the same qualities. It stays as the fallback.
+- RuTube's MPEG-TS pieces, converted in the browser. Rejected. The player's build
+  would have to include HLS and a converter, for one site.
 - An `iframe` with Atelier's project page as the chat. Rejected. It loads
   Atelier twice and shows the sidebar and toolbar again.
 - The existing chat component with a mode for the side panel. Chosen.

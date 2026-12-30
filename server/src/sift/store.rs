@@ -10,7 +10,12 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 const SCHEMA: &str = include_str!("schema.sql");
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
+/// What brings a database of each earlier version to the next one, version 1 first.
+const CHANGES: [&str; VERSION as usize - 1] = [
+    // RuTube came: every topic gets a new search plan, as after `topics::ROUNDS` searches.
+    "UPDATE phrase SET runs = max(runs, 4);",
+];
 const READERS: usize = 4;
 
 /// What is said when Sift is disabled while something of it still answers.
@@ -40,6 +45,10 @@ impl Store {
             writer.execute_batch(&format!("BEGIN; {SCHEMA} PRAGMA user_version = {VERSION}; COMMIT;")).map_err(failed)?;
         } else if version > VERSION {
             return Err("Sift's database is from a newer version of Atelier".into());
+        } else {
+            for (from, change) in (1..).zip(CHANGES).filter(|(from, _)| *from >= version) {
+                writer.execute_batch(&format!("BEGIN; {change} PRAGMA user_version = {}; COMMIT;", from + 1)).map_err(failed)?;
+            }
         }
         let mut readers = [(); READERS].map(|_| Mutex::new(None));
         for reader in &mut readers {

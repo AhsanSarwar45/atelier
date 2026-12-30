@@ -15,5 +15,9 @@ PHRASES. For each subject:
   machine-written scripts. Name a place, trade, institution or person, or a form: 实地探访, 街头采访, 对话, 访谈, 纪录片, 讲座, 圆桌.
   Bilibili holds what Chinese creators make. Leave both empty ("") for each subject on which they have little of their own to show, as with daily life or local
   politics in another country, and keep them for subjects that they work in or have really gone to film.
+- rutube_field and rutube_analysis: Russian, 2-4 words, for RuTube. Broad words, and words such as новости or срочно, mostly find television news.
+  Name a place, trade, institution or person, or a form: репортаж, интервью, беседа, документальный фильм, лекция, круглый стол.
+  RuTube holds what Russian-speaking creators and institutions make. Leave both empty ("") for each subject on which they have little of their own to
+  show, by the same rule as for Bilibili.
 Write what careful creators would really use in a title. Avoid hype words and loaded words. Do not put years in phrases.
 For at least three subjects, let analysis look for well-argued disagreement with the commonest online position.

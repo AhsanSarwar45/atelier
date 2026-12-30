@@ -58,7 +58,7 @@ export function SiftSettings({ tab, onTab }: { tab: string; onTab: (tab: string)
   const general = open === 'general' && (
     <>
       <SettingsGroup>
-        <SettingRow label="Enable Sift" description={unsupported ?? 'Finds, scores and translates videos from YouTube and Bilibili'} htmlFor="sift-enabled">
+        <SettingRow label="Enable Sift" description={unsupported ?? 'Finds, scores and translates videos from YouTube, Bilibili and RuTube'} htmlFor="sift-enabled">
           <Switch
             id="sift-enabled"
             aria-label="Enable Sift"

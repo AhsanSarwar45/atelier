@@ -112,7 +112,7 @@ export function Topics() {
     if (!topics) return error ? <ReadFailed className="m-4 sm:m-6" what="Couldn’t load the topics." why={error.message} onRetry={refetch} /> : <Loading />;
     if (topics.length === 0) {
       return (
-        <EmptyState icon={<Tags />} title="No topics yet" description="Sift searches YouTube and Bilibili for the topics you add.">
+        <EmptyState icon={<Tags />} title="No topics yet" description="Sift searches YouTube, Bilibili and RuTube for the topics you add.">
           <AddTopic />
         </EmptyState>
       );

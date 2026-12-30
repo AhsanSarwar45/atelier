@@ -108,7 +108,7 @@ export function NoVideos({ title }: { title: string }) {
   };
   const bare = topics !== null && topics.length === 0;
   return (
-    <EmptyState icon={<Compass />} title={title} description={bare ? 'Sift searches YouTube and Bilibili for the topics you add.' : 'New videos appear here a few minutes after a search.'}>
+    <EmptyState icon={<Compass />} title={title} description={bare ? 'Sift searches YouTube, Bilibili and RuTube for the topics you add.' : 'New videos appear here a few minutes after a search.'}>
       {bare && <AddTopic />}
       {topics !== null && !bare && status?.ready === false && <OpenSettings />}
       {topics !== null && !bare && status?.ready !== false && (

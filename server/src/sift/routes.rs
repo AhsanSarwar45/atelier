@@ -93,6 +93,7 @@ pub fn routes(switch: Arc<Switch>) -> Router {
         .route("/videos/:id/prepare", post(player::prepare))
         .route("/videos/:id/manifest", get(player::manifest))
         .route("/videos/:id/media/:part/:track", get(player::media))
+        .route("/videos/:id/media/:part/:track/:piece", get(player::piece))
         .route("/videos/:id/english/:part/:piece", get(english::piece))
         .route("/videos/:id/captions", get(player::captions))
         .route("/videos/:id/segments", get(player::segments))

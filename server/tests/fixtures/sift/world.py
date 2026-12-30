@@ -1,7 +1,7 @@
 """The outside world for the tests of Sift, on one port.
 
-`world.py PORT FOLDER` answers as the download server, yt-dlp, YouTube's and
-Bilibili's servers, SponsorBlock, the AI and the speech program. Sift sends
+`world.py PORT FOLDER` answers as the download server, yt-dlp, YouTube's,
+Bilibili's and RuTube's servers, SponsorBlock, the AI and the speech program. Sift sends
 every request to `$ATELIER_SIFT_TEST_SERVER/HOST/PATH`; the programs in `bin/`
 forward what they are asked to /yt-dlp, /ai and /speech.
 
@@ -12,6 +12,7 @@ every request so far.
 import base64
 import copy
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -47,6 +48,8 @@ STATE = {
     "pace": {},            # download id: bytes a second
     "segments": {},        # id: SponsorBlock segments
     "bilibili": {},        # refuse: "412"|"voucher", unreadable: [...], results: [...], deadServers: [...], captions: {...}
+    "rutube": {},          # refuse: a status, unreadable: [...], results: [...], uploads: {channel: [...]}, deadServers: [...], captions: {id: {language: lines}},
+                           # own: the languages whose captions the uploader wrote, closed: {id: why}
     "ai": {},              # step: values that replace the made-up answer, or a list of them for each next run;
                            # in "check", `pages` are those that the search returns, and it opens those with `opened`
     "aiFails": {},         # step: [what each next run does], "ok" when it answers
@@ -132,6 +135,89 @@ def media(seconds, track):
             os.replace(path + ".part.mp4", path)
     with open(path, "rb") as file:
         return file.read()
+
+
+def boxes(data, at=0):
+    """(name, start, end) of each MP4 box in a row."""
+    while at + 8 <= len(data):
+        size = int.from_bytes(data[at:at + 4], "big")
+        yield data[at + 4:at + 8], at, at + size
+        at += size
+
+
+def inside(data, *names):
+    """Where the content of an MP4 box is, by the names of the boxes around it and its own."""
+    start = 0
+    for name in names:
+        start = next(first + 8 for one, first, _ in boxes(data, start) if one == name)
+    return start
+
+
+# Key frames of a test video, in seconds: further apart than the pieces, so some numbers have no picture.
+KEYS_APART = 5
+RUTUBE_SIZES = {"144": (256, 144, 138), "480": (848, 476, 500), "720": (1280, 720, 900), "1080": (1920, 1080, 1800)}
+PIECES = {}
+
+
+def piece_at(time):
+    """The number of the piece that a time is in, as nginx's VOD module cuts with the settings of RuTube: 2, 2, 4, 4, … seconds."""
+    return int((time + 0.001) // 2) + 1 if time + 0.001 < 4 else int((time + 0.001) // 4) + 2
+
+
+def pieces(seconds, track):
+    """What starts the decoder, and {number: (start, end, file)}, as nginx's VOD module makes them of a test video."""
+    with MEDIA_LOCK:
+        if (seconds, track) in PIECES:
+            return PIECES[seconds, track]
+        path = os.path.join(FOLDER, f"pieces-{seconds}-{track}.mp4")
+        if track in RUTUBE_SIZES:
+            width, height, rate = RUTUBE_SIZES[track]
+            fps = 25 if seconds <= 120 else 10
+            what = ["-f", "lavfi", "-i", f"testsrc2=size={width}x{height}:rate={fps}:duration={seconds}", "-c:v", "libx264", "-preset", "ultrafast", "-bf", "2", "-b:v", f"{rate}k",
+                    "-g", str(KEYS_APART * fps), "-keyint_min", str(KEYS_APART * fps), "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-movflags", "+empty_moov+default_base_moof+frag_keyframe"]
+        else:
+            what = ["-f", "lavfi", "-i", f"sine=frequency=220:duration={seconds}", "-af", "volume=0.05", "-c:a", "aac", "-b:a", "96k", "-movflags", "+empty_moov+default_base_moof+frag_every_frame"]
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *what, path], check=True)
+        with open(path, "rb") as file:
+            data = file.read()
+        os.remove(path)
+    first = data.index(b"moof") - 4
+    head = data[:first].replace(b"edts", b"free")
+    rate = int.from_bytes(data[(at := inside(head, b"moov", b"trak", b"mdia", b"mdhd") + 12):at + 4], "big")
+    # Each fragment: when it is decoded, how late its first picture is shown, and its bytes.
+    found, moof = [], None
+    for name, start, end in boxes(data, first):
+        if name == b"moof":
+            moof = start
+        elif name == b"mdat":
+            found.append(bytearray(data[moof:end]))
+    timed = [(int.from_bytes(one[(at := inside(one, b"moof", b"traf", b"tfdt") + 4):at + 8], "big") / rate, one) for one in found]
+    made = {}
+    for number, group in itertools.groupby(timed, lambda one: piece_at(one[0])):
+        own = list(group)
+        if own[0][0] >= seconds:
+            continue
+        late = 0
+        if track in RUTUBE_SIZES:
+            # nginx counts the delay of the first picture twice.
+            samples = inside(own[0][1], b"moof", b"traf", b"trun")
+            flags = int.from_bytes(own[0][1][samples + 1:samples + 4], "big")
+            late = int.from_bytes(own[0][1][(at := samples + 8 + 4 * sum(bool(flags & bit) for bit in (0x1, 0x4, 0x100, 0x200, 0x400))):at + 4], "big") if flags & 0x800 else 0
+            for time, one in own:
+                at = inside(one, b"moof", b"traf", b"tfdt") + 4
+                one[at:at + 8] = (round(time * rate) + late).to_bytes(8, "big")
+        body = b"".join(bytes(one) for _, one in own)
+        made[number] = (own[0][0], late / rate, body)
+    starts = [start for start, _, _ in made.values()] + [seconds]
+    done = {}
+    for (number, (start, late, body)), end in zip(made.items(), starts[1:]):
+        words = [0, 1, rate, round((start + late) * rate), 0, 1, len(body), round((end - start) * rate), 0x90000000]
+        index = b"sidx" + b"".join(word.to_bytes(4, "big") for word in words)
+        kind = b"stypiso6\0\0\0\1iso6dash"
+        done[number] = (start, end, (len(kind) + 4).to_bytes(4, "big") + kind + (len(index) + 4).to_bytes(4, "big") + index + body)
+    with MEDIA_LOCK:
+        PIECES[seconds, track] = head, done
+    return head, done
 
 
 def ranges(data):
@@ -276,6 +362,61 @@ def bilibili_api(path, query, cookie):
         lists = given.get("captions", {}).get(name) if "SESSDATA" in (cookie or "") else None
         return {"code": 0, "data": {"subtitle": {"subtitles": [{"lan": "ai-zh", "subtitle_url": f"//aisubtitle.hdslb.com/{name}.json"}] if lists else []}}}
     return {"code": -404, "message": "nothing here"}
+
+
+# ------------------------------------------------------------------- RuTube
+
+def rutube_row(one):
+    name = one["id"]
+    made = {"title": f"Video {name}", "description": "-", "duration": 30, "hits": 14140, "author": {"id": 77, "name": "Maker"}, "thumbnail_url": f"https://pic.rtbcdn.ru/video/{name}.jpg",
+            "publication_ts": time.strftime("%Y-%m-%dT11:00:30", time.gmtime(time.time() - 86400 * 3)), "created_ts": "2020-01-01T00:00:00"}
+    return {**made, **{f"is_{flag}": False for flag in ("livestream", "paid", "adult", "locked", "hidden", "deleted", "audio")}, **one}
+
+
+def rutube(host, path, query):
+    """(status, answer) of RuTube's own servers. An answer in bytes is a file."""
+    given = STATE["rutube"]
+    if given.get("refuse"):
+        return given["refuse"], {"detail": "refused"}
+    unreadable = given.get("unreadable", [])
+    if path.startswith("/api/search/video/"):
+        return 200, {"renamed": True} if "search" in unreadable else {"results": [rutube_row(one) for one in given.get("results", [])]}
+    if whose := re.fullmatch(r"/api/video/person/(\w+)/", path):
+        return 200, {"results": [rutube_row(one) for one in given.get("uploads", {}).get(whose[1], [])]}
+    if asked := re.fullmatch(r"/api/play/options/(\w+)/", path):
+        name = asked[1]
+        one = {**next((rutube_row(row) for row in given.get("results", []) if row["id"] == name), rutube_row({"id": name})), **STATE["videos"].get(name, {})}
+        if name in given.get("closed", {}):
+            return 200, {"detail": {"id": 11, "languages": [{"lang": "rus", "title": "Нет"}, {"lang": "eng", "title": given["closed"][name]}]}}
+        if "details" in unreadable:
+            return 200, {"renamed": True}
+        captions = [{"format": "srt", "file": f"https://pic.rtbcdn.ru/subtitle/{name}-{code}.srt", "code": code, "is_autogenerated": code not in given.get("own", []), "langTitle": code}
+                    for code in given.get("captions", {}).get(name, {})]
+        return 200, {**{key: one[key] for key in ("title", "description", "thumbnail_url", "author")}, "duration": round(one["duration"] * 1000), "acl_access": {"allowed": True, "err_code": 0, "err_text": ""},
+                     "live_streams": {}, "stream_type": None, "drm_token": None, "captions": captions, "video_balancer": {"default": "", "m3u8": f"https://bl.rutube.ru/route/{name}.m3u8?guids=stub&expire=1"}}
+    if route := re.fullmatch(r"/route/(\w+)\.m3u8", path):
+        lines = ["#EXTM3U"]
+        for track, (width, height, rate) in RUTUBE_SIZES.items():
+            for server in ("river-3-301.rtbcdn.ru", "river-1.rutube.ru"):
+                lines += [f'#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH={rate * 1000},FRAME-RATE=25,CODECS="avc1.64001f, mp4a.40.2",RESOLUTION={width}x{height}',
+                          f"https://{server}/hls-vod/token/1799190801/2624/0x500/{route[1]}-{track}.mp4.m3u8?i={width}x{height}_{rate}"]
+        return 200, "\n".join(["#EXTM3U"] if "streams" in unreadable else lines).encode()
+    if stream := re.fullmatch(r"/hls-vod/token/1799190801/2624/0x500/(\w+)-(\d+)\.mp4(\.m3u8|/.+)", path):
+        name, track, what = stream.groups()
+        if host.split(".")[0] in given.get("deadServers", []):
+            return 403, b""
+        length = STATE["videos"].get(name, {}).get("duration", next((row.get("duration", 30) for row in given.get("results", []) if row["id"] == name), 30))
+        if what == ".m3u8":
+            lines = [f"#EXTINF:{end - start:.3f},\n{name}-{track}.mp4/segment-{number}-v1-a1.ts" for number, (start, end, _) in pieces(length, track)[1].items()]
+            return 200, "\n".join(["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:4", "#EXT-X-MEDIA-SEQUENCE:1", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS", *lines, "#EXT-X-ENDLIST", ""]).encode()
+        if host == "river-1.rutube.ru":
+            return 502, b""  # This server has only pieces that hold picture and sound together.
+        if what in ("/init-v1.mp4", "/init-a1.mp4"):
+            return 200, pieces(length, track if "v1" in what else "sound")[0]
+        if piece := re.fullmatch(r"/segment-(\d+)-(v1|a1)\.m4s", what):
+            found = pieces(length, track if piece[2] == "v1" else "sound")[1].get(int(piece[1]))
+            return (200, found[2]) if found else (404, b"")
+    return 404, {"detail": "nothing here"}
 
 
 # ----------------------------------------------------------- AI and speech
@@ -520,7 +661,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(b"", 403)
             name, part, track = path[1:].split("/")
             return self.file(media(STATE["videos"].get(name, {}).get("parts", [30])[int(part) - 1], track.removesuffix(".m4s")))
-        if host in ("i.ytimg.com", "i2.hdslb.com"):
+        if host == "pic.rtbcdn.ru" and path.startswith("/subtitle/"):
+            name, code = path.removeprefix("/subtitle/").removesuffix(".srt").split("-")
+
+            def stamp(at):
+                return f"{int(at // 3600):02}:{int(at // 60 % 60):02}:{int(at % 60):02},{round(at % 1 * 1000):03}"
+            lines = STATE["rutube"]["captions"][name][code]
+            return self.send("".join(f"{at}\n{stamp(a)} --> {stamp(b)}\n{text}\n\n" for at, (a, b, text) in enumerate(lines, 1)), kind="text/plain")
+        if host in ("rutube.ru", "bl.rutube.ru") or host.startswith("river-"):
+            status, answer = rutube(host, path, query)
+            return self.send(answer, status, "application/octet-stream" if isinstance(answer, bytes) else "application/json")
+        if host in ("i.ytimg.com", "i2.hdslb.com", "pic.rtbcdn.ru"):
             return self.send(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), kind="image/png")
         self.send({"error": "nothing here"}, 404)
 

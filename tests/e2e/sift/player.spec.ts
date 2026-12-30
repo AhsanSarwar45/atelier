@@ -369,3 +369,40 @@ test('a refused video says why and has a fallback', async ({ page, request }) =>
   await button(player(page), 'Retry').click();
   await playing(page);
 });
+
+/// given: a RuTube video of 4 minutes with a key frame every 5 seconds, in pieces of their own whose numbers have gaps
+/// when: it is opened, its position is changed, and another quality is chosen
+/// then: it plays from its start, from the new position, and in that quality, with nothing left out between pieces
+test('a RuTube video plays, seeks and changes its quality', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const id = 'ab000000000000000000000000000001';
+  const api = await sift(request, {}, { search: { '*': [] }, rutube: { results: [{ id, title: 'Цены выросли', duration: 240 }], captions: { [id]: { ru: [[0, 200, 'Весной цены выросли.']] } } } });
+  await api.post('topics', { name: 'Economy', notes: '' });
+  await expect.poll(async () => (await request.get(`/api/sift/videos/rt:${id}`)).status(), { timeout: 20_000 }).toBe(200);
+  // The outside world makes its files at the first request, which takes long.
+  expect((await request.get(`/api/sift/videos/rt:${id}/manifest`, { timeout: 60_000 })).ok()).toBe(true);
+  await page.goto(`/sift/video?id=rt:${id}`);
+  await playing(page);
+  expect(await time(page)).toBeLessThan(5);
+  await page.evaluate(() => {
+    const video = document.querySelector('video')!;
+    const stops: number[] = [];
+    video.addEventListener('waiting', () => stops.push(video.currentTime));
+    Object.assign(window, { stops });
+  });
+  // Over the ends of two pieces.
+  await expect.poll(() => time(page), { timeout: 20_000 }).toBeGreaterThan(11);
+  expect(await page.evaluate(() => (window as unknown as { stops: number[] }).stops), 'playback stopped at').toEqual([]);
+  expect(await page.evaluate(() => { const { buffered } = document.querySelector('video')!; return buffered.length; }), 'parts that are loaded').toBe(1);
+  const bar = await slider(page, 'Seek').boundingBox();
+  await page.mouse.click(bar!.x + bar!.width * (182.5 / 240), bar!.y + bar!.height / 2);
+  await at(page, 184, 3);
+  await playing(page);
+  await button(player(page), 'Quality').click();
+  await expect(page.getByRole('menuitemradio')).toHaveText([/^Auto/, '1080p', '720p', '480p', '144p']);
+  await page.getByRole('menuitemradio', { name: '480p' }).click();
+  await expect.poll(() => page.evaluate(() => document.querySelector('video')!.videoHeight), { timeout: 15_000 }).toBe(476);
+  await playing(page);
+  await expect(alert(page)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /RuTube/ })).toHaveAttribute('href', new RegExp(`^https://rutube\\.ru/video/${id}/`));
+});
