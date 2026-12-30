@@ -7,7 +7,8 @@ programs use. Each provider says where it keeps an account in
 
     variable   the environment variable that moves the folder
     folder     where it is otherwise, in the home folder
-    program    the environment variable that names the provider's program
+    program    the environment variable that names the provider's program, if it
+               has one
     make       folders the program expects to find in it
     login      files that hold the login, copied only for a live run
     signedOut  a file that keeps the program from using a login the computer
@@ -78,7 +79,7 @@ def make(run, fresh):
 
 def no_programs(run):
     # Atelier looks at no other place once a file is named.
-    return {home['program']: str(run / 'not-installed') for home in providers().values()}
+    return {home['program']: str(run / 'not-installed') for home in providers().values() if 'program' in home}
 
 
 def export(variables):
