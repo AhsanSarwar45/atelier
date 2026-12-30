@@ -75,6 +75,7 @@ mod skill_folders;
 mod skill_locations;
 mod task_type_skills;
 mod task_types;
+mod test_server;
 mod tasks_switch;
 mod unknown_providers;
 mod done_needs_merge;

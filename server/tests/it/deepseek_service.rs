@@ -3,11 +3,13 @@
 //!
 //! What the model answers is chosen by a scene named in the last message, such
 //! as `SCENE-WORK`, and by how many answers it has given since.
+use crate::test_server::TestServer;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,8 +21,30 @@ pub(crate) const TOKEN: &str = "token-of-the-browser";
 pub(crate) const EMAIL: &str = "b***@example.com";
 
 pub(crate) struct Service {
+    _server: TestServer,
+    state: Arc<ServiceState>,
+}
+
+// Requests can wait for a simulated outage to end. They share the responses
+// but must never keep the listener alive after the test drops its service.
+pub(crate) struct ServiceState {
+    stopped: AtomicBool,
     pub(crate) address: String,
     held: Mutex<Held>,
+}
+
+impl std::ops::Deref for Service {
+    type Target = ServiceState;
+
+    fn deref(&self) -> &ServiceState {
+        &self.state
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+    }
 }
 
 #[derive(Default)]
@@ -69,20 +93,24 @@ impl Service {
 
     pub(crate) fn start_at(address: &str) -> Arc<Self> {
         let listener = TcpListener::bind(address).unwrap();
-        let service = Arc::new(Self { address: format!("http://{}", listener.local_addr().unwrap()), held: Mutex::default() });
-        service.set_balance(FIRST, "12.50");
-        service.set_balance(SECOND, "3.00");
-        service.set_balance(TOKEN, "7.25");
-        let serving = Arc::downgrade(&service);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().map_while(Result::ok) {
-                let Some(service) = serving.upgrade() else { return };
-                std::thread::spawn(move || service.serve(stream));
-            }
+        let state = Arc::new(ServiceState {
+            stopped: AtomicBool::new(false),
+            address: format!("http://{}", listener.local_addr().unwrap()),
+            held: Mutex::default(),
         });
-        service
+        state.set_balance(FIRST, "12.50");
+        state.set_balance(SECOND, "3.00");
+        state.set_balance(TOKEN, "7.25");
+        let serving = Arc::clone(&state);
+        let server = TestServer::serve(listener, move |stream| {
+            let service = Arc::clone(&serving);
+            std::thread::spawn(move || service.serve(stream));
+        });
+        Arc::new(Self { _server: server, state })
     }
+}
 
+impl ServiceState {
     fn held(&self) -> std::sync::MutexGuard<'_, Held> {
         self.held.lock().unwrap()
     }
@@ -261,6 +289,9 @@ impl Service {
         let (now, later) = left.split_at(if self.held().half { left.len() / 2 } else { left.len() });
         stream.write_all(now)?;
         while !later.is_empty() && self.held().half {
+            if self.stopped.load(Ordering::Acquire) {
+                return Ok(());
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
         stream.write_all(later)
@@ -308,6 +339,9 @@ impl Service {
             return reply(stream, status, &refusal(status));
         }
         while !title && self.held().silent_from.is_some_and(|from| number >= from) {
+            if self.stopped.load(Ordering::Acquire) {
+                return Ok(());
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
         let next = if title { Next::Say("Tea notes".into()) } else { next(&scene, &argument, &since, &tools, &body["messages"].to_string()) };
@@ -349,6 +383,9 @@ impl Service {
             Next::KeepTalking => {
                 tell(json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}))?;
                 for _ in 0..600 {
+                    if self.stopped.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
                     tell(json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "tick "}}))?;
                     std::thread::sleep(Duration::from_millis(100));
                 }

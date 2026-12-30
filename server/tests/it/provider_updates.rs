@@ -6,6 +6,7 @@
 //! real ones do, and a stand-in npm registry that names the latest release.
 //! Nothing here reaches the network or the user's own tools.
 use serde_json::{json, Value};
+use crate::test_server::TestServer;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -24,6 +25,7 @@ struct App {
     tools: PathBuf,
     /// Holds the stand-in for the system's password window.
     windows: PathBuf,
+    _registry: Option<TestServer>,
     _scratch: tempfile::TempDir,
 }
 
@@ -112,36 +114,30 @@ fn write_tool(dir: &Path, tool: &Tool) -> PathBuf {
 }
 
 /// A registry that answers `/-/package/<name>/dist-tags` the way npm does.
-fn registry(tags: HashMap<&'static str, Value>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut first = String::new();
-            if reader.read_line(&mut first).is_err() {
-                continue;
-            }
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-            }
-            let path = first.split_whitespace().nth(1).unwrap_or_default().replace("%40", "@").replace("%2F", "/").replace("%2f", "/");
-            let found = tags.iter().find(|(package, _)| path == format!("/-/package/{package}/dist-tags"));
-            let (status, body) = match found {
-                Some((_, tags)) => ("200 OK", tags.to_string()),
-                None => ("404 Not Found", "{\"error\":\"Not found\"}".to_string()),
-            };
-            let _ = write!(stream, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
-            let _ = stream.flush();
-            let mut rest = Vec::new();
-            let _ = reader.read_to_end(&mut rest);
+fn registry(tags: HashMap<&'static str, Value>) -> TestServer {
+    TestServer::start("127.0.0.1:0", move |mut stream| {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut first = String::new();
+        if reader.read_line(&mut first).is_err() {
+            return;
         }
-    });
-    format!("http://{address}")
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let path = first.split_whitespace().nth(1).unwrap_or_default().replace("%40", "@").replace("%2F", "/").replace("%2f", "/");
+        let found = tags.iter().find(|(package, _)| path == format!("/-/package/{package}/dist-tags"));
+        let (status, body) = match found {
+            Some((_, tags)) => ("200 OK", tags.to_string()),
+            None => ("404 Not Found", "{\"error\":\"Not found\"}".to_string()),
+        };
+        let _ = write!(stream, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        let _ = stream.flush();
+        let mut rest = Vec::new();
+        let _ = reader.read_to_end(&mut rest);
+    })
 }
 
 fn clean(program: &mut Command) -> &mut Command {
@@ -210,9 +206,10 @@ async fn app(setup: Setup<'_>) -> App {
     }
     use std::os::unix::fs::MetadataExt as _;
     let me = std::fs::metadata(&home).unwrap().uid();
-    let registry = setup.registry.clone().unwrap_or_else(|| {
+    let server = setup.registry.is_none().then(|| {
         registry(HashMap::from([(CLAUDE_PACKAGE, setup.claude_tags.clone()), (CODEX_PACKAGE, setup.codex_tags.clone())]))
     });
+    let registry = setup.registry.unwrap_or_else(|| server.as_ref().unwrap().url());
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut running = clean(&mut Command::new(env!("CARGO_BIN_EXE_atelier")))
         .args(["run", "--no-browser"])
@@ -247,7 +244,7 @@ async fn app(setup: Setup<'_>) -> App {
             break;
         }
     }
-    App { running, port, tools, windows, _scratch: scratch }
+    App { running, port, tools, windows, _registry: server, _scratch: scratch }
 }
 
 #[tokio::test(flavor = "multi_thread")]

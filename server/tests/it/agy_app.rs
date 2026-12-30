@@ -3,6 +3,7 @@
 //! Only the CLI is a stand-in: `tests/fixtures/agy/agy` answers with the
 //! messages the real one sent. No network, account or model is needed, and
 //! nothing outside a temporary folder is read or written.
+use crate::test_server::TestServer;
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,6 +25,7 @@ pub(crate) struct App {
     pub(crate) port: u16,
     pub(crate) root: PathBuf,
     pub(crate) project: Value,
+    _maker: TestServer,
     _scratch: tempfile::TempDir,
 }
 
@@ -83,7 +85,8 @@ pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, pre
     prepare(&root, &mut program);
     crate::database_fixture::seed(&root.join("data"));
 
-    let maker = maker(root.join("agy"));
+    let server = maker(root.join("agy"));
+    let maker = server.url();
     let other_agent = fixtures.join("provider-models/agent");
     for (name, _) in std::env::vars() {
         if ["ATELIER_", "BEADS_", "CLAUDE", "CODEX", "ANTHROPIC_", "AGY_", "GEMINI_", "GOOGLE_"].iter().any(|prefix| name.starts_with(prefix)) {
@@ -124,7 +127,7 @@ pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, pre
         }
     };
     let mut app = App {
-        running, port, root, client: reqwest::Client::new(), project: Value::Null, _scratch: scratch,
+        running, port, root, client: reqwest::Client::new(), project: Value::Null, _maker: server, _scratch: scratch,
     };
     app.project = app.post("/api/projects", json!({"name": "Antigravity", "path": app.work(), "isTest": true})).await;
     Some(app)
@@ -156,23 +159,18 @@ fn ready(mut running: Child) -> Option<Child> {
 
 /// The maker's addresses: the newest release, and the page of the marketplaces
 /// when the test wrote one.
-fn maker(held: PathBuf) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().map_while(Result::ok) {
-            let mut asked = [0; 4096];
-            let length = stream.read(&mut asked).unwrap_or(0);
-            let (kind, body) = if asked[..length].starts_with(b"GET /marketplace.md") {
-                ("text/markdown", std::fs::read_to_string(held.join("marketplace.md")).unwrap_or_default())
-            } else {
-                let newest = std::fs::read_to_string(held.join("latest")).unwrap_or_else(|_| "1.6.4".into());
-                ("application/json", json!({"version": newest.trim(), "url": "http://127.0.0.1:9/agy", "sha512": ""}).to_string())
-            };
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
-        }
-    });
-    address
+fn maker(held: PathBuf) -> TestServer {
+    TestServer::start("127.0.0.1:0", move |mut stream| {
+        let mut asked = [0; 4096];
+        let length = stream.read(&mut asked).unwrap_or(0);
+        let (kind, body) = if asked[..length].starts_with(b"GET /marketplace.md") {
+            ("text/markdown", std::fs::read_to_string(held.join("marketplace.md")).unwrap_or_default())
+        } else {
+            let newest = std::fs::read_to_string(held.join("latest")).unwrap_or_else(|_| "1.6.4".into());
+            ("application/json", json!({"version": newest.trim(), "url": "http://127.0.0.1:9/agy", "sha512": ""}).to_string())
+        };
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+    })
 }
 
 pub(crate) fn write(path: &Path, text: &str) {
