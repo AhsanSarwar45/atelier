@@ -104,8 +104,8 @@ test('a new chat on a stopped account opens and says why it cannot send', async 
     await expect(banner).toContainText('stop level of 90%');
     await expect(page.getByText('Stopped: usage at 90%')).toBeVisible();
     await expect(page.getByTestId('account-picker')).toHaveAttribute('data-current', profile.id);
-    const row = (await (await request.get(`/api/workbench/session/${chat}`)).json()) as { session?: { state: string }; state?: string };
-    expect((row.session ?? row).state, 'it has no agent').toBe('dormant');
+    const rows = (await (await request.get(`/api/workbench/sessions?project=${project.id}`)).json()) as { id: string; state: string }[];
+    expect(rows.find((row) => row.id === chat)?.state, 'it has no agent').toBe('dormant');
 
     // What is typed is kept, and nothing is sent.
     const composer = page.getByTestId('composer');
