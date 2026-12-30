@@ -1,0 +1,34 @@
+#!/bin/sh
+# A stand-in for `claude auth login` 2.1.358, as it was measured on 2026-12-30:
+# it asks again for a code that is not whole, and ends on one that is refused.
+# The check of a code lasts while `login.wait` is in the account's folder.
+folder="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+case "$1 $2" in
+  "--version ") echo '1.0.0' ;;
+  "models ") echo '["model-one"]' ;;
+  "auth status")
+    if [ -e "$folder/signed-in" ]; then
+      echo '{"loggedIn": true, "email": "first@example.com", "subscriptionType": "max"}'
+    else
+      echo '{"loggedIn": false}'
+      exit 1
+    fi ;;
+  "auth login")
+    echo 'Opening browser to sign in…'
+    echo "If the browser didn't open, visit: https://sign-in.example/oauth/authorize?code=true&state=abc"
+    while :; do
+      printf 'Paste code here if prompted > '
+      IFS= read -r code || exit 1
+      case "$code" in *'#'*) break ;; esac
+      echo "That doesn't look like the full code. Copy all of it, including the # in the middle."
+    done
+    echo 'Finishing sign-in…'
+    while [ -e "$folder/login.wait" ]; do sleep 0.05; done
+    if [ "$code" != 'the-code#abc' ]; then
+      echo "Couldn't log in: Request failed with status code 400"
+      exit 1
+    fi
+    touch "$folder/signed-in"
+    echo 'Login successful.' ;;
+  *) exit 2 ;;
+esac

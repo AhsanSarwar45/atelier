@@ -139,6 +139,7 @@ const RUNS_PROVIDER_CLI = new Set<WbpCommand['type']>([
   'marketplace.add',
   'marketplace.remove',
   'mcp.login',
+  'mcp.login.code',
   'mcp.logout',
 ]);
 

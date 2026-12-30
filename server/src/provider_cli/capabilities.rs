@@ -164,9 +164,10 @@ pub trait AgentFiles: Send + Sync {
     fn agents(&self, account: &Path, project: &Path) -> Vec<Value>;
 }
 
-/// What the user can do with a running chat. Three of these are Atelier's own
-/// requests, `_atelier/session/stop-main`, `subagent-control` and
-/// `context-breakdown`: yes means its agent answers it.
+/// What the user can do with a chat. Three of these can be Atelier's own
+/// requests to its agent, `_atelier/session/stop-main`, `subagent-control` and
+/// `context-breakdown`: yes to the first, and `Asked` for the others, means
+/// that the agent answers it.
 pub struct Controls {
     /// Say something to the agent while it works. Without it, the message
     /// waits for the end of the turn.
@@ -174,15 +175,23 @@ pub struct Controls {
     /// Stop what the agent itself runs and keep its subagents. Without it, a
     /// message that cannot wait ends the whole turn.
     pub stop_main: Support<()>,
-    pub stop_subagent: Support<()>,
-    /// Ask what fills the context window. This turns the agent's answer into
-    /// what the screen draws, or none when it does not say.
-    pub context_breakdown: Support<dyn Fn(&Value) -> Option<Value> + Sync>,
+    pub stop_subagent: Support<StopSubagent>,
+    pub context_breakdown: Support<ContextBreakdown>,
     /// Answer a permission request for every later one like it.
     pub always_allow: Support<AlwaysAllow>,
     /// Answer a plan with the next message, for an agent that ends its turn
     /// with the plan and does not wait.
     pub plan_by_message: Support<PlanByMessage>,
+}
+
+/// Where what fills the context window is learned. Each gives what the screen
+/// draws, or none when the provider does not say.
+pub enum ContextBreakdown {
+    /// The agent of a running chat is asked, and this reads its answer.
+    Asked(fn(&Value) -> Option<Value>),
+    /// The provider writes it down. This reads it by the account's folder and
+    /// the conversation, also when the chat does not run.
+    Recorded(fn(&Path, &str) -> Option<Value>),
 }
 
 pub struct PlanByMessage {
@@ -199,6 +208,15 @@ pub enum Steer {
     /// A second `session/prompt`. The agent leaves what it was doing for it:
     /// the first one is answered, and the turn goes on in the second.
     SecondPrompt,
+}
+
+/// How one subagent is stopped while the others work on.
+pub enum StopSubagent {
+    /// Atelier's own request. The agent says which controls it has.
+    Asked,
+    /// ACP's `session/cancel`, with the conversations that
+    /// [`Reader::working`](super::reader::Reader::working) names.
+    Cancel,
 }
 
 pub enum AlwaysAllow {

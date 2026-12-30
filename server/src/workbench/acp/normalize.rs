@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::provider_cli::lines::{self, Audience, Family, Line};
 use crate::provider_cli::failure::Kind;
-use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Run, Said, Standing, TokenTally, Turn};
+use crate::provider_cli::reader::{AgentUsage, Ended, LeftRunning, Reader, Report, Run, Said, Standing, TokenTally, Turn, Working};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{self, Call};
 use crate::provider_cli::Failure;
@@ -165,6 +165,10 @@ pub struct AcpNormalizer {
     runs: HashMap<String, Run>,
     /// The subagents that are over with the turn, whatever they said.
     end_with_turn: HashSet<String>,
+    /// The rows the user stopped. Their agent may tell of another ending.
+    stopped: HashSet<String>,
+    /// Somebody asks again and again how far the workflows are.
+    follows: bool,
     /// The checklist as it was last sent on.
     checklist: Value,
     /// The plan this turn may end with, and the call that made it.
@@ -231,6 +235,8 @@ impl Default for AcpNormalizer {
             outlive_turn: HashMap::new(),
             runs: HashMap::new(),
             end_with_turn: HashSet::new(),
+            stopped: HashSet::new(),
+            follows: false,
             checklist: Value::Null,
             turn_plan: None,
             agent_reports: HashMap::new(),
@@ -281,6 +287,40 @@ impl AcpNormalizer {
             let account = self.account.clone();
             self.reader(provider).kept_in(&account, chat);
         }
+    }
+
+    /// Who works for a row in the list of subagents now.
+    pub fn working(&mut self, provider: &str, row: &str) -> Working {
+        self.reader(provider).working(row)
+    }
+
+    /// Whether this row is a workflow that is not over.
+    pub fn runs_workflow(&self, row: &str) -> bool {
+        self.runs.contains_key(row)
+    }
+
+    /// Whether a workflow began that has to be followed. It is said once, until
+    /// none is left to follow.
+    pub fn begins_to_follow(&mut self, provider: &str) -> bool {
+        let begins = !self.follows && self.reader(provider).follows();
+        self.follows |= begins;
+        begins
+    }
+
+    /// The news of the workflows that are followed, while the agent may say
+    /// nothing. None when they are over.
+    pub fn follow(&mut self, session_id: &str, provider: &str) -> Option<Vec<Event>> {
+        self.follows = self.reader(provider).follows();
+        if !self.follows {
+            return None;
+        }
+        let runs = self.reader(provider).followed();
+        Some(runs.iter().flat_map(|run| self.run(session_id, provider, &Value::Null, run)).collect())
+    }
+
+    /// The user stopped these rows.
+    pub fn were_stopped(&mut self, rows: &[String]) {
+        self.stopped.extend(rows.iter().cloned());
     }
 
     /// What the subagents did, by the call that started each one, for the turn
@@ -1782,6 +1822,8 @@ impl AcpNormalizer {
             }
         }
         let over = *state != "running";
+        // The script fails by the end of its agents.
+        let (state, result) = if over && self.stopped.contains(call) { (&"stopped", &None) } else { (state, result) };
         let mut event = json!({
             "type":if over { "agent.finished" } else { "agent.progress" }, "agentId":call, "state":state,
             "seconds":usage.seconds, "tokens":usage.tokens, "calls":usage.calls, "workflow":workflow
@@ -2597,9 +2639,10 @@ impl AcpNormalizer {
                 continue;
             }
             self.subagent_tools.remove(&agent);
+            let state = if self.stopped.contains(&agent) { "stopped" } else { "done" };
             self.agent_reports
-                .insert(agent.clone(), ("done".to_string(), result.clone()));
-            events.push(self.envelope(session_id, provider, raw, finished(&agent, "done", &result)));
+                .insert(agent.clone(), (state.to_string(), result.clone()));
+            events.push(self.envelope(session_id, provider, raw, finished(&agent, state, &result)));
         }
         let mut counted = false;
         for (agent, Report { usage, .. }) in &reports {

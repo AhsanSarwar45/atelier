@@ -113,23 +113,7 @@ fn driving(span: &'static str, raw: Option<&Value>) -> Option<Driving> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|row| {
-            let key = text(&row["key"])?;
-            let known = match key.as_str() {
-                "cache_miss" => Some(("Requests without cached context", "Requests that could not reuse cached conversation context.")),
-                "long_context" => Some(("Long context requests", "Requests from conversations with a large amount of prior context.")),
-                "subagent_heavy" => Some(("Requests using subagents", "Requests from sessions that delegated work to subagents.")),
-                "high_parallel" => Some(("Parallel agent tasks", "Requests from sessions that ran several agent tasks at the same time.")),
-                "cron" => Some(("Scheduled task requests", "Requests started by scheduled tasks.")),
-                _ => None,
-            };
-            Some(UsageTrait {
-                label: known.map_or_else(|| key.clone(), |(label, _)| label.into()),
-                detail: known.map(|(_, detail)| detail),
-                key,
-                pct: number(&row["pct"]).unwrap_or_default(),
-            })
-        })
+        .filter_map(|row| Some(UsageTrait::new(text(&row["key"])?, number(&row["pct"]).unwrap_or_default())))
         .collect();
     Some(Driving {
         span,
@@ -203,6 +187,7 @@ fn usage(raw: &Value, at: String) -> PlanUsage {
                 used: number(&extra["used_credits"]).map(|n| n / scale),
                 limit: number(&extra["monthly_limit"]).map(|n| n / scale),
                 currency: text(&extra["currency"]),
+                remaining: None,
             }
         });
     PlanUsage {
@@ -662,7 +647,7 @@ mod tests {
         assert!(read.windows.iter().all(|window| window.severity == Severity::Normal));
         assert_eq!(read.windows[0].resets_at.as_deref(), Some("2026-08-20T09:49:59.833280+00:00"));
         assert_eq!(read.windows[1].resets_at.as_deref(), Some("2026-08-23T07:59:59.833299+00:00"));
-        assert_eq!(read.credits, Some(PlanCredits { enabled: false, percent: None, used: None, limit: None, currency: None }));
+        assert_eq!(read.credits, Some(PlanCredits::default()));
     }
 
     #[test]
@@ -690,7 +675,7 @@ mod tests {
         let credits = usage(&raw, AT.into()).credits.unwrap();
         assert_eq!(
             credits,
-            PlanCredits { enabled: true, percent: Some(24.33), used: Some(24.33), limit: Some(100.0), currency: Some("USD".into()) }
+            PlanCredits { enabled: true, percent: Some(24.33), used: Some(24.33), limit: Some(100.0), currency: Some("USD".into()), remaining: None }
         );
     }
 

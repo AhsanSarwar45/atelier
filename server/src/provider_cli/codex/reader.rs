@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{calls, failure, plans};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Standing, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Standing, Subagent, TokenTally, Working};
 
 pub struct CodexReader;
 
@@ -67,6 +67,18 @@ impl Reader for CodexReader {
 
     fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
+    }
+
+    fn working(&mut self, _: &str) -> Working {
+        Working::default()
+    }
+
+    fn follows(&self) -> bool {
+        false
+    }
+
+    fn followed(&mut self) -> Vec<reader::Run> {
+        Vec::new()
     }
 }
 

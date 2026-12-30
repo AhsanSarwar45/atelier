@@ -127,6 +127,9 @@ pub struct KindList {
     /// Absent where nothing can be added.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub add: Option<Add>,
+    /// Why this account cannot add one, where others can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cannot_add: Option<&'static str>,
     pub items: Vec<Item>,
 }
 
@@ -138,7 +141,7 @@ impl KindList {
             what: "Install a plugin named plugin@marketplace",
             placeholder: "name@marketplace",
         };
-        KindList { kind: Kind::Plugins, label: "Plugins", add: Some(add), items }
+        KindList { kind: Kind::Plugins, label: "Plugins", add: Some(add), cannot_add: None, items }
     }
 
     pub fn marketplaces(items: Vec<Item>) -> KindList {
@@ -147,7 +150,7 @@ impl KindList {
             what: "Add a plugin marketplace by owner/repo, git URL, or local path",
             placeholder: "owner/repo, URL, or path",
         };
-        KindList { kind: Kind::Marketplaces, label: "Marketplaces", add: Some(add), items }
+        KindList { kind: Kind::Marketplaces, label: "Marketplaces", add: Some(add), cannot_add: None, items }
     }
 }
 

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::{failure, history, lines, workflows};
 use crate::provider_cli::failure::{reported, Failure};
 use crate::provider_cli::lines::Message;
-use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Subagent, TokenTally};
+use crate::provider_cli::reader::{self, Form, Reader, Report, Said, Subagent, TokenTally, Working};
 use crate::provider_cli::tasks;
 use crate::provider_cli::tools::{Call, Mcp};
 use crate::workbench::acp::normalize::content_words;
@@ -95,6 +95,18 @@ impl Reader for ClaudeReader {
 
     fn subagents(&mut self, _: &[String]) -> HashMap<String, Report> {
         HashMap::new()
+    }
+
+    fn working(&mut self, _: &str) -> Working {
+        Working::default()
+    }
+
+    fn follows(&self) -> bool {
+        false
+    }
+
+    fn followed(&mut self) -> Vec<reader::Run> {
+        Vec::new()
     }
 }
 

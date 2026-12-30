@@ -44,6 +44,7 @@ describe('commands that run a provider CLI', () => {
     { type: 'marketplace.add', provider: 'claude', scope: 'account', source: 'o/r' },
     { type: 'marketplace.remove', provider: 'claude', scope: 'account', name: 'm' },
     { type: 'mcp.login', provider: 'claude', scope: 'account', id: 'plugin:a:b' },
+    { type: 'mcp.login.code', provider: 'claude', scope: 'account', id: 'plugin:a:b', code: 'c' },
   ] as unknown as Parameters<typeof sendCommand>[0][];
 
   for (const command of slow) {

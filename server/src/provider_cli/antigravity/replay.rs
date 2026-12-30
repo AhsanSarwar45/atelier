@@ -13,16 +13,13 @@ use super::reader::{conversation_of, BEGUN};
 use super::reading::Reading;
 use super::transcript::{self, About, Kind, Step};
 use super::workflows::{self, State};
-use super::{calls, failure, terminal, ABOUT, PLAN};
+use super::{calls, failure, terminal, ABOUT, CONTEXT_WINDOW, PLAN};
 use crate::provider_cli::failure::{Failure, Kind as FailureKind};
 use crate::provider_cli::reader::{self, Report, TokenTally};
 use crate::provider_cli::records::{each_line, Place};
 use crate::workbench::acp::normalize::AcpNormalizer;
 use crate::workbench::acp::plans::PlanAnswer;
 use crate::workbench::protocol::Event;
-
-/// The size of the context window, which the agent says of every model.
-const CONTEXT_WINDOW: i64 = 1_048_576;
 
 pub struct Replay {
     record: PathBuf,

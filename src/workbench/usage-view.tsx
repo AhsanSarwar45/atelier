@@ -510,7 +510,7 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
 
         {usage.credits && (
           <Panel inset="md" className="text-sm" data-testid="usage-credits" data-enabled={usage.credits.enabled}>
-            <h3 className="text-sm font-semibold text-foreground">Overage</h3>
+            <h3 className="text-sm font-semibold text-foreground">{usage.credits.remaining === null ? 'Overage' : 'Credits'}</h3>
             <p className="mt-1 text-xs text-muted-foreground">
               {creditsRead(usage.credits)}
             </p>

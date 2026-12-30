@@ -16,7 +16,7 @@ use super::Claude;
 use crate::provider_cli::mcp::{
     check_id, comes_with_a_plugin, entries, epoch_ms, filled, list_insert, list_remove, names, not_defined, now_ms,
     object_at, plugin_server_files, read_credentials, unknown_place, with_plugin_root, Action, Auth, Mcp, McpPlace,
-    McpSignIn, Server,
+    McpSignIn, Server, SignInCommand,
 };
 use crate::provider_cli::{plain, Account, Run, Site, Support};
 use crate::workbench::provider_settings::{self, load_json, rewrite_json, Scope};
@@ -170,12 +170,12 @@ impl Mcp for Claude {
         loaded_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    fn sign_in(&self) -> Support<dyn McpSignIn> {
-        Support::Yes(&Claude)
+    fn sign_in(&self) -> Support<McpSignIn> {
+        Support::Yes(&McpSignIn::Command(&Claude))
     }
 }
 
-impl McpSignIn for Claude {
+impl SignInCommand for Claude {
     fn verb(&self, out: bool) -> &'static [&'static str] {
         if out { &["mcp", "logout"] } else { &["mcp", "login"] }
     }

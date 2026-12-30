@@ -8,13 +8,15 @@
  * 60k of tools it will never call and three memory files nobody remembers
  * writing (bw-3ug7).
  *
- * Only the SDK can answer it. The record on disk holds what each turn COST,
- * not what the prompt of the next one will be MADE OF — the system prompt, the
- * tool schemas, the skills, the memory files are never written into it. So a
- * chat this app is driving can be asked, down the channel that is already open
- * and without taking a turn or spending a token (measured 2026-08-20: 1.4s,
- * 0 tokens), and a chat found on disk is told plainly that it cannot be asked
- * rather than shown a figure worked out here from a guess (decision 13).
+ * Where the answer is depends on the provider. Most records on disk hold what
+ * each turn COST, not what the prompt of the next one will be MADE OF — the
+ * system prompt, the tool schemas, the skills, the memory files are never
+ * written into them. So a chat this app is driving is asked, down the channel
+ * that is already open and without taking a turn or spending a token (measured
+ * 2026-08-20: 1.4s, 0 tokens), and a chat found on disk is told plainly that
+ * it cannot be asked rather than shown a figure worked out here from a guess
+ * (decision 13). A provider that does write it down is read from its record,
+ * whether the chat runs or not.
  *
  * The provider's adapter on the server reads the agent's answer into this shape.
  */

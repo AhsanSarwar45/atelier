@@ -12,13 +12,13 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::provider_cli::account::{Account, Run, Standing};
 use crate::provider_cli::capabilities::{Accounts, AfterSignIn, Choice, ChoiceOption, SignIn, Who};
 
-use super::Antigravity;
+use super::{marketplaces, Antigravity};
 
 /// The variable that names another folder for the user's own account. The
 /// program has no variable of its own for it.
@@ -55,10 +55,7 @@ fn date_the_mark(folder: &Path, at: SystemTime) -> io::Result<()> {
 /// ahead only once there is a login. Should Atelier end before that, `agy`
 /// deletes the file by itself and finds the login it had before.
 fn prepare(account: &Account) -> io::Result<AfterSignIn> {
-    let folder = match account {
-        Account::Added(added) => added.folder.clone(),
-        Account::System => system_folder(),
-    };
+    let folder = folder_of(account);
     let mark = folder.join(MARK);
     let before = match fs::metadata(&mark) {
         Ok(found) => Some(found.modified()?),
@@ -67,7 +64,10 @@ fn prepare(account: &Account) -> io::Result<AfterSignIn> {
     };
     date_the_mark(&folder, before.unwrap_or(SystemTime::UNIX_EPOCH).max(SystemTime::now()))?;
     Ok(Box::new(move |signed_in| match before {
-        _ if signed_in => keep_login_in(&folder),
+        _ if signed_in => {
+            marketplaces::forget(&folder);
+            keep_login_in(&folder)
+        }
         Some(at) => date_the_mark(&folder, at),
         None => fs::remove_file(&mark).or_else(|why| if why.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(why) }),
     }))
@@ -111,15 +111,27 @@ fn read(said: &str, _: &Account) -> Standing {
     }
 }
 
+/// The folder of an account.
+pub fn folder_of(account: &Account) -> PathBuf {
+    match account {
+        Account::Added(added) => added.folder.clone(),
+        Account::System => system_folder(),
+    }
+}
+
 /// The folder of the user's own account.
-pub fn system_folder() -> std::path::PathBuf {
+pub fn system_folder() -> PathBuf {
     let home = directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf()).unwrap_or_default();
     Accounts::system_folder(&Antigravity, &home)
 }
 
-/// Have `run` use this folder. The flag has another spelling and place for the
-/// agent than for every other command.
+/// Have `run` use this folder, unless it was given one that stands for it. The
+/// flag has another spelling and place for the agent than for every other
+/// command.
 pub fn use_folder(folder: &Path, run: &mut Run) {
+    if run.args.iter().any(|arg| arg.to_string_lossy().starts_with("--gemini_dir=")) {
+        return;
+    }
     let agent = run.args.first().is_some_and(|first| first == "acp");
     let mut flag = OsString::from(if agent { "--gemini-dir=" } else { "--gemini_dir=" });
     flag.push(folder);
@@ -189,5 +201,6 @@ mod tests {
         };
         assert_eq!(told(&["acp", "--dangerously-skip-permissions"]), ["acp", "--gemini-dir=/accounts/work", "--dangerously-skip-permissions"]);
         assert_eq!(told(&["login", "--status"]), ["--gemini_dir=/accounts/work", "login", "--status"]);
+        assert_eq!(told(&["--gemini_dir=/tmp/x", "server", "run"]), ["--gemini_dir=/tmp/x", "server", "run"]);
     }
 }
