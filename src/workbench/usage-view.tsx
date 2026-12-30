@@ -530,8 +530,14 @@ export function UsageView({ provider, profile, onClose }: { provider: Provider; 
 
         {can?.usage === true && (
           <>
-            <ProviderCannot provider={provider} ability="usageReset" />
-            <ProviderCannot provider={provider} ability="usageBreakdown" />
+            {hasPlan ? (
+              <>
+                <ProviderCannot provider={provider} ability="usageReset" />
+                <ProviderCannot provider={provider} ability="usageBreakdown" />
+              </>
+            ) : (
+              <ProviderCannot provider={provider} ability="usageLimits" />
+            )}
           </>
         )}
 
