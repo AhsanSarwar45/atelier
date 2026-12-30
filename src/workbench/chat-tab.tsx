@@ -7,12 +7,12 @@
  */
 'use client';
 
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Camera, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Paperclip, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
+import { AlertTriangle, AppWindow, ArrowDown, Ban, ArrowUp, Check, CheckCheck, Circle, ChevronDown, ChevronRight, Clock3, FileDiff, Folder, FolderGit2, Gauge, GitBranch, GitCommitHorizontal, ListChecks, ListFilter, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Plus, SlidersHorizontal, Square, Star, UserRound, Users, Workflow, X } from 'lucide-react';
 
 import { type Mentions } from '@/components/markdown-body';
 import { ReferenceBadge } from '@/components/reference-badge';
@@ -48,20 +48,26 @@ import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTasksOn } from '@/hooks/use-tasks-on';
 import { toast } from '@/hooks/use-toast';
-import { addressWith } from '@/lib/address';
+import { isTouchScreen } from '@/hooks/use-touch-screen';
+import { addressWith, whereFrom } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
 import { hueFor } from '@/lib/hue';
+import { animateAction, motionAllowed, prepareExit } from '@/lib/interaction-motion';
 import { isPhoneScreen, usePhoneScreen } from '@/lib/screen-width';
 import { cn } from '@/lib/utils';
 import { useWindowEdge } from '@/lib/window-edges';
 import { SignedOutMark, useStanding } from '@/workbench/account-standing';
 import { ChoiceSubmenu, PickedMark, accountOptions, glued, modelAndEffortOptions, useOffered } from '@/workbench/agent-choice';
 import { AgentView } from '@/workbench/agent-view';
+import { tellPhotoPlace } from '@/workbench/android-app';
+import { AttachButton } from '@/workbench/attach-button';
 import { opens } from '@/workbench/attachment-look';
 import { AttachmentTile } from '@/workbench/attachment-tile';
 import { AttachmentViewer } from '@/workbench/attachment-viewer';
 import type { ChatHost, ChatMessage } from '@/workbench/chat-host';
+import { ChatMotion, useArrival, useChatMotion } from '@/workbench/chat-motion';
+import motionStyles from '@/workbench/chat-motion.module.css';
 import { ChatRightRail, useGitDiff, useGitPanel, useLeftRail, useRightRail, type RailView } from '@/workbench/chat-right-rail';
 import { ChatSidebar } from '@/workbench/chat-sidebar';
 import { chatState, counting, externalSessionLine, withoutActivity } from '@/workbench/chat-state';
@@ -69,7 +75,8 @@ import { imageIds, imageMarker, imageId, promptFromDraft, promptParts, whyNot } 
 import type { DraftImage } from '@/workbench/composer-attachments';
 import { ComposerEditor, ComposerFrame, SendButton, type ComposerHandle } from '@/workbench/composer-editor';
 import { commandFeed, mentionCompletions } from '@/workbench/composer-files';
-import { draftFiles, withoutFile } from '@/workbench/draft-files';
+import { draftFiles, withoutFile, type DraftFile } from '@/workbench/draft-files';
+import { DraftViewer } from '@/workbench/draft-viewer';
 import {
   readUnsentLine,
   useTypedSomething,
@@ -84,6 +91,7 @@ import { KindFilter, NothingShowing } from '@/workbench/filter-tree';
 import type { SubagentRow } from '@/workbench/fold';
 import { forgetFreshChatSettings, useFreshChatSettings } from '@/workbench/fresh-chat-settings';
 import { GitDiffView, type DiffFocus } from '@/workbench/git-diff-view';
+import { AddImageContext, ImageMenuArea } from '@/workbench/image-menu';
 import { inWords } from '@/workbench/in-words';
 import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, usePlanUsage, useRunningElsewhere, useRunningSaidAt, useStoppedLevel } from '@/workbench/live';
 import { MemoryBadge } from '@/workbench/memory-badge';
@@ -122,6 +130,7 @@ import {
 import { QueuedMessages } from '@/workbench/queued-messages';
 import { useDescribeReference, type DescribeReference } from '@/workbench/reference-names';
 import { findReferences, parseDiffId, resolveReference, type AtelierKind, type Reference as FileReference } from '@/workbench/references';
+import { RefreshStatus } from '@/workbench/refresh-status';
 import { DEFAULT_PANEL_WIDTH, ResizeDivider, rememberedPanelWidth } from '@/workbench/resize-divider';
 import { conversationOf, openElsewhere, sessionOwnership, streamStillAnswers } from '@/workbench/running';
 import { SearchPanel } from '@/workbench/search-panel';
@@ -143,7 +152,7 @@ import { UsageStoppedBanner } from '@/workbench/usage-stopped-banner';
 import { PlanChip, UsageView } from '@/workbench/usage-view';
 import { useModelsRevision } from '@/workbench/use-models-revision';
 import { isBusy, isMidTurn, readAndKeep, sendCommand, useSession, useSessionFactsRead, useSessionView, useThinkingTokens, type TranscriptItem } from '@/workbench/use-session';
-import { useWaiting, waitingInChat } from '@/workbench/waiting';
+import { useWaitingState, waitingInChat } from '@/workbench/waiting';
 import { WaitingBar } from '@/workbench/waiting-bar';
 import { useWorkerLinks } from '@/workbench/workers-section';
 import { WorkflowStageChip, useWorkflowStage } from '@/workbench/workflow-stage-chip';
@@ -443,6 +452,8 @@ export function Picker({
   /** More menu rows under the options, such as submenus for settings that hang off the pick. */
   footer?: ReactNode;
 }) {
+  const motion = useContext(ChatMotion);
+  const iconRef = useArrival<HTMLSpanElement>('setting', `${testid}:${current}`);
   if (!options.length) return null;
   const shown = buttonLabel ?? options.find((o) => o.value === current)?.label ?? currentLabel ?? current ?? label;
   return (
@@ -459,7 +470,7 @@ export function Picker({
             aria-label={label}
             className="gap-1.5 text-muted-foreground hover:text-foreground"
           >
-            {icon}
+            <span className="inline-flex shrink-0" ref={iconRef}>{icon}</span>
             <span className="max-w-[18ch] truncate">{shown}</span>
           </Button>
         </Tooltip>
@@ -479,7 +490,10 @@ export function Picker({
                 role="menuitemradio"
                 aria-checked={o.value === current}
                 disabled={Boolean(o.unavailable)}
-                onSelect={() => onPick(o.value)}
+                onSelect={() => {
+                  if (o.value !== current) motion?.expect('setting', `${testid}:${o.value}`);
+                  onPick(o.value);
+                }}
                 className="group min-w-0 flex-1 items-start gap-2 px-2 py-1.5"
               >
                 <PickedMark picked={o.value === current} testid={testid} />
@@ -776,7 +790,12 @@ function BackToNow({ missed, shown, onClick }: { missed: number; shown: boolean;
         data-missed={missed}
         aria-hidden={!shown}
         tabIndex={shown ? 0 : -1}
-        onClick={onClick}
+        onClick={(event) => {
+          animateAction(event.currentTarget, 'jump-to-latest', [
+            { translate: '0 0', opacity: 1 }, { translate: '0 20px', opacity: 0, scale: '.76' },
+          ], 190);
+          onClick();
+        }}
         className={cn(
           'absolute bottom-[calc(1rem+var(--mini-player))] right-4 z-10 shadow-lg transition-all',
           shown ? 'pointer-events-auto opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
@@ -1004,10 +1023,10 @@ const ComposerBody = memo(function ComposerBody({
   disk,
   attached,
   setAttached,
-  onLook,
   steerError,
   sendError,
   picker,
+  gallery,
   camera,
   typing,
   absorb,
@@ -1020,13 +1039,13 @@ const ComposerBody = memo(function ComposerBody({
   disk: Disk;
   attached: DraftImage[];
   setAttached: Dispatch<SetStateAction<DraftImage[]>>;
-  onLook: OnLook;
   steerError: string | null;
   sendError: string | null;
   picker: RefObject<HTMLInputElement>;
+  gallery: RefObject<HTMLInputElement>;
   camera: RefObject<HTMLInputElement>;
   typing: RefObject<ComposerHandle>;
-  absorb: (files: FileList | File[] | null, at?: number) => void;
+  absorb: (files: FileList | File[] | null, at?: number, source?: 'paste' | 'drop') => Promise<DraftImage[]>;
   completeFiles: Parameters<typeof ComposerEditor>[0]['extra'];
   describe: DescribeReference;
   onKey: (e: ComposerKey) => boolean;
@@ -1054,7 +1073,25 @@ const ComposerBody = memo(function ComposerBody({
     const path = resolveReference(reference, where);
     return path !== null && disk.real(path);
   }, [where, disk]);
-  const trayFiles = useMemo(() => tray.map((named) => named.file).filter(opens), [tray]);
+  const openable = useMemo(() => tray.filter((named) => opens(named.file)), [tray]);
+  /** The file that was clicked, while it is open full size. */
+  const [opened, setOpened] = useState<ImagePayload | null>(null);
+  const remove = (named: DraftFile) => {
+    if (named.image) setAttached((all) => all.filter((image) => image.id !== named.image!.id));
+    setDraft((text) => withoutFile(text, named));
+  };
+  const replace = (old: DraftFile, image: ImagePayload) => {
+    if (old.image) {
+      const { id } = old.image;
+      setAttached((all) => all.map((one) => (one.id === id ? { ...image, id } : one)));
+      return;
+    }
+    // A path the user typed names a file on disk, which stays as it is. The
+    // marked copy is attached where the path was written.
+    const id = imageId();
+    setAttached((all) => [...all, { ...image, id }]);
+    setDraft((text) => text.slice(0, old.from) + imageMarker(id) + text.slice(old.to));
+  };
 
   return (
     <>
@@ -1068,11 +1105,8 @@ const ComposerBody = memo(function ComposerBody({
             <AttachmentTile
               key={named.key}
               file={named.file}
-              onOpen={() => onLook(named.file, trayFiles)}
-              onRemove={() => {
-                if (named.image) setAttached((all) => all.filter((image) => image.id !== named.image!.id));
-                setDraft((text) => withoutFile(text, named));
-              }}
+              onOpen={() => setOpened(named.file)}
+              onRemove={() => remove(named)}
             />
           ))}
         </div>
@@ -1084,7 +1118,7 @@ const ComposerBody = memo(function ComposerBody({
       )}
       {sendError && (
         <Panel asChild tone="danger" className="mb-2 text-xs text-danger">
-          <p data-testid="send-error">{sendError}</p>
+          <p data-testid="send-error" className={motionStyles.sendError}>{sendError}</p>
         </Panel>
       )}
       {/* Out of sight rather than `display: none`. A phone browser will not
@@ -1096,6 +1130,7 @@ const ComposerBody = memo(function ComposerBody({
           raises a change event. */}
       {[
         { ref: picker, 'data-testid': 'image-input', multiple: true },
+        { ref: gallery, 'data-testid': 'gallery-input', accept: 'image/*', multiple: true },
         // `capture` opens the camera itself: the one of the phone, or the one
         // of the Android app.
         { ref: camera, 'data-testid': 'photo-input', accept: 'image/*', capture: 'environment' as const },
@@ -1108,10 +1143,10 @@ const ComposerBody = memo(function ComposerBody({
           tabIndex={-1}
           aria-hidden
           onChange={(e) => {
-            const chosen = e.target.files;
-            void Promise.resolve(absorb(chosen)).finally(() => {
-              e.target.value = '';
-            });
+            // The files are out of the list once this returns.
+            const added = absorb(e.target.files);
+            e.target.value = '';
+            if (input.ref === camera) void added.then(([photo]) => tellPhotoPlace(photo?.id));
           }}
         />
       ))}
@@ -1132,9 +1167,10 @@ const ComposerBody = memo(function ComposerBody({
             return left.length === images.length ? images : left;
           });
         }}
-        onFiles={(files, at) => absorb(files, at)}
+        onFiles={absorb}
         images={attached}
-        onOpenImage={onLook}
+        // The badge can hold the image as it was before it was marked.
+        onOpenImage={({ id }) => setOpened(openable.find(({ image }) => image?.id === id)?.file ?? null)}
         onKey={onKey}
         extra={completeFiles}
         describe={describe}
@@ -1148,6 +1184,9 @@ const ComposerBody = memo(function ComposerBody({
         // edge, no shadow and no colour of its own.
         className="w-full leading-6"
       />
+      {opened && (
+        <DraftViewer files={openable} first={opened} onReplace={replace} onRemove={remove} onClose={() => setOpened(null)} />
+      )}
     </>
   );
 });
@@ -1184,6 +1223,7 @@ const SendButtons = memo(function SendButtons({
    * buttons, so Send, Send now and Queue can never disagree about whether
    * there is something in the box (bw-r54j.4).
    */
+  const afterStop = useArrival<HTMLButtonElement>('stopped', midTurn ? undefined : sessionId);
   const sendable = useTypedSomething(sessionId) && !blocked;
   return (
     <>
@@ -1222,7 +1262,7 @@ const SendButtons = memo(function SendButtons({
           out true. What stops a send while someone else is in there is the
           composer not being drawn at all, which is what the browser checks
           measure (bw-96is.23). */}
-      {!midTurn && <SendButton onClick={onSend} disabled={!sendable} />}
+      {!midTurn && <SendButton motionRef={afterStop} onClick={onSend} disabled={!sendable} />}
     </>
   );
 });
@@ -1356,7 +1396,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // The address is which chat is open — never a state of this component's own.
   // A chat opened here, a link from a card and the Back button all arrive the
   // same way (docs/designs/app-shell.md §1.7).
-  const sessionId = openSessionId ?? null;
+  const addressed = openSessionId ?? null;
+  // Next hands a changed address back as a transition, which waits for the
+  // whole screen of the new chat. A chat picked here is therefore shown from
+  // the click until the address has caught up, and the address alone after.
+  const [picked, setPicked] = useState<{ id: string | null } | null>(null);
+  const sessionId = picked ? picked.id : addressed;
+  useLayoutEffect(() => {
+    if (picked && whereFrom(new URLSearchParams(window.location.search)).chat === addressed) setPicked(null);
+  }, [picked, addressed]);
   // `null` is a real address here: it is the chat screen with no chat on it,
   // which is where a launch that failed has to put them back.
   const open = useCallback(
@@ -1364,8 +1412,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // project.txt before committing the new query, even for a cached chat.
     // Next's native history integration updates useSearchParams without that
     // round trip and keeps Back/Forward and copied chat addresses working.
-    (id: string | null) => window.history.pushState(null, '', addressWith(params, { tab: 'chat', chat: id, message: null })),
-    [params],
+    (id: string | null) => {
+      if (!host) setPicked({ id });
+      window.history.pushState(null, '', addressWith(params, { tab: 'chat', chat: id, message: null }));
+    },
+    [params, host],
   );
   /**
    * The chat a click is making, while the server is still making it: the agent
@@ -1552,6 +1603,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     ...loadedView, ...ahead.view, loading: false,
     menu: { ...loadedView.menu, models: ahead.models, efforts: ahead.efforts, permissionModes: ahead.modes?.map((mode) => mode.id) ?? [] },
   } : loadedView), [fresh, loadedView, ahead.view, ahead.models, ahead.efforts, ahead.modes]);
+  // The name, the selected row and the message input are drawn first; the
+  // transcript follows in a render that a further click can interrupt.
+  const transcriptReady = useDeferredValue(sessionId) === sessionId;
+  const loading = view.loading || !transcriptReady;
+  const transcript = transcriptReady ? view.items : NO_ITEMS;
   const [movedCount, setMovedCount] = useState(0);
   // Read again when the chat's folder changes under it: an agent, Create task
   // or an @task message can move the chat, not only the folder chip's menu.
@@ -1572,7 +1628,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // read so a task card in the transcript can show any task's status live.
   const projectTasks = useTasks(projectId, null, projectPath);
   const liveTasks = useMemo(() => byNumber(projectTasks.tasks), [projectTasks.tasks]);
-  const allWaiting = useWaiting();
+  const { data: allWaiting, loaded: waitingLoaded, error: waitingError } = useWaitingState();
   const waitingHere = useMemo(() => waitingInChat(allWaiting, sessionId), [allWaiting, sessionId]);
   const checklist = useMemo(
     () => checklistForTasks(projectTasks.tasks, reading, view.state),
@@ -1631,13 +1687,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (scanned.current.where !== where) scanned.current = { where, items: new WeakSet() };
     const seen = scanned.current.items;
     const asking = new Set<string>();
-    for (const item of view.items) {
+    for (const item of transcript) {
       if (seen.has(item)) continue;
       seen.add(item);
       for (const text of textOfItem(item)) for (const p of openableAsks(text, where)) asking.add(p);
     }
     if (asking.size > 0) askDisk(Array.from(asking));
-  }, [view.items, where, askDisk]);
+  }, [transcript, where, askDisk]);
 
   // A chat, a skill, a diff or a task named as a reference is the one
   // reference badge, here and in the box it was written in (bw-mi3s.1).
@@ -1668,6 +1724,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // chat for another tab unmounts this whole screen, and switching chats does
   // not unmount it at all (src/workbench/drafts.ts).
   const chatId = sessionId ?? '';
+  const motion = useChatMotion(chatId);
   /**
    * The line is followed by the box and the Send button, each on its own, and
    * NOT by this screen: see `ComposerBody`. Everything up here reads it when it
@@ -2067,18 +2124,18 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
 
   // Determine current conditions before filtering. Hiding replies must not
   // bring a cleared notice back.
-  const current = useMemo(() => currentProviderMessages(view.items), [view.items]);
+  const current = useMemo(() => currentProviderMessages(transcript), [transcript]);
   const rows = useMemo(() => stillShowing(
     [
       // Each presenter call's widgets as a reply of their own (bw-yh4nu).
-      ...withPresented(view.items.filter(worthDrawing)),
+      ...withPresented(transcript.filter(worthDrawing)),
       // At the end, which is where a line just sent belongs and where the
       // server's copy of it will land.
       ...lines.sent,
     ],
     offKinds,
     current,
-  ), [view.items, offKinds, lines.sent, current]);
+  ), [transcript, offKinds, lines.sent, current]);
 
   /**
    * The same rows as they are drawn: every system message carrying the family that
@@ -2096,6 +2153,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (typing.current && takeComposerFocus(sessionId)) typing.current.focus();
   });
   const picker = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   /** The POST being accepted; Escape waits for it before sending Stop. */
   const sending = useRef<Promise<{ messageId?: string; queued?: QueuedMessage }> | null>(null);
@@ -2245,8 +2303,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const selectedModel = modelRow(composer.models, view.model);
   const modelName = useModelName();
   const modelWords = useModelWords();
-  /** Nothing is chosen, and the list has no row for a default the provider would use. */
-  const needsModel = !view.model && composer.models.length > 0 && !composer.models.some((row) => row.value === PROVIDER_DEFAULT_MODEL);
+  /** Nothing is chosen, and the agent cannot start without it. Any other agent
+   *  names the model it uses once it has started. */
+  const needsModel = !view.model && composer.models.length > 0 && sessionInfo?.modelToStart === true;
   /** A chat that still needs a model cannot send anything, typed or not, and
    *  nor can a chat whose account is stopped at its usage stop level. */
   const cannotSend = needsModel || stoppedAt !== null;
@@ -2537,6 +2596,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     // Nor is the one before it, which is no longer the last one sent.
     recallableNow.current = given ? null : pending;
     setRecallable(given ? null : pending);
+    motion.expect('sent', messageId);
     setPendingSends((prev) => [...prev, { id: messageId, text, images, at: Date.now() }]);
     if (!given) {
       setDraft('');
@@ -2605,11 +2665,13 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       setAttached([]);
     }
     setSendError(null);
+    const messageId = newId();
+    motion.expect('queued', messageId);
     try {
       await carry({
         type: 'prompt.queue',
         sessionId,
-        messageId: newId(),
+        messageId,
         text,
         images,
         ...(carried.length ? { parts: promptParts(written, carried) } : {}),
@@ -2639,8 +2701,9 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   replying.current = { submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId, forkHere };
   const replies = useMemo<MessageReplies>(() => {
     /** After what is already written, never over it. */
-    const add = (text: string) => {
+    const add = (text: string, action: 'edit-prompt' | 'quote') => {
       const { setDraft: write, typing: box } = replying.current;
+      box.current?.expectInsertion(text, action);
       write((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n\n${text}` : text));
       box.current?.focus();
     };
@@ -2651,10 +2714,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         void (now.midTurn ? now.hold({ draft, images }) : now.submit({ draft, images }));
       },
       edit: (draft, images) => {
-        add(draft);
+        add(draft, 'edit-prompt');
         replying.current.setAttached((carried) => [...carried, ...images]);
       },
-      quote: (text) => add(quoted(text)),
+      quote: (text) => add(quoted(text), 'quote'),
       fork: (item, choose) => replying.current.forkHere(item, choose),
       linkTo: (messageId) => {
         const { projectId: project, sessionId: chat } = replying.current;
@@ -2669,6 +2732,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setQueuedBusyId(message.id);
     setSendError(null);
     try {
+      motion.expect('sent', message.id);
       await sendCommand({
         type: 'prompt.push',
         sessionId,
@@ -2687,8 +2751,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (!sessionId) return;
     setQueuedBusyId(message.id);
     setSendError(null);
+    const rows = pane.current?.closest('[data-drop-target]')?.querySelectorAll<HTMLElement>('[data-queued-id]');
+    const node = Array.from(rows ?? []).reverse().find(row => row.dataset.queuedId === message.id);
+    const remove = prepareExit(node, 'delete-queued', [
+      { opacity: 1 }, { translate: '-36% 0', rotate: '-3deg', opacity: 0 },
+    ]);
     try {
       await sendCommand({ type: 'prompt.drop', sessionId, queuedId: message.id });
+      remove?.();
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2716,6 +2786,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       setDraft((written) => (written.trim() ? `${written.replace(/\s+$/, '')}\n${draft}` : draft));
       setAttached((carried) => [...carried, ...images]);
       typing.current?.focus();
+      typing.current?.expectInsertion(draft, 'edit-queued');
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -2730,6 +2801,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     setRecallable(null);
     recallableNow.current = null;
     setDraft(pending.text);
+    typing.current?.expectInsertion(pending.text, 'recall');
     setAttached(pending.images);
     // If the server's copy has already replaced the drawn line there is
     // nothing outstanding here, and `message.retracted` takes the real row.
@@ -2767,34 +2839,52 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    *
    * A file that fails to read or that the store will not keep is said out loud
    * too, rather than left as an unhandled rejection.
+   *
+   * Returns the files that were attached.
    */
-  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length) {
+  async function absorb(files: FileList | File[] | null, at = typing.current?.cursor() ?? draftNow().length, source?: 'paste' | 'drop'): Promise<DraftImage[]> {
     const chosen = Array.from(files ?? []);
-    if (!chosen.length) return;
+    if (!chosen.length) return [];
+    // The subagent's own window covers what is said at the message input.
+    const refuse = (why: string) => (agentOpen ? toast({ title: "Couldn't attach file", description: why, variant: 'destructive' }) : setSendError(why));
     const refused = chosen.map((file) => whyNot(file)).filter((why): why is string => why !== null);
     const taking = chosen.filter((file) => whyNot(file) === null);
-    if (refused.length) setSendError(refused.join(' '));
-    if (!taking.length) return;
+    if (refused.length) refuse(refused.join(' '));
+    if (!taking.length) return [];
     let read: DraftImage[];
     try {
       read = await Promise.all(
         taking.map(async (file) => ({ ...(await readAndKeep(file)), id: imageId() })),
       );
     } catch (e) {
-      setSendError(`Couldn't attach file. ${e instanceof Error ? e.message : String(e)}`);
-      return;
+      const why = e instanceof Error ? e.message : String(e);
+      refuse(agentOpen ? why : `Couldn't attach file. ${why}`);
+      return [];
     }
     if (!refused.length) setSendError(null);
+    // Only one tile travels when several files arrive together.
+    if (read[0]) motion.expect('attachment', read[0].id, source === 'drop' ? 'attachment' : source === 'paste' ? 'pasted' : 'picked');
     setAttached((prev) => [...prev, ...read]);
     // The badge goes into the box rather than beside it, so it sits where it
     // belongs in the sentence the user is writing (bw-ad3r.7).
     const markers = read.map((image) => imageMarker(image.id)).join(' ');
     setDraft((was) => `${was.slice(0, at)}${markers}${was.slice(at)}`);
+    return read;
   }
   // Steady identities so the memoized composer and send buttons skip the
   // redraw every streamed word gives this shell.
   const composerKeySteady = useSteadyCallback(composerKey);
-  const absorbSteady = useSteadyCallback((files: FileList | File[] | null, at?: number) => void absorb(files, at));
+  const absorbSteady = useSteadyCallback(absorb);
+  const addImage = useSteadyCallback(async (file: File) => {
+    const added = await absorb([file]);
+    if (added.length === 0) return;
+    // The subagent's own window covers the message input.
+    if (agentOpen) toast({ title: 'Added to message' });
+    // On a phone the focus would bring up the keyboard, over the conversation.
+    else if (!isTouchScreen()) typing.current?.focus();
+  });
+  /** Null where there is no message input to put an image in. */
+  const addsImages = ownership.kind === 'elsewhere' || facts?.folderMissing ? null : addImage;
   const submitSteady = useSteadyCallback(() => void submit());
   const holdSteady = useSteadyCallback(() => void hold());
 
@@ -2802,7 +2892,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const railItems = view.agents.length > 0 ? view.items : NO_ITEMS;
   const pushQueuedSteady = useSteadyCallback((message: QueuedMessage) => void pushQueued(message));
   const editQueuedSteady = useSteadyCallback((message: QueuedMessage) => void editQueued(message));
-  const dropQueuedSteady = useSteadyCallback((message: QueuedMessage) => void dropQueued(message));
+  const dropQueuedSteady = useSteadyCallback(dropQueued);
 
   // The parts of the screen that do not render the conversation, each memoized
   // until something it shows changes. They are all written inside this
@@ -3019,7 +3109,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             />
           )}
           {switchError && <p className="text-xs text-destructive">{switchError}</p>}
-          <DialogFooter className="gap-2 sm:space-x-0">
+          <DialogFooter>
             {moving ? (
               <Button
                 variant="primary"
@@ -3309,35 +3399,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const settingsRow = useMemo(() => (
     <>
           <div className="mt-1.5 flex items-center gap-1 [container-name:composer] [container-type:inline-size]">
-            {/* A plain button, not the toolbar's: that one speaks through a
-                tooltip and only works inside the bar that hosts one. */}
-            <Tooltip label="Attach an image or a file">
-              <Button
-                variant="ghost"
-                mode="icon"
-                size="sm"
-                aria-label="Attach an image or a file"
-                data-testid="attach-image"
-                radius="full" className="text-muted-foreground"
-                onClick={() => picker.current?.click()}
-              >
-                <Paperclip className="h-4 w-4" />
-              </Button>
-            </Tooltip>
-            <Tooltip label="Take a photo">
-              <Button
-                variant="ghost"
-                mode="icon"
-                size="sm"
-                aria-label="Take a photo"
-                data-testid="take-photo"
-                // A device that is held in the hand has a camera to point.
-                radius="full" className="hidden text-muted-foreground [@media(pointer:coarse)]:inline-flex"
-                onClick={() => camera.current?.click()}
-              >
-                <Camera className="h-4 w-4" />
-              </Button>
-            </Tooltip>
+            <AttachButton camera={camera} gallery={gallery} files={picker} />
             {/* Both act on THIS chat, and are kept in their own settings so the
                 next one opens on them too (§8.2.3). */}
             {chatId && <TaskWorkInChip sessionId={chatId} />}
@@ -3539,6 +3601,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 radius="full"
                 onClick={() => {
                   setSendError(null);
+                  motion.expect('stopped', chatId);
                   // A Stop that did not stop anything has to say so. It used to
                   // fail in silence: the rejection went nowhere, the chip went
                   // on spinning, and the only chat this ever happens in is one
@@ -3561,7 +3624,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             />
           </div>
     </>
-  ), [asleep, busy, cannotSend, chatId, fresh, host, pendingSends.length, steer, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
+  ), [motion, asleep, busy, cannotSend, chatId, fresh, host, pendingSends.length, steer, moreSettingsOpen, composer.collaborationModes, composer.efforts, composer.models, composer.permissionModes, effortDefaults, holdSteady, makeProviderDefault, newChatDefaults.autoApprove, setAutoApproveDefault, midTurn, modelDefaults, permissionDefaults, selectedModel, sessionAccounts, sessionProvider, sessionProfile, sessionProfileLabel, sessionStanding, submitSteady, switchAccount, view.collaborationMode, view.effort, view.menu.agentDefinitions, view.menu.configOptions, view.autoApprove, view.model, view.permissionMode, view.workers, accounts, providers, keepsDefaults, modelName, modelWords, needsModel, sessionInfo]);
 
   const mobileSettings = useMemo(() => (
     <>
@@ -3778,6 +3841,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
 
   const shell = (inner: React.ReactNode) => (
     <ChatModels.Provider value={composer.models}>
+    <ChatMotion.Provider value={motion}>
     <LiveTasksContext.Provider value={liveTasks}>
     <ComposerPrefillContext.Provider value={sessionId ? prefillComposer : null}>
     {/* The height is the shell's to give: this box fills what the bars left. */}
@@ -3810,6 +3874,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </div>
     </ComposerPrefillContext.Provider>
     </LiveTasksContext.Provider>
+    </ChatMotion.Provider>
     </ChatModels.Provider>
   );
 
@@ -3861,7 +3926,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       >
       <FileDropTarget
         className="flex min-h-0 min-w-0 flex-1 flex-col"
-        onFiles={(files) => void absorb(files)}
+        onFiles={(files) => void absorb(files, undefined, 'drop')}
         // Nothing to attach to while another program holds the chat: there is
         // no box on the screen to put a badge in.
         disabled={ownership.kind === 'elsewhere'}
@@ -3896,6 +3961,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           `display: none` costs nothing to keep, and the one number a hidden box
           may not keep — where the user was — is written down and put back. */}
       <div className={cn('relative flex min-h-0 flex-1 flex-col', diffInPlace && 'hidden')}>
+      <RefreshStatus active={!starting && view.catchingUp}>Catching up…</RefreshStatus>
       <div
         ref={paneRef}
         // The browser keeps a pane's place for it by moving the pane when
@@ -3905,6 +3971,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         // older messages arrive above them — so the browser's guess is disabled.
         className="w-full flex-1 overflow-y-auto [overflow-anchor:none]"
         data-testid="transcript"
+        data-transcript
         // One listener for every file chip in the conversation, wherever it was
         // drawn: in a message, in a command, or on a tool row's own line. A
         // chip that answers here never lets the click reach what it sits inside
@@ -3922,11 +3989,6 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {...paths.chips}
       >
         {paths.menu}
-        {!starting && view.catchingUp && (
-          <div role="status" className="sticky top-0 z-10 flex items-center justify-center gap-2 bg-background py-1 text-xs text-muted-foreground">
-            <Spinner /> Catching up…
-          </div>
-        )}
         {/* One box around the whole conversation, whose height is what says the
             conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the user watching
@@ -3938,11 +4000,12 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           </div>
         )}
         {startError && <p role="alert" className="text-sm text-destructive">{startError}</p>}
-        {!starting && view.loading && (
+        {!starting && loading && (
           <div
             data-testid="chat-loading"
             role="status"
-            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground"
+            // Most chats are drawn sooner than this, and say nothing.
+            className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted-foreground animate-in fade-in delay-200 fill-mode-backwards"
           >
             <Spinner />
             Loading conversation…
@@ -3951,13 +4014,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {/* Only when what is hidden is their own doing: a chat that has said
             nothing yet holds the machine's own start-up lines and nothing else,
             and the quiet start hides those for them (bw-aqpc). */}
-        {drawn.length === 0 && !view.loading && host?.empty}
-        {rows.length === 0 && hisDoing(view.items, offKinds) && (
+        {drawn.length === 0 && !loading && host?.empty}
+        {rows.length === 0 && hisDoing(transcript, offKinds) && (
           <NothingShowing hidden={view.items.length} onShowAll={() => changeKinds(EVERYTHING)} />
         )}
-        {!view.loading && paneMounted && (
+        {!loading && paneMounted && (
           <ChatAccount.Provider value={chatAccount}>
           <MessageRepliesContext.Provider value={replies}>
+          <AddImageContext.Provider value={addsImages}>
+          <ImageMenuArea>
           <DrawnTranscript
             /* Scroll anchors and pending history requests belong to one snapshot.
                Live updates and unchanged reconnects keep the same virtualizer. */
@@ -3975,6 +4040,8 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             toTheEnd={toTheEnd}
             stand={stand}
           />
+          </ImageMenuArea>
+          </AddImageContext.Provider>
           </MessageRepliesContext.Provider>
           </ChatAccount.Provider>
         )}
@@ -3987,7 +4054,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             has not heard from reads as the blank one, whose word is
             "Starting" — a second spinner under the loading line (bw-721t.1). */}
         {fresh && pendingSends.length > 0 && <Spinner size="xs" label="Starting…" />}
-        {atWork && !starting && !view.loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
+        {atWork && !starting && !loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
         </div>
       </div>
       {/* The way back floats over the conversation's own bottom corner, the way
@@ -3999,7 +4066,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           rather than the window, so the button sits at the text's own right
           edge on a wide screen, and passes clicks through everywhere else. */}
       <div className="pointer-events-none absolute inset-y-0 left-1/2 w-full max-w-[110ch] -translate-x-1/2">
-        <BackToNow missed={missed} shown={!atTheEnd} onClick={() => toTheEnd('smooth')} />
+        <BackToNow missed={missed} shown={!atTheEnd} onClick={() => toTheEnd(motionAllowed() ? 'smooth' : 'auto')} />
       </div>
       </div>
       </SplitPaths.Provider>
@@ -4019,7 +4086,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             something they can still do. */}
         {/* Whatever in this chat needs the user, pinned by its importance
             above everything else here (waiting-bar.tsx). */}
-        <WaitingBar items={waitingHere} tasks={liveTasks} />
+        <WaitingBar items={waitingHere} tasks={liveTasks} ready={waitingLoaded && !waitingError} />
         {queuedList}
         {/* Nothing can run in a folder that has been removed: the way to bring it back
             stands where the box was, as it does in the Git tab. */}
@@ -4038,10 +4105,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             disk={disk}
             attached={attached}
             setAttached={setAttached}
-            onLook={setLooking}
             steerError={steerError}
             sendError={sendError}
             picker={picker}
+            gallery={gallery}
             camera={camera}
             typing={typing}
             absorb={absorbSteady}
@@ -4104,6 +4171,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       )}
       </div>
 
+      <AddImageContext.Provider value={addsImages}>
       {looking && <AttachmentViewer image={looking.image} set={looking.set} onClose={() => setLookingAt(null)} />}
       {/* Read from the row as it stands right now, never from what was clicked:
           an agent opened while it works goes on working, and its clock, its
@@ -4119,6 +4187,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           onClose={() => setOpenAgent(null)}
         />
       )}
+      </AddImageContext.Provider>
     </div>,
   );
 }

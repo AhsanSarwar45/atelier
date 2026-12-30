@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { ArrowLeft, Check, CircleHelp, Eye, FileDown, Pencil, Pin, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/components/ui/collapsible';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -430,17 +430,21 @@ export function SharedLibrary({ projectPath, projectInstructions, category, onCa
         {answer && <><p className="break-all text-xs text-t-muted">Revision {answer.resolved.revision}</p><Panel asChild inset="none" className="max-h-[60vh] overflow-auto p-4"><pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{answer.guidance}</pre></Panel></>}
       </DialogContent>
     </Dialog>
-    <AlertDialog open={!!deleting} onOpenChange={open => { if (!open && !saving) setDeleting(undefined); }}>
-      <AlertDialogContent>
-        <AlertDialogTitle>Delete {deleting?.row.item.name}?</AlertDialogTitle>
-        <AlertDialogDescription>
-          {projectPath ? 'It will be removed from this project.' : 'It will be removed from all projects.'}
-          {deleting?.row.folder_source ? <><span className="mt-2 block">The skill folder will be moved to the archive.</span><span className="mt-2 block break-all font-mono text-xs">{deleting.source ?? deleting.row.folder_source}</span>{deleting.files !== undefined && <span className="mt-1 block">{deleting.files} files</span>}</> : <span className="mt-2 block">This can’t be undone.</span>}
-        </AlertDialogDescription>
-        {deleteError && <div role="alert" className="text-sm text-danger"><p>{deleteError}</p><Button variant="ghost" disabled={saving} onClick={() => { setDeleting(undefined); void load(); }}>Reload settings</Button></div>}
-        <AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><Button variant="destructive" disabled={saving || !!deleteError || (!!deleting?.row.folder_source && !deleting.revision)} onClick={() => void deleteItem()}>{saving ? 'Deleting…' : `Delete ${deleting?.row.item.kind === 'skill' ? deleting.row.item.automatic ? 'skill' : 'command' : deleting?.row.item.kind === 'output_style' ? 'output style' : 'instruction'}`}</Button></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={!!deleting}
+      onOpenChange={() => setDeleting(undefined)}
+      title={`Delete ${deleting?.row.item.name}?`}
+      description={<>
+        {projectPath ? 'It will be removed from this project.' : 'It will be removed from all projects.'}
+        {deleting?.row.folder_source ? <><span className="mt-2 block">The skill folder will be moved to the archive.</span><span className="mt-2 block break-all font-mono text-xs">{deleting.source ?? deleting.row.folder_source}</span>{deleting.files !== undefined && <span className="mt-1 block">{deleting.files} files</span>}</> : <span className="mt-2 block">This can’t be undone.</span>}
+      </>}
+      error={deleteError && <><p>{deleteError}</p><Button variant="ghost" disabled={saving} onClick={() => { setDeleting(undefined); void load(); }}>Reload settings</Button></>}
+      action={saving ? 'Deleting…' : `Delete ${deleting?.row.item.kind === 'skill' ? deleting.row.item.automatic ? 'skill' : 'command' : deleting?.row.item.kind === 'output_style' ? 'output style' : 'instruction'}`}
+      busy={saving}
+      disabled={!!deleteError || (!!deleting?.row.folder_source && !deleting.revision)}
+      keepOpen
+      onConfirm={() => void deleteItem()}
+    />
   </div>;
 }
 

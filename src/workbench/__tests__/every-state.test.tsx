@@ -123,10 +123,10 @@ describe('a chat of ours, nobody else in it', () => {
     // `Starting 0s` under a blank chat and `Resuming 6s` on the row beside
     // it, counting from the moment the chat came into being.
     const read = chatState({ state: 'starting', label: '', since: BEGAN, spokenIn: false });
-    expect(read.word).toBe('Ready');
+    expect(read.word).toBe('Starting');
     expect(read.working).toBe(false);
     expect(read.since, 'the row left a clock running').toBeNull();
-    expect(mark(read)).toEqual({ word: 'Ready', moving: false });
+    expect(mark(read)).toEqual({ word: 'Starting', moving: false });
     expect(body(read), 'the foot of the chat drew a turn that was never in flight').toBeNull();
   });
 

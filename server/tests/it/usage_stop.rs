@@ -118,6 +118,7 @@ impl Fixture {
 
 fn fixture() -> Fixture {
     let directory = tempfile::tempdir().unwrap();
+    crate::database_fixture::seed_workbench(directory.path());
     let database = ChatDb::open(&directory.path().join("workbench.db")).unwrap();
     let paths = RegistryPaths {
         home: directory.path().to_path_buf(),
@@ -302,10 +303,11 @@ async fn a_new_chat_on_a_stopped_account_is_made_without_its_agent() {
         "the brief it was started with was lost: {waiting:?}"
     );
 
-    // Starting a chat goes straight to it: reading it must not put it to sleep.
+    // Starting a chat goes straight to it: reading it starts nothing.
     let open = command(CommandKind::SessionOpen, json!({"sessionId": "held"}));
     let opened = fixture.registry.execute(&open).await.unwrap();
-    assert_ne!(opened["state"], "dormant", "the new chat went to sleep when it was opened: {opened}");
+    assert_eq!(opened["state"], "dormant", "a chat without an agent is closed: {opened}");
+    assert!(!fixture.registry.has_driver("held").await, "opening the chat started the stopped account's agent");
 
     let refused = send(&fixture, "held", "go").await.expect_err("a message started a stopped account's agent");
     assert!(refused.contains("80%"), "the refusal does not say why: {refused}");

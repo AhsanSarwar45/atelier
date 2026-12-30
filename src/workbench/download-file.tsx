@@ -7,6 +7,19 @@ import { toast } from '@/hooks/use-toast';
 import { fs, request } from '@/lib/api';
 import { tellAndroidApp } from '@/workbench/android-app';
 
+/** Hands the browser something the page holds, to keep as a download. */
+export function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Keep the blob alive until the browser has accepted the download.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Read the original bytes, including binary files and text beyond the preview limit. */
 async function downloadFile(path: string): Promise<void> {
   const url = `/api/fs/media?path=${encodeURIComponent(path)}`;
@@ -19,15 +32,7 @@ async function downloadFile(path: string): Promise<void> {
     // its size through the user before treating that refusal as empty bytes.
     const empty = response.status === 416 && (await fs.read(path)).size === 0;
     if (!response.ok && !empty) throw new Error(await response.text());
-    const blob = URL.createObjectURL(empty ? new Blob([]) : await response.blob());
-    const link = document.createElement('a');
-    link.href = blob;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    // Keep the blob alive until the browser has accepted the download.
-    window.setTimeout(() => URL.revokeObjectURL(blob), 60_000);
+    saveBlob(empty ? new Blob([]) : await response.blob(), name);
   } catch (error) {
     toast({
       title: "Couldn't download file. Try again.",

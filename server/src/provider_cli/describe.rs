@@ -40,6 +40,7 @@ async fn described(cli: &'static dyn CliAdapter) -> Value {
         "icon": about.icon,
         "hue": about.hue,
         "badge": about.badge,
+        "modelToStart": cli.models().one_to_start(),
         "aliases": about.aliases,
         "startMode": cli.modes().start,
         "modes": cli.modes().known,

@@ -5,15 +5,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Slot } from '@radix-ui/react-slot';
 import { FolderGit2, RefreshCw, X } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Overlay, overlayPanel } from '@/components/ui/overlay';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request, type Worktree } from '@/lib/api';
@@ -152,27 +145,24 @@ export function WorktreeBadge({ sessionId, projectPath, cwd, onMoved, children }
         </div>
       </div>
     </Overlay>}
-    <AlertDialog open={deleting !== null} onOpenChange={open => { if (!open && !busy) setDeleting(null); }}>
-      {deleting && <AlertDialogContent className="w-[90vw] gap-3 sm:max-w-md" data-testid="worktree-delete-confirm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete worktree {deleting.name}?</AlertDialogTitle>
-          <AlertDialogDescription className="break-words">
-            The folder is removed. Its branch{deleting.branch ? ` ${deleting.branch}` : ''} is kept.
-            {deleting.dirty && <> Its uncommitted changes will be lost.</>}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {deleting.chats.length > 0 && <div className="text-sm">
+    <ConfirmDialog
+      open={deleting !== null}
+      onOpenChange={() => setDeleting(null)}
+      title={`Delete worktree ${deleting?.name}?`}
+      description={`The folder is removed. Its branch${deleting?.branch ? ` ${deleting.branch}` : ''} is kept.${deleting?.dirty ? ' Its uncommitted changes will be lost.' : ''}`}
+      error={error}
+      action={deleting?.dirty ? 'Delete anyway' : 'Delete worktree'}
+      busy={busy}
+      keepOpen
+      testIds={{ dialog: 'worktree-delete-confirm' }}
+      onConfirm={() => deleting && remove(deleting, deleting.dirty)}
+    >
+      {deleting && deleting.chats.length > 0 && (
+        <div className="text-sm">
           <p className="text-muted-foreground">These chats move to the project folder:</p>
-          <ul className="mt-1 list-disc pl-5">{deleting.chats.map(chat => <li key={chat.sessionId}>{chatTitle(chat)}</li>)}</ul>
-        </div>}
-        {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
-        <AlertDialogFooter className="gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
-          <Button variant="destructive" disabled={busy} onClick={() => remove(deleting, deleting.dirty)}>
-            {deleting.dirty ? 'Delete anyway' : 'Delete worktree'}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>}
-    </AlertDialog>
+          <ul className="mt-1 list-disc pl-5">{deleting.chats.map((chat) => <li key={chat.sessionId}>{chatTitle(chat)}</li>)}</ul>
+        </div>
+      )}
+    </ConfirmDialog>
   </>;
 }

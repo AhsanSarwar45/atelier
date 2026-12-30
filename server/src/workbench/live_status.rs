@@ -4,12 +4,12 @@
 //! chat that has an agent, from before the agent starts until its process has
 //! ended: the holder of the chat's place (`registry/place.rs`) keeps a
 //! [`Lease`], and the entry goes when the lease does, however the agent ended.
-//! So a chat with no entry has no process, and its status is [`resting`],
-//! worked out from the chat itself.
+//! So a chat with no entry has no process, and it is [`CLOSED`]. Nothing saved
+//! of a chat is asked, so nothing saved can say otherwise.
 //!
 //! What the last turn came to is history, kept with the chat's notices
 //! (`session_notice.since_state`), and no status is ever read from it.
-use super::{model_rows, protocol::Event, store::Session};
+use super::protocol::Event;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -23,6 +23,9 @@ const STARTING: (&str, &str) = ("starting", "Starting");
 
 /// The status of an open chat whose agent has nothing to do.
 pub const READY: (&str, &str) = ("idle", "Ready");
+
+/// The status of every chat that has no agent, one that never had any included.
+pub const CLOSED: (&str, &str) = ("dormant", "Closed");
 
 #[derive(Clone, Debug)]
 struct Entry {
@@ -192,18 +195,6 @@ impl Live {
 
 fn label(event: &Value) -> &str {
     event["label"].as_str().unwrap_or_default()
-}
-
-/// The status of a chat that has no agent: closed, unless there is no agent
-/// yet because the chat was only just made or waits for the user to choose its
-/// model.
-pub fn resting(session: &Session) -> (&'static str, &'static str) {
-    let never_started = session.external_id.is_none() && session.last_spoke_at.is_none();
-    if never_started || model_rows::waits_for_one(session) {
-        READY
-    } else {
-        ("dormant", "Closed")
-    }
 }
 
 #[cfg(test)]

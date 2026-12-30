@@ -8,7 +8,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useHandheldScreen } from '@/lib/screen-width';
@@ -54,6 +54,7 @@ const at = (path: string, search: string) => (search ? `${path}?${search}` : pat
 function Window({ onCover }: { /** Told whether an open video hides the page of Atelier below it. */ onCover: (covers: boolean) => void }) {
   const search = useSearchParams().toString();
   const path = usePathname();
+  const router = useRouter();
   const onLists = path === LISTS;
   const onVideo = path === VIDEO;
   const phone = useHandheldScreen();
@@ -125,6 +126,8 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
     if (steps > 0) window.history.go(-steps);
     else window.history.replaceState(null, '', at(LISTS, lists.current));
   });
+  /** In place of the open video, so that Back from the videos is the page it was opened over. */
+  const toVideos = useSteadyCallback(() => router.replace(at(LISTS, lists.current)));
   const expand = useSteadyCallback(() => {
     // The entry is for Back, which brings the video down.
     window.history.pushState(null, '', onLists ? `${VIDEO}?${kept}` : undefined);
@@ -166,7 +169,7 @@ function Window({ onCover }: { /** Told whether an open video hides the page of 
       {video !== null && (
         <InFront.Provider value={onVideo}>
           <div className="contents" onClickCapture={follow}>
-            <VideoPage params={params} phone={phone} mini={mini} moving={moving} floats={floats} onMoving={setMoving} onAddress={change} onShow={show} onOpen={setKept} onStarted={start} onMinimise={minimise} onExpand={expand} onRoom={setRoom} onClose={close} />
+            <VideoPage params={params} phone={phone} mini={mini} moving={moving} floats={floats} onMoving={setMoving} onAddress={change} onShow={show} onOpen={setKept} onStarted={start} onMinimise={minimise} onVideos={over ? toVideos : null} onExpand={expand} onRoom={setRoom} onClose={close} />
           </div>
         </InFront.Provider>
       )}

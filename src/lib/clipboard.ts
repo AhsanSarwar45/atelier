@@ -15,7 +15,12 @@
  * neither a secure page nor a click.
  */
 
+import { createElement } from 'react';
+
+import { Check } from 'lucide-react';
+
 import { toast } from '@/hooks/use-toast';
+import { accent } from '@/lib/interaction-motion';
 import { copyWithAndroidApp } from '@/workbench/android-app';
 
 /** Put `text` on the clipboard. Resolves to whether the browser took it. */
@@ -107,17 +112,24 @@ function copyByCommand(text: string, html?: string): boolean {
   return copied;
 }
 
-/** Copy, and say so, since nothing on screen moves; or say the browser refused. */
+function copiedIcon() {
+  return createElement(Check, {
+    className: 'size-4 text-success',
+    ref: (icon: SVGSVGElement | null) => { accent(icon, 'copy'); },
+  });
+}
+
+/** Show the check only when the clipboard has accepted the copy. */
 export function copyAndSay(text: string, said: string): void {
   void copyText(text).then((copied) => {
-    toast(copied ? { title: said } : COPY_REFUSED);
+    toast(copied ? { title: said, icon: copiedIcon() } : COPY_REFUSED);
   });
 }
 
 /** `copyAndSay`, with the HTML a rich paste takes. */
 export function copyRichAndSay(text: string, html: string, said: string): void {
   void copyRich(text, html).then((copied) => {
-    toast(copied ? { title: said } : COPY_REFUSED);
+    toast(copied ? { title: said, icon: copiedIcon() } : COPY_REFUSED);
   });
 }
 

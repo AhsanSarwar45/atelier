@@ -65,6 +65,7 @@ import { referenceBadgeElement, type Reference } from '@/components/reference-ba
 import { badgeElement } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
+import { motionAllowed, motionDuration, reveal } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { opens as opensIt } from '@/workbench/attachment-look';
 import { ExternalChange } from '@/workbench/code-editor';
@@ -73,10 +74,31 @@ import { drawnMarks } from '@/workbench/drawn-marks';
 import type { DescribeReference } from '@/workbench/reference-names';
 import { findAtelierReferences, findReferences, referenceForPaste, referenceLabel, type Reference as FileReference } from '@/workbench/references';
 
-/** What the chat holds this box by: the one thing it ever asks of it. */
+type Insertion = 'quote' | 'edit-prompt' | 'edit-queued' | 'recall';
+
+// Restored messages start on a new line. Only animate visible lines owned by
+// this insertion, never text the user already had in the editor.
+function showInsertion(editor: EditorView, start: number, action: Insertion) {
+  if (!motionAllowed()) return;
+  const x = action === 'recall' ? 36 : 0;
+  const y = action === 'edit-prompt' ? 6 : action === 'edit-queued' ? -30 : -24;
+  const duration = action === 'edit-prompt' ? motionDuration.feedback : motionDuration.move;
+  if (!start) return reveal(editor.contentDOM, action, x, y, duration);
+  const { doc } = editor.state;
+  const from = doc.lineAt(Math.max(start, editor.viewport.from)).number;
+  const end = Math.min(from + 9, doc.lineAt(editor.viewport.to).number);
+  for (let n = from; n <= end; n++) {
+    const { node } = editor.domAtPos(doc.line(n).from);
+    const element = node instanceof Element ? node : node.parentElement;
+    reveal(element?.closest('.cm-line'), action, x, y, duration);
+  }
+}
+
+/** The imperative actions available to the chat. */
 export interface ComposerHandle {
   focus(): void;
   cursor(): number;
+  expectInsertion(text: string, action: Insertion): void;
 }
 
 /**
@@ -360,7 +382,7 @@ export interface ComposerEditorProps {
   /** Every modifier the chat's reading needs: Enter holds, Cmd/Ctrl+Enter pushes. */
   onKey: (event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => boolean;
   /** Files arriving by paste or by drop; both are the chat's to absorb. */
-  onFiles: (files: File[], at: number) => void;
+  onFiles: (files: File[], at: number, source: 'paste' | 'drop') => void;
   images?: DraftImage[];
   onOpenImage?: (image: DraftImage) => void;
   placeholder?: string;
@@ -402,6 +424,7 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   const host = useRef<HTMLDivElement | null>(null);
   const icons = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
+  const insertion = useRef<{ text: string; action: Insertion }>();
 
   // Read through refs so that a parent which rebuilds its handlers every
   // keystroke — this one does, because the `/` menu is recomputed as they type —
@@ -495,12 +518,13 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
               });
               return true;
             }
-            filed.current(Array.from(event.clipboardData?.files ?? []), editorView.state.selection.main.head);
+            filed.current(Array.from(event.clipboardData?.files ?? []), editorView.state.selection.main.head, 'paste');
             return false;
           },
           drop: (event, editorView) => {
             event.preventDefault();
-            filed.current(Array.from(event.dataTransfer?.files ?? []), editorView.posAtCoords({ x: event.clientX, y: event.clientY }) ?? editorView.state.selection.main.head);
+            const at = editorView.posAtCoords({ x: event.clientX, y: event.clientY }) ?? editorView.state.selection.main.head;
+            filed.current(Array.from(event.dataTransfer?.files ?? []), at, 'drop');
             return true;
           },
         }),
@@ -523,17 +547,23 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
   // not come back out as something they typed.
   useEffect(() => {
     const editor = view.current;
+    const pending = insertion.current;
+    insertion.current = undefined;
     if (!editor || editor.state.doc.toString() === value) return;
     editor.dispatch({
       changes: { from: 0, to: editor.state.doc.length, insert: value },
       selection: { anchor: value.length },
       annotations: ExternalChange.of(true),
     });
+    if (pending?.text && value.endsWith(pending.text)) {
+      showInsertion(editor, value.length - pending.text.length, pending.action);
+    }
   }, [value]);
 
   useEffect(() => { view.current?.dispatch({ effects: RefreshImages.of() }); }, [images, describe, isReal]);
 
   useImperativeHandle(ref, () => ({
+    expectInsertion: (text, action) => { insertion.current = { text, action }; },
     focus: () => view.current?.focus(),
     cursor: () => view.current?.state.selection.main.head ?? value.length,
   }), [value]);
@@ -569,11 +599,11 @@ export const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(fu
             onChange(value.slice(0, box.selectionStart) + insert + value.slice(box.selectionEnd));
             return;
           }
-          onFiles(Array.from(e.clipboardData.files), value.length);
+          onFiles(Array.from(e.clipboardData.files), value.length, 'paste');
         }}
         onDrop={(e) => {
           e.preventDefault();
-          onFiles(Array.from(e.dataTransfer.files), value.length);
+          onFiles(Array.from(e.dataTransfer.files), value.length, 'drop');
         }}
         className="sr-only"
       />
@@ -612,10 +642,12 @@ export function ComposerFrame({
 
 /** The round send button at the end of a message input's row. */
 export function SendButton({
+  motionRef,
   testId = 'send-button',
   disabled,
   onClick,
 }: {
+  motionRef?: React.Ref<HTMLButtonElement>;
   testId?: string;
   disabled: boolean;
   onClick: () => void;
@@ -625,6 +657,7 @@ export function SendButton({
       variant="primary"
       mode="icon"
       size="sm"
+      ref={motionRef}
       aria-label="Send"
       data-testid={testId}
       radius="full"

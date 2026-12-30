@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,9 +23,9 @@ import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,10 +35,12 @@ import org.json.JSONObject
 /** The app's window: the current server's page, which stays loaded while the app runs. */
 class MainActivity : Activity(), ServerPage.Owner {
     private lateinit var servers: SavedServers
+    /** All of the window, under Android's bars too. */
     private lateinit var frame: FrameLayout
-    /** The page, and the camera below or beside it while it is open. */
-    private lateinit var split: LinearLayout
+    /** What is between the bars: the page. */
+    private lateinit var content: FrameLayout
     private lateinit var video: FloatingVideo
+    private val update = AppUpdate(this) { page?.tell(it) }
     private var page: ServerPage? = null
     /** What the app was opened with, until the window is in front. */
     private var opened: Intent? = null
@@ -50,6 +53,7 @@ class MainActivity : Activity(), ServerPage.Owner {
     private var fullScreen: Pair<View, WebChromeClient.CustomViewCallback>? = null
     private var chosenFiles: ValueCallback<Array<Uri>>? = null
     private var camera: CameraPanel? = null
+    private var bars = Insets.NONE
     /** Whether Android would explain its question about the camera, which it does after the first refusal. */
     private var explains = false
     private var keyboard = false
@@ -57,15 +61,21 @@ class MainActivity : Activity(), ServerPage.Owner {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         servers = SavedServers.of(this)
-        split = LinearLayout(this).apply { orientation = along(resources.configuration) }
-        frame = FrameLayout(this).apply { addView(split, FILLS) }
+        content = FrameLayout(this)
+        frame = FrameLayout(this).apply { addView(content, FILLS) }
         video = FloatingVideo(this) { page?.tell(JSONObject().put("type", "playback").put("play", it)) }
         setContentView(frame)
-        // The page sits between the bars and above the keyboard.
+        // The page sits between the bars and above the keyboard. The camera goes
+        // under the bar at the bottom, so the window draws there.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
-            val taken = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            if (fullScreen == null) view.setPadding(taken.left, taken.top, taken.right, taken.bottom) else view.setPadding(0, 0, 0, 0)
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = getColor(android.R.color.transparent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+            bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val taken = Insets.max(bars, insets.getInsets(WindowInsetsCompat.Type.ime()))
+            content.setPadding(taken.left, taken.top, taken.right, taken.bottom)
+            camera?.avoid(bars)
             // The keyboard takes the place of the camera.
             val typing = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (typing && !keyboard) closeCamera()
@@ -97,10 +107,12 @@ class MainActivity : Activity(), ServerPage.Owner {
         show(opened)
         opened = null
         tellStatus()
+        update.resume()
     }
 
     override fun onPause() {
         inFront = false
+        update.pause()
         pageOnScreen = null
         super.onPause()
     }
@@ -141,7 +153,7 @@ class MainActivity : Activity(), ServerPage.Owner {
         } else {
             remove(shown)
             page = ServerPage(this, server, this).also {
-                split.addView(it.view, 0, HALF)
+                content.addView(it.view, FILLS)
                 it.load(if (owner != null) asked else if (side != null) servers.lastPage(server, side) else servers.lastPage(server))
             }
         }
@@ -152,7 +164,7 @@ class MainActivity : Activity(), ServerPage.Owner {
         unfill()
         closeCamera()
         video.end()
-        split.removeAllViews()
+        content.removeAllViews()
         shown?.close()
     }
 
@@ -213,10 +225,13 @@ class MainActivity : Activity(), ServerPage.Owner {
         }
     }
 
+    override fun update(url: String) = update.start(url)
+
     override fun said(message: JSONObject) {
         when (message.optString("type")) {
             "status" -> tellStatus()
             "video" -> video.tell(message, fullScreen?.first ?: page?.view)
+            "photo" -> showPlace(page?.view?.let(message::placeInWindow))
             "sift" -> SiftActivity.enable(this, message.getBoolean("enabled"))
             "left" -> page?.server?.let { server ->
                 Side.of(message.getString("side"))?.let { servers.leave(server, it, ServerAddress.page(server, message.getString("href"))) }
@@ -302,6 +317,7 @@ class MainActivity : Activity(), ServerPage.Owner {
     // Files and photos.
 
     override fun chooseFiles(files: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+        closeCamera()
         chose(null)
         chosenFiles = files
         if (params.isCaptureEnabled && packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
@@ -347,24 +363,33 @@ class MainActivity : Activity(), ServerPage.Owner {
             return open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         WindowInsetsControllerCompat(window, frame).hide(WindowInsetsCompat.Type.ime())
-        camera = CameraPanel(this, ::closeCamera).also { split.addView(it, HALF) }
+        val panel = CameraPanel(this, ::photographed)
+        camera = panel
+        panel.avoid(bars)
+        frame.addView(panel, FILLS)
     }
 
-    private fun closeCamera(photo: Uri? = null) {
+    /** Gives the page the photo, which stays in view until the page says where its thumbnail is. */
+    private fun photographed(photo: Uri?) {
+        if (photo == null) return closeCamera(slides = true)
+        val panel = camera
+        chose(listOf(photo))
+        frame.postDelayed({ if (camera === panel) closeCamera(slides = true) }, PAGE_ANSWERS_WITHIN)
+    }
+
+    /** `thumbnail` is null when the page did not attach the photo. */
+    private fun showPlace(thumbnail: Rect?) {
+        val panel = camera?.takeIf(CameraPanel::hasPhoto) ?: return
+        if (thumbnail == null) return closeCamera(slides = true)
+        camera = null
+        panel.shrink(thumbnail)
+    }
+
+    private fun closeCamera(slides: Boolean = false) {
         val panel = camera ?: return
         camera = null
-        panel.close()
-        split.removeView(panel)
-        chose(photo?.let { listOf(it) })
-    }
-
-    /** The camera is below the page, or beside it where there is little height. */
-    private fun along(configuration: Configuration) =
-        if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-
-    override fun onConfigurationChanged(configuration: Configuration) {
-        super.onConfigurationChanged(configuration)
-        split.orientation = along(configuration)
+        panel.close(slides)
+        chose(null)
     }
 
     // The video that floats over other apps.
@@ -420,7 +445,7 @@ class MainActivity : Activity(), ServerPage.Owner {
     private fun goBack() {
         val view = page?.view
         when {
-            camera != null -> closeCamera()
+            camera != null -> closeCamera(slides = true)
             fullScreen != null -> unfill()
             view?.canGoBack() == true -> view.goBack()
             !video.enter() -> moveTaskToBack(true)
@@ -440,8 +465,8 @@ class MainActivity : Activity(), ServerPage.Owner {
         private const val SET_UP = 3
         private const val CAMERA = 4
         private val FILLS get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        /** Of the page and the camera each. The page alone has all of it. */
-        private val HALF get() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        /** A page of an older server does not say where a photo's thumbnail is. */
+        private const val PAGE_ANSWERS_WITHIN = 3000L
         /** Links that lead nowhere outside the page, or into the phone's own files. */
         private val STAYS = setOf(null, "about", "blob", "content", "data", "file", "intent", "javascript")
     }

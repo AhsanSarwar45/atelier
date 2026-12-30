@@ -173,6 +173,9 @@ test.describe('the Android app', () => {
     const file = await request.get('/atelier.apk');
     expect(file.headers()['content-type']).toBe('application/vnd.android.package-archive');
     expect((await file.body()).subarray(0, 2).toString()).toBe('PK');
+    // The app shows the progress of its update by the size.
+    const whole = await request.get('/atelier.apk', { headers: { 'accept-encoding': 'identity' } });
+    expect(whole.headers()['content-length']).toBe(String((await whole.body()).length));
 
     const phone = await browser.newContext({ baseURL, viewport: PHONE, userAgent: ANDROID });
     const page = await phone.newPage();

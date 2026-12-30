@@ -35,6 +35,7 @@ import { Bot, Clock, Coins, Cpu, Eye, Gauge, SendToBack, Square, Terminal, Workf
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
+import { animateAction, useMotionChange } from '@/lib/interaction-motion';
 import { AgentCard, CardAction, CardActions, CardStat, GroupedCardList, groupLabel } from '@/workbench/agent-card';
 import { subagentState } from '@/workbench/chat-state';
 import { forHowLong } from '@/workbench/elapsed';
@@ -484,6 +485,19 @@ function SubagentPanelContents({ agents, finishedAgentCount, items, sessionId, c
     if (showingFinished && !loaded && !loading && !error && (finishedAgentCount ?? 0) > 0) void load();
   }, [showingFinished, loaded, loading, error, finishedAgentCount, load]);
   const running = agents.filter(a => !isOver(a.state));
+  const marker = useRef<SVGSVGElement>(null);
+  useMotionChange(sessionId, agents, previous => {
+    // History may load a page of completed agents. Only a live agent that
+    // just finished belongs in the transition to the completed group.
+    const active = new Set(previous.filter(a => !isOver(a.state)).map(a => a.id));
+    if (!agents.some(a => a.state === 'done' && active.has(a.id))) return;
+    animateAction(marker.current, 'subagent-complete', [
+      { translate: '-54px -32px', opacity: 0, scale: '1.25' },
+      { translate: '-22px -26px', opacity: 1, offset: .34 },
+      { translate: '0 0', opacity: 1, scale: '1', offset: .78 },
+      { translate: '0 0', opacity: 0, scale: '.75' },
+    ], 510);
+  });
   const liveFinished = agents.filter(a => isOver(a.state));
   const finishedCount = (finishedAgentCount ?? 0) + liveFinished.length;
   // A live completion wins over a historical page, including when they race.
@@ -514,6 +528,7 @@ function SubagentPanelContents({ agents, finishedAgentCount, items, sessionId, c
     >
       <GroupedCardList
         live={running}
+        finishedMarker={<Bot ref={marker} aria-hidden className="pointer-events-none size-4 shrink-0 text-success opacity-0" />}
         finished={finished}
         finishedCount={finishedCount}
         keyOf={(row) => row.id}

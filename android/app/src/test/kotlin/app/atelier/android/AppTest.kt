@@ -4,12 +4,22 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.Manifest
 import android.content.ClipboardManager
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.RectF
 import android.content.Context
 import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import android.net.Uri
+import android.os.Looper
+import android.util.Size
 import android.widget.EditText
 import android.widget.TextView
 import android.view.ActionMode
@@ -19,20 +29,29 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.robolectric.shadows.StreamConfigurationMapBuilder
 import java.io.File
 import java.net.ServerSocket
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
@@ -42,11 +61,19 @@ import kotlin.concurrent.thread
  * socket that answers as Atelier does.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val servers = SavedServers.of(context)
     private val shown get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
         .filter { it.flags and Notification.FLAG_ONGOING_EVENT == 0 }
+
+    /** It keeps the folders it shares for as long as the process runs, and every test has new ones. */
+    @Before
+    fun `forget the folders of the test before`() {
+        val shared = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+        shared.clear()
+    }
 
     private fun texts(view: View): List<String> = when (view) {
         is TextView -> listOf(view.text.toString())
@@ -128,9 +155,9 @@ class AppTest {
     }
 
     /** The app at the page of a server, and what the page is answered when it asks for a photo. */
-    private inner class Opened {
+    private inner class Opened(server: String = "http://my-pc.local:3008") {
         val window = Robolectric.buildActivity(MainActivity::class.java).also {
-            servers.connect("http://my-pc.local:3008")
+            servers.connect(server)
             servers.askedForNotifications = true
         }.setup()
         val activity: MainActivity = window.get()
@@ -256,7 +283,9 @@ class AppTest {
     fun `the page is tapped where it asks to be`() {
         val app = Opened()
         val page = find(app.activity.window.decorView, PageView::class.java)!!
-        page.layout(0, 0, 400, 800)
+        // A simulated web view does not take a size from its layout.
+        page.right = 400
+        page.bottom = 800
         val touches = mutableListOf<Triple<Int, Float, Float>>()
         page.setOnTouchListener { _, event -> touches.add(Triple(event.actionMasked, event.x, event.y)) }
         app.tell("type" to "tap", "x" to 0.25, "y" to 0.5)
@@ -277,28 +306,68 @@ class AppTest {
         assertEquals("**plain**", clipboard.primaryClip!!.getItemAt(0).text.toString())
     }
 
-    private fun phoneWithCamera() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+    private fun phoneWithCamera() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        val camera = ShadowCameraCharacteristics.newCameraCharacteristics()
+        shadowOf(camera).run {
+            set(CameraCharacteristics.LENS_FACING, CameraMetadata.LENS_FACING_BACK)
+            set(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES, intArrayOf(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE))
+            set(CameraCharacteristics.SENSOR_ORIENTATION, 90)
+            set(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE, Rect(0, 0, 640, 480))
+            set(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL, CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY)
+            set(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP, StreamConfigurationMapBuilder.newBuilder().addOutputSize(Size(640, 480)).build())
+        }
+        shadowOf(context.getSystemService(CameraManager::class.java)).addCamera("0", camera)
+    }
 
+    /** Lets everything that moves arrive, and gives the window the size of a phone. */
+    private fun Opened.settle(width: Int = 1080, height: Int = 2000) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        val exactly = { size: Int -> View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY) }
+        activity.window.decorView.run { measure(exactly(width), exactly(height)); layout(0, 0, width, height) }
+    }
+
+    /** One test, because CameraX keeps the cameras of the first test that opens it. */
     @Test
-    fun `the camera shares the window with the page until it is closed`() {
+    fun `the camera asks for access once, and is a sheet over the page until it is closed`() {
         phoneWithCamera()
-        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.CAMERA)
         val app = Opened()
         app.askForPhoto()
+        assertNull(app.camera)
+        val asked = shadowOf(app.activity).lastRequestedPermission
+        assertEquals(listOf(Manifest.permission.CAMERA), asked.requestedPermissions.toList())
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.CAMERA)
+        app.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED))
+        assertNotNull(app.camera)
+
         val page = find(app.activity.window.decorView, android.webkit.WebView::class.java)!!
-        app.activity.window.decorView.run { measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)); layout(0, 0, 1080, 2000) }
-        assertEquals("the camera is not half as high as the window", 1000, app.camera!!.height)
-        assertEquals("the camera is not below the page", listOf(page, app.camera), (page.parent as ViewGroup).let { all -> List(all.childCount, all::getChildAt) })
+        app.settle()
+        val sheet = app.camera!!.findViewById<View>(R.id.camera_sheet)
+        assertEquals("the sheet is not at the bottom of the window", listOf(0, 800, 1080, 2000), sheet.run { listOf(left, top, right, bottom) })
+        assertEquals("the sheet did not arrive", 0f, sheet.translationY)
+        assertTrue("the sheet has no rounded corners", sheet.clipToOutline)
+        assertEquals("the page gave up its room", 2000, (page.parent as View).height)
         assertTrue("nothing is answered yet", app.answers.isEmpty())
 
+        app.settle(2000, 1080)
+        assertEquals("the sheet is not at the right where there is little height", listOf(1000, 0, 2000, 1080), sheet.run { listOf(left, top, right, bottom) })
+
         app.camera!!.findViewById<View>(R.id.close).performClick()
-        assertNull(app.camera)
         assertEquals("the page was not told that there is no photo", listOf(null), app.answers)
+        app.settle()
+        assertNull(app.camera)
+
+        app.askForPhoto()
+        app.settle()
+        app.camera!!.performClick()
+        app.settle()
+        assertNull("a tap on the page did not close the camera", app.camera)
 
         app.askForPhoto()
         app.back()
+        app.settle()
         assertNull("Back did not close the camera", app.camera)
-        assertEquals(listOf(null, null), app.answers)
+        assertEquals(listOf(null, null, null), app.answers)
 
         app.askForPhoto()
         app.window.pause().stop()
@@ -306,16 +375,18 @@ class AppTest {
     }
 
     @Test
-    fun `the first photo asks for access to the camera`() {
-        phoneWithCamera()
-        val app = Opened()
-        app.askForPhoto()
-        assertNull(app.camera)
-        val asked = shadowOf(app.activity).lastRequestedPermission
-        assertEquals(listOf(Manifest.permission.CAMERA), asked.requestedPermissions.toList())
-        app.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_GRANTED))
-        assertNotNull(app.camera)
-        app.back()
+    fun `a photo shrinks to its thumbnail and is gone`() {
+        var gone = 0
+        val taken = TakenPhoto(context, Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }, RectF(0f, 200f, 300f, 600f), FloatArray(8))
+        taken.layout(0, 0, 300, 600)
+        fun reds() = Bitmap.createBitmap(300, 600, Bitmap.Config.ARGB_8888).also { taken.draw(Canvas(it)) }
+        assertEquals("the photo is not where the camera was", listOf(0, Color.RED), reds().run { listOf(getPixel(150, 100), getPixel(150, 400)) })
+
+        taken.shrink(Rect(20, 500, 60, 540)) { gone += 1 }
+        assertEquals("the photo was gone at once", 0, gone)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(1, gone)
+        assertEquals("the photo is not at its thumbnail", listOf(Color.RED, 0, 0), reds().run { listOf(getPixel(40, 520), getPixel(150, 400), getPixel(70, 520)) })
     }
 
     @Test
@@ -365,6 +436,60 @@ class AppTest {
         for ((size, ratio) in listOf((1920 to 1080) to 1.7777, (1080 to 1920) to 0.5625, (4000 to 1000) to 2.38, (100 to 1000) to 0.4201)) {
             assertEquals(ratio, FloatingVideo.allowed(size.first, size.second).toDouble(), 0.0002)
         }
+    }
+
+    /** What the app does after the page's link to the APK is pressed, when the server answers with `file`. */
+    private fun updated(file: ByteArray, check: (MainActivity, Intent?) -> Unit) = ServerSocket(0).use { listener ->
+        val server = "http://127.0.0.1:${listener.localPort}"
+        thread(isDaemon = true) {
+            while (!listener.isClosed) {
+                val phone = runCatching { listener.accept() }.getOrNull() ?: break
+                phone.use {
+                    val path = it.getInputStream().bufferedReader().readLine().orEmpty().split(' ').getOrNull(1)
+                    val body = if (path == "/atelier.apk") file else ByteArray(0)
+                    val head = "HTTP/1.1 200 OK\r\ncontent-length: ${body.size}\r\nconnection: close\r\n\r\n"
+                    runCatching { it.getOutputStream().apply { write(head.toByteArray()); write(body); flush() } }
+                }
+            }
+        }
+        val app = Opened(server)
+        while (shadowOf(app.activity).nextStartedActivity != null) Unit
+        val view = find(app.activity.window.decorView, WebView::class.java)!!
+        assertTrue(
+            "the web view opened the APK itself",
+            shadowOf(view).webViewClient.shouldOverrideUrlLoading(view, link("$server/atelier.apk")),
+        )
+        assertNull("the APK was handed to another app before it was downloaded", shadowOf(app.activity).nextStartedActivity)
+        for (thread in Thread.getAllStackTraces().keys) if (thread.name == "update") thread.join(10_000)
+        shadowOf(Looper.getMainLooper()).idle()
+        check(app.activity, shadowOf(app.activity).nextStartedActivity)
+    }
+
+    private fun link(url: String) = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+        override fun isForMainFrame() = true
+        override fun isRedirect() = false
+        override fun hasGesture() = true
+        override fun getMethod() = "GET"
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    @Test
+    fun `the app downloads its update and opens the installer with it`() {
+        val apk = File(context.cacheDir, "update/atelier.apk")
+        shadowOf(context.packageManager).setPackageArchiveInfo(apk.path, PackageInfo().apply { packageName = context.packageName })
+        val file = ByteArray(200_000) { it.toByte() }
+        updated(file) { activity, opened ->
+            assertEquals(Intent.ACTION_VIEW, opened?.action)
+            assertEquals("application/vnd.android.package-archive", opened!!.type)
+            assertTrue("the installer may not read it", opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertArrayEquals(file, activity.contentResolver.openInputStream(opened.data!!)!!.use { it.readBytes() })
+        }
+    }
+
+    @Test
+    fun `a file that is not the app does not reach the installer`() {
+        updated("<html>".toByteArray()) { _, opened -> assertNull(opened) }
     }
 
     @Test

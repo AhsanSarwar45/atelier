@@ -1223,25 +1223,6 @@ impl WorkbenchRegistry {
         let _ = self.execute(&command).await;
     }
 
-    /// Opening is only a read operation. If this process already owns the
-    /// conversation, its driver and durable state are the source of truth;
-    /// asking the provider factory to "open" it would incorrectly demote the
-    /// live row to dormant and race a second driver against the first one.
-    ///
-    /// A driver is the usual proof of ownership, but not the only one. A local
-    /// chat that has not been told which model to use is created awake and
-    /// deliberately driverless — there is nothing to start until the model is
-    /// known — and reading it by address is exactly what happens next, because
-    /// starting a chat navigates straight to it. Judged on the driver alone
-    /// that read demoted the chat to "Closed" 116ms after it was made, which
-    /// then dropped it out of the sidebar, whose live half keeps only what is
-    /// awake. The chat the user had just asked for went to sleep on arrival
-    /// (bw-u6cl.2).
-    ///
-    /// Deliberately narrow: only a local chat that is *still awake* and has no
-    /// model yet. Once it is dormant this process no longer owns it and the
-    /// stale-state healing below is right again — which is what
-    /// `reading_by_address_reconciles_a_stale_saved_session` holds.
     /// A new chat on an account stopped at its stop level (`usage_stop`) is
     /// made without its agent: the user can open it and write in it, and it
     /// says why nothing can be sent. Its first message once the stop lifts
@@ -1279,6 +1260,14 @@ impl WorkbenchRegistry {
         Ok(Some(launched.reply))
     }
 
+    /// Opening is only a read operation. If this process already owns the
+    /// conversation, its driver and durable state are the source of truth;
+    /// asking the provider factory to "open" it would incorrectly demote the
+    /// live row to dormant and race a second driver against the first one.
+    ///
+    /// Two chats have no driver and nothing to start: a local one that waits
+    /// for its model, and one made on a stopped account. Both are answered as
+    /// they are saved.
     async fn already_live_open(&self, command: &Command) -> Result<Option<Value>, String> {
         let mut session = None;
         if let Some(id) = command.fields.get("sessionId").and_then(Value::as_str) {
@@ -1292,10 +1281,11 @@ impl WorkbenchRegistry {
         let Some(session) = session else {
             return Ok(None);
         };
-        let awaiting_its_model = session.state != "dormant" && model_rows::waits_for_one(&session);
-        // Made without its agent on a stopped account (`start_held`): awake
-        // for as long as the stop holds, like a chat that waits for its model.
-        let held = session.state != "dormant"
+        let awaiting_its_model = model_rows::waits_for_one(&session);
+        // Made without its agent on a stopped account (`start_held`), which
+        // it goes without for as long as the stop holds.
+        let never_started = session.external_id.is_none() && session.last_spoke_at.is_none();
+        let held = never_started
             && super::usage_stop::stopped_level(&session.provider, session.profile.as_deref()).is_some();
         if !self.has_driver(&session.id).await && !awaiting_its_model && !held {
             return Ok(None);
@@ -5122,15 +5112,14 @@ mod tests {
         assert_eq!((&status["state"], &status["label"]), (&json!("dormant"), &json!("Closed")));
     }
 
-    /// Reading a new local chat by address does not put it to sleep.
+    /// Reading a new local chat by address changes nothing about it.
     ///
     /// Starting a chat navigates straight to it, so this read happens within a
     /// breath of the chat being made. A local chat waiting to be told its
-    /// model has no driver on purpose, and judging it on the driver alone
-    /// filed it as closed — after which the sidebar dropped it, because the
-    /// live half of that list keeps only what is awake (bw-u6cl.2).
+    /// model has no process, so it is closed, and reading it starts nothing
+    /// and writes no status event (bw-u6cl.2).
     #[tokio::test]
-    async fn reading_a_new_local_chat_by_address_leaves_it_awake() {
+    async fn reading_a_new_local_chat_by_address_changes_nothing() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::fixture(&root);
         database
@@ -5184,7 +5173,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(session.state, "idle");
+        assert_eq!(session.state, "dormant");
         assert!(!registry.has_driver("waiting").await);
         assert!(
             !database
@@ -5196,7 +5185,7 @@ mod tests {
                     |event| event.kind == crate::workbench::protocol::EventKind::SessionState
                         && event.fields["state"] == "dormant"
                 ),
-            "reading a chat that is waiting for its model must not file it as asleep"
+            "reading a chat that is waiting for its model must not write a status event"
         );
     }
 
@@ -5271,7 +5260,7 @@ mod tests {
         let (another, _requests) = Driver::starting();
         registry.drivers.write().await.insert("another".into(), another);
 
-        let ready_events = |id: &'static str| {
+        let status_events = |id: &'static str| {
             let database = database.clone();
             async move {
                 database
@@ -5296,13 +5285,12 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            ready_events("working").await,
-            vec!["idle".to_string()],
+            status_events("working").await,
+            vec!["dormant".to_string()],
             "a driverless cached running state must not pretend that a turn exists"
         );
-        // And a chat at rest is still told it is ready, which is what this
-        // write is for.
-        assert_eq!(ready_events("resting").await, vec!["idle"]);
+        // And a chat whose saved state is idle has no process either.
+        assert_eq!(status_events("resting").await, vec!["dormant"]);
     }
 
     #[tokio::test]

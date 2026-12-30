@@ -21,9 +21,9 @@
  */
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ArrowLeftRight, Bot, ChevronDown, Copy, ExternalLink, Hand, MoreVertical, Pencil, Plus, Power, RefreshCw, Search } from 'lucide-react';
+import { Archive, ListFilter, Pin, PinOff, RotateCcw, ArrowLeftRight, Bot, ChevronDown, Copy, ExternalLink, Hand, MoreVertical, Pencil, Plus, Power, RefreshCw, Search } from 'lucide-react';
 
 import { ToolButton } from '@/components/shell';
 import { Badge } from '@/components/ui/badge';
@@ -43,9 +43,11 @@ import { Panel } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { toast } from '@/hooks/use-toast';
-import { git, request } from '@/lib/api';
+import { git, request, storage } from '@/lib/api';
 import { copyAndSay } from '@/lib/clipboard';
+import { accent, prepareExit, reveal, slideSelection, useListMotion, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
+import { useChatListPreferences } from '@/workbench/chat-list-preferences';
 import { chatState, withoutActivity, CLIENT_LABEL, type ExternalSession } from '@/workbench/chat-state';
 import { ChatStateChip } from '@/workbench/chat-state-chip';
 import { CloseChatDialog } from '@/workbench/close-chat-dialog';
@@ -61,10 +63,12 @@ import {
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
 import { ForkItems } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
+import { cancelPreload, IDLE_PRELOADS, preloadNow, preloadSoon, preloadWhenIdle } from '@/workbench/preload-chats';
 import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type RestoreRow } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
 import { useProvider, useProviders, whyUnavailable } from '@/workbench/providers';
 import { formatAtelierReference } from '@/workbench/references';
+import { RefreshStatus } from '@/workbench/refresh-status';
 import { openElsewhere, sessionOwnership } from '@/workbench/running';
 import { sendCommand } from '@/workbench/use-session';
 import { badgeWord, useWaiting, waitingInChat } from '@/workbench/waiting';
@@ -362,6 +366,8 @@ interface ChatRowProps {
   row: RestoreRow;
   /** This row is the chat on screen. */
   open: boolean;
+  unread: boolean;
+  pinned: boolean;
   busy: boolean;
   ending: boolean;
   onEnter: (row: RestoreRow) => void;
@@ -394,7 +400,7 @@ function sameRow(a: RestoreRow, b: RestoreRow): boolean {
  * whenever any chat says anything: an agent answering in one chat redrew every
  * row of forty, chips, tooltips and all, on every word (bw-4slk).
  */
-const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd, onMenu, waiting: waits = null }: ChatRowProps) {
+const ChatRow = memo(function ChatRow({ row, open, unread, pinned, busy, ending, onEnter, onEnd, onMenu, waiting: waits = null }: ChatRowProps) {
   const key = rowKey(row);
   const closable = canClose(row);
   const badge = useProvider(row.provider)?.badge;
@@ -442,6 +448,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
     <div
       data-testid="restore-row"
       data-row-key={key}
+      data-unread={unread || undefined}
       // The conversation's own id, which a resume does not change:
       // the row a terminal session is offered on is the row it
       // comes back on.
@@ -466,6 +473,10 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       onClick={() => {
         if (!busy) onEnter(row);
       }}
+      onPointerEnter={() => preloadSoon(row.sessionId)}
+      onPointerLeave={cancelPreload}
+      onPointerDown={() => preloadNow(row.sessionId)}
+      onFocus={() => preloadSoon(row.sessionId)}
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu(row, { left: event.clientX, top: event.clientY });
@@ -475,7 +486,7 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
       // on one of those two lines, because a rail this narrow turns
       // a third row into a wall of half-sentences.
       className={cn(
-        'group/row cursor-pointer px-3 py-2 text-sm',
+        'group/row relative cursor-pointer px-3 py-2 text-sm',
         open && 'bg-accent',
       )}
     >
@@ -510,7 +521,9 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
           className="min-w-0 flex-1 justify-start p-0 text-left text-foreground"
           disabled={busy}
         >
-          <span className="truncate">{row.name}</span>
+          {pinned && <Pin data-pin aria-label="Pinned" className="mr-1 size-3 shrink-0 text-muted-foreground" />}
+          {unread && <span aria-label="Unread" className="mr-1.5 size-1.5 shrink-0 rounded-full bg-info" />}
+          <span data-chat-title className="truncate">{row.name}</span>
         </Button>
         {/* Said once, here, and nowhere else on the row. There
             used to be a badge under this as well, spelling out
@@ -752,6 +765,8 @@ const ChatRow = memo(function ChatRow({ row, open, busy, ending, onEnter, onEnd,
   );
 }, (a, b) =>
   a.open === b.open
+  && a.unread === b.unread
+  && a.pinned === b.pinned
   && a.busy === b.busy
   && a.ending === b.ending
   && a.onEnter === b.onEnter
@@ -784,7 +799,8 @@ interface ChatSidebarProps {
   startingNewChat?: boolean;
 }
 
-const recentLists = new Map<string, RestoreRow[]>();
+/** The last list drawn for each project, and whether provider discovery had answered it. */
+const recentLists = new Map<string, { rows: RestoreRow[]; full: boolean }>();
 const MAX_RECENT_LISTS = 10;
 
 export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps) {
@@ -808,15 +824,36 @@ const ProjectChats = memo(function ProjectChats({
   onFork,
   startingNewChat = false,
 }: ChatSidebarProps & { listKey: string }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [archiving, setArchiving] = useState<RestoreRow | null>(null);
+  const [archived, setArchived] = useState<string | null>(null);
+  const [savingArchive, setSavingArchive] = useState(false);
+  const { pins, togglePin, unread } = useChatListPreferences(projectId, openSessionId);
+  const findRow = (id: string | null) => id
+    ? Array.from(list.current?.querySelectorAll<HTMLElement>('[data-row-key]') ?? [])
+      .find(node => node.dataset.rowKey === id) ?? null
+    : null;
+  useMotionChange(projectId, openSessionId, (previous) => {
+    slideSelection(list.current, findRow(previous), findRow(openSessionId), 'switch-chat');
+  });
+  const moveRows = useListMotion(list, 'data-row-key');
+  const pinning = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (pinning.current) {
+      accent(findRow(pinning.current)?.querySelector('[data-pin]'), 'pin-chat');
+      pinning.current = null;
+    }
+  }, [pins]);
   const providers = useProviders();
   const anyProviderAvailable = providers.some((provider) => provider.available);
-  const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey) ?? []);
+  const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey)?.rows ?? []);
   const [pending, setPending] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     if (pending || unavailable) return;
     recentLists.delete(listKey);
-    recentLists.set(listKey, fetched);
+    recentLists.set(listKey, { rows: fetched, full: fullFor.current === listKey });
     if (recentLists.size > MAX_RECENT_LISTS) recentLists.delete(recentLists.keys().next().value!);
   }, [fetched, listKey, pending, unavailable]);
   const live = useLiveSessions();
@@ -846,8 +883,9 @@ const ProjectChats = memo(function ProjectChats({
   const loadGeneration = useRef(0);
   // Which list the last full answer was for. The local answer is only a
   // stand-in until that answer exists; once it does, a later local answer is
-  // laid over it rather than replacing it (withLocal, bw-0nie).
-  const fullFor = useRef<string | null>(null);
+  // laid over it rather than replacing it (withLocal, bw-0nie). A list kept
+  // from an earlier visit counts, so its discovered chats stay on screen.
+  const fullFor = useRef<string | null>(recentLists.get(listKey)?.full ? listKey : null);
   // Which list has had any answer, and which live chats that answer already
   // spoke for: a chat the server knew of and left out is not asked about again
   // (unlisted, bw-ljko.1).
@@ -1082,6 +1120,7 @@ const ProjectChats = memo(function ProjectChats({
         known.map((row) => (row.sessionId === sessionId ? { ...row, title: called, name: called } : row)),
       );
       setRenaming(null);
+      reveal(findRow(sessionId)?.querySelector('[data-chat-title]'), 'rename-chat', 0, 7);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
     }
@@ -1112,6 +1151,42 @@ const ProjectChats = memo(function ProjectChats({
   // A screenful, then more as it is pulled: a project with hundreds of chats
   // would otherwise draw every one of them before the first is on screen
   // (docs/designs/app-shell.md §1.6, §3).
+  const restoreRow = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const node = findRow(restoreRow.current);
+    if (node) {
+      restoreRow.current = null;
+      reveal(node, 'restore-chat', 40, -14);
+    }
+  }, [rows, onlyUnread]);
+  const archive = async (id: string, undo: boolean) => {
+    if (savingArchive) return;
+    setSavingArchive(true);
+    setFailed(null);
+    try {
+      if (undo) {
+        await storage.restore(id);
+        restoreRow.current = id;
+        setArchived(null);
+        setOnlyUnread(false);
+      } else {
+        const done = await storage.clearChats([id], 'archive');
+        if (done.failed || !done.done) throw new Error(done.error ?? 'Couldn’t archive chat.');
+        const remove = prepareExit(findRow(id), 'archive-chat', [
+          { opacity: 1 }, { opacity: 0, translate: '22% -25px', scale: '.55' },
+        ]);
+        setFetched(previous => previous.filter(row => row.sessionId !== id));
+        setArchived(id);
+        remove?.();
+      }
+      await load();
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : String(error));
+    } finally {
+      setArchiving(null);
+      setSavingArchive(false);
+    }
+  };
   const [shown, setShown] = useState(SCREENFUL);
   const foot = useRef<HTMLDivElement | null>(null);
 
@@ -1134,6 +1209,19 @@ const ProjectChats = memo(function ProjectChats({
       {(onSearch || onToggleEverything || onNewChat) && (
         <div data-testid="chat-sidebar-header" className="flex shrink-0 items-center gap-1 border-b border-border/60 p-2">
           {onSearch && <ToolButton icon={<Search />} label="Search chats" data-testid="open-search" onClick={onSearch} />}
+          <ToolButton
+            icon={<ListFilter />}
+            label={onlyUnread ? 'Show all chats' : 'Filter unread chats'}
+            data-testid="filter-unread"
+            aria-pressed={onlyUnread}
+            emphasis={onlyUnread ? 'loud' : 'quiet'}
+            onClick={() => {
+              moveRows(onlyUnread ? 'reorder-chats' : 'filter-unread');
+              setOnlyUnread(value => !value);
+              setShown(SCREENFUL);
+              reveal(list.current, 'filter-chats', 0, -8);
+            }}
+          />
           {onToggleEverything && (
             <ToolButton
               icon={<Bot />}
@@ -1195,8 +1283,9 @@ const ProjectChats = memo(function ProjectChats({
         </div>
       )}
     </>
-  ), [anyProviderAvailable, everything, onNewChat, onSearch, onToggleEverything, providers, startingNewChat]);
+  ), [moveRows, onlyUnread, anyProviderAvailable, everything, onNewChat, onSearch, onToggleEverything, providers, startingNewChat]);
 
+  const pinned = menu && pins.includes(rowKey(menu.row));
   const rowMenu = useMemo(() => (
     <>
       <DropdownMenu open={menu !== null} onOpenChange={(open) => { if (!open) setMenu(null); }}>
@@ -1209,6 +1298,17 @@ const ProjectChats = memo(function ProjectChats({
           align="start"
           collisionPadding={8}
         >
+          <DropdownMenuItem
+            data-testid="chat-menu-pin"
+            onSelect={() => {
+              if (!menu) return;
+              moveRows('reorder-chats');
+              pinning.current = rowKey(menu.row);
+              togglePin(rowKey(menu.row));
+            }}
+          >
+            {pinned ? <PinOff /> : <Pin />} {pinned ? 'Unpin chat' : 'Pin chat'}
+          </DropdownMenuItem>
           <DropdownMenuItem
             data-testid="chat-menu-rename"
             disabled={!menu?.row.sessionId}
@@ -1259,6 +1359,11 @@ const ProjectChats = memo(function ProjectChats({
             ours attached, so the menu reads the same on every row.
           */}
           <DropdownMenuSeparator />
+          {menu?.row.sessionId && menu.row.state === 'dormant' && !menu.row.runningElsewhere && menu.row.sessionId !== openSessionId && (
+            <DropdownMenuItem data-testid="chat-menu-archive" disabled={savingArchive} onSelect={() => setArchiving(menu.row)}>
+              <Archive /> Archive chat…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             data-testid="chat-menu-close"
             disabled={!menu || !canClose(menu.row)}
@@ -1269,7 +1374,7 @@ const ProjectChats = memo(function ProjectChats({
         </DropdownMenuContent>
       </DropdownMenu>
     </>
-  ), [askRename, copyId, end, menu, onFork, onSwitchProvider, reload]);
+  ), [moveRows, askRename, copyId, end, menu, onFork, onSwitchProvider, reload, pinned, togglePin, savingArchive, openSessionId]);
 
   const closeDialog = useMemo(() => (
     <CloseChatDialog
@@ -1309,7 +1414,16 @@ const ProjectChats = memo(function ProjectChats({
   // Worker chats are listed in their orchestrator's details, like subagents,
   // not here (docs/designs/orchestrator-workers.md).
   const topLevel = useMemo(() => withoutWorkers(rows), [rows]);
-  const groups = groupRows(topLevel.slice(0, shown));
+  const visible = onlyUnread ? topLevel.filter(row => unread(rowKey(row), row.lastActiveAt)) : topLevel;
+  const pinOrder = new Map(pins.map((id, index) => [id, index]));
+  const pinnedRows = pins.length ? visible.filter(row => pinOrder.has(rowKey(row)))
+    .sort((a, b) => pinOrder.get(rowKey(a))! - pinOrder.get(rowKey(b))!) : [];
+  const ordered = pinnedRows.length ? visible.filter(row => !pinOrder.has(rowKey(row))) : visible;
+  const groups = groupRows(ordered.slice(0, Math.max(0, shown - pinnedRows.length)));
+  if (pinnedRows.length) groups.unshift({ heading: 'Pinned', rows: pinnedRows.slice(0, shown) });
+  // The chats at the top are the ones most often opened next.
+  const likely = [...pinnedRows, ...ordered].slice(0, IDLE_PRELOADS).flatMap((row) => row.sessionId ?? []).join(' ');
+  useEffect(() => (likely ? preloadWhenIdle(likely.split(' ')) : undefined), [likely]);
 
   return (
     <aside
@@ -1325,11 +1439,14 @@ const ProjectChats = memo(function ProjectChats({
       */}
       {header}
 
-      {pending && (
+      {pending && fetched.length === 0 && (
         <div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-          <Spinner /> {fetched.length ? 'Refreshing chats…' : 'Loading chats…'}
+          <Spinner /> Loading chats…
         </div>
       )}
+      <div className="relative z-10 h-0">
+        <RefreshStatus active={pending && fetched.length > 0}>Refreshing chats…</RefreshStatus>
+      </div>
       {unavailable && <p role="alert" className="px-3 py-2 text-xs text-destructive">Couldn’t load chats.</p>}
       {failed && (
         <Panel asChild shape="strip" tone="danger" className="text-xs text-destructive">
@@ -1351,7 +1468,28 @@ const ProjectChats = memo(function ProjectChats({
         </Panel>
       )}
 
-      <div data-testid="chat-list" className="min-h-0 flex-1 overflow-y-auto">
+      {archived && (
+        <div className="flex shrink-0 items-center justify-between gap-1 border-b px-3 py-2 text-xs" role="status">
+          Chat archived
+          <Button variant="ghost" size="xs" disabled={savingArchive} onClick={() => void archive(archived, true)}>
+            <RotateCcw /> Undo
+          </Button>
+          <Button variant="ghost" size="xs" aria-label="Dismiss" onClick={() => setArchived(null)}>×</Button>
+        </div>
+      )}
+      <Dialog open={!!archiving} onOpenChange={open => { if (!open && !savingArchive) setArchiving(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Archive chat?</DialogTitle>
+            <DialogDescription>“{archiving?.name}” will be removed from this list. You can restore it in Storage.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={savingArchive} onClick={() => setArchiving(null)}>Cancel</Button>
+            <Button disabled={savingArchive} onClick={() => archiving?.sessionId && void archive(archiving.sessionId, false)}>Archive</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <div ref={list} data-testid="chat-list" className="min-h-0 flex-1 overflow-y-auto">
         {groups.map((group) => (
           <div key={group.heading}>
             <div
@@ -1366,6 +1504,8 @@ const ProjectChats = memo(function ProjectChats({
                 <ChatRow
                   key={key}
                   row={row}
+                  pinned={group.heading === 'Pinned'}
+                  unread={unread(key, row.lastActiveAt)}
                   open={Boolean(row.sessionId) && row.sessionId === openSessionId}
                   busy={busy === key}
                   ending={ending === key}
@@ -1379,9 +1519,10 @@ const ProjectChats = memo(function ProjectChats({
           </div>
         ))}
         {!pending && !unavailable && !topLevel.length && <p className="px-3 py-4 text-sm text-muted-foreground">No chats yet.</p>}
-        {shown < topLevel.length && (
+        {onlyUnread && !visible.length && !!topLevel.length && <p className="px-3 py-4 text-sm text-muted-foreground">No unread chats.</p>}
+        {shown < visible.length && (
           <div ref={foot} data-testid="chat-list-more" className="px-3 py-3 text-xs text-muted-foreground">
-            {topLevel.length - shown} older
+            {visible.length - shown} older
           </div>
         )}
       </div>

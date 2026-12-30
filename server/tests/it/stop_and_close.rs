@@ -191,6 +191,27 @@ async fn a_chat_without_an_agent_is_closed_whatever_it_did_last() {
     assert!(shown.iter().all(|(_, state)| state == "dormant"), "NOT_SHOWN_CLOSED {shown:?}");
 }
 
+/// Chats that were made and never used: nothing runs for them either. One of
+/// them still waits for the user to choose its model.
+#[tokio::test]
+async fn a_chat_that_was_never_used_is_closed() {
+    let folder = tempfile::tempdir().unwrap();
+    let project = folder.path().join("project").display().to_string();
+    std::fs::create_dir_all(&project).unwrap();
+    let state = opened(folder.path());
+    let mut shown = Vec::new();
+    for provider in ["claude", "codex", "local"] {
+        state.database().create_session(serde_json::from_value(json!({
+            "id": provider, "provider": provider, "externalId": null, "projectId": "project-1",
+            "projectPath": project, "cwd": project, "model": null, "permissionMode": "default",
+            "effort": null, "collaborationMode": null, "profile": null, "title": null, "state": "idle", "origin": "app",
+            "createdAt": "2026-11-14T00:00:00.000Z", "lastActiveAt": "2026-11-14T00:00:00.000Z", "begunBy": "person",
+        })).unwrap()).await.unwrap();
+        shown.push((provider, state.database().get_session(provider.into()).await.unwrap().unwrap().state));
+    }
+    assert!(shown.iter().all(|(_, state)| state == "dormant"), "NOT_SHOWN_CLOSED {shown:?}");
+}
+
 /// A saved status is out of date as soon as the process changes, so there is
 /// no place to save one.
 #[test]

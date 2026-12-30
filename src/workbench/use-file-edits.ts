@@ -60,7 +60,7 @@ export interface FileEdits {
   /** Take a keystroke's worth of new text from the editor. */
   change: (next: string) => void;
   /** Save, if there is anything to save. */
-  save: () => Promise<void>;
+  save: () => Promise<boolean>;
   /** Take what is on disk, dropping the unsaved edits. */
   reload: () => void;
   /** Keep the unsaved edits; the next save deliberately writes over disk. */
@@ -145,13 +145,13 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
   }, []);
 
   const save = useCallback(async () => {
-    if (!path) return;
+    if (!path) return false;
     // Through the refs rather than this render's values: Ctrl-S is bound inside
     // CodeMirror once, so the `save` it holds is the one built on the render
     // the file was opened on, and the text it must send is the one on screen.
     const wanted = latest.current.text;
     const sha = latest.current.disk.sha;
-    if (wanted === latest.current.disk.text) return;
+    if (wanted === latest.current.disk.text) return false;
 
     setSaving(true);
     setError(null);
@@ -159,6 +159,7 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
       const answer = await api.fs.write(path, wanted, sha);
       setDisk({ text: wanted, sha: answer.sha256 });
       setOutside(null);
+      return true;
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409) {
         // The file moved between the read and the save. The refusal carries
@@ -175,6 +176,7 @@ export function useFileEdits(path: string | null, read: FileOnDisk | null): File
       } else {
         setError(failure instanceof Error ? failure.message.replace(/^API error: \d+ /, '') : 'The file could not be saved.');
       }
+      return false;
     } finally {
       setSaving(false);
     }

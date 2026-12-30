@@ -1,12 +1,13 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 
 import { Workflow } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
+import { animateAction, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { changes, syncedStore } from '@/workbench/synced';
 
@@ -53,6 +54,18 @@ export function stageLabel(stage: WorkflowStage): string {
 
 /** The stage a workflow chat's run is on, in the chat's badge bar and on its row. */
 export function WorkflowStageChip({ stage, testId, className }: { stage: WorkflowStage; testId: string; className?: string }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const name = useRef<HTMLSpanElement>(null);
+  useMotionChange(stage.run, stage.step, previous => {
+    if (stage.step === null || previous === null || stage.step <= previous) return;
+    animateAction(marker.current, 'workflow-advance', [
+      { translate: '-6px 5px', opacity: 0 },
+      { translate: '1px 5px', opacity: 1, offset: .32 },
+      { translate: '6px -5px', opacity: 1, offset: .78 },
+      { translate: '6px -5px', opacity: 0 },
+    ], 460);
+    animateAction(name.current, 'workflow-stage', [{ translate: '0 7px', opacity: .25 }, { translate: '0 0', opacity: 1 }]);
+  });
   return (
     <Tooltip label={stageLabel(stage)}>
       <Badge
@@ -64,8 +77,11 @@ export function WorkflowStageChip({ stage, testId, className }: { stage: Workflo
         data-run={stage.run}
         className={cn('min-w-0 gap-1', className)}
       >
-        <Workflow className="size-3 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">{stage.stage}</span>
+        <span className="relative flex shrink-0 items-center justify-center">
+          <Workflow className="size-3" aria-hidden="true" />
+          <span ref={marker} aria-hidden className="absolute size-1.5 rounded-full bg-current opacity-0" />
+        </span>
+        <span ref={name} className="min-w-0 truncate">{stage.stage}</span>
       </Badge>
     </Tooltip>
   );

@@ -116,6 +116,7 @@ mod provider_names;
 mod provider_model_lists;
 mod provider_updates;
 mod transcript_timestamps;
+mod working_never_idle;
 
 /// The variable that names each provider's program, naming none. An app that a
 /// test starts would otherwise run the programs of this machine, with the

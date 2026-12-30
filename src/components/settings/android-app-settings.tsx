@@ -8,15 +8,18 @@ import { ArrowLeftRight, Download, Smartphone } from 'lucide-react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import {
+  ANDROID_APP,
+  ANDROID_APP_FAILED,
   ANDROID_APP_FILE,
-  ANDROID_APP_VERSION,
+  androidAppProgress,
+  INSTALL_BY_HAND,
   switchServer,
   useAndroidAppFile,
   useAndroidAppStatus,
+  useAndroidAppUpdate,
   useInsideAndroidApp,
+  type AndroidAppUpdate,
 } from '@/workbench/android-app';
-
-const APP = 'Atelier for Android';
 
 export function AndroidAppSettings() {
   const insideApp = useInsideAndroidApp();
@@ -34,7 +37,7 @@ function InstallRow({ server = '' }: { server?: string }) {
   const included = useAndroidAppFile();
   return (
     <SettingRow
-      label={APP}
+      label={ANDROID_APP}
       description={included === false ? 'Not included in this build' : 'Runs in its own window and stays open in the background'}
     >
       {included && <>
@@ -49,20 +52,26 @@ function InstallRow({ server = '' }: { server?: string }) {
   );
 }
 
+function about(update: AndroidAppUpdate): string {
+  if (update.downloading) return androidAppProgress(update);
+  if (update.failed) return ANDROID_APP_FAILED;
+  return update.byHand ? `A new version is available. ${INSTALL_BY_HAND}` : 'A new version is available';
+}
+
 function AppRows({ server }: { server?: string }) {
   const status = useAndroidAppStatus();
-  const included = useAndroidAppFile();
-  const outdated = included && status !== null && status.version < ANDROID_APP_VERSION;
+  const update = useAndroidAppUpdate();
   return <>
     <SettingRow label="Current server" description={server}>
       <Button size="sm" variant="outline" onClick={switchServer}>
         <ArrowLeftRight aria-hidden="true" /> Switch server
       </Button>
     </SettingRow>
-    <SettingRow label={APP} description={outdated ? 'A new version is available' : status && `Version ${status.version}`}>
-      {outdated && (
+    <SettingRow label={ANDROID_APP} description={update ? about(update) : status && `Version ${status.version}`}>
+      {update?.downloading && <Button size="sm" variant="primary" loading>Updating…</Button>}
+      {update && !update.downloading && (
         <Button size="sm" variant="primary" asChild>
-          <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> Update</a>
+          <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> {update.failed ? 'Try again' : 'Update'}</a>
         </Button>
       )}
     </SettingRow>

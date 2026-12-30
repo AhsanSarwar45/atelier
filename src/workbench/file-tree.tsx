@@ -37,6 +37,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useLayoutEffect,
   useState,
   type KeyboardEvent,
 } from 'react';
@@ -50,6 +51,7 @@ import { DropdownMenu, DropdownMenuContent } from '@/components/ui/dropdown-menu
 import { Row } from '@/components/ui/row';
 import { Tooltip } from '@/components/ui/tooltip';
 import { fs as fsApi, type FsTreeEntry, type GitStatus } from '@/lib/api';
+import { animateAction, reveal } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { type PathMoved } from '@/workbench/file-actions';
 import { STATUS_LOOK, type FileState } from '@/workbench/git-view';
@@ -267,8 +269,24 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     [read, root, open, showIgnored],
   );
 
+  const opening = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const path = opening.current;
+    if (!path || !read.has(path)) return;
+    opening.current = null;
+    const children = Array.from(pane.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [])
+      .filter(row => row.dataset.path?.startsWith(path + '/')).slice(0, 10);
+    children.forEach((child, index) => {
+      animateAction(child, 'expand-folder', [
+        { opacity: .15, translate: '-10px -5px' },
+        { opacity: 1, translate: '0 0' },
+      ], 175 + index * 18);
+    });
+  }, [open, read]);
+
   const expand = useCallback(
     (dir: string) => {
+      opening.current = dir;
       setOpen((had) => new Set(had).add(dir));
       if (!read.has(dir)) void readLevel(dir);
     },
@@ -339,6 +357,14 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
 
   // The selected row scrolled into view once its folder has been opened. Keyed
   // by path, so a refetch that shifts every index does not scroll again.
+  // The row may be virtualized or still waiting on an ancestor to load.
+  // Animate its first appearance for a new selection, once it is mounted.
+  const highlighted = useRef(selected);
+  const highlight = useCallback((row: HTMLDivElement | null) => {
+    if (!row || highlighted.current === selected) return;
+    highlighted.current = selected;
+    reveal(row, 'reveal-file', 16, 0);
+  }, [selected]);
   const revealed = useRef<string | null>(null);
   useEffect(() => {
     if (!selected || revealed.current === selected) return;
@@ -346,6 +372,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
     if (index === -1) return;
     revealed.current = selected;
     virtual.scrollToIndex(index, { align: 'auto' });
+
   }, [selected, rows, virtual]);
 
   const move = useCallback(
@@ -461,6 +488,7 @@ export default function FileTree({ root, selected, onOpen, onMoved }: FileTreePr
                 selected={chosen}
               >
                 <div
+                  ref={chosen ? highlight : undefined}
                   role="treeitem"
                   aria-level={row.depth + 1}
                   aria-selected={chosen}

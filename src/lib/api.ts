@@ -213,8 +213,12 @@ function eitherOf(theirs: AbortSignal | null | undefined, deadline: AbortSignal)
   return both.signal;
 }
 
+/** `https:`, `data:` or `blob:` at the front of an address that says where it is by itself. */
+const WHOLE_ADDRESS = /^[a-z][a-z\d+.-]*:/i;
+
 /**
- * The one place in the app that asks the server for anything.
+ * The one place in the app that asks the server for anything. It takes a path
+ * of the server's, or a whole address as an image on the page carries one.
  *
  * Everything else goes through here — this file's own reads, and every screen
  * that wants the raw answer rather than the parsed one — so a read cannot be
@@ -233,7 +237,7 @@ export async function request(path: string, options?: ReadOptions): Promise<Resp
   const wait = deadlineMs ?? DEADLINE_MS;
   const deadline = AbortSignal.timeout(wait);
   try {
-    return await fetch(apiUrl(path), {
+    return await fetch(WHOLE_ADDRESS.test(path) ? path : apiUrl(path), {
       ...rest,
       cache: 'no-store',
       signal: eitherOf(signal, deadline),

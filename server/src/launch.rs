@@ -401,6 +401,14 @@ async fn write_line(
 
 pub(crate) struct StartedAgent(std::io::Result<Running>);
 
+impl StartedAgent {
+    /// The process that was started, where it is not the agent but starts it.
+    pub(crate) fn adapter(&self) -> Option<u32> {
+        let id = self.0.as_ref().ok()?.id?;
+        (acp_agents().get(&id) == Some(&AgentProcess::Child)).then_some(id)
+    }
+}
+
 impl AcpAgent {
     // Running owns the process group even if setup is cancelled before connect.
     pub(crate) fn start(self) -> StartedAgent {

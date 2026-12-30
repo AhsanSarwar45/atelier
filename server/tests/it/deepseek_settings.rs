@@ -130,6 +130,16 @@ async fn a_skill_is_offered_and_run_by_its_name() {
     eventually("a skill that is added meanwhile", async || named(&offered().await, "buy-tea").is_some()).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn chrome_tools_reach_the_model_in_a_new_chat() {
+    let app = app_and(|root, program| {
+        crate::deepseek_chat::runs(&root.join("bin/chromium"), "echo Chromium");
+        program.env("ATELIER_BROWSER_PATH", root.join("bin/chromium"));
+    }).await;
+    let told = heard(&app, json!({})).await;
+    assert!(told["tools"].to_string().contains("mcp__chrome__list_pages"), "{}", told["tools"]);
+}
+
 /// A server with one tool, `look_up`. It writes down each call.
 const NOTES: &str = r#"
 import json, sys

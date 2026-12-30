@@ -1,10 +1,10 @@
 //! The real app with DeepSeek's official program, for the `deepseek_*` tests.
 //!
 //! The program is the real one, in the version Atelier names, so an answer it
-//! gives differently in a new version fails a test here and not a chat. Only
-//! DeepSeek's servers are a stand-in (`deepseek_service.rs`). No account is
-//! needed, and nothing outside a temporary folder is changed but the program,
-//! which is kept in `~/.cache/atelier/deepseek-harness`.
+//! gives differently in a new version fails a test here and not a chat.
+//! Local test doubles replace DeepSeek's servers and Chrome DevTools MCP.
+//! No account is needed. Only the program is kept between runs, in
+//! `~/.cache/atelier/deepseek-harness`.
 use crate::agy_app::{app_at, eventually, App, Chat};
 use crate::deepseek_service::{Download, Service, FIRST};
 use serde_json::{json, Value};
@@ -105,6 +105,7 @@ pub(crate) async fn app_in(start: Command, prepare: impl FnOnce(&Path, &mut Comm
             program.env("ATELIER_ACP_DEEPSEEK_PATH", &harness.file).env("PKG_NATIVE_CACHE_PATH", unpacked);
         }
         std::fs::write(root.join("home/project/notes.txt"), "one\nmarzipan\n").unwrap();
+        install_devtools(&root.join("bin/npx"));
         prepare(root, program);
     }).await.expect("the app says Ready.");
     let offered = app.command(json!({"type": "providers.list"})).await;
@@ -113,6 +114,35 @@ pub(crate) async fn app_in(start: Command, prepare: impl FnOnce(&Path, &mut Comm
         "Atelier offers no provider named DeepSeek"
     );
     DeepSeek { app, service, _room: room }
+}
+
+/// Each app has an empty npm cache. Keep the real MCP handshake without
+/// downloading Chrome DevTools for every chat. Tests can override npx in prepare.
+fn install_devtools(path: &Path) {
+    let server = r#"#!/usr/bin/env -S python3 -I
+import json, sys
+if sys.argv[1:3] != ["-y", "MCP_PACKAGE"]:
+    raise ValueError(sys.argv)
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" not in request:
+        continue
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    method = request["method"]
+    if method == "initialize":
+        reply["result"] = {"protocolVersion": request["params"]["protocolVersion"],
+                           "capabilities": {"tools": {}}, "serverInfo": {"name": "chrome-devtools-mcp", "version": "1"}}
+    elif method == "tools/list":
+        reply["result"] = {"tools": [{"name": "list_pages", "description": "List open pages",
+                                      "inputSchema": {"type": "object", "properties": {}}}]}
+    elif method == "ping":
+        reply["result"] = {}
+    else:
+        reply["error"] = {"code": -32601, "message": "Method not found"}
+    print(json.dumps(reply), flush=True)
+"#;
+    std::fs::write(path, server.replace("MCP_PACKAGE", atelier::workbench::chrome::MCP_PACKAGE)).unwrap();
+    std::fs::set_permissions(path, PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 /// What the program itself keeps for the computer's own account.

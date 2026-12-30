@@ -418,7 +418,7 @@ describe('the whole vocabulary for what a chat is doing', () => {
     }
   });
 
-  it('a chat nothing has been said in yet is standing there, not coming back', () => {
+  it('a new chat whose agent is starting says so, and owes no answer', () => {
     // `starting` is published for two different things: a conversation being
     // woken with everything already said in it, and a chat made a second ago
     // that has never been asked anything. Only the first is coming back from
@@ -427,10 +427,9 @@ describe('the whole vocabulary for what a chat is doing', () => {
     const read = chatState({ state: 'starting', label: '', since: 5_000, spokenIn: false });
     expect(read.working, 'a chat nobody has spoken in claimed to owe an answer').toBe(false);
     expect(read.doing, 'it claimed to be doing something').toBe('idle');
-    expect(read.mark, 'it wore a moving mark').toBe(DOING_MARK.idle);
     expect(read.since, 'it left a clock running').toBeNull();
     expect(read.turnSince, 'it left the quiet clock running too').toBeNull();
-    expect(read.word, 'it said it was coming back from somewhere').toBe('Ready');
+    expect(read.word, 'it said it was coming back from somewhere, or ready').toBe('Starting');
   });
 
   it('a chat nothing has been said in yet is at work while its start says how far it is', () => {

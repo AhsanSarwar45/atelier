@@ -27,12 +27,15 @@
  * away again a frame later, over and over, for as long as the file hovered.
  */
 
-import { useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useContext, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 import { Upload } from 'lucide-react';
 
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
+import { ChatMotion } from '@/workbench/chat-motion';
+
+import styles from './chat-motion.module.css';
 
 /** Is this drag carrying files, rather than text or a link? */
 export function carriesFiles(transfer: DataTransfer | null | undefined): boolean {
@@ -54,6 +57,7 @@ export function FileDropTarget({
   className?: string;
   children: ReactNode;
 }) {
+  const motion = useContext(ChatMotion);
   const [over, setOver] = useState(false);
   // `dragenter` and `dragleave` both fire again for every element the pointer
   // crosses inside the pane, so the veil is counted up and down rather than
@@ -72,6 +76,7 @@ export function FileDropTarget({
     <div
       className={cn('relative', className)}
       data-testid="file-drop"
+      data-drop-target={motion ? true : undefined}
       data-over={over ? 'yes' : undefined}
       onDragEnter={(event: DragEvent) => {
         if (!carriesFiles(event.dataTransfer)) return;
@@ -102,7 +107,7 @@ export function FileDropTarget({
         <div
           data-testid="file-drop-veil"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6"
+          className={cn('pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6', motion && styles.drop)}
         >
           <Panel
             tone="info"
