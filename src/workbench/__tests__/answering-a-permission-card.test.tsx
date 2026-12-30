@@ -14,7 +14,7 @@
  * "reject", kinds allow_once / allow_always / reject_once, labels "Yes" /
  * "Yes, allow all edits during this session" / "No".
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PermissionCard } from '@/workbench/ask-cards';
@@ -106,6 +106,9 @@ describe('a permission card from a live agent', () => {
 
     rerender(asked('allow-once'));
     expect(screen.getByTestId('permission-card')).toHaveTextContent('Allowed · commands from this repository');
+    fireEvent.click(screen.getByRole('button', { name: /^Allowed/ }));
+    expect(screen.getByText('Antigravity CLI runs these commands without asking.')).toBeInTheDocument();
+    expect(screen.getByText(/make check/).textContent).toBe('.gemini/hooks.json\n- make check\n- make lint');
     expect(screen.getByText(/make check/)).toHaveClass('whitespace-pre-wrap');
   });
 });

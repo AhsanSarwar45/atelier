@@ -10,6 +10,8 @@
 
 import { memo, useState, type ReactNode } from 'react';
 
+import { ChevronRight } from 'lucide-react';
+
 import { MarkdownBody } from '@/components/markdown-body';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTriggerRow } from '@/compon
 import { Input } from '@/components/ui/input';
 import { Panel } from '@/components/ui/panel';
 import { RadioGroup, RadioGroupItem, RadioGroupOption } from '@/components/ui/radio-group';
+import { Row } from '@/components/ui/row';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -33,15 +36,58 @@ function OpenCard({ pinned, children, ...card }: { pinned: boolean; children: Re
   return <Panel tone="attention" inset="md" {...card}>{children}</Panel>;
 }
 
-/** What a permission is for. Where it takes several lines, the first is a sentence and the others are the files and commands. */
-function AskedFor({ title }: { title: string }) {
+/**
+ * Some agents name a permission after the whole command, with any file written
+ * into it. A name longer than this is not one that an agent chose.
+ */
+const LONGEST_NAME = 160;
+const isLong = (title: string) => title.length > LONGEST_NAME || title.includes('\n');
+const firstLine = (title: string) => title.trim().split('\n', 1)[0];
+
+/**
+ * What a permission is for, no taller than a command's output. A command is
+ * shown as it was sent. In any other text of several lines, the first is a
+ * sentence and the others are the files and commands.
+ */
+function AskedFor({ title, toolName }: { title: string; toolName: string }) {
   const [sentence, ...lines] = title.split('\n');
+  if (isLong(title) && (title === toolName || lines.length === 0)) {
+    return (
+      <Panel inset="none" className="max-h-72 overflow-auto">
+        <pre data-testid="permission-asked-for" className="whitespace-pre-wrap px-2 py-1.5 font-mono text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{title}</pre>
+      </Panel>
+    );
+  }
   if (lines.length === 0) return <div className="break-all font-mono text-xs text-muted-foreground">{title}</div>;
   return (
     <div className="space-y-1 text-muted-foreground">
       <p className="text-sm">{sentence}</p>
-      <div className="whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{lines.join('\n')}</div>
+      <div className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{lines.join('\n')}</div>
     </div>
+  );
+}
+
+/** What an answered permission says: one line, which opens where the text is long. */
+function Settled({ answered, title, toolName, at }: { answered: string; title: string; toolName: string; at?: number | null }) {
+  const [open, setOpen] = useState(false);
+  const answer = <span data-testid="permission-resolved" className="font-medium text-foreground">{answered}</span>;
+  if (!isLong(title)) {
+    return (
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0">{answer}{' · '}{title}</div>
+        <ItemTime at={at} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <Row look="quiet" gap="md" inset="none" data-reach="row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{answer}{' · '}{firstLine(title.includes('\n') ? toolName : title)}</span>
+        <ItemTime at={at} />
+      </Row>
+      {open && <div className="mt-2"><AskedFor title={title} toolName={toolName} /></div>}
+    </>
   );
 }
 
@@ -170,16 +216,9 @@ export const PermissionCard = memo(function PermissionCard({
         data-answered-by={chosenBy ?? undefined}
         data-tool-name={toolName}
         data-sent-by={sentBy ?? undefined}
-        className="flex items-baseline justify-between gap-2 text-sm text-muted-foreground"
+        className="text-sm text-muted-foreground"
       >
-        <div className="min-w-0">
-          <span data-testid="permission-resolved" className="font-medium text-foreground">
-            {answered}
-          </span>
-          {' · '}
-          {title.includes('\n') ? <>{toolName}<AskedFor title={title} /></> : title}
-        </div>
-        <ItemTime at={at} />
+        <Settled answered={answered} title={title} toolName={toolName} at={at} />
       </Panel>
     );
   }
@@ -196,8 +235,13 @@ export const PermissionCard = memo(function PermissionCard({
   // and it arrives as both the name and the detail, so the card asked
   // "Allow Edit notes.txt?" and then repeated "Edit notes.txt" underneath
   // it in mono, as though the second line were the file it was about
-  // (bw-t26l.20). Agents that do send a bare tool name still get both.
-  const detail = title !== toolName && <AskedFor title={title} />;
+  // (bw-t26l.20). Agents that do send a bare tool name still get both, and a
+  // long name is asked by its first line. A pin stands beside the card that
+  // shows the rest.
+  const pinned = says !== undefined;
+  const long = isLong(toolName);
+  const detail = (title !== toolName || (long && !pinned)) && <AskedFor title={title} toolName={toolName} />;
+  const asked = long ? firstLine(toolName) : toolName;
   const link = href && (
     <p className="mt-2 break-all text-xs">
       <Button mode="link" underlined="solid" size="inherit" asChild>
@@ -249,7 +293,7 @@ export const PermissionCard = memo(function PermissionCard({
     </form>
   );
 
-  if (says !== undefined) {
+  if (pinned) {
     return (
       <PinRow says={says} detail={(from || detail || link) && <>{from}{detail}{link}</>} actions={buttons.length > 0 && buttons}>
         {typed && <div className="flex">{typed}</div>}
@@ -269,10 +313,10 @@ export const PermissionCard = memo(function PermissionCard({
     >
       {from}
       <div className="flex items-baseline justify-between gap-2">
-        <div className="text-sm font-medium text-foreground">{question ? toolName : `Allow ${toolName}?`}</div>
+        <div data-testid="permission-title" className={cn('text-sm font-medium text-foreground', long && 'line-clamp-2 [overflow-wrap:anywhere]')}>{question ? asked : `Allow ${asked}?`}</div>
         <ItemTime at={at} />
       </div>
-      {detail && <div className="mt-0.5">{detail}</div>}
+      {detail && <div className={long ? 'mt-2' : 'mt-0.5'}>{detail}</div>}
       {link}
       <div className="mt-3 flex flex-wrap gap-2">
         {buttons}
