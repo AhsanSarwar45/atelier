@@ -1,5 +1,6 @@
 //! One provider-neutral owner for native workbench services and live drivers.
 
+mod fork;
 mod place;
 mod plans;
 mod questions;
@@ -1943,21 +1944,7 @@ impl WorkbenchRegistry {
         if moving {
             // Model, effort and permissions are the provider's own words, so
             // the chat takes the ones a new chat there would start with.
-            let starting = super::provider::new_session(
-                &Command {
-                    kind: CommandKind::SessionProfile,
-                    fields: serde_json::Map::from_iter([
-                        ("provider".into(), json!(provider)),
-                        ("profileId".into(), json!(profile_id)),
-                        ("projectId".into(), json!(session.project_id)),
-                        ("projectPath".into(), json!(session.project_path)),
-                        ("cwd".into(), json!(session.cwd)),
-                    ]),
-                },
-                session.id.clone(),
-                None,
-                &self.profiles,
-            )?;
+            let starting = self.starting_with(&session, &provider, Some(profile_id))?;
             session.provider = starting.provider;
             session.model = starting.model;
             session.permission_mode = starting.permission_mode;
@@ -1985,6 +1972,30 @@ impl WorkbenchRegistry {
             self.database.append_many(events).await?;
         }
         Ok(json!({"ok":true,"profile":chosen,"moved":moving}))
+    }
+
+    /// A new chat of `session`'s project and folder with another provider.
+    fn starting_with(
+        &self,
+        session: &crate::workbench::store::Session,
+        provider: &str,
+        profile: Option<&str>,
+    ) -> Result<crate::workbench::store::Session, String> {
+        super::provider::new_session(
+            &Command {
+                kind: CommandKind::SessionProfile,
+                fields: serde_json::Map::from_iter([
+                    ("provider".into(), json!(provider)),
+                    ("profileId".into(), json!(profile)),
+                    ("projectId".into(), json!(session.project_id)),
+                    ("projectPath".into(), json!(session.project_path)),
+                    ("cwd".into(), json!(session.cwd)),
+                ]),
+            },
+            session.id.clone(),
+            None,
+            &self.profiles,
+        )
     }
 
     /// Move an idle chat to another checkout of its project. The agent is
@@ -2744,41 +2755,7 @@ impl WorkbenchRegistry {
                 self.database.delete_session(session_id.to_string()).await?;
                 Ok(json!({"ok":true}))
             }
-            CommandKind::SessionFork => {
-                let session_id = Self::field(command, "sessionId")?;
-                let source = self
-                    .database
-                    .get_session(session_id.to_string())
-                    .await?
-                    .ok_or_else(|| format!("no session {session_id}"))?;
-                let response = super::acp::client::fork_session(&self.database, &source).await?;
-                let external_id = response["sessionId"]
-                    .as_str()
-                    .filter(|id| !id.is_empty())
-                    .ok_or_else(|| "ACP session/fork returned no session id".to_string())?;
-                let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-                let mut fork = source.clone();
-                fork.id = uuid::Uuid::new_v4().to_string();
-                fork.external_id = Some(external_id.to_string());
-                fork.title = source.title.as_ref().map(|title| format!("{title} (fork)"));
-                fork.state = "dormant".into();
-                fork.origin = "atelier".into();
-                fork.created_at = at.clone();
-                fork.last_active_at = at;
-                fork.last_spoke_at = None;
-                self.database.create_session(fork.clone()).await?;
-                // A fork starts with a copy of its parent's topics.
-                let (from, to) = (source.id.clone(), fork.id.clone());
-                if let Err(error) = self.database
-                    .write_tasks(move |store| super::ledger::copy_topics(store.connection(), &from, &to))
-                    .await
-                    .and_then(|copied| copied)
-                {
-                    tracing::warn!(chat = fork.id, %error, "a fork could not be given its parent's topics");
-                }
-                super::provider::append_started(&self.database, &fork, false).await?;
-                serde_json::to_value(fork).map_err(|error| error.to_string())
-            }
+            CommandKind::SessionFork => self.fork(command).await,
             CommandKind::SessionOpen => {
                 self.open(command).await
             }

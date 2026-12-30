@@ -1488,7 +1488,13 @@ export type WbpCommand =
   | { type: 'session.reload'; sessionId: string }
   | { type: 'session.rename'; sessionId: string; title: string }
   | { type: 'session.delete'; sessionId: string }
-  | { type: 'session.fork'; sessionId: string }
+  /**
+   * A new chat with this one's transcript up to a point, on its provider or
+   * another. `at` is a message: a reply is kept, a message of the user is not,
+   * because it is theirs to write anew. Without `at`, the whole chat. The
+   * source is left as it is, working or not. Answers the new chat, as `id`.
+   */
+  | { type: 'session.fork'; sessionId: string; at?: string; provider?: Provider; profileId?: string }
   /**
    * Steering ONE subagent or background task, never the chat it belongs to
    * (docs/agent-workbench.md §8.2.7). `agentId` is the row's own id.

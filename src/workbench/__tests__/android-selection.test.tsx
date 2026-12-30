@@ -36,7 +36,7 @@ function insideTheApp(version: number) {
 function draw(texts: string[], replies = true) {
   const quote = (text: string) => void quotes.push(text);
   return render(
-    <MessageRepliesContext.Provider value={replies ? { quote, linkTo: () => '/', edit: () => {}, resend: () => {} } as MessageReplies : null}>
+    <MessageRepliesContext.Provider value={replies ? { quote, linkTo: () => '/', edit: () => {}, resend: () => {}, fork: () => {} } as MessageReplies : null}>
       <p>outside</p>
       {texts.map((text, i) => (
         <TranscriptRow

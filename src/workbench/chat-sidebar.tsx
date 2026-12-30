@@ -59,6 +59,7 @@ import {
   type LiveSession,
 } from '@/workbench/live';
 import { PointerAnchor, type PointerAt } from '@/workbench/menu-anchor';
+import { ForkItems } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { byWhatIsWorking, laterOf, laterSpoke, whenHeSpoke, type Provider, type RestoreRow } from '@/workbench/protocol';
 import { ProviderIcon } from '@/workbench/provider-icon';
@@ -778,6 +779,8 @@ interface ChatSidebarProps {
   onNewChat?: (provider?: Provider) => void;
   /** Move a chat of ours to another provider; the tab owns that dialog. */
   onSwitchProvider?: (chat: { sessionId: string; provider: Provider }) => void;
+  /** Fork a whole chat of ours; `choose` asks for the provider first. */
+  onFork?: (chat: { sessionId: string; provider: Provider }, choose: boolean) => void;
   startingNewChat?: boolean;
 }
 
@@ -802,6 +805,7 @@ const ProjectChats = memo(function ProjectChats({
   onToggleEverything,
   onNewChat,
   onSwitchProvider,
+  onFork,
   startingNewChat = false,
 }: ChatSidebarProps & { listKey: string }) {
   const providers = useProviders();
@@ -1197,11 +1201,11 @@ const ProjectChats = memo(function ProjectChats({
     <>
       <DropdownMenu open={menu !== null} onOpenChange={(open) => { if (!open) setMenu(null); }}>
         <PointerAnchor at={menu?.at ?? null} />
-        {/* Kept off the edge: a 192px menu hung at the button's left edge on a
+        {/* Kept off the edge: a menu hung at the button's left edge on a
             390px screen ran two points past the side of it (bw-rpgh.1). */}
         <DropdownMenuContent
           data-testid="chat-context-menu"
-          className="w-48"
+          className="w-60"
           align="start"
           collisionPadding={8}
         >
@@ -1237,6 +1241,18 @@ const ProjectChats = memo(function ProjectChats({
               <ArrowLeftRight aria-hidden="true" /> Switch provider…
             </DropdownMenuItem>
           )}
+          {onFork && (
+            <>
+              <DropdownMenuSeparator />
+              <ForkItems
+                disabled={!menu?.row.sessionId}
+                onFork={(choose) => {
+                  const sessionId = menu?.row.sessionId;
+                  if (menu && sessionId) onFork({ sessionId, provider: menu.row.provider }, choose);
+                }}
+              />
+            </>
+          )}
           {/*
             Last and behind a rule, because it is the one item here that takes
             something away. Greyed rather than hidden on a row with nothing of
@@ -1253,7 +1269,7 @@ const ProjectChats = memo(function ProjectChats({
         </DropdownMenuContent>
       </DropdownMenu>
     </>
-  ), [askRename, copyId, end, menu, onSwitchProvider, reload]);
+  ), [askRename, copyId, end, menu, onFork, onSwitchProvider, reload]);
 
   const closeDialog = useMemo(() => (
     <CloseChatDialog

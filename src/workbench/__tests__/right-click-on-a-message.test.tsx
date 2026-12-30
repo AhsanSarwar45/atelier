@@ -93,7 +93,7 @@ it('leaves a right-click on an image to the browser', () => {
 });
 
 describe('in the open chat', () => {
-  const replies = () => ({ resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), linkTo: vi.fn((id: string) => `/project?id=p&tab=chat&chat=c&message=${id}`) });
+  const replies = () => ({ resend: vi.fn(), edit: vi.fn(), quote: vi.fn(), fork: vi.fn(), linkTo: vi.fn((id: string) => `/project?id=p&tab=chat&chat=c&message=${id}`) });
   const mine = (text: string, extra: Partial<TranscriptItem> = {}): TranscriptItem => ({ ...said(text), id: 'mine', role: 'user', ...extra } as TranscriptItem);
   const drawIn = (item: TranscriptItem, value: MessageReplies) =>
     render(

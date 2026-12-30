@@ -18,7 +18,8 @@ use crate::workbench::protocol::{Command, CommandKind, Event, EventKind};
 use crate::workbench::registry::{DriverFuture, ProviderDriver};
 use crate::workbench::repository_trust::{self, Cleared};
 use crate::workbench::session_policy;
-use crate::workbench::metadata::{added_by_atelier, GUIDANCE, HANDOFF, PAGE};
+use crate::workbench::handoff;
+use crate::workbench::metadata::{added_by_atelier, GUIDANCE, PAGE};
 use crate::workbench::store::{Session, SessionPatch};
 use agent_client_protocol::schema::v1::{
     AudioContent, CancelNotification, CloseSessionRequest, ContentBlock,
@@ -4254,12 +4255,9 @@ impl AcpDriver {
                         &format!("The user-configured shared guidance for this connection follows. It replaces earlier shared-library instructions, skill catalogs, and output-style selections in this conversation. Do not carry forward removed guidance or infer the current style from earlier responses. Provider safety rules and explicit user requests still apply.\n\n{guidance}"),
                     ))));
                 }
-                let handoff = if native_command { None } else { self.database.saved_account_handoff(self.session.id.clone()).await? };
-                if let Some(context) = handoff.as_deref().filter(|context| !context.is_empty()) {
-                    content.insert(0, ContentBlock::Text(TextContent::new(added_by_atelier(
-                        HANDOFF,
-                        &format!("This chat goes on in a new conversation at the provider. Continue from what was said before without repeating it. `atelier tool chat read {}` prints the whole chat; this is the end of it:\n\n{context}", self.session.id),
-                    ))));
+                let past = if native_command { None } else { self.database.saved_account_handoff(self.session.id.clone()).await? };
+                if let Some(context) = past.as_deref().filter(|context| !context.is_empty()) {
+                    content.insert(0, ContentBlock::Text(TextContent::new(handoff::block(&self.session.id, context))));
                 }
                 let images = command
                     .fields
@@ -4278,7 +4276,7 @@ impl AcpDriver {
                 )
                 .await?;
                 if !native_command { self.pending_guidance = None; }
-                if handoff.is_some() {
+                if past.is_some() {
                     self.database.clear_account_handoff(self.session.id.clone()).await?;
                 }
                 Ok(accepted)

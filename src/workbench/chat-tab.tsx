@@ -47,6 +47,7 @@ import { useShutOnNavigation } from '@/hooks/use-shut-on-navigation';
 import { useSteadyCallback } from '@/hooks/use-steady-callback';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { useTasksOn } from '@/hooks/use-tasks-on';
+import { toast } from '@/hooks/use-toast';
 import { addressWith } from '@/lib/address';
 import * as api from '@/lib/api';
 import type { MentionPlace } from '@/lib/api';
@@ -74,6 +75,7 @@ import {
   useTypedSomething,
   useUnsentLineText,
   useUnsentImages,
+  writeUnsentImages,
   writeUnsentLine,
 } from '@/workbench/drafts';
 import { DrawnTranscript } from '@/workbench/drawn-transcript';
@@ -87,7 +89,7 @@ import { useExternalSessionsStale, useExternalSessionMap, useLiveSessionWhere, u
 import { MemoryBadge } from '@/workbench/memory-badge';
 import { openableAsks, openableIn, timesIn } from '@/workbench/mentions';
 import { EVERYTHING, hisDoing, remember, remembered, fromSubagent, showing as stillShowing, type KindId } from '@/workbench/message-filter';
-import { MessageRepliesContext, messageAsDraft, quoted, type MessageReplies } from '@/workbench/message-menu';
+import { MessageRepliesContext, messageAsDraft, quoted, type Message, type MessageReplies } from '@/workbench/message-menu';
 import { ModelIcon } from '@/workbench/model-icon';
 import { CHIP_GAP, ModeMark } from '@/workbench/model-mode-chips';
 import { modelRow, starredRow, type DefaultModel, type ProviderDefaultsReply } from '@/workbench/model-rows';
@@ -157,6 +159,13 @@ function cannotMoveTo(to: ProviderInfo, from: Provider): string | null {
   if (to.provider === from) return `This chat already uses ${to.name}.`;
   if (to.can.accounts !== true) return `A chat can't be switched to ${to.name}.`;
   return null;
+}
+
+/** The chat being forked, and the message it is forked at, or its end. */
+interface ForkSource {
+  sessionId: string;
+  provider: Provider;
+  at: Message | null;
 }
 
 export { ImageViewer } from '@/workbench/image-viewer';
@@ -1826,7 +1835,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     [gitOpen, flipGit],
   );
   /** The ways in that live in this tab, each a full-screen panel. */
-  const [showing, setShowing] = useState<'search' | 'usage' | 'tokens' | 'new-chat' | 'switch-provider' | null>(null);
+  const [showing, setShowing] = useState<'search' | 'usage' | 'tokens' | 'new-chat' | 'switch-provider' | 'fork' | null>(null);
   /**
    * The chat being moved to another provider. The dialog is the New chat one:
    * a chat moves by starting over on the agent and account picked there, with
@@ -1834,6 +1843,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    */
   const [switching, setSwitching] = useState<{ sessionId: string; provider: Provider } | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  /** The fork whose provider is being chosen, in the same dialog. */
+  const [forking, setForking] = useState<ForkSource | null>(null);
+  /** Whether a fork is being made. One at a time, however often it is asked for. */
+  const [forkPending, setForkPending] = useState(false);
+  const forkPendingNow = useRef(false);
   /**
    * Where the next chat will work. Not remembered between chats: a worktree is
    * made for a task, so the place the last chat went is the wrong
@@ -1848,7 +1862,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // Read when the dialog opens, and again each time it opens: an account
   // added in settings while a chat was open is one the next chat can use.
   useEffect(() => {
-    if (showing !== 'new-chat' && showing !== 'switch-provider') return;
+    if (showing !== 'new-chat' && showing !== 'switch-provider' && showing !== 'fork') return;
     let gone = false;
     setNewAccountsUnread(null);
     void Promise.all(
@@ -1873,7 +1887,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   const newAccounts = accounts[newProvider] ?? NO_ACCOUNTS;
   const newStanding = useStanding(
     newProviderHasAccounts ? newProvider : null,
-    showing === 'new-chat' || showing === 'switch-provider',
+    showing === 'new-chat' || showing === 'switch-provider' || showing === 'fork',
   );
   /** The account the chat will start on: the one picked in this dialog, else the provider's own answer (`accountOf`). */
   const newAccount = newProfile[newProvider] ?? accountOf(newProvider);
@@ -1939,6 +1953,68 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     if (phone) closeDiff();
     open(id);
   }, [open, phone, closeDiff]);
+  /**
+   * Fork a chat and open the fork. The server copies the transcript, so this
+   * works the same while the chat is working. A message of the user goes into
+   * the fork's message input, with its images, to be changed or sent again.
+   */
+  const fork = useCallback(async (source: ForkSource, to?: { provider: Provider; profileId?: string }) => {
+    if (forkPendingNow.current) return;
+    forkPendingNow.current = true;
+    setForkPending(true);
+    const { at } = source;
+    const was = activeChat.current;
+    // Only a provider that copies the conversation itself takes long enough to say so.
+    const shown: { dismiss?: () => void } = {};
+    const slow = to ? undefined : setTimeout(() => { shown.dismiss = toast({ title: 'Forking chat…' }).dismiss; }, 400);
+    try {
+      const { id } = await sendCommand<{ id: string }>({
+        type: 'session.fork',
+        sessionId: source.sessionId,
+        ...(at && { at: at.id }),
+        ...to,
+      });
+      if (at?.role === 'user') {
+        const { draft, images } = messageAsDraft(at);
+        writeUnsentLine(id, draft);
+        await writeUnsentImages(id, images);
+      }
+      // Another chat opened meanwhile stays open; the fork is in the list.
+      if (activeChat.current === was) openFromList(id);
+    } finally {
+      clearTimeout(slow);
+      shown.dismiss?.();
+      forkPendingNow.current = false;
+      setForkPending(false);
+    }
+  }, [openFromList]);
+  /** Open the dialog on the first other provider the fork can use. */
+  const chooseFork = useCallback((source: ForkSource) => {
+    const other = providers.find((option) => option.available && option.provider !== source.provider);
+    setNewProvider(other?.provider ?? source.provider);
+    setForking(source);
+    setSwitchError(null);
+    setShowing('fork');
+  }, [providers]);
+  const confirmFork = useCallback(() => {
+    if (!forking) return;
+    setSwitchError(null);
+    fork(forking, { provider: newProvider, ...(newProviderHasAccounts && { profileId: newAccount }) })
+      .then(() => {
+        setShowing(null);
+        setForking(null);
+      })
+      .catch((error: unknown) => setSwitchError(error instanceof Error ? error.message : String(error)));
+  }, [fork, forking, newAccount, newProvider, newProviderHasAccounts]);
+  const forkFromList = useCallback((chat: { sessionId: string; provider: Provider }, choose: boolean) => {
+    const source = { ...chat, at: null };
+    if (choose) return chooseFork(source);
+    fork(source).catch((error: unknown) => toast({
+      variant: 'destructive',
+      title: "Couldn't fork chat",
+      description: error instanceof Error ? error.message : String(error),
+    }));
+  }, [chooseFork, fork]);
   const openSearch = useCallback(() => setShowing('search'), []);
   /**
    * Whether the list also holds the chats an agent started for another chat.
@@ -2552,8 +2628,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // What a message's own menu can do to this chat (bw-drvtr.2). Read through
   // a ref so the value handed to every row never changes: the rows are
   // remembered, and a new value each render would draw all of them again.
-  const replying = useRef({ submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId });
-  replying.current = { submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId };
+  const forkHere = (at: Message, choose: boolean) => {
+    if (!sessionId) return;
+    const source = { sessionId, provider: sessionProvider, at };
+    if (choose) return chooseFork(source);
+    setSendError(null);
+    fork(source).catch((e: unknown) => setSendError(`Couldn't fork chat. ${e instanceof Error ? e.message : String(e)}`));
+  };
+  const replying = useRef({ submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId, forkHere });
+  replying.current = { submit, hold, midTurn, setDraft, setAttached, typing, projectId, sessionId, forkHere };
   const replies = useMemo<MessageReplies>(() => {
     /** After what is already written, never over it. */
     const add = (text: string) => {
@@ -2572,6 +2655,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         replying.current.setAttached((carried) => [...carried, ...images]);
       },
       quote: (text) => add(quoted(text)),
+      fork: (item, choose) => replying.current.forkHere(item, choose),
       linkTo: (messageId) => {
         const { projectId: project, sessionId: chat } = replying.current;
         return `/project?id=${encodeURIComponent(project ?? '')}&tab=chat&chat=${encodeURIComponent(chat ?? '')}&message=${encodeURIComponent(messageId)}`;
@@ -2804,25 +2888,27 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         <TokenView sessionId={sessionId} onClose={() => setShowing(null)} />
       )}
       <Dialog
-        open={showing === 'new-chat' || showing === 'switch-provider'}
+        open={showing === 'new-chat' || showing === 'switch-provider' || showing === 'fork'}
         onOpenChange={(opened) => {
           if (opened) return;
           setShowing(null);
           setSwitching(null);
+          setForking(null);
         }}
       >
         <DialogContent
           className="sm:max-w-md"
-          data-testid={moving ? 'switch-provider-dialog' : 'new-chat-provider-dialog'}
+          data-testid={moving ? 'switch-provider-dialog' : showing === 'fork' ? 'fork-dialog' : 'new-chat-provider-dialog'}
         >
           <DialogHeader>
-            <DialogTitle>{moving ? 'Switch provider' : 'New chat'}</DialogTitle>
+            <DialogTitle>{moving ? 'Switch provider' : showing === 'fork' ? 'Fork chat' : 'New chat'}</DialogTitle>
             {/* Said to a screen reader and to nobody else: the three headings
                 below already name what the dialog is asking, and a sentence
                 repeating them was one more line to read past (bw-ospn.3). */}
             <DialogDescription className="sr-only">
               {moving
                 ? 'Choose the agent and the account this chat continues on.'
+                : showing === 'fork' ? 'Choose the agent and the account the new chat continues on.'
                 : 'Choose the agent, the account and the worktree this chat starts on.'}
             </DialogDescription>
           </DialogHeader>
@@ -2923,7 +3009,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               )}
             </div>
           )}
-          {projectPath && !moving && (
+          {projectPath && showing === 'new-chat' && (
             <WorkspacePicker
               projectPath={projectPath}
               value={newWhere}
@@ -2942,6 +3028,15 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
                 onClick={confirmSwitch}
               >
                 Switch
+              </Button>
+            ) : showing === 'fork' ? (
+              <Button
+                variant="primary"
+                data-testid="fork-confirm"
+                disabled={forkPending || !newProviderAvailable}
+                onClick={confirmFork}
+              >
+                {forkPending ? 'Forking…' : 'Fork'}
               </Button>
             ) : (
             <Button
@@ -2964,7 +3059,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       </Dialog>
     </>
   // eslint-disable-next-line react-hooks/exhaustive-deps -- kept as it was
-  ), [accounts, confirmSwitch, moving, newAccount, newAccounts, newAccountsUnread, newProvider, newStanding, newProviderAvailable, newChatDefault, newChatDefaults.profiles, newWhere, projectId, projectPath, providers, sessionProvider, sessionId, setNewChatDefault, setNewChatProfile, showing, start, starting, switchError, view.profile, whereMissing]);
+  ), [accounts, confirmFork, confirmSwitch, forkPending, moving, newAccount, newAccounts, newAccountsUnread, newProvider, newStanding, newProviderAvailable, newChatDefault, newChatDefaults.profiles, newWhere, projectId, projectPath, providers, sessionProvider, sessionId, setNewChatDefault, setNewChatProfile, showing, start, starting, switchError, view.profile, whereMissing]);
 
   const chatList = useMemo(() => (
     <>
@@ -3012,6 +3107,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
           // sit over the transcript it just created (bw-81wt.5).
           onNewChat={newChat}
           onSwitchProvider={switchProvider}
+          onFork={forkFromList}
           startingNewChat={starting !== null}
         />
       </SheetContent>
@@ -3025,7 +3121,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         />
       )}
     </>
-  ), [changeLeftWidth, chatListId, everything, flipEverything, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, rightOpen, rightWidth, sessionId, starting, switchProvider]);
+  ), [changeLeftWidth, chatListId, everything, flipEverything, forkFromList, leftOpen, leftWidth, newChat, openFromList, openSearch, phone, projectId, projectPath, railOpen, rightOpen, rightWidth, sessionId, starting, switchProvider]);
 
   const rail = useMemo(() => (
     <>

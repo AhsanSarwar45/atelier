@@ -245,5 +245,9 @@ server's runtime `PATH` stripped of Node, npm and Python.
   optional steering, preventing serialized adapters from deadlocking.
 - The updater stages and verifies the complete adapter directory, then swaps the
   Rust program and adapters together. Failure rolls both back.
+- `session/fork` is optional. It has no field for an earlier message, so it is
+  used only for a whole fork of an idle chat with the same provider and account.
+  Every other fork, and a failed or timed out `session/fork`, sends the copied
+  transcript with the first message.
 - Adding another ACP provider requires adapter discovery plus normalization only;
   it must not add provider branches to history, sidebar, status or React code.

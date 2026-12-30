@@ -1093,6 +1093,28 @@ mod tests {
     }
 
     #[test]
+    fn an_image_in_a_fork_is_in_use_after_its_source_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = chats_db(&dir.path().join("workbench.db"));
+        chats.chat("source");
+        chats.say("source", 1, "message.started", serde_json::json!({"messageId": "m1", "role": "user"}));
+        chats.say("source", 2, "image", serde_json::json!({"messageId": "m1", "image": {"type": "image", "asset": PNG}}));
+        chats.say("source", 3, "message.completed", serde_json::json!({"messageId": "m1"}));
+        let index = StorageIndex::new(dir.path().join("storage.db"), dir.path().join("workbench.db"));
+        index.refresh().unwrap();
+        assert!(index.read().unwrap().in_use(PNG, &HashSet::new()), "the source shows it");
+
+        let source = chats.store.get_session("source").unwrap().unwrap();
+        let mut fork = source.clone();
+        fork.id = "fork".into();
+        let end = chats.store.fork_point("source", None).unwrap().unwrap();
+        chats.store.fork_session(&source, &fork, end).unwrap();
+        chats.execute("DELETE FROM session WHERE id = 'source'", []).unwrap();
+        index.refresh().unwrap();
+        assert!(index.read().unwrap().in_use(PNG, &HashSet::new()));
+    }
+
+    #[test]
     fn a_cleared_file_is_in_use_only_where_a_later_event_names_it_again() {
         let mut indexed = Indexed::default();
         indexed.refs = vec![

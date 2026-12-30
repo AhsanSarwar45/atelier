@@ -30,7 +30,7 @@
  * selection menu, where the text was selected (`android-selection.ts`).
  *
  * Copying works anywhere a message is drawn. Everything that reaches the chat
- * itself — sending again, the message input, a link to the message — comes from
+ * itself — sending again, the message input, a fork, a link to the message — comes from
  * `MessageReplies`, which only the chat's own conversation provides, so a
  * message drawn anywhere else offers copying alone (bw-drvtr.2).
  */
@@ -49,7 +49,7 @@ import {
   type RefObject,
 } from 'react';
 
-import { Copy, FileCode, Link, MoreHorizontal, Pencil, Quote, RotateCcw, TextSelect } from 'lucide-react';
+import { ArrowLeftRight, Copy, FileCode, GitFork, Link, MoreHorizontal, Pencil, Quote, RotateCcw, TextSelect } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -72,7 +72,7 @@ import { linkIdOf } from '@/workbench/item-links';
 import { fullTimestamp, ItemActionsButton, ItemTime, shortTimestamp, stampWidthPx, timestampOf } from '@/workbench/item-time';
 import { chipUnder } from '@/workbench/path-chip';
 
-type Message = Extract<TranscriptItem, { kind: 'message' }>;
+export type Message = Extract<TranscriptItem, { kind: 'message' }>;
 
 /** What the open chat lets a message do to it. */
 export interface MessageReplies {
@@ -82,6 +82,8 @@ export interface MessageReplies {
   edit: (draft: string, images: DraftImage[]) => void;
   /** Put this text in the message input as a quote. */
   quote: (text: string) => void;
+  /** Fork the chat at this message; `choose` asks for the provider first. */
+  fork: (item: Message, choose: boolean) => void;
   /** The address that opens this chat at an item, named as `linkIdOf` does. */
   linkTo: (linkId: string) => string;
 }
@@ -443,6 +445,20 @@ function SelectionItems({ selected }: { selected: Selected }) {
   );
 }
 
+/** The two ways to fork a chat, the same in every menu that has them. */
+export function ForkItems({ disabled, onFork }: { disabled?: boolean; onFork: (choose: boolean) => void }) {
+  return (
+    <>
+      <DropdownMenuItem data-testid="menu-fork" disabled={disabled} onSelect={() => onFork(false)}>
+        <GitFork aria-hidden="true" /> Fork in new chat
+      </DropdownMenuItem>
+      <DropdownMenuItem data-testid="menu-fork-provider" disabled={disabled} onSelect={() => onFork(true)}>
+        <ArrowLeftRight aria-hidden="true" /> Fork with another provider…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 /** What can be done with a message, and with the text selected in it. */
 function MessageMenuItems({ item, selected }: { item: Message; selected: Selected }) {
   const replies = useContext(MessageRepliesContext);
@@ -487,6 +503,13 @@ function MessageMenuItems({ item, selected }: { item: Message; selected: Selecte
                 <RotateCcw />
                 Resend
               </DropdownMenuItem>
+            </>
+          )}
+          {/* A subagent's messages are not the chat's own conversation. */}
+          {!item.parentId && (
+            <>
+              <DropdownMenuSeparator />
+              <ForkItems onFork={(choose) => replies.fork(item, choose)} />
             </>
           )}
         </>
