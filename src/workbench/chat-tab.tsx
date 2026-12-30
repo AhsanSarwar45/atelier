@@ -1365,6 +1365,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
    * (bw-l9cu.1), and the id it will have, because that is what is sent.
    */
   const [starting, setStarting] = useState<{ provider: Provider; id: string } | null>(null);
+  // A first message can be written and submitted while the agent starts.
+  // Bind the wait to its chat so navigation cannot retarget a pending send.
+  const launches = useRef(new Map<string, { ready: Promise<unknown>; submitted: boolean }>());
+  const activeChat = useRef(sessionId);
+  activeChat.current = sessionId;
   const [startError, setStartError] = useState<string | null>(null);
   const [pickedProvider, setNewProvider] = useState<Provider | null>(null);
   /**
@@ -1503,12 +1508,16 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
       }
       open(id);
       moved = true;
-      await sendCommand(startingChat(projectId, projectPath, provider, workingIn, profileId, id, workers));
-      setStarting(null);
+      const launch = sendCommand(startingChat(projectId, projectPath, provider, workingIn, profileId, id, workers));
+      launches.current.set(id, { ready: launch, submitted: false });
+      await launch;
+      setStarting((current) => current?.id === id ? null : current);
     } catch (e) {
       setStartError(e instanceof Error ? e.message : String(e));
-      setStarting(null);
-      if (moved) open(was);
+      setStarting((current) => current?.id === id ? null : current);
+      if (moved && !readUnsentLine(id) && !launches.current.get(id)?.submitted && activeChat.current === id) open(was);
+    } finally {
+      launches.current.delete(id);
     }
   }, [projectId, projectPath, open, newProvider, providers, sessionId]);
   // Any other chat opened underneath the spinner clears it: the list beside it
@@ -2149,7 +2158,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
   // first frame it draws (live.ts, LiveSession.externalId).
   const live = useLiveSessionWhere((s) => s.id === sessionId);
   // Empty until one has answered: no provider may be guessed.
-  const sessionProvider = live?.provider ?? facts?.provider ?? (fresh ? ahead.provider : null) ?? '';
+  const sessionProvider = starting?.provider ?? live?.provider ?? facts?.provider ?? (fresh ? ahead.provider : null) ?? '';
   const sessionInfo = providerInfo(providers, sessionProvider);
   /** Whether a pick can be starred as the default of the account this chat runs on. */
   const keepsDefaults = providerCan(providers, sessionProvider, 'defaults');
@@ -2416,7 +2425,14 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
 
   /** Hands a message to whoever carries this chat's messages. */
   async function carry<T>(message: ChatMessage): Promise<T> {
-    if (!host) return sendCommand<T>(message);
+    if (!host) {
+      const launch = launches.current.get(message.sessionId);
+      if (launch) {
+        launch.submitted = true;
+        await launch.ready;
+      }
+      return sendCommand<T>(message);
+    }
     const answer = (await host.send(message, fresh ? ahead.settings : undefined)) as T;
     if (fresh) forgetFreshChatSettings(message.sessionId);
     return answer;
@@ -2434,7 +2450,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     const files = given ? given.images : attached;
     const { text, images } = promptFromDraft(draft, files);
     if ((!text && files.length === 0) || !sessionId) return;
-    if (stoppedAt !== null) return;
+    if (stoppedAt !== null || (starting && pendingSends.length)) return;
     if (cannotSend) {
       setSendError('Choose a model before sending.');
       return;
@@ -3703,25 +3719,10 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
     </ChatModels.Provider>
   );
 
-  // A chat that has been asked for but does not yet exist. The click moves the
-  // reader here at once and this stands where the transcript will stand, so the
-  // second the server spends making the chat is spent on the chat's own screen
-  // instead of on the screen they just clicked away from (bw-l9cu.1). It comes
-  // before the empty screen on purpose: the empty screen holds the very buttons
-  // they have just used, and leaving them under them read as a click that did
-  // nothing.
-  if (starting) {
-    return shell(
-      <div
-        data-testid="chat-starting"
-        role="status"
-        aria-live="polite"
-        className="flex flex-1 flex-col items-center justify-center gap-3"
-      >
-        <Spinner className="size-6 text-muted-foreground motion-reduce:animate-none" />
-        <p className="text-sm text-muted-foreground">Starting {providerName(providers, starting.provider)} chat…</p>
-      </div>,
-    );
+  // A worktree may still be under construction. Only show a composer
+  // when it belongs to the new chat.
+  if (starting && starting.id !== sessionId) {
+    return shell(<div role="status" className="m-auto"><Spinner /> Creating worktree…</div>);
   }
 
   if (!sessionId) {
@@ -3735,7 +3736,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         <Button
           variant="primary"
           onClick={() => newChat()}
-          disabled={starting || !availableProvider}
+          disabled={!availableProvider}
           data-testid="new-chat"
         >
           <Plus data-testid="new-chat-empty-plus" aria-hidden="true" />
@@ -3827,11 +3828,22 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
         {...paths.chips}
       >
         {paths.menu}
+        {view.catchingUp && (
+          <div role="status" className="sticky top-0 z-10 flex items-center justify-center gap-2 bg-background py-1 text-xs text-muted-foreground">
+            <Spinner /> Catching up…
+          </div>
+        )}
         {/* One box around the whole conversation, whose height is what says the
             conversation grew — an image arriving late or a line still being
             typed moves it without a row being added, and the user watching
             the end must stay at the end through both. */}
         <div ref={contentRef} data-testid="transcript-rows" className="mx-auto flex w-full max-w-[110ch] flex-col gap-3 px-4 pb-[calc(1rem+var(--mini-player))] pt-4">
+        {starting && (
+          <div data-testid="chat-starting" role="status" className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+            <Spinner /> Starting {providerName(providers, starting.provider)} chat…
+          </div>
+        )}
+        {startError && <p role="alert" className="text-sm text-destructive">{startError}</p>}
         {view.loading && (
           <div
             data-testid="chat-loading"
@@ -3881,7 +3893,7 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
             has not heard from reads as the blank one, whose word is
             "Starting" — a second spinner under the loading line (bw-721t.1). */}
         {fresh && pendingSends.length > 0 && <Spinner size="xs" label="Starting…" />}
-        {atWork && !view.loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
+        {atWork && !starting && !view.loading && <OurWorkingLine {...atWork} counting={busy ? reading : null} />}
         </div>
       </div>
       {/* The way back floats over the conversation's own bottom corner, the way
@@ -3960,7 +3972,11 @@ export default function ChatTab({ projectId, projectPath, openSessionId, host }:
               `md:` at every width where the rails are sheets and this row is
               the window, which is everywhere bw-e3dw.11 measured; it differs
               only where the rails are columns. */}
-          {settingsRow}
+          {starting ? (
+            <div className="flex justify-end">
+              <SendButtons sessionId={chatId} blocked={cannotSend || pendingSends.length > 0} midTurn={false} onSend={submitSteady} onHold={holdSteady} />
+            </div>
+          ) : settingsRow}
         </ComposerFrame>
         )}
         {mobileSettings}
