@@ -38,6 +38,8 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
         /** Opens a link outside the app. */
         fun leave(url: String)
         fun download(url: String, name: String)
+        /** Updates the app with the APK at `url`. */
+        fun update(url: String)
         fun said(message: JSONObject)
         fun chooseFiles(files: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams)
         fun fill(view: View, done: WebChromeClient.CustomViewCallback)
@@ -106,9 +108,11 @@ class ServerPage(activity: Activity, val server: String, private val owner: Owne
 
     /** Sends a link to where it belongs, or does `inside` when that is here. */
     private fun follow(url: String, inside: () -> Unit) {
-        // Android's browser downloads the app itself and offers to install it.
-        val isApp = Uri.parse(url).path == "/atelier.apk"
-        if (ServerAddress.owns(server, url) && !isApp) inside() else owner.leave(url)
+        when {
+            !ServerAddress.owns(server, url) -> owner.leave(url)
+            Uri.parse(url).path == AppUpdate.PATH -> owner.update(url)
+            else -> inside()
+        }
     }
 
     private inner class Client : WebViewClient() {

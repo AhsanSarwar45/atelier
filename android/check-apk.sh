@@ -18,7 +18,7 @@ has "$badging" "minSdkVersion:'26'\|sdkVersion:'26'" "it does not install on And
 has "$badging" "application-label:'Atelier'" "the app is not called Atelier"
 version=$(sed -n 's/.*ANDROID_APP_VERSION = \([0-9]*\).*/\1/p' "$(dirname "$0")/../src/workbench/android-app.ts")
 has "$badging" "versionCode='$version'" "its version is not the page's ANDROID_APP_VERSION ($version)"
-for permission in INTERNET POST_NOTIFICATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_CONNECTED_DEVICE RECEIVE_BOOT_COMPLETED REQUEST_IGNORE_BATTERY_OPTIMIZATIONS CAMERA; do
+for permission in INTERNET POST_NOTIFICATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_CONNECTED_DEVICE RECEIVE_BOOT_COMPLETED REQUEST_IGNORE_BATTERY_OPTIMIZATIONS CAMERA REQUEST_INSTALL_PACKAGES; do
   has "$badging" "uses-permission: name='android.permission.$permission'" "it does not ask for $permission"
 done
 has "$(grep -A12 'app.atelier.android.SiftActivity' <<<"$manifest")" "enabled.*=false" "Sift would have an icon before it is enabled"

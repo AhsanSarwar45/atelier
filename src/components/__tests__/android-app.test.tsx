@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs';
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AndroidAppUpdateBanner } from '@/components/android-app-update-banner';
@@ -82,6 +82,12 @@ function insideTheApp(status: Record<string, unknown> = {}): Message[] {
   });
   (window as unknown as { AtelierApp: unknown }).AtelierApp = app;
   return sent;
+}
+
+/** A message from the app to the page. */
+function appSays(message: Message) {
+  const app = (window as unknown as { AtelierApp: EventTarget }).AtelierApp;
+  act(() => void app.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })));
 }
 
 const drawShell = () =>
@@ -231,6 +237,39 @@ describe('the notice of a newer Android app', () => {
     expect(notice).toHaveTextContent(`You’re running v${old}`);
     expect(within(notice).getByRole('link', { name: 'Update' })).toHaveAttribute('href', '/atelier.apk');
     expect(within(notice).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/settings?section=android-app');
+  });
+
+  it('shows how far the app has downloaded its update, and offers another try when that failed', async () => {
+    insideTheApp({ version: old });
+    render(<><AndroidAppUpdateBanner /><AndroidAppSettings /></>);
+    const notice = await screen.findByTestId('android-app-update-banner');
+    const row = screen.getByTestId('android-app');
+    for (const place of [notice, row]) await within(place).findByRole('link', { name: 'Update' });
+
+    appSays({ type: 'update', phase: 'downloading' });
+    for (const place of [notice, row]) {
+      expect(within(place).queryByRole('link', { name: 'Update' })).toBeNull();
+      expect(within(place).getByRole('button', { name: 'Updating…' })).toBeDisabled();
+    }
+    expect(within(notice).queryByRole('button', { name: 'Skip this version' })).toBeNull();
+    appSays({ type: 'update', phase: 'downloading', progress: 0.42 });
+    for (const place of [notice, row]) expect(place).toHaveTextContent('Downloading — 42%');
+
+    appSays({ type: 'update', phase: 'failed' });
+    for (const place of [notice, row]) {
+      expect(place).toHaveTextContent("Couldn't download the update");
+      expect(within(place).getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/atelier.apk');
+    }
+
+    // The user may press Cancel in Android's installer.
+    appSays({ type: 'update', phase: 'downloaded' });
+    for (const place of [notice, row]) expect(within(place).getByRole('link', { name: 'Update' })).toBeInTheDocument();
+  });
+
+  it('tells the user of an app that cannot install its own update to open the file', async () => {
+    insideTheApp({ version: 5 });
+    render(<AndroidAppUpdateBanner />);
+    expect(await screen.findByText(/Your browser downloads atelier.apk/)).toBeInTheDocument();
   });
 
   it.each(['Skip this version', 'Dismiss'])('goes away after %s, and only a skipped version stays away', async (name) => {
