@@ -16,7 +16,9 @@ use crate::provider_cli::records::Listed;
 
 /// Every thread of an account, wherever it was started. The threads of
 /// subagents are listed too: a saved chat that is one of them has to be told
-/// so (bw-p61.17).
+/// so (bw-p61.17). The threads that review an approval request are not: they
+/// are part of the chat that asked, and [`super::sweep::clear_reviews`] deletes
+/// them.
 pub fn list(home: &Path) -> Result<Vec<Listed>, String> {
     let stamp = stamp_of(home);
     let threads = match kept(home, &stamp) {
@@ -27,7 +29,7 @@ pub fn list(home: &Path) -> Result<Vec<Listed>, String> {
             threads
         }
     };
-    let listed = threads.iter().filter_map(listed).collect();
+    let listed = threads.iter().filter(|thread| !history::reviews_an_approval(thread)).filter_map(listed).collect();
     history::saved_answers();
     Ok(listed)
 }

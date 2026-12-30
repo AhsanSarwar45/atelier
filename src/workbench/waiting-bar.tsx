@@ -13,13 +13,14 @@
  */
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { ChevronDown, ChevronRight, Hand } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/utils';
+import { useNewBlocker } from '@/workbench/chat-motion';
 import { Pin } from '@/workbench/decisions';
 import { Folded, PIN_CONTAINER } from '@/workbench/pin-row';
 import { openTaskDetail } from '@/workbench/tasks/open-task';
@@ -31,7 +32,8 @@ const OPEN_UP_TO = 2;
 
 const ORDER: Record<Importance, number> = { blocking: 0, important: 1, ongoing: 2, low: 3 };
 
-export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
+export function WaitingBar({ items, tasks, ready = true, onOpenTask = openTaskDetail }: {
+  ready?: boolean;
   /** What can need the user in this chat, pinned or not, oldest first. */
   items: Waiting[];
   /** The project's tasks as the chat knows them, for the task buttons. */
@@ -41,6 +43,10 @@ export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
 }) {
   const [open, setOpen] = useState(false);
   const pinned = items.filter((item) => item.shows.pinned).sort((a, b) => ORDER[a.importance] - ORDER[b.importance]);
+  const blockers = useMemo(() => ready
+    ? items.filter((item) => item.shows.pinned && item.importance === 'blocking').map((item) => item.key)
+    : null, [items, ready]);
+  const attention = useNewBlocker(blockers);
   if (pinned.length === 0) return null;
   const waits = counted(pinned).length;
   const folds = waits > OPEN_UP_TO;
@@ -48,6 +54,7 @@ export function WaitingBar({ items, tasks, onOpenTask = openTaskDetail }: {
   return (
     <div data-testid="waiting-bar" data-count={pinned.length} className="mx-auto mb-2 w-full max-w-[110ch] px-4">
       <Panel
+        ref={attention}
         tone={waits > 0 ? 'attention' : 'default'}
         inset="none"
         className={cn(PIN_CONTAINER, 'max-h-[50dvh] divide-y overflow-y-auto', waits > 0 ? 'divide-amber-500/30' : 'divide-border/60')}

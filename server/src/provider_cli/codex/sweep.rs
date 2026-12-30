@@ -11,7 +11,8 @@
 //! `forget_thread` removes all three for one chat a person deleted. `sweep`
 //! removes them for every thread an agent began (`codex exec`, guardian
 //! reviews, spawned subagents) once it has been idle long enough; those are
-//! never chats of their own and nothing else ever clears them. Rows go first,
+//! never chats of their own and nothing else ever clears them. `clear_reviews`
+//! removes the guardian reviews alone, soon after they finish. Rows go first,
 //! a short transaction per batch, and the history file is then handed back to
 //! the disk a step at a time (`PRAGMA incremental_vacuum`), never by a full
 //! `VACUUM`, which needs as much free space again as the file holds.
@@ -81,13 +82,41 @@ pub fn sweep(
     older_than: Duration,
     now: DateTime<Utc>,
 ) -> Result<Swept, String> {
+    remove_idle(codex_home, proc_root, BY_AGENTS, older_than, now).map(|(_, swept)| swept)
+}
+
+/// Remove every thread that reviewed an approval request and has been idle
+/// longer than `older_than`, and answer their ids. One that a process holds
+/// open waits for a later run: Codex reuses it for the next request.
+pub fn clear_reviews(
+    codex_home: &Path,
+    proc_root: &Path,
+    older_than: Duration,
+    now: DateTime<Utc>,
+) -> Result<Vec<String>, String> {
+    remove_idle(codex_home, proc_root, REVIEWS, older_than, now).map(|(ids, _)| ids)
+}
+
+/// The threads an agent began, as a condition on `threads`.
+const BY_AGENTS: &str = r#"(source = 'exec' OR source LIKE '{"subagent"%')"#;
+
+/// The threads that reviewed an approval request (`history::reviews_an_approval`).
+const REVIEWS: &str = r#"source LIKE '{"subagent":{"other":"guardian"%'"#;
+
+fn remove_idle(
+    codex_home: &Path,
+    proc_root: &Path,
+    which: &str,
+    older_than: Duration,
+    now: DateTime<Utc>,
+) -> Result<(Vec<String>, Swept), String> {
     // Codex writes in WAL with its own lock waits, so deleting other rows
     // beside a running Codex is safe; only a thread it has loaded is not.
     let Some(open_now) = open_threads(proc_root) else {
         return Err(format!("cannot read {} to see which threads are open", proc_root.display()));
     };
     let Some(state) = open(codex_home, STATE)? else {
-        return Ok(Swept::default());
+        return Ok(Default::default());
     };
     let before = database_bytes(codex_home);
     let older_than = chrono::Duration::from_std(older_than).map_err(|e| e.to_string())?;
@@ -95,11 +124,11 @@ pub fn sweep(
     // The latest of the three times Codex keeps, so a thread is never judged
     // idler than it is by a column one version does not fill in.
     let mut statement = state
-        .prepare(
+        .prepare(&format!(
             "SELECT id, rollout_path FROM threads
-             WHERE (source = 'exec' OR source LIKE '{\"subagent\"%')
-               AND MAX(COALESCE(updated_at_ms, 0), COALESCE(recency_at_ms, 0), updated_at * 1000) < ?1",
-        )
+             WHERE {which}
+               AND MAX(COALESCE(updated_at_ms, 0), COALESCE(recency_at_ms, 0), updated_at * 1000) < ?1"
+        ))
         .map_err(text)?;
     let old: Vec<(String, String)> = statement
         .query_map([cutoff], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -113,7 +142,7 @@ pub fn sweep(
         .filter(|(id, _)| is_thread_id(id) && !open_now.contains(&id.to_lowercase()))
         .collect();
     if old.is_empty() {
-        return Ok(Swept::default());
+        return Ok(Default::default());
     }
     let mut rollouts = rollout_files(codex_home);
     let mut files_bytes = 0;
@@ -127,10 +156,11 @@ pub fn sweep(
         }
     }
     shrink(codex_home)?;
-    Ok(Swept {
+    let swept = Swept {
         chats: old.len(),
         bytes: before.saturating_sub(database_bytes(codex_home)) + files_bytes,
-    })
+    };
+    Ok((old.into_iter().map(|(id, _)| id).collect(), swept))
 }
 
 /// The threads whose rollout some process under `proc_root` holds open, by
@@ -627,6 +657,47 @@ mod tests {
             assert_eq!(state_rows(&home, id), 2, "kept thread {id} lost its state rows");
             assert_eq!(rollouts(&home, id), 1, "kept thread {id} lost its rollout");
             assert!(images(&home, id), "kept thread {id} lost its generated images");
+        }
+    }
+
+    /// A finished approval review goes within the hour, however young, and
+    /// nothing else does. It is never listed as a chat.
+    #[test]
+    fn finished_approval_reviews_are_cleared_and_never_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let home = codex_home(dir.path(), now);
+        let proc_root = dir.path().join("proc");
+        let fd = proc_root.join("4242/fd");
+        std::fs::create_dir_all(&fd).unwrap();
+        let hour = Duration::from_secs(3600);
+
+        // Only a thread with a first message is listed.
+        let state = Connection::open(home.join(STATE)).unwrap();
+        state.execute("UPDATE threads SET preview = 'Begun', first_user_message = 'Begun'", []).unwrap();
+        drop(state);
+        let listed: Vec<String> = super::super::listing::list(&home).unwrap().into_iter().map(|chat| chat.id).collect();
+        assert!(!listed.contains(&GUARDIAN_OLD.to_string()), "REVIEW_LISTED: {listed:?}");
+        assert!(listed.contains(&APP_YOUNG.to_string()) && listed.contains(&SPAWN_OLD.to_string()), "{listed:?}");
+
+        // Codex still has the review's thread open.
+        let rollout = super::rollout_files(&home).remove(GUARDIAN_OLD).unwrap().remove(0);
+        std::os::unix::fs::symlink(&rollout, fd.join("7")).unwrap();
+        assert!(clear_reviews(&home, &proc_root, hour, now).unwrap().is_empty());
+        assert_eq!(rollouts(&home, GUARDIAN_OLD), 1, "an open review lost its rollout");
+        std::fs::remove_file(fd.join("7")).unwrap();
+
+        // One that has just been used waits too.
+        let year = Duration::from_secs(365 * 86_400);
+        assert!(clear_reviews(&home, &proc_root, year, now).unwrap().is_empty());
+
+        assert_eq!(clear_reviews(&home, &proc_root, hour, now).unwrap(), [GUARDIAN_OLD]);
+        assert_eq!(history_rows(&home, GUARDIAN_OLD), 0);
+        assert_eq!(state_rows(&home, GUARDIAN_OLD), 0);
+        assert_eq!(rollouts(&home, GUARDIAN_OLD), 0);
+        for id in [EXEC_OLD, SPAWN_OLD, APP_OLD, APP_YOUNG, EXEC_YOUNG] {
+            assert_eq!(rollouts(&home, id), 1, "thread {id} lost its rollout");
+            assert!(state_rows(&home, id) > 0, "thread {id} lost its state rows");
         }
     }
 

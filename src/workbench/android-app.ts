@@ -13,8 +13,11 @@ import { useRouter } from 'next/navigation';
 
 import { request } from '@/lib/api';
 
+/** What the app is called wherever it is named beside Atelier itself. */
+export const ANDROID_APP = 'Atelier for Android';
+
 /** The version of the app this page belongs to: `versionCode` in `android/app/build.gradle.kts`. */
-export const ANDROID_APP_VERSION = 4;
+export const ANDROID_APP_VERSION = 5;
 
 /** The first version that puts a copy on the clipboard. An earlier one ignores the message. */
 const COPIES_SINCE = 4;
@@ -41,11 +44,16 @@ export type SelectionAction = 'quote' | 'copy-markdown';
 /** The app has an icon for each side, which opens it where it was left. */
 export type AppSide = 'atelier' | 'sift';
 
+/** A place on the page, in CSS pixels. */
+interface Box { x: number; y: number; width: number; height: number }
+
 export type AndroidAppMessage =
   | { type: 'status' | 'switch-server' | 'enable-notifications' | 'notification-settings' | 'allow-background' }
   | { type: 'preferences'; needsAction: boolean; updates: boolean; off: string[] }
   /** A video, which moves into a window over other apps when the user leaves while it plays. `box` is where its image is on the page. */
-  | { type: 'video'; playing: boolean; width: number; height: number; box?: { x: number; y: number; width: number; height: number } }
+  | { type: 'video'; playing: boolean; width: number; height: number; box?: Box }
+  /** Where the thumbnail of the photo is that the app's camera just took, or no `box` when it was not attached. */
+  | { type: 'photo'; box?: Box }
   /** Whether Sift is enabled on this server, and so has its icon. */
   | { type: 'sift'; enabled: boolean }
   /** What the icon of a side opens from now on. */
@@ -85,6 +93,26 @@ let appVersion = 0;
 export function copyWithAndroidApp(text: string, html?: string): boolean {
   if (appVersion < COPIES_SINCE || text.length + (html?.length ?? 0) > LONGEST_COPY) return false;
   return tellAndroidApp({ type: 'copy', text, html });
+}
+
+/** How many frames a new attachment may take to be drawn. */
+const FRAMES_TO_DRAW = 30;
+
+/**
+ * Tells the app where the photo its camera took is on the page, once its
+ * thumbnail is drawn. The app holds the photo until then, and shrinks it into
+ * that place.
+ */
+export async function tellPhotoPlace(attachment: string | undefined): Promise<void> {
+  if (!insideAndroidApp()) return;
+  let thumbnail: Element | null = null;
+  for (let frame = 0; attachment && !thumbnail && frame < FRAMES_TO_DRAW; frame += 1) {
+    await new Promise(requestAnimationFrame);
+    thumbnail = document.querySelector(`[data-attachment="${attachment}"]`);
+  }
+  await thumbnail?.querySelector('img')?.decode().catch(() => undefined);
+  const place = thumbnail?.getBoundingClientRect();
+  tellAndroidApp({ type: 'photo', box: place && { x: place.x, y: place.y, width: place.width, height: place.height } });
 }
 
 /** Opens the app's list of servers. */
@@ -161,6 +189,14 @@ export function useAndroidAppFile(check = true): boolean | null {
     return () => { current = false; };
   }, [check]);
   return included;
+}
+
+/** The versions of the app around this page and of the newer one this server has, or null when there is none. */
+export function useAndroidAppUpdate(): { running: number; latest: number } | null {
+  const running = useAndroidAppStatus()?.version ?? ANDROID_APP_VERSION;
+  const outdated = running < ANDROID_APP_VERSION;
+  const included = useAndroidAppFile(outdated);
+  return outdated && included ? { running, latest: ANDROID_APP_VERSION } : null;
 }
 
 /** Whether to offer the app here: in a browser on Android, when this server has it. */

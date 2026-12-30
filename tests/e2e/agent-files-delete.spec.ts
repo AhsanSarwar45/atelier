@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 test('delete exact agent files in global and project settings', async ({ page, request }) => {
@@ -21,7 +22,8 @@ test('delete exact agent files in global and project settings', async ({ page, r
     ['project', `/project?id=${project.id}&settings=files`, projectFile],
   ]) {
     await page.goto(url);
-    const row = page.getByTestId('agent-file-CLAUDE.md');
+    // More than one provider reads a project's CLAUDE.md, and each lists it.
+    const row = page.getByTestId('agent-file-CLAUDE.md').first();
     await expect(row).toBeVisible();
     await row.click();
     await expect(page.getByTestId('agent-file-editor')).toContainText('deletion fixture');
@@ -43,7 +45,7 @@ test('delete exact agent files in global and project settings', async ({ page, r
       return backgroundColor !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(backgroundColor);
     };
     expect(await confirm.evaluate(painted)).toBe(true);
-    expect(await page.locator('[data-slot="alert-dialog-overlay"]').evaluate(painted)).toBe(true);
+    expect(await page.locator('[data-slot="confirm-dialog-overlay"]').evaluate(painted)).toBe(true);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(existsSync(file)).toBe(true);
     await row.click({ button: 'right' });
@@ -52,7 +54,7 @@ test('delete exact agent files in global and project settings', async ({ page, r
     await expect(row).toHaveCount(0);
     await expect(page.getByText('No file selected')).toBeVisible();
     expect(existsSync(file)).toBe(false);
-    await expect(page.getByTestId('agent-file-create-CLAUDE.md')).toBeVisible();
+    await expect(page.getByTestId('agent-file-create-CLAUDE.md').first()).toBeVisible();
   }
   if (process.env.AGENT_DELETE_BEFORE === '1') {
     await page.goto('/settings?section=claude');

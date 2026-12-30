@@ -30,6 +30,10 @@ impl Maintenance for Codex {
         sweep::sweep(account, Path::new("/proc"), older_than, chrono::Utc::now())
     }
 
+    fn clear_reviews(&self, account: &Path, older_than: Duration) -> Result<Vec<String>, String> {
+        sweep::clear_reviews(account, Path::new("/proc"), older_than, chrono::Utc::now())
+    }
+
     fn records_by_agents(&self, account: &Path) -> Vec<PathBuf> {
         records::records_by_agents(account)
     }

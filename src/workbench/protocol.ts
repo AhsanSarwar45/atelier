@@ -609,6 +609,7 @@ export type WbpEvent = EventBase &
         /** The terminal this call ran, when it ran one. See {@link TerminalRun}. */
         terminal?: TerminalRun | null;
         /** The widgets the presenter printed, read before the output was cut (bw-yh4nu). */
+        media?: ImagePayload[];
         presented?: ChatWidget[];
       }
     /**

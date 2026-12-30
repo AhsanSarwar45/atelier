@@ -38,16 +38,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 
 import { Copy, FilePlus2, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
@@ -318,35 +310,23 @@ export function useFileActions(onMoved?: PathMoved, onMade?: (path: string) => v
     <>
     {/* A decision to be answered rather than a form to fill in, so it is the
         library's confirmation window, announced as one. */}
-    <AlertDialog open={asked?.what === 'delete'} onOpenChange={(open) => { if (!open) setAsked(null); }}>
-        <AlertDialogContent
-          className="w-[90vw] gap-3 sm:max-w-md"
-          data-testid="path-delete-dialog"
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Move to Trash?</AlertDialogTitle>
-            {/* Where it goes, in the sentence the user answers — not in a
-                toast afterwards. This is the only call in the app that cannot
-                be undone from inside it, so what "delete" means here is said
-                out loud: the desktop's trash, restorable from the file manager,
-                and a folder takes everything in it. */}
-            <AlertDialogDescription className="break-words">
-              {deleting ? nameOf(deleting.target.path) : ''}{deleting?.target.kind === 'dir' ? ' and its contents' : ''} will move to Trash.
-              Restore it from your file manager if needed.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="gap-2">
-            <AlertDialogCancel className={buttonVariants({ variant: 'ghost' })} disabled={busy} data-testid="path-delete-cancel">
-              Keep
-            </AlertDialogCancel>
-            {/* A plain button, not the dialog's own action: the window stays up
-                until the move has happened, so a failure is said inside it. */}
-            <Button variant="destructive" disabled={busy} data-testid="path-delete-confirm" onClick={() => void remove()}>
-              Move to Trash
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={asked?.what === 'delete'}
+      onOpenChange={() => setAsked(null)}
+      title="Move to Trash?"
+      // Where it goes, in the sentence the user answers — not in a toast
+      // afterwards. This is the only call in the app that cannot be undone from
+      // inside it, so what "delete" means here is said out loud: the desktop's
+      // trash, restorable from the file manager, and a folder takes everything in it.
+      description={`${deleting ? nameOf(deleting.target.path) : ''}${deleting?.target.kind === 'dir' ? ' and its contents' : ''} will move to Trash. Restore it from your file manager if needed.`}
+      cancel="Keep"
+      action="Move to Trash"
+      busy={busy}
+      // The window stays up until the move has happened, so a failure is said inside it.
+      keepOpen
+      testIds={{ dialog: 'path-delete-dialog', cancel: 'path-delete-cancel', action: 'path-delete-confirm' }}
+      onConfirm={() => void remove()}
+    />
     <Dialog open={asked !== null && asked.what !== 'delete'} onOpenChange={(open) => { if (!open) setAsked(null); }}>
       {/* One box for all three, because they are one question — what is this
           called — asked about a name that exists or one that does not yet. */}

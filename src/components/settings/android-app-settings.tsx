@@ -8,15 +8,14 @@ import { ArrowLeftRight, Download, Smartphone } from 'lucide-react';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { Button } from '@/components/ui/button';
 import {
+  ANDROID_APP,
   ANDROID_APP_FILE,
-  ANDROID_APP_VERSION,
   switchServer,
   useAndroidAppFile,
   useAndroidAppStatus,
+  useAndroidAppUpdate,
   useInsideAndroidApp,
 } from '@/workbench/android-app';
-
-const APP = 'Atelier for Android';
 
 export function AndroidAppSettings() {
   const insideApp = useInsideAndroidApp();
@@ -34,7 +33,7 @@ function InstallRow({ server = '' }: { server?: string }) {
   const included = useAndroidAppFile();
   return (
     <SettingRow
-      label={APP}
+      label={ANDROID_APP}
       description={included === false ? 'Not included in this build' : 'Runs in its own window and stays open in the background'}
     >
       {included && <>
@@ -51,15 +50,14 @@ function InstallRow({ server = '' }: { server?: string }) {
 
 function AppRows({ server }: { server?: string }) {
   const status = useAndroidAppStatus();
-  const included = useAndroidAppFile();
-  const outdated = included && status !== null && status.version < ANDROID_APP_VERSION;
+  const outdated = useAndroidAppUpdate() !== null;
   return <>
     <SettingRow label="Current server" description={server}>
       <Button size="sm" variant="outline" onClick={switchServer}>
         <ArrowLeftRight aria-hidden="true" /> Switch server
       </Button>
     </SettingRow>
-    <SettingRow label={APP} description={outdated ? 'A new version is available' : status && `Version ${status.version}`}>
+    <SettingRow label={ANDROID_APP} description={outdated ? 'A new version is available' : status && `Version ${status.version}`}>
       {outdated && (
         <Button size="sm" variant="primary" asChild>
           <a href={ANDROID_APP_FILE}><Download aria-hidden="true" /> Update</a>

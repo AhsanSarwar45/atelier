@@ -1106,15 +1106,6 @@ impl Store {
             .optional()
     }
 
-    /// The chat as it is without an agent.
-    pub fn get_session_at_rest(&self, id: &str) -> rusqlite::Result<Option<Session>> {
-        let mut found = self.get_session(id)?;
-        if let Some(session) = &mut found {
-            session.state = live_status::resting(session).0.to_string();
-        }
-        Ok(found)
-    }
-
     pub fn session_by_external_id(&self, external_id: &str) -> rusqlite::Result<Option<Session>> {
         self.connection
             .query_row(
@@ -1671,7 +1662,7 @@ fn belongs_to_its_project(
 
     /// Take in what a chat's agent says of its status: the one path every
     /// status change takes. A chat without an agent has nothing to say of
-    /// itself (`live_status::resting`), and what an agent that has ended left
+    /// itself (`live_status::CLOSED`), and what an agent that has ended left
     /// to say is not about the one started since.
     fn take_status(&self, event: &Event, session_id: &str, seq: i64, at: &str) -> rusqlite::Result<()> {
         let field = |name: &str| event.fields.get(name);
@@ -1825,7 +1816,7 @@ fn belongs_to_its_project(
             return Ok(Some(now.event));
         }
         Ok(self.get_session(session_id)?.map(|session| {
-            let (state, label) = live_status::resting(&session);
+            let (state, label) = live_status::CLOSED;
             json!({
                 "type": "session.state", "sessionId": session.id, "seq": 0, "at": session.last_active_at,
                 "state": state, "label": label, "detail": null, "call": null,
@@ -3699,7 +3690,7 @@ pub(crate) fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
             .get::<_, Option<String>>("workers")?
             .and_then(|json| serde_json::from_str(&json).ok()),
     };
-    session.state = live.unwrap_or_else(|| live_status::resting(&session).0.to_string());
+    session.state = live.unwrap_or_else(|| live_status::CLOSED.0.to_string());
     Ok(session)
 }
 
@@ -7068,4 +7059,44 @@ mod tests {
             );
         }
     }
+}
+
+impl Store {
+    pub(super) fn capture_read_media(&self, session: &str, id: &str, directory: &std::path::Path) -> Option<Value> {
+        let mut stmt = self.connection.prepare_cached(
+            "SELECT item.json, session.cwd FROM transcript_item item
+             JOIN session ON session.id=item.session_id
+             WHERE item.session_id=?1 AND item.item_key='tool:' || ?2
+               AND json_extract(item.json,'$.name')=?3"
+        ).ok()?;
+        let (row, cwd): (String,String) = stmt.query_row(
+            params![session,id,crate::provider_cli::tools::READ],
+            |r| Ok((r.get(0)?,r.get(1)?))
+        ).ok()?;
+        super::media::read_attachment(&serde_json::from_str(&row).ok()?,
+            std::path::Path::new(&cwd), directory)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn read_media_from_saved_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::fixture(&tmp);
+    let mut session = tests::session("chat", "fixture", None, "now");
+    session.cwd = tmp.path().display().to_string();
+    store.create_session(&session).unwrap();
+    std::fs::write(tmp.path().join("clip.webm"), b"\x1a\x45\xdf\xa3").unwrap();
+    let append = |body: Value| {
+        let event: Event = serde_json::from_value(body).unwrap();
+        assert!(store.append_event(&event).unwrap());
+    };
+    append(json!({"sessionId":"chat","seq":1,"at":"now","type":"tool.started","toolCallId":"call",
+        "name":"Read","input":{"path":"clip.webm"},"title":"Read clip.webm"}));
+    let media = store.capture_read_media("chat","call",tmp.path()).unwrap();
+    append(json!({"sessionId":"chat","seq":2,"at":"now","type":"tool.completed","toolCallId":"call",
+        "ok":true,"output":"[clip.webm](clip.webm)","media":[media]}));
+    std::fs::remove_file(tmp.path().join("clip.webm")).unwrap();
+    let page = store.transcript_items("chat",None,40).unwrap();
+    assert_eq!(page.items[0]["media"][0],media);
 }

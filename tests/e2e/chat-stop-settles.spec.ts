@@ -48,7 +48,7 @@ for (const provider of ['codex', 'claude']) {
     await send('Please complete the next turn.');
     await expect(page.getByTestId('chat-tab')).toContainText('The new turn completed.');
     await expect(row).toHaveAttribute('data-state', 'idle');
-    await page.waitForTimeout(400); // deliberately late active metadata must not revive the turn
+    await page.waitForTimeout(400); // a late update of the finished turn's call must not revive the turn
     await expect(row).toHaveAttribute('data-state', 'idle');
     await expect(row.getByTestId('chat-state-count')).toHaveCount(0);
     await send('Run the claim command again, then wait.');

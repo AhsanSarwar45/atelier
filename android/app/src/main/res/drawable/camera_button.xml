@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dark behind a white icon, whatever the camera sees. -->
-<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40ffffff">
-    <item>
-        <shape android:shape="oval">
-            <solid android:color="#80000000" />
-        </shape>
-    </item>
-</ripple>
+<!-- Dark behind a white icon, whatever the camera sees. The button reaches beyond its circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="3dp">
+    <ripple android:color="#40ffffff">
+        <item>
+            <shape android:shape="oval">
+                <solid android:color="#80000000" />
+            </shape>
+        </item>
+    </ripple>
+</inset>

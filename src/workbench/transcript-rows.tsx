@@ -30,8 +30,11 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { request } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { AttachmentGrid, shownFrom } from '@/workbench/attachment-grid';
+import { attachmentSrc } from "@/workbench/attachment-store";
 import { automatedBody } from '@/workbench/automated-body';
 import { comparisonSpecs } from '@/workbench/chat-media';
+import { useArrival } from '@/workbench/chat-motion';
+import motion from '@/workbench/chat-motion.module.css';
 import type { Doing } from '@/workbench/chat-state';
 import { ChatWidgetView } from '@/workbench/chat-widget-view';
 import { widgetSpecs } from '@/workbench/chat-widgets';
@@ -495,6 +498,7 @@ export const ToolRow = memo(function ToolRow({
   const words = says ?? item.title;
   const [, verb, edited] = /^([A-Z][a-z]+)\s+(.+)$/.exec(words) ?? ['', 'Changed', words];
 
+  const images = item.images?.length ? item.images : item.media?.filter(file => file.mime.startsWith('image/')) ?? [];
   return (
     <div
       data-testid={nested ? 'subagent-tool-row' : 'tool-row'}
@@ -572,7 +576,7 @@ export const ToolRow = memo(function ToolRow({
             {item.summary}
           </p>
         )}
-        {open && (shown.diff ? (
+        {open && <div className={motion.output}>{shown.diff ? (
           /* An edit's diff is the whole of what it did, and the arguments it
              was handed and the sentence it printed only say the same thing
              again in worse words. So the card holds the diff INSTEAD of them,
@@ -584,7 +588,7 @@ export const ToolRow = memo(function ToolRow({
             <Body label={shell ? 'ran' : 'asked'} text={asked} testId="tool-input" language={tongue.asked} />
             <Body label="printed" text={shown.output ?? ''} testId="tool-output" language={tongue.printed} />
           </>
-        ))}
+        )}</div>}
       </Panel>
       {/* Where the call touched, in the agent's own words rather than guessed
           out of its arguments. A search that looked in six files said nothing
@@ -606,11 +610,15 @@ export const ToolRow = memo(function ToolRow({
           the row rather than behind its click: a screenshot IS the answer, and
           an answer nobody can see without knowing to open the row is the
           failure this replaced (bw-t26l.20). */}
-      {item.images && item.images.length > 0 && (
+      {images.length > 0 && (
         <div className="pt-1">
-          <AttachmentGrid files={shownFrom('assistant', item.images)} onLook={onLook} />
+          <AttachmentGrid files={shownFrom('assistant', images)} onLook={onLook} />
         </div>
       )}
+      {item.media?.filter(file => file.mime.startsWith('video/')).map(file => (
+        <video key={attachmentSrc(file)} src={attachmentSrc(file)} controls preload="metadata"
+          aria-label={file.alt} className="mt-1 max-h-[60vh] w-full rounded-md bg-black" />
+      ))}
     </div>
   );
 });
@@ -1000,6 +1008,7 @@ const MessageRow = memo(function MessageRow({
   // Right-click, or the corner timestamp button on a phone, for what can be
   // done with it (bw-yszdw).
   const actions = useMessageActions(item);
+  useArrival('sent', item.role === 'user' ? item.id : undefined, actions.box.ref);
   // A message box holds only words. Every widget (a task card, a chart, a
   // control, a root access grant) is a card of its own beside the words,
   // never a card inside the box, whether a command printed it or the agent

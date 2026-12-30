@@ -120,6 +120,21 @@ describe('the diff draws every file the worktree has changed', () => {
     expect(section('src/clash.ts')).toHaveTextContent('U');
   });
 
+  it('switches every open file to a unified diff and back without resetting the sections', async () => {
+    draw([changed('src/one.ts', 2), changed('src/two.ts', 1)]);
+    const tables = await screen.findAllByTestId('diff-table');
+    expect(tables).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show unified diff' }));
+    for (const table of tables) {
+      expect(table.querySelector('tr')).toHaveClass('grid');
+      expect(table.querySelector('tr td')).toHaveClass('hidden');
+      expect(table).toHaveTextContent('line 1');
+    }
+    fireEvent.click(screen.getByTestId('diff-layout'));
+    expect(screen.getAllByTestId('diff-table')).toEqual(tables);
+    for (const table of tables) expect(table.querySelector('tr')).not.toHaveClass('grid');
+  });
+
   it('opens a file with its lines drawn, and shuts it again on a second click', async () => {
     draw([changed('src/one.ts', 3)]);
     await waitFor(() => expect(screen.getByTestId('diff-table')).toBeInTheDocument());

@@ -7,7 +7,7 @@
  * The same card is the `task` chat widget and the body of the Tasks tab's
  * detail panel.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AlertTriangle, Ban, Check, ChevronDown, Circle, CircleDot, CircleSlash, GitMerge, Images, Minus, Pause, Pencil, Plus } from 'lucide-react';
 
@@ -22,8 +22,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip } from '@/components/ui/tooltip';
 import { tasks as tasksApi } from '@/lib/api';
 import { apiUrl } from '@/lib/api-base';
+import { accent, animateAction, reveal, useMotionChange } from '@/lib/interaction-motion';
 import { cn } from '@/lib/utils';
 import { mediaUrl, presentationAssetUrl } from '@/workbench/attachment-store';
+import { useTaskCompletion } from '@/workbench/chat-motion';
 import { ProposalAnswers } from '@/workbench/decisions';
 import { ClaimShapeLink, ProposalCells, TaskCells } from '@/workbench/grids/task-cells';
 import { ImageComparisonView } from '@/workbench/image-comparison';
@@ -54,7 +56,7 @@ import {
   type TaskProposal,
   type TaskStatus,
 } from '@/workbench/tasks/types';
-import { useLiveTask } from '@/workbench/tasks/use-tasks';
+import { LiveTasksContext, useLiveTask } from '@/workbench/tasks/use-tasks';
 import { ZoomableImage } from '@/workbench/zoomable-image';
 
 /* ------------------------------------------------------------------ reading */
@@ -84,6 +86,15 @@ const CHIP: Record<ShownStatus, { variant: 'secondary' | 'info' | 'warning' | 'p
   cancelled: { variant: 'secondary', label: STATUS_LABEL.cancelled, icon: Ban },
 };
 
+export function taskStatusMotion(mark: Element | null | undefined, previous: Task, task: Task) {
+  if (previous.status === 'todo' && task.status === 'in_progress') {
+    reveal(mark, 'start-task', -16, 0);
+  } else if (previous.status === 'review' && !task.review?.approved && !task.mergePermission &&
+    (task.status === 'todo' || task.status === 'in_progress')) {
+    reveal(mark, 'reopen-task', 18, 0);
+  }
+}
+
 export function TaskStatusChip({ status, className }: { status: ShownStatus; className?: string }) {
   const chip = CHIP[status];
   const Icon = chip.icon;
@@ -95,17 +106,38 @@ export function TaskStatusChip({ status, className }: { status: ShownStatus; cla
   );
 }
 
-/**
- * Whether a done task's commits have reached the base branch (docs/tasks.md,
- * "Merging"). Drawn only for a done task with commits whose answer is known.
- */
-export function MergeBadge({ task, className }: { task: Pick<Task, 'status' | 'merged' | 'result'>; className?: string }) {
+type MergeState = Pick<Task, 'merged'> & Partial<Pick<Task, 'projectId' | 'number'>>;
+
+function MergeMark({ task }: { task: MergeState }) {
+  const dot = useRef<HTMLSpanElement>(null);
+  const live = useContext(LiveTasksContext);
+  const ready = task.number !== undefined && task.projectId && (!live || live.get(task.number)?.projectId === task.projectId);
+  const merged = ready ? task.merged : null;
+  useMotionChange(`${task.projectId}/${task.number}`, merged, previous => {
+    if (previous !== false || !merged) return;
+    animateAction(dot.current, 'merge', [
+      { translate: '5px 4px', opacity: 1 },
+      { translate: '2px 3px', opacity: 1, offset: .3 },
+      { translate: '-4px -2px', scale: '1.4', opacity: 1, offset: .8 },
+      { translate: '-4px -5px', scale: '1', opacity: 0 },
+    ], 470);
+  });
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center" aria-hidden>
+      <GitMerge className="size-3.5" />
+      <span ref={dot} className="absolute size-1.5 rounded-full bg-current opacity-0" />
+    </span>
+  );
+}
+
+/** Whether a done task's commits have reached the base branch. */
+export function MergeBadge({ task, className }: { task: MergeState & Pick<Task, 'status' | 'result'>; className?: string }) {
   const commits = Array.isArray(task.result?.commits) ? task.result.commits : [];
   if (task.status !== 'done' || commits.length === 0 || typeof task.merged !== 'boolean') return null;
   return (
     <Badge data-testid="task-merged" data-merged={task.merged ? 'yes' : 'no'} variant={task.merged ? 'success' : 'secondary'}
       appearance="light" size="sm" className={className}>
-      <GitMerge aria-hidden />
+      <MergeMark task={task} />
       <span>{task.merged ? 'Merged' : 'Not merged'}</span>
     </Badge>
   );
@@ -1170,6 +1202,12 @@ const STRIP = 'grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-border/
 export function TaskSummary({ task }: { task: Task }) {
   const items = useMemo(() => itemProgress(task), [task]);
   const { met, missed, total } = itemCounts(items);
+  const count = useRef<HTMLSpanElement>(null);
+  const live = useContext(LiveTasksContext);
+  const ready = !live || live.get(task.number)?.projectId === task.projectId;
+  useMotionChange(`${task.projectId}/${task.number}`, ready ? met : null, previous => {
+    if (ready && previous !== null && met > previous) accent(count.current, 'pass-check');
+  });
   const commits = strings(task.result?.commits);
   const flags = readFlags(task.checkFlags).length;
   const finished = Boolean(task.result) || commits.length > 0;
@@ -1178,7 +1216,7 @@ export function TaskSummary({ task }: { task: Task }) {
     <dl data-testid="task-summary" className={STRIP}>
       {total > 0 && (
         <SummaryCell testId="task-summary-checks" label="Checklist">
-          <span className={cn('tabular-nums', missed > 0 && 'text-[var(--color-warning-accent)]')}>{countsLine(items)}</span>
+          <span ref={count} className={cn('inline-block tabular-nums', missed > 0 && 'text-[var(--color-warning-accent)]')}>{countsLine(items)}</span>
           <Progress value={met} max={total} size="xs" aria-label="Checks met"
             tone={missed ? 'warning' : met === total ? 'success' : 'default'} className="mt-1 w-28 max-w-full" />
         </SummaryCell>
@@ -1189,7 +1227,7 @@ export function TaskSummary({ task }: { task: Task }) {
             <span className="tabular-nums">{commits.length || 'None'}</span>
             {commits.length > 0 && typeof task.merged === 'boolean' && (
               <span className={cn('inline-flex items-center gap-1 text-xs font-normal', task.merged ? 'text-[var(--color-success-accent)]' : 'text-muted-foreground')}>
-                <GitMerge aria-hidden className="size-3.5" />{task.merged ? 'Merged' : 'Not merged'}
+                <MergeMark task={task} />{task.merged ? 'Merged' : 'Not merged'}
               </span>
             )}
           </span>
@@ -1301,6 +1339,20 @@ export function TaskCard({ task: snapshot, event, actions = CARD_ACTIONS }: {
   const sessions = useLiveSessions();
   const session = task.sessionId ? sessions.find((s) => s.id === task.sessionId) : undefined;
   const status = shownStatus(task, session?.state);
+  const liveTasks = useContext(LiveTasksContext);
+  const ready = !liveTasks || liveTasks.get(task.number)?.projectId === task.projectId || !!mine;
+  const identity = `${task.projectId}/${task.number}`;
+  const completion = useTaskCompletion(identity, status === 'done', ready);
+  useMotionChange(identity, ready ? task : null, previous => {
+    if (!previous || !ready) return;
+    taskStatusMotion(completion.current?.querySelector('header [data-status]'), previous, task);
+    if (task.checkMet && task.checkMet !== previous.checkMet) {
+      completion.current?.querySelectorAll<HTMLElement>('[data-item][data-met="yes"]').forEach(row => {
+        const id = row.dataset.item;
+        if (id && task.checkMet?.[id] && !previous.checkMet?.[id]) accent(row.querySelector('svg'), 'check-mark');
+      });
+    }
+  });
   const cwd = session?.cwd ?? null;
   const result = task.result;
   // Plan items checked so far, ticked on the plan while the work goes on.
@@ -1341,7 +1393,7 @@ export function TaskCard({ task: snapshot, event, actions = CARD_ACTIONS }: {
   // one, and the plan's items while it is worked. What happens to the task
   // later is told by one-line rows, and the detail has the rest.
   if (event) return (
-    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} data-compact="yes" className="min-w-0 space-y-3">
+    <div ref={completion} data-testid="task-card" data-task-type={task.type} data-task-status={status} data-compact="yes" className="min-w-0 space-y-3">
       {header}
       <TaskSummary task={task} />
       {answer}
@@ -1358,7 +1410,7 @@ export function TaskCard({ task: snapshot, event, actions = CARD_ACTIONS }: {
   const commits = strings(result?.commits);
 
   return (
-    <div data-testid="task-card" data-task-type={task.type} data-task-status={status} className="min-w-0 space-y-4">
+    <div ref={completion} data-testid="task-card" data-task-type={task.type} data-task-status={status} className="min-w-0 space-y-4">
       {header}
       <TaskSummary task={task} />
 
@@ -1460,6 +1512,13 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
     null,
   );
   useEffect(() => { if (now) setProposal(remember(now)); }, [now]);
+  const answer = useRef<HTMLParagraphElement>(null);
+  const submitted = useRef(false);
+  useMotionChange(`${projectId}/${id}`, proposal.status, previous => {
+    if (submitted.current && previous === 'pending' && proposal.status === 'created') {
+      reveal(answer.current, 'create-task');
+    }
+  });
 
   if (proposal.status === 'superseded') {
     return (
@@ -1487,9 +1546,12 @@ export function ProposalCard({ proposal: snapshot }: { proposal: TaskProposal })
       </PlanSection>
       <ProposalCells proposal={proposal} />
       {pending ? (
-        <ProposalAnswers projectId={projectId} id={id} sessionId={proposal.sessionId} line onAnswered={(now) => setProposal(remember(now))} />
+        <ProposalAnswers projectId={projectId} id={id} sessionId={proposal.sessionId} line onAnswered={(now) => {
+          submitted.current = true;
+          setProposal(remember(now));
+        }} />
       ) : (
-        <p data-testid="proposal-answer" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{proposal.status === 'pending' ? '' : ANSWERED[proposal.status](proposal)}</p>
+        <p ref={answer} data-testid="proposal-answer" className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{proposal.status === 'pending' ? '' : ANSWERED[proposal.status](proposal)}</p>
       )}
     </div>
   );

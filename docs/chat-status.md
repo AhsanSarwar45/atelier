@@ -37,9 +37,10 @@ under "Show N closed". An orchestrator closes a worker with
 ## The facts
 
 - **The runtime's own objects**: attachment liveness, the outstanding prompt
-  request (`RequestLease`), open permission and question receivers, the
-  activity the normalizer read off provider signals (including a signal's own
-  label, such as Retrying), and the last terminal outcome.
+  request (`RequestLease`), whether the agent says that it is at work (see "Who
+  ends a turn"), open permission and question receivers, the activity the
+  normalizer read off provider signals (including a signal's own label, such as
+  Retrying), and the last terminal outcome.
 - **The provider's record on disk** (`liveness.rs`). For Claude, the JSONL
   record says when the agent's reply ended: its last assistant row carries a
   `stop_reason` other than `tool_use`, with no user row after it. The adapter
@@ -47,6 +48,11 @@ under "Show N closed". An orchestrator closes a worker with
   the request alone is the adapter's belief, not proof of work. An ending is
   believed once it is at least two seconds old (the row is written slightly
   before the wire finishes delivering) and not older than the latest message.
+  An agent that says it is at work is believed for longer, unless all that is
+  left is background work. Before it answers, the limit is 11 minutes, because
+  the user's `Stop` hooks run between the end of the reply and the answer, and a
+  hook may run for ten. After it answers, the limit is ten seconds from the
+  answer.
 - **The machine**. A backgrounded command's shell holds its output file open for
   as long as it runs, and nothing holds it afterwards. The file is named in the
   command's own tool result ("Output is being written to: PATH").
@@ -126,11 +132,11 @@ notices remain transcript evidence; an informational notice cannot keep an
 activity clock alive once its turn is finished.
 
 Activity belongs to a turn. Finishing a turn clears its running-call list and
-settles tools that never returned. A completed turn cannot be revived by a late
-provider activity notification. An explicit provider idle notification also ends a turn when its prompt RPC
-never resolves. Each prompt has a generation: an old RPC response can report
-usage, but cannot finish or fail a newer turn. The next local prompt permits
-activity again.
+settles tools that never returned. A late update of a finished turn, such as the
+end of one of its calls, does not open another. An explicit provider idle
+notification also ends a turn when its prompt RPC never resolves. Each prompt
+has a generation: an old RPC response can report usage, but cannot finish or
+fail a newer turn.
 A rendered tool call can name the status only while the chat is running a tool;
 stopped, failed and closed states have no activity detail or clock.
 
@@ -156,14 +162,15 @@ An unexpected transport exit uses the same turn cleanup. The failure stays in
 the transcript as a notice, and the chat reads Closed.
 
 The deterministic ACP peer in `tests/e2e/fixture-chat-lifecycle.py` deliberately
-withholds prompt replies and sends late activity metadata. The browser test in
-`chat-stop-settles.spec.ts` covers Stop, provider-process exit, reload, another
-turn, repeated Stop, and a provider crash for every adapter it is given. It must
-run only against an isolated app with that peer configured for those providers.
-A prompt containing "obey" gets a turn that ends when it is cancelled.
-`stop-and-close.spec.ts` uses it to check that Stop keeps the process and that
-only a closed worker is folded away. Run both with `CHAT_LIFECYCLE_FIXTURE=1` and
-`BEADS_E2E_ACP_ADAPTERS` naming a bundle whose adapters are copies of the peer.
+withholds prompt replies and sends a late update of a finished call. The browser
+test in `chat-stop-settles.spec.ts` covers Stop, provider-process exit, reload,
+another turn, repeated Stop, and a provider crash for every adapter it is given.
+It must run only against an isolated app with that peer configured for those
+providers. A prompt containing "obey" gets a turn that ends when it is
+cancelled. `stop-and-close.spec.ts` uses it to check that Stop keeps the process
+and that only a closed worker is folded away. Run both with
+`CHAT_LIFECYCLE_FIXTURE=1` and `BEADS_E2E_ACP_ADAPTERS` naming a bundle whose
+adapters are copies of the peer.
 Evidence: `tests/results/stop-and-close-before/` and `tests/results/stop-and-close/`.
 
 The browser regression also holds an old prompt response until the next turn
@@ -187,24 +194,58 @@ Idle. Permission and question answers update their pending-request facts; the sh
 reconciler then derives the current activity. They contain no separate status
 restoration rule that could overwrite the subagent phase or revive a finished turn.
 
-## Turns the agent starts by itself
+## Who ends a turn
 
-A background shell never holds the prompt (upstream's shells-never-defer rule).
-When it ends, or a scheduled wakeup fires, the CLI wakes the agent and runs a
-turn of its own. No prompt of ours stands behind that turn, so the request lease
-said nothing was going. The sweep then settled the turn's activity, and the chat
-read Idle while it ran 37 commands (bw-hlu1o).
+An agent does not only work on prompts. When a background command ends or a
+scheduled wakeup fires, it starts a turn of its own, with no request of ours
+behind it. The answer to a prompt therefore says that the prompt is done, not
+that the agent is.
 
-The CLI announces every processing cycle with `session_state_changed`:
-`running` before it and `idle` after it. A probe of the real CLI confirmed the
-pattern for a cycle woken by a task notification. The same patch file makes the adapter
-pass that on as `_meta.atelier.cycle`. A `running` with no prompt of ours open
-starts an unprompted turn. It counts as owned in `runtime_facts` and in the
-sweep (`turn_is_owned`), and it is dated, so a record ending written before it
-is about the turn before. It ends on its `idle`. If that is lost, it ends on
-the record ending the reply, or when the process goes away. A message sent
-during it makes the turn the prompt's. Cycles inside our own prompt, including
-the followups of a turn left open, change nothing.
+The agent's own word decides. Claude's CLI says `running` and `idle`, which the
+bundled adapter passes on as `_meta.atelier.cycle`. Codex says `active` and
+`idle` in its thread status. `Said::at_work` reads both, and the normalizer keeps
+the last one it heard (`at_work`). Providers need nothing else for this, and no
+adapter has a rule about turns.
+
+It is kept as a level because **each word is said only when it changes**. If
+something already waits when a turn ends, such as a background command that ended
+during the last sentence, the CLI answers the prompt and goes straight on. It
+says neither `idle` nor a new `running` in between (measured with Claude 2.1.358
+on 2026-12-30). The chat read Idle for the whole of such a turn while the answer
+closed it.
+
+- **The answer** (`prompt_answered`) completes the message and counts its usage.
+  If the agent says that it is at work, the turn goes on without its request
+  until the agent says that it rests. That is within a tenth of a second when
+  nothing waits. An answer that failed or was cancelled ends the turn at once.
+- **`running` or `active` with no turn open** starts a turn of the agent's own.
+  It is dated, so a record ending written before it is about the turn before.
+  Such words inside a prompt of ours, including the followups of a turn that
+  waits for its subagents, change nothing.
+- **`idle`** ends a turn that has no request.
+- **Work with no turn open** (`notice_work`) opens one. After an answer that
+  failed or was cancelled, an agent that has not said that it rests begins the
+  next turn with its first words or its first call. An agent that says it rests,
+  or says nothing of its turns, begins one with a new call or a compaction. That
+  turn ends once the agent has been quiet, and it is logged, because no CLI was
+  seen to do that. Words alone do not begin it, since they can be the last of the
+  turn before.
+- **A lost `idle`** is made up for by the record (see "The facts").
+
+A prompt sent during a turn of the agent's own makes the turn the prompt's. A
+message steered into a running turn does not (`begin_steer`): it has no answer
+that ends a turn, so the turn stays whose it was. If the turn ended while the
+message was on its way, the adapter is asked to hand the message back
+(`idleBehavior: promptRequired`), and it is sent as a prompt.
+
+An adapter can outlive the agent it started, and Claude's then answers as if the
+turn had ended like any other. The last word of a dead agent would stand for
+good. The connection therefore ends once the agent's process is missing in three
+looks, five seconds apart (`liveness::agent_ended`), as it does with an agent
+that speaks ACP itself.
+
+`server/tests/it/working_never_idle.rs` plays the orders that the real CLIs of
+Claude and Codex were seen to send, with a scripted agent in the real app.
 
 `claude-background-query.mjs` plays the woken shape for the prompt containing
 "wake by itself", and `a-chat-claude-wakes-says-it-is-working.spec.ts` checks it

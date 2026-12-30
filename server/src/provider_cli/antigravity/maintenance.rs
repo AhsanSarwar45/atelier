@@ -28,6 +28,11 @@ impl Maintenance for Antigravity {
         Ok(Swept::default())
     }
 
+    /// It keeps none.
+    fn clear_reviews(&self, _: &Path, _: Duration) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
     /// A transcript names the files of its images and holds none.
     fn records_by_agents(&self, _: &Path) -> Vec<PathBuf> {
         Vec::new()

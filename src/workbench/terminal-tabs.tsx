@@ -34,6 +34,7 @@ import { ToolButton } from '@/components/shell';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import motion from '@/workbench/chat-motion.module.css';
 
 import { HistoryButton, HistoryPanel } from './terminal-history';
 import { TerminalShells, useTerminalShells } from './terminal-shells';
@@ -175,7 +176,7 @@ function TabbedTerminal() {
   if (!showing && !kept.length) return null;
 
   return (
-    <TerminalWindow title="Terminal" onClose={hide} className={cn(!showing && 'hidden')}>
+    <TerminalWindow title="Terminal" onClose={hide} className={showing ? motion.terminal : 'hidden'}>
       <div className="flex h-full flex-col">
         <TabStrip searching={searching} onSearch={() => setSearching((was) => !was)} />
         <div className="relative min-h-0 flex-1">

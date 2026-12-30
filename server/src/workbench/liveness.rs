@@ -11,6 +11,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    future::Future,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
@@ -21,10 +22,54 @@ use std::{
 /// same answer (measured 2026-09-15: row at .549, last ACP delta at .626).
 pub const SETTLED: Duration = Duration::from_secs(2);
 
+/// The same for an agent that says it is still at work and has not answered
+/// the prompt. Its reply is over and its turn is not: the user's own `Stop`
+/// hooks run in between, and the longest of 1,685 took 86 seconds (measured
+/// 2026-12-30). A hook may run for ten minutes before it is ended.
+pub const SETTLED_AT_WORK: Duration = Duration::from_secs(11 * 60);
+
+/// The same once it has answered, counted from the answer. It says that it
+/// rests within a tenth of a second then, or it goes straight on and writes
+/// that down within three (measured 2026-12-30).
+pub const SETTLED_AFTER_ANSWER: Duration = Duration::from_secs(10);
+
 /// How long one check of the open files is cached. The sweep asks every five
 /// seconds and a live turn asks on every event; the machine is read at most
 /// this often per file.
 const CACHED_FOR: Duration = Duration::from_secs(2);
+
+/// How often an adapter's agent is looked for, and how many looks in a row
+/// have to miss it. An adapter may end its agent to start another, and looks
+/// are counted instead of seconds so that a server that was held up itself
+/// does not take that for the end.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+const LOOKS: u32 = 3;
+
+/// Returns once the agent that this adapter started has ended and no other has
+/// taken its place.
+///
+/// An adapter outlives its agent and tells no one, or answers as if the turn
+/// had ended like any other. Whatever the agent said last would then stand for
+/// good. It is asked when the chat is ready: what the adapter has started by
+/// then is the agent, and what it starts later may be anything. One that has
+/// started nothing is the agent itself, whose end ends the connection.
+pub async fn agent_ended(adapter: u32) {
+    ended(move || async move {
+        tokio::task::spawn_blocking(move || super::memory::has_child(adapter)).await.unwrap_or(true)
+    })
+    .await;
+}
+
+async fn ended<Look: Future<Output = bool>>(runs: impl Fn() -> Look) {
+    if !runs().await {
+        return std::future::pending().await;
+    }
+    let mut missed = 0;
+    while missed < LOOKS {
+        tokio::time::sleep(LOOK_EVERY).await;
+        missed = if runs().await { 0 } else { missed + 1 };
+    }
+}
 
 /// Which of these files some process still has open.
 ///
@@ -134,6 +179,34 @@ fn open_by_process_in(proc_root: &Path, files: &[PathBuf]) -> HashSet<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How many looks it took to find that the agent had ended, or none if it
+    /// was not found in ten minutes. `later` is what every look after the
+    /// ones named here sees.
+    async fn looks_until_ended(seen: &[bool], later: bool) -> Option<usize> {
+        let looked = std::cell::Cell::new(0);
+        let look = || {
+            let at = looked.replace(looked.get() + 1);
+            std::future::ready(seen.get(at).copied().unwrap_or(later))
+        };
+        tokio::time::timeout(Duration::from_secs(600), ended(look)).await.ok().map(|()| looked.get())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_has_ended_once_several_looks_in_a_row_miss_it() {
+        assert_eq!(looks_until_ended(&[true, true], false).await, Some(2 + LOOKS as usize));
+        // Another took its place.
+        assert_eq!(looks_until_ended(&[true, false, false], true).await, None);
+        assert_eq!(looks_until_ended(&[true, false, false, true], false).await, Some(4 + LOOKS as usize));
+    }
+
+    /// What an adapter starts after the chat is ready may be anything, such as
+    /// a command of an agent that is the adapter itself.
+    #[tokio::test(start_paused = true)]
+    async fn an_adapter_that_started_no_agent_is_not_judged() {
+        assert_eq!(looks_until_ended(&[], false).await, None);
+        assert_eq!(looks_until_ended(&[false, true, true], false).await, None);
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

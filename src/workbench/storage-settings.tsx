@@ -19,17 +19,9 @@ import { AlertTriangle, Archive, ExternalLink, Plus, RefreshCw, RotateCcw, Trash
 import { CleanupFields, WorktreeDecision } from '@/components/settings/cleanup-conditions';
 import { SettingRow, SettingsGroup } from '@/components/settings/section';
 import { useUnsavedChanges } from '@/components/settings/unsaved-changes';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -522,30 +514,23 @@ function RulesSection({ projects, onRan }: { projects: Project[]; onRan: () => v
         </div>
       )}
 
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent data-testid="storage-run-confirm" className="max-h-[90dvh] overflow-y-auto">
-          <AlertDialogTitle>Run cleanup now?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {nothing
-              ? 'Nothing matches the enabled rules right now.'
-              : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Unused images and files are also deleted.${
-                  lasting ? ' You can’t undo this.' : ' You can restore archived chats later.'
-                }`}
-          </AlertDialogDescription>
-          {totals.worktrees.size > 0 && <WorktreeList decisions={[...totals.worktrees.values()]} preview />}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              data-testid="storage-run-confirmed"
-              disabled={!canRun}
-              className={cn(lasting && 'bg-destructive text-destructive-foreground hover:bg-destructive/90')}
-              onClick={() => void run()}
-            >
-              Run now
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Run cleanup now?"
+        description={nothing
+          ? 'Nothing matches the enabled rules right now.'
+          : `This ${listWords(steps)}${totals.bytes ? `, and frees about ${bytesWords(totals.bytes)}` : ''}. Unused images and files are also deleted.${
+              lasting ? ' You can’t undo this.' : ' You can restore archived chats later.'
+            }`}
+        action="Run now"
+        disabled={!canRun}
+        tone={lasting ? 'destructive' : 'primary'}
+        testIds={{ dialog: 'storage-run-confirm', action: 'storage-run-confirmed' }}
+        onConfirm={() => void run()}
+      >
+        {totals.worktrees.size > 0 && <WorktreeList decisions={[...totals.worktrees.values()]} preview />}
+      </ConfirmDialog>
     </SettingsGroup>
   );
 }
@@ -797,26 +782,20 @@ interface Asking {
 
 function Confirm({ asking, onClose }: { asking: Asking | null; onClose: () => void }) {
   return (
-    <AlertDialog open={asking !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent data-testid="storage-confirm">
-        <AlertDialogTitle>{asking?.title}</AlertDialogTitle>
-        <AlertDialogDescription>{asking?.body}</AlertDialogDescription>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            data-testid="storage-confirmed"
-            className={cn(asking?.lasting && 'bg-destructive text-destructive-foreground hover:bg-destructive/90')}
-            onClick={() => {
-              const go = asking?.go;
-              onClose();
-              void go?.();
-            }}
-          >
-            {asking?.action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open={asking !== null}
+      onOpenChange={onClose}
+      title={asking?.title}
+      description={asking?.body}
+      action={asking?.action}
+      tone={asking?.lasting ? 'destructive' : 'primary'}
+      testIds={{ dialog: 'storage-confirm', action: 'storage-confirmed' }}
+      onConfirm={() => {
+        const go = asking?.go;
+        onClose();
+        void go?.();
+      }}
+    />
   );
 }
 

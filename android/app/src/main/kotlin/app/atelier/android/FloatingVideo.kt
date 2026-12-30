@@ -39,14 +39,7 @@ class FloatingVideo(private val activity: Activity, private val play: (Boolean) 
         playing = message.optBoolean("playing")
         val (width, height) = message.optInt("width") to message.optInt("height")
         if (width > 0 && height > 0) ratio = allowed(width, height)
-        val box = message.optJSONObject("box")
-        if (box != null && shownIn != null) {
-            val at = IntArray(2).also(shownIn::getLocationInWindow)
-            val density = activity.resources.displayMetrics.density
-            fun points(name: String) = (box.optDouble(name, 0.0) * density).toInt()
-            val (left, top) = at[0] + points("x") to at[1] + points("y")
-            image = Rect(left, top, left + points("width"), top + points("height"))
-        }
+        shownIn?.let(message::placeInWindow)?.let { image = it }
         activity.setPictureInPictureParams(params())
     }
 

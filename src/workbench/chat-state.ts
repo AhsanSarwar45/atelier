@@ -306,8 +306,8 @@ export function turnWorthSaying(step: number | null, turn: number | null): numbe
  * that has since died would otherwise draw that dead process's last word.
  */
 const OWN_WORD: Record<SessionState, string> = {
-  // Read only for a chat that has something to come back to; one nobody has
-  // spoken in yet never reaches this row ({@link standing}).
+  // Read only for a chat that has something to come back to; a new one says
+  // `Starting` ({@link isNewAndStarting}).
   starting: 'Resuming',
   idle: 'Ready',
   thinking: 'Thinking',
@@ -403,7 +403,7 @@ export interface ChatStateInput {
   /**
    * Whether anything has ever been said in this chat.
    *
-   * Only `starting` needs it, and {@link standing} says why. Absent reads as
+   * Only `starting` needs it, and {@link isNewAndStarting} says why. Absent reads as
    * yes, so a caller that has no way of knowing — and every caller written
    * before the question was asked — reads a chat exactly as it always did.
    */
@@ -465,23 +465,16 @@ function saidOfCall(input: ChatStateInput): [string, string | null] | null {
 }
 
 /**
- * Which of our own states a chat is really in.
+ * Whether this is a new chat whose agent is starting.
  *
- * One word, `starting`, is published for two different things: a conversation
- * being woken with everything already said in it, and a chat that has just been
- * made and never asked anything. Only the first is coming back from somewhere.
- * The second has no turn to watch, so its clock counted from the moment it was
- * created — a spinner reading `Starting 0s` over a blank chat, and a row beside
- * it saying `Resuming 6s` from a chat that had never been anywhere.
- *
- * So a chat nothing has been said in stands where it is, and the word, the
- * mark, whether the mark moves and both clocks all follow from that. Unless its
- * agent says how far the start is, such as a download: that is work to watch.
- * Decided here for the reason everything else is: four screens draw this and
- * they must not disagree about which of the two a chat is.
+ * `starting` is published for a conversation being resumed and for a chat that
+ * was just made. The second owes nobody an answer, so it says `Starting` with
+ * no clock and no line under the chat. Unless its agent says how far the start
+ * is, such as a download: that is work to watch. Decided here because four
+ * screens draw it and they must not disagree.
  */
-function standing(input: ChatStateInput): SessionState {
-  return input.state === 'starting' && input.spokenIn === false && !input.detail ? 'idle' : input.state;
+function isNewAndStarting(input: ChatStateInput): boolean {
+  return input.state === 'starting' && input.spokenIn === false && !input.detail;
 }
 
 /**
@@ -519,19 +512,20 @@ export function chatState(input: ChatStateInput): ChatState {
     };
   }
 
-  const state = standing(input);
+  const state = input.state;
+  const isNew = isNewAndStarting(input);
   // The call's own sentence stands IN PLACE OF the word, not beside it: it is
   // already a verb phrase in the present — "Running Python: import time;
   // time.sleep(45)" — and drawn as a clause after the standing's word the line
   // read "Running · Running Python: …", the same verb twice in eight
   // characters (bw-gci9).
   const said = state === 'running_tool' ? saidOfCall(input) : null;
-  const word = said?.[0] ?? (input.label && input.label.length > 0 ? input.label : OWN_WORD[state]);
-  const working = OWN_WORKING.has(state);
+  const word = said?.[0] ?? (input.label && input.label.length > 0 ? input.label : isNew ? 'Starting' : OWN_WORD[state]);
+  const working = OWN_WORKING.has(state) && !isNew;
   return {
     working,
     waiting: state === 'waiting_permission',
-    doing: OWN_DOING[state],
+    doing: isNew ? 'idle' : OWN_DOING[state],
     word: word ?? '',
     detail: counting(state) ? (said ? said[1] : input.detail ?? null) : null,
     // Our own driver publishes its state every second; nothing here is inferred.
