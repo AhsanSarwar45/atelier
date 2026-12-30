@@ -5,6 +5,7 @@ use crate::agy_chat::drawn_rows;
 use crate::deepseek_app::{app, app_and, app_in, app_with, atelier, conversations, DeepSeek};
 use crate::deepseek_service::{FIRST, TOKEN};
 use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -44,7 +45,6 @@ async fn an_edit_shows_its_diff() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_file_is_as_readable_as_any_other() {
-    use std::os::unix::fs::PermissionsExt;
     let app = app().await;
     let mut chat = app.chat().await;
     chat.send("SCENE-CREATE").await;
@@ -582,6 +582,67 @@ async fn a_reloaded_chat_remembers_and_draws_nothing_twice() {
     assert_eq!(chat.answers().await, [HELLO, "You said marzipan."]);
 }
 
+/// Sends a message that Atelier refuses, and says why it did.
+async fn refused(chat: &Chat<'_>, text: &str) -> String {
+    let send = json!({"type": "prompt.send", "sessionId": chat.id, "text": text});
+    let (status, said) = chat.app.ask(reqwest::Method::POST, "/api/workbench/command", Some(send)).await;
+    assert_eq!(status, 400, "{said}");
+    said.to_string()
+}
+
+/// The next failure the chat shows.
+async fn why(chat: &mut Chat<'_>) -> String {
+    chat.until("why it failed", |event| matches!(event["type"].as_str(), Some("error" | "provider.message")).then(|| event.to_string())).await
+}
+
+/// A record that cannot be read now is still the chat's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_that_cannot_be_read_is_not_given_up() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-HELLO The word is marzipan").await;
+    chat.rest().await;
+    let kept = app.saved(&chat.id).await["externalId"].clone();
+    chat.command("session.close", json!({})).await;
+    let record = conversations(&app).pop().unwrap();
+    let readable = |mode| std::fs::set_permissions(&record, PermissionsExt::from_mode(mode)).unwrap();
+    readable(0o000);
+    let said = refused(&chat, "SCENE-RECALL unread").await;
+    readable(0o600);
+    assert!(said.contains("permission denied"), "{said}");
+    assert_eq!(app.saved(&chat.id).await["externalId"], kept);
+    chat.send("SCENE-RECALL").await;
+    chat.rest().await;
+    assert_eq!(chat.answers().await.last().unwrap(), "You said marzipan.");
+}
+
+/// The program prints a report of all its plugins, with their stacks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_cannot_start_says_why_in_one_sentence() {
+    let app = app().await;
+    let credentials = app.dsh().join(".credentials.yaml");
+    let mut chat = app.chat().await;
+    chat.command("session.close", json!({})).await;
+    std::fs::set_permissions(&credentials, PermissionsExt::from_mode(0o644)).unwrap();
+    for said in [refused(&chat, "SCENE-HELLO").await, why(&mut chat).await] {
+        assert!(said.contains("could not start") && said.contains("chmod 600"), "{said}");
+        for noise in ["    at ", "Failed plugins", "waiting for services", "Package:"] {
+            assert!(!said.contains(noise), "{noise}: {said}");
+        }
+    }
+}
+
+/// A proxy or a firewall answers with a page of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_a_firewall_is_not_a_refused_sign_in() {
+    let app = app().await;
+    let mut chat = app.chat().await;
+    app.service.fail(1, 403);
+    chat.send("SCENE-HELLO").await;
+    let said = why(&mut chat).await;
+    assert!(said.contains("firewall") && !said.contains("authentication"), "{said}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forked_chat_remembers_and_goes_its_own_way() {
     let app = app().await;
@@ -798,21 +859,47 @@ async fn no_program_is_left_after_the_app_ends() {
 
 /// The program starts commands outside its own process group, and with a user's
 /// systemd even outside the app's service.
+/// Outside the sandbox nothing but the agent ends it: each command is a
+/// session of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_does_not_outlive_its_chat() {
     let app = app().await;
-    let chat = app.chat_with(json!({"permissionMode": "danger-full-access"})).await;
-    // A number no other process waits for.
-    let command = format!("sleep 600.{}", uuid::Uuid::new_v4().as_u128());
-    let line = format!("{}\0", command.replace(' ', "\0"));
-    let running = || {
-        let processes = std::fs::read_dir("/proc").unwrap().flatten().filter_map(|entry| std::fs::read(entry.path().join("cmdline")).ok());
-        processes.filter(|one| one == line.as_bytes()).count()
-    };
-    chat.send(&format!("SCENE-RUN {command}")).await;
-    eventually("the command running", async || running() == 1).await;
-    chat.command("session.close", json!({})).await;
-    eventually("the command ended", async || running() == 0).await;
+    // The last one ignores that it is told to end.
+    for (scene, end, first) in [("RUN", "session.close", ""), ("RUN", "session.stop", ""), ("LEAVE", "session.stop", "trap '' TERM; ")] {
+        let chat = app.chat_with(json!({"permissionMode": "danger-full-access"})).await;
+        // A number no other process waits for.
+        let command = format!("sleep 600.{}", uuid::Uuid::new_v4().as_u128());
+        let line = format!("{}\0", command.replace(' ', "\0"));
+        let running = || {
+            let processes = std::fs::read_dir("/proc").unwrap().flatten().filter_map(|entry| std::fs::read(entry.path().join("cmdline")).ok());
+            processes.filter(|one| one == line.as_bytes()).count()
+        };
+        chat.send(&format!("SCENE-{scene} {first}{command}")).await;
+        eventually("the command running", async || running() == 1).await;
+        if scene == "LEAVE" {
+            eventually("the end of the turn", async || chat.answers().await == ["It runs on."]).await;
+        }
+        chat.command(end, json!({})).await;
+        eventually(&format!("{scene} ended by {end}"), async || running() == 0).await;
+    }
+}
+
+/// Stop waits while the agent ends its commands, and the answer to the turn
+/// that comes meanwhile does not make the chat go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_message_stays_queued_when_the_chat_is_stopped() {
+    let app = app().await;
+    let mut chat = app.chat_with(json!({"permissionMode": "danger-full-access"})).await;
+    // The one left running ends a moment after it is told to.
+    chat.send("SCENE-ASIDE trap 'sleep 1; exit' TERM; while :; do sleep 0.1; done").await;
+    chat.until("the command", |event| (event["type"] == "tool.started" && event["input"]["command"] == "sleep 60").then_some(())).await;
+    chat.command("prompt.queue", json!({"text": "SCENE-HELLO"})).await;
+    chat.event("prompt.queued").await;
+    chat.command("session.stop", json!({})).await;
+    let next = chat.until("the next state", |event| (event["type"] == "session.state").then(|| event["state"].clone())).await;
+    assert_eq!(next, "stopped");
+    let drawn = app.drawn(&chat.id).await;
+    assert_eq!(drawn["queued"][0]["text"], "SCENE-HELLO", "{drawn}");
 }
 
 /// Runs a script in place of the program. `does` is given the program's file.
@@ -826,7 +913,7 @@ fn in_its_place(root: &Path, atelier: &mut Command, does: impl FnOnce(&str) -> S
 
 pub(crate) fn runs(file: &Path, does: &str) {
     std::fs::write(file, format!("#!/bin/sh\n{does}\n")).unwrap();
-    std::fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(file, PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 /// Sessions, plug-ins and use are sent to DeepSeek by the program as it comes.

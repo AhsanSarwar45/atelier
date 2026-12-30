@@ -96,7 +96,8 @@ impl Service {
         self.held().balances.remove(key);
     }
 
-    /// The next `times` messages are answered with this HTTP status.
+    /// The next `times` messages are answered with this HTTP status. 403 is
+    /// the page of a firewall in between.
     pub(crate) fn fail(&self, times: usize, status: u16) {
         self.held().failing = Some((times, status));
     }
@@ -300,6 +301,9 @@ impl Service {
             };
             (held.asked.len().saturating_sub(1), failing)
         };
+        if failing == Some(403) {
+            return page(stream, 403, "<html><body>Access to this site is blocked.</body></html>");
+        }
         if let Some(status) = failing {
             return reply(stream, status, &refusal(status));
         }
@@ -449,7 +453,8 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("BESIDE", 1) => bash("sleep 60"),
         ("BESIDE", _) => say("Both are done."),
         // The same with a command left running, which is no work to keep.
-        ("ASIDE", 0) => call("bash", json!({"description": "Leave it running", "command": "sleep 600", "run_in_background": true})),
+        ("ASIDE", 0) => call("bash", json!({"description": "Leave it running", "run_in_background": true,
+            "command": if argument.is_empty() { "sleep 600" } else { argument }})),
         ("ASIDE", 1) => bash("sleep 60"),
         ("ASIDE", _) => say("Both are done."),
         // The helper is told something while its command runs, and has not read it.
@@ -547,6 +552,10 @@ fn platform(stream: TcpStream, data: Value) -> std::io::Result<()> {
 fn reply(mut stream: TcpStream, status: u16, body: &Value) -> std::io::Result<()> {
     let body = body.to_string();
     write!(stream, "HTTP/1.1 {status} -\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+}
+
+fn page(mut stream: TcpStream, status: u16, html: &str) -> std::io::Result<()> {
+    write!(stream, "HTTP/1.1 {status} -\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{html}", html.len())
 }
 
 fn redirect(mut stream: TcpStream, to: &str) -> std::io::Result<()> {

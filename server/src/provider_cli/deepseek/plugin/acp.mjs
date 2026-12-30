@@ -24,7 +24,8 @@ const ABOUT = {
     sessionCapabilities: { close: {}, resume: {}, fork: {} },
   },
   authMethods: [],
-  _meta: { atelier: { subagentControls: ['stop', 'say'] } },
+  // Each command is a session of its own. Closing the chat ends them.
+  _meta: { atelier: { subagentControls: ['stop', 'say'], commandsOutliveAgent: true } },
 };
 
 const gone = (id) => new Refused(NOT_FOUND, `The session ${id} was not found.`);
@@ -161,7 +162,7 @@ export async function chats(ctx) {
   }
 
   async function header(id) {
-    const known = (await ctx.sessionPersistence.stat(id).catch(() => undefined))?.header;
+    const known = (await ctx.sessionPersistence.stat(id))?.header;
     if (!known || known.origin === 'subagent') throw gone(id);
     return known;
   }

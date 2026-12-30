@@ -30,6 +30,23 @@ async fn a_commit_message_is_written_and_leaves_no_conversation() {
     eventually("no conversation left", async || conversations(&app).is_empty()).await;
 }
 
+/// A chat asks again by itself, and so does this.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_run_asks_again_when_deepseek_is_busy() {
+    let app = app().await;
+    let busy: [(&str, &dyn Fn()); 3] = [
+        ("overloaded", &|| app.service.fail(2, 503)),
+        ("too many requests", &|| app.service.fail(1, 429)),
+        ("a lost connection", &|| app.service.break_off(1)),
+    ];
+    for (what, happens) in busy {
+        happens();
+        let (status, written) = commit_message(&app).await;
+        assert_eq!(status, 200, "{what}: {written}");
+        assert_eq!(written["message"].as_str().unwrap().matches(HELLO).count(), 1, "{what}: {written}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_short_run_without_balance_says_so() {
     let app = app().await;

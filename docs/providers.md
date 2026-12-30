@@ -156,6 +156,9 @@ DeepSeek account.
   another drive needs Full access.
 - **Balance:** the usage page and the composer show the balance in place of usage
   limits. When it is used up, the chat stops with a link to top it up.
+- **Retries:** when DeepSeek is busy or the connection is lost, a request is sent
+  again up to 5 times. The chat shows each retry. Commit messages, summaries and
+  chat names are retried too.
 - **Context window:** DeepSeek Harness compacts a chat by itself at 727,040 of
   1,048,576 tokens. The rest is kept free for the answer.
 - **Goals:** the agent can set itself a goal, and `/goal` sets one yourself. It
@@ -170,7 +173,7 @@ DeepSeek account.
 - **Subagents:** you can write to one while it works. Its question closes when you
   stop it.
 - **Stopping:** one workflow run, one subagent or one command left running can be
-  stopped by itself. Closing the chat ends them all.
+  stopped by itself. Stop and closing the chat end them all.
 - **MCP servers:** you add them for an account, by address or by command, in
   Settings → DeepSeek. They are for chats in Atelier only. DeepSeek
   Harness cannot sign in to a server, so add the server with a token in its

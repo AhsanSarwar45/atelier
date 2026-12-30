@@ -815,6 +815,21 @@ fn steering(provider: &str, content: Vec<ContentBlock>, reply: Reply) -> Result<
     })
 }
 
+/// How long an agent may take to end its commands before its process is ended.
+/// A command that ignores a first signal is given 3 seconds by the agent. Stop,
+/// which waits for this, is itself given up after 5.
+const LETS_GO_WITHIN: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Have an agent end what it runs, because its process is about to be ended.
+async fn let_go(connection: &ConnectionTo<Agent>, remote_id: &str) {
+    let closed = connection.send_request(CloseSessionRequest::new(remote_id.to_string())).block_task();
+    match tokio::time::timeout(LETS_GO_WITHIN, closed).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => tracing::warn!(remote_id, %error, "the agent did not close its session"),
+        Err(_) => tracing::warn!(remote_id, "the agent did not close its session in time"),
+    }
+}
+
 fn controls_of(provider: &str) -> Result<Controls, String> {
     Ok(provider_cli::find(&ProviderId::stored(provider))?.controls())
 }
@@ -1347,7 +1362,11 @@ fn transport_failure(provider: &str, error: &agent_client_protocol::Error) -> (S
     if gone || code == crate::workbench::provider_messages::RESOURCE_NOT_FOUND {
         return (crate::workbench::provider_messages::NO_SUCH_CONVERSATION.to_string(), None);
     }
-    (crate::workbench::provider_messages::in_plain_words(code, &error.message, error.data.as_ref()), failure)
+    let said = match &failure {
+        Some(failure) => failure.text.clone(),
+        None => crate::workbench::provider_messages::in_plain_words(code, &error.message, error.data.as_ref()),
+    };
+    (said, failure)
 }
 
 /// A chat that could not go on, written as a failed turn is written: the
@@ -3014,6 +3033,10 @@ impl AcpDriver {
         let mid_turn = super::super::status::is_mid_turn(&session.state);
         let connection = Connection(Some(tokio::spawn(async move {
             let replaying = Arc::new(AtomicBool::new(false));
+            // Stop, or whoever else ends the connection, says how the chat
+            // goes on. Nothing the agent says from then on counts.
+            let over = Arc::new(AtomicBool::new(false));
+            let updates_over = over.clone();
             let updates_db = task_database.clone();
             let updates_session = task_session.id.clone();
             let updates_provider = provider;
@@ -3055,7 +3078,7 @@ impl AcpDriver {
                         if notification.method() != "session/update" {
                             return Ok(());
                         }
-                        if updates_replaying.load(Ordering::Acquire) {
+                        if updates_replaying.load(Ordering::Acquire) || updates_over.load(Ordering::Acquire) {
                             return Ok(());
                         }
                         let raw = super::client_io::with_terminal_output(
@@ -3180,6 +3203,7 @@ impl AcpDriver {
                     let ready = connection_ready.clone();
                     let replaying = replaying.clone();
                     let closing = task_closing.clone();
+                    let over = over.clone();
                     let stop_reply = connection_stop_reply.clone();
                     let unsent = connection_unsent.clone();
                     let close_reply = connection_close_reply.clone();
@@ -3195,6 +3219,10 @@ impl AcpDriver {
                         let supports_close = initialized
                             .pointer("/agentCapabilities/sessionCapabilities/close")
                             .is_some();
+                        // Its commands go on without it, so it is asked to end
+                        // them before its process is ended.
+                        let commands_outlive_it =
+                            initialized.pointer("/_meta/atelier/commandsOutliveAgent") == Some(&json!(true));
                         task_carries.store(
                             Carries::read(&initialized).packed(),
                             Ordering::SeqCst,
@@ -3565,12 +3593,16 @@ impl AcpDriver {
                                     let chat_model = task_session.model.clone();
                                     let signed_in = signed_in.clone();
                                     let unsent = unsent.clone();
+                                    let over = over.clone();
                                     let spawned = connection.spawn(async move {
                                         let _request_lease = request_lease;
                                         let result = prompt_connection
                                             .send_request(PromptRequest::new(remote_id.clone(), content))
                                             .block_task()
                                             .await;
+                                        if over.load(Ordering::Acquire) {
+                                            std::future::pending::<()>().await;
+                                        }
                                         let events = match result {
                                             Ok(response) => {
                                                 let raw = serde_json::to_value(response).map_err(acp_error)?;
@@ -3637,15 +3669,20 @@ impl AcpDriver {
                                 }
                                 Control::Cancel { reply } => {
                                     // Stop owns the connection's end; it never depends on
-                                    // the outstanding prompt responding to cancellation.
+                                    // the outstanding prompt responding to cancellation,
+                                    // and waits for an agent only as long as `let_go` does.
                                     // Dropping the ACP connection cancels its tasks and
                                     // terminates its owned process group. Resume already
                                     // attaches a fresh connection to this saved session.
                                     closing.store(true, Ordering::Release);
+                                    over.store(true, Ordering::Release);
                                     *stop_reply.lock().await = Some(reply);
                                     let _ = connection.send_notification(
                                         CancelNotification::new(remote_id.clone()),
                                     );
+                                    if commands_outlive_it {
+                                        let_go(&connection, &remote_id.to_string()).await;
+                                    }
                                     break;
                                 }
                                 Control::Interrupt { reply } => {
@@ -3858,7 +3895,11 @@ impl AcpDriver {
                                     // conversation stays available if the
                                     // person later switches back.
                                     closing.store(true, Ordering::Release);
+                                    over.store(true, Ordering::Release);
                                     *close_reply.lock().await = Some((reply, Ok(json!({"ok":true}))));
+                                    if commands_outlive_it {
+                                        let_go(&connection, &remote_id.to_string()).await;
+                                    }
                                     break;
                                 }
                             }
@@ -4642,6 +4683,14 @@ mod tests {
         );
         assert!(said.contains("the model is overloaded"), "{said}");
         assert!(!said.contains('{'), "{said}");
+
+        // The protocol's library wraps it when it ends one of its tasks.
+        let (said, _) = transport_failure(
+            "claude",
+            &agent_client_protocol::Error::internal_error()
+                .data(serde_json::json!({"spawned_at":"src/jsonrpc.rs:1732:39", "data":"Process exited with exit status: 1: no such file"})),
+        );
+        assert!(said.contains("no such file") && !said.contains("jsonrpc.rs"), "{said}");
 
         // An object is structure and stays out of it.
         let (said, _) = transport_failure(

@@ -5,14 +5,21 @@ use crate::provider_cli::failure::{Action, Failure, Kind};
 
 const TOP_UP: Action = Action { label: "Top up", href: "https://platform.deepseek.com/top_up" };
 
+/// The harness's words for an answer that has none of DeepSeek's.
+const NOT_ITS_ANSWER: &str = "DeepSeek Messages request failed (403)";
+
 /// None for words without a code, which are a sentence of Atelier's plugin.
 pub fn read(said: &str) -> Option<Failure> {
+    if let Some(cause) = not_started(said) {
+        return Some(Failure::new(Kind::Other, format!("DeepSeek Harness could not start: {cause}")));
+    }
     let (code, words) = said.split_once(": ")?;
     if code.is_empty() || !code.chars().all(|letter| letter.is_ascii_uppercase() || letter.is_ascii_digit() || letter == '_') {
         return None;
     }
     let (kind, text) = match code {
         "QUOTA" | "ACCOUNT_QUOTA" => (Kind::Balance, "This account has no DeepSeek balance left."),
+        "AUTH" if words == NOT_ITS_ANSWER => (Kind::Network, "The request was refused, but not by DeepSeek. A proxy or firewall may block it."),
         "AUTH" => (Kind::SignIn, "DeepSeek refused the sign-in of this account."),
         "MISSING_CREDENTIAL" | "ACCOUNT_SIGN_IN_REQUIRED" => (Kind::SignIn, "This account is not signed in."),
         "ACCOUNT_TOKEN_INVALID" => (Kind::SignIn, "The sign-in of this account has expired."),
@@ -28,6 +35,15 @@ pub fn read(said: &str) -> Option<Failure> {
     Some(Failure { action, ..Failure::new(kind, text) })
 }
 
+/// The first cause in the harness's report of a start that failed. The report
+/// lists every plugin that did not start, with stacks.
+fn not_started(said: &str) -> Option<&str> {
+    let (_, failed) = said.split_once("\nFailed plugins (")?;
+    let (_, package) = failed.split_once("Package: ")?;
+    let line = package.lines().nth(1)?.trim();
+    Some(line.split_once("Error: ").map_or(line, |(_, words)| words))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,6 +53,8 @@ mod tests {
         for (said, kind) in [
             ("QUOTA: Insufficient Balance", Kind::Balance),
             ("AUTH: Authentication Fails", Kind::SignIn),
+            ("AUTH: DeepSeek Messages request failed (401)", Kind::SignIn),
+            ("AUTH: DeepSeek Messages request failed (403)", Kind::Network),
             ("RATE_LIMIT: Too many", Kind::RateLimit),
             ("HTTP_503: busy", Kind::Overloaded),
             ("TIMEOUT: no answer", Kind::Network),

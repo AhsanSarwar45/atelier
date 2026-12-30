@@ -31,13 +31,19 @@ pub fn in_plain_words(code: i32, message: &str, data: Option<&Value>) -> String 
         return "The provider couldn't find a referenced resource.".into();
     }
     let said = message.trim();
-    let more = data.and_then(|data| data.as_str().or_else(|| data["details"].as_str()));
+    let more = data.and_then(words_in);
     match more.map(str::trim).filter(|more| !more.is_empty()) {
         Some(more) if said.is_empty() => more.into(),
         Some(more) if !more.contains(said) => format!("{said}: {more}"),
         Some(more) => more.into(),
         None => said.into(),
     }
+}
+
+/// The sentence in an error's `data`. The protocol's library puts the `data` of
+/// an error that ends one of its tasks under another `data`.
+fn words_in(data: &Value) -> Option<&str> {
+    data.as_str().or_else(|| data["details"].as_str()).or_else(|| data.get("data").and_then(words_in))
 }
 
 /// ACP's own code for an agent that needs the user to sign in first.

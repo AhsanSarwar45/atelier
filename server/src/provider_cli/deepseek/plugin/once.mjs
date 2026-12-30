@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { text as whole } from 'node:stream/consumers';
 
 import { heard } from './content.mjs';
-import { coded, createUserMessage, installModelSelection, ready } from './dsh.mjs';
+import { coded, createUserMessage, installModelSelection, ready, wait } from './dsh.mjs';
 import { connect } from './mcp.mjs';
 import { expired, KEY, route } from './models.mjs';
 import { input } from './tools.mjs';
@@ -16,16 +16,33 @@ const WEB = ['web_search', 'web_fetch'];
 const say = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
 const failed = (error) => say({ failed: coded(error) });
 
+/** How long to wait before a failed request is sent again, or undefined when it is not. dsh does this only for an agent. */
+function pause({ initialDelayMs, maxDelayMs, maxRetries = 5, retryableCodes }, { code, providerRetryAfterMs: asked = 0 }, sent) {
+  if (sent > maxRetries || asked > maxDelayMs || (retryableCodes && !retryableCodes.includes(code))) return undefined;
+  return asked || Math.min(initialDelayMs * 2 ** (sent - 1), maxDelayMs);
+}
+
 /** With no tools there is nothing to run, so the model is asked directly, without dsh's own long prompt. */
 async function plain(ctx, { system }, choice, content) {
   const messages = [createUserMessage({ content, source: { kind: 'user' } })];
-  let usage = NO_USAGE;
-  for await (const chunk of ctx.llm.stream({ ...choice, ...(system ? { system } : {}), messages })) {
-    if (chunk.type === 'text-delta') say({ text: chunk.text });
-    if (chunk.type === 'usage') usage = added(NO_USAGE, chunk.usage);
-    if (chunk.type === 'finish' && chunk.reason.failure) return failed(chunk.reason.failure);
+  const policy = ctx.llm.providerRetryPolicy(choice.provider);
+  for (let sent = 1; ; sent += 1) {
+    let text = '';
+    let usage = NO_USAGE;
+    let failure;
+    for await (const chunk of ctx.llm.stream({ ...choice, ...(system ? { system } : {}), messages })) {
+      if (chunk.type === 'text-delta') text += chunk.text;
+      if (chunk.type === 'usage') usage = added(NO_USAGE, chunk.usage);
+      if (chunk.type === 'finish') failure = chunk.reason.failure;
+    }
+    if (!failure) {
+      say({ text });
+      return say({ usage, model: choice.model });
+    }
+    const delay = pause(policy, failure, sent);
+    if (delay === undefined) return failed(failure);
+    await wait(delay);
   }
-  return say({ usage, model: choice.model });
 }
 
 async function withTools(ctx, { system, server, folder }, choice, content) {
