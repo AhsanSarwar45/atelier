@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { request } from '@/lib/api';
 import { keepFile } from '@/workbench/attachment-store';
+import { onBackgroundEvent } from '@/workbench/background-events';
 import { looksLikeAnImage } from '@/workbench/composer-attachments';
 import { asView, EMPTY, reduce, type SessionView, type TranscriptItem } from '@/workbench/fold';
 import { imageShape } from '@/workbench/image-shape';
@@ -232,6 +233,7 @@ export interface HistoryLoad {
 export type LoadedSessionView = SessionView & {
   /** The chat shell is open, but its newest item page has not arrived yet. */
   loading: boolean;
+  catchingUp: boolean;
   /** Stable across live events and older pages until the next snapshot. */
   snapshotSeq: number | null;
   loadOlder: (() => Promise<HistoryLoad>) | null;
@@ -248,6 +250,7 @@ interface CachedSession {
   snapshotSeq: number | null;
   /** Live tail frames that arrived before the opening item page. */
   pending: WbpEvent[];
+  readers: number;
   listeners: Set<() => void>;
   notifyFrame: number | null;
   historyRequest: symbol | null;
@@ -257,17 +260,27 @@ interface CachedSession {
 const SESSION_CACHE_LIMIT = 10;
 const cachedSessions = new Map<string, CachedSession>();
 
+// Batches are summarized on the global feed. Never skip a missing sequence:
+// the ordered chat subscription repairs any gap on the next open.
+onBackgroundEvent((event) => {
+  const entry = cachedSessions.get(event.sessionId);
+  if (!entry || entry.readers || entry.snapshotSeq === null || event.seq !== entry.view.lastSeq + 1) return;
+  if (event.type === 'transcript.reset') entry.historyRequest = null;
+  const next = reduce(entry.view, event);
+  entry.view = entry.shape = next;
+});
+
 function cached(id: string): CachedSession {
   let entry = cachedSessions.get(id);
   if (!entry) {
     entry = {
-      view: EMPTY, shape: EMPTY, snapshotSeq: null, pending: [], listeners: new Set(), notifyFrame: null,
+      view: EMPTY, shape: EMPTY, snapshotSeq: null, readers: 0, pending: [], listeners: new Set(), notifyFrame: null,
       historyRequest: null, touched: Date.now(),
     };
     cachedSessions.set(id, entry);
     if (cachedSessions.size > SESSION_CACHE_LIMIT) {
       const oldest = Array.from(cachedSessions.entries())
-        .filter(([key]) => key !== id)
+        .filter(([key, value]) => key !== id && !value.readers && !value.listeners.size)
         .sort((a, b) => a[1].touched - b[1].touched)[0];
       if (oldest) cachedSessions.delete(oldest[0]);
     }
@@ -447,12 +460,16 @@ export function useSessionView(sessionId: string | null, shape = false): Session
  */
 export function useSession(sessionId: string | null, { shape = false }: { shape?: boolean } = {}): LoadedSessionView {
   const view = useSessionView(sessionId, shape);
+  const [confirmed, confirm] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
     const entry = cached(sessionId);
 
-    return onChat(sessionId, {
+    entry.readers++;
+    const stop = onChat(sessionId, {
+      syncing: () => confirm(null),
+      current: () => confirm(sessionId),
       // An unchanged chat resumes without a snapshot and keeps its loaded pages.
       since: () => entry.snapshotSeq === null ? 0 : entry.view.lastSeq,
 
@@ -469,6 +486,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
           entry.pending = [];
           entry.historyRequest = null;
           entry.snapshotSeq = opening.lastSeq;
+          confirm(sessionId);
           publishCached(entry, complete, true);
         } catch {
           // A frame this page cannot read leaves the transcript as it stands.
@@ -507,6 +525,11 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
         publishCached(entry, reduce(entry.view, event));
       },
     });
+    return () => {
+      entry.readers--;
+      stop();
+      confirm(null);
+    };
   }, [sessionId]);
 
   const requestOlder = useCallback(
@@ -517,6 +540,7 @@ export function useSession(sessionId: string | null, { shape = false }: { shape?
   return {
     ...view,
     loading: sessionId !== null && snapshotSeq === null,
+    catchingUp: sessionId !== null && snapshotSeq !== null && confirmed !== sessionId,
     snapshotSeq,
     loadOlder: sessionId && view.hasOlder && view.historyCursor !== null ? requestOlder : null,
   };

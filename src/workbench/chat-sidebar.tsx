@@ -778,7 +778,18 @@ interface ChatSidebarProps {
   startingNewChat?: boolean;
 }
 
-export const ChatSidebar = memo(function ChatSidebar({
+const recentLists = new Map<string, RestoreRow[]>();
+const MAX_RECENT_LISTS = 10;
+
+export const ChatSidebar = memo(function ChatSidebar(props: ChatSidebarProps) {
+  const query = new URLSearchParams({ project: props.projectId, path: props.projectPath });
+  if (props.everything) query.set('all', '1');
+  const listKey = query.toString();
+  return <ProjectChats key={listKey} {...props} listKey={listKey} />;
+});
+
+const ProjectChats = memo(function ProjectChats({
+  listKey,
   projectId,
   projectPath,
   openSessionId,
@@ -789,10 +800,18 @@ export const ChatSidebar = memo(function ChatSidebar({
   onNewChat,
   onSwitchProvider,
   startingNewChat = false,
-}: ChatSidebarProps) {
+}: ChatSidebarProps & { listKey: string }) {
   const providers = useProviders();
   const anyProviderAvailable = providers.some((provider) => provider.available);
-  const [fetched, setFetched] = useState<RestoreRow[]>([]);
+  const [fetched, setFetched] = useState<RestoreRow[]>(() => recentLists.get(listKey) ?? []);
+  const [pending, setPending] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    if (pending || unavailable) return;
+    recentLists.delete(listKey);
+    recentLists.set(listKey, fetched);
+    if (recentLists.size > MAX_RECENT_LISTS) recentLists.delete(recentLists.keys().next().value!);
+  }, [fetched, listKey, pending, unavailable]);
   const live = useLiveSessions();
   const running = useRunningElsewhere();
   const externalSessions = useExternalSessionMap();
@@ -829,17 +848,12 @@ export const ChatSidebar = memo(function ChatSidebar({
   const asked = useRef(new Set<string>());
   const liveNow = useRef(live);
   liveNow.current = live;
-  const listKey = useMemo(() => {
-    const q = new URLSearchParams({ project: projectId, path: projectPath });
-    if (everything) q.set('all', '1');
-    return q.toString();
-  }, [projectId, projectPath, everything]);
-
   /** The database's answer alone, by the server's one rule for the list. */
   const askLocal = useCallback(
     (generation: number) => {
       const local = new URLSearchParams(listKey);
       local.set('local', '1');
+      local.set('metadata', '0');
       const spokenFor = unlisted([], liveNow.current, projectId);
       return request(`/api/workbench/restore?${local}`)
         .then(async (res) => {
@@ -848,6 +862,8 @@ export const ChatSidebar = memo(function ChatSidebar({
           if (generation !== loadGeneration.current) return;
           for (const key of spokenFor) asked.current.add(key);
           answeredFor.current = listKey;
+          setPending(false);
+          setUnavailable(false);
           setFetched((drawn) => (fullFor.current === listKey ? withLocal(drawn, rows) : rows));
         })
         .catch(() => undefined);
@@ -862,7 +878,7 @@ export const ChatSidebar = memo(function ChatSidebar({
     // Rows already in the durable store do not wait behind provider process
     // startup or a scan of every external record. Provider discovery still
     // runs on the same load and replaces this local list when it completes.
-    void askLocal(generation);
+    const local = askLocal(generation);
     try {
       const res = await request(`/api/workbench/restore?${listKey}`);
       if (res.ok && generation === loadGeneration.current) {
@@ -871,10 +887,18 @@ export const ChatSidebar = memo(function ChatSidebar({
         for (const key of spokenFor) asked.current.add(key);
         answeredFor.current = listKey;
         fullFor.current = listKey;
+        setPending(false);
+        setUnavailable(false);
         setFetched(rows);
       }
     } catch {
-      // The workbench may not be running; the board half is unaffected.
+      // The local response may still succeed.
+    } finally {
+      await local;
+      if (generation === loadGeneration.current && answeredFor.current !== listKey) {
+        setPending(false);
+        setUnavailable(true);
+      }
     }
   }, [listKey, projectId, askLocal]);
 
@@ -895,6 +919,8 @@ export const ChatSidebar = memo(function ChatSidebar({
 
   useEffect(() => {
     void load();
+    const generation = loadGeneration;
+    return () => { generation.current++; };
   }, [load]);
 
   /**
@@ -1280,6 +1306,12 @@ export const ChatSidebar = memo(function ChatSidebar({
       */}
       {header}
 
+      {pending && (
+        <div role="status" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+          <Spinner /> {fetched.length ? 'Refreshing chats…' : 'Loading chats…'}
+        </div>
+      )}
+      {unavailable && <p role="alert" className="px-3 py-2 text-xs text-destructive">Couldn’t load chats.</p>}
       {failed && (
         <Panel asChild shape="strip" tone="danger" className="text-xs text-destructive">
           <p data-testid="restore-error">{failed}</p>
@@ -1327,7 +1359,7 @@ export const ChatSidebar = memo(function ChatSidebar({
             })}
           </div>
         ))}
-        {!topLevel.length && <p className="px-3 py-4 text-sm text-muted-foreground">No chats yet.</p>}
+        {!pending && !unavailable && !topLevel.length && <p className="px-3 py-4 text-sm text-muted-foreground">No chats yet.</p>}
         {shown < topLevel.length && (
           <div ref={foot} data-testid="chat-list-more" className="px-3 py-3 text-xs text-muted-foreground">
             {topLevel.length - shown} older

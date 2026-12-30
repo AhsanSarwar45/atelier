@@ -2833,7 +2833,24 @@ impl AcpDriver {
     pub async fn connect(database: ChatDb, session: Session, create: bool, cleared: &Cleared) -> Result<Self, Refusal> {
         let cli = cleared.cli();
         let provider = cli.about().id;
-        let shared_library = super::super::library::snapshot(Path::new(&session.cwd))?;
+        let launch_time = std::time::Instant::now();
+        // Trust and account selection precede spawn. The provider can load
+        // while we resolve guidance, but receives no requests until it is ready.
+        // Read before the agent starts, so a CLI replaced meanwhile is seen as
+        // newer than what this agent will offer.
+        let cli_build = super::super::provider_build::current(provider);
+        let mut environment = vec![(super::super::memory::CHAT_ENV, session.id.clone())];
+        // Containers the chat creates are labelled with it on the way to the
+        // daemon, so the memory report can charge them to it.
+        environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
+        let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
+            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await
+                .map(|agent| (agent.start(), account)),
+            Err(why) => Err(why.into()),
+        };
+        let cwd = session.cwd.clone();
+        let shared_library = tokio::task::spawn_blocking(move || super::super::library::snapshot(Path::new(&cwd)))
+            .await.map_err(|error| error.to_string())??;
         // The chat's open tasks, read now: each connection is told them
         // afresh, so a chat picked up again knows what it still holds.
         // Where the user turned tasks off, the chat hears nothing of them.
@@ -2859,27 +2876,17 @@ impl AcpDriver {
             database.create_session(session.clone()).await?;
             super::super::provider::append_started(&database, &session, false).await?;
         }
-        let saved_menu = database
-            .steering_menu(session.id.clone())
-            .await
-            .unwrap_or_else(|_| json!({}));
-        let saved_cost = database
-            .token_stats(session.id.clone())
-            .await
-            .ok()
-            .and_then(|stats| stats.cost);
-        // Read before the agent starts, so a CLI replaced meanwhile is seen as
-        // newer than what this agent will offer.
-        let cli_build = super::super::provider_build::current(provider);
-        let mut environment = vec![(super::super::memory::CHAT_ENV, session.id.clone())];
-        // Containers the chat creates are labelled with it on the way to the
-        // daemon, so the memory report can charge them to it.
-        environment.extend(super::super::docker::host_for(&session.id).map(|host| ("DOCKER_HOST", host)));
-        let started = match super::super::profiles::account(provider, session.profile.as_deref()) {
-            Ok(account) => adapter::agent(cleared, session.model.as_deref(), Some(session.permission_mode.as_str()).filter(|mode| !mode.is_empty()), &account, &environment).await
-                .map(|agent| (agent, account)),
-            Err(why) => Err(why.into()),
+        // A new row has no saved controls or usage to recover.
+        let (saved_menu, saved_cost) = if create {
+            (json!({}), None)
+        } else {
+            let (menu, stats) = tokio::join!(
+                database.steering_menu(session.id.clone()),
+                database.token_stats(session.id.clone()),
+            );
+            (menu.unwrap_or_else(|_| json!({})), stats.ok().and_then(|stats| stats.cost))
         };
+        let setup_ms = launch_time.elapsed().as_millis() as u64;
         let (agent, signed_in) = match started {
             Ok(started) => started,
             Err(refusal) => {
@@ -3143,6 +3150,7 @@ impl AcpDriver {
                             .block_task()
                             .await?;
                         agreed_version(&initialized)?;
+                        let initialized_ms = launch_time.elapsed().as_millis() as u64;
                         let agent_controls = agent_controls(cli, &initialized);
                         let supports_close = initialized
                             .pointer("/agentCapabilities/sessionCapabilities/close")
@@ -3487,19 +3495,18 @@ impl AcpDriver {
                         // while the session was being set up is in the merge
                         // and in nothing else (bw-rwce.1).
                         let menu = normalizer.lock().await.set_menu(menu);
-                        task_database
-                            .append(menu_event(&task_session.id, menu).map_err(acp_error)?)
-                            .await
-                            .map_err(acp_error)?;
-                        task_database.append(event(json!({
+                        let menu = menu_event(&task_session.id, menu).map_err(acp_error)?;
+                        let pinned = event(json!({
                             "type":"session.pinned", "sessionId":task_session.id, "seq":0, "at":now(),
                             "permissionMode":pinned_mode, "autoApprove":task_session.auto_approve,
                             "model":pinned_model,
                             "effort":pinned_effort, "collaborationMode":pinned_collaboration
-                        }))?).await.map_err(acp_error)?;
+                        }))?;
+                        task_database.append_many(vec![menu, pinned]).await.map_err(acp_error)?;
                         if !mid_turn {
                             ready_reconcile().await.map_err(acp_error)?;
                         }
+                        tracing::info!(provider, setup_ms, initialized_ms, ready_ms = launch_time.elapsed().as_millis() as u64, "ACP launch");
                         if let Some(ready) = ready.lock().await.take() {
                             let _ = ready.send(Ok(remote_id.clone()));
                         }

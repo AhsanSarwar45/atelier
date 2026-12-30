@@ -544,7 +544,12 @@ async fn relay_native_chat(
         watermark = sent;
     } else {
         match state.database().newest_seq(session_id.clone()).await {
-            Ok(newest) if newest <= since => watermark = since,
+            Ok(newest) if newest == since => {
+                watermark = since;
+                if tx.send(Tagged::scoped("chat.current", &session_id, since.to_string())).await.is_err() {
+                    return;
+                }
+            }
             _ => {
                 let Some(sent) = recover_chat_snapshot(&state, &session_id, &tx).await else {
                     return;
