@@ -137,9 +137,10 @@ DeepSeek account.
   never asks and has no sandbox. A command you always allow is kept for the
   account, and only for the same folder and the same access. A subagent never
   asks: DeepSeek Harness refuses what the mode does not allow.
-- **Sandbox:** in every mode but Full access, commands run in a sandbox. Linux
-  needs bubblewrap (`bwrap`) or a kernel with Landlock for it. Without either, no
-  command runs in these modes, and the chat says what to install.
+- **Sandbox:** in every mode but Full access, commands run in a sandbox. In
+  Workspace write they can write in the project and in the folders for temporary
+  files, `/tmp` and `TMPDIR`. Linux needs bubblewrap (`bwrap`) for the sandbox.
+  Without it, no command runs in these modes, and the chat says what to install.
 - **Balance:** the usage page and the composer show the balance in place of usage
   limits. When it is used up, the chat stops with a link to top it up.
 - **Context window:** DeepSeek Harness compacts a chat by itself at 727,040 of

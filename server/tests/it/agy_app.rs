@@ -59,8 +59,12 @@ pub(crate) async fn any_app(prepare: impl FnOnce(&Path)) -> App {
 }
 
 /// The app as `program` starts it, or nothing when it ends before it is ready.
-pub(crate) async fn app_from(mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
-    let scratch = tempfile::tempdir().unwrap();
+pub(crate) async fn app_from(program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
+    app_at(tempfile::tempdir().unwrap(), program, prepare).await
+}
+
+/// The same, in a folder of the caller's.
+pub(crate) async fn app_at(scratch: tempfile::TempDir, mut program: Command, prepare: impl FnOnce(&Path, &mut Command)) -> Option<App> {
     let root = scratch.path().canonicalize().unwrap();
     for folder in ["data", "home/.claude", "home/.codex", "home/.gemini", "home/project", "tools", "bin", "agy"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();

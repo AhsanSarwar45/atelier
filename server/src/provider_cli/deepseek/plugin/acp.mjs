@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { permission, questions } from './asks.mjs';
 import { Chat } from './chat.mjs';
 import { report, wait } from './dsh.mjs';
+import { usualAccess } from './files.mjs';
 import { FIRST, signedIn } from './models.mjs';
 import { INVALID, listen, NO_METHOD, NOT_FOUND, Refused } from './rpc.mjs';
 
@@ -31,6 +32,7 @@ const gone = (id) => new Refused(NOT_FOUND, `The session ${id} was not found.`);
 export async function chats(ctx) {
   const open = new Map();
   const guidance = new Map();
+  usualAccess(ctx.fs);
 
   const chatOf = (id) => {
     const chat = open.get(id);
@@ -113,8 +115,7 @@ export async function chats(ctx) {
 
   /** Open a chat with one of dsh's ways to start an agent. */
   async function started(id, { cwd, mcpServers, _meta }, make) {
-    const fs = ctx.get('fs');
-    const folder = fs.processPath(await fs.resolve(cwd));
+    const folder = ctx.fs.processPath(await ctx.fs.resolve(cwd));
     const chat = new Chat({ ctx, line }, id, folder);
     guidance.set(id, _meta?.deepseek?.systemPrompt?.append ?? '');
     open.set(id, chat);

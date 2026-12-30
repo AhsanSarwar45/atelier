@@ -384,6 +384,9 @@ fn next(scene: &str, argument: &str, since: &[Value], tools: &[String], everythi
         ("EDIT", 0) => call("read", json!({"file_path": "notes.txt"})),
         ("EDIT", 1) => call("edit", json!({"file_path": "notes.txt", "old_string": "one", "new_string": "two"})),
         ("EDIT", _) => say("It is changed."),
+        ("CREATE", 0) => call("write", json!({"file_path": "made/new.txt", "content": "one\n"})),
+        ("CREATE", 1) => call("edit", json!({"file_path": "made/new.txt", "old_string": "one", "new_string": "two"})),
+        ("CREATE", _) => say("It is made."),
         ("RUN", 0) => bash(argument),
         ("RUN", _) => say("It ran."),
         // A command the sandbox refuses is tried again with a reason.

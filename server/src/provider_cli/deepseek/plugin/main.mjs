@@ -14,6 +14,7 @@ export const inject = [
   'commands',
   'credentials',
   'deepseekAccount',
+  'fs',
   'jobs',
   'llm',
   'permissionPresets',

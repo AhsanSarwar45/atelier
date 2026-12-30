@@ -1,5 +1,5 @@
 # What Atelier changes in DeepSeek Harness for its own runs. The user's own
-# settings of dsh are not touched.
+# settings of dsh are not touched. A `config` here replaces all of dsh's own.
 
 # Its own protocol server and what starts it. The plugin takes their place.
 - id: acp
@@ -37,6 +37,16 @@
       workspace-write: { sandbox: workspace-write, approval: ask }
       danger-full-access: { sandbox: danger-full-access, approval: never }
       plan: { sandbox: read-only, approval: never }
+
+# Commands share the folders for temporary files. Under bubblewrap dsh gives
+# each command an empty /tmp, and lets none write in TMPDIR.
+- id: sandbox-policy
+  config:
+    mode: workspace-write
+    additionalWritableRoots: !!js >-
+      process.platform !== 'linux' ? [] : [...new Set(['/tmp', process.env.TMPDIR].map((folder) => {
+        try { return process.getBuiltinModule('fs').realpathSync(folder) } catch { return '/tmp' }
+      }))]
 
 # Tests stand in for DeepSeek's servers.
 - id: deepseek-account

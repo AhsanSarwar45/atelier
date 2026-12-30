@@ -40,6 +40,23 @@ async fn an_edit_shows_its_diff() {
     assert!(before.contains("one") && after.contains("two") && !after.contains("one"), "{diff}");
 }
 
+/// The program itself makes files that only the user can read.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_file_is_as_readable_as_any_other() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = app().await;
+    let mut chat = app.chat().await;
+    chat.send("SCENE-CREATE").await;
+    assert_eq!(text(&chat.rest().await), "It is made.");
+    let made = app.work().join("made/new.txt");
+    assert_eq!(std::fs::read_to_string(&made).unwrap(), "two\n", "it is edited after it was made");
+    let usual = app.work().join("usual.txt");
+    std::fs::write(&usual, "").unwrap();
+    let mode = |path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(format!("{:o}", mode(&made)), format!("{:o}", mode(&usual)));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_with_an_error_code_is_shown_as_failed() {
     let app = app().await;
@@ -595,6 +612,32 @@ async fn a_projects_env_file_does_not_stop_or_steer_the_program() {
     chat.send("SCENE-HELLO").await;
     assert_eq!(text(&chat.rest().await), HELLO);
     assert_eq!(app.service.heard("HELLO")[0]["key"], FIRST);
+}
+
+/// The program itself gives each command an empty `/tmp`, and lets none write
+/// in the folder `TMPDIR` names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_temporary_file_is_there_for_the_next_command() {
+    let app = app_and(|root, program| {
+        std::fs::create_dir(root.join("temporary")).unwrap();
+        program.env("TMPDIR", root.join("temporary"));
+    }).await;
+    let mut chat = app.chat().await;
+    let mut run = async |command: String| {
+        chat.send(&format!("SCENE-RUN {command}")).await;
+        let turn = chat.rest().await;
+        of_type(&turn, "tool.completed")[0]["output"].as_str().unwrap().to_string()
+    };
+    let named = app.root.join("temporary");
+    for folder in [Path::new("/tmp"), &named] {
+        let shared = tempfile::tempdir_in(folder).unwrap();
+        let file = shared.path().join("file.txt");
+        run(format!("echo kept > {}", file.display())).await;
+        let read = run(format!("cat {}", file.display())).await;
+        assert!(read.contains("kept"), "{}: {read}", folder.display());
+    }
+    let made = run("mktemp".into()).await;
+    assert!(made.contains(named.to_str().unwrap()), "{made}");
 }
 
 /// As on a computer whose kernel does not allow it.

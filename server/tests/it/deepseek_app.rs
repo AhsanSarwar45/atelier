@@ -5,7 +5,7 @@
 //! DeepSeek's servers are a stand-in (`deepseek_service.rs`). No account is
 //! needed, and nothing outside a temporary folder is changed but the program,
 //! which is kept in `~/.cache/atelier/deepseek-harness`.
-use crate::agy_app::{app_from, eventually, App, Chat};
+use crate::agy_app::{app_at, eventually, App, Chat};
 use crate::deepseek_service::{Download, Service, FIRST};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -91,7 +91,10 @@ pub(crate) async fn app_in(start: Command, prepare: impl FnOnce(&Path, &mut Comm
     let room = ROOM.acquire().await.unwrap();
     let harness = program().await;
     let service = Service::start();
-    let app = app_from(start, |root, program| {
+    // The sandbox lets a command write in the folders for temporary files, so
+    // what a test calls outside the project is in none of them.
+    let scratch = tempfile::tempdir_in("/var/tmp").unwrap();
+    let app = app_at(scratch, start, |root, program| {
         for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("DSH_") || name.starts_with("DEEPSEEK_")) {
             program.env_remove(name);
         }
