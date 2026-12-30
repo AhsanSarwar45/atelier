@@ -1,0 +1,9 @@
+{
+  "id": "todoist",
+  "name": "Todoist",
+  "description": "Tasks and projects",
+  "words": ["tasks", "to-do"],
+  "server": {"url": "https://ai.todoist.net/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["todoist"]}
+}

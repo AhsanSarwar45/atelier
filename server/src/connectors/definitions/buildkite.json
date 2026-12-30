@@ -1,0 +1,9 @@
+{
+  "id": "buildkite",
+  "name": "Buildkite",
+  "description": "Pipelines, builds and job logs",
+  "words": ["ci", "builds"],
+  "server": {"url": "https://mcp.buildkite.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["buildkite"]}
+}

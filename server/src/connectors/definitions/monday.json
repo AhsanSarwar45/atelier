@@ -1,0 +1,9 @@
+{
+  "id": "monday",
+  "name": "monday.com",
+  "description": "Boards, items and updates",
+  "words": ["tasks", "projects", "boards"],
+  "server": {"url": "https://mcp.monday.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["monday"], "packages": ["@mondaydotcomorg/monday-api-mcp"]}
+}

@@ -1,0 +1,9 @@
+{
+  "id": "firecrawl",
+  "name": "Firecrawl",
+  "description": "Read and crawl websites",
+  "words": ["web", "scraping"],
+  "server": {"url": "https://mcp.firecrawl.dev/v2/mcp"},
+  "signIn": [{"kind": "key", "label": "API key", "page": "https://www.firecrawl.dev/app/api-keys"}],
+  "own": {"names": ["firecrawl"], "packages": ["firecrawl-mcp"]}
+}

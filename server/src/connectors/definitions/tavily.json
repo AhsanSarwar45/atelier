@@ -1,0 +1,9 @@
+{
+  "id": "tavily",
+  "name": "Tavily",
+  "description": "Search, read and crawl the web",
+  "words": ["web", "search"],
+  "server": {"url": "https://mcp.tavily.com/mcp"},
+  "signIn": [{"kind": "oauth"}, {"kind": "key", "label": "API key", "page": "https://app.tavily.com/home"}],
+  "own": {"names": ["tavily"], "packages": ["tavily-mcp"]}
+}

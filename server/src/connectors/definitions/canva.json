@@ -1,0 +1,9 @@
+{
+  "id": "canva",
+  "name": "Canva",
+  "description": "Find, create and export designs",
+  "words": ["design", "images"],
+  "server": {"url": "https://mcp.canva.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["canva"]}
+}

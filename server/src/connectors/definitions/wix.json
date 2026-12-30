@@ -1,0 +1,9 @@
+{
+  "id": "wix",
+  "name": "Wix",
+  "description": "Build and manage sites",
+  "words": ["website", "cms"],
+  "server": {"url": "https://mcp.wix.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["wix"], "packages": ["@wix/mcp"]}
+}

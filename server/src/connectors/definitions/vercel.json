@@ -1,0 +1,9 @@
+{
+  "id": "vercel",
+  "name": "Vercel",
+  "description": "Projects, deployments and logs",
+  "words": ["hosting", "deploy"],
+  "server": {"url": "https://mcp.vercel.com"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["vercel"]}
+}

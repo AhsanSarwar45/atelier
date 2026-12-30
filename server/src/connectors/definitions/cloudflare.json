@@ -1,0 +1,9 @@
+{
+  "id": "cloudflare",
+  "name": "Cloudflare",
+  "description": "Workers, DNS, storage and the whole Cloudflare API",
+  "words": ["workers", "dns", "hosting"],
+  "server": {"url": "https://mcp.cloudflare.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["cloudflare"], "packages": ["@cloudflare/mcp-server-cloudflare"]}
+}

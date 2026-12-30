@@ -1,0 +1,9 @@
+{
+  "id": "square",
+  "name": "Square",
+  "description": "Payments, orders, items and customers",
+  "words": ["payments", "pos"],
+  "server": {"url": "https://mcp.squareup.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["square"], "packages": ["square-mcp-server"]}
+}

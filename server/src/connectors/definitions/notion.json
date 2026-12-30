@@ -1,0 +1,9 @@
+{
+  "id": "notion",
+  "name": "Notion",
+  "description": "Search, read and edit pages and databases",
+  "words": ["docs", "wiki", "notes"],
+  "server": {"url": "https://mcp.notion.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["notion"], "packages": ["@notionhq/notion-mcp-server", "mcp/notion"]}
+}

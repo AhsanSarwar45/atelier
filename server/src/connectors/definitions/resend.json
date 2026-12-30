@@ -1,0 +1,9 @@
+{
+  "id": "resend",
+  "name": "Resend",
+  "description": "Send email and manage domains",
+  "words": ["email"],
+  "server": {"url": "https://mcp.resend.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["resend"], "packages": ["resend-mcp"]}
+}

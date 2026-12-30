@@ -1,0 +1,14 @@
+{
+  "id": "hubspot",
+  "name": "HubSpot",
+  "description": "Contacts, companies, deals and tickets",
+  "words": ["crm", "sales"],
+  "server": {"url": "https://mcp.hubspot.com"},
+  "signIn": [
+    {
+      "kind": "oauth",
+      "app": {"page": "https://app.hubspot.com/l/developer-mcp", "clientSecret": true}
+    }
+  ],
+  "own": {"names": ["hubspot"], "packages": ["@hubspot/mcp-server"]}
+}

@@ -1,0 +1,9 @@
+{
+  "id": "miro",
+  "name": "Miro",
+  "description": "Read and draw on boards",
+  "words": ["whiteboard", "diagrams", "design"],
+  "server": {"url": "https://mcp.miro.com"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["miro"]}
+}

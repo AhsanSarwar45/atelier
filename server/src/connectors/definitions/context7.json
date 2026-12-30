@@ -1,0 +1,18 @@
+{
+  "id": "context7",
+  "name": "Context7",
+  "description": "Up-to-date documentation of libraries",
+  "words": ["docs", "libraries"],
+  "server": {"url": "https://mcp.context7.com/mcp"},
+  "signIn": [
+    {"kind": "none"},
+    {
+      "kind": "key",
+      "label": "API key",
+      "page": "https://context7.com/dashboard",
+      "header": "CONTEXT7_API_KEY",
+      "prefix": ""
+    }
+  ],
+  "own": {"names": ["context7"], "packages": ["@upstash/context7-mcp", "mcp/context7"]}
+}

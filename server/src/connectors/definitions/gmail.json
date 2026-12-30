@@ -1,0 +1,26 @@
+{
+  "id": "gmail",
+  "name": "Gmail",
+  "description": "Search mail, read threads and write drafts",
+  "words": ["google", "email", "mail", "workspace"],
+  "server": {"url": "https://gmailmcp.googleapis.com/mcp/v1"},
+  "signIn": [
+    {
+      "kind": "oauth",
+      "scopes": [
+        "openid",
+        "email",
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose"
+      ],
+      "authorizeParams": {"access_type": "offline", "prompt": "consent select_account"},
+      "app": {
+        "page": "https://console.cloud.google.com/auth/clients",
+        "clientSecret": true,
+        "shared": "google"
+      }
+    }
+  ],
+  "who": {"url": "https://openidconnect.googleapis.com/v1/userinfo", "name": "/email", "address": "/email"},
+  "own": {"names": ["gmail"]}
+}

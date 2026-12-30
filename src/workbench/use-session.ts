@@ -144,6 +144,18 @@ const RUNS_PROVIDER_CLI = new Set<WbpCommand['type']>([
   'mcp.logout',
 ]);
 
+/** Commands that connect to a service over the internet, or start a server that may install itself first. */
+const CONNECTOR_DEADLINE_MS = 2 * 60_000;
+const CONNECTS = new Set<WbpCommand['type']>([
+  'connectors.connect',
+  'connectors.sign-in',
+  'connectors.sign-in.paste',
+  'connectors.refresh',
+  'connectors.disconnect',
+  'connectors.sign-out',
+  'connectors.import',
+]);
+
 /** An answer to a question of a stopped chat starts its agent first. */
 const AGENT_START_DEADLINE_MS = 2 * 60_000;
 const STARTS_AGENT = new Set<WbpCommand['type']>(['question.answer']);
@@ -151,6 +163,7 @@ const STARTS_AGENT = new Set<WbpCommand['type']>(['question.answer']);
 export function deadlineFor(type: WbpCommand['type']): number | undefined {
   if (WAITS_FOR_PASSWORD.has(type)) return PASSWORD_WINDOW_DEADLINE_MS;
   if (RUNS_PROVIDER_CLI.has(type)) return PROVIDER_CLI_DEADLINE_MS;
+  if (CONNECTS.has(type)) return CONNECTOR_DEADLINE_MS;
   if (STARTS_AGENT.has(type)) return AGENT_START_DEADLINE_MS;
   return undefined;
 }

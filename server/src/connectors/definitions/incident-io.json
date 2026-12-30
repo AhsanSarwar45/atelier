@@ -1,0 +1,9 @@
+{
+  "id": "incident-io",
+  "name": "incident.io",
+  "description": "Incidents, follow-ups and on-call",
+  "words": ["incidents", "on-call"],
+  "server": {"url": "https://mcp.incident.io/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["incident", "incident-io"]}
+}

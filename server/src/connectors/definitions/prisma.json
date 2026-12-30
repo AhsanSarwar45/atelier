@@ -1,0 +1,9 @@
+{
+  "id": "prisma",
+  "name": "Prisma Postgres",
+  "description": "Create and query databases",
+  "words": ["database", "postgres", "sql"],
+  "server": {"url": "https://mcp.prisma.io/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["prisma"]}
+}

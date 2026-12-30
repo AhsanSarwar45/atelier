@@ -1,0 +1,12 @@
+{
+  "id": "atlassian",
+  "name": "Atlassian",
+  "description": "Jira issues and Confluence pages",
+  "words": ["jira", "confluence", "issues", "tickets", "wiki"],
+  "server": {"url": "https://mcp.atlassian.com/v1/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {
+    "names": ["atlassian", "jira", "confluence"],
+    "packages": ["mcp-atlassian", "ghcr.io/sooperset/mcp-atlassian"]
+  }
+}

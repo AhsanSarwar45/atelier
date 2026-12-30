@@ -1,0 +1,9 @@
+{
+  "id": "sanity",
+  "name": "Sanity",
+  "description": "Content, schemas and releases",
+  "words": ["cms", "content"],
+  "server": {"url": "https://mcp.sanity.io"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["sanity"], "packages": ["@sanity/mcp-server"]}
+}

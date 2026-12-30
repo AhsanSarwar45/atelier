@@ -1,0 +1,17 @@
+{
+  "id": "sentry",
+  "name": "Sentry",
+  "description": "Look into errors, issues and releases",
+  "words": ["errors", "crashes", "monitoring"],
+  "server": {"url": "https://mcp.sentry.dev/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {
+      "kind": "key",
+      "label": "Personal token",
+      "page": "https://sentry.io/settings/account/api/auth-tokens/",
+      "prefix": "Sentry-Bearer "
+    }
+  ],
+  "own": {"names": ["sentry"], "packages": ["@sentry/mcp-server"]}
+}

@@ -1,0 +1,9 @@
+{
+  "id": "render",
+  "name": "Render",
+  "description": "Services, databases and logs",
+  "words": ["hosting", "deploy"],
+  "server": {"url": "https://mcp.render.com/mcp"},
+  "signIn": [{"kind": "key", "label": "API key", "page": "https://dashboard.render.com/settings#api-keys"}],
+  "own": {"names": ["render"]}
+}

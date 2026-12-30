@@ -1,0 +1,9 @@
+{
+  "id": "zapier",
+  "name": "Zapier",
+  "description": "Actions in the apps you connected to Zapier",
+  "words": ["automation"],
+  "server": {"url": "https://mcp.zapier.com/api/mcp/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["zapier"]}
+}

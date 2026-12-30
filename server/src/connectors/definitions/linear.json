@@ -1,0 +1,12 @@
+{
+  "id": "linear",
+  "name": "Linear",
+  "description": "Find, create and update issues, projects and cycles",
+  "words": ["issues", "tickets", "projects"],
+  "server": {"url": "https://mcp.linear.app/mcp"},
+  "signIn": [
+    {"kind": "oauth"},
+    {"kind": "key", "label": "API key", "page": "https://linear.app/settings/account/security"}
+  ],
+  "own": {"names": ["linear"], "urls": ["mcp.linear.app"]}
+}

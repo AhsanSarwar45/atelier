@@ -1,0 +1,9 @@
+{
+  "id": "intercom",
+  "name": "Intercom",
+  "description": "Conversations and contacts",
+  "words": ["support", "tickets", "customers"],
+  "server": {"url": "https://mcp.intercom.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["intercom"]}
+}

@@ -1,0 +1,26 @@
+{
+  "id": "google-drive",
+  "name": "Google Drive",
+  "description": "Find, read and create files",
+  "words": ["google", "docs", "sheets", "slides", "files", "workspace"],
+  "server": {"url": "https://drivemcp.googleapis.com/mcp/v1"},
+  "signIn": [
+    {
+      "kind": "oauth",
+      "scopes": [
+        "openid",
+        "email",
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive.file"
+      ],
+      "authorizeParams": {"access_type": "offline", "prompt": "consent select_account"},
+      "app": {
+        "page": "https://console.cloud.google.com/auth/clients",
+        "clientSecret": true,
+        "shared": "google"
+      }
+    }
+  ],
+  "who": {"url": "https://openidconnect.googleapis.com/v1/userinfo", "name": "/email", "address": "/email"},
+  "own": {"names": ["google-drive", "gdrive"], "packages": ["@modelcontextprotocol/server-gdrive"]}
+}

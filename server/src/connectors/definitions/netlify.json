@@ -1,0 +1,9 @@
+{
+  "id": "netlify",
+  "name": "Netlify",
+  "description": "Sites, deploys and forms",
+  "words": ["hosting", "deploy"],
+  "server": {"url": "https://netlify-mcp.netlify.app/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["netlify"], "packages": ["@netlify/mcp"]}
+}

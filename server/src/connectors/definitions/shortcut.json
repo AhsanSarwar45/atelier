@@ -1,0 +1,9 @@
+{
+  "id": "shortcut",
+  "name": "Shortcut",
+  "description": "Stories, epics and iterations",
+  "words": ["issues", "tickets", "stories"],
+  "server": {"url": "https://mcp.shortcut.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["shortcut"], "packages": ["@shortcut/mcp"]}
+}

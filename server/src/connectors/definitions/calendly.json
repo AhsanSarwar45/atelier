@@ -1,0 +1,9 @@
+{
+  "id": "calendly",
+  "name": "Calendly",
+  "description": "Event types, bookings and availability",
+  "words": ["calendar", "meetings", "scheduling"],
+  "server": {"url": "https://mcp.calendly.com"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["calendly"]}
+}

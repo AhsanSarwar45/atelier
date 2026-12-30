@@ -1,0 +1,9 @@
+{
+  "id": "typeform",
+  "name": "Typeform",
+  "description": "Forms and their responses",
+  "words": ["forms", "surveys"],
+  "server": {"url": "https://api.typeform.com/mcp"},
+  "signIn": [{"kind": "oauth"}],
+  "own": {"names": ["typeform"]}
+}
