@@ -651,6 +651,26 @@ impl WorkbenchState {
         holds
     }
 
+    /// Only a conflicting marker can make a newly created chat appear to
+    /// belong to another program. Check both the latest and the published
+    /// readings. Wait for any in-flight scan before trusting either one.
+    async fn launch_needs_reading(&self, reply: &Value) -> bool {
+        let Some(id) = reply.get("externalId").and_then(Value::as_str) else {
+            return true;
+        };
+        let _reading = self.reading_external_sessions.lock().await;
+        let latest = self.last_external_sessions.read().await;
+        let Some((taken, holds)) = latest.as_ref() else { return true };
+        if taken.elapsed() >= HOLD_READING_KEPT || holds.iter().any(|hold| hold.id.eq_ignore_ascii_case(id)) {
+            return true;
+        }
+        drop(latest);
+        let published = self.published_external_sessions.lock().await;
+        published.as_array().is_none_or(|rows| rows.iter().any(|row| {
+            row["id"].as_str().is_some_and(|other| other.eq_ignore_ascii_case(id))
+        }))
+    }
+
     /// Take the reading now and tell every browser if it changed.
     ///
     /// The beat takes it every two seconds, and two seconds is longer than
@@ -665,10 +685,8 @@ impl WorkbenchState {
     /// is on the stream before the browser has a chat to draw.
     pub(crate) async fn publish_external_sessions(&self,
     ) -> Vec<crate::workbench::external::ExternalSession> {
-        let holds = {
-            let _reading = self.reading_external_sessions.lock().await;
-            self.read_external_sessions().await
-        };
+        let _reading = self.reading_external_sessions.lock().await;
+        let holds = self.read_external_sessions().await;
         let current = serde_json::to_value(&holds).unwrap_or_default();
         let mut published = self.published_external_sessions.lock().await;
         if current != *published {
@@ -3248,7 +3266,7 @@ async fn carry_out(state: &WorkbenchState, mut command: Command) -> Result<Value
             }
         }
     }
-    if attaches {
+    if attaches && (command.kind != CommandKind::SessionStart || state.launch_needs_reading(&reply).await) {
         // Before the reply: the browser opens the chat on the reply, and the
         // hold set it opens it against must already say the chat is ours.
         state.publish_external_sessions().await;

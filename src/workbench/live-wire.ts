@@ -265,7 +265,35 @@ function furthestSeen(chat: string): number {
   return seen;
 }
 
+let canSwitchChat = false;
+let selection = 0;
+let waitingForSelection = 0;
+
+function switchChat(want: string): boolean {
+  if (!canSwitchChat || !source || source.readyState !== WebSocket.OPEN || !want) return false;
+  const before = new URLSearchParams(asked);
+  const after = new URLSearchParams(want);
+  const chat = after.get('chat');
+  for (const query of [before, after]) {
+    query.delete('chat');
+    query.delete('since');
+  }
+  if (before.toString() !== after.toString()) return false;
+  const request = ++selection;
+  try {
+    source.send(JSON.stringify({ request, chat, since: chat ? furthestSeen(chat) : 0 }));
+  } catch {
+    return false;
+  }
+  waitingForSelection = request;
+  asked = want;
+  if (chat) chats.get(chat)?.forEach((listener) => listener.syncing?.());
+  return true;
+}
+
 function close(): void {
+  canSwitchChat = false;
+  waitingForSelection = 0;
   const going = source;
   // Cleared first, so a deliberate close is not treated as a connection
   // failure: a socket fires onclose however it closed, and the two cases are
@@ -333,6 +361,11 @@ function heard(raw: string): void {
     return;
   }
   const said = frame.data ?? '';
+  if (frame.tag === 'chat.selected') {
+    if (Number(said) === waitingForSelection) waitingForSelection = 0;
+    return;
+  }
+  if (waitingForSelection && (frame.tag === 'chat' || frame.tag?.startsWith('chat.'))) return;
   switch (frame.tag) {
     case 'workbench':
       workbenchers.forEach((w) => w.frame(said));
@@ -386,6 +419,11 @@ function heard(raw: string): void {
       return;
     }
     case 'server':
+      try {
+        canSwitchChat = JSON.parse(said)?.chatSwitch === true;
+      } catch {
+        canSwitchChat = false;
+      }
       heardVersion(said);
       return;
     case 'bootstrap':
@@ -454,7 +492,7 @@ function nothingWanted(): boolean {
 /** Opens the one connection, or reopens it in the shape now wanted. */
 function open(): void {
   const want = shape();
-  if (source && want === asked) return;
+  if (source && (want === asked || switchChat(want))) return;
   close();
   if (!want) return;
   // Drawn where there is no connection to be had at all — a server render, a
