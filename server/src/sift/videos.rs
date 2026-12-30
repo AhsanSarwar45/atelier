@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::search::heard;
 use super::sources::limiter::{Ask, Turn};
-use super::sources::{bilibili, youtube, Captions, Found, Site, Trouble};
+use super::sources::{bilibili, rutube, youtube, Captions, Found, Site, Trouble};
 use super::Sift;
 
 /// A line of speech: (start, seconds, text).
@@ -85,6 +85,7 @@ impl Sift {
                 Site::YouTube => youtube::lookup(self, own, turn, account.filter(|_| opened), refused).await,
                 // Bilibili gives its captions only to somebody who is signed in.
                 Site::Bilibili => bilibili::lookup(self, own, account.as_ref().map(|account| account.header.as_str()), opened).await,
+                Site::RuTube => rutube::lookup(self, own).await,
             }
         };
         // The others had their turn before.
@@ -136,8 +137,13 @@ impl Sift {
                 tracing::info!("Sift: the captions of {id} answered {}", answer.status());
                 return Ok(None);
             }
-            let Ok(file) = serde_json::from_slice::<Value>(&answer.bytes().await.map_err(offline)?) else { return Ok(None) };
-            let part = if id.starts_with("yt:") { youtube::lines(&file) } else { bilibili::lines(&file) };
+            let file = answer.bytes().await.map_err(offline)?;
+            let json = |lines: fn(&Value) -> Vec<Line>| serde_json::from_slice(&file).map(|file| lines(&file)).unwrap_or_default();
+            let part = match Site::of(id) {
+                Some((Site::RuTube, _)) => rutube::lines(&String::from_utf8_lossy(&file)),
+                Some((Site::Bilibili, _)) => json(bilibili::lines),
+                _ => json(youtube::lines),
+            };
             lines.extend(part.into_iter().map(|(at, seconds, text)| (start + at, seconds, text)));
         }
         Ok(Some((lines, captions.language.clone(), captions.automatic)).filter(|(lines, ..)| !lines.is_empty()))

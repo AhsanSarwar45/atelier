@@ -1,4 +1,4 @@
-/** The optional YouTube and Bilibili accounts. */
+/** The optional accounts of the video sites. */
 'use client';
 
 import { useState } from 'react';
@@ -9,24 +9,24 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ReadFailed } from '@/components/ui/read-failed';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/hooks/use-toast';
-import { api, type Site } from '@/sift/api';
+import { type AccountSite, api } from '@/sift/api';
 import { why } from '@/sift/ask';
 import { Named } from '@/sift/fields';
 import { about } from '@/sift/live';
 import { SITE } from '@/sift/words';
 import { useSynced } from '@/workbench/synced';
 
-const USE: Record<Site, string> = { youtube: 'Used only when you open a video', bilibili: 'Also used for captions in the background' };
+const USE: Record<AccountSite, string> = { youtube: 'Used only when you open a video', bilibili: 'Also used for captions in the background' };
 
 export function AccountRows() {
   const { data, error, refetch } = useSynced('sift:accounts', about('settings'), api.accounts, null);
-  const [connecting, setConnecting] = useState<Site | null>(null);
+  const [connecting, setConnecting] = useState<AccountSite | null>(null);
   if (!data) return error ? <ReadFailed what="Couldn’t load the accounts." why={error.message} onRetry={refetch} /> : null;
-  const disconnect = (site: Site) =>
+  const disconnect = (site: AccountSite) =>
     void api.deleteAccount(site).then(refetch, (refused) => toast({ title: 'Couldn’t disconnect the account.', description: why(refused), variant: 'destructive' }));
   return (
     <>
-      {(Object.keys(SITE) as Site[]).map((site) => (
+      {(Object.keys(USE) as AccountSite[]).map((site) => (
         <Named key={site} name={`${SITE[site]} account`} description={USE[site]}>
           <span className="text-sm text-t-tertiary">{data[site].added ? 'Connected' : 'Not connected'}</span>
           {data[site].added ? (
@@ -60,7 +60,7 @@ export function AccountRows() {
 }
 
 /** The warning first; the cookies are asked for only after it. */
-function Connect({ site, warning, onClose, onDone }: { site: Site; warning: string; onClose: () => void; onDone: () => void }) {
+function Connect({ site, warning, onClose, onDone }: { site: AccountSite; warning: string; onClose: () => void; onDone: () => void }) {
   const [warned, setWarned] = useState(false);
   const [cookies, setCookies] = useState('');
   const [busy, setBusy] = useState(false);

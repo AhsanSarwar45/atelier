@@ -1,6 +1,6 @@
 //! Sift, tested from outside: the real program on folders of the test's own,
-//! with `fixtures/sift/world.py` as YouTube, Bilibili, the download server,
-//! the AI and the speech program.
+//! with `fixtures/sift/world.py` as YouTube, Bilibili, RuTube, the download
+//! server, the AI and the speech program.
 //!
 //! What the server offers these tests:
 //! - `ATELIER_SIFT_TEST_SERVER`: every request Sift sends goes to
@@ -23,6 +23,7 @@ mod notifications;
 mod pages;
 mod player;
 mod queue;
+mod rutube;
 mod scoring;
 mod speech;
 mod switch;
@@ -220,7 +221,7 @@ impl Sift {
         let begun = Instant::now();
         loop {
             let db = rusqlite::Connection::open_with_flags(self.folder("data/sift/sift.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            let left: i64 = db.query_row("SELECT 2 * (SELECT count(*) FROM topic) - (SELECT count(*) FROM searched WHERE at > 0)", [], |row| row.get(0)).unwrap();
+            let left: i64 = db.query_row("SELECT 3 * (SELECT count(*) FROM topic) - (SELECT count(*) FROM searched WHERE at > 0)", [], |row| row.get(0)).unwrap();
             if left == 0 {
                 break;
             }

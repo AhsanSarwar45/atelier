@@ -1,7 +1,7 @@
 /** Sift's names for things, and how it writes times, ages and counts. */
 import type { Card, SegmentAction, Settings, SiftStatus, Site } from '@/sift/api';
 
-export const SITE: Record<Site, string> = { youtube: 'YouTube', bilibili: 'Bilibili' };
+export const SITE: Record<Site, string> = { youtube: 'YouTube', bilibili: 'Bilibili', rutube: 'RuTube' };
 
 /** The criteria in the order the settings and the score list them. */
 export const CRITERIA: Record<string, string> = {
@@ -165,8 +165,10 @@ export function hostOf(url: string): string {
 /** The page of a video on the site it comes from. */
 export function siteAddress(id: string, at = 0): string {
   const own = id.slice(3);
-  const from = Math.floor(at);
-  return id.startsWith('bl:') ? `https://www.bilibili.com/video/${own}${from > 0 ? `?t=${from}` : ''}` : `https://www.youtube.com/watch?v=${own}${from > 0 ? `&t=${from}s` : ''}`;
+  const from = Math.floor(at) > 0 ? `t=${Math.floor(at)}` : '';
+  if (id.startsWith('bl:')) return `https://www.bilibili.com/video/${own}${from && `?${from}`}`;
+  if (id.startsWith('rt:')) return `https://rutube.ru/video/${own}/${from && `?${from}`}`;
+  return `https://www.youtube.com/watch?v=${own}${from && `&${from}s`}`;
 }
 
 export const usageShare = (usage: Settings['usage']): string | null =>

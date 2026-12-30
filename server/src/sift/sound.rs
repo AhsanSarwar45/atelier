@@ -165,34 +165,31 @@ impl Sift {
         let desk = self.desk()?;
         let (Some(track), Some(part)) = (found.sound(0), found.parts.first()) else { return Err(Stop::Failed("This video has no sound".into())) };
         let stop = |trouble: Trouble| if matches!(trouble, Trouble::Offline(_)) { Stop::Wait } else { Stop::Failed(trouble.text().into()) };
-        let pieces = streams::pieces(self, found, track).await.map_err(stop)?;
+        let times = streams::times(self, found, track).await.map_err(stop)?;
         let source = desk.file("source");
-        if pieces.is_none() {
+        if times.is_none() {
             streams::save(self, found, track, &source).await.map_err(stop)?;
         }
         let mut clips: Vec<Clip> = Vec::new();
         for place in PLACES {
             let begin = place * (part.seconds - CLIP).max(0.0);
             // What is fetched begins at the start of a piece.
-            let (from, input) = match &pieces {
+            let (from, input) = match &times {
                 None => (begin, source.clone()),
-                Some(pieces) => {
-                    let first = pieces.iter().rposition(|piece| piece.start <= begin).unwrap_or(0);
-                    let last = pieces.iter().position(|piece| piece.end >= begin + CLIP).unwrap_or(pieces.len().saturating_sub(1));
-                    let Some((first, last)) = pieces.get(first).zip(pieces.get(last)) else { continue };
-                    let init = streams::place(self, found, track).await.map_err(stop)?.init;
-                    let mut file = streams::bytes(self, found, track, 0, init - 1).await.map_err(stop)?.to_vec();
-                    file.extend_from_slice(&streams::bytes(self, found, track, first.first, last.last).await.map_err(stop)?);
+                Some(times) => {
+                    let first = times.iter().rposition(|(start, _)| *start <= begin).unwrap_or(0);
+                    let Some(last) = times.iter().position(|(_, end)| *end >= begin + CLIP).or(times.len().checked_sub(1)) else { continue };
+                    let cut = streams::cut(self, found, track, first, last).await.map_err(stop)?;
                     let input = desk.file("input");
-                    tokio::fs::write(&input, file).await.map_err(|error| error.to_string())?;
-                    (first.start, input)
+                    tokio::fs::write(&input, cut.bytes).await.map_err(|error| error.to_string())?;
+                    (cut.start, input)
                 }
             };
             if clips.last().is_some_and(|clip| from <= clip.at) {
                 continue; // The video is so short that the clips are the same.
             }
             let clip = desk.file("clip.wav");
-            let (input, skip) = (format!("file:{}", input.display()), if pieces.is_none() { from } else { 0.0 }.to_string());
+            let (input, skip) = (format!("file:{}", input.display()), if times.is_none() { from } else { 0.0 }.to_string());
             ffmpeg::run(&["-ss", &skip, "-i", &input, "-vn", "-t", &CLIP.to_string(), "-ar", "44100", "-ac", "2", "-y", &format!("file:{}", clip.display())], None, 60).await?;
             let seconds = ffmpeg::samples(&clip, 8000).await?.len() as f64 / 8000.0;
             if seconds < 6.0 {

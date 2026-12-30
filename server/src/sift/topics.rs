@@ -225,6 +225,7 @@ async fn make_plan(sift: &Sift, topic: i64) -> Result<(), Stop> {
         for (key, site, kind) in [
             ("field", Site::YouTube, "field"), ("analysis", Site::YouTube, "analysis"), ("native", Site::YouTube, "native"),
             ("bilibili_field", Site::Bilibili, "field"), ("bilibili_analysis", Site::Bilibili, "analysis"),
+            ("rutube_field", Site::RuTube, "field"), ("rutube_analysis", Site::RuTube, "analysis"),
         ] {
             let text = tidy(subject[key].as_str().unwrap_or_default(), 100);
             if !text.is_empty() && !name.is_empty() {

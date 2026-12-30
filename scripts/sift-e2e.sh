@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs one file of Sift's browser tests on an instance of its own, with
-# server/tests/fixtures/sift/world.py as YouTube, Bilibili, the download
-# server, the AI and the speech program.
+# server/tests/fixtures/sift/world.py as YouTube, Bilibili, RuTube, the
+# download server, the AI and the speech program.
 #
 # Usage: scripts/sift-e2e.sh NAME [playwright arguments]
 #        scripts/sift-e2e.sh player -g "a skip segment"

@@ -8,7 +8,9 @@ const HERE = '/api/sift/';
 /** The import reads and writes everything the old app has. */
 const IMPORT = 10 * 60_000;
 
-export type Site = 'youtube' | 'bilibili';
+export type Site = 'youtube' | 'bilibili' | 'rutube';
+/** The sites that have accounts. The videos of the others are open to everyone. */
+export type AccountSite = Exclude<Site, 'rutube'>;
 export type Status = 'scored' | 'queued' | 'failed' | 'notQueued';
 
 /** What a list shows of a video. */
@@ -253,9 +255,9 @@ export const api = {
   changeTopic: (id: number, topic: { name?: string; notes?: string; enabled?: boolean }) => ask<Topic>('PUT', `${HERE}topics/${id}`, topic),
   deleteTopic: (id: number) => ask<unknown>('DELETE', `${HERE}topics/${id}`),
   search: () => ask<unknown>('POST', `${HERE}search`, {}),
-  accounts: () => ask<Record<Site, { added: boolean; warning: string }>>('GET', `${HERE}accounts`),
-  addAccount: (site: Site, cookies: string) => ask<unknown>('PUT', `${HERE}accounts/${site}`, { cookies }),
-  deleteAccount: (site: Site) => ask<unknown>('DELETE', `${HERE}accounts/${site}`),
+  accounts: () => ask<Record<AccountSite, { added: boolean; warning: string }>>('GET', `${HERE}accounts`),
+  addAccount: (site: AccountSite, cookies: string) => ask<unknown>('PUT', `${HERE}accounts/${site}`, { cookies }),
+  deleteAccount: (site: AccountSite) => ask<unknown>('DELETE', `${HERE}accounts/${site}`),
   addCriterion: (criterion: { text: string; points: number }) => ask<unknown>('POST', `${HERE}criteria`, criterion),
   changeCriterion: (id: string, criterion: { points: number }) => ask<unknown>('PUT', `${HERE}criteria/${id}`, criterion),
   deleteCriterion: (id: string) => ask<unknown>('DELETE', `${HERE}criteria/${id}`),

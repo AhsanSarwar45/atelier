@@ -22,6 +22,7 @@ mod library;
 mod notifications;
 mod pages;
 mod player;
+mod playlist;
 mod points;
 mod process;
 mod queue;

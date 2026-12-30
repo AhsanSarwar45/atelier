@@ -27,14 +27,12 @@ use super::pages::valid;
 use super::routes::{Answer, On, Refused};
 use super::sources::limiter::{Ask, Turn};
 use super::sources::{Found, Kind, Site, Track, Trouble};
-use super::streams::{self, Opened, RANGE_BYTES};
+use super::streams::{self, Opened, RANGE_BYTES, SILENCE};
 use super::videos::Line;
 use super::{store, Sift};
 
 /// How many links are tried for the same bytes.
 const TRIES: usize = 4;
-/// How long a server may send nothing.
-const SILENCE: Duration = Duration::from_secs(10);
 /// How long a video that may be opened next is worth waiting for its lookup.
 const SOON: f64 = 60.0;
 /// How long the segments of a video are kept, in seconds.
@@ -60,7 +58,7 @@ fn exists(sift: &Sift, id: &str) -> Result<(), Refused> {
     known.ok_or_else(|| Refused::missing("This video"))
 }
 
-/// A lookup with working links, and with the place of every index.
+/// A lookup with working links, and with where the pieces of every track are.
 pub async fn playable(sift: &Sift, id: &str, turn: Turn) -> Result<Arc<Found>, Trouble> {
     let mut newer_than = 0.0;
     let mut tries = 0;
@@ -77,22 +75,22 @@ pub async fn playable(sift: &Sift, id: &str, turn: Turn) -> Result<Arc<Found>, T
 
 /// Read what the manifest needs, and try whether the links give whole files.
 async fn ready(sift: &Sift, id: &str, found: &Found) -> Result<(), Trouble> {
-    let mut places = Vec::new();
+    let mut learned = Vec::new();
     for track in found.parts.iter().flat_map(|part| &part.tracks) {
-        places.push(async move { streams::place(sift, found, track).await.map(drop) }.boxed());
+        learned.push(streams::learn(sift, found, track).boxed());
     }
-    let places = stream::iter(places).buffer_unordered(16).collect::<Vec<_>>();
-    let (places, whole) = tokio::join!(places, found.whole.get_or_try_init(|| probe(sift, id, found)));
+    let learned = stream::iter(learned).buffer_unordered(16).collect::<Vec<_>>();
+    let (learned, whole) = tokio::join!(learned, found.whole.get_or_try_init(|| probe(sift, id, found)));
     whole?;
     let mut why = None;
-    for trouble in places.into_iter().filter_map(Result::err) {
+    for trouble in learned.into_iter().filter_map(Result::err) {
         if matches!(trouble, Trouble::Refused(_)) {
             return Err(trouble);
         }
         why = Some(trouble);
     }
     // One track less is no reason not to play the video.
-    let usable = |kind: Kind| found.parts.iter().all(|part| part.tracks.iter().any(|track| track.kind == kind && track.place.get().is_some()));
+    let usable = |kind: Kind| found.parts.iter().all(|part| part.tracks.iter().any(|track| track.kind == kind && track.known()));
     match usable(Kind::Video) && !found.parts.is_empty() {
         true => Ok(()),
         false => Err(why.unwrap_or_else(|| Trouble::Video("This video has no stream that can be played".into()))),
@@ -330,27 +328,27 @@ fn written(id: &str, found: &Found, foreign: bool) -> String {
         let number = at + 1;
         // A part begins where the last one ends.
         let _ = writeln!(text, "<Period id=\"{number}\" start=\"PT{}S\" duration=\"PT{}S\">", part.start, part.seconds);
-        let mut sets: BTreeMap<(bool, &str, &str), Vec<(&Track, &super::index::Place)>> = BTreeMap::new();
-        for track in &part.tracks {
-            if let Some(place) = track.place.get() {
-                sets.entry((track.kind == Kind::Audio, track.mime, track.family())).or_default().push((track, place));
-            }
+        let mut sets: BTreeMap<(bool, &str, &str), Vec<&Track>> = BTreeMap::new();
+        for track in part.tracks.iter().filter(|track| track.known()) {
+            sets.entry((track.kind == Kind::Audio, track.mime, track.family())).or_default().push(track);
         }
         for ((audio, mime, _), tracks) in sets {
             let kind = if audio { "audio" } else { "video" };
             let lang = match audio {
-                true => format!(" lang=\"{}\"", escaped(tracks[0].0.language.as_deref().or(language).unwrap_or("und"))),
+                true => format!(" lang=\"{}\"", escaped(tracks[0].language.as_deref().or(language).unwrap_or("und"))),
                 false => String::new(),
             };
-            let _ = writeln!(text, "<AdaptationSet contentType=\"{kind}\" mimeType=\"{mime}\" segmentAlignment=\"true\"{lang}>{main}");
-            for (track, place) in tracks {
+            // Those with a playlist each can be cut at different times.
+            let aligned = tracks.iter().all(|track| track.files.is_none());
+            let _ = writeln!(text, "<AdaptationSet contentType=\"{kind}\" mimeType=\"{mime}\" segmentAlignment=\"{aligned}\"{lang}>{main}");
+            for track in tracks {
                 let size = match audio {
                     true => String::new(),
                     false => format!(" width=\"{}\" height=\"{}\"{}", track.width, track.height, frame_rate(track.fps)),
                 };
                 let _ = writeln!(
-                    text, "<Representation id=\"{0}\" codecs=\"{1}\" bandwidth=\"{2}\"{size}><BaseURL>/api/sift/videos/{id}/media/{number}/{0}</BaseURL><SegmentBase indexRange=\"{3}-{4}\"><Initialization range=\"0-{5}\"/></SegmentBase></Representation>",
-                    escaped(&track.id), escaped(&track.codecs), track.bandwidth.max(1), place.first, place.last, place.init - 1);
+                    text, "<Representation id=\"{}\" codecs=\"{}\" bandwidth=\"{}\"{size}>{}</Representation>",
+                    escaped(&track.id), escaped(&track.codecs), track.bandwidth.max(1), pieces(&format!("/api/sift/videos/{id}/media/{number}/{}", escaped(&track.id)), track));
             }
             text.push_str("</AdaptationSet>\n");
         }
@@ -365,6 +363,21 @@ fn written(id: &str, found: &Found, foreign: bool) -> String {
     }
     text.push_str("</MPD>\n");
     text
+}
+
+/// Where the pieces of a track at `address` are.
+fn pieces(address: &str, track: &Track) -> String {
+    if let Some(files) = track.files.as_ref().and_then(tokio::sync::OnceCell::get) {
+        let moment = |seconds: f64| (seconds * 1000.0).round() as u64;
+        let mut times = String::new();
+        for run in files.chunk_by(|a, b| moment(a.end) - moment(a.start) == moment(b.end) - moment(b.start)) {
+            let (start, length) = (moment(run[0].start), moment(run[0].end) - moment(run[0].start));
+            let _ = write!(times, "<S t=\"{start}\" d=\"{length}\" r=\"{}\"/>", run.len() - 1);
+        }
+        return format!("<SegmentTemplate timescale=\"1000\" startNumber=\"0\" initialization=\"{address}/init\" media=\"{address}/$Number$\"><SegmentTimeline>{times}</SegmentTimeline></SegmentTemplate>");
+    }
+    let Some(place) = track.place.get() else { return String::new() };
+    format!("<BaseURL>{address}</BaseURL><SegmentBase indexRange=\"{}-{}\"><Initialization range=\"0-{}\"/></SegmentBase>", place.first, place.last, place.init - 1)
 }
 
 /// A whole number, or the fraction a rate such as 29.97 stands for.
@@ -395,6 +408,37 @@ fn range(headers: &HeaderMap) -> Option<Range> {
         "" => Some(Range::From(first, None)),
         // One that asks for several ranges gets the whole file.
         last => last.parse().ok().filter(|last| *last >= first).map(|last| Range::From(first, Some(last))),
+    }
+}
+
+/// What to try again with after `trouble`, when that can help.
+async fn after(sift: &Sift, id: &str, found: Arc<Found>, trouble: Trouble, tries: usize) -> Result<Arc<Found>, Trouble> {
+    match trouble {
+        trouble if tries >= TRIES => Err(trouble),
+        Trouble::Refused(_) => sift.lookup(id, Turn::Opened, found.looked).await,
+        Trouble::Offline(_) => {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(found)
+        }
+        trouble => Err(trouble),
+    }
+}
+
+/// A piece of a track that has a file for each, or what starts its decoder.
+pub async fn piece(Extension(sift): On, Path((id, part, name, piece)): Path<(String, usize, String, String)>) -> Result<Response, Refused> {
+    exists(&sift, &id)?;
+    let missing = || Refused::missing("This piece");
+    let at = if piece == "init" { None } else { Some(piece.parse().map_err(|_| missing())?) };
+    let mut found = sift.lookup(&id, Turn::Opened, 0.0).await?;
+    let mut tries = 0;
+    loop {
+        let track = found.track(part, &name).ok_or_else(|| Refused::missing("This stream"))?;
+        let trouble = match streams::file(&sift, &found, track, at).await {
+            Ok(bytes) => return Ok(([(header::CONTENT_TYPE, track.mime), (header::CACHE_CONTROL, "no-store")], bytes.ok_or_else(missing)?).into_response()),
+            Err(trouble) => trouble,
+        };
+        tries += 1;
+        found = after(&sift, &id, found, trouble, tries).await?;
     }
 }
 
@@ -436,12 +480,7 @@ impl Relay {
                 Err(trouble) => trouble,
             };
             self.tries += 1;
-            match trouble {
-                trouble if self.tries >= TRIES => return Err(trouble),
-                Trouble::Refused(_) => self.found = self.sift.lookup(&self.id, Turn::Opened, self.found.looked).await?,
-                Trouble::Offline(_) => tokio::time::sleep(Duration::from_millis(500)).await,
-                trouble => return Err(trouble),
-            }
+            self.found = after(&self.sift, &self.id, found, trouble, self.tries).await?;
         }
     }
 
@@ -507,7 +546,7 @@ impl Relay {
 pub async fn media(Extension(sift): On, Path((id, part, name)): Path<(String, usize, String)>, headers: HeaderMap) -> Result<Response, Refused> {
     exists(&sift, &id)?;
     let found = sift.lookup(&id, Turn::Opened, 0.0).await?;
-    let track = found.track(part, &name).ok_or_else(|| Refused::missing("This stream"))?;
+    let track = found.track(part, &name).filter(|track| track.files.is_none()).ok_or_else(|| Refused::missing("This stream"))?;
     let (mime, wanted) = (track.mime, range(&headers));
     let mut relay = Relay {
         id, part, track: name, at: 0, last: None, whole: None, answer: None, tries: 0, given: 0, waited: Duration::ZERO, ended: sift.ended.subscribe(), found: found.clone(), sift,

@@ -6,8 +6,8 @@ while: sift/enabled
 
 # Sift
 
-Sift finds YouTube and Bilibili videos on the user's topics and scores them
-from 0 to 100. A video's ID is `yt:` or `bl:` and the ID on its own site.
+Sift finds YouTube, Bilibili and RuTube videos on the user's topics and scores them
+from 0 to 100. A video's ID is `yt:`, `bl:` or `rt:` and the ID on its own site.
 
 | Do | Run |
 |---|---|

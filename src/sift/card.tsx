@@ -27,6 +27,7 @@ export const creatorHref = (key: string): string => `/sift?view=creators&creator
 /** Loaded from the video site itself, without saying which page asks for it. */
 export function thumbnail(card: Pick<Card, 'id' | 'site' | 'thumb'>, large: boolean): string | null {
   if (card.site === 'youtube') return `https://i.ytimg.com/vi/${card.id.slice(3)}/${large ? 'hqdefault' : 'mqdefault'}.jpg`;
+  if (card.site === 'rutube') return card.thumb && `${card.thumb}?size=${large ? 'l' : 'm'}`;
   return card.thumb && `${card.thumb}${large ? '@960w_540h_1c.webp' : '@480w_270h_1c.webp'}`;
 }
 

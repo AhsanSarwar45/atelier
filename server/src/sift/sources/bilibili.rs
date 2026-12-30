@@ -265,7 +265,7 @@ fn tracks(dash: &Value) -> Option<Vec<Track>> {
             language: None,
             urls: one["baseUrl"].as_str().or_else(|| one["base_url"].as_str()).into_iter().chain(spare.filter_map(Value::as_str)).map(secure).collect(),
             bytes: None,
-            place: tokio::sync::OnceCell::new_with(place), pieces: Default::default(),
+            place: tokio::sync::OnceCell::new_with(place), pieces: Default::default(), files: None,
         }).filter(|track| !track.urls.is_empty())
     };
     let all = |name: &str, kind| dash[name].as_array().into_iter().flatten().filter_map(|one| stream(one, kind)).collect::<Vec<_>>();
@@ -372,7 +372,7 @@ fn from_yt_dlp(entry: &Value) -> Vec<Track> {
             fps: format["fps"].as_f64().unwrap_or_default(),
             bandwidth: (format["tbr"].as_f64().unwrap_or_default() * 1000.0) as u64,
             language: None, urls: vec![secure(url)], bytes: format["filesize"].as_u64(),
-            place: tokio::sync::OnceCell::new(), pieces: Default::default(),
+            place: tokio::sync::OnceCell::new(), pieces: Default::default(), files: None,
         };
         match kind {
             Kind::Video if track.family() == "avc1" && !kept.iter().any(|kept| kept.height == track.height) => kept.push(track),

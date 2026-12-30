@@ -16,8 +16,8 @@ import { cn } from '@/lib/utils';
 import { useSift } from '@/sift/enabled';
 import { whenEnabled } from '@/sift/guard';
 import { LISTS, VIDEO, type ChangeAddress } from '@/sift/paths';
-import { useFloats } from '@/sift/player/floating';
 import { InFront } from '@/sift/title';
+import { hearAndroidApp } from '@/workbench/android-app';
 
 const Home = whenEnabled(() => import('@/sift/home').then((m) => m.Home));
 const VideoPage = whenEnabled(() => import('@/sift/video-page').then((m) => m.VideoPage), ({ phone }) => !phone);
@@ -39,6 +39,13 @@ function stepsToLists(): number {
     if (path !== VIDEO) return 0;
   }
   return 0;
+}
+
+/** Whether Atelier is the window now in which the Android app shows a video over other apps. */
+function useFloats(): boolean {
+  const [floats, setFloats] = useState(false);
+  useEffect(() => hearAndroidApp((said) => { if (said.type === 'floating') setFloats(said.floating); }), []);
+  return floats;
 }
 
 function Window({ onCover }: { /** Told whether an open video hides the page of Atelier below it. */ onCover: (covers: boolean) => void }) {

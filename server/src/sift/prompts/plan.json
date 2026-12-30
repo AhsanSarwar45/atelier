@@ -25,6 +25,12 @@
           },
           "bilibili_analysis": {
             "type": "string"
+          },
+          "rutube_field": {
+            "type": "string"
+          },
+          "rutube_analysis": {
+            "type": "string"
           }
         },
         "required": [
@@ -33,7 +39,9 @@
           "analysis",
           "native",
           "bilibili_field",
-          "bilibili_analysis"
+          "bilibili_analysis",
+          "rutube_field",
+          "rutube_analysis"
         ],
         "additionalProperties": false
       }

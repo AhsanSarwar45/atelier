@@ -20,6 +20,33 @@ use super::{Sift, What};
 const LARGEST: usize = 512 * 1024;
 const HEADER: &str = "# Netscape HTTP Cookie File";
 
+/// How somebody signs in to a site, and what that risks.
+struct SignIn {
+    domain: &'static str,
+    /// The cookies that only somebody has who is signed in.
+    cookies: &'static [&'static str],
+    warning: &'static str,
+}
+
+impl Site {
+    /// `None` for a site whose videos are open to everyone.
+    fn sign_in(self) -> Option<SignIn> {
+        match self {
+            Site::YouTube => Some(SignIn {
+                domain: "youtube.com",
+                cookies: &["SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID", "LOGIN_INFO"],
+                warning: "Accounts used with yt-dlp can be banned, temporarily or permanently. Use a separate account.",
+            }),
+            Site::Bilibili => Some(SignIn {
+                domain: "bilibili.com",
+                cookies: &["SESSDATA"],
+                warning: "Bilibili can restrict an account that a program uses. Use a separate account.",
+            }),
+            Site::RuTube => None,
+        }
+    }
+}
+
 /// How an account is given to a site.
 pub struct Account {
     file: PathBuf,
@@ -69,12 +96,8 @@ struct Cookie<'a> {
     value: &'a str,
 }
 
-/// The cookies of `site` in a cookie file, or nothing when it is not one.
-fn cookies(text: &str, site: Site) -> Option<Vec<Cookie<'_>>> {
-    let domain = match site {
-        Site::YouTube => "youtube.com",
-        Site::Bilibili => "bilibili.com",
-    };
+/// The cookies of `domain` in a cookie file, or nothing when it is not one.
+fn cookies<'a>(text: &'a str, domain: &str) -> Option<Vec<Cookie<'a>>> {
     let mut any = false;
     let kept = text.lines().filter_map(|line| {
         let fields: Vec<&str> = line.strip_prefix("#HttpOnly_").unwrap_or(line).split('\t').collect();
@@ -92,19 +115,8 @@ fn cookies(text: &str, site: Site) -> Option<Vec<Cookie<'_>>> {
 }
 
 /// Whether these are the cookies of somebody who is signed in.
-fn signed_in(cookies: &[Cookie], site: Site) -> bool {
-    let names: &[&str] = match site {
-        Site::YouTube => &["SID", "__Secure-1PSID", "__Secure-3PSID", "SAPISID", "LOGIN_INFO"],
-        Site::Bilibili => &["SESSDATA"],
-    };
+fn signed_in(cookies: &[Cookie], names: &[&str]) -> bool {
     cookies.iter().any(|cookie| names.contains(&cookie.name) && !cookie.value.is_empty())
-}
-
-fn warning(site: Site) -> &'static str {
-    match site {
-        Site::YouTube => "Accounts used with yt-dlp can be banned, temporarily or permanently. Use a separate account.",
-        Site::Bilibili => "Bilibili can restrict an account that a program uses. Use a separate account.",
-    }
 }
 
 impl Sift {
@@ -117,9 +129,10 @@ impl Sift {
     }
 
     pub fn account(&self, site: Site) -> Option<Account> {
+        let sign_in = site.sign_in()?;
         let file = self.account_file(site);
         let text = std::fs::read_to_string(&file).ok()?;
-        let header = cookies(&text, site)?.iter().map(|cookie| format!("{}={}", cookie.name, cookie.value)).collect::<Vec<_>>().join("; ");
+        let header = cookies(&text, sign_in.domain)?.iter().map(|cookie| format!("{}={}", cookie.name, cookie.value)).collect::<Vec<_>>().join("; ");
         Some(Account { file, header })
     }
 
@@ -134,14 +147,15 @@ impl Sift {
 }
 
 fn answer(sift: &Sift) -> Answer {
-    let sites: Map<String, Value> = Site::ALL.iter().map(|site| {
-        (site.name().to_string(), json!({"added": sift.account_file(*site).is_file(), "warning": warning(*site)}))
+    let sites: Map<String, Value> = Site::ALL.iter().filter_map(|site| {
+        Some((site.name().to_string(), json!({"added": sift.account_file(*site).is_file(), "warning": site.sign_in()?.warning})))
     }).collect();
     Ok(Json(Value::Object(sites)))
 }
 
-fn named(site: &str) -> Result<Site, Refused> {
-    Site::named(site).ok_or_else(|| Refused::missing("This site"))
+/// The site called `name`, if it has accounts.
+fn named(name: &str) -> Result<(Site, SignIn), Refused> {
+    Site::named(name).and_then(|site| Some((site, site.sign_in()?))).ok_or_else(|| Refused::missing("This site"))
 }
 
 pub async fn list(Extension(sift): On) -> Answer {
@@ -154,10 +168,10 @@ pub struct Added {
 }
 
 pub async fn add(Extension(sift): On, Named(site): Named<String>, Json(added): Json<Added>) -> Answer {
-    let site = named(&site)?;
-    let kept = (added.cookies.len() <= LARGEST).then(|| cookies(&added.cookies, site)).flatten()
+    let (site, sign_in) = named(&site)?;
+    let kept = (added.cookies.len() <= LARGEST).then(|| cookies(&added.cookies, sign_in.domain)).flatten()
         .ok_or_else(|| Refused::bad("This is not a cookie file in the Netscape format"))?;
-    if !signed_in(&kept, site) {
+    if !signed_in(&kept, sign_in.cookies) {
         return Err(Refused::bad(format!("The cookie file has no signed-in {} account", site.title())));
     }
     // Only this site's cookies are kept, whatever else the file holds.
@@ -170,7 +184,7 @@ pub async fn add(Extension(sift): On, Named(site): Named<String>, Json(added): J
 }
 
 pub async fn remove(Extension(sift): On, Named(site): Named<String>) -> Answer {
-    match std::fs::remove_file(sift.account_file(named(&site)?)) {
+    match std::fs::remove_file(sift.account_file(named(&site)?.0)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(format!("The account could not be removed: {error}"))?,
         _ => {}
     }
@@ -185,10 +199,11 @@ mod tests {
     #[test]
     fn only_the_sites_own_cookies_are_kept() {
         let text = "# Netscape HTTP Cookie File\r\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\ta\r\n#HttpOnly_.www.youtube.com\tTRUE\t/\tTRUE\t1999999999\tLOGIN_INFO\tb\r\n.notyoutube.com\tTRUE\t/\tTRUE\t0\tSID\tc\r\n.bank.com\tTRUE\t/\tTRUE\t0\tSID\td\n";
-        let kept = cookies(text, Site::YouTube).unwrap();
+        let [one, other] = [Site::YouTube, Site::Bilibili].map(|site| site.sign_in().unwrap());
+        let kept = cookies(text, one.domain).unwrap();
         assert_eq!(kept.iter().map(|cookie| cookie.value).collect::<Vec<_>>(), ["a", "b"]);
-        assert!(signed_in(&kept, Site::YouTube));
-        assert!(!signed_in(&cookies(text, Site::Bilibili).unwrap(), Site::Bilibili));
-        assert!(cookies("hello", Site::YouTube).is_none());
+        assert!(signed_in(&kept, one.cookies));
+        assert!(!signed_in(&cookies(text, other.domain).unwrap(), other.cookies));
+        assert!(cookies("hello", one.domain).is_none());
     }
 }
