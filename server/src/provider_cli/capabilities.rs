@@ -128,6 +128,10 @@ pub trait Defaults: Send + Sync {
     fn write(&self, account: &Path, kind: &str, value: Option<&str>, models: &[Value]) -> Result<(), String>;
     /// Why the provider would not keep this value as a default, if it wouldn't.
     fn refuses(&self, kind: &str, value: &str) -> Option<&'static str>;
+    /// Whether the provider's settings could hold this permission mode only for
+    /// every chat of the account at once. As a default it is then kept by
+    /// Atelier, which gives it to the new chats.
+    fn mode_is_for_every_chat(&self, mode: &str) -> bool;
     /// What to tell a chat in this permission mode when the account's settings
     /// have the agent ask less than the mode says. None when they don't.
     fn asks_less(&self, account: &Path, mode: &str) -> Option<&'static str>;

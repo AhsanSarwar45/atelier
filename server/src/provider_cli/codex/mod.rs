@@ -340,6 +340,10 @@ impl Defaults for Codex {
         None
     }
 
+    fn mode_is_for_every_chat(&self, _mode: &str) -> bool {
+        false
+    }
+
     fn asks_less(&self, _account: &Path, _mode: &str) -> Option<&'static str> {
         None
     }

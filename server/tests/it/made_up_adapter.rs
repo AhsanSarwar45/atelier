@@ -381,6 +381,10 @@ impl Defaults for MadeUp {
         None
     }
 
+    fn mode_is_for_every_chat(&self, _: &str) -> bool {
+        false
+    }
+
     fn asks_less(&self, _: &Path, _: &str) -> Option<&'static str> {
         None
     }

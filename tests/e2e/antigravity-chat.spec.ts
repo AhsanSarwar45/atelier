@@ -301,6 +301,85 @@ test('accounts, usage, limits and settings show it as they show the others', asy
   await shoot(page, 'settings-antigravity-phone');
 });
 
+test('new chats start without permission requests once that mode is the default', async ({ page, request }) => {
+  await withRepository('default-mode', request, async (project) => {
+    const start = async () => {
+      await page.getByTestId('new-chat-tool').click();
+      await page.getByTestId('new-chat-provider-antigravity').click();
+      await page.getByRole('button', { name: 'Start chat' }).click();
+    };
+    const mode = page.getByTestId('desktop-composer-settings').getByTestId('mode-picker');
+    const asked = page.locator('[data-testid="permission-card"][data-ask-state="open"]');
+    await page.goto(`/project?id=${project.id}&tab=chat`);
+    await start();
+    await page.getByTestId('permission-card').getByRole('button', { name: 'Trust and start' }).click({ timeout: 60_000 });
+    await say(page, 'SCENE-HELLO');
+    await expect(transcript(page)).toContainText('Hello from Gemini.', { timeout: 60_000 });
+
+    // The star in the menu of the chat.
+    await mode.click();
+    const star = page.getByTestId('mode-picker-default-skip-permissions');
+    await star.click();
+    await shoot(page, 'default-mode');
+    await expect(star).toHaveAttribute('data-default', 'true');
+    await expect(page.getByText(/Choose this mode in the chat instead/)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // This chat keeps its mode, and still asks.
+    await expect(mode).toHaveText('Default');
+    await say(page, 'SCENE-TWOCOMMANDS');
+    await expect(asked).toBeVisible({ timeout: 30_000 });
+    const before = page.url();
+
+    // The next one starts in the default mode, and asks for nothing.
+    await start();
+    await expect(page).not.toHaveURL(before);
+    await expect(mode).toHaveText('Skip permissions', { timeout: 60_000 });
+    await say(page, 'SCENE-TWOCOMMANDS');
+    await expect(transcript(page)).toContainText('Two commands ran.', { timeout: 60_000 });
+    await expect(page.getByTestId('permission-card')).toHaveCount(0);
+    await shoot(page, 'default-mode-new-chat');
+
+    // The settings show the same default, and change it.
+    await page.goto('/settings?section=antigravity&tab=permissions');
+    const starting = page.getByRole('combobox', { name: 'Starting mode', exact: true });
+    const confirmation = page.getByRole('combobox', { name: 'Tool confirmation', exact: true });
+    await expect(starting).toContainText('Skip permissions', { timeout: 30_000 });
+    await expect(confirmation).toHaveText('Provider default');
+    await starting.click();
+    await shoot(page, 'settings-starting-mode');
+    await page.getByRole('option', { name: 'Accept edits' }).click();
+    await expect(starting).toContainText('Accept edits');
+    // A setting for every chat of the account changes the mode that is shown, and back.
+    await confirmation.click();
+    await page.getByRole('option', { name: 'Only when a rule says so' }).click();
+    await expect(starting).toContainText('Skip permissions');
+    await starting.click();
+    await page.getByRole('option', { name: 'Plan', exact: false }).click();
+    await expect(starting).toContainText('Plan');
+    await expect(confirmation).toHaveText('Provider default');
+
+    // On a phone.
+    await page.setViewportSize(PHONE);
+    await page.reload();
+    await expect(starting).toContainText('Plan', { timeout: 30_000 });
+    await starting.click();
+    await shoot(page, 'settings-starting-mode-phone');
+    await page.getByRole('option', { name: 'Skip permissions' }).click();
+    await expect(starting).toContainText('Skip permissions');
+    await page.goto(before);
+    await page.getByTestId('mobile-composer-settings').click({ timeout: 60_000 });
+    await page.getByTestId('mobile-mode-picker').click();
+    await expect(page.getByTestId('mobile-mode-picker-default-skip-permissions')).toHaveAttribute('data-default', 'true');
+    await page.getByTestId('mobile-mode-picker-default-default').click();
+    await expect(page.getByTestId('mobile-mode-picker-default-default')).toHaveAttribute('data-default', 'true');
+    await page.getByTestId('mobile-mode-picker-default-skip-permissions').click();
+    await expect(page.getByTestId('mobile-mode-picker-default-skip-permissions')).toHaveAttribute('data-default', 'true');
+    await shoot(page, 'default-mode-phone');
+  });
+  await noServerIsLeft();
+});
+
 test('one subagent is stopped, and the chat shows its context window and the usage', async ({ page, request }) => {
   const day = 24 * 60 * 60 * 1000;
   const reset = (days: number) => new Date(Date.now() + days * day).toISOString();

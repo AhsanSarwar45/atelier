@@ -6,7 +6,7 @@
  * which one answers for a key (the effective value) and which one a change is
  * written to. A JSON `null` in a patch deletes the key.
  */
-import type { ProviderSchema } from '@/components/settings/provider-schema';
+import type { DefaultKind, ProviderSchema } from '@/components/settings/provider-schema';
 import { askProvider } from '@/workbench/ask-provider';
 import type { ProviderDefaultsReply } from '@/workbench/model-rows';
 import type { Provider, SettingsLayer } from '@/workbench/protocol';
@@ -65,7 +65,7 @@ export async function readDefaults(provider: Provider, scope: Scope): Promise<Pr
 export async function writeDefault(
   provider: Provider,
   scope: Scope,
-  kind: 'model' | 'effort',
+  kind: DefaultKind,
   value: string | null,
 ): Promise<ProviderDefaultsReply> {
   return sendCommand<ProviderDefaultsReply>({ type: 'provider-defaults.write', provider, profileId: scope.profileId, kind, value });

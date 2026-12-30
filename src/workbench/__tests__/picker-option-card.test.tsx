@@ -156,4 +156,20 @@ describe('a picker option card', () => {
       expect(onPick).toHaveBeenCalledWith('claude-opus-4-8');
     });
   });
+
+  /** The star beside a card saves the option for new chats. The chat itself stays as it is. */
+  it('saves an option as the default with the pointer or the keyboard, and picks nothing', () => {
+    const [onPick, onDefault] = [vi.fn(), vi.fn()];
+    render(
+      <Picker icon={null} label="Permission mode" testid="mode-picker" current="ask" asleep={false}
+        options={[{ value: 'ask', label: 'Ask' }, { value: 'never-ask', label: 'Never ask' }]} onPick={onPick} defaultValue="ask" onDefault={onDefault} />,
+    );
+    fireEvent.keyDown(screen.getByTestId('mode-picker'), { key: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Ask is the default' })).toHaveAttribute('aria-pressed', 'true');
+    const star = screen.getByRole('button', { name: 'Make Never ask the default' });
+    fireEvent.keyDown(star, { key: 'Enter' });
+    fireEvent.pointerDown(star);
+    expect(onDefault.mock.calls).toEqual([['never-ask'], ['never-ask']]);
+    expect(onPick).not.toHaveBeenCalled();
+  });
 });

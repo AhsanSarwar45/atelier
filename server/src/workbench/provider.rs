@@ -204,11 +204,11 @@ pub(super) fn new_session(
     let at = field(command, "lastActiveAt")
         .map(str::to_string)
         .unwrap_or_else(now);
-    // What was starred on the account the chat runs on, read from the same
-    // files the star writes (`Profiles::default_files`). A saved model is
-    // resolved against the account's model list when the chat connects.
+    // What was starred on the account the chat runs on, read from where the
+    // star is saved (`Profiles::save_default`). A saved model is resolved
+    // against the account's model list when the chat connects.
     let account = accounts.chat_dir(&provider, profile);
-    let owner = cli.defaults().yes().map(|defaults| defaults.for_chat(&account, Path::new(&project_path)));
+    let owner = accounts.for_chat(&provider, profile, Path::new(&project_path));
     let model = field(command, "model").and_then(|model| super::model_rows::chosen(&provider, model));
     if let (CommandKind::SessionStart, Some(model)) = (command.kind, model) {
         cli.models().switch(&account, None, model)?;
@@ -887,7 +887,7 @@ mod tests {
     /// a named account showed the star from that account's folder, then
     /// started on the computer's own `~/.claude`, so its starred model, effort
     /// and mode never reached a new chat. Both now go through
-    /// `Profiles::default_files`, for every setting and both providers.
+    /// `Profiles`, for every setting and both providers.
     /// Auto-approve is not among them: it is the app's own setting, filled in
     /// by the registry from `routes::new_chat`, never read from an account.
     #[test]
@@ -901,13 +901,12 @@ mod tests {
         );
         for (provider, permission) in [("claude", "acceptEdits"), ("codex", "never")] {
             let work = profiles.create(provider, "Work").unwrap();
-            let files = profiles.default_files(provider, Some(&work.id));
             for (kind, value) in [
                 ("model", "model-starred-on-work"),
                 ("effort", "high"),
                 ("permission", permission),
             ] {
-                files.write(provider, kind, value, &[]).unwrap();
+                profiles.save_default(provider, Some(&work.id), kind, Some(value), &[]).unwrap();
             }
             let start = |profile: Option<&str>| {
                 let command: Command = serde_json::from_value(json!({

@@ -22,12 +22,20 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use super::provider_defaults::atomic_write;
+use serde_json::Value;
+
+use super::provider_defaults::{atomic_write, OwnerSettings, ProviderDefaultFiles, ProviderDefaults};
+use crate::provider_cli::capabilities::Defaults;
 use crate::provider_cli::account::Added;
 use crate::provider_cli::{self, Account, CliAdapter, ProviderId, SystemFolders};
 
 /// The id of the profile backed by the folder the program uses by itself.
 pub const SYSTEM: &str = "system";
+
+/// What is kept of each account beside its folder, one file for each kind: its
+/// plan, and the default permission mode its provider could not keep.
+const PLANS: &str = "plans.json";
+const MODES: &str = "modes.json";
 
 /// Locked across every read-modify-write of the index.
 ///
@@ -244,27 +252,74 @@ impl Profiles {
         self.write_index(&index)
     }
 
-    fn plans(&self) -> BTreeMap<String, String> {
-        fs::read(self.root.join("plans.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    fn all_kept(&self, file: &str) -> BTreeMap<String, String> {
+        fs::read(self.root.join(file)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    }
+
+    fn kept(&self, file: &str, provider: &str, id: &str) -> Option<String> {
+        self.all_kept(file).remove(&format!("{provider}/{id}"))
+    }
+
+    /// Called with the index locked.
+    fn keep(&self, file: &str, provider: &str, id: &str, value: Option<&str>) -> Result<(), String> {
+        let mut all = self.all_kept(file);
+        let key = format!("{provider}/{id}");
+        if all.get(&key).map(String::as_str) == value {
+            return Ok(());
+        }
+        match value {
+            Some(value) => all.insert(key, value.to_string()),
+            None => all.remove(&key),
+        };
+        let bytes = serde_json::to_vec_pretty(&all).map_err(|error| error.to_string())?;
+        atomic_write(&self.root.join(file), &bytes)
     }
 
     fn plan(&self, provider: &str, account: &Account) -> Option<String> {
-        self.plans().remove(&format!("{provider}/{}", account.id()))
+        self.kept(PLANS, provider, account.id())
     }
 
     fn keep_plan(&self, provider: &str, account: &Account, plan: Option<&str>) -> Result<(), String> {
         let _index = index_lock();
-        let mut plans = self.plans();
-        let key = format!("{provider}/{}", account.id());
-        if plans.get(&key).map(String::as_str) == plan {
-            return Ok(());
+        self.keep(PLANS, provider, account.id(), plan)
+    }
+
+    /// The default mode Atelier keeps for an account (`Defaults::mode_is_for_every_chat`).
+    fn kept_mode(&self, defaults: &dyn Defaults, provider: &str, profile: Option<&str>) -> Option<String> {
+        self.kept(MODES, provider, profile.unwrap_or(SYSTEM)).filter(|mode| defaults.mode_is_for_every_chat(mode))
+    }
+
+    /// The model, effort and permission mode saved as an account's defaults.
+    pub fn defaults(&self, provider: &str, profile: Option<&str>) -> Result<ProviderDefaults, String> {
+        let kept = self.kept_mode(adapter(provider)?.defaults().or_refuse()?, provider, profile);
+        let saved = self.default_files(provider, profile).read(provider)?;
+        Ok(ProviderDefaults { permission_mode: kept.or(saved.permission_mode), ..saved })
+    }
+
+    /// Save one default of an account. `None` leaves it to the provider again.
+    /// `models` are the rows of the account's model list.
+    pub fn save_default(&self, provider: &str, profile: Option<&str>, kind: &str, value: Option<&str>, models: &[Value]) -> Result<ProviderDefaults, String> {
+        let defaults = adapter(provider)?.defaults().or_refuse()?;
+        let kept = value.filter(|mode| kind == "permission" && defaults.mode_is_for_every_chat(mode));
+        let files = self.default_files(provider, profile);
+        match value {
+            Some(_) if kept.is_some() => {}
+            Some(value) => drop(files.write(provider, kind, value, models)?),
+            None => drop(files.clear(provider, kind, models)?),
         }
-        match plan {
-            Some(plan) => plans.insert(key, plan.to_string()),
-            None => plans.remove(&key),
-        };
-        let bytes = serde_json::to_vec_pretty(&plans).map_err(|error| error.to_string())?;
-        atomic_write(&self.root.join("plans.json"), &bytes)
+        if kind == "permission" {
+            let _index = index_lock();
+            self.keep(MODES, provider, profile.unwrap_or(SYSTEM), kept)?;
+        }
+        self.defaults(provider, profile)
+    }
+
+    /// What a new chat on an account starts with in a project, for a provider
+    /// that has defaults.
+    pub fn for_chat(&self, provider: &str, profile: Option<&str>, project: &Path) -> Option<OwnerSettings> {
+        let defaults = adapter(provider).ok()?.defaults().yes()?;
+        let saved = defaults.for_chat(&self.chat_dir(provider, profile), project);
+        Some(OwnerSettings { permission_mode: self.kept_mode(defaults, provider, profile).or(saved.permission_mode), ..saved })
     }
 
     fn directory_for(&self, provider: &str, id: &str) -> PathBuf {
@@ -297,8 +352,8 @@ impl Profiles {
     /// the folder separately, and a chat on a named account showed the
     /// star from that account's folder and then started on the computer's
     /// own, so nothing starred there ever reached a new chat.
-    pub fn default_files(&self, provider: &str, profile: Option<&str>) -> super::provider_defaults::ProviderDefaultFiles {
-        super::provider_defaults::ProviderDefaultFiles::in_directory(&self.chat_dir(provider, profile))
+    fn default_files(&self, provider: &str, profile: Option<&str>) -> ProviderDefaultFiles {
+        ProviderDefaultFiles::in_directory(&self.chat_dir(provider, profile))
     }
 
     /// Every account one provider can be read on, as an id and the directory that
@@ -346,6 +401,10 @@ impl Profiles {
         let id = self.unique_id(&index, provider, name);
         let directory = self.directory_for(provider, &id);
         create_private_dir(&directory)?;
+        // A removed account may have had this id.
+        for file in [PLANS, MODES] {
+            self.keep(file, provider, &id, None)?;
+        }
         index.profiles.push(Stored {
             id: id.clone(),
             provider: provider.to_string(),
@@ -641,6 +700,18 @@ mod tests {
         profiles.keep_plan("claude", &work, Some("Pro")).unwrap();
         assert_eq!((profiles.plan("claude", &work).as_deref(), profiles.plan("claude", &Account::System)), (Some("Pro"), None));
         profiles.keep_plan("claude", &work, None).unwrap();
+        assert_eq!(profiles.plan("claude", &work), None);
+    }
+
+    #[test]
+    fn a_new_account_with_the_id_of_a_removed_one_starts_without_its_plan() {
+        let root = tempfile::tempdir().unwrap();
+        let profiles = profiles(root.path());
+        let made = profiles.create("claude", "Work").unwrap();
+        let work = profiles.account("claude", Some(&made.id)).unwrap();
+        profiles.keep_plan("claude", &work, Some("Pro")).unwrap();
+        profiles.delete("claude", &made.id).unwrap();
+        assert_eq!(profiles.create("claude", "Work").unwrap().id, made.id);
         assert_eq!(profiles.plan("claude", &work), None);
     }
 
