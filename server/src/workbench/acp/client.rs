@@ -4115,10 +4115,10 @@ impl AcpDriver {
         }
         let mut looked = Looked::default();
         for id in references::wanted(&found, Kind::Chat) {
-            let (chat_id, message_id) = references::chat_parts(&id);
-            if let Some(message_id) = message_id {
-                let message = self.database.message_text(chat_id.to_string(), message_id.to_string()).await.ok().flatten();
-                looked.messages.push((id.clone(), message));
+            let (chat_id, item_id) = references::chat_parts(&id);
+            if let Some(item_id) = item_id {
+                let item = self.database.linked_item(chat_id.to_string(), item_id.to_string()).await.ok().flatten();
+                looked.items.push((id.clone(), item));
             }
             if looked.chats.iter().any(|(known, _)| known == chat_id) {
                 continue;

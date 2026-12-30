@@ -387,8 +387,13 @@ const ATELIER_ID = '[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?';
 const KIND_BEGUN = new RegExp('^@(' + ATELIER_KINDS.join('|') + '):');
 const ID_KINDS = ATELIER_KINDS.filter((kind) => kind !== 'diff' && kind !== 'grid');
 const ATELIER_AT = new RegExp('@(' + ID_KINDS.join('|') + '):(' + ATELIER_ID + ')(?![A-Za-z0-9_])', 'y');
-/** A message in a chat: `#` and the message's id, right after the chat's. */
-const MESSAGE_AT = new RegExp('#(' + ATELIER_ID + ')(?![A-Za-z0-9_])', 'y');
+/**
+ * An item of a chat, as a link names it (`linkIdOf`): an id that may have colons
+ * in it, `tool:<id>`. The colon that ends a clause is the sentence's.
+ */
+const ITEM_ID = '[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?';
+/** An item of a chat: `#` and its id, right after the chat's. */
+const ITEM_AT = new RegExp('#(' + ITEM_ID + ')(?![A-Za-z0-9_])', 'y');
 /**
  * A diff's id: a path, perhaps a commit before it and lines after it. It starts
  * the way a path does and ends on a letter or a digit, so the sentence keeps
@@ -432,8 +437,8 @@ function atelierAt(text: string, at: number): FoundAtelierReference | null {
     if (m[1] === 'task' && !TASK_NUMBER.test(m[2]!)) return null;
     const end = at + m[0].length;
     if (m[1] === 'chat') {
-      MESSAGE_AT.lastIndex = end;
-      const message = MESSAGE_AT.exec(text);
+      ITEM_AT.lastIndex = end;
+      const message = ITEM_AT.exec(text);
       if (message) return { kind: 'chat', id: `${m[2]}#${message[1]}`, start: at, end: end + message[0].length, run: false };
     }
     return { kind: m[1] as AtelierKind, id: m[2]!, start: at, end, run: false };
@@ -470,8 +475,8 @@ export function findAtelierReferences(text: string): FoundAtelierReference[] {
 }
 
 /**
- * A chat reference's chat, and the message in it when it names one:
- * `@chat:<chat>#<message>` is what pasting a "Copy link to message" link writes.
+ * A chat reference's chat, and the item in it when it names one:
+ * `@chat:<chat>#<item>` is what pasting an item's "Copy link" link writes.
  */
 export function chatParts(id: string): { chat: string; message: string | null } {
   const at = id.indexOf('#');
@@ -500,9 +505,9 @@ export const AUDIT = '@audit ';
  *
  * A chat copied out of the address bar — `…&tab=chat&chat=<id>` — is written
  * as `@chat:<id>`, the reference it names, rather than as a long address the agent cannot open.
- * A message's link (`…&message=<id>`, "Copy link to message") keeps its message:
- * `@chat:<chat>#<message>`. An
- * address of anywhere else, or of anything else here, is left as pasted.
+ * An item's link (`…&message=<id>`, "Copy link") keeps its item:
+ * `@chat:<chat>#<item>`. One whose item cannot be written that way stays a link,
+ * rather than becoming a reference to the whole chat. An address of anywhere else, or of anything else here, is left as pasted.
  * `origin` is the app's own, so only this app's addresses are read this way.
  */
 export function referenceForAddress(pasted: string, origin: string): string | null {
@@ -520,7 +525,9 @@ export function referenceForAddress(pasted: string, origin: string): string | nu
   const chat = address.searchParams.get('chat');
   if (!chat || !whole.test(chat)) return null;
   const message = address.searchParams.get('message');
-  return formatAtelierReference('chat', message && whole.test(message) ? `${chat}#${message}` : chat);
+  if (!message) return formatAtelierReference('chat', chat);
+  if (!new RegExp('^' + ITEM_ID + '$').test(message)) return null;
+  return formatAtelierReference('chat', `${chat}#${message}`);
 }
 
 /**

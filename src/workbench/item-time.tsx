@@ -9,6 +9,8 @@
  * unless `tooltip={false}` is passed (for example when embedded in a touch
  * button that opens the message menu).
  */
+import { createContext, useContext, type ReactNode } from 'react';
+
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { TranscriptItem } from '@/workbench/fold';
@@ -72,4 +74,35 @@ export function ItemTime({
   );
   if (!tooltip) return time;
   return <Tooltip label={fullTimestamp(at)}>{time}</Tooltip>;
+}
+
+/**
+ * On a touch screen, the button that opens the actions of the item being drawn
+ * (`ItemActions`). It is labelled with the item's time, so it is drawn where
+ * the time would be. Null where the item has no such button.
+ */
+export const ItemActionsButton = createContext<ReactNode>(null);
+
+/** An item's time, or on a touch screen its actions button. */
+export function ItemStamp({ at, className }: { at?: number | null; className?: string }) {
+  return useContext(ItemActionsButton) ?? <ItemTime at={at} className={className} />;
+}
+
+/**
+ * A line that is itself a button, with the item's time at its end. The actions
+ * button goes beside the line, because a button cannot hold another.
+ */
+export function StampedLine({ at, className, children }: {
+  at?: number | null;
+  className?: string;
+  children: (time: ReactNode) => ReactNode;
+}) {
+  const button = useContext(ItemActionsButton);
+  if (!button) return children(<ItemTime at={at} className={className} />);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1">{children(null)}</div>
+      {button}
+    </div>
+  );
 }

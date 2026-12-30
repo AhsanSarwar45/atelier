@@ -2635,24 +2635,63 @@ fn belongs_to_its_project(
         Ok(lines.join("\n\n"))
     }
 
-    /// One message of a chat, as who wrote it and its text: what a reference
-    /// to that message (`@chat:<chat>#<message>`) carries, and what
-    /// `atelier tool chat read CHAT --message ID` prints. The user's words are
-    /// without the blocks Atelier added to them.
-    pub fn message_text(&self, session_id: &str, message_id: &str) -> rusqlite::Result<Option<(String, String)>> {
+    /// One item of a chat, as what it is and its text: what a reference to it
+    /// (`@chat:<chat>#<item>`) carries, and what `atelier tool chat read CHAT
+    /// --message ITEM` prints. A message is `assistant` or `user`, by who wrote
+    /// it, and the user's words are without the blocks Atelier added to them;
+    /// anything else is what its kind is called, such as `tool call`.
+    pub fn linked_item(&self, session_id: &str, link: &str) -> rusqlite::Result<Option<(String, String)>> {
+        use super::item_text::{self, Named};
         self.store_grown_now()?;
-        let found = self
-            .connection
-            .query_row(
-                "SELECT role, text FROM message WHERE session_id=?1 AND message_id=?2",
-                [session_id, message_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        Ok(found.map(|(role, text)| {
-            let text = if role == "assistant" { text } else { super::metadata::persons_words(&text) };
-            (role, text)
-        }))
+        let item = |key: &str| -> rusqlite::Result<Option<Value>> {
+            self.connection
+                .prepare_cached("SELECT json FROM transcript_item WHERE session_id=?1 AND item_key=?2")?
+                .query_row(params![session_id, key], |row| row.get::<_, String>(0))
+                .optional()?
+                .map(|json| serde_json::from_str(&json).map_err(json_error))
+                .transpose()
+        };
+        match item_text::named(link) {
+            Named::Message(id) => {
+                let found = self
+                    .connection
+                    .query_row(
+                        "SELECT role, text FROM message WHERE session_id=?1 AND message_id=?2",
+                        [session_id, id],
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    )
+                    .optional()?;
+                let drawn = item(&format!("message:{id}"))?;
+                let (role, words) = match (found, &drawn) {
+                    (Some(found), _) => found,
+                    (None, Some(drawn)) => {
+                        let field = |name: &str| drawn[name].as_str().unwrap_or_default().to_string();
+                        (field("role"), field("text"))
+                    }
+                    (None, None) => return Ok(None),
+                };
+                let words = if role == "assistant" { words } else { super::metadata::persons_words(&words) };
+                let text = item_text::message(&words, &drawn.unwrap_or_default());
+                Ok(Some((role, text)))
+            }
+            Named::Presented(call) => Ok(item(&format!("tool:{call}"))?
+                .and_then(|call| item_text::presented(&call))
+                .map(|text| ("assistant".into(), text))),
+            Named::Other { noun, key, id } => {
+                let Some(mut found) = item(key)? else { return Ok(None) };
+                // The stored row keeps only the start of a call's bodies.
+                if found["kind"] == "tool" {
+                    if let Some(Value::Object(whole)) = self.tool_details(session_id, id)? {
+                        for (field, value) in whole {
+                            if !value.is_null() {
+                                found[field] = value;
+                            }
+                        }
+                    }
+                }
+                Ok(Some((noun.into(), item_text::other(&found))))
+            }
+        }
     }
 
     /// What chat `session_id` was asked to do, oldest first: the user's own
