@@ -177,10 +177,10 @@ it('workers and watchers put finished ones behind the same toggle subagents use'
   );
   expect(screen.getAllByTestId('agent-card')).toHaveLength(3);
   const toggles = screen.getAllByTestId('toggle-stopped-agents');
-  expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Show 2 asleep', 'Show 1 paused']);
+  expect(toggles.map((t) => t.textContent?.trim())).toEqual(['Show 2 closed', 'Show 1 paused']);
   for (const toggle of toggles) fireEvent.click(toggle);
   expect(screen.getAllByTestId('agent-card')).toHaveLength(6);
-  expect(screen.getAllByTestId('toggle-stopped-agents').map((t) => t.textContent?.trim())).toEqual(['Hide 2 asleep', 'Hide 1 paused']);
+  expect(screen.getAllByTestId('toggle-stopped-agents').map((t) => t.textContent?.trim())).toEqual(['Hide 2 closed', 'Hide 1 paused']);
 });
 
 it('a stopped or failed worker still holds its process, so it stays in the list with the loaded ones', () => {

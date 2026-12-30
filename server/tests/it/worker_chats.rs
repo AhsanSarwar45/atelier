@@ -11,7 +11,7 @@ use atelier::workbench::{
     actor::ChatDb,
     protocol::Command,
     registry::{DriverFuture, LaunchFuture, LaunchedSession, ProviderDriver, RegistryPaths, SessionFactory, WorkbenchRegistry},
-    store::{Session, SessionPatch},
+    store::Session,
 };
 use axum::body::Body;
 use http_body_util::BodyExt;
@@ -57,7 +57,7 @@ impl SessionFactory for Provider {
             let field = |key: &str| command.fields.get(key).cloned().unwrap_or(Value::Null);
             let path = field("projectPath");
             let row = json!({
-                "id": field("sessionId"), "provider": field("provider"), "externalId": null,
+                "id": field("sessionId"), "provider": field("provider"), "externalId": format!("thread-{}", field("sessionId").as_str().unwrap_or_default()),
                 "projectId": field("projectId"), "projectPath": path,
                 "cwd": if field("cwd").is_null() { path.clone() } else { field("cwd") },
                 "model": field("model"), "permissionMode": "default", "effort": field("effort"),
@@ -303,8 +303,7 @@ async fn a_second_worker_starts_while_another_is_working_in_the_same_folder() {
     let fixture = fixture().await;
     let first = started(&fixture, "orch-a", "login form").await;
     for state in ["thinking", "waiting_permission"] {
-        let working = SessionPatch { state: Some(state.into()), ..Default::default() };
-        fixture.state.database().update_session(first.clone(), working, None).await.unwrap();
+        says_state(&fixture, &first, state).await;
         let (status, answer) = start(&fixture, "orch-a", &format!("settings page {state}"), "Fix the settings page.").await;
         assert_eq!(status, 200, "a second worker was refused while the first is {state}: {status} {answer}");
         let (status, answer) = ask(&fixture, json!({"action": "send", "session": "orch-a", "worker": answer["workerId"], "text": "next"})).await;
@@ -486,10 +485,15 @@ async fn workers_on_an_unknown_provider_are_refused() {
     assert!(workers.is_null(), "workers on an unknown provider were saved anyway: {workers}");
 }
 
+/// Chat `id`'s agent says it is in `state`.
+async fn says_state(fixture: &Fixture, id: &str, state: &str) {
+    let event = json!({"type": "session.state", "sessionId": id, "seq": 0, "at": chrono::Utc::now().to_rfc3339(), "state": state, "label": ""});
+    fixture.state.database().append(serde_json::from_value(event).unwrap()).await.unwrap();
+}
+
 /// Mark chat `id` as in the middle of a turn, as a running reply does.
 async fn mid_turn(fixture: &Fixture, id: &str) {
-    let patch = SessionPatch { state: Some("streaming".into()), ..Default::default() };
-    fixture.state.database().update_session(id.to_string(), patch, None).await.unwrap();
+    says_state(fixture, id, "streaming").await;
 }
 
 #[tokio::test]
@@ -528,8 +532,7 @@ async fn a_workers_report_to_a_busy_orchestrator_goes_in_after_its_tool_call() {
     let worker = started(&fixture, "orch-a", "login form").await;
     let (status, answer) = post_command(&fixture, json!({"type": "session.resume", "sessionId": "orch-a"})).await;
     assert_eq!(status, 200, "the orchestrator could not be woken: {answer}");
-    let running = SessionPatch { state: Some("running_tool".into()), ..Default::default() };
-    fixture.state.database().update_session("orch-a".into(), running, None).await.unwrap();
+    says_state(&fixture, "orch-a", "running_tool").await;
     goes(&fixture, &worker, &["thinking", "idle"]).await;
     let mut steered = false;
     for _ in 0..60 {

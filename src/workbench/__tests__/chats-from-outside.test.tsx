@@ -207,7 +207,7 @@ describe('a chat begun in another tool', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(screen.queryByTestId('chat-external')).toBeNull();
     expect(screen.queryByTestId('external-origin')).toBeNull();
-    expect(screen.queryByText('Asleep')).toBeNull();
+    expect(screen.queryByText('Closed')).toBeNull();
     expect(screen.queryByTestId('row-pill')).toBeNull();
   });
 

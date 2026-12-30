@@ -587,7 +587,7 @@ sees each note as a card at once.
 - **The orchestrator is mid-turn when a gated report is released.** The
   report queues like any message, and the notes travel inside it. If two
   reports queue, they arrive together in one turn.
-- **A worker stops for good** (stopped, errored or deleted) with a report
+- **A worker stops for good** (stopped, errored, closed or deleted) with a report
   held in the gate. The report goes at once, with whatever checks finished.
 - **The Scribe asks a worker why, while the worker waits on a run.** The
   question waits and goes in with the worker's next message, so it starts

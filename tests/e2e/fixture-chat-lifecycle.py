@@ -11,6 +11,8 @@ session = "lifecycle-" + str(os.getpid())
 output_lock = threading.Lock()
 turn = 0
 late_reply = None
+# The open request of a turn that ends when it is cancelled ("obey").
+obeying = None
 
 def send(value):
     with output_lock:
@@ -59,6 +61,7 @@ for line in sys.stdin:
         if late_reply is not None:
             send({"id": late_reply, "result": {"stopReason": "end_turn"}})
             late_reply = None
+        obeying = request_id if "obey" in words else None
         if "crash" in words:
             sys.exit(3)
         if "complete" in words:
@@ -70,8 +73,12 @@ for line in sys.stdin:
             threading.Thread(target=late_update, daemon=True).start()
         # Otherwise never answer the prompt, even after session/cancel.
         continue
-    elif method == "session/cancel":
-        continue
+    elif method in ("session/cancel", "_atelier/session/stop-all"):
+        if obeying is not None:
+            update({"sessionUpdate": "tool_call_update", "toolCallId": "call-" + str(turn), "status": "failed"})
+            send({"id": obeying, "result": {"stopReason": "cancelled"}})
+            obeying = None
+        result = {"ok": True}
     else:
         result = {}
     if request_id is not None:

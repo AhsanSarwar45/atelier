@@ -17,8 +17,8 @@
 //! (routes/live.rs, `relay_changes`).
 //!
 //! Task types and the tasks switch live in files, and a provider's CLI outside
-//! the app, where no trigger sees them; their writers, and the watcher of the
-//! CLIs, call `record` instead. The models a CLI told are kept in the database,
+//! the app, and a chat's status in memory (`live_status.rs`), where no trigger
+//! sees them; their writers, and the watcher of the CLIs, call `record` instead. The models a CLI told are kept in the database,
 //! so windows also learn of a list that arrives after the CLI's change did.
 
 use rusqlite::{params, Connection};
@@ -86,32 +86,26 @@ fn stamp(kind: &str, key: &str, detail: &str) -> String {
     )
 }
 
-/// A chat stopping on a permission or plan, being released, and asking or
-/// settling one while stopped, and a question being asked, settled or removed
-/// in any chat: when what the chat asks the user changes (`waiting.rs`), and at
-/// no other write to these busy tables.
+/// A permission, plan or question being asked, settled or removed in any chat:
+/// when what the chat asks the user changes (`waiting.rs`), and at no other
+/// write to this busy table. The other half, an agent starting or ending to
+/// wait for the answer, is not in the database: the writer records it
+/// (`Store::asks_changed`).
 /// (trigger, when it fires, the project it belongs to.)
 const ASKS: &[(&str, &str, &str)] = &[
-    (
-        "change_asks_state",
-        "UPDATE OF state ON session WHEN (OLD.state = 'waiting_permission') <> (NEW.state = 'waiting_permission')",
-        "NEW.project_id",
-    ),
-    ("change_asks_deleted", "DELETE ON session WHEN OLD.state = 'waiting_permission'", "OLD.project_id"),
     ("change_asks_insert", "INSERT ON transcript_item WHEN", ASKING_PROJECT),
     ("change_asks_update", "UPDATE ON transcript_item WHEN", ASKING_PROJECT),
     // A deleted chat's cards go before the chat itself does.
     (
         "change_asks_removed",
-        "DELETE ON transcript_item WHEN OLD.item_key >= 'question:' AND OLD.item_key < 'question;'
+        "DELETE ON transcript_item WHEN substr(OLD.item_key, 1, instr(OLD.item_key, ':')) IN ('ask:', 'question:', 'plan:')
            AND EXISTS (SELECT 1 FROM session WHERE id = OLD.session_id)",
         "(SELECT project_id FROM session WHERE id = OLD.session_id)",
     ),
 ];
 const ASKING_PROJECT: &str = "(SELECT project_id FROM session WHERE id = NEW.session_id)";
 const ASKING_ITEM: &str = "substr(NEW.item_key, 1, instr(NEW.item_key, ':')) IN ('ask:', 'question:', 'plan:')
-    AND EXISTS (SELECT 1 FROM session WHERE id = NEW.session_id
-                  AND (state = 'waiting_permission' OR NEW.item_key >= 'question:' AND NEW.item_key < 'question;'))";
+    AND EXISTS (SELECT 1 FROM session WHERE id = NEW.session_id)";
 
 /// Create the log and (re)create its triggers, so a changed definition
 /// applies to a database made before it. Runs after every watched table
@@ -177,17 +171,18 @@ pub fn since(connection: &Connection, rev: i64) -> rusqlite::Result<Vec<Change>>
     rows.collect()
 }
 
-/// Record a change no trigger can see: one kept in a file.
+/// Record a change no trigger can see: one kept in a file, or a chat's status.
+/// Part of the transaction that is open, if one is.
 pub fn record(connection: &Connection, kind: &str, key: &str, detail: Option<&str>) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    transaction.execute("UPDATE change_counter SET rev = rev + 1 WHERE id = 0", [])?;
-    transaction.execute(
+    let transaction = connection.is_autocommit().then(|| connection.unchecked_transaction()).transpose()?;
+    connection.execute("UPDATE change_counter SET rev = rev + 1 WHERE id = 0", [])?;
+    connection.execute(
         "INSERT INTO change_topic (kind, key, detail, rev)
            VALUES (?1, ?2, ?3, (SELECT rev FROM change_counter WHERE id = 0))
            ON CONFLICT (kind, key, detail) DO UPDATE SET rev = excluded.rev",
         params![kind, key, detail.unwrap_or("")],
     )?;
-    transaction.commit()
+    transaction.map_or(Ok(()), |transaction| transaction.commit())
 }
 
 #[cfg(test)]

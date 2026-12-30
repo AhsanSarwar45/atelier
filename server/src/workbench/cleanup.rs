@@ -480,7 +480,7 @@ impl Cleaner {
         let chats_db = self.chats_db.clone();
         let media = self.media.clone();
         let archive = self.archive.clone();
-        let active: HashSet<String> = registry.database().active_session_ids().await?.into_iter().collect();
+        let active: HashSet<String> = registry.database().active_session_ids().into_iter().collect();
         let (mut chats, indexed, sizes, archived, complete) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             let refreshed = wait || index.filled();
             if refreshed {
@@ -515,7 +515,7 @@ impl Cleaner {
         .await
         .map_err(|e| e.to_string())??;
         for chat in &mut chats {
-            chat.active = chat.active || active.contains(&chat.id);
+            chat.active = active.contains(&chat.id);
         }
         Ok(Gathered {
             chats,
@@ -928,7 +928,7 @@ impl Cleaner {
         let Ok(_running) = self.running.try_lock() else {
             return Err("A cleanup is already running.".into());
         };
-        if !registry.database().active_session_ids().await?.is_empty() {
+        if !registry.database().active_session_ids().is_empty() {
             return Err("Stop running chats first.".into());
         }
         let size = record_bytes(&self.chats_db);
@@ -1080,7 +1080,7 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
     let text = |e: rusqlite::Error| e.to_string();
     let connection = open_read_only(path)?;
     let mut statement = connection
-        .prepare("SELECT id, project_id, project_path, title, state, last_active_at, last_spoke_at FROM session")
+        .prepare("SELECT id, project_id, project_path, title, last_active_at, last_spoke_at FROM session")
         .map_err(text)?;
     let rows = statement
         .query_map([], |row| {
@@ -1090,8 +1090,7 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
                 row.get::<_, String>(2)?,
                 row.get::<_, Option<String>>(3)?,
                 row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })
         .map_err(text)?
@@ -1099,7 +1098,7 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
         .map_err(text)?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, project_id, project_path, title, state, active, spoke)| {
+        .filter_map(|(id, project_id, project_path, title, active, spoke)| {
             let parse = |at: &str| DateTime::parse_from_rfc3339(at).ok().map(|at| at.with_timezone(&Utc));
             // The later of the two, so a chat is only ever judged older than
             // it is by neither.
@@ -1113,7 +1112,8 @@ pub(crate) fn read_chats(path: &Path) -> Result<Vec<Chat>, String> {
                 project_id,
                 project_path,
                 title,
-                active: super::status::is_active(&state),
+                // Said by `gather`, from the agents that run.
+                active: false,
                 last_at,
             })
         })

@@ -203,7 +203,8 @@ impl Reload {
             *pending = Some(self);
             return Ok(json!({"ok":true,"pending":true}));
         }
-        if session.state != "idle" {
+        // A stopped chat stays stopped with its new agent (`AcpDriver::connect`).
+        if !matches!(session.state.as_str(), "idle" | "stopped") {
             self.cancel(id).await;
             return Ok(json!({"ok":false,"pending":false}));
         }

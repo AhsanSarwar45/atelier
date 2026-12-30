@@ -400,8 +400,8 @@ async fn when_the_stop_lifts_the_chats_it_held_are_sent_on() {
     let work = unique("work");
     started(&fixture, "cut-off", "claude", Some(&work)).await;
     started(&fixture, "between-turns", "claude", Some(&work)).await;
-    let thinking = atelier::workbench::store::SessionPatch { state: Some("thinking".into()), ..Default::default() };
-    fixture.registry.database().update_session("cut-off".into(), thinking, None).await.unwrap();
+    let thinking = json!({"type": "session.state", "sessionId": "cut-off", "seq": 0, "at": "2026-12-01T00:00:01.000Z", "state": "thinking", "label": ""});
+    fixture.registry.database().append(serde_json::from_value(thinking).unwrap()).await.unwrap();
     usage_stop::stop_account(&fixture.registry, "claude", &work, 80).await;
     let start = command(
         CommandKind::SessionStart,

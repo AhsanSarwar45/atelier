@@ -102,7 +102,7 @@ describe('a chat of ours, nobody else in it', () => {
     ['idle', 'Ready', false, false],
     ['stopped', 'Stopped', false, false],
     ['errored', 'Failed', false, false],
-    ['dormant', 'Asleep', false, false],
+    ['dormant', 'Closed', false, false],
   ];
 
   for (const [state, word, moving, counts] of cells) {
@@ -166,11 +166,11 @@ describe('a chat of ours, nobody else in it', () => {
     expect(body(chatState({ state: 'idle' }))).toBeNull();
   });
 
-  it('a chat that is asleep: it says Asleep and the body is still', () => {
+  it('a chat that is asleep: it says Closed and the body is still', () => {
     // Where a closed chat lands. Closing one is closing the terminal it ran in
     // (the manager, 2026-08-26), so it gets this word and no word of its own.
     const read = chatState({ state: 'dormant' });
-    expect(read.word).toBe('Asleep');
+    expect(read.word).toBe('Closed');
     expect(read.working).toBe(false);
     expect(body(read)).toBeNull();
   });
@@ -196,7 +196,7 @@ describe('the mark beside the word', () => {
 
   it('stands beside every state and not only the two that move', () => {
     // A chat at rest was a bare word in a pill, on a line where every chip
-    // beside it carries a mark. And "Stopped", "Failed" and "Asleep" all
+    // beside it carries a mark. And "Stopped", "Failed" and "Closed" all
     // looked alike until they were read (bw-ja9l.12).
     const seen = new Set<string>();
     for (const state of EVERY) {
@@ -273,7 +273,7 @@ describe('a chat open in another program', () => {
     });
   }
 
-  it('an external session beats our own asleep: a terminal mid-turn is never drawn Asleep', () => {
+  it('an external session beats our own asleep: a terminal mid-turn is never drawn Closed', () => {
     const read = chatState({ state: 'dormant', externalSession: openElsewhere({ doing: 'working' }) });
     expect(read.word).toBe('Working');
   });
@@ -333,7 +333,7 @@ describe('a chat open in another program', () => {
     // The sidecar drops it from the running set, so no `externalSession` reaches here at
     // all — and the row falls back to what our own side knows, which is asleep.
     const read = chatState({ state: 'dormant', externalSession: null });
-    expect(read.word).toBe('Asleep');
+    expect(read.word).toBe('Closed');
     expect(read.external).toBeNull();
   });
 });
@@ -618,7 +618,7 @@ describe('the row and the bar say the same thing', () => {
 
   it('a row the stream has never spoken about: read from its own state, and counting nothing', () => {
     const read = fromRow(listed({ state: 'dormant' }));
-    expect(read.word).toBe('Asleep');
+    expect(read.word).toBe('Closed');
     expect(read.since).toBeNull();
   });
 

@@ -116,7 +116,7 @@ test.describe('a Claude chat and its context window', () => {
       await request.post('/api/workbench/command', { data: { type: 'prompt.send', sessionId, text: ASKED } });
       const fresh = await windowsThroughATurn(page, `${SHOT}-fresh`);
 
-      // Asleep, then woken on a new adapter: the case the manager saw.
+      // Closed, then woken on a new adapter: the case the manager saw.
       const stopped = await request.post('/api/workbench/command', { data: { type: 'session.stop', sessionId } });
       expect(stopped.ok(), await stopped.text()).toBe(true);
       await request.post('/api/workbench/command', { data: { type: 'prompt.send', sessionId, text: ASKED } });

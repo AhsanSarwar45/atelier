@@ -24,7 +24,7 @@ import {
   Hand,
   Loader2,
   MessageSquareDot,
-  Moon,
+  PowerOff,
   RefreshCw,
   Shrink,
   Terminal,
@@ -53,7 +53,7 @@ const MARK: Record<StateMark, typeof Bot> = {
   working: Loader2,
   waiting: Hand,
   ready: CircleCheck,
-  asleep: Moon,
+  closed: PowerOff,
   stopped: CircleSlash,
   failed: CircleAlert,
 };
@@ -290,7 +290,7 @@ export function ChatStateChip({
   // A chip that is neither working nor waiting is filled with the theme's
   // `secondary`, and in every theme this app ships that is the same colour as
   // `accent`, which is what fills the row the user has open. So "Idle" and
-  // "Asleep" lost their shape on exactly the row they are looking at and read as
+  // "Closed" lost their shape on exactly the row they are looking at and read as
   // loose text — the fault just fixed on the badge beside them (bw-96is.16).
   //
   // The fill stays, because on the other forty rows it is right. What is added

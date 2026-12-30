@@ -478,7 +478,7 @@ async fn drain_queue(
         return;
     }
     // Only a finished turn drains the queue. A chat that stopped, failed or
-    // went to sleep did not finish its turn, and sending the user's next
+    // was closed did not finish its turn, and sending the user's next
     // message into it would defeat the point of queueing. Those messages stay
     // queued until the user sends them manually.
     //
@@ -841,7 +841,8 @@ impl WorkbenchRegistry {
                                 drain_queue(&db, &live, &id).await;
                             }
                         }
-                    } else if let Ok(active) = db.active_session_ids().await {
+                    } else {
+                        let active = db.active_session_ids();
                         // The chats mid-turn and the ones with a runtime
                         // attached; asking the store for the first by state
                         // rather than loading every chat ever kept every five
@@ -1182,6 +1183,14 @@ impl WorkbenchRegistry {
         let (driver, mut receiver) = Driver::starting();
         driver.started(Value::Null);
         tokio::spawn(async move { while receiver.recv().await.is_some() {} });
+        // Its chat has an agent until it ends, as with a real one.
+        if let Some(lease) = self.database.lease_of(session_id) {
+            let driver = driver.clone();
+            tokio::spawn(async move {
+                driver.ended().await;
+                drop(lease);
+            });
+        }
         self.drivers.write().await.insert(session_id.to_string(), driver);
         begin_supervising(&self.supervising, &self.database, &self.profiles, session_id).await;
     }
@@ -1223,7 +1232,7 @@ impl WorkbenchRegistry {
     /// deliberately driverless — there is nothing to start until the model is
     /// known — and reading it by address is exactly what happens next, because
     /// starting a chat navigates straight to it. Judged on the driver alone
-    /// that read demoted the chat to "Asleep" 116ms after it was made, which
+    /// that read demoted the chat to "Closed" 116ms after it was made, which
     /// then dropped it out of the sidebar, whose live half keeps only what is
     /// awake. The chat the user had just asked for went to sleep on arrival
     /// (bw-u6cl.2).
@@ -1449,54 +1458,6 @@ impl WorkbenchRegistry {
             Some(driver) => driver.give(command).await,
             None => Err(Unanswered::Unread(format!("no live session {session_id}"))),
         }
-    }
-
-    /// Asleep, as a closed chat is.
-    async fn mark_dormant(&self, session_id: &str) -> Result<(), String> {
-        let session = self
-            .database
-            .get_session(session_id.to_string())
-            .await?
-            .ok_or_else(|| format!("no session {session_id}"))?;
-        if session.state != "dormant" {
-            self.database
-                .update_session(
-                    session_id.to_string(),
-                    crate::workbench::store::SessionPatch {
-                        state: Some("dormant".into()),
-                        ..Default::default()
-                    },
-                    None,
-                )
-                .await?;
-            let event: crate::workbench::protocol::Event = serde_json::from_value(json!({
-                "type":"session.state","sessionId":session_id,"seq":0,
-                "at":chrono::Utc::now().to_rfc3339(),"state":"dormant","label":"Asleep"
-            }))
-            .map_err(|error| error.to_string())?;
-            self.database.append(event).await?;
-        }
-        Ok(())
-    }
-
-    async fn mark_stopped(&self, session_id: &str) -> Result<(), String> {
-        let session = self
-            .database
-            .get_session(session_id.to_string())
-            .await?
-            .ok_or_else(|| format!("no session {session_id}"))?;
-        if session.state != "stopped" {
-            self.database
-                .append(
-                    serde_json::from_value(json!({
-                        "type":"session.state", "sessionId":session_id, "seq":0,
-                        "at":chrono::Utc::now().to_rfc3339(), "state":"stopped", "label":"Stopped"
-                    }))
-                    .map_err(|error| error.to_string())?,
-                )
-                .await?;
-        }
-        Ok(())
     }
 
     /// Establish the only state from which a driverless command may proceed.
@@ -1832,31 +1793,6 @@ impl WorkbenchRegistry {
         }))
         .map_err(|error| error.to_string())?;
         database.append(event).await?;
-        // Choosing a model makes a chat that needs one usable, and this says
-        // so. It said it whatever the chat was doing, so picking a model in the
-        // middle of a turn drew that turn as finished — the clock stopped, the
-        // row left the working list, and nothing afterwards put it right
-        // (bw-xfb4).
-        if command.kind == CommandKind::SessionModel
-            && session.model.is_some()
-            && model_rows::needed_to_start(&session.provider)
-            && !matches!(
-                session.state.as_str(),
-                "starting"
-                    | "thinking"
-                    | "streaming"
-                    | "running_tool"
-                    | "waiting_for_agents"
-                    | "waiting_permission"
-            )
-        {
-            let ready: crate::workbench::protocol::Event = serde_json::from_value(json!({
-                "type":"session.state", "sessionId":session.id, "seq":0,
-                "at":chrono::Utc::now().to_rfc3339(), "state":"idle", "label":"Ready"
-            }))
-            .map_err(|error| error.to_string())?;
-            database.append(ready).await?;
-        }
         Ok(json!({"ok":true}))
     }
 
@@ -1943,13 +1879,10 @@ impl WorkbenchRegistry {
             "family":"background", "audience":"you"
         }))
         .map_err(|error| error.to_string())?;
-        let state: crate::workbench::protocol::Event = serde_json::from_value(json!({
-            "type":"session.state", "sessionId":session.id, "seq":0,
-            "at":chrono::Utc::now().to_rfc3339(), "state":"idle", "label":"Idle"
-        }))
-        .map_err(|error| error.to_string())?;
-        events.extend([notice, state]);
+        events.push(notice);
         self.database.append_many(events).await?;
+        // The user has just dealt with what the chat stopped for.
+        self.database.mark_told(session.id.clone()).await?;
         Ok(!begun && !self.database.queued_messages(session.id.clone()).await?.is_empty())
     }
 
@@ -1995,7 +1928,7 @@ impl WorkbenchRegistry {
         let context = self.database.account_handoff(session_id.to_string()).await?;
 
         // Retiring closes only the process; unlike Chat Close it does not end
-        // the conversation or add an Asleep transition. A prompt that arrives
+        // the conversation. A prompt that arrives
         // meanwhile starts an agent once the switch is written.
         let _vacated = self.retire(session_id).await?;
 
@@ -2046,10 +1979,6 @@ impl WorkbenchRegistry {
         let mut events = self.sign_in_resolutions(session_id).await?;
         events.push(super::provider::started_event(&session, false)?);
         events.push(super::provider::notice_event(session_id, &notice)?);
-        events.push(serde_json::from_value(json!({
-            "type":"session.state", "sessionId":session_id, "seq":0,
-            "at":chrono::Utc::now().to_rfc3339(), "state":"dormant", "label":"Asleep"
-        })).map_err(|error| error.to_string())?);
         if moving {
             self.database.move_provider(&session, events).await?;
         } else {
@@ -2084,14 +2013,6 @@ impl WorkbenchRegistry {
         super::provider::append_started(&self.database, &moved, false).await?;
         let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| target.display().to_string());
         super::provider::append_notice(&self.database, session_id, &format!("Moved to {name}")).await?;
-        if !matches!(session.state.as_str(), "dormant") {
-            self.database
-                .append(serde_json::from_value(json!({
-                    "type":"session.state", "sessionId":session_id, "seq":0,
-                    "at":chrono::Utc::now().to_rfc3339(), "state":"dormant", "label":"Asleep"
-                })).map_err(|error| error.to_string())?)
-                .await?;
-        }
         Ok(())
     }
 
@@ -3292,7 +3213,7 @@ impl WorkbenchRegistry {
         session.state != "running_tool" || moved > 0
     }
 
-    /// Put a deleted project's chats to sleep, and forget what was said about
+    /// Close a deleted project's chats, and forget what was said about
     /// them.
     ///
     /// The chats themselves stay: the button that deletes a project says it
@@ -3305,8 +3226,7 @@ impl WorkbenchRegistry {
     /// weight that only grows (bw-altj).
     ///
     /// Closing is the ordinary close, the same one the chat's own button sends,
-    /// so a live one is shut down through its driver and a saved one merely
-    /// goes to sleep. A chat that refuses to close is logged and passed over:
+    /// so a live one is shut down through its driver. A chat that refuses to close is logged and passed over:
     /// the user asked for the project to go, and one stuck agent may not stand
     /// in the way of the rest.
     pub async fn retire_project(&self, project_id: &str) -> Result<usize, String> {
@@ -3492,6 +3412,17 @@ mod tests {
                     reply: json!({"id":"session-1","provider":"claude"}),
                     driver,
                 })
+            })
+        }
+    }
+
+    /// Starts an agent that is in the middle of a turn when it comes up.
+    struct BusyFactory(OneDriverFactory);
+    impl SessionFactory for BusyFactory {
+        fn launch<'a>(&'a self, database: ChatDb, command: &'a Command) -> LaunchFuture<'a> {
+            Box::pin(async move {
+                say_state(&database, "thinking").await;
+                self.0.launch(database, command).await
             })
         }
     }
@@ -3777,7 +3708,9 @@ mod tests {
                 driver: std::sync::Mutex::new(Some(Box::new(StuckDriver { probe: probe.clone(), closed: closed.clone() }))),
             }),
         ));
-        database.create_session(a_chat("idle")).await.unwrap();
+        let mut session = a_chat("idle");
+        session.external_id = Some("external-1".into());
+        database.create_session(session).await.unwrap();
         registry
             .launch(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})), false)
             .await
@@ -3790,7 +3723,9 @@ mod tests {
     async fn a_chat_that_waits_for_the_user_is_not_put_to_sleep_while_it_starts() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
-        database.create_session(a_chat("waiting_permission")).await.unwrap();
+        let mut session = a_chat("waiting_permission");
+        session.external_id = Some("external-1".into());
+        database.create_as_it_is(session).await;
         let (driver, _requests) = Driver::starting();
         let drivers = RwLock::new(HashMap::from([("session-1".to_string(), driver)]));
         let state = async || {
@@ -3799,6 +3734,7 @@ mod tests {
         };
         assert_eq!(state().await, "waiting_permission");
         drivers.write().await.clear();
+        database.becomes("session-1", "dormant").await;
         assert_eq!(state().await, "dormant", "nothing starts it any more");
     }
 
@@ -3860,7 +3796,7 @@ mod tests {
         assert_eq!(reply["detached"], json!(true));
         assert!(!registry.has_driver("session-1").await, "the next message starts a fresh agent");
         let session = database.get_session("session-1".into()).await.unwrap().unwrap();
-        assert_eq!(session.state, "stopped");
+        assert_eq!(session.state, "dormant", "its process was ended");
         assert!(closed.load(Ordering::SeqCst), "the agent that did not respond was closed, not left running");
         for _ in 0..100 {
             if registry.supervising.lock().await.get("session-1").copied().unwrap_or(0) == 0 {
@@ -3978,15 +3914,14 @@ mod tests {
         let registry = WorkbenchRegistry::new(
             database.clone(),
             paths(root.path()),
-            Arc::new(OneDriverFactory {
+            Arc::new(BusyFactory(OneDriverFactory {
                 driver: std::sync::Mutex::new(Some(Box::new(RecordingDriver { sent: sent.clone() }))),
-            }),
+            })),
         );
         registry
             .execute(&command(CommandKind::SessionStart, json!({"sessionId":"session-1","provider":"claude"})))
             .await
             .unwrap();
-        say_state(&database, "thinking").await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(sent.lock().unwrap().is_empty(), "still working, still waiting");
 
@@ -5125,6 +5060,8 @@ mod tests {
             .await
             .unwrap();
 
+        database.becomes("session-1", "streaming").await;
+
         let opened = registry
             .execute(&command(
                 CommandKind::SessionOpen,
@@ -5153,13 +5090,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reading_by_address_reconciles_a_stale_saved_session() {
+    async fn reading_by_address_says_a_chat_without_an_agent_is_closed() {
         let root = tempfile::tempdir().unwrap();
         let database = ChatDb::open(&root.path().join("workbench.db")).unwrap();
         let mut session = crate::workbench::store::Session {
             id: "saved".into(),
             provider: "claude".into(),
-            external_id: None,
+            external_id: Some("external-1".into()),
             project_id: "project".into(),
             project_path: "/project".into(),
             cwd: "/project".into(),
@@ -5202,15 +5139,8 @@ mod tests {
         session = database.get_session("saved".into()).await.unwrap().unwrap();
         assert_eq!(session.state, "dormant");
         assert!(!registry.has_driver("saved").await);
-        assert!(database
-            .events_since("saved".into(), 0)
-            .await
-            .unwrap()
-            .iter()
-            .any(
-                |event| event.kind == crate::workbench::protocol::EventKind::SessionState
-                    && event.fields["state"] == "dormant"
-            ));
+        let status = database.session_status("saved".into()).await.unwrap().unwrap();
+        assert_eq!((&status["state"], &status["label"]), (&json!("dormant"), &json!("Closed")));
     }
 
     /// Reading a new local chat by address does not put it to sleep.
@@ -5218,7 +5148,7 @@ mod tests {
     /// Starting a chat navigates straight to it, so this read happens within a
     /// breath of the chat being made. A local chat waiting to be told its
     /// model has no driver on purpose, and judging it on the driver alone
-    /// filed it as "Asleep" — after which the sidebar dropped it, because the
+    /// filed it as closed — after which the sidebar dropped it, because the
     /// live half of that list keeps only what is awake (bw-u6cl.2).
     #[tokio::test]
     async fn reading_a_new_local_chat_by_address_leaves_it_awake() {
@@ -5431,7 +5361,9 @@ mod tests {
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0, "no agent is started for it");
         assert!(!registry.has_driver("waiting").await);
-        let written = database.view_events("waiting".into()).await.unwrap();
+        let mut written = database.view_events("waiting".into()).await.unwrap();
+        // The status is worked out for the reader, not written.
+        written.retain(|event| event.kind != super::super::protocol::EventKind::SessionState);
         assert!(written.is_empty(), "nothing is written of it: {written:?}");
 
         // A provider that picks for itself needs no model named.

@@ -252,12 +252,7 @@ pub(super) fn new_session(
         // it already had.
         profile: profile.map(str::to_string),
         title: field(command, "title").map(str::to_string),
-        state: if command.kind == CommandKind::SessionOpen {
-            "dormant"
-        } else {
-            "starting"
-        }
-        .to_string(),
+        state: "starting".to_string(),
         // A watcher's own chat says so, so it is never taken for a worker.
         origin: if command.kind == CommandKind::SessionStart && field(command, "origin") == Some("watcher") {
             "watcher"
@@ -369,11 +364,9 @@ impl SessionFactory for NativeProviderFactory {
             let id = field(command, "sessionId")
                 .map(str::to_string)
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            let mut session = new_session(command, id, None, &self.accounts)?;
-            session.state = "idle".into();
+            let session = new_session(command, id, None, &self.accounts)?;
             database.create_session(session.clone()).await?;
             append_started(&database, &session, false).await?;
-            append_state(&database, &session.id, "idle", "Usage limit", None).await?;
             let stored = database.get_session(session.id.clone()).await?.unwrap_or(session);
             Ok(LaunchedSession {
                 session_id: stored.id.clone(),
@@ -388,15 +381,7 @@ impl SessionFactory for NativeProviderFactory {
             let found = existing(&database, command).await?;
             if command.kind == CommandKind::SessionOpen {
                 let session = match found {
-                    Some(mut session) => {
-                        // A detached transport does not erase the turn's outcome.
-                        // Only an unfinished/idle attachment becomes asleep on open.
-                        if !matches!(session.state.as_str(), "stopped" | "errored" | "dormant") {
-                            session.state = "dormant".into();
-                            append_state(&database, &session.id, "dormant", "Asleep", None).await?;
-                        }
-                        session
-                    }
+                    Some(session) => session,
                     None => {
                         let id = field(command, "sessionId")
                             .map(str::to_string)
@@ -408,8 +393,7 @@ impl SessionFactory for NativeProviderFactory {
                             &self.accounts,
                         )?;
                         database.create_session(session.clone()).await?;
-                        append_state(&database, &session.id, "dormant", "Asleep", None).await?;
-                        session
+                        database.get_session(session.id.clone()).await?.unwrap_or(session)
                     }
                 };
                 append_started(&database, &session, true).await?;
@@ -427,8 +411,10 @@ impl SessionFactory for NativeProviderFactory {
 
             let (mut session, create) = match found {
                 Some(mut session) => {
-                    // Another agent for a turn that has begun: it goes on.
-                    if command.at("midTurn") != true {
+                    // Another agent for a turn that has begun: it goes on. A
+                    // chat the user stopped stays stopped.
+                    let stopped = command.at("reload") == true && session.state == "stopped";
+                    if command.at("midTurn") != true && !stopped {
                         session.state = "starting".into();
                     }
                     (session, false)
@@ -480,7 +466,6 @@ impl SessionFactory for NativeProviderFactory {
                 }))
                 .map_err(|error| error.to_string())?;
                 database.append(menu).await?;
-                append_state(&database, &session.id, "idle", "Choose a model", None).await?;
                 let stored = database
                     .get_session(session.id.clone())
                     .await?

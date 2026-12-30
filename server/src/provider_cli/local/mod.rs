@@ -87,6 +87,7 @@ impl CliAdapter for Local {
         Controls {
             steer: Support::No("Local models take one message at a time."),
             stop_main: Support::No("Goose stops a turn only as a whole."),
+            stop_all: Support::No("Goose ends the turn and each subagent by itself."),
             stop_subagent: Support::No("A subagent of a local model cannot be stopped on its own."),
             context_breakdown: Support::No("Local models do not say what fills the context window."),
             always_allow: Support::Yes(&AlwaysAllow::Offered),

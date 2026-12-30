@@ -215,6 +215,9 @@ pub struct Controls {
     /// Stop what the agent itself runs and keep its subagents. Without it, a
     /// message that cannot wait ends the whole turn.
     pub stop_main: Support<()>,
+    /// End everything the agent does at once and keep its process. Without it,
+    /// the turn is cancelled, and each subagent by itself.
+    pub stop_all: Support<()>,
     pub stop_subagent: Support<StopSubagent>,
     pub context_breakdown: Support<ContextBreakdown>,
     /// Answer a permission request for every later one like it.
