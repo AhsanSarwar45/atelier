@@ -29,7 +29,7 @@ async fn the_computers_key_is_shown_by_its_last_characters_only() {
     let standing = app.standing("system").await;
     assert_eq!(standing["signedIn"], true, "{standing}");
     // A narrow screen cuts the end of a name off, and here the end is all there is to know.
-    assert_eq!((standing["account"].as_str(), standing["how"].as_str()), (None, Some("API key …cdef")), "{standing}");
+    assert_eq!((standing["account"].as_str(), standing["how"].as_str()), (None, Some("API key ending in cdef")), "{standing}");
     assert!(!standing.to_string().contains("0123456789"), "{standing}");
 }
 

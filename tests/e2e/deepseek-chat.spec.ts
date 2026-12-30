@@ -175,7 +175,7 @@ test('the first chat downloads the program and signs in with a key', async ({ pa
     await page.setViewportSize(DESKTOP);
     await key.fill(FIRST);
     await page.keyboard.press('Enter');
-    await expect(dialog.getByTestId('account-signin-state')).toContainText('Signed in with API key …cdef.', { timeout: 30_000 });
+    await expect(dialog.getByTestId('account-signin-state')).toContainText('Signed in with API key ending in cdef.', { timeout: 30_000 });
     expect(readFileSync(join(HOME, '.credentials.yaml'), 'utf8')).toContain(FIRST);
     await shoot(page, 'sign-in-done');
     await dialog.getByRole('button', { name: 'Done' }).click();
@@ -363,12 +363,12 @@ test('accounts and settings show it as they show the others', async ({ page, con
   computerHas(FIRST);
   await page.goto('/settings?section=accounts');
   const accounts = page.getByTestId('accounts-deepseek');
-  await expect(accounts).toContainText('…cdef', { timeout: 60_000 });
+  await expect(accounts).toContainText('ending in cdef', { timeout: 60_000 });
   await accounts.scrollIntoViewIfNeeded();
   await shoot(page, 'accounts');
   await shootOnPhone(page, 'accounts-phone', async () => {
     const line = page.getByTestId('account-standing-deepseek-system');
-    await expect(line).toHaveText('Signed in with API key …cdef');
+    await expect(line).toHaveText('Signed in with API key ending in cdef');
     expect(await line.evaluate((shown) => shown.scrollWidth <= shown.clientWidth), 'the line is not cut off').toBe(true);
   });
 
@@ -383,7 +383,7 @@ test('accounts and settings show it as they show the others', async ({ page, con
   await add('Second', /API key/);
   await dialog.getByLabel('API key').fill(SECOND);
   await page.keyboard.press('Enter');
-  await expect(accounts).toContainText('…dcba', { timeout: 30_000 });
+  await expect(accounts).toContainText('ending in dcba', { timeout: 30_000 });
   await page.keyboard.press('Escape');
 
   // A third in the browser.

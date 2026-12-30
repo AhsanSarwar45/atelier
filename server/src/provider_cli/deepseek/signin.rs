@@ -117,7 +117,7 @@ pub fn elsewhere(folder: &Path) -> bool {
 
 fn standing(folder: &Path) -> Standing {
     match login(folder) {
-        Ok(Some(Login::Key(key))) => Standing::SignedIn { who: None, plan: None, how: Some(format!("API key …{}", ending(&key))) },
+        Ok(Some(Login::Key(key))) => Standing::SignedIn { who: None, plan: None, how: Some(described(&key)) },
         Ok(Some(Login::Browser(_))) => {
             let who = person(folder);
             let how = who.is_none().then(|| "DeepSeek account".to_string());
@@ -130,9 +130,12 @@ fn standing(folder: &Path) -> Standing {
 
 /// Enough of a key to tell it from another. A short one is no real key, and
 /// four letters would be too much of it.
-fn ending(key: &str) -> String {
+fn described(key: &str) -> String {
     let letters: Vec<char> = key.chars().collect();
-    if letters.len() < 16 { String::new() } else { letters[letters.len() - 4..].iter().collect() }
+    if letters.len() < 16 {
+        return "API key".into();
+    }
+    format!("API key ending in {}", letters[letters.len() - 4..].iter().collect::<String>())
 }
 
 /// Whose DeepSeek account it is, which `account.mjs` wrote when it signed in.
@@ -160,8 +163,8 @@ mod tests {
     #[test]
     fn an_account_shows_the_end_of_its_key_and_no_more() {
         let folder = account("version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-first-0123456789abcdef\n");
-        assert_eq!(standing(folder.path()), signed_in(None, Some("API key …cdef")));
-        assert_eq!(standing(account("refs:\n  DEEPSEEK_API_KEY: sk-short\n").path()), signed_in(None, Some("API key …")));
+        assert_eq!(standing(folder.path()), signed_in(None, Some("API key ending in cdef")));
+        assert_eq!(standing(account("refs:\n  DEEPSEEK_API_KEY: sk-short\n").path()), signed_in(None, Some("API key")));
     }
 
     #[test]

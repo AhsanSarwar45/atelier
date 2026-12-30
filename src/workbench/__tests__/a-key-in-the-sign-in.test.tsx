@@ -55,14 +55,14 @@ describe('a sign-in that asks for a key', () => {
   });
 
   it('hides the key while it is typed and sends it', async () => {
-    await signIn(askingForAKey, { state: 'signed-in', asks: null, standing: { signedIn: true, account: null, plan: null, how: 'API key …cdef', unknown: null } });
+    await signIn(askingForAKey, { state: 'signed-in', asks: null, standing: { signedIn: true, account: null, plan: null, how: 'API key ending in cdef', unknown: null } });
     const box = await screen.findByLabelText('API key');
     expect(box).toHaveAttribute('type', 'password');
     expect(box).toHaveAttribute('placeholder', 'sk-…');
     expect(screen.queryByText('Starting…')).toBeNull();
     fireEvent.change(box, { target: { value: ` ${KEY} ` } });
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(screen.getByText('Signed in with API key …cdef.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Signed in with API key ending in cdef.')).toBeInTheDocument());
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ type: 'profile.signin.paste', profileId: 'work', code: KEY }));
   });
 
